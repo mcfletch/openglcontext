@@ -51,3 +51,41 @@ def test_the_casters_are_kept_while_the_zones_hide_the_same_nodes():
     assert [record[5] for record in found._shadowCasterRecords()] == [hidden]
     found._zoneHidden = frozenset()
     assert [record[5] for record in found._shadowCasterRecords()] == [kept, hidden]
+
+
+class Walk(SimpleNamespace):
+    """What the pool reads of a walk of shapes: the columns of answers it holds for its nodes"""
+
+    def derive(self, key, make):
+        return self.__dict__.setdefault('_held', {}).setdefault(key, make())
+
+    def column(self, key, answer):
+        held = self.__dict__.setdefault('_columns', {})
+        if key not in held:
+            held[key] = np.array([answer(node) for node in self.nodes], dtype=bool)
+        return held[key]
+
+
+def test_a_walk_that_holds_its_answers_has_the_casters_found_from_them():
+    kept, hidden, plain = two_shapes()
+    plain.nodes[1].castShadow = False
+    walk = Walk(**vars(plain))
+    found = Pass(walk)
+    assert [record[5] for record in found._shadowCasterRecords()] == [kept]
+    found._zoneHidden = frozenset([kept])
+    assert found._shadowCasterRecords() == []
+
+
+def test_the_casters_of_a_walk_are_those_of_the_nodes_asked_one_at_a_time(check_memo_inputs):
+    kept, hidden, plain = two_shapes()
+    found = Pass(Walk(**vars(plain)))
+    asked = Pass(plain)
+    asked._zoneHidden = found._zoneHidden = frozenset()
+
+    def both(hiding):
+        found._zoneHidden = asked._zoneHidden = frozenset(hiding)
+    check_memo_inputs(lambda: [r[5] is kept for r in found._shadowCasterRecords()], {
+        'a shape zones hide': lambda: both([hidden]),
+        'every shape zones hide': lambda: both([kept, hidden]),
+        'no shape zones hide': lambda: both([]),
+    }, fresh=lambda: [r[5] is kept for r in asked._shadowCasterRecords()])
