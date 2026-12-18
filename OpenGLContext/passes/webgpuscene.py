@@ -1364,6 +1364,44 @@ def _copy(walked: Walked) -> Walked:
     return Walked(**{name: list(getattr(walked, name)) for name in _WALKED_LISTS})
 
 
+class _Choices:
+    """A count of the choices that Switch and LOD nodes announce, which a kept walk compares with the count it was last current at."""
+
+    def __init__(self) -> None:
+        self._count = 0
+        self._connected = False
+
+    def count(self) -> int:
+        """The announcements so far; they are listened for from the first ask."""
+        if not self._connected:
+            from pydispatch import dispatcher  # noqa: PLC0415 kept with its use
+
+            from OpenGLContext.scenegraph.switch import SWITCH_CHANGE_SIGNAL  # noqa: PLC0415 kept with its use
+
+            dispatcher.connect(self._announced, signal=SWITCH_CHANGE_SIGNAL)
+            self._connected = True
+        return self._count
+
+    def _announced(self, **_named: Any) -> None:
+        self._count += 1
+
+
+_choices = _Choices()
+
+#: Whether a class of node announces each change of what it renders.
+_ANNOUNCERS: dict[type, bool] = {}
+
+
+def _announces(cls: type) -> bool:
+    """Whether a node of ``cls`` sends :data:`~OpenGLContext.scenegraph.switch.SWITCH_CHANGE_SIGNAL` where its rendered children change: a Switch and a LOD."""
+    found = _ANNOUNCERS.get(cls)
+    if found is None:
+        from OpenGLContext.scenegraph import lod, switch  # noqa: PLC0415 kept with its use
+
+        found = _ANNOUNCERS[cls] = issubclass(cls, (switch.Switch, lod.Levelled))
+    return found
+
+
 def _chooses_children(cls: type) -> bool:
     """Whether a node of ``cls`` has rendered children that its children field does not determine.
 
@@ -1424,6 +1462,8 @@ class _Structure:
     selecting: Optional[tuple[Any, Any]] = None
     #: ``(node, parent)`` this was walked from by :func:`_walk_part`, which walks it again where it cannot be made current in parts.
     origin: Optional[tuple[Any, Any]] = None
+    #: The count of announced choices (:class:`_Choices`) at which the nodes of :attr:`dynamic` were last found to choose what they had; -1 before the first look.
+    checked: int = -1
 
     @functools.cached_property
     def nodes(self) -> list[Any]:
@@ -1436,12 +1476,24 @@ class _Structure:
         return [node for node, _path, name in self.candidates if name == 'lights']
 
     def current(self) -> bool:
-        """Whether every node that chooses its children still chooses the ones it had."""
-        for node, held in self.dynamic:
+        """Whether every node that chooses its children still chooses the ones it had.
+
+        A Switch and a LOD announce the choice they change (:data:`~OpenGLContext.scenegraph.switch.SWITCH_CHANGE_SIGNAL`), so they are asked
+        again only where one was announced since they were last found current; any other node is asked each time.
+        """
+        count = _choices.count()
+        asked = self.dynamic if count != self.checked else self.unannounced
+        for node, held in asked:
             now = node.renderedChildren()
             if len(now) != len(held) or not all(map(operator.is_, now, held)):
                 return False
+        self.checked = count
         return True
+
+    @functools.cached_property
+    def unannounced(self) -> list[tuple[Any, tuple]]:
+        """The nodes of :attr:`dynamic` that do not announce their choice."""
+        return [(node, held) for node, held in self.dynamic if not _announces(type(node))]
 
     def read(self, nodes: Sequence[Any], classes: Iterable[type], name: str) -> None:
         """Note that a frame reads ``name`` of the candidates ``nodes``, whose classes are among ``classes``: by the message a class's field sends, or

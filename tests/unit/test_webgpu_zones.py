@@ -111,6 +111,24 @@ class TestWhatReachesADraw:
         assert frame.hidden_at((50, 0, 0)) == frozenset([statue]), 'one outside does not'
         assert frame.hidden_at(None) == frozenset()
 
+    def test_the_hidden_nodes_are_worked_out_once_for_a_camera_that_stays_and_zones_that_stay(self, monkeypatch):
+        statue = basenodes.Transform()
+        zone = basenodes.Zone(size=(4, 4, 4), settings=[basenodes.ZoneVisibility(nodes=[statue], visible=True)])
+        paths = [nodepath.NodePath([zone])]
+        frame = webgpuzones.FrameZones()
+        frame.place(paths)
+        asked = []
+        real = webgpuzones.zonelayers.hidden_nodes
+        monkeypatch.setattr(webgpuzones.zonelayers, 'hidden_nodes', lambda *found: asked.append(1) or real(*found))
+        for _frame in range(3):
+            frame.place(paths)
+            assert frame.hidden_at((50, 0, 0)) == frozenset([statue])
+        assert len(asked) == 1, 'three frames at one point asked the zones once'
+        assert frame.hidden_at((0, 0, 0)) == frozenset() and len(asked) == 2, 'another point is asked'
+        zone.settings[0].visible = False
+        frame.place(paths)
+        assert frame.hidden_at((0, 0, 0)) == frozenset([statue]) and len(asked) == 3, 'a setting that was set is asked again'
+
 
 class TestObjectsThatMove:
     """A moved object keeps its answer while it is within its slack, and the objects that are stale are classified together."""

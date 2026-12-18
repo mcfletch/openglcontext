@@ -242,6 +242,34 @@ def test_the_shapes_of_an_arriving_tile_are_made_over_the_frames_that_follow(mon
         assert counts == [10, 20, 30, 40, 40]
 
 
+def test_a_traced_frame_gathers_the_rays_of_the_shapes_that_arrived_and_no_others(monkeypatch):
+    from OpenGLContext.passes import webgpupass, webgpurays
+
+    monkeypatch.setattr(webgpupass, 'STATIC_FREE', 10)
+    monkeypatch.setattr(webgpupass, 'STATIC_FREE_SECONDS', 1e9)
+    monkeypatch.setattr(webgpupass, 'LOADING_FREE', 10)
+    monkeypatch.setattr(webgpupass, 'HOLD_EVERY', 1)
+    monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
+    monkeypatch.setattr(webgpupass, 'LOADING_SECONDS', 0.0)
+    gathered = [0]
+    inner = webgpurays.FrameRays._gather
+
+    def counted(self, casters, seen, placed, wanted):
+        casters = list(casters)
+        gathered[-1] += len(casters)
+        return inner(self, casters, seen, placed, wanted)
+
+    monkeypatch.setattr(webgpurays.FrameRays, '_gather', counted)
+    shapes = [basenodes.Shape(geometry=triangle(0.05 * n, 0.0, 0.04), appearance=colour(n % 9)) for n in range(40)]
+    with scene_context([scenes.sun(), *shapes], size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True,
+                       rayTracedReflections=True) as context:
+        for _ in range(5):
+            gathered.append(0)
+            drawn(context, 1)
+        assert len(webgpu_pass(context)._stored) == 40
+    assert gathered[1:] == [10, 10, 10, 10, 0]
+
+
 def asks(context, store, frames=1):
     """How many times the store was asked for a shape's entry over ``frames`` frames."""
     asked = []

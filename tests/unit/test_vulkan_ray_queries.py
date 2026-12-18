@@ -151,6 +151,88 @@ def test_a_fixed_block_and_the_placements_that_move_are_one_scene(device, monkey
     assert np.array_equal(a['transform'], b['transform']) and np.array_equal(a['index_mask'], b['index_mask'])
 
 
+def recorded(monkeypatch):
+    """The number of placements each call of ``instance_records`` was given, recorded."""
+    made = []
+    original = acceleration.instance_records
+    monkeypatch.setattr(acceleration, 'instance_records', lambda placed: made.append(len(placed)) or original(placed))
+    return made
+
+
+def held_instances(scene):
+    """The instance records of ``scene`` as it was last set but for the structures they name, which are each scene's own, sorted."""
+    records = np.frombuffer(scene._signature, acceleration.INSTANCE)
+    return sorted((record['transform'].tobytes(), int(record['index_mask']), int(record['binding_flags'])) for record in records)
+
+
+def test_an_extended_block_holds_its_parents_placements_but_those_removed_and_then_those_added():
+    first, second, third = (RayPlacement(SQUARE, moved(x, 0.0)) for x in (0.0, 0.5, -0.5))
+    parent = RayBlock([first, second])
+    grown = parent.extended([third], [first])
+    assert grown.placements == (second, third) and grown.parent() is parent
+    assert (grown.added, grown.removed) == ((third,), (first,))
+    assert RayBlock([first]).parent is None
+    with pytest.raises(ValueError):
+        parent.extended([], [third])
+
+
+def test_an_extended_block_does_not_keep_its_parent():
+    parent = RayBlock([RayPlacement(SQUARE, moved(0.0, 0.0))])
+    grown = parent.extended([], parent.placements)
+    del parent
+    gc.collect()
+    assert grown.parent() is None and grown.placements == ()
+
+
+@pytest.mark.parametrize('count', [100, 1000])
+def test_a_block_extended_from_the_one_a_scene_holds_is_placed_by_its_difference(device, monkeypatch, count):
+    block = RayBlock([RayPlacement(SQUARE, moved(0.001 * number, 0.5), data=number) for number in range(count)])
+    scene = device.create_ray_scene()
+    scene.set([], fixed=block)
+    made = recorded(monkeypatch)
+    added = [RayPlacement(SQUARE, moved(-0.5, -0.5), data=count + 1), RayPlacement(SQUARE, moved(0.5, -0.5), data=count + 2)]
+    grown = block.extended(added, block.placements[:3])
+    scene.set([], fixed=grown)
+    assert made == [2, 0], 'the two that arrived are made into records, and the frame has none of its own'
+    whole = device.create_ray_scene()
+    whole.set(grown.placements)
+    assert held_instances(scene) == held_instances(whole)
+    assert np.array_equal(looked(device, scene), looked(device, whole))
+
+
+def test_a_block_extended_from_one_the_scene_does_not_hold_is_placed_whole(device, monkeypatch):
+    first = RayBlock([RayPlacement(SQUARE, moved(-0.5, 0.5), data=1)])
+    other = RayBlock([RayPlacement(SQUARE, moved(0.5, 0.5), data=2)])
+    scene = device.create_ray_scene()
+    scene.set([], fixed=other)
+    made = recorded(monkeypatch)
+    scene.set([], fixed=first.extended([RayPlacement(SQUARE, moved(0.5, -0.5), data=3)], ()))
+    assert made == [2, 0]
+
+
+def test_the_placements_of_a_block_left_for_want_of_time_are_the_only_ones_placed_again(device, monkeypatch):
+    shapes = [RayGeometry(SQUARE.positions.copy(), SQUARE.indices.copy()) for _ in range(4)]
+    block = RayBlock([RayPlacement(shape, moved(0.0, 0.0), data=number) for number, shape in enumerate(shapes)])
+    scene = device.create_ray_scene()
+    scene.build_seconds = 0.0
+    scene.set([], fixed=block)
+    assert scene.pending == 3
+    made = recorded(monkeypatch)
+    scene.set([], fixed=block)
+    assert scene.pending == 2 and made == [1, 0]
+    late = RayGeometry(SQUARE.positions.copy(), SQUARE.indices.copy())
+    grown = block.extended([RayPlacement(late, moved(0.5, 0.5), data=9)], block.placements[3:])
+    made.clear()
+    scene.set([], fixed=grown)
+    assert scene.pending == 1 and made == [1, 0], 'one of the two left and the one that arrived is made; the one that left is not'
+    scene.build_seconds = None
+    scene.set([], fixed=grown)
+    assert scene.pending == 0
+    whole = device.create_ray_scene()
+    whole.set(grown.placements)
+    assert held_instances(scene) == held_instances(whole)
+
+
 def test_a_scene_is_built_ahead_of_the_next_frame_and_waits_for_nothing(device):
     device.wait_idle()
     submitted = device.timeline.submitted

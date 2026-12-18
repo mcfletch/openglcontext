@@ -151,6 +151,19 @@ class RayJoins:
             self._fresh = False
             self.version += 1
 
+    def waiting(self, name: str) -> bool:
+        """Whether a group of the set ``name`` was left out of the last :meth:`join` for want of its structure."""
+        return bool(self._unmade.get(name))
+
+    def release(self, name: str, joined: JoinedRayGeometry) -> None:
+        """Forget ``joined`` in the set ``name``, whose placements no longer use it."""
+        held = self._sets.get(name)
+        if held is not None and held.get(joined.parts) is joined:
+            del held[joined.parts]
+        unmade = self._unmade.get(name)
+        if unmade and joined in unmade:
+            unmade.remove(joined)
+
     def drop(self, name: str) -> None:
         """Forget the set ``name``, which places nothing."""
         self._sets.pop(name, None)
