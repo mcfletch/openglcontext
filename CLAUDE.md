@@ -405,8 +405,14 @@ OpenGLContext/
 │   ├── lightclusters.py # More lights than the shader has slots: the point and spot
 │   │                 # lights listed by the cells of a grid over the world -- no GL
 │   │                 # -- docs/pbr.rst#many-lights
-│   ├── lightchoice.py # Which of many lights take the slots, and the groups the
-│   │                 # rest are switched off in -- no GL
+│   ├── lightchoice.py # Which of many lights take the slots (the most important
+│   │                 # to the camera past the limit), the groups the rest are
+│   │                 # switched off in, and LightRows, the listed lights as
+│   │                 # arrays rewritten by row -- no GL
+│   ├── lighttable.py # A scene's lights kept from frame to frame: the LightSet
+│   │                 # with each light's values, rewritten by row where a value
+│   │                 # field is set or a light moves -- no GL
+│   │                 # -- docs/renderpasses.rst#light-cost
 │   ├── lightclusterpass.py # The pass's side: reading the lights, the texel buffer
 │   │                 # they are uploaded in, the ClusterBlock
 │   ├── reflection.py # Planar reflections' arithmetic: which surfaces are

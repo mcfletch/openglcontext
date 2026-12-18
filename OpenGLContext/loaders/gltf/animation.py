@@ -942,8 +942,9 @@ class PointerTargets:
             def set_range(value: Any, lights: list = lights) -> None:
                 reach = float(_values(value)[0])
                 for light in lights:
-                    light.radius = reach if reach > 0 else float('inf')
+                    # The range is read when a field of the light is set, which the radius is.
                     light._gltf_range = reach
+                    light.radius = reach if reach > 0 else float('inf')
             return set_range
         assigners = [_assign(light, field) for light in lights]
 
