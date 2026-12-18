@@ -1414,3 +1414,64 @@ to 54 before each run:
 | hearth | 2.81 | 0.21 | 21.0 | 15.1 |
 
 Hearth's two branch runs read 12.8 and 17.4 ms of OnDraw; the others agree within 1 ms.
+
+## 2026-12-18: the opaque pass drawn in runs
+
+The opaque pass draws one planned shape at a time: `set_up_draw`, three matrix writes, a vertex array bind and a draw, about 10 microseconds
+of Python for each of the 450 to 550 draws of lane and hearth.  Static meshes in a pool share one vertex array, so neighbours the lit program is
+set up alike for can be one `glMultiDrawElementsBaseVertex` call if the vertex shader finds each draw's own matrices by `gl_DrawIDARB`.
+
+`OpenGLContext/passes/drawruns.py` forms the runs and holds the records.  A run is two or more neighbouring rows of the frame's order with the
+same `DrawState`, texture binds, program variant, pool, `solid` flag, winding, material page and zone key (`zoneKey` in `zonepass.py`).  The
+modelview, the modelview of the frame before and the material index of every draw of the frame are packed once into a texel buffer on unit 42,
+nine RGBA32F texels a draw; `pbr.vert` reads them by draw id and derives the normal matrix and the local eye as the instanced path does.
+`ShapeDrawMixin.draw_run` draws a run and `_flat._shaderRenderOpaque` takes the rows of a run in one step.  The option is `drawRuns`
+(`OPENGLCONTEXT_DRAW_RUNS`, on by default) and acts where `meshPool` is on; `materialPool` lets a run span materials.  The tests are
+`tests/unit/test_draw_runs.py` (forming runs and records, no GL) and `tests/unit/test_draw_runs_gl.py` (runs formed, the frame equal to the frame
+drawn one draw at a time to within one level, a mirrored placement, a zone's edge).
+
+### Numbers
+
+Real GPU (Radeon 8060S), 3840x2160 offscreen EGL with the town's `SLICE_SETTINGS`, `stage6.py` under `flock /tmp/gpu.lock`.  Base is `vk-spike`
+b2e77ac4 with the pools off (their default); branch is this tree with `OPENGLCONTEXT_MESH_POOL=1 OPENGLCONTEXT_MATERIAL_POOL=1`.  Alternating,
+two runs each, mean of the two, milliseconds; load 1.8 to 5.6; `gpu_busy_percent` read 3 to 52 before each run, the higher ones being the previous
+run's own tail.
+
+| Camera | draws, base | draws, branch | OnDraw, base | OnDraw, branch | opaque, base | opaque, branch | GPU frame, base | GPU frame, branch |
+|---|---|---|---|---|---|---|---|---|
+| lane | 486 | 168 | 17.45 | 15.65 | 8.44 | 7.21 | 14.15 | 14.33 |
+| ring | 340 | 128 | 11.70 | 12.40 | 4.63 | 4.99 | 12.28 | 12.46 |
+| hearth | 362 | 157 | 17.35 | 17.35 | 8.22 | 8.11 | 11.42 | 11.27 |
+| fields | 85 | 61 | 5.45 | 5.50 | 1.88 | 2.10 | 9.55 | 9.55 |
+| wood | 41 | 38 | 4.75 | 4.70 | 1.43 | 1.59 | 8.78 | 8.74 |
+
+The lane gains 1.8 ms of OnDraw.  Ring and hearth do not move although their draws fall by more than half, and ring, fields and wood read
+0.05 to 0.7 ms higher with the pools on.  The two runs of each hearth pair differ by 2 ms, which is more than any gain here.  Draws are not what
+the time is spent on: a run costs about what a single draw costs, because `set_up_draw`, the texture binds and the program state are paid for each
+distinct set of them, and the lane holds 116 distinct texture sets in 446 draws.
+
+### Where the opaque pass's time is now
+
+cProfile of 10 frames, with the profiler's inflation (about 2.5x), in milliseconds a frame:
+
+| Part | lane | hearth |
+|---|---|---|
+| instanced groups (`_drawInstanceGroup`) | 3.9 (18 groups) | 5.5 (26 groups) |
+| `plan_run` | 3.1 | 2.6 |
+| `draw_run` (runs) | 2.9 (68) | 2.2 (54) |
+| `draw_planned` (single draws) | 1.9 (68) | 2.3 (56) |
+| `variantdraw.ordered` | 2.0 | 1.6 |
+| `formDrawRuns` | 1.2 | 1.0 |
+
+Within an instanced group `configure_appearance` is 64 microseconds and `_instanceMotionBase` 40 microseconds, profiled.
+
+### What is left
+
+- A group of draws costs what a draw costs, so fewer groups is the lever: texture sets that differ would have to be one draw, which is
+  `GL_ARB_bindless_texture` handles or a texture array indexed from the record.  radeonsi lists `GL_ARB_bindless_texture`,
+  `GL_ARB_shader_draw_parameters` and `GL_ARB_multi_draw_indirect`.
+- `plan_run` rebuilds each row's `Planned` every frame the order changes; the row is a function of the shape's state generation, its level and
+  the variant, and a memo on them removes about 1 ms.
+- Instanced groups pay 100 microseconds of setup a group, mostly `configure_appearance` and `_instanceMotionBase`; groups with the same
+  program state can share the setup.
+- The town's settings turn `meshPool` and `materialPool` on for runs to act; the defaults stay off.
