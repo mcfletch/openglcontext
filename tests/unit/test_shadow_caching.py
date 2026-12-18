@@ -374,6 +374,118 @@ class TestDepthGroupingCache:
         assert self.calls == 0
 
 
+class TestDepthGroupingOfASubset:
+    """A cube face or a cascade draws some of the frame's casters: its groups are cut from the frame's own, not grouped again."""
+
+    def _mixin(self, recs):
+        m = ShadowMapMixin()
+        m.instancing_enabled = True
+        m.instanceMinimum = lambda: 2
+        loner = recs[0][5]
+        m.batchingFunctions = lambda: (lambda _shape: 'geo', lambda shape: shape is not loner)
+        m._caster_sig = ('scene',)
+        m._toRender_cache = recs
+        return m
+
+    def setup_method(self):
+        self._real = inst.build_instance_groups
+        self.sets = []
+
+        def counting(records, **kw):
+            self.sets.append(len(records))
+            return self._real(records, **kw)
+
+        inst.build_instance_groups = counting
+
+    def teardown_method(self):
+        inst.build_instance_groups = self._real
+
+    def _records(self, n=8):
+        return [_shared_path(100 + i) for i in range(n)]
+
+    def test_the_frames_casters_are_grouped_once_whatever_the_views(self):
+        recs = self._records()
+        m = self._mixin(recs)
+
+        m._depthGrouping([recs[1], recs[2], recs[3]])
+        m._depthGrouping([recs[2], recs[5], recs[6], recs[7]])
+
+        assert self.sets == [len(recs)]
+
+    def test_a_subset_keeps_the_members_it_holds_in_the_frames_order(self):
+        recs = self._records()
+        m = self._mixin(recs)
+
+        groups, singles = m._depthGrouping([recs[0], recs[1], recs[3], recs[6]])
+
+        (group,) = groups
+        assert [id(each) for each in group.members] == [id(recs[1]), id(recs[3]), id(recs[6])]
+        assert singles == [recs[0]]
+
+    def test_a_subset_world_is_cut_from_the_frames(self):
+        recs = []
+        for number, rec in enumerate(self._records()):
+            world = np.eye(4)
+            world[3, 0] = number
+            recs.append((None, np.eye(4), world, None, rec[4], rec[5]))
+        m = self._mixin(recs)
+
+        (group,), _ = m._depthGrouping([recs[2], recs[3], recs[5]])
+
+        assert inst.group_world(group)[:, 3, 0].tolist() == [2.0, 3.0, 5.0]
+
+    def test_a_set_that_is_not_the_frames_is_grouped_by_itself(self):
+        recs = self._records()
+        m = self._mixin(recs)
+        stranger = self._records(12)[8:]
+
+        m._depthGrouping(recs[:3] + stranger)
+
+        assert self.sets == [len(recs), 7]
+
+    def test_a_subset_of_a_moved_scene_is_cut_from_the_regrouped_frame(self):
+        recs = self._records()
+        m = self._mixin(recs)
+        m._depthGrouping(recs[1:4])
+
+        m._caster_sig = ('scene', 'moved')
+        m._depthGrouping(recs[1:4])
+
+        assert self.sets == [len(recs), len(recs)]
+
+    def test_joint_bases_are_asked_of_the_frame_group_once(self):
+        recs = self._records()
+        m = self._mixin(recs)
+        asked = []
+        real = inst.instance_joint_bases
+        inst.instance_joint_bases = lambda mode, group: asked.append(group) or {'g': 0}
+        try:
+            first, _ = m._depthGrouping(recs[1:4])
+            second, _ = m._depthGrouping(recs[2:7])
+            one, two = m._jointBases(first[0]), m._jointBases(second[0])
+        finally:
+            inst.instance_joint_bases = real
+
+        assert one == two == {'g': 0}
+        assert len(asked) == 1
+
+    def test_joint_bases_are_asked_again_the_next_frame(self):
+        recs = self._records()
+        m = self._mixin(recs)
+        asked = []
+        real = inst.instance_joint_bases
+        inst.instance_joint_bases = lambda mode, group: asked.append(group) or {'g': len(asked)}
+        try:
+            (group,), _ = m._depthGrouping(recs[1:4])
+            m._jointBases(group)
+            m._beginDepthFrame()
+            again = m._jointBases(group)
+        finally:
+            inst.instance_joint_bases = real
+
+        assert again == {'g': 2}
+
+
 class _Shape:
     geometry = object()
     appearance = None

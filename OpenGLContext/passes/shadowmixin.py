@@ -227,6 +227,10 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     # caster invalidates) and the occluder set's path identities (a change in which
     # casters a light sees invalidates). Bounded to a handful of entries.
     _depth_grouping_cache: Optional[dict] = None  # type: ignore[assignment]  # base infers None (assigned in disposeShadowMaps); precise type here
+    #: The frame's casters, what their grouping was made for, the grouping's groups and where each record is in them.
+    _depth_pool_index: Optional[tuple[list, tuple, list, dict[int, tuple[int, int]]]] = None
+    #: The joint bases of the frame's casters' groups, by group: see :meth:`_jointBases`.
+    _depth_bases: Optional[dict[int, tuple[Any, Optional[dict[Any, int]]]]] = None
 
     # -- public hooks ------------------------------------------------------
     def renderShadowMaps(self, toRender: list) -> None:
@@ -240,6 +244,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         cascades are fitted to the whole caster pool.
         """
         self._shadow_bindings = []
+        self._beginDepthFrame()
         if not self.use_shadows:
             return
         shader = self.shader_program
@@ -1348,18 +1353,13 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         built in.
         """
         from OpenGLContext.passes.instancing import (
-            draw_instanced_mesh, instance_counts, instance_joint_bases,
-            member_joint_bases,
+            draw_instanced_mesh, group_world, instance_counts, member_joint_bases,
         )
         # The members' world matrices are stacked once for the group, which lasts while the casters stand still.
-        world = group.world
-        if world is None:
-            from OpenGLContext.passes.instancing import instance_matrices
-            world = group.world = instance_matrices(group.members, index=2)
-        modelviews = np.matmul(world, np.asarray(light_view, dtype='f'))
+        modelviews = np.matmul(group_world(group), np.asarray(light_view, dtype='f'))
         if not len(modelviews):
             return
-        bases = instance_joint_bases(self, group)
+        bases = self._jointBases(group)
         # projectionMatrix (light proj) is consumed; modelViewMatrix is ignored
         # under instancing but set for completeness.
         shader.set_matrices(modelviews[0], self.projection, program=depth_prog)
@@ -1387,6 +1387,28 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 # reads a per-instance joint base nothing has bound.
                 skinning(None, program=depth_prog)
 
+    def _beginDepthFrame(self) -> None:
+        """Forget where the frame's figures read their joints: the next frame poses them again."""
+        self._depth_bases = None
+
+    def _jointBases(self, group: Any) -> Optional[dict[Any, int]]:
+        """Where each member of a depth group reads its joints, asked once a frame for the casters a group was cut from.
+
+        Every view of a frame draws some of the same figures, so the palette ranges of all of them are claimed
+        and written once, through the group of the frame's casters, and each view's group reads them.
+        """
+        from OpenGLContext.passes import instancing
+        owner = group.master if group.master is not None else group
+        held = self._depth_bases
+        if held is None:
+            held = self._depth_bases = {}
+        found = held.get(id(owner))
+        if found is None:
+            found = held[id(owner)] = (owner, instancing.instance_joint_bases(self, owner))
+        if found[1] is None and owner is not group:
+            return instancing.instance_joint_bases(self, group)
+        return found[1]
+
     def _depthGrouping(self, toRender: list) -> tuple[list, list]:
         """Partition depth casters into instanced groups + singles.
 
@@ -1410,19 +1432,56 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         hit: Optional[tuple[list, list]] = cache.get(key)
         if hit is not None:
             return hit
-        from OpenGLContext.passes.instancing import build_instance_groups
-        batch_key, instanceable = self.batchingFunctions()
-        clip_apart = getattr(self, 'clipApart', None)
-        result = build_instance_groups(
-            list(toRender), min_instances=self.instanceMinimum(),
-            key=batch_key, instanceable=instanceable,
-            apart=clip_apart if getattr(self, 'clipPlanes', None) else None)
+        result = self._subsetGrouping(toRender)
+        if result is None:
+            from OpenGLContext.passes.instancing import build_instance_groups
+            batch_key, instanceable = self.batchingFunctions()
+            clip_apart = getattr(self, 'clipApart', None)
+            result = build_instance_groups(
+                list(toRender), min_instances=self.instanceMinimum(),
+                key=batch_key, instanceable=instanceable,
+                apart=clip_apart if getattr(self, 'clipPlanes', None) else None)
         # Only a few distinct caster sets exist per frame (one per shadow-casting
         # light); clear rather than grow unbounded if the scene churns.
         if len(cache) >= 8:
             cache.clear()
         cache[key] = result
         return result
+
+    def _subsetGrouping(self, toRender: list) -> Optional[tuple[list, list]]:
+        """The grouping of some of the frame's casters, cut from the grouping of all of them.
+
+        A cube face or a cascade draws the casters that reach it, a few of the frame's thousands. Grouping
+        them again for each view repeats work that the frame's own grouping holds: a member's group is the
+        one it was in, and its world matrix and joint base are the ones already made. None where ``toRender``
+        is the frame's casters, or holds a record that is not one of them.
+        """
+        pool = getattr(self, '_toRender_cache', None)
+        if not pool or toRender is pool:
+            return None
+        stamp = (self._caster_version, getattr(self, 'clipPlanes', None))
+        held = self._depth_pool_index
+        if held is None or held[0] is not pool or held[1] != stamp:
+            groups, singles = self._depthGrouping(pool)
+            places: dict[int, tuple[int, int]] = {}
+            for number, group in enumerate(groups):
+                for row, record in enumerate(group.members):
+                    places[id(record)] = (number, row)
+            for record in singles:
+                places[id(record)] = (-1, 0)
+            held = self._depth_pool_index = (pool, stamp, groups, places)
+        groups, places = held[2], held[3]
+        rows: dict[int, list[int]] = {}
+        loose = []
+        for record in toRender:
+            place = places.get(id(record))
+            if place is None:
+                return None
+            if place[0] < 0:
+                loose.append(record)
+            else:
+                rows.setdefault(place[0], []).append(place[1])
+        return [groups[number].subset(chosen) for number, chosen in sorted(rows.items())], loose
 
     def _renderDepth(self, toRender: list, light_view: np.ndarray,
                      light_proj: np.ndarray,
