@@ -1301,3 +1301,29 @@ the capture is not repeatable; the tests that pin the light rows, the listing, t
   recording; the mesh pool measured slower and was dropped.
 - Shadow cascades and spot lights still key their maps on the whole caster set.
 - Light merging with distance-based detail is not built; lights are no longer the dominant cost.
+
+## 2026-12-18: the gather of a scene with burning emitters
+
+The GL gather stage (`FlatPass.gatherPaths`) cost about 3 ms at lane, ring and hearth.  The town's 114 flame emitters (swarms now) answered
+a new `AABoundingBox` from `boundingVolume` on every ask, so the walk held none of their entries (`kept` is false while the node's cached
+volume is not the volume it answered) and made a new `GatheredPaths` each frame, which dropped everything derived from the last one.
+
+`ParticleEmitter.boundingVolume` answers the node's cached volume, made with a quarter of its own size added on each side
+(`VOLUME_SLACK`), as the same object while the reach and the living particles stay inside it.  `_fit_volume` runs where the pool changes
+(`simulate`, `burst_at`, `restart`, `Swarm.advance`, the swarm's roster) and drops the volume where the pool has left it or fills under a
+quarter of it (`VOLUME_SHRINK`), so the walk, which no longer asks a kept entry, is asked again for exactly the frames that need it.
+`tests/unit/test_frame_cost_particles.py` holds that a walk of burning emitters is the walk it made and asks no entry again.
+
+Measured with `stage.py` (the GL stage timings of the slice at 3840x2160 offscreen on EGL, under `flock /tmp/gpu.lock`), `vk-spike`
+d4b7cf9e against the branch, alternating, two runs each, the mean of the two, in milliseconds.  Load was 2 to 5 and `gpu_busy_percent` 3
+to 54 before each run:
+
+| Camera | gatherPaths, base | gatherPaths, branch | OnDraw, base | OnDraw, branch |
+|---|---|---|---|---|
+| lane | 3.33 | 0.29 | 22.2 | 18.2 |
+| ring | 3.17 | 0.29 | 16.8 | 12.8 |
+| fields | 0.96 | 0.04 | 5.9 | 5.3 |
+| wood | 0.03 | 0.03 | 4.5 | 4.7 |
+| hearth | 2.81 | 0.21 | 21.0 | 15.1 |
+
+Hearth's two branch runs read 12.8 and 17.4 ms of OnDraw; the others agree within 1 ms.
