@@ -936,3 +936,96 @@ stepped), `tests/unit/test_particles.py` (the throttle, the radius on screen, th
   (`shading_lights()` runs over 997 lights three times a frame).
 - The lane's Vulkan frame has a 48 ms maximum in 425 frames in one run and no frame over twice the median in the others; no dip to
   15 fps appeared with the GPU idle.
+
+## Emitters gathered by look, and the walk of a streamed town (2026-12-18, second pass)
+
+The target for the hero town is 60 fps on both APIs at the lane, the ring street and the hearth at 4K with the `slice-view` settings,
+with room left for animated characters, simulation and combat. This pass takes the particle emitters, the Vulkan main-thread frame and
+the frames that stutter while a camera walks through streaming tiles. It builds on the section above (`vk-spike-perf` 7466c8db).
+
+### What changed
+
+- Emitters of one look are one swarm (`scenegraph/particleswarm.py`). Four or more emitters drawn in a frame that share their look
+  (`ParticleEmitter.swarmKey`: the fields that shape a particle, a world-space emitter with no `source`, `physics` or `colorRamp`)
+  are replaced in that frame's draw by a `Swarm`, a node holding the particles of all of them in one `ParticlePool`. Each member emits
+  from where it stands (`ParticlePool.emit_many`, rows of one array: counts, positions, cone directions), the swarm is stepped and
+  uploaded once, and it is drawn in one instanced draw. On GL the swarm replaces its members in
+  `FlatPass.shaderRenderTransparent` (a record at the mean depth of the members); on WebGPU and Vulkan `WebGPUPass.node_draws` asks
+  `swarms_of(pass).gather_nodes`. A swarm's step rule is the emitters' (`StepThrottle`), measured by its nearest member, and
+  the first step of each drawer is staggered so far systems do not all step on one frame. The roster of a swarm (members, their
+  matrices, rates and owed particles) is kept while no member's fields or path matrix change, so a still frame costs one
+  comparison per member.
+- The lane has 114 emitters in 8 swarms of 38, 15, 10, 10, 8, 8, 8 and 7 members and about 10 emitters left single or in pairs, so
+  18 drawers where there were 114. The settled picture at 1920 x 1080 after 240 frames is byte-identical before and after at the
+  lane and the hearth, GL and Vulkan.
+- A node that chooses its rendered children (a `LOD`, a `Switch`) has the children it chose walked as a part of their own
+  (`webgpuscene._selection`, `_renewed`). A town is one streamed tile of 2,249 shapes with 378 `LOD` nodes: any one changing level
+  re-walked the whole tile (7.3 ms, 257 times in 30 s of walking). It now walks the level it changed to. Parts are merged sixteen at
+  a time (`webgpuscene.BUNCH`) and `_chosen` slices the kept answers of the candidates no field announces, so a change remakes the
+  lists of its own bunch. `SceneWalk.walked` on the frames that had a level change: 8.0 ms, now 2.0 ms.
+
+### Numbers
+
+Median frame time in ms, a pair of runs back to back on the 8060S offscreen (EGL for GL, `OPENGLCONTEXT_BACKEND=offscreen` for
+Vulkan), 4K, `slice-view` settings. `vk-spike` 9ed7ec12 against `vk-spike-perf` 7459f8f4. Other agents were running on the machine
+(load 1.8 to 6, `gpu_busy_percent` 48 to 81 at the start of the runs after the first), so the figures carry that noise; the pairs
+were taken one after the other for each camera.
+
+| camera | GL before | GL after | Vulkan before | Vulkan after |
+| --- | --- | --- | --- | --- |
+| lane | 73.5 | 34.8 | 27.3 | 18.2 |
+| ring | 96.5 | 20.3 | 19.0 | 16.6 |
+| fields | 8.0 | 5.8 | 11.3 | 11.8 |
+| wood (forest edge) | 5.2 | 4.1 | 7.6 | 7.6 |
+| hearth (inside the tavern) | 71.1 | 21.9 | 18.8 | 17.6 |
+
+Gap to 16.6 ms (60 fps), after: Vulkan lane +1.6, ring 0.0, hearth +1.0; GL lane +18.2, ring +3.7, hearth +5.3. The Vulkan
+p95 is 22.7 ms at the lane and 20.4 ms at the hearth, and no frame is over twice the median standing at a camera. GL's remainder is
+in the opaque pass (12.0 ms at the lane for 551 draws), the lights (`setupViewLighting` and `setupShaderLights`, 6.2 ms at the lane)
+and the gather (4.3 ms); those are the GL pass's own and are not changed here. The swarms took the lane's transparent stage on GL
+from 12.6 to 5.1 ms.
+
+Vulkan at the lane, ms of main-thread time per stage on a standing camera, after the swarms: `draw_frame` 18.0, `prepare` 11.3,
+`node_draws` 4.2 to 4.6 (18 drawers, 3.9 to 4.2 of it in `ParticleDrawer.draws`, of which stepping 2.0 to 2.3 and the swarms'
+`advance` 1.1 to 1.4), `shape_draws` 1.6 to 1.9, `upload_rays` 1.1 to 1.5, the scene walk 0.85, `level_walk` 0.76, `plan_shadows`
+0.66, `collapse` 0.63; encode and submit about 5.5 together. No item is above a quarter of the frame.
+
+### The walk
+
+Standing at a camera there is no stutter. Walking the route `0.2,4.2,153` to `0,4.2,10` at 3 m/s (`--walk-route`), the
+median is 15.1 to 15.8 ms and about 9 percent of frames (one in eight, 33 to 48 ms) are slow. Per-stage means of the slow frames against the
+fast ones before the walk change: `level_walk` 8.1 against 0.5, `plan_shadows` 9.4 against 1.5, `upload_rays` 4.6 against 1.3,
+`shape_draws` 3.8 against 1.8. The scene walk part is fixed (`level_walk` 1.9 on the slow frames). The rest happens on the frames whose set of shadow casters differs
+from the last frame's (about 200 of 1,940 asked, by one to six casters, as shapes are made and enter the static store every `HOLD_EVERY`
+(8) frames), and each consumer of the set of shapes remakes what it holds over all of them: the shadow casters (`caster_records` over
+the 695 casters that are not in the store, then `steady_columns` and `caster_arrays`), the ray block and the shape draws. `OPENGLCONTEXT_LEVEL_INTERVAL=3` (choosing levels every third frame)
+left the number of slow frames unchanged (127, 138 at 3, 152 at 4), so level changes are not what triggers them, and the option was not kept.
+
+The startup loads (the first 12 s) are separate: `VulkanDevice.__init__`, `picture_texture`, `rayjoin` and `acceleration._create`
+stall for 100 to 976 ms each.
+
+### Tests
+
+- `tests/unit/test_particle_swarm.py`, `TestEmittersOfOneLook` in `tests/unit/test_x3d_particles_gl.py` and in
+  `tests/unit/test_webgpu_particles.py`, and `TestEmissionFromManyPlaces` in `tests/unit/test_particles.py`: which emitters gather, what the swarm emits, adopts and
+  steps, that a member that moves, is edited or leaves is followed, that a swarm is drawn once for its members, and the throttle.
+- `TestALevelChangingWalksOnlyTheLevel` in `tests/unit/test_webgpu_scene_walk.py`: a building changing level in a tile of forty visits the
+  new level's nodes and no other (counted by `ChildrenTypedField.byType`), the walk after any sequence of level changes is the walk
+  made afresh, bunches of 2, 3 and 16.
+
+- `tests/unit/test_webgpu_ambient_occlusion_frame.py` draws its frames settled (`settled_image`): the first frame of a context holds
+  the shapes made so far, so a single drawn frame was a picture of how far the pass had got.
+
+The unit suite on 7459f8f4 plus that change: 29,757 passed in the parallel pass, 25 in the serial pass (8 skipped under llvmpipe, which the
+timing tests do not accept). The five failures and two errors of the parallel pass were the host's Wayland compositor going away during the run
+(the socket refuses connections; two workers died with it) and the worktree's script subprocess importing the main checkout's engine
+for `water_demo`; the tests that need a desktop GL context pass under Xvfb with llvmpipe, and `water_demo` with `PYTHONPATH` set to the worktree.
+
+### What is left
+
+- Vulkan at the lane is 18.2 ms and at the hearth 17.6. A further 2 ms comes from the per-item cost of loose shapes (`shape_draws`
+  evaluates the 218 loose draws each frame; `upload_rays` and `plan_shadows` re-read them), from the 18 particle drawers and the swarms'
+  per-step NumPy calls (about 0.15 ms a swarm), or from stepping and sorting on the GPU.
+- The hold frame: making the shadow casters, the ray block and the shape draws incremental over the set of shapes would remove the
+  slow frame of the walk (+15 ms every eighth frame). The caster records of the shapes outside the store are the largest part (40 percent).
+- GL at the lane needs 18 ms more: opaque, lights, gather and shadows, the GL pass's own.
