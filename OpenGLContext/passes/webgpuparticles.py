@@ -32,7 +32,7 @@ from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.scenegraph.instancedgl import rgba_image
 from OpenGLContext.scenegraph.particles import (
-    CORNERS, DRAWS, WIDE_LINE, BLENDED_CUTOFF, MAX_FRAMES, OPAQUE_CUTOFF, SHAPES, ParticleLook, blend_factors, sprite_source)
+    CORNERS, DRAWS, FAR_INTERVAL, FAR_PIXELS, WIDE_LINE, BLENDED_CUTOFF, MAX_FRAMES, OPAQUE_CUTOFF, SHAPES, ParticleLook, blend_factors, screen_radius, sprite_source)
 from OpenGLContext.scenegraph.particlesim import INSTANCE_FLOATS
 
 __all__ = ['ParticleDrawer']
@@ -65,10 +65,6 @@ class _Picture:
             mip_levels=None if sampler.mips else 1)
 
 
-#: A system whose reach is under this many pixels of radius on screen is stepped every :data:`FAR_INTERVAL` frames.
-FAR_PIXELS = 150.0
-#: The frames between the steps of a system small on screen.
-FAR_INTERVAL = 3
 
 
 class ParticleDrawer(NodeDrawer):
@@ -280,18 +276,16 @@ class ParticleDrawer(NodeDrawer):
         else:
             centre, radius = sphere(matrix)
             self._sphere = (matrix, self._steps, centre, radius)
-        model_view, planes, scale = frame.shared('particle-view-volume', lambda: self.view_volume(frame))
+        model_view, planes = frame.shared('particle-view-volume', lambda: self.view_volume(frame))
         if np.any(planes[:, :3] @ centre + planes[:, 3] < -radius):
             return 0.0
-        depth = max(-float(centre @ model_view[:3, 2] + model_view[3, 2]), float(radius), 1e-6)
-        return float(radius * scale / depth)
+        return screen_radius(centre, radius, model_view, frame.projection, frame.size[1])
 
     @staticmethod
-    def view_volume(frame: NodeFrame) -> tuple[np.ndarray, np.ndarray, float]:
-        """The camera, the planes of what it shows and the pixels one unit of radius at one unit of depth spans: what a system's sphere is measured against."""
+    def view_volume(frame: NodeFrame) -> tuple[np.ndarray, np.ndarray]:
+        """The camera and the planes of what it shows: what a system's sphere is measured against."""
         model_view = np.asarray(frame.model_view, np.float64)
-        return (model_view, webgpustore.frustum_planes(model_view, frame.projection),
-                abs(float(frame.projection[1][1])) * frame.size[1] / 2.0)
+        return model_view, webgpustore.frustum_planes(model_view, frame.projection)
 
     def draws(self, frame: NodeFrame, path: Any) -> list[NodeDraw]:
         if not getattr(self.node, 'drawn', True):

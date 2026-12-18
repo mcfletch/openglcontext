@@ -852,3 +852,36 @@ class TestStartingOver:
         assert e.particleCount == 0
         e.simulate(0.1)
         assert e.particleCount == 3
+
+
+class TestAStepThrottle:
+    """A system small on screen steps every FAR_INTERVAL-th draw; every other system steps at each draw."""
+
+    def draws(self, pixels, count=9):
+        throttle = particles.StepThrottle()
+        return [throttle.due(pixels) for _ in range(count)]
+
+    def test_a_system_large_on_screen_steps_at_every_draw(self):
+        assert all(self.draws(particles.FAR_PIXELS))
+
+    def test_a_system_with_no_known_size_steps_at_every_draw(self):
+        assert all(self.draws(None))
+
+    def test_a_small_system_steps_at_the_first_draw_and_then_every_third(self):
+        assert self.draws(10.0) == [True, False, False] * 3
+
+    def test_a_system_that_grows_steps_at_once(self):
+        throttle = particles.StepThrottle()
+        assert [throttle.due(10.0), throttle.due(10.0), throttle.due(500.0)] == [True, False, True]
+
+    def test_the_radius_on_screen_follows_the_distance(self):
+        view = np.eye(4)
+        projection = np.diag([1.0, 2.0, 1.0, 1.0])
+        near = particles.screen_radius(np.array([0.0, 0.0, -10.0]), 1.0, view, projection, 100.0)
+        far = particles.screen_radius(np.array([0.0, 0.0, -20.0]), 1.0, view, projection, 100.0)
+        assert near == pytest.approx(10.0)
+        assert far == pytest.approx(5.0)
+
+    def test_a_sphere_holding_the_eye_fills_the_view_it_is_in(self):
+        radius = particles.screen_radius(np.zeros(3), 2.0, np.eye(4), np.diag([1.0, 1.0, 1.0, 1.0]), 100.0)
+        assert radius == pytest.approx(50.0)

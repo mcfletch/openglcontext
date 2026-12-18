@@ -399,6 +399,16 @@ per-frame hook a scenegraph node has. This has two consequences:
 - When no frames are drawn, the simulation stops. An application showing
   effects has to keep requesting frames; the demo does this in ``OnIdle``.
 
+- An emitter whose sphere (:meth:`~OpenGLContext.scenegraph.particles.ParticleEmitter.worldSphere`)
+  has a radius under ``FAR_PIXELS`` (150) pixels on screen steps on every
+  ``FAR_INTERVAL``-th (third) draw and is drawn where the last step left its
+  particles in between; the step after a skipped draw covers the time since the
+  last one. The radius is measured when the emitter is stepped, with the
+  world matrix of its path. An emitter with no path or view to measure in, and
+  one not yet stepped, steps at every draw. ``StepThrottle`` holds the rule
+  and ``screen_radius`` the measure; the WebGPU drawer applies the same
+  constants.
+
 To drive the simulation yourself, from a fixed-tick game loop or a test, call
 ``emitter.simulate(dt, origin=...)``. The draw uses the same method.
 
