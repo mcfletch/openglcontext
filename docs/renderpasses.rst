@@ -711,10 +711,12 @@ the level of detail of the quadrics in a run is worked out in one NumPy call fro
 The shapes drawn this way are those whose geometry says it is one draw of a mesh (``meshDraw(mode)``:
 ``PBRMesh``, the nodes that draw through ``MeshDrawn`` and ``LevelledMesh``, and the swept geometry), with no
 texture layers, generated texture coordinates, wave or skin, and whose appearance brings no program and
-names no blend or depth mode, in a frame with nothing to say for each shape: no picking, zones, scoped lights,
+names no blend or depth mode, in a frame with nothing to say for each shape: no picking, scoped lights,
 local fog, clip planes, baked light grid, views drawn together or tessellated patches,
 and time left in the frame's upload budget. Every other shape, and every shape of a frame that has any of
-those, is drawn through ``Shape.Render``. The first shape each lit program draws in a run is set up as a
+those, is drawn through ``Shape.Render``. A frame with :doc:`zones <zones>` draws from records: the pass
+gives each shape the zones that reach it (``applyZones``) after the program's first shape of the run has set
+them, as ``Shape.Render`` does. The first shape each lit program draws in a run is set up as a
 shape through ``Shape.Render`` is, which leaves the program holding what a frame with nothing per shape needs
 of it.
 

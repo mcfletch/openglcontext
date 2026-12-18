@@ -538,7 +538,9 @@ vertex shader.
 Particles are depth tested but do not write depth, so walls hide them and
 they blend with each other instead of hiding each other. They are drawn in
 the transparent pass, after opaque geometry (see :doc:`renderpasses`), and
-are never drawn into a shadow map.
+are never drawn into a shadow map. A ``ParticleEmitter`` has ``castShadow``
+False: its bounding volume follows its living particles and changes every
+frame, and a caster whose volume changes redraws the shadow maps it is in.
 
 Blending is additive by default, which suits effects that give off light:
 fire, sparks, explosions, muzzle flashes. ``blending='alpha'`` suits effects
