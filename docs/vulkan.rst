@@ -1687,14 +1687,17 @@ The ladder predicts a climb by the times beside ``full``. They are from ``oglc-s
 at ``full`` differ by 0.9. The ``distant`` rung's time is from the same view at 1920 by 1080 with no ray queries, fog or weather on
 the 8060S, where merging took a frame from 9.8 to 6.9 ms.
 
-The target is 15 ms of GPU time, a 60 Hz frame with 1.7 ms to spare. An application sets another on the pass, and ``dynamicResolution``
-follows it:
+The target is 15 ms of GPU time, a 60 Hz frame with 1.7 ms to spare. ``qualityTarget`` (``OPENGLCONTEXT_QUALITY_TARGET_MS``, milliseconds,
+1 to 1000) sets another, and ``dynamicResolution`` follows it:
 
 .. code-block:: python
 
-   from OpenGLContext.passes.renderpass import webgpu_pass
+   ContextDefinition(api='vulkan', qualityLadder=True, qualityTarget=10.0)
 
-   webgpu_pass(context).quality_ladder.target_milliseconds = 30.0
+A ladder spends the GPU time a change saves: a frame that takes 12 ms under a 15 ms target climbs a rung until it takes 13 to 15. A measurement
+of a change to the GPU cost of a frame therefore pins the rung, with a ``qualityTarget`` that no frame reaches (100), or reports the GPU time
+beside the rung the frame was drawn on. ``webgpu_pass(context).quality_ladder.target_milliseconds`` sets the target on a running pass
+and outranks the field.
 
 * A frame is timed on the GPU from its first command to its last. A time arrives two or three frames after the frame it is of.
 * 6 times in a row over the target move the ladder down, to the first rung whose predicted time fits.

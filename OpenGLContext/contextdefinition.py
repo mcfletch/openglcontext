@@ -690,6 +690,11 @@ class ContextDefinition( node.Node ):
     #: it is, and a run whose frames are read back is drawn at full quality. See docs/vulkan.rst#vulkan-quality-ladder.
     qualityLadder = field.newField( "qualityLadder", "SFBool", 1,
                                     lambda: renderoptions.option_default('qualityLadder'))
+    #: The milliseconds of GPU time a frame is to take while ``qualityLadder`` runs: the ladder gives way a step at a time while a frame takes
+    #: longer, and ``dynamicResolution`` aims at the same time (env: OPENGLCONTEXT_QUALITY_TARGET_MS). Where it is not assigned and the
+    #: shell names none, the target is 15. See docs/vulkan.rst#vulkan-quality-ladder.
+    qualityTarget = field.newField( "qualityTarget", "SFFloat", 1,
+                                    lambda: renderoptions.option_default('qualityTarget'))
     #: The pixels one run of the lit surfaces' fragment shader covers: "1x1" every pixel, "2x1" a pair side by side or
     #: "2x2" four, with depth and edges still at every pixel. It acts on the opaque surfaces of a frame that traces its
     #: shadows, on a Vulkan device with pipeline fragment shading rates (env: OPENGLCONTEXT_LIT_SHADING_RATE).
@@ -907,6 +912,7 @@ class ContextDefinition( node.Node ):
         'rayTracedGICell': {'label': 'Traced bounce cache cell', 'minimum': 0.25, 'maximum': 16.0, 'step': 0.25, 'suffix': ' m'},
         'rayTracedGIFar': {'label': 'Traced bounce cache distance', 'minimum': 0.0, 'maximum': 100.0, 'step': 1.0, 'suffix': ' m'},
         'screenSpaceReflections': {'label': 'Screen-space reflections'},
+        'qualityTarget': {'label': 'Quality target (ms of GPU time)', 'minimum': 1.0, 'maximum': 100.0, 'step': 0.5},
         'ssrMaxRoughness': {'label': 'Reflection roughness limit', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.05},
         'probeGrid': {'label': 'Light-probe grid'},
         'volumetricFog': {'label': 'Volumetric fog'},
@@ -950,7 +956,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'litShadingRate', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'drawRuns', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'qualityTarget', 'litShadingRate', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'drawRuns', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

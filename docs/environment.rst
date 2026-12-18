@@ -207,6 +207,11 @@ Choosing the renderer
      - ``0``
      - The default of the definition's ``qualityLadder``: an ``api='vulkan'`` context lowers settings while the GPU takes longer than
        its frame time. See :ref:`vulkan-quality-ladder`.
+   * - ``OPENGLCONTEXT_QUALITY_TARGET_MS``
+     - milliseconds, 1 to 1000
+     - ``15``
+     - The default of the definition's ``qualityTarget``: the GPU time per frame that the quality ladder and dynamic resolution aim at.
+       See :ref:`vulkan-quality-ladder`.
    * - ``OPENGLCONTEXT_LIT_SHADING_RATE``
      - ``1x1``, ``2x1`` or ``2x2``
      - ``1x1``
