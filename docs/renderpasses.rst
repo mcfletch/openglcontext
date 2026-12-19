@@ -803,10 +803,24 @@ runs temporal visibility. The mirrors of a frame with planar reflections are dra
 ``drawRuns=False`` draws every frame that way.
 
 A run costs about what one draw costs, so the saving is in the number of groups of draws that share their texture binds and
-program state, not in the number of draws. On a Radeon 8060S at 3840 by 2160, a street scene of 688 shapes went from 486 draws
-to 168 and from 17.5 to 15.7 ms of ``OnDraw``; two scenes of 385 and 502 shapes went from 340 and 362 draws to 128 and 157
-with no change in the frame time. ``meshPool`` and ``materialPool`` are off by default, and an application sets both to have
-runs.
+program state, not in the number of draws. On a Radeon 8060S at 3840 by 2160, three scenes of 385 to 688 shapes went from 486, 340
+and 362 draws to 177, 129 and 158, and from 14.7, 10.2 and 17.3 ms of ``OnDraw`` to 13.7, 9.6 and 15.2; two scenes of 85 and 41 shapes
+read 0.15 ms slower. ``meshPool`` and ``materialPool`` are off by default, and an application sets both to have runs.
+
+.. _depth-runs:
+
+Shadow depth runs
+~~~~~~~~~~~~~~~~~
+
+The depth pass of a shadow map draws the casters that are in a mesh pool the same way: the casters of one pool are one
+``glMultiDrawElementsBaseVertex`` call, and the position-only depth program reads each draw's light-space modelview from
+the draw records by ``gl_DrawIDARB`` (``shadow_depth.vert``, :mod:`OpenGLContext.passes.depthruns`). The same ``drawRuns``
+switch and driver requirements apply, and at least four casters are in pools before it is used. A caster that is
+skinned, moved as water, in no pool or an instanced group is drawn as before, as is every caster of a pass with clip
+planes, view copies or a stereo pair.
+
+The depth pass of a moving camera draws every caster in view for each cascade it renders, so it is where a walking
+player's frame spends its time in shadows; a still camera reuses its shadow maps.
 
 .. _draw-cost:
 

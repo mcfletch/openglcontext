@@ -568,6 +568,27 @@ class TestJointBasesAreClaimedOncePerFrame:
 
         assert [figure.claims for figure in figures] == [2, 2]
 
+    def test_the_colour_pass_reads_the_claims_the_shadow_views_made(self, palette):
+        figures = [_Figure(10 * number) for number in range(4)]
+        master = self._crowd(figures)
+        m = ShadowMapMixin()
+        m._beginDepthFrame()
+        m._jointBases(master.subset([0, 1, 2]))
+
+        seen = inst.instance_joint_bases(m, self._crowd(figures))
+
+        assert [figure.claims for figure in figures] == [1, 1, 1, 1]
+        assert seen == {figure: figure.base for figure in figures}
+        assert len(palette.written) == 1
+
+    def test_a_pass_that_keeps_no_claims_claims_the_group_itself(self, palette):
+        figures = [_Figure(10 * number) for number in range(3)]
+
+        seen = inst.instance_joint_bases(types.SimpleNamespace(), self._crowd(figures))
+
+        assert [figure.claims for figure in figures] == [1, 1, 1]
+        assert seen == {figure: figure.base for figure in figures}
+
     def test_a_group_of_geometry_without_joints_has_no_bases(self, palette):
         group = self._crowd([_Figure(0)])
         group.geometry = types.SimpleNamespace()
@@ -1037,6 +1058,7 @@ class TestPointMapOfCastersInReach:
     def _draw(self, m):
         path = self.path = getattr(self, 'path', None) or _StablePointPath(np.eye(4))
         path[0].radius = self.radius
+        m._caster_poses = m._casterPoses(m._toRender_cache)   # what _refreshCasterData does at the start of a frame
         return m._renderPoint(path, path[0], 0, 0, CAPS)
 
     def test_a_caster_past_the_radius_moving_leaves_the_cube(self):
@@ -1092,6 +1114,42 @@ class TestPointMapOfCastersInReach:
         self._draw(m)
 
         assert self.depths == 6
+
+    def test_the_casters_inside_the_radius_are_found_once_while_nothing_moves(self, monkeypatch):
+        m = self._mixin()
+        asked = []
+        real = ShadowMapMixin._beyondReach
+        monkeypatch.setattr(ShadowMapMixin, '_beyondReach', staticmethod(lambda boxes, reach: asked.append(1) or real(boxes, reach)))
+
+        for _ in range(4):
+            self._draw(m)
+
+        assert len(asked) == 1
+
+    def test_the_casters_inside_the_radius_are_found_again_for_a_light_that_moves(self, monkeypatch):
+        m = self._mixin()
+        asked = []
+        real = ShadowMapMixin._beyondReach
+        monkeypatch.setattr(ShadowMapMixin, '_beyondReach', staticmethod(lambda boxes, reach: asked.append(1) or real(boxes, reach)))
+        self._draw(m)
+        self.radius = 20.0
+
+        self._draw(m)
+
+        assert len(asked) == 2
+
+    def test_the_casters_inside_the_radius_are_found_again_when_a_caster_moves(self, monkeypatch):
+        m = self._mixin()
+        asked = []
+        real = ShadowMapMixin._beyondReach
+        monkeypatch.setattr(ShadowMapMixin, '_beyondReach', staticmethod(lambda boxes, reach: asked.append(1) or real(boxes, reach)))
+        self._draw(m)
+        self.near = self._at(-4.0)
+        self._place(m)
+
+        self._draw(m)
+
+        assert len(asked) == 2
 
     def test_a_light_without_a_radius_follows_the_whole_scene(self):
         m = self._mixin(radius=float('inf'))
@@ -1742,3 +1800,105 @@ class TestCascadeLayersFollowTheirCasters:
 
         assert near_proj not in [proj for _occ, proj in self.drawn]
         assert 0 < len(self.drawn)
+
+
+class TestCastersWithinAView:
+    """The casters a view keeps are the boxes not wholly behind a plane of its frustum."""
+
+    @staticmethod
+    def _scene(count=60, seed=3):
+        rng = np.random.default_rng(seed)
+        records = []
+        for _ in range(count):
+            moved = np.eye(4)
+            angle = rng.uniform(0, 6.28)
+            moved[:2, :2] = [[np.cos(angle), np.sin(angle)], [-np.sin(angle), np.cos(angle)]]
+            moved[3, :3] = rng.uniform(-30, 30, 3)
+            records.append(_record(moved, AABoundingBox(center=tuple(rng.uniform(-1, 1, 3)), size=tuple(rng.uniform(0.5, 3, 3)))))
+        return records
+
+    @staticmethod
+    def _view():
+        view = np.eye(4)
+        view[3, 2] = -5.0
+        projection = np.array([[1.2, 0, 0, 0], [0, 1.2, 0, 0], [0, 0, -1.02, -1], [0, 0, -2.02, 0]], dtype='d')
+        return view, projection
+
+    def test_the_casters_kept_are_those_a_box_by_box_test_keeps(self):
+        records = self._scene()
+        view, projection = self._view()
+        m = ShadowMapMixin()
+        planes = frustum.Frustum.fromViewingMatrix(dot(view, projection).astype('f'), normalize=1).planes
+        outside = [bool(frustum.boxes_outside(*self._box_of(record), planes)[0]) for record in records]
+
+        kept = m._castersWithin(records, view, projection)
+
+        assert 0 < len(kept) < len(records)
+        assert kept == [record for record, gone in zip(records, outside) if not gone]
+
+    @staticmethod
+    def _box_of(record):
+        volume = record[3]
+        return np.asarray([volume.center]).reshape(1, 3), np.asarray([volume.size]).reshape(1, 3) / 2.0, np.asarray([record[2]])
+
+    def test_the_boxes_of_a_list_are_made_once_while_other_lists_are_asked_about_between(self):
+        records = self._scene()
+        pool, half = records, records[::2]
+        view, projection = self._view()
+        m = ShadowMapMixin()
+
+        first = m._casterBoxes(pool)
+        other = m._casterBoxes(half)
+
+        assert m._casterBoxes(pool) is first
+        assert m._casterBoxes(half) is other
+        assert first is not other
+
+    def test_the_casters_past_a_light_are_found_once_for_all_the_views_of_it(self):
+        records = self._scene()
+        view, projection = self._view()
+        m = ShadowMapMixin()
+        boxes = m._casterBoxes(records)
+        reach = (np.zeros(3), 10.0)
+
+        beyond = boxes.beyond(reach)
+
+        assert boxes.beyond(reach) is beyond
+        assert boxes.beyond((np.zeros(3), 12.0)) is not beyond
+
+
+class TestHeldCasterListsAreLetGo:
+    """A held list keeps its records, and the records their shapes and GL objects: a scene that was replaced is not kept."""
+
+    def test_a_list_read_in_the_last_frame_is_kept_for_this_one(self):
+        records = TestCastersWithinAView._scene(8)
+        m = ShadowMapMixin()
+        m._ageCasterMemos()
+        boxes = m._casterBoxes(records)
+
+        m._ageCasterMemos()
+
+        assert m._casterBoxes(records) is boxes
+
+    def test_a_list_not_read_for_a_frame_is_dropped(self):
+        records = TestCastersWithinAView._scene(8)
+        m = ShadowMapMixin()
+        m._ageCasterMemos()
+        m._casterBoxes(records)
+
+        m._ageCasterMemos()
+        m._ageCasterMemos()
+
+        assert not any(held[0] is records for held in m._caster_boxes)
+
+    def test_the_answer_for_the_lights_of_a_list_not_read_for_a_frame_is_dropped(self):
+        records = TestCastersWithinAView._scene(8)
+        m = ShadowMapMixin()
+        m._toRender_cache = records
+        m._ageCasterMemos()
+        m._castersInReach((np.zeros(3), 10.0))
+
+        m._ageCasterMemos()
+        m._ageCasterMemos()
+
+        assert m._reach_held is None

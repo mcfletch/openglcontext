@@ -869,11 +869,14 @@ def instance_joint_bases(mode: Any, group: Any) -> Optional[dict[Any, int]]:
     already there contributes nothing to it.
 
     Both the colour pass and the shadow depth pass draw a batch, so both come
-    through here; whichever runs first in a frame does the writing and the
-    other finds it done.
+    through here; a pass that keeps the frame's claims (``jointClaims``) claims each
+    figure once for them all, and another claims for the group.
     """
     if getattr(group.geometry, 'skin_joints', None) is None:
         return None
+    claims = getattr(mode, 'jointClaims', None)
+    if claims is not None:
+        return claims().bases_of(mode, group)  # type: ignore[no-any-return] # the pass's claims are untyped here
     from OpenGLContext.scenegraph.skinning import palette_for
     bases: dict[Any, int] = {}
     pending: list = []

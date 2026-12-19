@@ -29,7 +29,7 @@ from OpenGLContext.arrays import dot  # numpy re-export via vrml.arrays star imp
 from OpenGLContext import frustum as frustum_module
 from OpenGLContext import renderoptions
 from OpenGLContext.scenegraph import light as light_module
-from OpenGLContext.passes import shadowmath, shapestate
+from OpenGLContext.passes import depthruns, shadowmath, shapestate
 from OpenGLContext.passes.shadowmath import SPOT_FOV_MARGIN
 from OpenGLContext.passes.shadowmath import (
     SHADOW_DEPTH_BIAS, SHADOW_MAX_RESOLUTION, SHADOW_POLYGON_OFFSET_FACTOR, SHADOW_POLYGON_OFFSET_UNITS, SHADOW_MIN_RESOLUTION, casts_shadow, light_depth_bias,
@@ -100,7 +100,7 @@ def _local_box(volume: Any, box_visible: Any) -> Optional[tuple[Any, Any]]:
 class _CasterBoxes:
     """The boxes of a list of casters' volumes: which records they are, and each box's centre, half-extents and world matrix"""
 
-    __slots__ = ('boxed', 'centres', 'halves', 'matrices', 'others')
+    __slots__ = ('_beyond', '_placed', 'boxed', 'centres', 'halves', 'matrices', 'others')
 
     def __init__(self, boxed: list[int], others: list[int], centres: Any, halves: Any, matrices: Any) -> None:
         #: The positions of the records whose volume is a box.
@@ -108,6 +108,30 @@ class _CasterBoxes:
         #: The positions of the records whose volume is another kind, asked for itself.
         self.others = others
         self.centres, self.halves, self.matrices = centres, halves, matrices
+        self._placed: Optional[tuple[np.ndarray, np.ndarray]] = None
+        self._beyond: dict[tuple[bytes, float], np.ndarray] = {}
+
+    @property
+    def placed(self) -> tuple[np.ndarray, np.ndarray]:
+        """The boxes carried into world space, for :func:`~OpenGLContext.frustum.placed_boxes_outside`: made once, as the casters stand"""
+        if self._placed is None:
+            self._placed = frustum_module.place_boxes(self.centres, self.halves, self.matrices)
+        return self._placed
+
+    def beyond(self, reach: tuple[np.ndarray, float]) -> np.ndarray:
+        """Which of the boxes lie wholly farther from a light's position than its radius; made once for each light
+
+        Each box is its world axis-aligned extent: the centre moved by the matrix, the half sizes
+        spread by the matrix's absolute rotation and scale.
+        """
+        position, radius = reach
+        key = (np.asarray(position, dtype='d').tobytes(), float(radius))
+        found = self._beyond.get(key)
+        if found is None:
+            centres, axes = self.placed
+            gap = np.maximum(np.abs(centres - np.asarray(position, dtype='d')) - np.abs(axes).sum(axis=1), 0.0)
+            found = self._beyond[key] = np.asarray(np.einsum('ni,ni->n', gap, gap) > radius * radius)
+        return found
 
 
 class _JointClaims:
@@ -186,12 +210,18 @@ class _ReachState:
         self.extra = extra
 
     def __eq__(self, other: object) -> bool:
-        return (isinstance(other, _ReachState) and len(self.objects) == len(other.objects)
+        return (other is self) or (isinstance(other, _ReachState) and len(self.objects) == len(other.objects)
                 and all(map(operator.is_, self.objects, other.objects))
                 and self.poses == other.poses and self.extra == other.extra)
 
     __hash__ = None  # type: ignore[assignment]  # compared by what it holds, never a key
 
+
+#: The most lights whose reach answers are kept for one caster set.
+_MOST_REACHES = 64
+
+#: The most caster lists whose boxes are kept: the frame's pool, what the camera sees and what each light and view keep of them.
+_MOST_BOX_LISTS = 8
 
 #: The eight corners of the cube of half-side 1 about the origin.
 _CUBE_CORNERS = np.array([[x, y, z] for x in (-1.0, 1.0) for y in (-1.0, 1.0) for z in (-1.0, 1.0)])
@@ -277,8 +307,13 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     #: the same object while its shape is unchanged, so this is worked out
     #: once per shape rather than once per light per frame.
     _local_boxes: Optional[dict[int, tuple[Any, Any]]] = None
-    #: The caster list :meth:`_casterBoxes` last made arrays for, with them.
-    _caster_boxes: Optional[tuple[list, _CasterBoxes]] = None
+    #: What :meth:`_castersInReach` last answered, by light: ``(pool, _caster_version, _caster_poses, answers)``.
+    #: The last item is the frame it was last read in, in a list so a read can set it.
+    _reach_held: Optional[tuple[list, int, tuple, dict[tuple[bytes, float], Any], list[int]]] = None
+    #: The caster lists :meth:`_casterBoxes` last made arrays for, each with them and the frame it was last read in.
+    _caster_boxes: list[tuple[list, _CasterBoxes, list[int]]] = []
+    #: Counts the frames whose shadow pass has begun; what a held answer's last read is compared with by :meth:`_ageCasterMemos`.
+    _shadow_frames = 0
     #: The occluder list :meth:`_casterCorners` last made corners for, with them.
     _caster_corners: Optional[tuple[list, tuple[list[int], list[int], Optional[np.ndarray]]]] = None
     #: What each individual caster's geometry came out as, so that one thing
@@ -334,7 +369,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     _depth_group_memo: Optional[Any] = None
     #: The frame's casters, what their grouping was made for, the grouping's groups and where each record is in them.
     _depth_pool_index: Optional[tuple[list, tuple, list, dict[int, tuple[int, int]]]] = None
-    #: The palette ranges the frame's figures were claimed into: see :meth:`_jointBases`.
+    #: The palette ranges the frame's figures were claimed into: see :meth:`_jointBases` and :meth:`jointClaims`.
     _depth_bases: Optional['_JointClaims'] = None
 
     # -- public hooks ------------------------------------------------------
@@ -350,6 +385,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         """
         self._shadow_bindings = []
         self._beginDepthFrame()
+        self._ageCasterMemos()
         if not self.use_shadows:
             return
         shader = self.shader_program
@@ -931,12 +967,25 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         pool = getattr(self, '_toRender_cache', None)
         if pool is None:
             return None
+        # The answer is the casters', the poses' and the light's alone, so it is kept for as long as they are the same.
+        held = self._reach_held
+        if held is None or held[0] is not pool or held[1] != self._caster_version or held[2] != self._caster_poses:
+            held = self._reach_held = (pool, self._caster_version, self._caster_poses, {}, [0])
+        held[4][0] = self._shadow_frames
+        key = (np.asarray(reach[0], dtype='d').tobytes(), float(reach[1]))
+        found = held[3].get(key)
+        if found is not None:
+            return found
         boxes = self._casterBoxes(pool)
         inside = np.ones(len(pool), dtype=bool)
         if boxes.boxed:
             inside[np.asarray(boxes.boxed)[self._beyondReach(boxes, reach)]] = False
         records = [pool[index] for index in np.flatnonzero(inside).tolist()]
-        return self._casterWorldGeometry(records)[0], _ReachState(records, self._reachExtra())
+        found = self._casterWorldGeometry(records)[0], _ReachState(records, self._reachExtra())
+        if len(held[3]) >= _MOST_REACHES:
+            held[3].clear()
+        held[3][key] = found
+        return found
 
     def _reachExtra(self) -> Any:
         """What besides the casters a depth map drawn from the casters inside a volume shows: the ClipPlanes and where they are"""
@@ -1067,8 +1116,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             except Exception:
                 keep[index] = True
         if boxes.boxed:
-            outside = frustum_module.boxes_outside(
-                boxes.centres, boxes.halves, boxes.matrices, np.asarray(frust.planes, dtype='d'))
+            outside = frustum_module.placed_boxes_outside(boxes.placed, np.asarray(frust.planes, dtype='d'))
             for index, gone in zip(boxes.boxed, outside.tolist()):
                 keep[index] = not gone
             if reach is not None:
@@ -1081,17 +1129,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
 
     @staticmethod
     def _beyondReach(boxes: '_CasterBoxes', reach: tuple[np.ndarray, float]) -> np.ndarray:
-        """Which of the boxes lie wholly farther from the light than its radius.
-
-        Each box is its world axis-aligned extent: the centre moved by the matrix, the half sizes
-        spread by the matrix's absolute rotation and scale.
-        """
-        position, radius = reach
-        matrices = boxes.matrices
-        centres = np.einsum('ni,nij->nj', np.concatenate([boxes.centres, np.ones((len(boxes.centres), 1))], axis=1), matrices)[:, :3]
-        halves = np.einsum('ni,nij->nj', boxes.halves, np.abs(matrices[:, :3, :3]))
-        gap = np.maximum(np.abs(centres - np.asarray(position, dtype='d')) - halves, 0.0)
-        return np.asarray(np.einsum('ni,ni->n', gap, gap) > radius * radius)
+        """Which of the boxes lie wholly farther from the light than its radius"""
+        return boxes.beyond(reach)
 
     def _casterBoxes(self, toRender: list) -> '_CasterBoxes':
         """The boxes of ``toRender``'s volumes as the arrays a frustum test takes, kept for a list that is held
@@ -1100,9 +1139,10 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         (:meth:`_shadowCasterRecords`), so every cull of it in a frame, and in the frames after,
         reads the arrays made once. A record with no volume is in neither group and is always kept.
         """
-        held = self._caster_boxes
-        if held is not None and held[0] is toRender:
-            return held[1]
+        for held in self._caster_boxes:
+            if held[0] is toRender:
+                held[2][0] = self._shadow_frames
+                return held[1]
         from OpenGLContext.scenegraph.boundingvolume import BoundingBox  # noqa: PLC0415 beside its use
         box_visible = BoundingBox.visible
         known = self._local_boxes
@@ -1133,7 +1173,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 continue
         made = _CasterBoxes(boxed, others, np.asarray(centres), np.asarray(halves),
                             np.asarray(matrices, dtype='d'))
-        self._caster_boxes = (toRender, made)
+        self._caster_boxes = [*self._caster_boxes[-(_MOST_BOX_LISTS - 1):], (toRender, made, [self._shadow_frames])]
         return made
 
     def _castsShadow(self, light_node: Any, caps: ShadowCapabilities) -> bool:
@@ -1603,6 +1643,19 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         return (group.geometry.instanceGPU(self), modelviews,
                 None if bases is None else member_joint_bases(bases, group.members, instance_counts(group.members)))
 
+    def _ageCasterMemos(self) -> None:
+        """Let go of the caster lists that the frame before did not read, and what was worked out from them.
+
+        A held list keeps its records, and the records their shapes and the shapes' GL objects, so a scene that
+        has been replaced is not kept past the frame after it was last drawn.
+        """
+        self._shadow_frames += 1
+        oldest = self._shadow_frames - 1
+        if any(held[2][0] < oldest for held in self._caster_boxes):
+            self._caster_boxes = [held for held in self._caster_boxes if held[2][0] >= oldest]
+        if self._reach_held is not None and self._reach_held[4][0] < oldest:
+            self._reach_held = None
+
     def _beginDepthFrame(self) -> None:
         """Forget where the frame's figures read their joints: the next frame poses them again."""
         self._depth_bases = None
@@ -1616,10 +1669,14 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         """
         if getattr(group.geometry, 'skin_joints', None) is None:
             return None
+        return self.jointClaims().bases_of(self, group)
+
+    def jointClaims(self) -> _JointClaims:
+        """The palette ranges the frame's figures hold, claimed once for the colour pass and every shadow view"""
         claims = self._depth_bases
         if claims is None:
             claims = self._depth_bases = _JointClaims()
-        return claims.bases_of(self, group)
+        return claims
 
     def _depthGrouping(self, toRender: list) -> tuple[list, list]:
         """Partition depth casters into instanced groups + singles.
@@ -1748,7 +1805,10 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 # stacked world matrices.
                 modelviews = (np.asarray([record[2] for record in casters], dtype='f')
                               .reshape(-1, 4) @ light_view).reshape(-1, 4, 4) if casters else ()
-                for record, modelview in zip(casters, modelviews):
+                left = (depthruns.draw_depth_runs(self, shader, depth_prog, casters, modelviews) if casters
+                        else [])
+                for at in left:
+                    record, modelview = casters[at], modelviews[at]
                     self.matrix = modelview
                     # A caster binds whatever program it draws through (a line set
                     # draws through the unlit one and leaves it bound), so the depth
