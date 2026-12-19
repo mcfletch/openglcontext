@@ -24,7 +24,9 @@ from typing import Any, Optional
 import numpy as np
 
 from OpenGLContext.render import draws, resources
-from OpenGLContext.render.device import BufferHint, BufferUsage, IndexFormat, PrimitiveTopology, VertexFormat
+from OpenGLContext.render.device import (
+    BufferHint, BufferUsage, IndexFormat, PrimitiveTopology, VertexAttribute, VertexFormat, VertexLayout,
+)
 
 __all__ = ['DrawQueue', 'MeshPool', 'PoolSet', 'PoolSlot', 'RangeAllocator', 'multi_draw_arguments']
 
@@ -221,6 +223,15 @@ class MeshPool:
             BufferUsage.INDEX, self.index_capacity * INDEX_BYTES, hint=BufferHint.DYNAMIC)
         self.vao.set_index_buffer(self.index_buffer)
         self.vao.unbind()
+
+    def vertex_inputs(self) -> list[tuple[resources.BufferObject, VertexLayout]]:
+        """The pool's vertex buffers with the layout of each, for a mesh that reads them beside inputs of its own
+
+        An instanced run (:mod:`~OpenGLContext.passes.instanceruns`) draws the pool's meshes with per-instance
+        attributes the pool's own vertex array has no place for. Empty until the first mesh is put in.
+        """
+        return [(self.buffers[name], VertexLayout(size * 4, (VertexAttribute(_FLOAT_FORMATS[size], 0, location),)))
+                for name, location, size in self.layout if name in self.buffers]
 
     def draw(self, slots: Sequence[PoolSlot], primitive: int, copies: int = 0) -> None:
         """Draw ``slots``' meshes in one call, with the context current; each ``copies`` times where that is more than 0
