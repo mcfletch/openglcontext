@@ -1575,6 +1575,7 @@ of one is a single caster of a map, recorded with the other single casters, and 
 the mirrors among the shapes (``scene_mirrors``) are kept while the shapes and paths are the objects of the frame before.
 A kept walk asks the ``Switch`` and ``LOD`` nodes in it what they render only after one of them announced a change of choice
 (``SWITCH_CHANGE_SIGNAL``), and asks any other node that chooses its children each frame; a scene of hundreds of ``LOD`` nodes costs no per-node call on a frame in which none changed.
+The nodes that announced since the walk was last current are the ones asked: the walk remembers the senders of the last 4096 announcements, and asks every node it holds where more than that were made since.
 
 A view's walk of its shapes is kept while nothing the store's shapes are drawn from changes
 (:ref:`vulkan-build-pace`), crowds drawn from their columns among them: a frame asks the shapes that are not in the store or a
