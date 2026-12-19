@@ -1390,6 +1390,9 @@ def test_staging_memory_is_made_without_clearing_it(device, monkeypatch):
         return inner(usage, *given, **named)
 
     texture = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST | TextureUsage.COPY_SRC)
+    # The module's device is shared: uploads an earlier test left recording hold staging memory with room to spare.
+    device.timeline.submit([])
+    device.timeline.wait_all()
     device.timeline._free.clear()
     monkeypatch.setattr(device, 'create_buffer', spy)
     picture = np.arange(8 * 8 * 4, dtype=np.uint8).reshape(8, 8, 4)
