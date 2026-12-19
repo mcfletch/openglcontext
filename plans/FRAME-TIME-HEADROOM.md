@@ -2210,3 +2210,11 @@ On the Vulkan ray path the Kitchen's CPU rose from 12.0 to 13.7 to 14.1 ms and t
 - The 3060 Ti worker: the lane, ring and hearth with `OPENGLCONTEXT_RAY_GI=1` and with all four ray options, to see whether the stride's 2.7 ms at the lane holds on a card with hardware ray tracing;
   the crowd street on Vulkan; the GL kitchen with the scene grid, held and while it fills, `TRILINEAR` and `TETRAHEDRAL`.
 - The GTX 1650 worker: GL defaults and the scene grid (held cost, the fill time, the clear-coat room tests), and the crowd on GL and Vulkan.  No ray options there.
+
+### Test not green
+
+`test_vulkan_ray_gi_sponza.py::test_the_bounce_light_of_sponza_is_the_light_the_reference_trace_finds[arcade]` fails on a Vulkan device with hardware ray tracing: the arcade floor reads 1.67 of 255 against
+a reference of 2.59 and a lower bound of 1.70.  It fails the same way at `95c2bbec` (the head of `vk-spike-quality`), at the merge and with the cache stride at 1, so the fixes above do not cause it.
+Bisected on the quality branch, the arcade read 14.3 up to `40dd59b7` and 1.66 from `e467bf79`, which stops the sky's specular light reaching surfaces the bounce light does not see: the arcade is now
+lit by bounce light alone, at a level where the test's slack is a third of the value.  The default draw (one ray for a quarter of the pixels) reads 1.68, four rays or more 1.92, 16 rays 1.90 and the reference's six hits
+2.19 to 2.45, so the default loses 13% to the ray count and a further 22% to light the cache does not carry.  The test skips without a hardware ray-tracing device, which is why a software run does not meet it.
