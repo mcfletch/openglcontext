@@ -1829,7 +1829,7 @@ The lane, ring, fields, wood and hearth (3840 x 2160; frame median, then CPU mea
 
 The lane is 0.2 and 1.4 ms of CPU lower, the ring is within the noise, the fields 0.7 and the hearth 1.2 and 2.7 ms lower; GPU ms are the same (the branch changes none).  The GPU column of
 base round 2 at the ring (11.8) was read at a load of 1.9 with another job on the GPU.  A frame is 16.4 ms at the lane in round 1 and 15.7 in round 2, so the lane is at 60 fps
-on this machine in the branch's better round and 0.6 ms off it in the other; the GPU is 11.1 ms, which leaves it the half of the frame the CPU does not have.
+on this machine in the branch's better round and 0.6 ms off it in the other; the GPU is 11.1 ms in both.
 
 The crowd street (frame ms with draw CPU and GPU after it), 0 / 50 / 100 / 200 / 400 figures: base round 1 4.5 / 6.9 / 8.6 / 10.1 / 18.1, branch round 1 4.7 / 6.7 / 8.9 / 11.8 / 17.5, base round 2
 4.5 / 6.8 / 7.3 / 10.0 / 15.6.  The street holds no level choice, zone or particle, so it does not move; the round-2 branch run was at a load of 23 to 36 and is not used.
