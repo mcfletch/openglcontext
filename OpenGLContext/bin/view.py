@@ -292,6 +292,9 @@ def build_parser(prog: str = 'oglc-view') -> argparse.ArgumentParser:
                              'bulb). Repeat for more lamps')
     parser.add_argument('--ibl-intensity', type=float, metavar='SCALE',
                         help='scale the analytic-sky ambient/IBL contribution')
+    parser.add_argument('--sun-light', action='store_true',
+                        help="light with the --environment panorama's sun as a directional light "
+                             "that casts shadows, and the sky without it as the image-based light")
     parser.add_argument('--exposure', type=float, metavar='SCALE',
                         help='draw a glTF scene at this camera exposure (a multiplier on its '
                              'light) in place of the one its light meter sets')

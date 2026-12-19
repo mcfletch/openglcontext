@@ -646,7 +646,8 @@ class SceneViewerMixin( CaptionMixin,
         use_cameras = (not self.options.no_cameras) and bool(scene.viewpoints)
 
         children: List[Any] = []
-        children.extend(self.backdropFor(scene))
+        backdrops = self.backdropFor(scene)
+        children.extend(backdrops)
 
         if use_cameras or not self.adapter.recentres:
             self.modelTransform = Transform(children=[scene.group])
@@ -667,6 +668,7 @@ class SceneViewerMixin( CaptionMixin,
             self.viewpoints = []
 
         children.extend(self.lightsFor(scene))
+        children.extend(self.sunLightsFor(backdrops))
         # Rules the orthographic views of the four; draws nothing in one view.
         children.append(Grid())
         self.sg = SceneGraph(children=children)
@@ -753,8 +755,20 @@ class SceneViewerMixin( CaptionMixin,
         spec = self.options.background
         if spec is None and env.count_backgrounds(scene.group):
             return []
-        backdrop = env.background_for(spec, commentary.warn)
+        backdrop = env.background_for(spec, commentary.warn, sun_light=self.options.sun_light)
         return [backdrop] if backdrop is not None else []
+
+    def sunLightsFor(self, backdrops: List[Any]) -> List[Any]:
+        """The sun of the backdrop's panorama as a directional light, per :attr:`ViewerOptions.sun_light`.
+
+        Its illuminance is scaled as the image-based light is (``iblIntensity``), so the sun and the sky keep the shares of the
+        light they have in the panorama.
+        """
+        if not self.options.sun_light:
+            return []
+        intensity = renderoptions.number(self, 'iblIntensity', renderoptions.env_number('OPENGLCONTEXT_IBL_INTENSITY', 1.0))
+        found = [backdrop.sunLightNode(intensity=intensity) for backdrop in backdrops if hasattr(backdrop, 'sunLightNode')]
+        return [light for light in found if light is not None]
 
     # -- lighting ---------------------------------------------------------
     def lightsFor(self, scene: Any) -> List[Any]:
