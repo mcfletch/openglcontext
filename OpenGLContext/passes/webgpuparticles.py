@@ -68,6 +68,11 @@ class HeldSwarms:
         self._stamp = changes.stamp()
         self._held: Optional[tuple[list[tuple[Any, Any, Any]], int, list[tuple[Any, Any, Any]]]] = None
 
+    def clear(self) -> None:
+        """Let go of the entries held, for a frame that has no layer nodes."""
+        self._held = None
+        self._stamp.forget()
+
     def gather(self, swarms: Swarms, entries: list[tuple[Any, Any, Any]]) -> list[tuple[Any, Any, Any]]:
         """``entries`` with the emitters of each swarm of ``swarms`` replaced by the swarm."""
         held = self._held

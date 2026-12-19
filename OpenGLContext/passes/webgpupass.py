@@ -3328,6 +3328,8 @@ class WebGPUPass:
         stored, stored_runs = self._stored, self._stored_runs
         planned_stored_casters = self.stored_casters(stored)
         opaque = crowd_draws + self.collapse(device, opaque, crowd_used + len(stored)) + stored_runs
+        if not self._node_shapes:
+            self._swarm_hold.clear()
         node_frame = None if not self._node_shapes else webgpunodes.NodeFrame(
             device, np.asarray(model_view, dtype=np.float64), np.asarray(projection, dtype=np.float64),
             webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(clip_projection),

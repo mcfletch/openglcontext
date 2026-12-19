@@ -79,6 +79,22 @@ class TestAHeldGather:
         assert swarms.formed == 3, 'a path that is another object is another place'
 
 
+class TestForgetting:
+    def test_a_hold_that_is_cleared_lets_go_of_the_nodes(self):
+        import gc
+        import weakref
+
+        changes = webgpuwatch.Changes()
+        hold = HeldSwarms(changes)
+        emitters = [flame() for _ in range(SWARM_MINIMUM)]
+        hold.gather(CountingSwarms(), entries_of(emitters))
+        watch = weakref.ref(emitters[0])
+        hold.clear()
+        del emitters
+        gc.collect()
+        assert watch() is None
+
+
 class CountingEmitter(ParticleEmitter):
     """An emitter that says how often its pose was worked out and its look made."""
 
