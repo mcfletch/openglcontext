@@ -530,6 +530,18 @@ A child process started this way gets the machine's variables, the run's
 configuration, the settings of the running test's marker, and whatever the
 call adds. It gets nothing a previous test left behind.
 
+Each test of ``tests/unit`` has a cache directory of its own
+(``XDG_CACHE_HOME``, and ``LOCALAPPDATA`` on Windows), empty when it starts,
+so :mod:`OpenGLContext.diskcache` finds nothing an earlier test stored. The
+GL and Vulkan drivers keep the shaders they compile under the same
+variables, so before the directory moves the suite names the drivers' own
+caches where they already are: ``MESA_SHADER_CACHE_DIR`` for Mesa's drivers
+(llvmpipe, lavapipe, RADV and the rest) and ``__GL_SHADER_DISK_CACHE_PATH``
+for NVIDIA's (``gl_env.driver_caches()``). The drivers in the suite's
+processes and in their children then reuse what earlier runs compiled,
+which on the CPU rasterisers is most of what drawing a scene costs. A
+suite of an application's own that moves its cache directory does the same.
+
 .. _testing-es-only:
 
 OpenGL ES without desktop OpenGL
