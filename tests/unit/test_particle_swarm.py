@@ -4,6 +4,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from OpenGLContext.passes import webgpuwatch
+from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.scenegraph.nodepath import NodePath
 from OpenGLContext.scenegraph.particles import ParticleEmitter
 from OpenGLContext.scenegraph.particleswarm import ADDITIVE_SWARM_MINIMUM, SWARM_MINIMUM, Swarm, Swarms, swarms_of
 
@@ -382,3 +385,76 @@ class TestEmittersOfOneLookAtDifferentScales:
         monkeypatch.setattr(particles, 'POOL_SCALES', False)
         emitters = [self.sized(scale) for scale in self.SCALES for _ in range(SWARM_MINIMUM)]
         assert len(Swarms().gather(records(emitters))) == len(self.SCALES)
+
+
+class CountingPath(NodePath):
+    """A node path that counts how often its world matrix is asked for."""
+
+    asked = 0
+
+    def transformMatrix(self):
+        self.asked += 1
+        return super().transformMatrix()
+
+
+class TestARosterHeldByAStamp:
+    """Where the swarm is given the changes of the pass, a roster is kept while no signal came from its members and the nodes above them."""
+
+    @staticmethod
+    def formed(count=4, **named):
+        changes = webgpuwatch.Changes()
+        placed = []
+        for index in range(count):
+            emitter = flame(rate=10.0, **named)
+            transform = basenodes.Transform(translation=(float(index), 0.0, -10.0), children=[emitter])
+            placed.append((emitter, CountingPath([transform, emitter]), transform))
+        swarms = Swarms(changes=changes)
+        members = [(emitter, path) for emitter, path, _transform in placed]
+        (swarm, _found), = swarms.form(members)
+        return swarm, swarms, placed, changes
+
+    def test_the_members_are_not_read_while_nothing_changed(self):
+        swarm, swarms, placed, _changes = self.formed()
+        first = swarm._rostered()
+        for _emitter, path, _transform in placed:
+            path.asked = 0
+        swarms.form([(emitter, path) for emitter, path, _transform in placed])
+        assert swarm._rostered() is first
+        assert [path.asked for _emitter, path, _transform in placed] == [0, 0, 0, 0]
+
+    def test_a_member_that_is_moved_is_read_again(self):
+        swarm, _swarms, placed, _changes = self.formed()
+        first = swarm._rostered()
+        placed[2][2].translation = (50.0, 0.0, -10.0)
+        second = swarm._rostered()
+        assert second is not first
+        assert second.origins[2][0] == pytest.approx(50.0)
+
+    def test_a_field_set_on_a_member_is_read_again(self):
+        swarm, _swarms, placed, _changes = self.formed()
+        first = swarm._rostered()
+        placed[1][0].rate = 99.0
+        second = swarm._rostered()
+        assert second is not first
+        assert second.rates[1] == pytest.approx(99.0)
+
+    def test_a_burst_released_on_a_member_is_taken(self):
+        swarm, _swarms, placed, _changes = self.formed(burst=25, burstOnStart=False)
+        first = swarm._rostered()
+        placed[3][0].fire()
+        second = swarm._rostered()
+        assert second is not first
+        assert second.owed[3] == pytest.approx(25.0)
+
+    def test_other_members_are_a_roster_of_their_own(self):
+        swarm, swarms, placed, _changes = self.formed()
+        first = swarm._rostered()
+        extra = flame(rate=10.0)
+        swarm.gather(swarm._members + [(extra, CountingPath([extra]))])
+        assert swarm._rostered() is not first
+
+    def test_a_swarm_with_no_changes_reads_its_members_every_time(self):
+        emitters = [flame() for _ in range(4)]
+        swarm, _found = swarm_of(emitters)
+        first = swarm._rostered()
+        assert swarm._rostered() is first

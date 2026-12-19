@@ -3603,7 +3603,7 @@ class WebGPUPass:
         self._layered = True
         clips = frame.clips
         scope = clips.reaching if clips else None
-        for _shape, path, node in self._swarm_hold.gather(swarms_of(self), self._node_shapes, scope):
+        for _shape, path, node in self._swarm_hold.gather(swarms_of(self, changes=self._changes), self._node_shapes, scope):
             drawer = self.drawer_of(device, node)
             if drawer is None:
                 continue

@@ -27,6 +27,7 @@ each emitter's own.
 
 from __future__ import annotations
 
+import itertools
 import math
 import operator
 from collections.abc import Callable, Hashable
@@ -56,8 +57,10 @@ def _length(vector: np.ndarray) -> float:
 class _Roster:
     """What a swarm's members make each step, as arrays, for as long as the members are as they were."""
 
-    def __init__(self, members: list[tuple[ParticleEmitter, Any]], carried: dict[ParticleEmitter, float]) -> None:
+    def __init__(self, members: list[tuple[ParticleEmitter, Any]], carried: dict[ParticleEmitter, float], stamp: Any = None) -> None:
         self.emitters = [emitter for emitter, _path in members]
+        #: The emitters and paths in turn, which a list of members is compared with in one pass.
+        self._flat = list(itertools.chain.from_iterable(members))
         self.matrices = [path.transformMatrix() for _emitter, path in members]
         self.changes = [emitter._sets for emitter in self.emitters]
         poses = [emitter.swarmPose(path) for emitter, path in members]
@@ -71,13 +74,33 @@ class _Roster:
         #: Each member's scale (:meth:`~OpenGLContext.scenegraph.particles.ParticleEmitter.swarmScale`), which its particles are born at.
         self.scales = np.array([emitter.swarmScale() for emitter in self.emitters], dtype=np.float64)
         self.owed = np.array([carried.get(emitter, 0.0) for emitter in self.emitters], dtype=np.float64)
+        self._stamp = stamp
+        if stamp is not None:
+            stamp.forget()
+            for emitter, path in members:
+                stamp.watch((emitter,))
+                stamp.watch_path(path)
+        self._counted = self._count()
+
+    def _count(self) -> tuple[int, int]:
+        """The signals the members and their paths have sent, and the restarts, bursts and fires of any emitter, which send none."""
+        return (-1 if self._stamp is None else self._stamp.count, ParticleEmitter.touched)
 
     def holds(self, members: list[tuple[ParticleEmitter, Any]]) -> bool:
-        """Whether ``members`` are these emitters, unchanged, at the places they were."""
-        return (len(members) == len(self.emitters)
-                and all(map(operator.is_, (emitter for emitter, _path in members), self.emitters))
-                and [emitter._sets for emitter in self.emitters] == self.changes
+        """Whether ``members`` are these emitters, unchanged, at the places they were.
+
+        Where the swarm was given the changes of its pass, the emitters' counts and the paths' matrices are not read while nothing the
+        members and their paths send was counted.
+        """
+        if len(members) != len(self.emitters) or not all(map(operator.is_, itertools.chain.from_iterable(members), self._flat)):
+            return False
+        if self._stamp is not None and self._count() == self._counted:
+            return True
+        held = ([emitter._sets for emitter in self.emitters] == self.changes
                 and all(map(operator.is_, (path.transformMatrix() for _emitter, path in members), self.matrices)))
+        if held:
+            self._counted = self._count()
+        return held
 
 
 class Swarm(ParticleEmitter):
@@ -86,9 +109,10 @@ class Swarm(ParticleEmitter):
     A swarm is a node of its own, drawn in the place of its members, so a pass draws it as it draws any emitter.
     """
 
-    def __init__(self, key: tuple[Any, ...], like: ParticleEmitter, capacity: int) -> None:
+    def __init__(self, key: tuple[Any, ...], like: ParticleEmitter, capacity: int, changes: Any = None) -> None:
         super().__init__(rate=0.0, burstOnStart=False, maxParticles=max(int(capacity), 1), **like.swarmFields())
         self.key = key
+        self._stamp = None if changes is None else changes.stamp()
         self._members: list[tuple[ParticleEmitter, Any]] = []
         self._stepping = StepClock(longest=MAX_STEP)
         self._roster: Optional[_Roster] = None
@@ -119,7 +143,7 @@ class Swarm(ParticleEmitter):
             emission = emitter._emission
             carried[emitter] = carried.get(emitter, 0.0) + emission._owed
             emission._owed = 0.0
-        self._roster = roster = _Roster(self._members, carried)
+        self._roster = roster = _Roster(self._members, carried, self._stamp)
         self._fit_volume()
         return roster
 
@@ -203,8 +227,10 @@ class Swarm(ParticleEmitter):
 class Swarms:
     """The swarms of one render pass, by look."""
 
-    def __init__(self, minimum: int = SWARM_MINIMUM, additive_minimum: Optional[int] = None) -> None:
+    def __init__(self, minimum: int = SWARM_MINIMUM, additive_minimum: Optional[int] = None, changes: Any = None) -> None:
         self.minimum = int(minimum)
+        #: What the swarms are given to count the signals of their members with (``passes.webgpuwatch.Changes``), None where a pass has none.
+        self._changes = changes
         #: How many emitters of an additive look are drawn before they are a swarm: ``minimum`` where it is not given.
         self.additive_minimum = self.minimum if additive_minimum is None else min(int(additive_minimum), self.minimum)
         self._swarms: dict[tuple[Any, ...], Swarm] = {}
@@ -231,7 +257,7 @@ class Swarms:
             if swarm is None:
                 if len(found) < (self.additive_minimum if members[found[0]][0].blending == 'additive' else self.minimum):
                     continue
-                swarm = self._swarms[key] = Swarm(key, members[found[0]][0], sum(int(members[i][0].maxParticles) for i in found))
+                swarm = self._swarms[key] = Swarm(key, members[found[0]][0], sum(int(members[i][0].maxParticles) for i in found), self._changes)
             swarm.gather([members[i] for i in found])
             formed.append((swarm, found))
         return formed
@@ -281,9 +307,9 @@ class Swarms:
         return index, (sort, placed, matrix, volume, path, swarm)
 
 
-def swarms_of(holder: Any, additive_minimum: Optional[int] = None) -> Swarms:
-    """The :class:`Swarms` kept on ``holder``, a render pass, made on first use with ``additive_minimum`` for its additive looks."""
+def swarms_of(holder: Any, additive_minimum: Optional[int] = None, changes: Any = None) -> Swarms:
+    """The :class:`Swarms` kept on ``holder``, a render pass, made on first use with ``additive_minimum`` for its additive looks and the ``changes`` its swarms count with."""
     held = getattr(holder, '_swarms', None)
     if held is None:
-        held = holder._swarms = Swarms(additive_minimum=additive_minimum)
+        held = holder._swarms = Swarms(additive_minimum=additive_minimum, changes=changes)
     return held
