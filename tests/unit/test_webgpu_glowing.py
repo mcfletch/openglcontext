@@ -11,6 +11,10 @@ class Mesh:
     def box(self):
         return (0.0, 0.5, 0.0, 1.0, 1.0, 1.0)
 
+    def surface(self):
+        # No surface to measure: the shape lights as the body of its box.
+        return (0.0, 0.0, 0.0, 0.0)
+
 
 def draw(emissive, x, **named):
     tail = np.zeros(webgpuscene.OBJECT_BYTES // 4 - 32, np.float32)

@@ -22,6 +22,10 @@ class Mesh:
     def box(self, volume=None):
         return (0.0, 0.5, 0.0, 1.0, 1.0, 1.0)
 
+    def surface(self):
+        # No surface to measure: the shape lights as the body of its box.
+        return (0.0, 0.0, 0.0, 0.0)
+
 
 class Static:
     volume = None
