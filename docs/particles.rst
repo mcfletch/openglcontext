@@ -436,6 +436,8 @@ emitter's place are its own. An emitter that is not ``enabled``, emits in its ow
 
 A look gets a swarm once four of its emitters (``SWARM_MINIMUM``) are drawn in one
 frame, and keeps it; a scene with fewer emitters of a look draws each by itself. The
+lit pass of the GL renderer forms the swarm of an additive look from two emitters
+(``ADDITIVE_SWARM_MINIMUM``), since additive particles add the same in any order. The
 swarm is drawn where a pass draws blended shapes, at the mean depth of its emitters. A
 blended look (``blending`` of ``alpha``) is therefore ordered against the blended
 surfaces around it by that depth, not by each emitter's; additive looks add the same in

@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.scenegraph.particles import ParticleEmitter
-from OpenGLContext.scenegraph.particleswarm import SWARM_MINIMUM, Swarm, Swarms, swarms_of
+from OpenGLContext.scenegraph.particleswarm import ADDITIVE_SWARM_MINIMUM, SWARM_MINIMUM, Swarm, Swarms, swarms_of
 
 
 class Path:
@@ -49,7 +49,7 @@ class TestWhichEmittersGather:
         assert [each for each, _path in swarm._members] == emitters
 
     def test_fewer_than_the_minimum_are_drawn_each_by_itself(self):
-        given = records([flame() for _ in range(SWARM_MINIMUM - 1)])
+        given = records([flame(blending='alpha') for _ in range(SWARM_MINIMUM - 1)])
         assert Swarms().gather(given) == given
 
     def test_looks_that_differ_are_swarms_of_their_own(self):
@@ -84,6 +84,22 @@ class TestWhichEmittersGather:
         found = Swarms().gather([other] + records([flame() for _ in range(SWARM_MINIMUM)]))
         assert found[0] is other
         assert len(found) == 2
+
+    def test_a_pass_may_name_a_lower_minimum_for_additive_looks(self):
+        pair = [flame(blending='additive'), flame(blending='additive')]
+        assert ADDITIVE_SWARM_MINIMUM == len(pair)
+        assert isinstance(Swarms(additive_minimum=ADDITIVE_SWARM_MINIMUM).gather(records(pair))[0][1][5], Swarm)
+        assert len(Swarms().gather(records(pair))) == 2
+
+    def test_a_blended_look_needs_the_full_minimum_whatever_the_additive_one_is(self):
+        pair = [flame(blending='alpha'), flame(blending='alpha')]
+        given = records(pair)
+        assert Swarms(additive_minimum=ADDITIVE_SWARM_MINIMUM).gather(given) == given
+
+    def test_a_pass_names_the_minimum_of_the_swarms_it_makes(self):
+        holder = type('Pass', (), {})()
+        assert swarms_of(holder, ADDITIVE_SWARM_MINIMUM).additive_minimum == ADDITIVE_SWARM_MINIMUM
+        assert swarms_of(type('Pass', (), {})()).additive_minimum == SWARM_MINIMUM
 
     def test_a_pass_has_the_swarms_it_made(self):
         holder = type('Pass', (), {})()
