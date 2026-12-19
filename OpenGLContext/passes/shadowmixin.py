@@ -308,9 +308,12 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     #: once per shape rather than once per light per frame.
     _local_boxes: Optional[dict[int, tuple[Any, Any]]] = None
     #: What :meth:`_castersInReach` last answered, by light: ``(pool, _caster_version, _caster_poses, answers)``.
-    _reach_held: Optional[tuple[list, int, tuple, dict[tuple[bytes, float], Any]]] = None
-    #: The caster lists :meth:`_casterBoxes` last made arrays for, each with them.
-    _caster_boxes: list[tuple[list, _CasterBoxes]] = []
+    #: The last item is the frame it was last read in, in a list so a read can set it.
+    _reach_held: Optional[tuple[list, int, tuple, dict[tuple[bytes, float], Any], list[int]]] = None
+    #: The caster lists :meth:`_casterBoxes` last made arrays for, each with them and the frame it was last read in.
+    _caster_boxes: list[tuple[list, _CasterBoxes, list[int]]] = []
+    #: Counts the frames whose shadow pass has begun; what a held answer's last read is compared with by :meth:`_ageCasterMemos`.
+    _shadow_frames = 0
     #: The occluder list :meth:`_casterCorners` last made corners for, with them.
     _caster_corners: Optional[tuple[list, tuple[list[int], list[int], Optional[np.ndarray]]]] = None
     #: What each individual caster's geometry came out as, so that one thing
@@ -382,6 +385,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         """
         self._shadow_bindings = []
         self._beginDepthFrame()
+        self._ageCasterMemos()
         if not self.use_shadows:
             return
         shader = self.shader_program
@@ -966,7 +970,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         # The answer is the casters', the poses' and the light's alone, so it is kept for as long as they are the same.
         held = self._reach_held
         if held is None or held[0] is not pool or held[1] != self._caster_version or held[2] != self._caster_poses:
-            held = self._reach_held = (pool, self._caster_version, self._caster_poses, {})
+            held = self._reach_held = (pool, self._caster_version, self._caster_poses, {}, [0])
+        held[4][0] = self._shadow_frames
         key = (np.asarray(reach[0], dtype='d').tobytes(), float(reach[1]))
         found = held[3].get(key)
         if found is not None:
@@ -1136,6 +1141,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         """
         for held in self._caster_boxes:
             if held[0] is toRender:
+                held[2][0] = self._shadow_frames
                 return held[1]
         from OpenGLContext.scenegraph.boundingvolume import BoundingBox  # noqa: PLC0415 beside its use
         box_visible = BoundingBox.visible
@@ -1167,7 +1173,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 continue
         made = _CasterBoxes(boxed, others, np.asarray(centres), np.asarray(halves),
                             np.asarray(matrices, dtype='d'))
-        self._caster_boxes = [*self._caster_boxes[-(_MOST_BOX_LISTS - 1):], (toRender, made)]
+        self._caster_boxes = [*self._caster_boxes[-(_MOST_BOX_LISTS - 1):], (toRender, made, [self._shadow_frames])]
         return made
 
     def _castsShadow(self, light_node: Any, caps: ShadowCapabilities) -> bool:
@@ -1636,6 +1642,19 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         bases = self._jointBases(group)
         return (group.geometry.instanceGPU(self), modelviews,
                 None if bases is None else member_joint_bases(bases, group.members, instance_counts(group.members)))
+
+    def _ageCasterMemos(self) -> None:
+        """Let go of the caster lists that the frame before did not read, and what was worked out from them.
+
+        A held list keeps its records, and the records their shapes and the shapes' GL objects, so a scene that
+        has been replaced is not kept past the frame after it was last drawn.
+        """
+        self._shadow_frames += 1
+        oldest = self._shadow_frames - 1
+        if any(held[2][0] < oldest for held in self._caster_boxes):
+            self._caster_boxes = [held for held in self._caster_boxes if held[2][0] >= oldest]
+        if self._reach_held is not None and self._reach_held[4][0] < oldest:
+            self._reach_held = None
 
     def _beginDepthFrame(self) -> None:
         """Forget where the frame's figures read their joints: the next frame poses them again."""

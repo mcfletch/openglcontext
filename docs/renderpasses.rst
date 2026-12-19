@@ -803,10 +803,9 @@ runs temporal visibility. The mirrors of a frame with planar reflections are dra
 ``drawRuns=False`` draws every frame that way.
 
 A run costs about what one draw costs, so the saving is in the number of groups of draws that share their texture binds and
-program state, not in the number of draws. On a Radeon 8060S at 3840 by 2160, a street scene of 688 shapes went from 486 draws
-to 168 and from 17.5 to 15.7 ms of ``OnDraw``; two scenes of 385 and 502 shapes went from 340 and 362 draws to 128 and 157
-with no change in the frame time. ``meshPool`` and ``materialPool`` are off by default, and an application sets both to have
-runs.
+program state, not in the number of draws. On a Radeon 8060S at 3840 by 2160, three scenes of 385 to 688 shapes went from 486, 340
+and 362 draws to 177, 129 and 158, and from 14.7, 10.2 and 17.3 ms of ``OnDraw`` to 13.7, 9.6 and 15.2; two scenes of 85 and 41 shapes
+read 0.15 ms slower. ``meshPool`` and ``materialPool`` are off by default, and an application sets both to have runs.
 
 .. _depth-runs:
 
