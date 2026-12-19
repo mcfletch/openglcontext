@@ -1173,6 +1173,8 @@ class _LampFacts(NamedTuple):
     #: The lights that cast a shadow and the side of the maps they ask for.
     casting: tuple[Any, ...]
     resolution: int
+    #: The position in the lamps of each light that casts a shadow.
+    casting_at: tuple[int, ...] = ()
 
 
 class _CastFigures:
@@ -3190,9 +3192,10 @@ class WebGPUPass:
                 slot_lights[slot] = lamps[lamp][0]
         scoped = tuple((slots[slot], ancestors) for slot, ancestors in lightscope.scoped_lights([path for _node, path, _matrix in lamps])
                        if slots.get(slot, limit) < limit)
-        casting = tuple(node for node, _path, _matrix in lamps if getattr(node, 'shadows', True))
+        casting_at = tuple(at for at, (node, _path, _matrix) in enumerate(lamps) if getattr(node, 'shadows', True))
+        casting = tuple(lamps[at][0] for at in casting_at)
         resolution = shadowmath.per_light_shadow_resolution(list(casting), webgpushadow.DEFAULT_RESOLUTION)
-        held = self._lamp_facts = _LampFacts(key, webgpurayshadows.casting_mask(lamps, slots), scoped, tuple(slot_lights), casting, resolution)
+        held = self._lamp_facts = _LampFacts(key, webgpurayshadows.casting_mask(lamps, slots), scoped, tuple(slot_lights), casting, resolution, casting_at)
         return held
 
     def _prepare_part(self, context: Any, scene: Any, walked: Any, part: Optional[webgpuparts.Part], navigation: Any,
@@ -3887,7 +3890,7 @@ class WebGPUPass:
                                                rows=self._caster_rows))
         plan = webgpushadow.plan_shadows(
             lamps, (), model_view, projection, arrays=made.arrays, needed=made.arrays[1] if policy.reach_only and made.arrays is not None else None,
-            previous=None if kept is None else kept.plan,
+            previous=None if kept is None else kept.plan, candidates=facts.casting_at,
             resolution=resolution, cascades=settings[1], soft=soft, distance=distance,
             view_planes=lambda: frustum.Frustum.fromViewingMatrix(np.dot(model_view, projection).astype('f'), normalize=1).planes)
         if not plan.layers and not plan.faces:
