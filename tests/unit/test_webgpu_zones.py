@@ -130,6 +130,80 @@ class TestWhatReachesADraw:
         assert frame.hidden_at((0, 0, 0)) == frozenset([statue]) and len(asked) == 3, 'a setting that was set is asked again'
 
 
+class CountingPath(nodepath.NodePath):
+    """A path that says how many times it was asked for its matrix."""
+
+    asked = 0
+
+    def transformMatrix(self, *args, **kwargs):
+        self.asked += 1
+        return super().transformMatrix(*args, **kwargs)
+
+
+class TestPlacingByTheStamp:
+    """A frame in which no node on the zones' paths was touched asks the paths nothing."""
+
+    def scene(self):
+        from OpenGLContext.passes import webgpuwatch
+
+        zone = box_zone()
+        place = basenodes.Transform(translation=(0.0, 0.0, 0.0), children=[zone])
+        path = CountingPath([place, zone])
+        changes = webgpuwatch.Changes()
+        return zone, place, path, changes, changes.stamp(), webgpuzones.FrameZones()
+
+    def test_the_first_frame_places_the_zones_and_the_next_asks_no_path_for_its_matrix(self):
+        _zone, _place, path, _changes, stamp, frame = self.scene()
+        assert frame.place([path], stamp) is True
+        asked = path.asked
+        assert frame.place([path], stamp) is False
+        assert path.asked == asked
+
+    def test_a_transform_above_a_zone_that_moved_places_the_zone_again(self):
+        zone, place, path, _changes, stamp, frame = self.scene()
+        frame.place([path], stamp)
+        place.translation = (10.0, 0.0, 0.0)
+        assert frame.place([path], stamp) is True
+        assert frame.zones[0].zone is zone
+        assert frame.zones[0].matrix[3][0] == 10.0
+
+    def test_a_field_of_a_zone_that_was_set_places_the_zone_again(self):
+        zone, _place, path, _changes, stamp, frame = self.scene()
+        frame.place([path], stamp)
+        zone.size = (8.0, 8.0, 8.0)
+        assert frame.place([path], stamp) is True
+
+    def test_a_setting_of_a_zone_that_was_set_places_the_zone_again(self):
+        zone, _place, path, _changes, stamp, frame = self.scene()
+        frame.place([path], stamp)
+        zone.settings[0].intensity = 1.0
+        assert frame.place([path], stamp) is True
+        assert frame.zones[0].zone is zone
+
+    def test_a_setting_added_to_a_zone_is_watched_from_then_on(self):
+        zone, _place, path, _changes, stamp, frame = self.scene()
+        frame.place([path], stamp)
+        added = basenodes.ZoneEnvironment(intensity=0.1)
+        zone.settings = [*zone.settings, added]
+        assert frame.place([path], stamp) is True
+        added.intensity = 0.9
+        assert frame.place([path], stamp) is True
+
+    def test_other_paths_are_placed_again_with_the_same_stamp(self):
+        _zone, _place, path, _changes, stamp, frame = self.scene()
+        frame.place([path], stamp)
+        other = CountingPath(list(path))
+        frame.place([other], stamp)
+        assert other.asked
+
+    def test_without_a_stamp_every_frame_asks_the_paths(self):
+        _zone, _place, path, _changes, _stamp, frame = self.scene()
+        frame.place([path])
+        asked = path.asked
+        frame.place([path])
+        assert path.asked > asked
+
+
 class TestObjectsThatMove:
     """A moved object keeps its answer while it is within its slack, and the objects that are stale are classified together."""
 
