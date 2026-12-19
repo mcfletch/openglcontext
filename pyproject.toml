@@ -122,7 +122,7 @@ docs = ["sphinx>=7", "furo", "sphinxcontrib-mermaid", "pyyaml"]
 # tests/unit/test_obj_trimesh.py compares OBJ reading with. omi_physics, which
 # tests/unit/test_physics_cooking.py compares the hull and decomposition with
 # where it is installed, is not here: it is deprecated and the workspace installs it.
-dev = ["OpenGLContext[all,docs]", "pytest", "pytest-cov", "pytest-html", "pytest-timeout", "psutil", "ruff", "mypy", "trimesh", "pip", "tomli; python_version < '3.11'"]
+dev = ["OpenGLContext[all,docs]", "pytest", "pytest-cov", "pytest-html", "pytest-timeout", "pytest-xdist", "psutil", "ruff", "mypy", "trimesh", "pip", "tomli; python_version < '3.11'"]
 
 [project.scripts]
 oglc-test = "OpenGLContext.bin.gltest:main"
