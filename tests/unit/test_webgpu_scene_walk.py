@@ -470,6 +470,64 @@ def _as_afresh(walk, nodes):
     return found
 
 
+class TestAChoiceAsksOnlyWhoAnnouncedIt:
+    """A walk that finds a LOD announced a level asks that node and the nodes that announce nothing, and not every LOD of the town."""
+
+    @pytest.fixture
+    def asked(self, monkeypatch):
+        """A counter of the LOD nodes asked which children they render."""
+        counted = [0]
+        original = LOD.renderedChildren
+
+        def counting(self, *args, **named):
+            counted[0] += 1
+            return original(self, *args, **named)
+
+        monkeypatch.setattr(LOD, 'renderedChildren', counting)
+        return counted
+
+    def _town(self, buildings=40):
+        made = [_building() for _ in range(buildings)]
+        nodes = [basenodes.Group(children=[each for each, _chain in made]), basenodes.PointLight(location=(0, 3, 0))]
+        walk = webgpuscene.SceneWalk()
+        walk.walked(nodes)
+        return walk, nodes, [chain for _group, chain in made]
+
+    def test_one_building_changing_level_asks_a_few_nodes_and_not_the_town(self, asked):
+        walk, nodes, chains = self._town()
+        chains[17].show(1)
+        asked[0] = 0
+        walked = walk.walked(nodes)
+        assert 0 < asked[0] <= 8
+        assert _answers(walked) == _answers(webgpuscene.walk(nodes))
+
+    def test_several_buildings_changing_level_ask_those_buildings(self, asked):
+        walk, nodes, chains = self._town()
+        for number in (3, 11, 29):
+            chains[number].show(1)
+        asked[0] = 0
+        walked = walk.walked(nodes)
+        assert 0 < asked[0] <= 24
+        assert _answers(walked) == _answers(webgpuscene.walk(nodes))
+
+    def test_more_changes_than_the_walk_remembers_who_made_ask_every_node(self, asked, monkeypatch):
+        monkeypatch.setattr(webgpuscene, '_choices', webgpuscene._Choices(kept=2))
+        walk, nodes, chains = self._town(buildings=12)
+        for number in range(6):
+            chains[number].show(1)
+        asked[0] = 0
+        walked = walk.walked(nodes)
+        assert asked[0] >= 12
+        assert _answers(walked) == _answers(webgpuscene.walk(nodes))
+
+    def test_levels_changed_over_many_frames_are_the_walk_made_afresh(self):
+        walk, nodes, chains = self._town(buildings=12)
+        for step in range(40):
+            chains[(step * 7) % 12].show(step % 2)
+            chains[(step * 5 + 1) % 12].show((step // 2) % 2)
+            _as_afresh(walk, nodes)
+
+
 class TestAStreamingGroupWalksOnlyWhatChanged:
     def _world(self, tiles=5):
         held = [_tile() for _ in range(tiles)]
