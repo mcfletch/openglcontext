@@ -21,7 +21,7 @@ from tests.unit import webgpu_light_scenes as scenes  # noqa: E402 after the ski
 SIZE = (128, 96)
 #: Readings of a GPU far over the target take the ladder to its last rung within this many frames.
 ENOUGH = 3 * qualityladder.DROP_AFTER
-VARIABLES = tuple(webgpuquality.VARIABLES.values()) + ('OPENGLCONTEXT_QUALITY_LADDER',)
+VARIABLES = tuple(webgpuquality.VARIABLES.values()) + ('OPENGLCONTEXT_QUALITY_LADDER', 'OPENGLCONTEXT_QUALITY_TARGET_MS')
 
 
 @pytest.fixture(autouse=True)
@@ -289,7 +289,7 @@ class TestWhatARungChanges:
     def test_with_every_setting_named_there_is_nothing_below_full(self, readings):
         readings(100.0)
         with lit(qualityLadder=True, sampleLightsShare=1, sampleLightsNearest=False, rayTracedReflectionShare=1,
-                 volumetricFogHaloLights=8, litShadingRate='1x1') as context:
+                 rayTracedOcclusionShare=1, volumetricFogHaloLights=8, litShadingRate='1x1') as context:
             draw(context, ENOUGH)
             assert context.renderStats.qualityRung == 'full'
 
@@ -309,6 +309,31 @@ class TestWhatARungChanges:
             webgpu_pass(context).quality_ladder.target_milliseconds = 200.0
             draw(context, ENOUGH)
             assert context.renderStats.qualityRung == 'full'
+
+    def test_the_definition_names_the_frame_time(self, readings):
+        """A reading of 100 ms is under the 200 ms the definition names, so the ladder stays on ``full``; with the default it would go down."""
+        readings(100.0)
+        with lit(qualityLadder=True, qualityTarget=200.0) as context:
+            draw(context, ENOUGH)
+            assert context.renderStats.qualityRung == 'full'
+        with lit(qualityLadder=True) as context:
+            draw(context, ENOUGH)
+            assert context.renderStats.qualityRung != 'full'
+
+    def test_the_environment_names_the_frame_time(self, readings, monkeypatch):
+        readings(100.0)
+        monkeypatch.setenv('OPENGLCONTEXT_QUALITY_TARGET_MS', '200')
+        renderoptions.reset_env_cache()
+        with lit(qualityLadder=True) as context:
+            draw(context, ENOUGH)
+            assert context.renderStats.qualityRung == 'full'
+
+    def test_the_target_set_on_the_pass_outranks_the_definition(self, readings):
+        readings(100.0)
+        with lit(qualityLadder=True, qualityTarget=200.0) as context:
+            webgpu_pass(context).quality_ladder.target_milliseconds = 5.0
+            draw(context, ENOUGH)
+            assert context.renderStats.qualityRung != 'full'
 
     def test_resolution_follows_the_ladders_frame_time(self, readings):
         """Dynamic resolution's own target is 15 ms: a reading of 10 ms is over the 5 the application names, and the scale drops."""

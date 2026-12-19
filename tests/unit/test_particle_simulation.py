@@ -36,6 +36,17 @@ def cube(half=1.0):
     return np.array(triangles, 'f')
 
 
+class TestUnit:
+    def test_a_vector_comes_back_at_unit_length(self):
+        assert np.allclose(particlesim.unit((3.0, 0.0, 4.0)), (0.6, 0.0, 0.8))
+
+    def test_a_zero_vector_comes_back_unchanged(self):
+        assert particlesim.unit((0.0, 0.0, 0.0)).tolist() == [0.0, 0.0, 0.0]
+
+    def test_a_fourth_component_is_dropped(self):
+        assert particlesim.unit((0.0, 2.0, 0.0, 9.0)).tolist() == [0.0, 1.0, 0.0]
+
+
 class TestSources:
     def test_a_point_source_starts_every_particle_at_its_position(self):
         positions, directions = PointSource((1, 2, 3), (0, 0, 2)).sample(rng(), 5)

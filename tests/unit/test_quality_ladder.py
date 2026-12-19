@@ -14,7 +14,8 @@ from OpenGLContext.ui import settings as settings_screen
 from OpenGLContext.ui.metrics import FontMetrics
 
 TARGET = 15.0
-SHARES = {'sampleLightsShare': 2, 'rayTracedReflectionShare': 2, 'volumetricFogHaloLights': 4, 'sampleLightsNearest': True}
+SHARES = {'sampleLightsShare': 2, 'rayTracedReflectionShare': 2, 'rayTracedOcclusionShare': 2, 'volumetricFogHaloLights': 4,
+          'sampleLightsNearest': True}
 #: What the traced frames' rungs change; the last rung is a frame's without traced shadows.
 EVERYTHING = frozenset(SHARES) | {'litShadingRate'}
 
@@ -39,7 +40,7 @@ class TestTheRungs:
         assert RUNGS[0].name == 'full'
         assert not RUNGS[0].settings
 
-    def test_the_second_rung_shares_light_choices_reflection_rays_and_fog_halos_and_takes_the_nearest_block(self):
+    def test_the_second_rung_shares_light_choices_reflection_and_occlusion_rays_and_fog_halos_and_takes_the_nearest_block(self):
         ladder = QualityLadder(TARGET)
         ladder.reset('shared')
         assert ladder.settings == SHARES

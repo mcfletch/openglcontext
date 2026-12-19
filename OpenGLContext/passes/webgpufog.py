@@ -3,7 +3,8 @@
 :class:`WebGPUFog` keeps the froxel grid of :mod:`OpenGLContext.passes.fogvolume` as storage buffers and records, for a frame, the
 three passes of ``shaders/slang/fog_inject.slang``, ``fog_integrate.slang`` and ``fog_apply.slang``: the cells are lit by the
 frame's lights and blended with the cells of the frame before, integrated along each column of the view, and composited over
-the lit colour.  A light's visibility in a cell is a ray from it into the frame's ray scene where the frame traces its shadows
+the lit colour.  A frame with halo lights draws their scattering first, at one pixel of each :data:`HALO_SCALE` by :data:`HALO_SCALE`
+block, and the composite takes it from the blocks about each pixel whose rays end on that pixel's surface.  A light's visibility in a cell is a ray from it into the frame's ray scene where the frame traces its shadows
 (:class:`~OpenGLContext.passes.webgpurays.FrameRays`), and a read of its shadow map where it does not.
 
 :func:`plan_for` is the pass's side: whether a frame is fogged and with what.  A frame that is fogged volumetrically leaves the
@@ -33,7 +34,7 @@ from OpenGLContext.scenegraph import fog as fognode
 
 log = logging.getLogger(__name__)
 
-__all__ = ['NO_FOG', 'FogSource', 'WebGPUFog', 'plan_for', 'sky_for', 'supported', 'unsupported_reason']
+__all__ = ['HALO_SCALE', 'NO_FOG', 'FogSource', 'WebGPUFog', 'plan_for', 'sky_for', 'supported', 'unsupported_reason']
 
 #: The fog the draws of a frame with volumetric fog are given: none.
 NO_FOG = (fognode.FOG_NONE, 0.0, (0.0, 0.0, 0.0))
@@ -48,9 +49,14 @@ _MAP_GROUP = (BindingLayout(0, BindingKind.UNIFORM, _COMPUTE), BindingLayout(1, 
               BindingLayout(2, BindingKind.COMPARISON_SAMPLER, _COMPUTE), BindingLayout(3, BindingKind.DEPTH_CUBE_ARRAY, _COMPUTE))
 #: The frame's depth, which the inject pass limits its cells by.
 _DEPTH_GROUP = (BindingLayout(0, BindingKind.DEPTH_TEXTURE, _COMPUTE),)
-#: The apply pass's group 2: the integrated cells and the cells of the frame, then the environment the haze is read from and its sampler.
+#: The apply pass's group 2: the integrated cells and the cells of the frame, the environment the haze is read from and its sampler,
+#: and the halo lights' scattering.
 _APPLY_GROUP = (BindingLayout(0, BindingKind.STORAGE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.STORAGE, ShaderStages.FRAGMENT),
-                BindingLayout(2, BindingKind.TEXTURE_CUBE_ARRAY, ShaderStages.FRAGMENT), BindingLayout(3, BindingKind.SAMPLER, ShaderStages.FRAGMENT))
+                BindingLayout(2, BindingKind.TEXTURE_CUBE_ARRAY, ShaderStages.FRAGMENT), BindingLayout(3, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
+                BindingLayout(4, BindingKind.TEXTURE, ShaderStages.FRAGMENT))
+#: The pixels across and down the block of the frame each texel of the halo lights' target stands for.  The scattering of a lamp changes
+#: slowly across a surface, and the composite takes a texel only where its ray ends on the pixel's own surface.
+HALO_SCALE = 2
 #: The bytes of a cell: four floats.
 _CELL_BYTES = 16
 _GROUP = 8
@@ -141,6 +147,9 @@ class WebGPUFog:
         self._inject: dict[bool, Pipeline] = {}
         self._integrate: Optional[Pipeline] = None
         self._compose = ScreenPass(device, 'fog_apply', 'apply_fragment', (_FORMAT,), (COLOUR, DEPTH), fogvolume.APPLY_BYTES, further=_APPLY_GROUP)
+        self._halo_pass = ScreenPass(device, 'fog_apply', 'halo_fragment', (_FORMAT,), (COLOUR, DEPTH), fogvolume.APPLY_BYTES)
+        self._halos: Optional[Texture] = None
+        self._no_halos: Optional[Texture] = None
         self._groups: dict[tuple[Any, ...], BindGroup] = {}
         self._corrected: Optional[Texture] = None
         self._blank: Optional[tuple[Texture, Sampler]] = None
@@ -177,8 +186,20 @@ class WebGPUFog:
             self._kept = False
         if self._corrected is None or (self._corrected.width, self._corrected.height) != size:
             self._corrected = device.create_texture(*size, _FORMAT, _USAGE)
+            self._halos = device.create_texture(-(-size[0] // HALO_SCALE), -(-size[1] // HALO_SCALE), _FORMAT, _USAGE)
             self._compose.release()
+            self._halo_pass.release()
+            self._groups.clear()
         return self._corrected
+
+    def _halo_target(self, plan: FogPlan) -> Texture:
+        """The texture of the halo lights' scattering the composite reads: the frame's where it has halo lights, a texel it does not read where it has none."""
+        if len(plan.lights.halos):
+            assert self._halos is not None
+            return self._halos
+        if self._no_halos is None:
+            self._no_halos = self._device.create_texture(1, 1, _FORMAT, _USAGE)
+        return self._no_halos
 
     def _pipeline(self, traced: bool) -> Pipeline:
         found = self._inject.get(traced)
@@ -269,9 +290,14 @@ class WebGPUFog:
             encoder.set_bind_group(0, integrate_cells)
             encoder.dispatch(groups[0], groups[1], 1)
         environment = source.environment or self._stand_in()
-        composed = self._group(('compose', self._ping, environment[0], environment[1]), lambda: self._compose.group([
-            BufferBinding(0, integrated), BufferBinding(1, written), TextureBinding(2, environment[0]), SamplerBinding(3, environment[1])]))
-        self._compose.run(frame, (corrected,), fogvolume.apply_block(plan, (scene.width, scene.height)), (scene, depth), further=composed)
+        block = fogvolume.apply_block(plan, (scene.width, scene.height), HALO_SCALE)
+        halos = self._halo_target(plan)
+        if len(plan.lights.halos):
+            self._halo_pass.run(frame, (halos,), block, (scene, depth), clear=(0.0,) * 4)
+        composed = self._group(('compose', self._ping, environment[0], environment[1], halos), lambda: self._compose.group([
+            BufferBinding(0, integrated), BufferBinding(1, written), TextureBinding(2, environment[0]), SamplerBinding(3, environment[1]),
+            TextureBinding(4, halos)]))
+        self._compose.run(frame, (corrected,), block, (scene, depth), further=composed)
         if timer is not None and stamped:
             frame.stamp(timer, 1)
             frame.resolve(timer)
@@ -288,8 +314,9 @@ class WebGPUFog:
     def release(self) -> None:
         """Give back the grid and the output; the next call makes them again, with no frame before."""
         self._compose.release()
+        self._halo_pass.release()
         self._groups.clear()
         self._grid = None
-        self._cells = self._integrated = self._corrected = self._previous = None
+        self._cells = self._integrated = self._corrected = self._previous = self._halos = None
         self._frames = self._ping = 0
         self._kept = False
