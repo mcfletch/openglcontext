@@ -16,7 +16,8 @@ def shared():
     reason = vulkan_unavailable()
     if reason:
         pytest.skip(reason)
-    made = VulkanDevice.create(validation=True)
+    # Buffers the host reads directly: on a device with memory of its own a read is a copy, and a submission of its own.
+    made = VulkanDevice.create(validation=True, placement='unified')
     yield made
     made.close()
 

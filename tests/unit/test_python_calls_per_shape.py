@@ -12,7 +12,6 @@ before (the walk, the order and the records are made again), and one whose shape
 geometry, add nothing to the shapes' cost.
 """
 import builtins
-import sys
 
 import pytest
 
@@ -23,6 +22,7 @@ from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.particles import ParticleEmitter
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import profile_unavailable
+from OpenGLContext.testing.scaling import python_calls
 from OpenGLContext.testing.scenes import scene_context
 from tests.unit.test_depth_prepass import _quad
 
@@ -33,11 +33,6 @@ ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '
 STILL_BUDGET = 29
 MOVING_BUDGET = 37
 RENDER_BUDGET = 62
-
-#: Where the import machinery runs Python: importlib's own frames, and PySide6's hook on ``import``
-#: that every program holding it has. The calls made there are the machine's, not the frame's.
-IMPORT_SYSTEM = ('<frozen importlib', 'shibokensupport')
-
 
 @pytest.fixture
 def core():
@@ -68,13 +63,6 @@ def _emitter():
 
 def _calls_in_a_frame(count, extra=None, moving=False, records=True):
     """The Python function calls of one frame of ``count`` shapes"""
-    calls = 0
-
-    def counting(frame, event, _argument):
-        nonlocal calls
-        if event == 'call' and not frame.f_code.co_filename.startswith(IMPORT_SYSTEM):
-            calls += 1
-
     environment = {**ENVIRONMENT, 'OPENGLCONTEXT_SHAPE_RECORDS': '1' if records else '0'}
     with scene_context(_scene(count, extra), size=(96, 96), environment=environment, shadows=False) as context:
         for step in range(5):
@@ -83,11 +71,7 @@ def _calls_in_a_frame(count, extra=None, moving=False, records=True):
             context.OnDraw(force=1)
         if moving:
             context.platform.setPosition((0.07, 0.0, 4.0))
-        sys.setprofile(counting)
-        try:
-            context.OnDraw(force=1)
-        finally:
-            sys.setprofile(None)
+        calls = python_calls(lambda: context.OnDraw(force=1))
         assert renderpass.FLAT.stats.opaque >= count - 8
         return calls, renderpass.FLAT.stats.opaque
 

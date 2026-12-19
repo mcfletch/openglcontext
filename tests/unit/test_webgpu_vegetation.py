@@ -62,6 +62,8 @@ class TestTheCull:
         shape = scenes.cards(count=50, cull=False)
         with scene_context(scene(shape), size=SIZE, api='webgpu', ibl='off') as context:
             image = drawn_image(context)
+            while context.shapesPreparing():
+                image = drawn_image(context)
             (rows, _parts), = drawer_of(context, shape.geometry).sets()
         assert image.any()
         assert rows._slots == []
