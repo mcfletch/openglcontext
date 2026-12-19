@@ -38,7 +38,7 @@ log = logging.getLogger(__name__)
 
 __all__ = [
     'CASTS', 'HIT_TEXTURES', 'INDEX_ROOM', 'RECORD_BYTES', 'RECORD_ROOM', 'RECORD_SPARE', 'SEEN', 'TESTED', 'THINNED_CASTS', 'THINNED_SEEN', 'VERTEX_FLOATS', 'VERTEX_ROOM',
-    'Fixed', 'FixedParts', 'FrameRays', 'HitMaterial', 'Moved', 'MovedEntry', 'alpha_layout', 'coverage_of', 'cutoff_of', 'hit_record', 'hit_vertices', 'maps_of', 'note_alpha', 'thinned',
+    'AlphaCounts', 'Fixed', 'FixedParts', 'FrameRays', 'HitMaterial', 'Moved', 'MovedEntry', 'alpha_layout', 'coverage_of', 'cutoff_of', 'count_alpha', 'hit_record', 'hit_vertices', 'maps_of', 'note_alpha', 'thinned',
     'transmission_word',
 ]
 
@@ -168,14 +168,28 @@ def _flags_of(mapping: Optional[bytes]) -> int:
 _ALPHAS: weakref.WeakKeyDictionary[Texture, np.ndarray] = weakref.WeakKeyDictionary()
 
 
-def note_alpha(texture: Texture, picture: np.ndarray) -> None:
-    """Remember how many texels of the RGBA ``picture`` uploaded as ``texture`` have each alpha (counted over at most 256 by 256 of them), where any is not opaque."""
+class AlphaCounts(NamedTuple):
+    """The alpha of a picture, counted: how many of its sampled texels have each alpha, None where every one is opaque."""
+
+    counts: Optional[np.ndarray]
+
+
+def count_alpha(picture: np.ndarray) -> AlphaCounts:
+    """The alpha of the RGBA ``picture``, counted over at most 256 by 256 of its texels; a picture of another kind is counted as opaque."""
     if picture.ndim != 3 or picture.shape[2] != 4 or picture.dtype != np.uint8:
-        return
+        return AlphaCounts(None)
     step = max(1, min(picture.shape[0], picture.shape[1]) // _COVERAGE_SIDE)
     alpha = picture[::step, ::step, 3]
     if int(alpha.min()) < 255:
-        _ALPHAS[texture] = np.bincount(alpha.ravel(), minlength=256)
+        return AlphaCounts(np.bincount(alpha.ravel(), minlength=256))
+    return AlphaCounts(None)
+
+
+def note_alpha(texture: Texture, picture: np.ndarray, counted: Optional[AlphaCounts] = None) -> None:
+    """Remember how many texels of the RGBA ``picture`` uploaded as ``texture`` have each alpha (:func:`count_alpha`, or ``counted`` where it was done ahead), where any is not opaque."""
+    counts = (counted if counted is not None else count_alpha(picture)).counts
+    if counts is not None:
+        _ALPHAS[texture] = counts
 
 
 def coverage_of(material: HitMaterial) -> Optional[float]:
