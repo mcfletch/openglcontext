@@ -32,6 +32,8 @@ Two measures:
     The number the work returns: how many objects it touched, how many
     records it built. A count is the same on every machine, so it needs no
     marker, and is the better measure where the work can report one.
+    :func:`python_calls` counts the Python functions a piece of work calls,
+    which any work can report.
 
 Linear work at ``factor`` 4 costs about 4 times as much; work that does not
 depend on the scene's size costs about the same; work that grows as the
@@ -40,12 +42,13 @@ should have and the next one up, with room for the noise a clock has.
 """
 from __future__ import annotations
 
+import sys
 import time
 from dataclasses import dataclass
 from collections.abc import Callable
 from typing import Any, Literal
 
-__all__ = ['Scaling', 'ScalingExceeded', 'check_scaling', 'measure_scaling']
+__all__ = ['Scaling', 'ScalingExceeded', 'check_scaling', 'measure_scaling', 'python_calls', 'IMPORT_SYSTEM']
 
 Measure = Literal['time', 'count']
 
@@ -79,6 +82,33 @@ class Scaling:
         return ('%d objects cost %.6g%s and %d cost %.6g%s: %.2f times as much'
                 % (self.sizes[0], self.costs[0], unit, self.sizes[1],
                    self.costs[1], unit, self.ratio))
+
+
+#: Where the import machinery runs Python: importlib's own frames, and the hook PySide6 puts on every ``import``
+#: statement of a program that holds it.  The calls made there are the program's, not the work's.
+IMPORT_SYSTEM = ('<frozen importlib', 'shibokensupport')
+
+
+def python_calls(work: Callable[[], Any], *, c_calls: bool = False) -> int:
+    """How many functions ``work`` calls: Python functions, and functions written in C where ``c_calls`` asks.
+
+    The import machinery's calls (:data:`IMPORT_SYSTEM`) are not counted, so the count is the same whatever the process
+    imported before.
+    """
+    calls = 0
+    events = ('call', 'c_call') if c_calls else ('call',)
+
+    def counting(frame: Any, event: str, _argument: Any) -> None:
+        nonlocal calls
+        if event in events and not frame.f_code.co_filename.startswith(IMPORT_SYSTEM):
+            calls += 1
+
+    sys.setprofile(counting)
+    try:
+        work()
+    finally:
+        sys.setprofile(None)
+    return calls
 
 
 def _counts(works: list[Callable[[], Any]]) -> list[float]:

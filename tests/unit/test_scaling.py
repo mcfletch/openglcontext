@@ -8,7 +8,6 @@ review's finding: zones classifying objects, the mirror planner, and ground
 cover choosing what it draws. A count is used wherever the work can report
 one; the timed tests carry ``serial``.
 """
-import sys
 
 import numpy as np
 import pytest
@@ -18,7 +17,7 @@ from OpenGLContext.passes.reflectionplanner import ReflectionPlanner
 from OpenGLContext.passes.reflectiontiles import Budget
 from OpenGLContext.scenegraph.reflector import PlanarReflector
 from OpenGLContext.scenegraph.zone import Zone, ZoneEnvironment
-from OpenGLContext.testing.scaling import check_scaling
+from OpenGLContext.testing.scaling import check_scaling, python_calls
 from tests.unit.test_ground_cover import _cover, _species
 from tests.unit.test_pbr_zones import Box, ZonedPass, at
 from tests.unit.test_reflection_planner import ATLAS, _behind, _frame, _mirror
@@ -133,28 +132,12 @@ def test_boxes_along_a_road_are_ordered_along_it():
 BIG = Budget(views=16, separate_views=4, texels=10 ** 9)
 
 
-def _python_calls(work):
-    """How many Python functions ``work`` calls: a loop over every pair of mirrors adds a call for each pair, so the count grows as the work does."""
-    calls = 0
-
-    def count(_frame, event, _argument):
-        nonlocal calls
-        calls += event == 'call'
-
-    sys.setprofile(count)
-    try:
-        work()
-    finally:
-        sys.setprofile(None)
-    return calls
-
-
 def test_planning_grows_with_the_mirrors_in_view():
     def prepare(mirrors):
         records = [_mirror(x=0.01 * index, reflector=PlanarReflector(interval=1))
                    for index in range(mirrors)]
         planner, frame = ReflectionPlanner(), _frame(records)
-        return lambda: _python_calls(lambda: planner.plan([frame], ATLAS, BIG))
+        return lambda: python_calls(lambda: planner.plan([frame], ATLAS, BIG))  # a call for each pair of mirrors
     check_scaling(prepare, n=20, most=6.0, measure='count')
 
 
@@ -220,3 +203,37 @@ def test_a_walk_costs_what_the_cover_is_dense():
                 cover.update((float(x), 0.0, 0.0))
         return walk
     check_scaling(prepare, n=2, most=6.0, repeat=3)
+
+
+# --- counting Python calls --------------------------------------------------
+
+
+def test_python_calls_counts_each_function_the_work_calls():
+    def leaf():
+        return 1
+
+    def work():
+        return leaf() + leaf()
+
+    assert python_calls(work) == 3
+
+
+def test_python_calls_leaves_out_an_import_hook_s_calls(monkeypatch):
+    """PySide6 puts a Python function on every import statement; a program that holds it counts it on each one."""
+    import builtins
+    namespace = {'original': builtins.__import__}
+    exec(compile('def hooked(*args, **named):\n    return original(*args, **named)\n',
+                 'shibokensupport/signature/loader.py', 'exec'), namespace)
+    monkeypatch.setattr(builtins, '__import__', namespace['hooked'])
+
+    def work():
+        import json  # noqa: F401 -- an import statement in the work, as in the engine's functions
+        return 1
+
+    assert python_calls(work) == 1
+
+
+def test_python_calls_counts_calls_into_c_where_asked():
+    once = python_calls(lambda: len(()), c_calls=True)
+    assert python_calls(lambda: len(()) + len(()), c_calls=True) == once + 1
+    assert python_calls(lambda: len(()) + len(())) == python_calls(lambda: len(()))

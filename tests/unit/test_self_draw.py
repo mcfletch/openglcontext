@@ -4,7 +4,6 @@ The record (:mod:`OpenGLContext.passes.selfdraw`) is held while nothing it was m
 replayed by the lit pass. These tests hold it to the picture ``Shape.Render`` draws, to every input it is
 made from, to what a still frame asks of GL and to what a shape costs.
 """
-import sys
 
 import numpy as np
 import pytest
@@ -14,7 +13,7 @@ from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.memo import check_memo_inputs
-from OpenGLContext.testing.scaling import check_scaling
+from OpenGLContext.testing.scaling import check_scaling, python_calls
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.testing.stillframe import counting_gl
 from tests.unit.frame_costs import counting
@@ -171,22 +170,6 @@ def test_a_still_frame_makes_nothing_and_draws_each_shape_once():
     assert calls['glDrawArrays'] + calls['glMultiDrawArrays'] >= count
 
 
-def _python_calls(work):
-    """How many Python functions ``work`` calls"""
-    count = [0]
-
-    def profile(_frame, event, _argument):
-        if event == 'call':
-            count[0] += 1
-
-    sys.setprofile(profile)
-    try:
-        work()
-    finally:
-        sys.setprofile(None)
-    return count[0]
-
-
 def test_a_point_or_line_set_costs_a_bounded_number_of_python_calls_a_frame():
     sizes = {}
 
@@ -198,7 +181,7 @@ def test_a_point_or_line_set_costs_a_bounded_number_of_python_calls_a_frame():
             context.OnDraw(force=1)
 
         def work():
-            sizes[n] = _python_calls(lambda: context.OnDraw(force=1))
+            sizes[n] = python_calls(lambda: context.OnDraw(force=1))
             return sizes[n]
         return work
 
@@ -335,7 +318,7 @@ def test_a_text_costs_a_bounded_number_of_python_calls_a_frame():
             context.OnDraw(force=1)
 
         def work():
-            sizes[n] = _python_calls(lambda: context.OnDraw(force=1))
+            sizes[n] = python_calls(lambda: context.OnDraw(force=1))
             return sizes[n]
         return work
 

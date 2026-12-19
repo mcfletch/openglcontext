@@ -13,6 +13,7 @@ from OpenGLContext.passes import webgpucrowd
 from OpenGLContext.passes.webgpupass import WebGPUPass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
+from OpenGLContext.testing.scaling import python_calls
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers import _crowd_api_perf_harness as harness
 from tests.unit import webgpu_scenes as scenes
@@ -390,20 +391,7 @@ class TestAPosedCrowd:
 
 def calls_of_a_frame(context):
     """How many Python and C functions a frame of the context calls."""
-    import sys
-
-    count = [0]
-
-    def profiler(_frame, event, _argument):
-        if event in ('call', 'c_call'):
-            count[0] += 1
-
-    sys.setprofile(profiler)
-    try:
-        context.OnDraw(force=1)
-    finally:
-        sys.setprofile(None)
-    return count[0]
+    return python_calls(lambda: context.OnDraw(force=1), c_calls=True)
 
 
 class TestWhatAFigureCostsAFrame:
