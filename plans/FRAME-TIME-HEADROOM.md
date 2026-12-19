@@ -1790,3 +1790,82 @@ NumPy reductions in the particle prewarm.  The build budget (`_BuildBudget`) alr
   import hook (`shibokensupport`), and each import statement executed inside a function costs four more Python calls once it is there.  `render.state.cache()`, which every draw asks for, imported
   `render.backend` in its body; it imports it at the top of the module (`render.backend` does not import `render.state`).  `tests/unit/test_render_state.py` holds that finding the cache executes no import statement.
   The same function-level import stands in `render/programs.py` (`_backend`), `resources.py` and `targets.py` (`_current`) and `capabilities.py`, which the creation paths call and the draws do not, because `render.backend` imports those modules.
+
+## 2026-12-19: pass 6, work held while nothing moved, the particle drawer, material factors and the collector at load
+
+Measured as in pass 5: the ladder pinned (`OPENGLCONTEXT_QUALITY_TARGET_MS=100`, `LADDER_TARGET=100` on the base), real GPU offscreen under `flock /tmp/gpu.lock`, CPU and GPU ms
+apart, base `vk-spike` d2e6a8be against `vk-spike-perf6`, two alternating rounds.  The machine is shared: `gpu_busy_percent` read 3 to 80 and the load 1.9 to 8.3 before
+the runs, except the second branch round, whose fields, wood and hearth runs and street read a load of 22 to 38 and are not used.
+
+### What changed
+
+- `webgpuwatch.Stamp`: a count of the signals of the nodes on the paths it watches (`Changes.stamp()`).  `LevelChoice.choose(motion=)` answers a frame whose cameras, field
+  generation and stamp are those of the last without asking a path for its matrix, and `FrameZones.place(paths, stamp)` places no zone for the same paths and count; the
+  settings of a zone are nodes of their own beside its path and are watched with it.  `level_walk` 0.55 to 0.10 ms a frame and `local_sources` 0.35 to 0.02 ms at the lane
+  (`partcost.py`, real ms a frame, ladder pinned).
+- `webgpuparticles.HeldSwarms` keeps the layer nodes with their emitters gathered into swarms (`Swarms.gather_nodes`, 0.40 ms a frame) while the entries are the same objects
+  and no emitter had a field set; 0.11 ms of comparing remains.  `EmitterSaid` keeps an emitter's pose by its world matrix and `direction`, and its look by a stamp of its
+  fields; `ParticleDrawer.block` takes a look that is the same object without making its key.  The particle drawer's frame, 4.4 ms a frame of 18 draws before, is 3.6.
+- `ParticlePool.instances` writes the rows of the instance buffer in the native loop (`pool_instances`); the rows equal NumPy's.
+- `webgpuprepare.factors_of`: the uniform factors of a PhysicalMaterial, made once for the node (0.63 ms each, 942 times in the walk) and from the loader thread by `prepare()`.
+- `gcpacing.Settling`: the collector is paced from the viewer's first frame, and the freeze comes once the source has stayed settled.  Thirteen full collections of 36 to 546 ms
+  (3.2 s) fell in the first eleven seconds of the lane's load; there are two (0.6 s, the freeze) now.
+
+Not changed: `scenegraph/particleswarm.py` and `scenegraph/particles.py`, which the GL particle work shares.  `_Roster.holds` (0.23 ms a frame at the lane) asks every member's path for its
+matrix each frame, and `Swarm.worldSphere` and `nearestSphere` (0.3 ms) rebuild from NumPy each step; a stamp over the members' paths in `_rostered` is the change, and is the GL
+agent's to make or to allow.
+
+### Paired numbers
+
+The lane, ring, fields, wood and hearth (3840 x 2160; frame median, then CPU mean and GPU median in brackets):
+
+| Camera | Base 1 | Branch 1 | Base 2 | Branch 2 |
+|---|---|---|---|---|
+| lane | 16.8 (16.5, 11.1) | 16.4 (16.3, 11.1) | 17.7 (17.4, 11.1) | 15.7 (16.0, 11.3) |
+| ring | 14.7 (14.6, 9.7) | 14.3 (14.1, 9.8) | 13.9 (14.0, 11.8) | 14.4 (14.5, 9.8) |
+| fields | 11.5 (11.5, 7.8) | 10.7 (10.8, 8.0) | not used | not used |
+| wood | 7.8 (7.5, 7.7) | 7.8 (7.2, 7.8) | not used | not used |
+| hearth | 15.3 (15.2, 10.1) | 13.8 (14.0, 10.1) | 15.6 (15.2, 10.1) | 12.3 (12.5, 11.1; load 38) |
+
+The lane is 0.2 and 1.4 ms of CPU lower, the ring is within the noise, the fields 0.7 and the hearth 1.2 and 2.7 ms lower; GPU ms are the same (the branch changes none).  The GPU column of
+base round 2 at the ring (11.8) was read at a load of 1.9 with another job on the GPU.  A frame is 16.4 ms at the lane in round 1 and 15.7 in round 2, so the lane is at 60 fps
+on this machine in the branch's better round and 0.6 ms off it in the other; the GPU is 11.1 ms, which leaves it the half of the frame the CPU does not have.
+
+The crowd street (frame ms with draw CPU and GPU after it), 0 / 50 / 100 / 200 / 400 figures: base round 1 4.5 / 6.9 / 8.6 / 10.1 / 18.1, branch round 1 4.7 / 6.7 / 8.9 / 11.8 / 17.5, base round 2
+4.5 / 6.8 / 7.3 / 10.0 / 15.6.  The street holds no level choice, zone or particle, so it does not move; the round-2 branch run was at a load of 23 to 36 and is not used.
+
+The walk (`vkwalk2.py`, lane, 36 s after 8 s of settling):
+
+| | Base 1 | Base 2 | Branch 1 | Branch 2 (load 15) |
+|---|---|---|---|---|
+| frame median / p95 | 15.9 / 28.7 | 15.6 / 26.9 | 16.2 / 28.0 | 15.7 / 33.5 |
+| longest frame | 580 | 1054 | 37.8 | 423 |
+| frames over 1.4 times the median | 194 | 184 | 171 | 250 |
+| `prepare` of those frames | 27.4 | 30.7 | 23.7 | 25.4 |
+| `shape_draws` of those | 5.7 | 7.9 | 3.5 | 4.4 |
+| `gc` of those | 0.64 | 6.5 | 0.24 | 2.6 |
+| `level_walk`, quiet frames | 0.76 | 0.82 | 0.55 | 1.16 |
+| frames in the 36 s | 2003 | 2029 | 2084 | 1893 |
+
+The arrival frames lose 2 to 5 ms of `prepare` and the longest frame of a walk is 38 ms in the quiet run against 580 and 1054 for the base.  A walking camera changes the level choice's
+stamp every frame, so the quiet frames' `level_walk` is what the choice itself costs.
+
+### Startup
+
+First 25 s of the lane, offscreen, `OPENGLCONTEXT_STALL_MS=60`: base 11 to 13 frames over 60 ms summing 3.8 to 4.3 s with a longest of 1.5 s; branch 6 frames summing 1.6 s with a longest of
+0.59 s.  The 1.4 s stall was not one shape's textures: texture creation is 61 ms for 377 textures (`VulkanTexture.__init__`, the sampled stacks put the Python line that calls into the driver at
+the top because the interpreter's lock is let go there).  It was the collector: 3.4 s of the 4.2 s over 60 ms, in 13 full collections that grew with the heap.  What stays is the build
+budget's frames (shapes, textures, the particle prewarm: 133 ms of `node_draws` in the 594 ms frame) and the freeze (574 ms, once, where the source has settled).
+
+### GPU
+
+The GPU stages at the lane were measured again and not changed (ms: lit G-buffer 4.4, screen space 2.8 to 3.4, fog 1.9, pre-pass 1.5, bloom 0.8; with SSR off the screen-space stage is 2.1, with ray occlusion off 1.5, with
+bloom off the bloom stage 0.44).  Those readings were taken at a `gpu_busy_percent` of 67 to 75 and a load of 13 to 17 (pass 5's runs), and a change to a screen-space pass needs a settled-capture A/B at a quiet
+machine, which this pass did not have.
+
+### What is left
+
+- CPU at the lane is 16 ms: arrival frames, `plan_shadows` (8 to 9 ms of the slower frames, `caster_records` 5.6 ms where the caster set changes, a record built for every shape each time), `walked` on a
+  structure change (4 ms), the swarms' roster and spheres (above), and particle emission (`emit_many` and `emit` 0.7 ms: a native step that takes the draws made in NumPy keeps the random stream).
+- `level_walk` and the zones re-watch every path when the set of LOD nodes changes; 0.5 ms on an arrival frame.
+- GPU: the screen-space apply passes read and write the full-resolution colour each; fusing them is the next saving.
