@@ -284,6 +284,10 @@ A lookup reads the weights of the cell's probes first (the visibility records, e
 coefficients of the probes that carry weight, the diffuse and the reflection scale of a fragment sharing one lookup. On a 3840 by 2160 walk of a
 streamed town the lookup cost 5.9 ms of a 11.4 ms frame with ``TRILINEAR`` before the sharing and 4.7 ms after, and 3.8 ms with ``TETRAHEDRAL``.
 
+On a 1920 by 1080 frame of a closed room with the engine's own scene grid held, the GPU time is 8.3 ms with ``TRILINEAR`` and 5.8 ms with
+``TETRAHEDRAL``, against 2.1 ms with no grid. The engine's own scene grid is ``TRILINEAR``; a ``LightProbeGrid`` an application places sets
+``interpolation`` itself.
+
 Limits
 ------
 

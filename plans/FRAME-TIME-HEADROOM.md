@@ -2099,3 +2099,114 @@ which the probe grids' convergence now reads.
 
 The research-pack conformance views and the ray-traced ones skip before rendering on a CPU rasteriser: a view takes longer than the 300 s test timeout, which killed the worker.
 
+
+## 2026-12-19: pass 8, what the quality merge costs
+
+Baseline is `3d34956b` (`vk-spike-perf6`), the other side is `3583f0b7` (the merge) and then the commits below.  Timings are 3840 by 2160 at half-scale rendering on the 8060S, offscreen, under
+`flock /tmp/gpu.lock`, one run at a time, the ladder pinned (`OPENGLCONTEXT_QUALITY_TARGET_MS=100`, `slice=0` in the crowd harness).  Noise is 0.1 to 0.3 ms on the town and 0.15 ms on the crowd street.
+CPU and GPU are listed apart, A then B, two rounds where two are shown.
+
+### Defaults, merge against baseline
+
+| API | Camera | CPU A to B | GPU A to B |
+|---|---|---|---|
+| Vulkan | lane | 15.3/14.9 to 14.9/14.9 | 10.8/11.0 to 11.3/11.3 |
+| Vulkan | ring | 14.2/14.1 to 14.0/13.9 | 9.3/9.5 to 9.7/9.7 |
+| Vulkan | fields | 11.0/11.1 to 10.9/11.0 | 7.6/7.6 to 7.8/7.8 |
+| Vulkan | wood | 7.3/7.3 to 7.4/7.3 | 7.4/7.4 to 7.5/7.6 |
+| Vulkan | hearth | 14.1/14.0 to 14.1/14.3 | 9.7/9.8 to 10.0/10.0 |
+| GL | lane | 12.5/12.4 to 12.9/12.7 | 14.3 to 14.1/14.2 |
+| GL | ring | 9.5/9.4 to 9.4/9.5 | 12.5/12.4 to 12.4/12.3 |
+| GL | fields | 5.4/5.5 to 5.7/5.6 | 9.4 to 9.3/9.4 |
+| GL | wood | 5.3/5.4 to 5.4/5.4 | 8.8 to 8.7/8.8 |
+| GL | hearth | 11.9/11.3 to 11.7/11.8 | 11.4/11.3 to 11.4/11.4 |
+
+The Vulkan GPU time is 0.1 to 0.5 ms higher at every camera.  GL is unchanged.  At the lane the per-pass table puts it in `ao_resolve` (0.26 to 0.38 ms: the `same_surface` rejection and the
+rounding of the history to the half-scale texel), with 0.02 ms each in `rtao`, `screen_apply` and `ssr_resolve`; the rest is the lit shader, which writes the diffuse environment light for the
+screen-space group.  A bit trick for the rounding and a shared `env_irradiance` call were tried and measured inside the noise.  The scene probe grid does nothing on the town, which gets no scene grid.
+
+Crowd street (200 figures, 3840 by 2160, `slice=0`), GPU ms: Vulkan 6.81 to 6.90 before and 7.01 to 7.27 after (mean 7.12, +0.2), frame about +0.15; GL 9.9 and 9.8 before, 9.6 and 9.7 after.
+
+### Options a definition can reach, merge against baseline (GPU ms)
+
+| Option | lane | ring | fields | wood | hearth |
+|---|---|---|---|---|---|
+| traced bounce, A to B | 16.8 to 21.1 | 14.9 to 19.7 | 9.6 to 10.9 | 9.8 to 11.5 | 13.5 to 16.3 |
+| reflections, A to B | +0.1 to +0.3 | | | | |
+| glow lights, A to B | 14.5 to 12.4 | 12.9 to 11.2 | 10.8 to 8.6 | | 13.3 to 12.3 |
+| shadows, reflections, bounce and glow, A to B | 32.3 to 36.6 | 29.5 to 32.9 | 16.8 to 14.6 | 11.3 to 13.0 | 23.0 to 28.4 |
+
+Glow lights draw cheaper on the merge and cost 0.4 to 0.7 ms more CPU.  The bounce light is where the merge lost the most.
+
+### Where the bounce light's time went (lane, GPU ms)
+
+| Stage | baseline | merge | with the stride |
+|---|---|---|---|
+| `cache_compute` | 1.20 | 4.31 | 1.25 |
+| `compact_trace` | 3.60 | 4.11 | 4.18 |
+| `expand` | 0.12 | 0.59 | 0.59 |
+| `lights` | 0.35 | | |
+| frame | 16.89 | 21.23 | 18.15 |
+
+The merge's `cache_compute` took 4.31 ms against 1.20 ms, with `compact_trace` +0.5 and `expand` +0.47 ms for the shadow ray of the far-pixel lookup.  The bounce light is held for
+400 frames after the ray scene last changed (`BounceSettling.wanted`), and the cache update is the stage the hold can thin.
+
+### Fixes
+
+- Probe captures project through tables made once per cube size (`probegrid._capture_tables`, `cube_directions`).  The projection of a 64-texel capture was a 23.7 ms NumPy product and is 0.76 ms.
+- `project_cube` and `project_visibility` use `einsum(optimize=False)`.  A `@` product of that size wakes the OpenBLAS threads, which spin for 0.1 s a capture and burn seven cores while captures keep
+  arriving (cpu time 7.15 times wall time); the einsum leaves them asleep.  `test_a_capture_does_not_leave_threads_spinning_after_it`.
+- A settled scene grid in a still world asks for no frame and captures one probe every 8 frames (`ProbeUpdater.observe`, `holding`, `REFRESH_FRAMES`).  A moved shape, a moved light or a changed path
+  set starts the settle again; a trickle probe that changed starts one more sweep.  The settle ends when under 2% of the probes moved by more than `MOVED_RELATIVE` of their light between sweeps
+  (`MOST_SWEEPS` 8), which a dark closed room needs and a fixed three sweeps does not give.
+- The scene grid asks for the captures its cost allows (`CAPTURE_BUDGET` 4 ms a frame, `COST_BLEND`), from the measured cost of `mirrorprobecapture.serve`, and no probe is starved: probes asked for
+  come before those only due by age, and `max_age` follows the rate.  The engine's own scene grid is budgeted; a grid an application places is not.
+- `lightPositions` reads the `nodetypes.Light` paths.  It read `paths[PointLight]`, which a pass never fills, so no light was nearest-first.
+- Settled bounce light updates one group of the cache's probes a frame (`CACHE_STRIDE` 4, `cache_stride`, the last vector of the GI block, `cache_at`).  The light has gathered after
+  `SETTLE_AFTER` frames; before that the whole cache updates as it did.  `test_a_settled_cache_is_updated_by_one_group_of_probes_in_a_frame` is red with a stride of 1.
+
+### After the fixes
+
+Traced bounce (`OPENGLCONTEXT_RAY_GI=1`), Vulkan, GPU ms, two rounds:
+
+| Camera | baseline | merge | with the fixes | CPU baseline and fixed |
+|---|---|---|---|---|
+| lane | 16.6/16.8 | 21.1 | 18.4/18.2 | 16.0/15.7 and 16.2/15.9 |
+| ring | 15.0/15.3 | 19.7 | 16.7/16.8 | 15.0/15.0 and 15.2/15.2 |
+| fields | 9.8/9.6 | 10.9 | 10.0/10.0 | 11.6/11.4 and 11.5/11.5 |
+| wood | 9.8/9.9 | 11.5 | 10.3/10.4 | 8.0/7.9 and 8.1/8.0 |
+| hearth | 13.5/13.4 | 16.3 | 14.9/14.8 | 15.1/14.8 and 15.1/15.2 |
+
+The merge's cost at the lane fell from +4.3 ms to +1.6 ms and at the ring from +4.8 to +1.5.  With all four ray options (shadows, reflections, bounce, glow; one round):
+lane 32.2 to 33.1, ring 30.8 to 30.0, fields 16.7 to 13.6, wood 11.3 to 11.8, hearth 23.4 to 26.0; CPU within 0.5 ms.
+
+Scene probe grid, GL, `ResearchKitchen` at 1920 by 1080, `OPENGLCONTEXT_SCENE_PROBE_GRID=1`:
+
+| State | frame ms | GPU ms | draws |
+|---|---|---|---|
+| no scene grid | 5.8 | 2.1 | 290 |
+| merge | 148 | 82 | 2998 |
+| after the fixes, held | 14.0 | 8.3 | 290 |
+| held, `TETRAHEDRAL` | 10.4 | 5.8 | 290 |
+
+The merge captured 8 probes of up to 1024 a frame for as long as the scene was open, each capture six face draws with two readbacks, and the draw count shows the captures.  The fixed grid takes 1 probe
+a frame while it fills, 6 to 8 sweeps and about 130 s before it holds on this scene, then 1 probe in 8 frames.  Research scenes on the Vulkan raster path are equal on both sides (CPU 3.0, 2.3, 0.8, 1.1 ms).
+On the Vulkan ray path the Kitchen's CPU rose from 12.0 to 13.7 to 14.1 ms and the living room's from 12.0 to 12.5 to 13.3 to 13.4 ms; those were not profiled.
+
+### Over budget or not done
+
+- The GL scene grid costs 6 ms of GPU at 1080p when held (8.3 against 2.1 ms): the eight-probe lookup of `_probegrid_inc.glsl`.  `TETRAHEDRAL` brings it to 5.8 ms, a change in the image
+  that every scene-grid baseline would carry, so the engine's grid stays `TRILINEAR`.  A frame held at 8.3 ms is not a 60 fps frame with the rest of a scene on a 8060S.
+- Filling the grid takes about two minutes on a scene of this size because a capture costs 10 to 15 ms and the budget allows 4 ms a frame.  A capture that drew the six faces in one pass (layered
+  rendering or a cube target) is the lever; the readbacks of colour and depth are serial in `mirrorprobecapture.serve`.
+- Far pixels with bounce light cast a shadow ray to the heaviest probe (`cache_irradiance(..., seeing=true)`): +0.5 ms in `compact_trace` and +0.47 in `expand` at the lane.  The reflection hits do the
+  same lookup: `rt_reflect` 4.30 to 5.87 ms with the four options.
+- Vulkan defaults are 0.1 to 0.5 ms GPU over the baseline (`ao_resolve`, the lit shader).
+- Glow lights add 0.4 to 0.7 ms of CPU.
+- The four ray options together are 33 ms of GPU at the lane.
+
+### For the other machines
+
+- The 3060 Ti worker: the lane, ring and hearth with `OPENGLCONTEXT_RAY_GI=1` and with all four ray options, to see whether the stride's 2.7 ms at the lane holds on a card with hardware ray tracing;
+  the crowd street on Vulkan; the GL kitchen with the scene grid, held and while it fills, `TRILINEAR` and `TETRAHEDRAL`.
+- The GTX 1650 worker: GL defaults and the scene grid (held cost, the fill time, the clear-coat room tests), and the crowd on GL and Vulkan.  No ray options there.
