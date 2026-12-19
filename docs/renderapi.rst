@@ -1046,6 +1046,11 @@ topology (:class:`~OpenGLContext.render.device.PrimitiveTopology`) at each draw:
      - Several ranges of one topology in one call where the API has such a call, and in a loop where it has not.
    * - ``draw_indirect(topology, offset=0, indexed=None, buffer=None)``
      - The arguments held in the indirect buffer at ``offset``; ``indexed`` is the index format of an indexed draw.
+   * - ``multi_draw_indirect(topology, count, offset=0, indexed=None, buffer=None, stride=0)``
+     - ``count`` draws from the commands held in the indirect buffer from ``offset``, ``stride`` bytes apart (0 for commands that
+       follow each other); one ``glMultiDraw*Indirect`` call where the API has it and a ``draw_indirect`` each where it has not.
+       A command of an indexed draw is five 32-bit words (index count, instance count, first index, base vertex, first
+       instance) and of an arrays draw four.
 
 ``PrimitiveTopology.from_mode(n)`` and ``IndexFormat.from_component_type(n)`` read the numbers glTF gives
 primitive modes (0 points to 6 triangle fan, 14 patches) and index types (5123, 5125), which the geometry

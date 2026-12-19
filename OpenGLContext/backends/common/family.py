@@ -42,7 +42,7 @@ _RESOURCE_CONTEXT = (
 
 _DRAW_KIT = (
     'draw_arrays', 'draw_elements', 'draw_elements_from', 'multi_draw_arrays', 'multi_draw_elements',
-    'draw_indirect', 'create_mesh',
+    'draw_indirect', 'multi_draw_indirect', 'create_mesh',
 )
 
 _PROGRAM_KIT = (
