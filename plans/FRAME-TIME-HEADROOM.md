@@ -1863,3 +1863,17 @@ NumPy reductions in the particle prewarm.  The build budget (`_BuildBudget`) alr
   import hook (`shibokensupport`), and each import statement executed inside a function costs four more Python calls once it is there.  `render.state.cache()`, which every draw asks for, imported
   `render.backend` in its body; it imports it at the top of the module (`render.backend` does not import `render.state`).  `tests/unit/test_render_state.py` holds that finding the cache executes no import statement.
   The same function-level import stands in `render/programs.py` (`_backend`), `resources.py` and `targets.py` (`_current`) and `capabilities.py`, which the creation paths call and the draws do not, because `render.backend` imports those modules.
+
+## 2026-12-19: pass three, follow-up: swarms and clip planes, and the merge of pass 5
+
+- A swarm is drawn under the clip planes of the one emitter whose record stands for it, so emitters of one look that different `ClipPlane` nodes reach
+  were drawn under one set of planes.  Swarm keys now include a scope that the pass names for a path: the GL pass gives the planes reaching it
+  (`ClipPlanes.reaching`), and the WebGPU node draws the same.  Emitters in different scopes are swarms of their own and count toward the minimum
+  separately.  The alpha swarms (four emitters) had the same fault; the additive pair of `test_webgpu_layers_parity` ("sprites beside a clipped group")
+  found it.
+- `vk-spike` d2e6a8be is merged.  The native library is rebuilt from `native/render_core` in this worktree, and the particle, draw-run, order and
+  motion tests pass on the merge.  The full `tests/unit` bulk pass is 30404 passed, 629 skipped, 15 xfailed; the serial pass 27 passed, 8 skipped.
+- `test_a_point_or_line_set_costs_a_bounded_number_of_python_calls_a_frame` read 55.5 calls a shape (limit 55) in one bulk run before the merge and
+  passed in the next; a fresh process counts 53.5 on this branch and on the base for each of 200 frames, and the cause of the one high reading is not
+  found.  `test_gltf_player_speed` read 1.65 ms against 0.9 in a serial pass run while the crowd measurements held the machine at a load of 10 to 22,
+  and passes with the machine quiet.
