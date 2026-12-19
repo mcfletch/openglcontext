@@ -991,9 +991,13 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         A window draws only when something changes, and a history takes several frames to reach the
         picture a still camera converges on. :meth:`Context.noteConvergence
         <OpenGLContext.context.Context.noteConvergence>` keeps the count for the loop and for a
-        settled capture; the request is the one a frame that is not finished makes.
+        settled capture; the request is the one a frame that is not finished makes.  A light-probe grid kept fresh by captures
+        wants frames until its light has settled as well.
         """
         wanted = self._temporal.frames_to_converge() if self._temporal is not None else 0
+        grids = getattr(self, 'probeGridFramesToSettle', None)
+        if grids is not None:
+            wanted = max(wanted, int(grids()))
         context = getattr(self, 'context', None)
         note = getattr(context, 'noteConvergence', None)
         if note is not None:

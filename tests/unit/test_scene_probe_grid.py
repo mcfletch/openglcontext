@@ -6,7 +6,7 @@ from OpenGLContext import contextdefinition, renderoptions
 from OpenGLContext.passes import scenegrid
 from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, Shape, Transform, Viewpoint
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
 
 
 def test_a_room_takes_probes_at_the_spacing_inside_its_walls():
@@ -67,11 +67,11 @@ def test_the_option_is_a_rendering_field_with_its_variable(monkeypatch):
     assert renderoptions.option_default('sceneProbeGrid') is True
 
 
-def _panel_room(more=()):
-    """A closed room of 4 m with a glowing panel on its ceiling and no light: the walls are lit by the panel alone."""
+def _panel_room(more=(), glow=4.0):
+    """A closed room of 4 m with a glowing panel on its ceiling, ``glow`` its strength, and no light: the walls are lit by the panel alone."""
 
     def slab(at, size, emissive=(0.0, 0.0, 0.0)):
-        material = PhysicalMaterial(baseColor=(0.7, 0.7, 0.7), metallic=0.0, roughness=0.9, emissiveColor=emissive, emissiveStrength=4.0)
+        material = PhysicalMaterial(baseColor=(0.7, 0.7, 0.7), metallic=0.0, roughness=0.9, emissiveColor=emissive, emissiveStrength=glow)
         return Transform(translation=at, children=[Shape(geometry=Box(size=size), appearance=Appearance(material=material))])
 
     return [
@@ -118,3 +118,34 @@ def test_a_metal_block_with_no_environment_reflects_the_light_of_the_grid(monkey
         material=PhysicalMaterial(baseColor=(0.9, 0.9, 0.9), metallic=1.0, roughness=0.3)))])
     block = _settled(True, [metal])[78:94, 26:70].mean()
     assert block > 15.0, block
+
+
+def test_a_scene_grid_asks_for_frames_until_its_light_has_settled(monkeypatch):
+    """A context drawing only on change, or a settled capture, draws until the grid has swept the scene enough times for its light to settle."""
+    monkeypatch.setattr(scenegrid, 'SPACING', 1.0)
+    with scene_context(_panel_room(), size=(96, 96), ibl='off', bloom=False, sceneProbeGrid=True) as context:
+        drawn_image(context)
+        assert context.framesToConverge() > 0
+        picture = np.asarray(settled_image(context), dtype=float)[..., :3]
+        assert context.framesToConverge() == 0
+    assert picture[40:80, 16:80].mean() > 30.0
+
+
+@pytest.mark.parametrize('ibl', ['analytic', 'off'])
+def test_a_clear_coat_in_a_dark_closed_room_reflects_the_room_not_the_sky(monkeypatch, ibl):
+    """The grid scales the coat's reflection of the environment as it scales the base layer's, and with no environment the coat
+    reflects the grid's light: a coated block in a closed room with no light reflects none of the sky outside."""
+    monkeypatch.setattr(scenegrid, 'SPACING', 1.0)
+    coated = Transform(translation=(0.0, 0.6, 0.0), children=[Shape(geometry=Box(size=(1.6, 1.2, 0.4)), appearance=Appearance(
+        material=PhysicalMaterial(baseColor=(0.0, 0.0, 0.0), metallic=0.0, roughness=1.0, specular=0.0, clearcoat=1.0,
+                                  clearcoatRoughness=0.3)))])
+    layout = scenegrid.grid_layout((-2.2, -0.2, -2.2), (2.2, 4.2, 2.2), spacing=scenegrid.SPACING)
+    assert layout is not None
+    seen = {}
+    for on in (False, True):
+        with scene_context(_panel_room([coated], glow=0.0), size=(96, 96), ibl=ibl, iblIntensity=4.0, bloom=False,
+                           sceneProbeGrid=on) as context:
+            picture = np.asarray(settled_image(context), dtype=float)[..., :3]
+        seen[on] = picture[78:94, 26:70].mean()
+    assert seen[False] > 20.0, seen
+    assert seen[True] < 0.2 * seen[False], seen

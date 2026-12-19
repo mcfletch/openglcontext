@@ -72,6 +72,13 @@ class _Mode:
         self.projection = _perspective(math.radians(60), 1.0, 0.5, 500.0)
 
 
+def _sunny():
+    """A dim sky with a small, very bright sun, which ``split_sun`` finds."""
+    sky = np.full((64, 128, 3), (0.3, 0.4, 0.6), np.float32)
+    sky[10:12, 40:42] = (50000.0, 45000.0, 40000.0)
+    return sky
+
+
 def _panorama(h=64, w=128):
     env = np.zeros((h, w, 3), np.float32)
     env[:h // 2] = (5.0, 0.2, 0.2)      # bright red sky (HDR)
@@ -223,20 +230,21 @@ def test_dispose_frees_compiled_skybox():
 
 @pytest.mark.usefixtures('gl_context')
 def test_free_render_data_deletes_real_objects():
-    bg = HDRBackground(image=_panorama())
+    """The panorama, the sky without its sun, the cube's buffers and its vertex array are all deleted."""
+    bg = HDRBackground(sunLight=True, image=_sunny())
     bg.set_bind = True
     _render_frame(bg)                           # binds every object it made
     (render_data,) = bg._render_data.values()
-    tex, vert_vbo, index_vbo, _program, _locations, vao = render_data
-    names = [int(vert_vbo), int(index_vbo)]
-    tex_name, vao_name = tex.id, vao.id
-    assert glIsTexture(tex_name) and glIsVertexArray(vao_name)
+    names = [int(render_data.vertices), int(render_data.indices)]
+    textures = [render_data.texture.id, render_data.sky.id]
+    vao_name = render_data.vao.id
+    assert all(glIsTexture(name) for name in textures) and glIsVertexArray(vao_name)
     assert all(glIsBuffer(name) for name in names)
 
     H._free_render_data(render_data)
     bg._render_data = {}
 
-    assert not glIsTexture(tex_name)
+    assert not any(glIsTexture(name) for name in textures)
     assert not glIsVertexArray(vao_name)
     assert not any(glIsBuffer(name) for name in names)
 
@@ -246,9 +254,9 @@ def test_free_render_data_ignores_falsey_and_broken_data(caplog):
     caplog.set_level(logging.DEBUG, logger=H.log.name)
     assert H._free_render_data(None) is None     # nothing to free
     assert caplog.records == []
-    # A malformed tuple reaches every teardown guard; each one logs and the
-    # teardown carries on to the next object.
-    H._free_render_data((None, object(), object(), None, None, None))
+    # A record of objects that cannot be deleted reaches every teardown guard;
+    # each one logs and the teardown carries on to the next object.
+    H._free_render_data(H._Skybox(None, object(), object(), None, {}, None, None, None))
     messages = [record.getMessage() for record in caplog.records]
     assert sum('buffer teardown' in m for m in messages) == 2
     assert any('VAO teardown' in m for m in messages)

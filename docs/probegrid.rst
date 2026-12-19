@@ -107,7 +107,9 @@ between 0 and 1 and eased in by the coverage. A dark corner stops reflecting a b
 diffuse light of its own is left as it is. With the environment light off (``ibl`` off) there is no probe to reflect,
 and a surface reflects the grid's light from the reflected direction, through the same split-sum reflectance as the
 environment: the light is as blurred as the probes' cosine lobe, so a mirror shows the colours of the room and not its
-shapes.
+shapes. A clear coat (``KHR_materials_clearcoat``) is treated as the base layer: its reflection of the
+environment is scaled by the same ratio, and with the environment light off it reflects the grid's light where the
+grid covers it, rather than the analytic sky.
 
 ``shaders/_probegrid_inc.glsl`` is the shader's side. ``OpenGLContext.passes.probegrid`` is the same arithmetic in
 NumPy (spherical-harmonic projection by exact texel solid angle, the layout and weights, visibility records and the
@@ -168,7 +170,9 @@ the grid. A node with no data is filled once every probe has been captured, so i
 grid, and a node with data is updated a few probes at a time; the context uploads only the probes that changed.
 Each capture is six draws of the scene, so the rate is a cost the application chooses, and a frame is drawn every
 frame while it is above 0. Probes recaptured this way are lit by the grid as it stands, which adds a bounce over
-time.
+time. The grid's light has settled once every probe has been captured three times (``probegridbake.SETTLE_SWEEPS``):
+until then the context counts the frames it still wants in ``framesToConverge``, which a settled capture
+(``testing.scenes.settled_image``, ``oglc-view --capture``) draws through.
 
 .. _probegrid-scene:
 
@@ -190,8 +194,8 @@ bounce of light. It is the GL renderer's counterpart of the traced irradiance ca
   box it is, and the grid's ``margin`` is that half spacing, so that it lights the walls fully. An axis shorter than
   a spacing has one probe at its middle.
 - 8 probes are captured a frame (``PER_FRAME``), each six draws of the scene into faces of 64 texels. A grid of
-  1024 probes lights nothing for the first 128 frames, until every probe has arrived, and adds a bounce each 128
-  frames after that.
+  1024 probes lights nothing for the first 128 frames, until every probe has arrived, adds a bounce each 128
+  frames after that, and has settled after 384.
 - The box is measured again when a node is added to the scene or removed from it, and a grid over another box starts
   empty. A shape that moves within the scene does not move the box.
 

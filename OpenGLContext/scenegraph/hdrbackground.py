@@ -15,7 +15,7 @@ geometry, so the background and the objects lit by it share one response.
 import logging
 import os
 import weakref
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 import numpy as np
 from OpenGLContext.render import compat as render_compat
@@ -137,20 +137,38 @@ def _drop_context_resources() -> None:
         compiled._drop_render_data(key, delete=delete)
 
 
-def _free_render_data(render_data: Any) -> None:
-    """Delete the GL objects of one compiled skybox (texture, cube VBOs, VAO).
+class _Skybox(NamedTuple):
+    """The GL objects one context draws a node's sky with."""
+    #: The panorama as it is drawn behind the scene.
+    texture: Any
+    vertices: Any
+    indices: Any
+    #: The program, shared by every node drawing in the context, and its attribute locations.
+    program: Any
+    locations: dict[str, int]
+    vao: Any
+    #: The sky without its sun, which a capture draws, or None without ``sunLight``; and the split it was made from.
+    sky: Any
+    split: Any
+
+
+def _free_render_data(render_data: Optional[_Skybox]) -> None:
+    """Delete the GL objects of one compiled skybox (textures, cube VBOs, VAO).
 
     The program is left alone: it is shared between every node drawing in that
     context. Must run on the GL thread with the owning context current, so a
     decode-thread env change queues its stale data rather than deleting here."""
     if not render_data:
         return
-    tex, vert_vbo, index_vbo, program, locations, vao = render_data
-    try:
-        tex.delete()
-    except Exception as err:
-        log.debug("HDR skybox texture teardown: %s", err)
-    for buffer in (vert_vbo, index_vbo):
+    for texture in (render_data.texture, render_data.sky):
+        if texture is None:
+            continue
+        try:
+            texture.delete()
+        except Exception as err:
+            log.debug("HDR skybox texture teardown: %s", err)
+    vao = render_data.vao
+    for buffer in (render_data.vertices, render_data.indices):
         try:
             buffer.delete()
         except Exception as err:
@@ -310,7 +328,7 @@ class _HDRBackground(object):
         return compiled
 
     #: Compiled skybox objects, one entry per GL context this node has drawn in.
-    _render_data: dict[Optional[contextresources.ContextKey], tuple] = {}
+    _render_data: dict[Optional[contextresources.ContextKey], _Skybox] = {}
 
     def _drop_render_data(self, key: Optional[contextresources.ContextKey],
                           delete: bool = True) -> None:
@@ -320,22 +338,20 @@ class _HDRBackground(object):
         if compiled is not None and delete:
             _free_render_data(compiled)
 
-    def compile(self, mode: Any = None) -> Optional[tuple[Any, ...]]:
-        """Build (once) the float panorama texture + cube VBOs + VAO for the skybox."""
+    def compile(self, mode: Any = None) -> Optional[_Skybox]:
+        """Build (once) the float panorama texture + cube VBOs + VAO for the skybox, and with ``sunLight`` a texture of the sky without
+        its sun, which a capture draws."""
         if self._equirect is None:
             return None
-        arr = self._equirect
-        h, w = arr.shape[0], arr.shape[1]
-        tex = resources.new_texture()
-        self._upload_panorama(tex, arr, w, h)
-        tex.set_sampling(PANORAMA_SAMPLING)
-        tex.unbind()
+        tex = self._panorama_texture(self._equirect)
+        split = self.sunSplit()
+        sky_tex = None if split is None else self._panorama_texture(split.sky)
 
         vert_vbo = resources.array_buffer(_CUBE_VERTICES)
         index_vbo = resources.array_buffer(_CUBE_INDICES, BufferUsage.INDEX)
         vao = resources.create_vertex_array()
         program, locations = self._compile_shader()
-        compiled = (tex, vert_vbo, index_vbo, program, locations, vao)
+        compiled = _Skybox(tex, vert_vbo, index_vbo, program, locations, vao, sky_tex, split)
         if type(self)._render_data is self._render_data:
             # First compile for this node: give it a mapping of its own rather
             # than writing into the class's empty default.
@@ -343,6 +359,14 @@ class _HDRBackground(object):
         self._render_data[contextresources.context_key()] = compiled
         _compiled_nodes.add(self)
         return compiled
+
+    def _panorama_texture(self, panorama: np.ndarray) -> Any:
+        """A texture of the ``(H, W, 3)`` linear ``panorama``, sampled as the sky is."""
+        tex = resources.new_texture()
+        self._upload_panorama(tex, np.ascontiguousarray(panorama, dtype=np.float32), panorama.shape[1], panorama.shape[0])
+        tex.set_sampling(PANORAMA_SAMPLING)
+        tex.unbind()
+        return tex
 
     def _upload_panorama(self, tex: Any, arr: np.ndarray, w: int, h: int) -> None:
         """Upload the panorama to the 2D texture ``tex``, float if the GPU supports it.
@@ -391,11 +415,22 @@ class _HDRBackground(object):
         self._drain_stale_render_data()   # free GL objects a prior env change queued
         if self._equirect is None:
             return 0
-        render_data = (self._render_data.get(contextresources.context_key())
-                       or self.compile(mode))
+        key = contextresources.context_key()
+        render_data = self._render_data.get(key)
+        if render_data is not None and render_data.split is not self.sunSplit():
+            # ``sunLight`` was set since the sky was made.
+            self._drop_render_data(key)
+            render_data = None
+        if render_data is None:
+            render_data = self.compile(mode)
         if render_data is None:
             return 0
-        tex, vert_vbo, index_vbo, program, locations, vao = render_data
+        tex, vert_vbo, index_vbo, program, locations, vao = render_data[:6]
+        # A capture holds the light of surfaces (ZonesMixin.capturingLight): linear radiance, and the sky without a sun that lights
+        # them as a directional light.
+        capturing = bool(getattr(mode, 'capturingLight', False))
+        if capturing and render_data.sky is not None:
+            tex = render_data.sky
 
         if clear:
             render_targets.clear(color=(0.0, 0.0, 0.0, 1.0), depth=1.0, stencil=0)
@@ -418,7 +453,7 @@ class _HDRBackground(object):
         sky = uniforms.shared_blocks().state(blocks.SKY)
         sky.set('mvpMatrix', mvp)
         sky.set('skyExposure', float(self._effective_exposure(mode)) * shown.exposure)
-        sky.set('hdrOutput', 1 if getattr(mode, '_bloom_active', False) else 0)
+        sky.set('hdrOutput', 1 if capturing or getattr(mode, '_bloom_active', False) else 0)
         sky.commit()
 
         vao.attribute(locations['aPosition'], vert_vbo, VertexFormat.FLOAT32X3)

@@ -933,7 +933,10 @@ its scene:
 The light's intensity is the sun's illuminance, in the panorama's units, times
 ``intensity``, which is the scale the image-based light is drawn at; the sun
 and the sky then keep the shares of the light they have in the panorama. The
-sky drawn behind the scene keeps its sun. ``sunSplit()`` and ``sun`` give the
+sky drawn behind the scene keeps its sun. A capture of the scene from a point (a
+light-probe grid's probes, a zone's probe, a mirror probe) is light that
+surfaces are lit and reflected by, so it draws the sky without its sun, in
+linear radiance whatever the frame's tone curve. ``sunSplit()`` and ``sun`` give the
 sun found (:class:`~OpenGLContext.loaders.panoramasun.Sun`: its direction,
 illuminance, colour and angular radius) and the sky left.
 
