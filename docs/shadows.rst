@@ -452,6 +452,11 @@ that hold it are drawn in the rest pose, and a batch of posed figures beside it 
 program's matrix, instancing and wave uniforms are set once for the batches of a map, and its skinning
 uniform where one batch is skinned and the next is not.
 
+The instances of a batch are the casters' world matrices, and the depth program multiplies each by the light's
+view (``instanceWorld`` in ``shadow_depth.vert``). A batch is packed once for as long as its world matrices and joint
+bases are the same, so every map of a frame, and every frame in which the casters stand still, draws it from
+one array and uploads it once.
+
 .. _shadows-reproducible:
 
 Reproducible Shadows for Testing
