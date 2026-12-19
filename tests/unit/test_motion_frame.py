@@ -192,6 +192,33 @@ def test_a_group_that_stands_still_has_no_motion():
     assert np.abs(still).max() == 0.0
 
 
+def _previous_asked_in_a_frame(monkeypatch, crowds):
+    """How many times a frame of ``crowds`` instanced groups asks the motion history where its shapes were"""
+    from OpenGLContext.passes.motionhistory import MotionHistory  # noqa: PLC0415 kept with its use
+    asked = []
+    real = MotionHistory.previous
+    monkeypatch.setattr(MotionHistory, 'previous', lambda self, keys, matrices: asked.append(len(keys)) or real(self, keys, matrices))
+    children = [basenodes.Viewpoint(position=(0, 0, 8))]
+    for column in range(crowds):
+        # Each column is spheres of a size of its own, so each is a group of its own.
+        white = basenodes.Appearance(material=PhysicalMaterial(baseColor=(0, 0, 0), emissiveColor=(1, 1, 1)))
+        children += [basenodes.Transform(translation=(-2.0 + 0.7 * column, y, 0), children=[
+            basenodes.Shape(geometry=basenodes.Sphere(radius=0.2 + 0.03 * column), appearance=white)]) for y in ROWS]
+    with scene_context(children, size=(SIZE, SIZE), temporalAA='taa') as context:
+        for _frame in range(3):
+            drawn_image(context)
+        asked.clear()
+        drawn_image(context)
+        assert renderpass.current_pass().stats.instanceGroups >= crowds
+    return list(asked)
+
+
+def test_the_groups_of_a_frame_ask_the_motion_history_for_their_shapes_together(monkeypatch):
+    few, many = _previous_asked_in_a_frame(monkeypatch, 2), _previous_asked_in_a_frame(monkeypatch, 5)
+    assert len(many) == len(few)
+    assert sum(many) > sum(few)
+
+
 def test_a_group_of_moving_spheres_has_the_projected_shift_of_each():
     children, movers = crowd()
     with scene_context(children, size=(SIZE, SIZE), temporalAA='taa') as context:

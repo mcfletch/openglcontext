@@ -160,4 +160,46 @@ def _asked_in_a_moving_frame(monkeypatch, count):
 
 def test_a_moving_frame_asks_no_appearance_for_its_modes_again_for_each_shape(core, monkeypatch):
     few, many = _asked_in_a_moving_frame(monkeypatch, 40), _asked_in_a_moving_frame(monkeypatch, 160)
-    assert many <= few + 4, (few, many)
+    # The scene has four looks, each asked once by each of the three stages that order the shapes, whatever the number of shapes.
+    assert max(few, many) <= 12, (few, many)
+
+
+# --- the order of a frame's draws, kept while the shapes are the same ----------------
+
+def _ordered_in_frames(monkeypatch, moves):
+    """How many times each of the frames after the first few asked for the opaque shapes to be ordered by program"""
+    ordered = []
+    real = VariantSelection.ordered
+    monkeypatch.setattr(VariantSelection, 'ordered', lambda self, singles: ordered.append(len(singles)) or real(self, singles))
+    counts = []
+    with scene_context(_scene(24), size=(96, 96), environment=ENVIRONMENT, shadows=False) as context:
+        for step in range(4):
+            context.platform.setPosition((0.01 * step, 0.0, 4.0))
+            context.OnDraw(force=1)
+        for step in range(4, 4 + moves):
+            ordered.clear()
+            context.platform.setPosition((0.01 * step, 0.0, 4.0))
+            context.OnDraw(force=1)
+            counts.append(len(ordered))
+        assert renderpass.FLAT.stats.opaque >= 16
+    return counts
+
+
+def test_frames_of_the_same_shapes_order_them_by_program_once(core, monkeypatch):
+    assert _ordered_in_frames(monkeypatch, 3) == [0, 0, 0]
+
+
+def test_a_shape_edited_between_frames_has_the_order_made_again(core, monkeypatch):
+    ordered = []
+    real = VariantSelection.ordered
+    monkeypatch.setattr(VariantSelection, 'ordered', lambda self, singles: ordered.append(len(singles)) or real(self, singles))
+    scene = _scene(24)
+    with scene_context(scene, size=(96, 96), environment=ENVIRONMENT, shadows=False) as context:
+        for _step in range(4):
+            context.OnDraw(force=1)
+        ordered.clear()
+        context.OnDraw(force=1)
+        assert not ordered
+        scene[5].appearance.material.clearcoat = 1.0
+        context.OnDraw(force=1)
+        assert len(ordered) == 1
