@@ -116,3 +116,29 @@ def test_a_surface_that_stayed_where_it_was_keeps_its_history(device, module, st
     left, right = filtered(device, module, strides, uncovered=5.0)
     assert abs(left - right) < 0.03, (left, right)
     assert right > 0.6
+
+
+@MODULES
+def test_a_still_view_keeps_its_light_where_the_rays_put_it(device, module, strides):
+    """Each frame finds the frame before at the centre of the texel its surface was: the light of a still view's rays stays on their texel."""
+    stand_in = device.create_texture(2 * HALF, 2 * HALF, TextureFormat.RGBA16_FLOAT, USAGE)
+    identity = np.identity(4)
+    marked = np.zeros((HALF, HALF, 4), 'f2')
+    marked[..., 3] = 1.0
+    marked[HALF // 2, HALF // 2, :3] = 1.0
+    filter = RayFilter(device, module, strides, guided=True)
+    try:
+        surface = guide(device, np.full((HALF, HALF), 5.0))
+        result = None
+        for number in range(30):
+            frame = device.begin_frame()
+            result = filter.run(frame, stand_in, None, samples_texture(device, marked), PROJECTION, identity, PROJECTION, 1,
+                                guide=surface, previous_guide=surface if number else None)
+            device.submit(frame)
+        light = device.read_texture(result).astype('d')[..., 0]
+    finally:
+        filter.release()
+    rows, columns = np.indices(light.shape)
+    total = light.sum()
+    centre = ((rows * light).sum() / total, (columns * light).sum() / total)
+    assert centre == pytest.approx((HALF // 2, HALF // 2), abs=0.2), centre

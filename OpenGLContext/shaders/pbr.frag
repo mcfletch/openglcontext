@@ -1214,11 +1214,10 @@ void shadeFragment() {
 #endif
 
     float iorF0 = pow((ior - 1.0) / (ior + 1.0), 2.0);
-    // KHR_materials_specular: specularColorFactor tints the dielectric F0, but the
-    // scalar specularFactor is the grazing reflectance f90 -- NOT folded into F0.
-    // Folding it in (the old code) only dimmed normal incidence and left grazing at
-    // 1.0; carrying it as f90 dims the whole Fresnel curve, which is the spec.
-    vec3 dielF0 = min(specGlossMode ? specularColorEff : iorF0 * specularColorEff, vec3(1.0));
+    // KHR_materials_specular: specularColorFactor tints the dielectric F0, and the
+    // scalar specularFactor weighs both ends of the Fresnel curve, F0 and the
+    // grazing f90, so a factor of 0 is a dielectric that reflects nothing.
+    vec3 dielF0 = min(specGlossMode ? specularColorEff : iorF0 * specularColorEff, vec3(1.0)) * specularWeight;
     vec3 F0 = mix(dielF0, albedo, metallic);
     float specF90 = mix(specularWeight, 1.0, metallic);   // metals keep f90 = 1
     // KHR_materials_iridescence: thin-film Fresnel (hue shifts with view angle; a

@@ -670,6 +670,11 @@ is what a ray finds.
   In a frame of 64 lights or more, a compute pass lists for each cell of a grid about the lights those whose range or radius reaches it
   (``shaders/slang/light_grid.slang``), and a reflection's hit weighs the lights of its cell alone. The picture is the same as weighing
   every light; a light with neither a range nor a radius is in every cell, so give the lamps of a scene with many of them one.
+* With ``rayTracedGI`` on as well, the diffuse colour of such a hit is lit by the light the bounce light's irradiance cache
+  (:ref:`vulkan-ray-gi`) held a frame before where the hit is, in place of the environment light, as the bounce light's own hits are:
+  a wall of a room the sky does not reach is mirrored as dark as it is drawn. A hit outside the cache's window, and every hit of the
+  first frame, takes the environment light. Without the traced bounce light a hit takes the environment light as though nothing
+  covered it.
 * A ray that leaves the scene keeps the environment the reflecting surface was
   lit with, which ambient occlusion then leaves as it is.
 * A surface reflects with or without an environment light.
@@ -716,6 +721,12 @@ Limits of a hit that is shaded where the ray meets it:
   the reflections and the occlusion. A curved coated panel under a sky 3 times as bright as the sheet's differs from the picture with a
   ray for each pixel by under 30 levels (99th percentile 21) over its interior (``tests/unit/test_vulkan_traced_edges.py``). The rays
   carry no hit distance, and the frame before is not rejected where its depth or normal differ.
+* The reflections' filter weighs a new frame 0.3 against the frames before while the camera moves or the ray scene or the lights change.
+  In a view whose camera, ray scene and lights stay as they are, the frames are averaged evenly, a new one weighing 1 / (n + 1) after n still frames, down
+  to 1/32, and the frame before is taken as it is rather than held to the rays about the pixel, which would hold the reflection of a
+  bright light that one ray in a few finds down to the dark of the others. Such a view draws up to 31 more frames for it
+  (``webgpureflections.ReflectionSettling``). The screen-space trace has no ray scene to tell a change on screen by, and its frames
+  weigh 0.3 each.
 * ``webgpureflections.FILTER`` switches the filter off, for measuring: a rough ground rippled by a normal map under 20 small bright
   bulbs differs from the mean of 32 frames of the same view by 0.75 levels of 255 with the filter and 28 without
   (``tests/unit/test_vulkan_reflection_noise.py``).
@@ -1155,20 +1166,26 @@ How it is drawn, each frame of one view:
   on its surface, the term the lit colour has without the option, times the share of the environment's radiance that the rays
   which left carry, each weighted by the radiance of its direction. A pixel whose rays all leave has exactly that term and no
   grain; one whose rays all meet a surface has none of it.
-* The cache is a grid of 32 x 16 x 32 probes of ``rayTracedGICell`` metres (1 m) about the camera, which follows it. Each probe holds the
-  light that arrives along each of its six axes, as the mean radiance over the cosine-weighted hemisphere of that axis, from one ray a frame
+* The cache is a grid of 32 x 16 x 32 probes of ``rayTracedGICell`` metres (1 m) that follows the camera, its centre 0.3 of its extent
+  ahead of the eye along the way the camera looks, so that most of it is in front of the camera. Each probe holds the
+  light that arrives along each of its six axes, as the mean radiance over the cosine-weighted hemisphere of that axis, from four rays a frame
   per axis blended into what it held, and whether it is outside geometry (its ray met the back of a surface first). A hit
   reads the eight probes about it, weighted by distance, by how far each is in front of the hit's surface and by the share of each
   one's faces that face along its normal. The probe that weighs most is taken to be in the hit's own room, and a probe counts only where the
   links between the probes along the edges of the cell join it to that one: each probe has a flag for each of its six neighbours,
   set where nothing is between their centres. A wall between two probes cuts them apart, and the light of the room beyond it does not
-  reach the near side. A cell the window takes in starts afresh. The first frames of a cache are averaged evenly.
+  reach the near side. A pixel past ``rayTracedGIFar`` and a traced reflection's hit take as that probe the
+  heaviest one a ray from the point reaches with nothing in between, and take no light from the cache where none is reached: a probe above
+  a ceiling weighs most for the top of a wall below it, and holds the dark of the space above. A cell the window takes in starts afresh. The first frames of a cache are averaged evenly, and later ones weigh 0.1;
+  where the window stays where it is and the ray scene and the lights stay as they are, the frames after the 40th are averaged evenly again,
+  down to 1/256, which takes the grain of the probes out of a still view (``webgpuraygi.cache_blend``).
 * A pixel more than ``rayTracedGIFar`` metres from the eye sends no ray: it takes the cache's light where it is, to the cache's resolution.
 * The rays are filtered by two draws over their neighbours, the first over the 5 x 5 pixels about a pixel and the second over
   the 5 x 5 three pixels apart, each weighing a neighbour that was traced by its distance and by its depth and normal against the pixel's.
   The neighbours' depth and normal are read from a texture of the target's size that a draw of its own makes. The result is accumulated over
-  frames, found where the surface was: the first frames are averaged evenly and later ones weigh 8 per cent. A view that
-  stays as it is draws 24 more frames, over which the grain goes.
+  frames, found where the surface was: the first frames are averaged evenly and later ones weigh 8 per cent. In a view whose camera, ray
+  scene and lights stay as they are, the frames go on being averaged evenly, down to 1/64 (``webgpurayfilter.frame_weight``), and such a view
+  draws up to 64 more frames, over which the grain goes.
   The light of the bounces takes longer to gather: ``context.framesToConverge()`` stays above 0 until 400 frames have been drawn since the
   ray scene last changed, so a settled capture and an on-demand window draw the scene lit by its bounces and not by the first of them.
 * The light replaces the image-based diffuse light of the lit colour: the surface's diffuse colour times the light the rays
@@ -1286,9 +1303,10 @@ Limits:
   within 4 per cent after 400. The light of a wall that is removed fades over a few tens of frames.
   ``framesToConverge()`` asks for the 400. A scene whose surfaces reflect more than that takes longer, and a picture drawn with fewer
   frames is darker than the one it settles to. In a box of 8 m lit through a hole, with the cache's cells of 1 m, the light of the walls
-  the sun does not reach settles at 1.16 of the box's radiosity, and the reference trace at 0.95; cells of 2 m give 1.25.
-* Light that comes from a small bright patch, such as the sunlit square of that box's floor, is met by few rays. The mean of the settled
-  picture then varies by about 5 per cent from frame to frame, over tens of frames: 1.08 to 1.24 of the radiosity in that box.
+  the sun does not reach settles at 1.28 of the box's radiosity, and the reference trace at 0.95; cells of 2 m give 1.62. The cells
+  are larger than the hole, and a probe near it takes in light that the walls about it do not receive.
+* Light that comes from a small bright patch, such as the sunlit square of that box's floor, is met by few rays. A view that moves sees it
+  vary from frame to frame; a still view averages it as it settles.
 * ``tests/unit/test_vulkan_ray_gi.py`` solves the radiosity of boxes of diffuse patches (an open top under a flat sky, a hole the sun comes through, a glowing patch) and compares the
   light of the context once it wants no more frames with it: the open top to within 12 per cent, and the boxes lit by a small patch, averaged
   over 64 frames, to within 20 per cent above and 12 below.

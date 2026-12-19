@@ -492,7 +492,10 @@ Surface basics:
        the view
    * - ``specular`` / ``specularColor`` / ``specularStrength``
      - 1.0 / (1,1,1) / 1.0
-     - strength and tint of the non-metal highlight; ``specularStrength``
+     - weight and tint of the non-metal reflection: ``specular`` (glTF's
+       ``specularFactor``) scales the reflectance at every angle, so 0 is a
+       surface that reflects nothing and is only diffuse; ``specularColor``
+       tints the reflectance at normal incidence, and ``specularStrength``
        multiplies the tint, which may then exceed 1
 
 Optional lobes, each off at 0:
@@ -905,9 +908,6 @@ tone-mapped in the same way as lit geometry, so the sky and the lit surfaces
 match. A ``CubeBackground`` of six LDR JPEG faces is cheaper, but it does not
 light the scene.
 
-.. _pbr-dusk-sky:
-
-A generated sky
 .. _pbr-panorama-sun:
 
 The sun of a panorama
@@ -947,6 +947,9 @@ is. Its texels are filled with the mean of the sky between 3 and 6 degrees from
 it. Finding the sun of a 2048-texel-wide panorama takes about 0.15 s, on the
 thread that installs the image.
 
+.. _pbr-dusk-sky:
+
+A generated sky
 ~~~~~~~~~~~~~~~
 
 ``OpenGLContext.scenegraph.dusksky`` makes a panorama for an ``HDRBackground`` from NumPy, with no file:

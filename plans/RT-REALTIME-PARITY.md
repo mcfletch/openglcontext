@@ -182,6 +182,33 @@ Foliage in the ray scene and a park to show it, 2026-12-07 (`oglc-garden`, `docs
   A reference frame of 1920 by 1080 and one of 3840 by 2160 with 16 rays a pixel lost the device on this card, whose cause was not found; the stills use `--gi-rays 4`. Vertex-stage wind and proxies for ground cover are not built.
   The sway's CPU cost scales with the groups moved, and each frame that moves any rebuilds the ray scene's top level.
 
+### Research scenes, 2026-12-19
+
+The 25 views of the glTF research scenes (`gltf-research-scenes` pack, `oglc-gltf-regression --rays`) against the path traces they were
+published with, the mean linear brightness of ours over the reference's on our picture cropped to the reference's frame: 17 within 0.75
+to 1.3, Classroom, VeachAjar and Bathroom2 at 0.65 to 0.67, LivingRoom 1.37, Dragon 1.45 (framing), Kitchen and VeachMis 1.6, Bathroom 2.0.
+
+- A traced reflection's hit takes the light of the bounces from the irradiance cache, as a bounce ray's hit does (`_gi_cache.slang`, shared by
+  `rt_gi.slang` and `rt_reflect.slang`), where the bounce light is on.
+- A still view's reflections average evenly down to 1/32 a frame, without the history clamp (`ReflectionSettling`); the rough wood floor of
+  LivingRoom lost its blotches. The reflections' and the occlusion's filters read the frame before a quarter of a texel off, as the bounce
+  light's did before `vk-gi2`; they read it where it is.
+- A pixel past `rayTracedGIFar` and a reflection's hit take as their reference probe the heaviest one a ray reaches: the probes above
+  Kitchen's ceiling, valid and dark, blacked out the top of its walls.
+- Each probe face traces four rays a frame (0.2 to 0.3 ms more of a 15.4 ms frame on a GeForce RTX 3060 Ti, VeachBidir at 1920 by 1080),
+  and a cache whose window and light stay as they are averages evenly down to 1/256 after 40 frames; the filter of a still view averages
+  down to 1/64. The cell-sized blotches of VeachBidir's walls are gone.
+- The cache's window is centred 0.3 of its extent ahead of the eye: VeachBidir's camera stands 12 m outside its 8 m room, and the room's
+  far half was outside a window centred on the camera.
+- The box lit through a hole (`test_vulkan_ray_gi.py`) settles at 1.28 of its radiosity with cells of 1 m and 1.62 with 2 m, where one
+  ray a face gave 1.17 and 1.25. The frame number the rays step by is taken modulo 64, so one ray a face saw 64 directions and four see
+  256; 256 spaced a cycle apart give the same 1.28. The cells are larger than the hole and probes near it take in light the walls about
+  them do not receive: open, with the cell size.
+- Open: VeachBidir's walls lit only by the bounce are 0.5 to 0.7 of the reference: the metal insides of its two lamps reflect the emitter,
+  which a panel light (`webgpuemitters`) does not carry, and a bounce ray's hit on metal takes no specular light. Bathroom, Kitchen and
+  VeachMis are brighter than their references around their windows and on VeachMis's back wall. The references are square or wider than the
+  900 by 640 views, so the comparison crops ours.
+
 ## Performance
 
 Measured before this plan (`VULKAN-BACKEND.md`, "Large worlds"): the traced
