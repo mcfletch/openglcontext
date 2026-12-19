@@ -162,6 +162,32 @@ Each capture is six draws of the scene, so the rate is a cost the application ch
 frame while it is above 0. Probes recaptured this way are lit by the grid as it stands, which adds a bounce over
 time.
 
+.. _probegrid-scene:
+
+A grid over the whole scene
+---------------------------
+
+``ContextDefinition.sceneProbeGrid`` (environment ``OPENGLCONTEXT_SCENE_PROBE_GRID``, off by default) gives a scene
+with no ``LightProbeGrid`` of its own one that the GL pass holds: a grid over the scene's bounding box, kept fresh
+as above. A capture draws the scene as the frame does, so a surface that glows lights what is about it through the
+probes, the walls of a room stand between its surfaces and the environment, and each sweep of the grid adds one more
+bounce of light. It is the GL renderer's counterpart of the traced irradiance cache of ``api='vulkan'``
+(:ref:`vulkan-ray-gi`), at the probes' resolution and with no shadow of the glowing surfaces' own.
+
+``OpenGLContext.passes.scenegrid`` lays it out:
+
+- Probes are 0.5 m apart (``SPACING``), or farther apart by one factor on every axis where the box would take more
+  than 1024 (``MOST_PROBES``).
+- The probes start half a spacing in from each face of the box, so that none stands in the walls of a room whose
+  box it is. An axis shorter than a spacing has one probe at its middle.
+- 8 probes are captured a frame (``PER_FRAME``), each six draws of the scene into faces of 64 texels. A grid of
+  1024 probes lights nothing for the first 128 frames, until every probe has arrived, and adds a bounce each 128
+  frames after that.
+- The box is measured again when a node is added to the scene or removed from it, and a grid over another box starts
+  empty. A shape that moves within the scene does not move the box.
+
+The option is read only where ``probeGrid`` is on, and the scene's own grids take its place.
+
 .. _probegrid-gltf:
 
 In a glTF document

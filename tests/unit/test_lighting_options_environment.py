@@ -27,6 +27,7 @@ SETTINGS = {
     'screenSpaceReflections': (True, 'OPENGLCONTEXT_SSR'),
     'ssrMaxRoughness': (0.25, 'OPENGLCONTEXT_SSR_MAX_ROUGHNESS'),
     'probeGrid': (False, 'OPENGLCONTEXT_PROBE_GRID'),
+    'sceneProbeGrid': (True, 'OPENGLCONTEXT_SCENE_PROBE_GRID'),
     'debugView': ('shadow', 'OPENGLCONTEXT_DEBUG_VIEW'),
     'qualityLadder': (True, 'OPENGLCONTEXT_QUALITY_LADDER'),
     'litShadingRate': ('2x1', 'OPENGLCONTEXT_LIT_SHADING_RATE'),

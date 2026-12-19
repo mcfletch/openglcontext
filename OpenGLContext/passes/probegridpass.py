@@ -15,7 +15,7 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import probegrid, probegridbake
+from OpenGLContext.passes import probegrid, probegridbake, scenegrid
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.render import resources
 from OpenGLContext.render.capabilities import RenderCapabilities
@@ -24,7 +24,8 @@ from OpenGLContext.render.device import (
     TextureUsage, WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject
-from OpenGLContext.scenegraph import lightprobegrid
+from OpenGLContext.scenegraph import lightprobegrid, nodepath
+from OpenGLContext.scenegraph.boundingvolume import boundingBox
 
 log = logging.getLogger(__name__)
 
@@ -204,15 +205,43 @@ class ProbeGridMixin(PassResources):
     def disposeResources(self) -> None:
         """Release the grid's textures."""
         let_go(self, '_probeGridTextures')
+        self._sceneGrid = self._sceneGridPath = None
         super().disposeResources()
+
+    #: The grid laid over the scene where it has none of its own, and the path generation and path it was found for.
+    _sceneGrid: Optional[scenegrid.SceneGrid] = None
+    _sceneGridPath: Optional[tuple[Any, Sequence[Any]]] = None
+
+    def probeGridPaths(self) -> Sequence[Any]:
+        """The paths of the grids the frame may be lit from: the scene's, or, where it has none and ``sceneProbeGrid`` is on, the grid
+        the pass lays over the scene's box (:mod:`~OpenGLContext.passes.scenegrid`), whose box is measured again when a node is
+        added or removed."""
+        paths = self.paths.get(lightprobegrid.LightProbeGrid)
+        if paths or not renderoptions.option_flag(self, 'sceneProbeGrid'):
+            return paths or ()
+        generation = getattr(self, '_pathGeneration', None)
+        held = self._sceneGridPath
+        if held is not None and held[0] == generation:
+            return held[1]
+        if self._sceneGrid is None:
+            self._sceneGrid = scenegrid.SceneGrid()
+        scene = self.scene
+        node = self._sceneGrid.grid_for(boundingBox(getattr(scene, 'children', None) or ()) if scene is not None else None)
+        found: Sequence[Any] = () if node is None else [nodepath.NodePath((node,))]
+        if held is not None and node is not None and held[1] and held[1][0][-1] is node:
+            found = held[1]
+        self._sceneGridPath = (generation, found)
+        return found
 
     def currentProbeGrid(self) -> Optional[tuple[Any, lightprobegrid.LightProbeGrid]]:
         """The ``(path, node)`` of the grid this frame is lit from, or None.
 
         None where the context's ``probeGrid`` option is off.
         """
-        paths = self.paths.get(lightprobegrid.LightProbeGrid)
-        if not paths or not renderoptions.option_flag(self, 'probeGrid'):
+        if not renderoptions.option_flag(self, 'probeGrid'):
+            return None
+        paths = self.probeGridPaths()
+        if not paths:
             return None
         eye = None
         platform = getattr(self, 'viewPlatform', None)
@@ -277,10 +306,9 @@ class ProbeGridMixin(PassResources):
 
     def recapturedGrids(self) -> list[tuple[Any, lightprobegrid.LightProbeGrid]]:
         """The ``(path, node)`` of each grid kept fresh by captures: ``probesPerFrame`` above 0, with the option on."""
-        paths = self.paths.get(lightprobegrid.LightProbeGrid)
-        if not paths or not renderoptions.option_flag(self, 'probeGrid'):
+        if not renderoptions.option_flag(self, 'probeGrid'):
             return []
-        return [(path, path[-1]) for path in paths
+        return [(path, path[-1]) for path in self.probeGridPaths()
                 if not getattr(path, 'broken', False) and path[-1].enabled and int(path[-1].probesPerFrame) > 0]
 
     def lightPositions(self) -> list[Any]:

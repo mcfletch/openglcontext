@@ -580,6 +580,7 @@ LIGHTING_OPTIONS: dict[str, tuple[str, str, Any, Optional[tuple[float, float]]]]
     'screenSpaceReflections': ('OPENGLCONTEXT_SSR', 'flag', False, None),
     'ssrMaxRoughness': ('OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 'number', 0.6, (0.0, 1.0)),
     'probeGrid': ('OPENGLCONTEXT_PROBE_GRID', 'flag', True, None),
+    'sceneProbeGrid': ('OPENGLCONTEXT_SCENE_PROBE_GRID', 'flag', False, None),
     'debugView': ('OPENGLCONTEXT_DEBUG_VIEW', 'choice', 'off', None),
     'qualityLadder': ('OPENGLCONTEXT_QUALITY_LADDER', 'flag', False, None),
     'litShadingRate': ('OPENGLCONTEXT_LIT_SHADING_RATE', 'choice', '1x1', None),

@@ -581,6 +581,11 @@ How much work per frame
      - on
      - Light what moves from the scene's ``LightProbeGrid``. ``no`` leaves the environment's own diffuse light on
        everything. See :doc:`probegrid`.
+   * - ``OPENGLCONTEXT_SCENE_PROBE_GRID``
+     - yes/no
+     - off
+     - Light a scene with no ``LightProbeGrid`` of its own from a grid the pass lays over the scene's box and keeps
+       fresh. See :ref:`probegrid-scene`.
    * - ``OPENGLCONTEXT_DEBUG_VIEW``
      - name
      - off

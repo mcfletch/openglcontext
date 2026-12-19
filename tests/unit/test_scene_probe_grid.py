@@ -1,0 +1,97 @@
+"""A light-probe grid the pass lays over the whole scene and keeps fresh (``sceneProbeGrid``), and the arithmetic of its layout."""
+import numpy as np
+import pytest
+
+from OpenGLContext import contextdefinition, renderoptions
+from OpenGLContext.passes import scenegrid
+from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, Shape, Transform, Viewpoint
+from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+from OpenGLContext.testing.scenes import drawn_image, scene_context
+
+
+def test_a_room_takes_probes_at_the_spacing_inside_its_walls():
+    layout = scenegrid.grid_layout((-1.0, 0.0, -1.0), (1.0, 2.0, 1.0), spacing=0.5)
+    assert layout is not None
+    assert layout.center == pytest.approx((0.0, 1.0, 0.0))
+    # Half a spacing in from each face, so no probe stands in a wall: 1.5 m across, at 0.5 m.
+    assert layout.size == pytest.approx((1.5, 1.5, 1.5))
+    assert layout.resolution == (4, 4, 4)
+
+
+def test_a_large_scene_spreads_its_probes_out_to_the_budget():
+    layout = scenegrid.grid_layout((0.0, 0.0, 0.0), (200.0, 20.0, 100.0), spacing=0.5, most=4096)
+    assert layout is not None
+    count = int(np.prod(layout.resolution))
+    assert 2048 < count <= 4096, layout.resolution
+    spacing = np.asarray(layout.size) / (np.asarray(layout.resolution) - 1)
+    assert spacing.max() / spacing.min() < 1.5, spacing
+
+
+def test_a_flat_scene_has_one_layer_of_probes_above_it():
+    layout = scenegrid.grid_layout((-4.0, 0.0, -4.0), (4.0, 0.0, 4.0), spacing=1.0)
+    assert layout is not None
+    assert layout.resolution[1] == 1
+    assert layout.center[1] == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize('low, high', [((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)), ((0.0, 0.0, 0.0), (np.inf, 1.0, 1.0)),
+                                       ((0.0, 0.0, 0.0), (np.nan, 1.0, 1.0)), ((1.0, 1.0, 1.0), (0.0, 0.0, 0.0))])
+def test_a_box_with_no_room_in_it_has_no_grid(low, high):
+    assert scenegrid.grid_layout(low, high, spacing=0.5) is None
+
+
+def test_the_held_grid_is_the_same_node_while_the_scene_keeps_its_box():
+    held = scenegrid.SceneGrid()
+    first = held.grid_for(((-1.0, 0.0, -1.0), (1.0, 2.0, 1.0)))
+    assert first is not None and int(first.probesPerFrame) == scenegrid.PER_FRAME
+    assert held.grid_for(((-1.0, 0.0, -1.0), (1.0, 2.0, 1.0))) is first
+    moved = held.grid_for(((-1.0, 0.0, -1.0), (3.0, 2.0, 1.0)))
+    assert moved is not None and moved is not first
+    assert held.grid_for(None) is None
+
+
+def test_the_option_is_a_rendering_field_with_its_variable(monkeypatch):
+    assert 'sceneProbeGrid' in contextdefinition.ContextDefinition.RENDERING_FIELDS
+    assert 'sceneProbeGrid' in contextdefinition.ContextDefinition.UI_HINTS
+    assert renderoptions.option_default('sceneProbeGrid') is False
+    monkeypatch.setenv('OPENGLCONTEXT_SCENE_PROBE_GRID', '1')
+    renderoptions.reset_env_cache()
+    assert renderoptions.option_default('sceneProbeGrid') is True
+
+
+def _panel_room():
+    """A closed room of 4 m with a glowing panel on its ceiling and no light: the walls are lit by the panel alone."""
+
+    def slab(at, size, emissive=(0.0, 0.0, 0.0)):
+        material = PhysicalMaterial(baseColor=(0.7, 0.7, 0.7), metallic=0.0, roughness=0.9, emissiveColor=emissive, emissiveStrength=4.0)
+        return Transform(translation=at, children=[Shape(geometry=Box(size=size), appearance=Appearance(material=material))])
+
+    return [
+        Viewpoint(position=(0.0, 2.0, 1.9), orientation=(0.0, 1.0, 0.0, 0.0), fieldOfView=1.3),
+        NavigationInfo(headlight=False),
+        slab((0.0, -0.1, 0.0), (4.4, 0.2, 4.4)), slab((0.0, 4.1, 0.0), (4.4, 0.2, 4.4)),
+        slab((-2.1, 2.0, 0.0), (0.2, 4.0, 4.0)), slab((2.1, 2.0, 0.0), (0.2, 4.0, 4.0)),
+        slab((0.0, 2.0, -2.1), (4.0, 4.0, 0.2)), slab((0.0, 2.0, 2.1), (4.0, 4.0, 0.2)),
+        slab((0.0, 3.98, 0.0), (1.0, 0.04, 1.0), emissive=(1.0, 1.0, 1.0)),
+    ]
+
+
+def _walls(on):
+    """The mean level of the back wall below the panel, with ``sceneProbeGrid`` as ``on``, once the grid has filled and swept again.
+
+    The probes are 1 m apart, 64 of them, so that the grid fills in a few frames.
+    """
+    layout = scenegrid.grid_layout((-2.2, -0.2, -2.2), (2.2, 4.2, 2.2), spacing=scenegrid.SPACING)
+    assert layout is not None
+    frames = 2 * int(np.prod(layout.resolution)) // scenegrid.PER_FRAME + 8
+    with scene_context(_panel_room(), size=(96, 96), ibl='off', bloom=False, sceneProbeGrid=on) as context:
+        for _ in range(frames):
+            picture = drawn_image(context)
+    return np.asarray(picture, dtype=float)[40:80, 16:80, :3].mean()
+
+
+def test_a_room_lit_only_by_a_glowing_panel_is_lit_by_the_scene_grid(monkeypatch):
+    monkeypatch.setattr(scenegrid, 'SPACING', 1.0)
+    dark, lit = _walls(False), _walls(True)
+    assert dark < 3.0, dark
+    assert lit > 30.0, (dark, lit)
