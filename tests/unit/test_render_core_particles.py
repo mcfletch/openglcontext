@@ -6,7 +6,7 @@ from OpenGLContext.scenegraph import particlesim
 
 pytest.importorskip('opengl_render_core')
 
-_ARRAYS = ('position', 'velocity', 'age', 'lifetime', 'size', 'rotation', 'spin', 'random')
+_ARRAYS = ('position', 'velocity', 'age', 'lifetime', 'size', 'scale', 'rotation', 'spin', 'random')
 
 
 @pytest.fixture
@@ -134,7 +134,7 @@ def test_the_native_calls_refuse_arrays_shorter_than_the_live_count(native):
     with pytest.raises(ValueError, match='living particles'):
         native.pool_move(pool.position, pool._previous, pool.velocity[:5], 20, 0.01)
     with pytest.raises(ValueError, match='2 rows of 3'):
-        native.pool_age(pool.position, pool.velocity, pool.age, pool.lifetime, pool.size, pool.rotation, pool.spin, pool.random,
+        native.pool_age(pool.position, pool.velocity, pool.age, pool.lifetime, pool.size, pool.scale, pool.rotation, pool.spin, pool.random,
                         np.zeros((3, 3), np.float32), 20, 0.01)
 
 

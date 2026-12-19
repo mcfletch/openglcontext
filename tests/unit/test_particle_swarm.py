@@ -185,8 +185,18 @@ class TestASwarmEmits:
         emitters = [flame(size=0.7, endSize=0.2, blending='alpha') for _ in range(4)]
         swarm, _found = swarm_of(emitters)
         look = swarm.look()
-        assert look.size_range == (pytest.approx(0.7), pytest.approx(0.2))
+        assert look.size_range == (pytest.approx(1.0), pytest.approx(0.2 / 0.7))
         assert look.blending == 'alpha'
+
+    def test_a_particle_is_drawn_at_its_look_times_its_scale(self):
+        emitters = [flame(size=0.7, endSize=0.2, sizeVariation=0.0) for _ in range(4)]
+        swarm, _found = swarm_of(emitters)
+        swarm.advance(0.0)
+        swarm.advance(0.5)
+        live = swarm.pool.live
+        assert live > 0
+        assert swarm.pool.scale[:live] == pytest.approx([0.7] * live)
+        assert swarm.pool.size[:live] == pytest.approx([0.7] * live)
 
 
 class TestASwarmFollowsItsMembers:
@@ -303,17 +313,16 @@ class TestEmittersOfOneLookAtDifferentScales:
 
     @pytest.fixture(autouse=True)
     def scaled_pool(self, monkeypatch):
-        """A pool that takes a ``scale`` in ``emit_many`` and says so, whatever the simulation in this tree does."""
-        from OpenGLContext.scenegraph import particles, particlesim
+        """The pool's ``emit_many``, with what each call was given recorded."""
+        from OpenGLContext.scenegraph import particlesim
         made = []
         real = particlesim.ParticlePool.emit_many
 
         def emit_many(pool, counts, positions, velocities, *args, scale=None, **named):
             made.append((np.array(counts), scale, named))
-            return real(pool, counts, positions, velocities, *args, **named)
+            return real(pool, counts, positions, velocities, *args, scale=scale, **named)
 
         monkeypatch.setattr(particlesim.ParticlePool, 'emit_many', emit_many)
-        monkeypatch.setattr(particles, 'POOL_SCALES', True)
         self.made = made
 
     @staticmethod
@@ -363,7 +372,6 @@ class TestEmittersOfOneLookAtDifferentScales:
         emitters = [self.sized(scale) for scale in self.SCALES]
         emitters[3].pool.spawn(np.zeros((3, 3)), np.zeros((3, 3)), lifetime=5.0, size=2.0)
         swarm, _found = swarm_of(emitters)
-        swarm.pool.scale = np.ones(swarm.pool.capacity, dtype=np.float32)
         swarm._rostered()
         assert swarm.pool.live == 3
         assert swarm.pool.scale[:3] == pytest.approx([2.0] * 3)

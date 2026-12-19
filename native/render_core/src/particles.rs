@@ -3,7 +3,7 @@
 //! bit for bit.  The models of a step (a wind, a bounds) run between the calls, in Python.  `pool_instances` writes
 //! the rows of the instance buffer from the same arrays.
 
-use numpy::{PyReadwriteArray1, PyReadwriteArray2, PyUntypedArrayMethods};
+use numpy::{PyReadonlyArray1, PyReadwriteArray1, PyReadwriteArray2, PyUntypedArrayMethods};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -24,15 +24,17 @@ fn column<'a>(held: &'a mut PyReadwriteArray1<'_, f32>, live: usize, what: &str)
     Ok(&mut held.as_slice_mut()?[..live])
 }
 
-/// Lose `drag` of the velocity as an exponential decay (`factor` is `exp(-drag * dt)`), and add the gravity's share of `dt`.
+/// Lose `drag` of the velocity as an exponential decay (`factor` is `exp(-drag * dt)`), and add the gravity's share of `dt`,
+/// which pulls each particle by its `scale` (a scale of 1 everywhere where there is none).
 #[pyfunction]
-#[pyo3(signature = (velocity, live, dt, factor=None, gravity=None))]
+#[pyo3(signature = (velocity, live, dt, factor=None, gravity=None, scale=None))]
 fn pool_drift(
     mut velocity: PyReadwriteArray2<'_, f32>,
     live: usize,
     dt: f64,
     factor: Option<f64>,
     gravity: Option<[f64; 3]>,
+    scale: Option<PyReadonlyArray1<'_, f32>>,
 ) -> PyResult<()> {
     let velocity = rows(&mut velocity, live, "the velocity")?;
     if let Some(factor) = factor {
@@ -44,9 +46,24 @@ fn pool_drift(
     if let Some(gravity) = gravity {
         let dt = dt as f32;
         let pull = [gravity[0] as f32 * dt, gravity[1] as f32 * dt, gravity[2] as f32 * dt];
-        for row in velocity.chunks_exact_mut(3) {
-            for axis in 0..3 {
-                row[axis] += pull[axis];
+        match scale {
+            None => {
+                for row in velocity.chunks_exact_mut(3) {
+                    for axis in 0..3 {
+                        row[axis] += pull[axis];
+                    }
+                }
+            }
+            Some(scale) => {
+                let scale = scale.as_slice()?;
+                if scale.len() < live {
+                    return Err(PyValueError::new_err(format!("the scale has a float for each of the {live} living particles")));
+                }
+                for (row, share) in velocity.chunks_exact_mut(3).zip(scale.iter()) {
+                    for axis in 0..3 {
+                        row[axis] += pull[axis] * *share;
+                    }
+                }
             }
         }
     }
@@ -85,6 +102,7 @@ fn pool_age(
     mut age: PyReadwriteArray1<'_, f32>,
     mut lifetime: PyReadwriteArray1<'_, f32>,
     mut size: PyReadwriteArray1<'_, f32>,
+    mut scale: PyReadwriteArray1<'_, f32>,
     mut rotation: PyReadwriteArray1<'_, f32>,
     mut spin: PyReadwriteArray1<'_, f32>,
     mut random: PyReadwriteArray1<'_, f32>,
@@ -94,6 +112,7 @@ fn pool_age(
 ) -> PyResult<usize> {
     let (position, velocity) = (rows(&mut position, live, "the position")?, rows(&mut velocity, live, "the velocity")?);
     let (age, lifetime, size) = (column(&mut age, live, "the age")?, column(&mut lifetime, live, "the lifetime")?, column(&mut size, live, "the size")?);
+    let scale = column(&mut scale, live, "the scale")?;
     let (rotation, spin, random) = (column(&mut rotation, live, "the rotation")?, column(&mut spin, live, "the spin")?, column(&mut random, live, "the random")?);
     if extent.shape() != [2, 3] {
         return Err(PyValueError::new_err("the extent is 2 rows of 3"));
@@ -114,6 +133,7 @@ fn pool_age(
                 age[left] = age[at];
                 lifetime[left] = lifetime[at];
                 size[left] = size[at];
+                scale[left] = scale[at];
                 rotation[left] = rotation[at];
                 spin[left] = spin[at];
                 random[left] = random[at];
@@ -185,6 +205,8 @@ fn pool_instances(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    // The step takes the scale of each particle; a library built without it steps in NumPy.
+    m.add("POOL_SCALES", true)?;
     m.add_function(wrap_pyfunction!(pool_drift, m)?)?;
     m.add_function(wrap_pyfunction!(pool_move, m)?)?;
     m.add_function(wrap_pyfunction!(pool_age, m)?)?;
