@@ -1467,7 +1467,10 @@ Streamed worlds
 A tile that a loader thread primes has its pictures decoded and digested and its
 static meshes packed and bounded on that thread
 (``passes/webgpuprepare.py``), so the frame that first draws it makes the
-device's buffers and textures from what is ready. Vulkan fills a texture's mip
+device's buffers and textures from what is ready. The uniform factors of a
+``PhysicalMaterial`` (``webgpuprepare.factors_of``) are made there too, once for
+the material node whichever shapes share it, and kept until a field of the
+material or of a node it holds is set. Vulkan fills a texture's mip
 levels on the device. A mesh a loader marks ``unique`` is not compared with
 others for one to share.
 

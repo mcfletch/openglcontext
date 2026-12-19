@@ -1,0 +1,69 @@
+"""A stamp counts the signals of the nodes on the paths it watches, so that work done from those nodes' places and fields is not repeated while it holds still
+(``passes/webgpuwatch.py``); no device."""
+from pydispatch import dispatcher
+
+from OpenGLContext.passes import webgpuwatch
+from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.scenegraph.nodepath import NodePath
+from OpenGLContext.scenegraph.switch import SWITCH_CHANGE_SIGNAL
+
+
+def tree():
+    """A path to a zone under two transforms, and the transforms."""
+    zone = basenodes.Zone(size=(4.0, 4.0, 4.0))
+    inner = basenodes.Transform(translation=(1.0, 0.0, 0.0), children=[zone])
+    outer = basenodes.Transform(children=[inner])
+    return NodePath([outer, inner, zone]), outer, inner, zone
+
+
+class TestAStamp:
+    def test_a_field_set_on_a_node_of_a_watched_path_is_counted(self):
+        path, outer, inner, zone = tree()
+        changes = webgpuwatch.Changes()
+        stamp = changes.stamp()
+        stamp.watch_path(path)
+        before = stamp.count
+        outer.translation = (0.0, 2.0, 0.0)
+        assert stamp.count > before
+        before = stamp.count
+        zone.size = (5.0, 5.0, 5.0)
+        assert stamp.count > before
+
+    def test_a_field_set_on_a_node_that_is_not_watched_is_not_counted(self):
+        path, _outer, _inner, _zone = tree()
+        changes = webgpuwatch.Changes()
+        stamp = changes.stamp()
+        stamp.watch_path(path)
+        before = stamp.count
+        basenodes.Transform().translation = (3.0, 0.0, 0.0)
+        assert stamp.count == before
+
+    def test_a_node_that_chose_another_child_is_not_a_change_of_place(self):
+        path, _outer, _inner, zone = tree()
+        changes = webgpuwatch.Changes()
+        stamp = changes.stamp()
+        stamp.watch_path(path)
+        before = stamp.count
+        dispatcher.send(signal=SWITCH_CHANGE_SIGNAL, sender=zone)
+        assert stamp.count == before
+
+    def test_two_stamps_count_each_its_own_paths(self):
+        path, outer, _inner, _zone = tree()
+        other, _o, _i, _z = tree()
+        changes = webgpuwatch.Changes()
+        mine, theirs = changes.stamp(), changes.stamp()
+        mine.watch_path(path)
+        theirs.watch_path(other)
+        before = theirs.count
+        outer.translation = (0.0, 2.0, 0.0)
+        assert mine.count > 0 and theirs.count == before
+
+    def test_a_stamp_that_nothing_holds_is_not_kept_by_the_changes(self):
+        import gc
+
+        changes = webgpuwatch.Changes()
+        stamp = changes.stamp()
+        assert len(changes._stamps) == 1  # noqa: SLF001 read as the case states
+        del stamp
+        gc.collect()
+        assert len(changes._stamps) == 0  # noqa: SLF001 read as the case states

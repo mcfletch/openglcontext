@@ -415,7 +415,9 @@ ageing, the burial of the dead and the extent of the particles left, in float32 
 that leaves the arrays the bytes NumPy's step leaves. A model (:class:`~OpenGLContext.scenegraph.particlesim.Wind`,
 :class:`~OpenGLContext.scenegraph.particlesim.Bounds`) runs in Python between the native calls.
 ``OPENGLCONTEXT_NATIVE=off`` steps in NumPy. ``ParticlePool.extent()`` answers from the step's own
-result until a particle is spawned, adopted or cleared.
+result until a particle is spawned, adopted or cleared. ``ParticlePool.instances()`` writes the rows of the instance buffer
+in the same library (``pool_instances``): position, size, rotation, life, random, frame, colour and velocity, with the rows
+being the ones NumPy writes.
 
 To drive the simulation yourself, from a fixed-tick game loop or a test, call
 ``emitter.simulate(dt, origin=...)``. The draw uses the same method.

@@ -69,6 +69,84 @@ class TestChoosing:
         assert LevelChoice().choose([Path(found)], [], 1) is False
 
 
+class CountingPath(Path):
+    """A path that says how many times it was asked for its matrix."""
+
+    def __init__(self, node, matrix=None):
+        super().__init__(node, matrix)
+        self.asked = 0
+
+    def transformMatrix(self):
+        self.asked += 1
+        return self.matrix
+
+
+class TestAMotionStamp:
+    """A frame that says nothing the choice is made from has changed asks no path for its matrix."""
+
+    def test_a_frame_with_the_motion_of_the_last_asks_no_path_for_its_matrix(self):
+        found = node()
+        choice = LevelChoice()
+        path = CountingPath(found)
+        choice.choose([path], [viewer(15.0)], 1, motion=7)
+        asked = path.asked
+        assert choice.choose([path], [viewer(15.0)], 1, motion=7) is False
+        assert path.asked == asked
+
+    def test_a_frame_with_another_motion_asks_the_paths_and_finds_the_level_of_where_a_node_is(self):
+        found = node()
+        choice = LevelChoice()
+        path = CountingPath(found)
+        choice.choose([path], [viewer(15.0)], 1, motion=7)
+        path.matrix = _moved(25.0)
+        assert choice.choose([path], [viewer(15.0)], 1, motion=8) is True
+        assert found.whichLevel == 2
+
+    def test_a_camera_that_moved_chooses_again_whatever_the_motion(self):
+        found = node()
+        choice = LevelChoice()
+        path = CountingPath(found)
+        choice.choose([path], [viewer(15.0)], 1, motion=7)
+        assert choice.choose([path], [viewer(25.0)], 1, motion=7) is True
+        assert found.whichLevel == 2
+
+    def test_other_paths_choose_again_whatever_the_motion(self):
+        found = node()
+        choice = LevelChoice()
+        choice.choose([CountingPath(found)], [viewer(15.0)], 1, motion=7)
+        far = CountingPath(found, _moved(25.0))
+        assert choice.choose([far], [viewer(15.0)], 2, motion=7) is True
+        assert far.asked
+
+    def test_a_field_that_decides_a_level_chooses_again_whatever_the_motion(self):
+        found = node()
+        choice = LevelChoice()
+        path = CountingPath(found)
+        choice.choose([path], [viewer(15.0)], 1, motion=7)
+        found.range = [20.0, 30.0]
+        assert choice.choose([path], [viewer(15.0)], 1, motion=7) is True
+        assert found.whichLevel == 0
+
+    def test_without_a_motion_every_frame_asks_the_paths(self):
+        found = node()
+        choice = LevelChoice()
+        path = CountingPath(found)
+        choice.choose([path], [viewer(15.0)], 1)
+        asked = path.asked
+        choice.choose([path], [viewer(15.0)], 1)
+        assert path.asked > asked
+
+    def test_a_node_still_warming_chooses_again_whatever_the_motion(self):
+        found = node()
+        choice = LevelChoice(warm=True)
+        path = CountingPath(found)
+        choice.choose([path], [viewer(15.0)], 1, ready=False, motion=7)
+        assert choice.warming
+        asked = path.asked
+        choice.choose([path], [viewer(15.0)], 1, ready=True, motion=7)
+        assert path.asked > asked
+
+
 class TestWarming:
     """With ``warm`` each level of a node is drawn once, for the pass to make what the level draws, before the node chooses by distance."""
 
