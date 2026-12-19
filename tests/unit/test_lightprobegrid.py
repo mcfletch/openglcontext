@@ -40,6 +40,12 @@ def test_the_defaults_are_a_box_with_no_data():
     assert node.bias == pytest.approx(probegrid.DEFAULT_BIAS)
     assert node.intensity == 1.0 and node.enabled and not node.tetrahedral
     assert node.coefficients is None and not node.filled
+    assert node.margin == 0.0
+
+
+def test_the_margin_reaches_the_layout_and_a_bad_one_is_none():
+    assert LightProbeGrid(size=(4, 4, 4), resolution=(3, 3, 3), margin=0.5).layout.box_maximum == pytest.approx((2.5, 2.5, 2.5))
+    assert LightProbeGrid(size=(4, 4, 4), resolution=(3, 3, 3), margin=-2.0).layout.box_maximum == pytest.approx((2.0, 2.0, 2.0))
 
 
 def test_the_resolution_is_whole_probes_of_at_least_one():
