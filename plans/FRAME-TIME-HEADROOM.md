@@ -1696,3 +1696,76 @@ single cause in the engine.
 - The crowd street's shadow stage at 1000 figures is 122 profiled ms: 13 views each placing and uploading the instances of about 29 groups, the caster
   poses and signatures (23 ms), `_ReachState` (11 ms) and `_depthGrouping` (13.5 ms).  A depth program that reads the instances' world matrices
   from one buffer made once a frame, with the light's view as a uniform, would remove the per-view matrix product and upload.
+
+## 2026-12-19: pass three, the opaque pass's order and runs, group motion and additive swarms
+
+Branch `vk-spike-perf-gl2`, from vk-spike 575c9f14.  The slice is the hero town at 3840 by 2160 with the town's `SLICE_SETTINGS` on a Radeon 8060S,
+offscreen through EGL, under `flock /tmp/gpu.lock`.  Before and after are paired, alternating runs, both with `meshPool` and `materialPool` on:
+base is 575c9f14, branch is this branch.  `gpu_busy_percent` read before each run was 3 to 58 (other users of the card; the GPU frame is unchanged by
+the work below and reads the same in both) and the load average was 2.4 to 6.2.
+
+### What changed
+
+- The order the opaque pass draws in is kept with the grouping (`GroupMemo.arranged`, `FlatPass._arranged`).  The blend and depth mode sort of the
+  shapes batching leaves, the order of the instanced groups by lit program and the order of the singles by program were made again every frame, 322
+  shapes asking `variant_of` and the mode memo each time (`variantdraw.ordered` 1.3 ms profiled).  They are kept while `GroupMemo.matches` holds and the
+  variants are the same, and the variants the order was made under are put in use again from what it recorded (`selection.note`).
+- A plan holds the key that says which neighbours it can be drawn with in one call (`Planned.run`, `drawruns.make_run_key`), and `formDrawRuns`
+  keeps the runs while the sequence of keys with the zones that reach each shape is the frame before's (`drawruns.run_keys`, `runs_of`).  `formDrawRuns`
+  went from 0.87 to 0.47 ms profiled.
+- The groups of a frame ask the motion history where their members stood a frame ago in one call (`PBRPass.prepareGroupMotion`); each used to ask for itself
+  (`previous` 27 calls a frame at the hearth).
+- The GL pass forms the swarm of an additive look from two emitters, a blended look from four (`ADDITIVE_SWARM_MINIMUM`, `swarms_of(holder, additive_minimum)`).
+  At the hearth 29 emitters are drawn: 12 smoke emitters of one look and 7 flame emitters of another were swarms, and 10 were drawn alone.  Six of those ten
+  are three additive pairs of one look and are three swarms now; the transparent pass's draws of particles went from 12 to 9.
+
+### Numbers
+
+Still camera, OnDraw median in ms and the pieces that moved, base then branch, two interleaved runs each (the runs agree within 0.2 ms):
+
+| Camera | OnDraw | opaque | transparent | GPU frame |
+|---|---|---|---|---|
+| lane | 18.0, 14.75 | 8.25, 6.2 | 4.0, 3.5 | 14.2, 14.5 |
+| ring | 11.9, 10.65 | 4.55, 3.8 | 2.7, 2.1 | 12.5, 12.6 |
+| hearth | 15.4, 13.25 | 7.4, 5.95 | 2.75, 2.3 | 11.4, 11.4 |
+| fields | 5.4, 5.3 | 1.95, 1.9 | 0, 0 | 9.6, 9.6 |
+| wood | 4.65, 4.55 | 1.55, 1.5 | 0, 0 | 8.9, 8.9 |
+
+Crowd street (slice on, 3840 by 2160, two interleaved runs each, a load of 10 to 22 from other processes), `draw_cpu_ms`: 100 figures 35.0, 38.4 to 35.9,
+33.9; 200 figures 57.4, 53.3 to 51.5, 51.0; 1000 figures 181.8, 178.6 to 175.4, 173.2.  The crowd is not changed by this pass beyond noise.
+
+### Instanced groups
+
+The hearth draws 26 instanced groups of 4 to 10 members each (150 shapes), 5.1 profiled ms of the opaque pass's 14.5.  Per group the profile reads
+`configure_appearance` 60 microseconds, `_instanceMotionBase` 37 (now 1 call for all the groups), `draw_instanced_mesh` 25, `set_matrices` 19,
+`applyZonesToGroup` 12 and `_bind_material_array` 8.  At this size a group costs about what its members cost as singles drawn in runs (about 15
+microseconds real each against 12), so drawing the members of a small group from records would not pay; a group's setup is the state of its
+appearance, which differs from the group before it.  Drawing groups through the records means an indirect multi-draw over pooled meshes with the instances'
+matrices in the record buffer (`gl_BaseInstanceARB` plus `gl_InstanceID` as the record), which is a draw path of its own and is not started.
+
+### Particles at the hearth
+
+The ten emitters drawn alone are looks that differ by one factor: a lamp's flame is the same look with `speed`, `gravity`, `size` and `endSize` multiplied
+by the lamp's scale (flame sizes 0.468, 0.702, 1.217 and 0.54 in four of the looks; the sparks the same).  A trajectory is linear in that factor, so one swarm could hold
+them all (13 flames in one swarm and the 4 sparks in another, 3 draws of particles in all instead of 9) if the pool carried a scale a particle was made with: it multiplies the gravity a
+step applies, and the size the emitter's row gives.  `ParticlePool.step` takes one gravity for the pool and `emit_many` one size, so this is a change in
+`particlesim` (a `scale` array moved through `spawn`, `_bury`, `adopt`, `resized` and read by `step`), which the Vulkan particle work owns; it is not made here.
+Data-URI textures that carry the same sheet under different strings (looks 6206 and 6231) are also different keys.
+
+### The crowd street's per-view instance upload
+
+Not done, and the premise did not hold.  A depth program that read the instances' world matrices from a buffer made once a frame and took the light's view as a
+uniform was built (`instanceWorld` in `shadow_depth.vert`, the instances packed once for a group and drawn from one array) and measured with cProfile at 200 figures: the
+depth groups cost 16.3 profiled ms before and 16.5 after.  The groups of each view are cut from the casters in that view's reach, so no two views of the
+crowd hold the same group, and every view's instances are different data and are uploaded as before.  The costs in the stage are per view and per group
+(`_jointBases` 4.6 ms for 132 `_claim` calls, `group_world` 3.0, `instanceGPU` 0.8 and 262 draws a frame), and drawing the full master group in each view
+would need the instances culled on the GPU.  The change was reverted.
+
+### What is left
+
+- Hearth is at 13.25 ms of OnDraw, lane 14.75 and ring 10.65.  Against 10 to 12 ms for the engine with a crowd and game logic beside it, the hearth and lane are
+  1.3 to 2.8 ms over with nothing else running.
+- A swarm that holds scaled looks (above) would take about 0.8 ms of the transparent pass at the hearth.
+- The opaque pass's 111 draw groups (62 single draws, 51 runs) and the 26 instanced groups are state changes between neighbours that differ in textures; the
+  texture sets above are the 1 to 1.8 ms ceiling on the lane.
+- The crowd street at 1000 figures is the stage per view and per group above.
