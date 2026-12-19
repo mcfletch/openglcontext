@@ -14,8 +14,9 @@ invariant gl_Position;
 #endif
 
 layout(location = 2) in vec3 aPosition;  // required
-// Per-instance light-space modelview (divisor 1), locations 5..8; used only when
-// instancingEnabled, so an instanced shadow caster writes depth in one draw.
+// Per-instance modelview (divisor 1), locations 5..8; used only when instancingEnabled, so an instanced
+// shadow caster writes depth in one draw. With instanceWorld it is the instance's world matrix and the
+// light's view is modelViewMatrix, so the instances of a group are the same data in every view.
 layout(location = 5) in mat4 aInstanceModelView;
 
 #include "_skinning_inc.glsl"
@@ -24,6 +25,7 @@ layout(location = 5) in mat4 aInstanceModelView;
 uniform mat4 modelViewMatrix;
 uniform mat4 projectionMatrix;
 uniform bool instancingEnabled;
+uniform bool instanceWorld;
 #if PBR_DRAW_RECORDS
 // Nine RGBA32F texels to a record (the lit program's layout); the modelview is the first four.
 uniform samplerBuffer drawRecords;
@@ -34,7 +36,7 @@ uniform int recordBase;           // the record of the call's first draw
 #include "_clipplane_inc.glsl"
 
 void main() {
-    mat4 mv = instancingEnabled ? aInstanceModelView : modelViewMatrix;
+    mat4 mv = instancingEnabled ? (instanceWorld ? modelViewMatrix * aInstanceModelView : aInstanceModelView) : modelViewMatrix;
 #if PBR_DRAW_RECORDS
     if (recordsEnabled) {
         int recordTexel = (recordBase + gl_DrawIDARB) * 9;

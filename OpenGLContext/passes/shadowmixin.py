@@ -1584,9 +1584,11 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         clip = getattr(self, 'applyClipPlanes', None)
         skinning = getattr(shader, 'set_skinning', None)
         waving = getattr(shader, 'set_wave', None)
+        placing = getattr(shader, 'set_instance_world', None)
         from OpenGLContext.passes.instancing import draw_instanced_mesh
         skinned: Optional[bool] = None
         armed = False
+        in_world = False
         try:
             for group in groups:
                 try:
@@ -1594,21 +1596,23 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                         shader.use_depth()
                         if clip is not None:
                             clip(shader, None, None)
-                        # projectionMatrix is the light's; the modelview is each instance's own, read from its attributes.
+                        # projectionMatrix is the light's. The instances are placed by the light's view where the program
+                        # does that, and are each the modelview they are drawn with where it does not.
                         shader.set_matrices(light_view, self.projection, program=depth_prog)
                         shader.set_instancing(True, program=depth_prog)
+                        in_world = bool(placing is not None and placing(True, program=depth_prog))
                         if waving is not None:
                             # A batch is never water, and the wave of the last caster of the frame before is still set on the program.
                             waving(None, program=depth_prog)
                         armed, skinned = True, None
-                    placed = self._placeDepthGroup(group, light_view)
+                    placed = self._placeDepthGroup(group, light_view, in_world)
                     if placed is None:
                         continue
                     wants = placed[2] is not None
                     if skinning is not None and wants != skinned:
                         skinning(0 if wants else None, program=depth_prog, instanced=True)
                         skinned = wants
-                    draw_instanced_mesh(*placed[:2], [0] * len(placed[1]), joint_bases=placed[2])
+                    draw_instanced_mesh(placed[0], placed[1], [0] * len(placed[1]), joint_bases=placed[2], packed=placed[3])
                 except Exception as err:
                     # What the failed draw left on the program is not known, so the next group sets it all again.
                     armed = False
@@ -1616,32 +1620,46 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         finally:
             if armed:
                 shader.set_instancing(False, program=depth_prog)
+                if in_world and placing is not None:
+                    placing(False, program=depth_prog)
             if skinning is not None and skinned:
                 # The uniform outlives the draws that set it, and the caster after them -- a batch of crates,
                 # a single ground quad -- reads a per-instance joint base nothing has bound.
                 skinning(None, program=depth_prog)
 
-    def _placeDepthGroup(self, group: Any, light_view: np.ndarray) -> Optional[tuple[Any, np.ndarray, Optional[list[int]]]]:
-        """What drawing a whole InstanceGroup into the shadow map takes: its mesh, the members' modelviews and joint bases.
+    def _placeDepthGroup(self, group: Any, light_view: np.ndarray, in_world: bool = False
+                         ) -> Optional[tuple[Any, np.ndarray, Optional[list[int]], Optional[np.ndarray]]]:
+        """What drawing a whole InstanceGroup into the shadow map takes: its mesh, the members' matrices, joint bases and packed instances.
 
-        The per-instance modelview is in LIGHT space (tmatrix * light_view), so the
-        depth shader's instanced branch places each caster correctly. Ids and materials
-        are irrelevant to a depth pass, so they pack 0.
+        With ``in_world`` the matrices are the members' world matrices, which the depth program places by the light's
+        view, and the instances are packed once for as long as the group's world matrices and joint bases are what
+        they were: every view of a frame draws the same array. Otherwise they are the members' light-space modelviews
+        (tmatrix * light_view), which the depth shader's instanced branch draws with as they are, and the array is None.
+        Ids and materials are irrelevant to a depth pass, so they pack 0.
 
-        A skinned batch also carries the place each figure's joints start in the
-        palette, and the depth program skins from it exactly as the colour one
-        does: the shadow is of the pose the body is in, not of the pose it was
-        built in. The joint bases are None for a group drawn unskinned, and the
-        whole answer is None for a group of no instances.
+        A skinned batch also carries the place each figure's joints start in the palette, and the depth program
+        skins from it exactly as the colour one does: the shadow is of the pose the body is in, not of the pose it
+        was built in. The joint bases are None for a group drawn unskinned, and the whole answer is None for a group
+        of no instances.
         """
-        from OpenGLContext.passes.instancing import group_world, instance_counts, member_joint_bases
+        from OpenGLContext.passes.instancing import group_world, instance_counts, member_joint_bases, pack_instance_buffer
         # The members' world matrices are stacked once for the group, which lasts while the casters stand still.
-        modelviews = np.matmul(group_world(group), np.asarray(light_view, dtype='f'))
-        if not len(modelviews):
+        world = group_world(group)
+        if not len(world):
             return None
         bases = self._jointBases(group)
-        return (group.geometry.instanceGPU(self), modelviews,
-                None if bases is None else member_joint_bases(bases, group.members, instance_counts(group.members)))
+        gpu = group.geometry.instanceGPU(self)
+        if in_world:
+            held = group.depth_packed
+            if held is not None and held[0] is world and held[1] == bases:
+                return gpu, world, held[3], held[2]
+        modelviews = world if in_world else np.matmul(world, np.asarray(light_view, dtype='f'))
+        joints = None if bases is None else member_joint_bases(bases, group.members, instance_counts(group.members))
+        if not in_world:
+            return gpu, modelviews, joints, None
+        packed = pack_instance_buffer(world, [0] * len(world), None, joint_bases=joints)
+        group.depth_packed = (world, bases, packed, joints)
+        return gpu, world, joints, packed
 
     def _ageCasterMemos(self) -> None:
         """Let go of the caster lists that the frame before did not read, and what was worked out from them.
@@ -1804,7 +1822,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 # Every caster's light-space modelview in one product of the
                 # stacked world matrices.
                 modelviews = (np.asarray([record[2] for record in casters], dtype='f')
-                              .reshape(-1, 4) @ light_view).reshape(-1, 4, 4) if casters else ()
+                              .reshape(-1, 4) @ light_view).reshape(-1, 4, 4) if casters else np.zeros((0, 4, 4), dtype='f')
                 left = (depthruns.draw_depth_runs(self, shader, depth_prog, casters, modelviews) if casters
                         else [])
                 for at in left:
