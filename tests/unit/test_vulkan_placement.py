@@ -2,7 +2,8 @@
 import pytest
 
 from OpenGLContext.backends.vulkan.placement import (
-    DEVICE_LOCAL, HOST_CACHED, HOST_COHERENT, HOST_VISIBLE, Kind, MemoryLayout, MemoryType, choose, kind_of)
+    DEVICE_LOCAL, DISCRETE_RESIZABLE, DISCRETE_WINDOW, HOST_CACHED, HOST_COHERENT, HOST_VISIBLE, LAYOUTS, Backing, Kind, MemoryLayout, MemoryType,
+    choose, kind_of)
 from OpenGLContext.render.device import BufferHint, BufferUsage
 
 GIB = 1 << 30
@@ -14,14 +15,9 @@ INTEGRATED = MemoryLayout(
     (MemoryType(HOST, 1), MemoryType(HOST | HOST_CACHED, 1), MemoryType(DEVICE_LOCAL, 0), MemoryType(DEVICE_LOCAL | HOST, 0)),
     (4 * GIB, 28 * GIB))
 
-#: A discrete GPU without resizable BAR (an RTX 3060 Ti as the driver lists it): the system memory types come before the 256 MiB window of the VRAM.
-DISCRETE = MemoryLayout(
-    (MemoryType(0, 1), MemoryType(DEVICE_LOCAL, 0), MemoryType(DEVICE_LOCAL, 0), MemoryType(HOST, 1), MemoryType(HOST | HOST_CACHED, 1),
-     MemoryType(DEVICE_LOCAL | HOST, 2)),
-    (8 * GIB, 32 * GIB, 256 << 20))
-
-#: The same card with resizable BAR: the window of the VRAM is the VRAM.
-RESIZABLE = MemoryLayout(DISCRETE.types[:5] + (MemoryType(DEVICE_LOCAL | HOST, 2),), (8 * GIB, 32 * GIB, 8 * GIB))
+#: A discrete GPU without resizable BAR, and the same card with it.
+DISCRETE = DISCRETE_WINDOW
+RESIZABLE = DISCRETE_RESIZABLE
 
 
 def flags_of(layout, index):
@@ -88,3 +84,43 @@ def test_no_type_with_the_flags_is_an_error():
     with pytest.raises(LookupError):
         choose(DISCRETE, EVERY, Kind.HOST, flags=HOST_CACHED | DEVICE_LOCAL)
     assert choose(DISCRETE, EVERY, Kind.HOST, flags=DEVICE_LOCAL) == 1
+
+
+def test_the_layouts_a_device_is_asked_to_place_by_are_named():
+    assert LAYOUTS == {'window': DISCRETE_WINDOW, 'resizable': DISCRETE_RESIZABLE}
+
+
+class TestBacking:
+    """The types of a device that shares its memory standing behind the types of a discrete card's layout."""
+
+    #: A software rasteriser: one type that is everything.
+    LAVAPIPE = MemoryLayout((MemoryType(DEVICE_LOCAL | HOST | HOST_CACHED, 0),), (8 * GIB,))
+
+    def test_every_type_of_a_layout_is_backed_on_a_device_with_one_type(self):
+        backing = Backing(DISCRETE, self.LAVAPIPE)
+        assert backing.bits(1) == 0b111111
+        assert [backing.type_for(index, 1) for index in range(6)] == [0] * 6
+
+    def test_a_type_the_host_reaches_is_backed_by_memory_it_reaches(self):
+        backing = Backing(DISCRETE, INTEGRATED)
+        for index, each in enumerate(DISCRETE.types):
+            made = backing.type_for(index, EVERY)
+            assert INTEGRATED.types[made].flags & each.flags & HOST == each.flags & HOST
+
+    def test_device_local_memory_is_backed_by_device_local_memory_where_the_device_has_it(self):
+        backing = Backing(DISCRETE, INTEGRATED)
+        assert INTEGRATED.types[backing.type_for(1, EVERY)].flags & DEVICE_LOCAL
+        assert not INTEGRATED.types[backing.type_for(3, EVERY)].flags & DEVICE_LOCAL
+
+    def test_a_type_the_resource_cannot_be_bound_to_is_backed_by_another_it_can(self):
+        backing = Backing(DISCRETE, INTEGRATED)
+        only_device_local = 1 << 2
+        made = backing.type_for(1, only_device_local)
+        assert made == 2
+        assert backing.type_for(3, only_device_local) is None
+        assert backing.bits(only_device_local) & 0b1000 == 0
+
+    def test_the_bits_a_layout_offers_follow_the_types_that_can_be_backed(self):
+        backing = Backing(DISCRETE, INTEGRATED)
+        assert backing.bits(0) == 0
+        assert backing.bits(EVERY) == 0b111111
