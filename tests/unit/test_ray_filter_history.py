@@ -48,15 +48,17 @@ def guide(device, distances):
 
 
 def grain():
-    """Samples of 0 and 1 side by side, whose mean 0.5 is what a pixel with no history is filtered to."""
+    """Samples of 0.1 and 0.9 side by side, whose mean 0.5 is what a pixel with no history is filtered to.
+
+    A sample of three zeros is how the occlusion trace marks a pixel it left out, so no sample here is zero."""
     image = np.zeros((HALF, HALF, 4), 'f2')
     image[..., 3] = 1.0
-    image[..., :3] = ((np.arange(HALF)[:, None] + np.arange(HALF)[None, :]) % 2)[..., None]
+    image[..., :3] = (0.1 + 0.8 * ((np.arange(HALF)[:, None] + np.arange(HALF)[None, :]) % 2))[..., None]
     return image
 
 
 def filtered(device, module, strides, uncovered):
-    """The left and right halves of the second frame's filtered result, the frame before being 1 everywhere and this frame's rays 0 and 1 by turns.
+    """The left and right halves of the second frame's filtered result, the frame before being 1 everywhere and this frame's rays 0.1 and 0.9 by turns.
 
     The second frame's surface on the left half is ``uncovered`` metres away where the first frame's was 5.
     """
