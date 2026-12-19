@@ -1611,3 +1611,88 @@ was 9 on the branch's runs.
 - The floor: ray occlusion, fog, SSR and bloom as above, and an engine setting for the ladder's target so that a game says what frame time it wants.
 - Zones `place` (66 matrices and keys a frame), local sources and the light rows, each under 0.5 ms real.
 - Startup stalls (64 MB blocks, textures, BLAS creation) were not looked at in this pass.
+
+## 2026-12-19: shadow depth runs, held plans, and the shadow stage at large caster counts
+
+Branch `vk-spike-perf-gl2`, from vk-spike 630e7ad8.  The slice is the hero town at 3840 by 2160 with the town's `SLICE_SETTINGS` on a
+Radeon 8060S, offscreen through EGL, under `flock /tmp/gpu.lock`.  Before and after are paired, alternating runs of the same worktree
+state: base is 630e7ad8 with the pools off, branch is this branch with `meshPool` and `materialPool` on.  `gpu_busy_percent` read before
+each run was 3 to 53 (the higher values are the tail of the previous run draining) and the load average was 1.2 to 4.4, except the
+first pair of hearth runs (load 11) which was repeated.
+
+### What changed
+
+- Shadow depth runs (`passes/depthruns.py`).  The depth pass of a shadow map draws the casters that are in a mesh pool with one
+  `glMultiDrawElementsBaseVertex` call a pool, and the depth program reads each caster's light-space modelview from the draw records by
+  `gl_DrawIDARB`.  `DrawRecordBuffer.append` takes the records of several calls in a frame.  Casters that are skinned, waving, in no pool,
+  or in a pass with clip planes, view copies or a stereo pair are drawn as before.  A moving camera draws every caster in view for each
+  cascade it renders, which is where a walking player's frame spent 4 to 6 ms in shadows.
+- `plan_run` holds each draw's plan (`ShapeDraw.plan`) while the state generation, the level, the material pooling, the program and the
+  placement are the same.  A steady frame makes no `DrawState`.
+- `_castersInReach` is held per light while the casters and their poses stand.  The boxes of a caster list are placed in world space once
+  and kept for eight lists; a light's far boxes are found once.  The two lights of the hearth cost 0.8 ms a frame to decide that their cube
+  maps were still good, and cost nothing now.
+- The colour pass and every shadow view claim a skinned mesh's palette range once a frame (`jointClaims`).  Each claimed twice before.
+
+### Numbers
+
+Still camera, OnDraw median in ms (shadows, opaque pass in brackets), base then branch:
+
+| Camera | draws | OnDraw | shadows | opaque | GPU frame |
+|---|---|---|---|---|---|
+| lane | 486, 177 | 14.7, 13.65 | 0.63, 0.63 | 6.95, 5.90 | 14.0, 13.95 |
+| ring | 340, 129 | 10.2, 9.55 | 0.60, 0.61 | 3.94, 3.35 | 12.3, 12.5 |
+| hearth | 362, 158 | 17.3, 15.15 | 1.57, 0.75 | 8.26, 7.2 | 11.3, 11.3 |
+| fields | 85, 61 | 5.1, 5.25 | 0.26, 0.27 | 1.75, 1.87 | 9.4, 9.5 |
+| wood | 41, 36 | 4.45, 4.6 | 0.11, 0.11 | 1.40, 1.52 | 8.9, 8.9 |
+
+Moving camera (`MOVE=0.02`, one step a frame, reversing every 40 frames), measured with the depth runs alone:
+
+| Camera | OnDraw base, branch | shadows base, branch |
+|---|---|---|
+| lane | 19.15, 16.8 | 4.25, 2.11 |
+| ring | 13.1, 12.0 | 2.9, 1.85 |
+| hearth | 19.45, 17.05 | 5.6, 3.4 |
+
+Crowd street on GL (`tests/helpers/_crowd_street_harness.py`, slice on, 3840 by 2160), frame ms, least of two interleaved runs; the two
+runs of 1000 figures differ by 10 to 19 ms:
+
+| figures | base | branch, pools off | branch, pools on |
+|---|---|---|---|
+| 100 | 22.6 | 21.0 | 21.2 |
+| 200 | 35.1 | 32.8 | 33.0 |
+| 1000 | 140.2 | 135.6 | 120.6 |
+
+cProfile at 1000 figures, profiled ms a frame (the profiler inflates by about 2x): OnDraw 200.8 to 177.2, shadows 131.2 to 122.7, opaque pass
+43.9 to 28.6 (`instance_joint_bases` 17.7 to 3.2, `skin_claim` 10989 calls to 5501), `_castersWithin` 26.0 to 17.2, `_renderPoint` 36.7 to 27.3.
+
+### The pools by default
+
+With the pools on, the opaque pass is faster at lane, ring and hearth, still and moving, and the shadow pass is faster wherever the scene has static
+pooled casters.  Fields (85 shapes) and wood (41) read 0.15 ms slower: the run machinery has a fixed cost a frame and these scenes have no runs
+worth forming.  Both are 5 ms frames.  The pools stay off by default; an application with a scene of several hundred shapes turns them on.
+
+### Texture sets
+
+Merging texture sets into one draw would take `GL_ARB_bindless_texture` handles or a texture array indexed from the record.  The lane has 130
+distinct bind sets among its runs and 56 if the binds are ignored, so the ceiling is 1 to 1.8 ms of CPU.  The engine sets `GL_TEXTURE_LOD_BIAS`
+as a texture parameter for the temporal upscaler (`render/lodbias.py`) and a bindless handle freezes its texture's parameters, so a change of
+bias would rebuild every handle (or the handles would be made from sampler objects), and the handles need residency, a table the shared `pbr.frag`
+indexes, an ES fallback and tests.  Not started.
+
+### The hearth's run to run difference
+
+On a machine with a load of 2 to 3 the hearth's medians are 15.6, 16.1 and 15.7 ms in three runs, with a standard deviation of 1.3 ms inside a
+run.  The collector runs twice (generation 0, 0.8 ms in all) in a 12 second window, nothing is uploaded, and the opaque pass carries the spread
+(standard deviation 0.77 ms, correlation 0.84 with the frame).  The 16 to 18.5 ms seen earlier coincides with a load of 8 to 20 from other
+processes: the same state read 23.7 and 22.9 ms at a load of 19 to 21.  What is left is 8 per cent of the Python work of one pass and has no
+single cause in the engine.
+
+### What is left
+
+- The remaining CPU at lane, ring and hearth is the instanced groups (18 to 26 groups, about 50 microseconds each real), the transparent pass
+  (2.5 to 3.5 ms, mostly 16 emitters each drawn and advanced alone), `variantdraw.ordered` with `formDrawRuns` (about 1 ms) and the texture sets above.
+  Drawing instanced groups through the records, and the emitters from one buffer, are the two changes of that size.
+- The crowd street's shadow stage at 1000 figures is 122 profiled ms: 13 views each placing and uploading the instances of about 29 groups, the caster
+  poses and signatures (23 ms), `_ReachState` (11 ms) and `_depthGrouping` (13.5 ms).  A depth program that reads the instances' world matrices
+  from one buffer made once a frame, with the light's view as a uniform, would remove the per-view matrix product and upload.

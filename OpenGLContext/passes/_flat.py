@@ -1009,6 +1009,10 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         """Render shadow depth maps before the lit passes (mixin override)."""
         return None   # base pass has no shadows; ShadowMapMixin overrides this
 
+    def _beginDepthFrame(self) -> None:
+        """Forget what the frame before kept of its figures' joint ranges (mixin override)."""
+        return None   # base pass has no joint claims; ShadowMapMixin overrides this
+
     def renderFrameShadows(self, frames: Sequence['ViewFrame'],
                            active: 'ViewFrame') -> None:
         """Render the shadow maps once, for every view of the frame to read.
@@ -1510,7 +1514,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                         if stop is None:
                             planner.draw_planned(found, index, mirrored, self)
                         else:
-                            planner.draw_run(planned[index:stop], index, mirrored, self)
+                            planner.draw_run(planned[index:stop], index + self.recordsBase, mirrored, self)
                             covered = stop
                             self.stats.draws -= stop - index - 1
                         replaying = True
@@ -1588,6 +1592,17 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
     def formDrawRuns(self, planned: list, singles: list, records: Any) -> dict[int, int]:  # noqa: ARG002 passes that draw runs use them
         """The place in ``singles`` where each run of draws begins, and where it ends"""
         return {}
+
+    #: Where in the record buffer the records of the opaque pass's runs begin.
+    recordsBase = 0
+
+    def depthRunsOn(self, shader: Any, depth_program: Optional[int]) -> bool:  # noqa: ARG002 passes that draw runs ask the shader
+        """Whether a shadow depth pass draws the casters in a pool with one call each; this pass does not"""
+        return False
+
+    def appendDrawRecords(self, packed: Any) -> Optional[int]:  # noqa: ARG002 passes that draw runs keep the records
+        """Put draw records where the next call reads them: the place of the first, None where they cannot be kept; this pass keeps none"""
+        return None
 
     def shaderRenderTransparent(self, toRender: list, id_map: Optional[dict] = None) -> None:
         """Render transparent geometry using shaders.
@@ -3452,6 +3467,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             self.MAX_LIGHTS = 8 #glGetIntegerv( GL_MAX_LIGHTS )
         self.context = context
         self.cache = context.cache
+        self._beginDepthFrame()
         self.walkPending()
         self.layoutViews( context )
 
