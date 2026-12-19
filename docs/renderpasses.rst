@@ -814,6 +814,32 @@ program state, not in the number of draws. On a Radeon 8060S at 3840 by 2160, th
 and 362 draws to 177, 129 and 158, and from 14.7, 10.2 and 17.3 ms of ``OnDraw`` to 13.7, 9.6 and 15.2; two scenes of 85 and 41 shapes
 read 0.15 ms slower. ``meshPool`` and ``materialPool`` are off by default, and an application sets both to have runs.
 
+.. _instance-runs:
+
+Instance runs
+~~~~~~~~~~~~~
+
+Neighbouring instanced groups are drawn with one ``glMultiDrawElementsIndirect`` call when ``drawRuns`` and ``meshPool`` are on
+and the driver has ``multi_draw_indirect`` (GL 4.3). A group is one mesh drawn once for each of its members, and a scene of many
+props has many groups of a few members each; each group sets its textures, material array, motion and instance buffers however few
+members it has. Groups that set the same state are a run and set it once.
+
+Groups are in one run when their meshes are static ``PBRMesh`` nodes in one mesh pool (:meth:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh.instance_slot`),
+with the same textures and pass state (``InstanceGroup.key``), the same program variant, the same ``solid`` flag and the same
+winding, the same zones reaching them and the same scoped lights off, and the run's materials are no more than 73
+(``MAX_INSTANCE_MATERIALS``), the size of the material-array UBO. A frame with local fog, clip planes, view copies or picking
+draws its groups one at a time, as does a group whose mesh is
+skinned, waved, in no pool or in another one, or one with generated texture coordinates.
+
+The instances of the groups of a run are packed one after another in one buffer and each command of the call names one group's
+mesh in the pool, how many instances it draws and where in the buffer they begin (``baseInstance``). The per-instance
+attributes advance from that base on their own, and the vertex shader adds ``gl_BaseInstanceARB`` to the index it reads the previous
+modelview with (``PBR_DRAW_RECORDS``). The materials of the groups are one array, each group's after those before it. The
+buffers (:class:`~OpenGLContext.passes.instanceruns.RunBuffers`) are written where what they hold differs from the frame before.
+
+The first group of a run sets the state, from its appearance and the first member's modelview. Where a run's draw fails the pass
+reports it, draws the run's groups one at a time and does not draw runs again.
+
 .. _depth-runs:
 
 Shadow depth runs

@@ -444,6 +444,13 @@ emitter's place are its own. An emitter that is not ``enabled``, emits in its ow
 (``worldSpace`` False), takes its positions from a ``source`` or its forces from
 ``physics`` nodes, or colours its particles by a ``colorRamp`` is drawn by itself.
 
+Where the particle pool keeps a ``scale`` for each particle (``particles.POOL_SCALES``), two emitters whose ``speed``,
+``gravity``, ``size`` and ``endSize`` differ by one factor are of one look too: a flame at three sizes is one swarm. The key
+holds those four fields divided by the emitter's ``size`` and rounded to six places. The swarm is the look at a ``size`` of 1;
+each emitter's particles are born with its ``size`` as their ``scale``, which multiplies the particle's size at birth and the
+gravity that pulls it, and the emitter's own ``speed`` sets how fast they start. The reach of the swarm is that of its largest
+member. Without a ``scale`` in the pool the four fields stay in the key as they are.
+
 A look gets a swarm once four of its emitters (``SWARM_MINIMUM``) are drawn in one
 frame, and keeps it; a scene with fewer emitters of a look draws each by itself. The
 lit pass of the GL renderer forms the swarm of an additive look from two emitters

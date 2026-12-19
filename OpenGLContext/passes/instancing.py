@@ -667,7 +667,7 @@ class InstanceGroup:
     placement set is among them.
     """
 
-    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'rows', 'stack', 'table', 'master', 'world')
+    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'rows', 'run', 'stack', 'table', 'master', 'world')
 
     def __init__(self, key: Any, geometry: Any, appearance: Any,
                  members: list) -> None:
@@ -684,6 +684,9 @@ class InstanceGroup:
         #: The optional parts of the lit program its members need, and the
         #: :func:`~OpenGLContext.passes.shapestate.generation` they were worked out at.
         self.needs: Optional[tuple[int, frozenset[str]]] = None
+        #: The :func:`~OpenGLContext.passes.shapestate.generation` the rest was worked out at, what of the group decides which
+        #: neighbours it is drawn with in one call (:mod:`~OpenGLContext.passes.instanceruns`), and the mesh's place in its pool.
+        self.run: Optional[tuple[int, Optional[Hashable], Any]] = None
         #: The world matrices of the members stacked, which a shadow pass places them from in each cascade.
         self.world: Optional[np.ndarray] = None
         #: For a group cut from another's (:meth:`subset`), that group and the rows of its members this one holds.

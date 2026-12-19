@@ -1277,6 +1277,19 @@ class PBRMesh(x3d.X3DGeometryNode):
         gpu.draw(mode)
         return True
 
+    def instance_slot(self, mode: Any) -> Any:
+        """Where this mesh is in a mesh pool when an instanced run can draw it from there with others' instances; None where it needs :meth:`instanceGPU`
+
+        Only a static mesh in a context that has ``meshPool`` on, with nothing that is told of it at each draw:
+        no skin, wave, generated texture coordinates or fog depths.
+        """
+        if (not self.static or self.skin_joints is not None or self.waveStyle or self.fog_depths is not None
+                or getattr(self, 'texGen', None) is not None or self.positions is None or not len(self.positions)
+                or not renderoptions.flag(mode, 'meshPool', renderoptions.env_flag('OPENGLCONTEXT_MESH_POOL', False))):
+            return None
+        slot = getattr(self._gpu(mode), 'slot', None)
+        return slot if slot is not None and slot.pool.vao is not None else None
+
     def depth_slot(self, mode: Any) -> Any:
         """Where this mesh is in a mesh pool when a shadow pass can draw it from there with others; None where it needs :meth:`depthDraw`
 
