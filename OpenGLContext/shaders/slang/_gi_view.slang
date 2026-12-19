@@ -13,7 +13,8 @@ struct GiView {
     float4 before;
     // xyz: the cells of the window each way, w: the path length of the reference trace, 0 for the cache
     float4 dims;
-    // x: the distance in metres beyond which a pixel takes the cache's light in place of rays, 0 for never
+    // x: the distance in metres beyond which a pixel takes the cache's light in place of rays, 0 for never, y: the frames between the updates of a
+    // probe of the cache (1 for every frame), z: which of them this frame is
     float4 far;
 };
 
