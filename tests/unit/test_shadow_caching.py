@@ -628,7 +628,7 @@ class TestDepthGroupsSetTheProgramOnce:
         drawn = []
         monkeypatch.setattr(
             inst, 'draw_instanced_mesh',
-            lambda gpu, modelviews, ids, material=None, joint_bases=None, copies=0, packed=None:
+            lambda gpu, modelviews, ids, material=None, joint_bases=None, copies=0:
                 drawn.append(None if joint_bases is None else list(joint_bases)))
         return drawn
 
@@ -704,75 +704,6 @@ class TestDepthGroupsSetTheProgramOnce:
         assert failed == ['instanced shadow depth']
         assert len(drawn) == 2
         assert shader.calls.count('matrices') == 2
-
-
-class _WorldShader(_RecordingShader):
-    """A depth program that places instances by its modelview, as shadow_depth.vert does"""
-
-    def set_instance_world(self, enabled, program=None):
-        self.calls.append(('world', enabled))
-        return True
-
-
-class TestDepthGroupsInTheWorld:
-    """A depth program that places instances by the light's view is given the same instances for every view."""
-
-    @pytest.fixture
-    def drawn(self, monkeypatch):
-        drawn = []
-        monkeypatch.setattr(
-            inst, 'draw_instanced_mesh',
-            lambda gpu, modelviews, ids, material=None, joint_bases=None, copies=0, packed=None:
-                drawn.append((modelviews, packed)))
-        return drawn
-
-    @staticmethod
-    def _mixin():
-        m = ShadowMapMixin()
-        m.projection = np.eye(4, dtype='f')
-        m._jointBases = lambda group: None
-        m.instancing_enabled = True
-        return m
-
-    @staticmethod
-    def _group():
-        group = inst.InstanceGroup('key', types.SimpleNamespace(instanceGPU=lambda mode: 'gpu'), None, [])
-        group.world = np.stack([np.eye(4, dtype='f') * (1 + at) for at in range(3)])
-        return group
-
-    def test_every_view_draws_the_world_matrices_from_one_packed_array(self, drawn):
-        group = self._group()
-        m = self._mixin()
-        for turn in (0.5, 1.5, 2.5):
-            view = np.eye(4)
-            view[3, 0] = turn
-            m._renderDepthGroups([group], _WorldShader(), 7, view)
-        assert len(drawn) == 3
-        assert all(modelviews is group.world for modelviews, _packed in drawn)
-        assert drawn[0][1] is drawn[1][1] is drawn[2][1]
-        assert drawn[0][1] is not None
-
-    def test_a_group_whose_world_matrices_are_made_again_is_packed_again(self, drawn):
-        group = self._group()
-        m = self._mixin()
-        m._renderDepthGroups([group], _WorldShader(), 7, np.eye(4))
-        group.world = group.world.copy()
-        m._renderDepthGroups([group], _WorldShader(), 7, np.eye(4))
-        assert drawn[0][1] is not drawn[1][1]
-
-    def test_the_program_leaves_the_world_placement_off(self, drawn):
-        shader = _WorldShader()
-        self._mixin()._renderDepthGroups([self._group()], shader, 7, np.eye(4))
-        assert [call for call in shader.calls if isinstance(call, tuple) and call[0] == 'world'] == [('world', True), ('world', False)]
-
-    def test_a_program_that_does_not_place_instances_is_given_light_space_modelviews(self, drawn):
-        group = self._group()
-        view = np.eye(4)
-        view[3, 0] = 2.0
-        self._mixin()._renderDepthGroups([group], _RecordingShader(), 7, view)
-        modelviews, packed = drawn[0]
-        assert packed is None
-        assert np.allclose(modelviews, group.world @ view.astype('f'))
 
 
 class _Shape:

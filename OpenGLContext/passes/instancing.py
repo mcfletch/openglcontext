@@ -667,7 +667,7 @@ class InstanceGroup:
     placement set is among them.
     """
 
-    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'rows', 'stack', 'table', 'master', 'world', 'depth_packed')
+    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'rows', 'stack', 'table', 'master', 'world')
 
     def __init__(self, key: Any, geometry: Any, appearance: Any,
                  members: list) -> None:
@@ -686,8 +686,6 @@ class InstanceGroup:
         self.needs: Optional[tuple[int, frozenset[str]]] = None
         #: The world matrices of the members stacked, which a shadow pass places them from in each cascade.
         self.world: Optional[np.ndarray] = None
-        #: What a depth view draws the group's instances from (the world matrices, the joint bases by geometry, the packed array and the joint base of each instance), kept while those are.
-        self.depth_packed: Optional[tuple[Any, Any, np.ndarray, Optional[list[int]]]] = None
         #: For a group cut from another's (:meth:`subset`), that group and the rows of its members this one holds.
         self.master: Optional[InstanceGroup] = None
         self.rows: Optional[np.ndarray] = None
@@ -1299,8 +1297,7 @@ def carries_colours(gpu: Any) -> bool:
 
 def draw_instanced_mesh(gpu: Any, modelviews: Any, object_ids: Any,
                         material_indices: Any = None,
-                        joint_bases: Any = None, copies: int = 0,
-                        packed: Optional[np.ndarray] = None) -> int:
+                        joint_bases: Any = None, copies: int = 0) -> int:
     """Draw ``gpu`` (a PBRMesh ``_MeshGPU``) once per instance in one call.
 
     Uses a mesh and per-instance buffer cached on ``gpu`` (built once by
@@ -1314,22 +1311,18 @@ def draw_instanced_mesh(gpu: Any, modelviews: Any, object_ids: Any,
     the ``vertex`` multi-view strategy: the per-instance attributes advance
     once per ``copies`` instances, so each instance's data serves all of its
     copies, and the vertex stage routes copy ``i`` to a view.
-
-    ``packed`` is the instances' data already packed (:func:`pack_instance_buffer`), which stands
-    for ``modelviews``, ``object_ids``, ``material_indices`` and ``joint_bases``; the same array
-    drawn again is not compared with what the buffer holds.
     """
-    n = len(modelviews) if packed is None else len(packed)
+    n = len(modelviews)
     if n == 0:
         return 0
-    arr = packed if packed is not None else pack_instance_buffer(
-        modelviews, object_ids, material_indices, joint_bases=joint_bases)
+    arr = pack_instance_buffer(modelviews, object_ids, material_indices,
+                               joint_bases=joint_bases)
     mesh = getattr(gpu, '_instance_mesh', None) if getattr(gpu, '_instance_vao', None) else None
     if mesh is None:
         mesh = _build_instance_mesh(gpu, arr)
     else:
         held = getattr(gpu, '_instance_uploaded', None)
-        if held is not arr and (held is None or held.shape != arr.shape or not np.array_equal(held, arr)):
+        if held is None or held.shape != arr.shape or not np.array_equal(held, arr):
             gpu._instance_vbo.replace(arr)   # new storage in the persistent buffer the mesh reads
     gpu._instance_uploaded = arr
     divisor = max(int(copies), 1)

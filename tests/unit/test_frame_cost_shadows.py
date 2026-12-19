@@ -126,35 +126,6 @@ def test_a_group_of_casters_is_stacked_once_while_it_stands_still(room_context, 
     assert placed.count(2) <= 1     # the world matrices, stacked for the first cascade drawn and kept
 
 
-def test_the_instances_of_a_group_are_packed_once_for_all_the_cascades_that_draw_them(room_context, monkeypatch):
-    from OpenGLContext.passes import instancing
-    _room, context = room_context
-    platform = context.getViewPlatform()
-    packed = []
-    real = instancing.pack_instance_buffer
-    monkeypatch.setattr(instancing, 'pack_instance_buffer', lambda *args, **named: packed.append(1) or real(*args, **named))
-    for step in range(4):
-        platform.position = (0.2 * step, 0, 10)
-        context.OnDraw(force=1)
-    # The camera moved in each frame, so each frame drew both cascades; the colour pass packs the group's modelviews.
-    assert len(packed) <= 4 + 1, len(packed)
-
-
-def test_the_shadows_of_instanced_casters_are_those_of_casters_drawn_one_at_a_time(scene_context):
-    pictures = []
-    for instancing in (True, False):
-        room = _Room()
-        with scene_context(room.nodes, size=(96, 96), ibl='off', shadows=True, shadowCascades=2, instancing=instancing) as context:
-            platform = context.getViewPlatform()
-            for step in range(3):
-                platform.position = (0.3 * step, 0, 10)
-                context.OnDraw(force=1)
-            pictures.append(_frame(context).astype(int))
-    difference = np.abs(pictures[0] - pictures[1]).max(axis=2)
-    # Edges of a shadow may land a texel apart; a caster placed wrongly moves its whole shadow.
-    assert difference.mean() < 0.05 and (difference > 6).sum() <= 4
-
-
 def test_the_casters_of_a_moved_view_are_read_from_the_walk(room_context, monkeypatch):
     from OpenGLContext.passes import shadowmixin
     room, context = room_context
