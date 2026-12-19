@@ -458,6 +458,12 @@ class ContextDefinition( node.Node ):
     #: (env: OPENGLCONTEXT_SHADOW_FAR_INTERVAL).
     shadowFarInterval = field.newField( "shadowFarInterval", "SFInt32", 1,
                                         lambda: int(renderoptions.env_number('OPENGLCONTEXT_SHADOW_FAR_INTERVAL', 1, integer=True)))
+    #: The headlight, a white directional light along the view, where the scene
+    #: binds no NavigationInfo: ``auto`` gives a VRML97 or X3D document one (X3D's
+    #: default NavigationInfo) and a scene built in code one where it has no
+    #: lights; ``on`` and ``off`` decide for every scene. A bound
+    #: NavigationInfo's ``headlight`` decides for its own scene.
+    headlight = field.newField( "headlight", "SFString", 1, 'auto' )
     #: The most lights a frame is shaded by, the headlight among them. The PBR
     #: pass lists the point and spot lights of a scene with more than 8 by cell,
     #: so each surface is shaded by the lights that reach it; at 8 or fewer, and

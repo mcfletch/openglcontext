@@ -960,9 +960,9 @@ def scene_ambient(context: Any, document: bool) -> tuple[float, float, float]:
     return none
 
 
-def has_headlight(lights: int, document: bool = False, navigation: Any = None) -> bool:
-    """Whether a frame with ``lights`` scene lights adds the headlight: the GL pass's rule."""
-    return navigationinfo.headlight(navigation, lights, document)
+def has_headlight(lights: int, document: bool = False, navigation: Any = None, setting: str = 'auto') -> bool:
+    """Whether a frame with ``lights`` scene lights adds the headlight: the GL pass's rule, with the context's ``headlight``."""
+    return navigationinfo.headlight(navigation, lights, document, setting)
 
 
 def light_records(lamps: Iterable[tuple[Any, Any, Any]], headlight: bool,

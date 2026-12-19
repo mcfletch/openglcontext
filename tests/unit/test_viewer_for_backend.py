@@ -92,6 +92,25 @@ class TestAnEmbeddedViewLooksLikeOglcView:
         definition = viewerFor('tk').resolveDefinition({'iblIntensity': 0.9})
         assert iblIntensity(definition) == pytest.approx(0.9)
 
+    def test_with_no_lights_added_there_is_no_headlight_either(self):
+        from OpenGLContext.viewer.options import ViewerOptions
+
+        class Unlit(viewerFor('tk')):
+            options = ViewerOptions(lights='off')
+
+        assert Unlit.resolveDefinition().headlight == 'off'
+
+    def test_otherwise_the_headlight_follows_the_scene(self):
+        assert viewerFor('tk').resolveDefinition().headlight == 'auto'
+
+    def test_a_definition_passed_in_keeps_its_headlight(self):
+        from OpenGLContext.viewer.options import ViewerOptions
+
+        class Unlit(viewerFor('tk')):
+            options = ViewerOptions(lights='off')
+
+        assert Unlit.resolveDefinition({'headlight': 'on'}).headlight == 'on'
+
 
 class TestWhenItCannot:
     def test_a_backend_nobody_registered_says_so(self):

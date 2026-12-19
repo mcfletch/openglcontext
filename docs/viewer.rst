@@ -222,7 +222,9 @@ Lighting a scene
 
 A file with no lights of its own gets a default rig: a low warm sun that casts
 shadows and a cool fill from the other side. ``--lights on`` adds the rig to
-every file, and ``--lights off`` to none.
+every file, and ``--lights off`` to none; with ``--lights off`` the context's
+``headlight`` is off too, so a scene with no lights of its own is lit by its
+glowing surfaces and its environment alone.
 
 ``--point-light X,Y,Z[,CANDELA]`` adds a warm point light at ``X,Y,Z``, beside
 the rig or the file's own lights. The position is in the same frame as
