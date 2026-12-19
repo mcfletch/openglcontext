@@ -243,6 +243,29 @@ class TestRenderView:
                       None, 'm.glb', 'o.png', (800, 600), 8, 0.5)
         assert '--environment' in rec['cmd'] and '--ibl-intensity' in rec['cmd']
 
+    @pytest.mark.parametrize('api, lit', [(None, True), ('gl', True), ('vulkan', False)])
+    def test_a_scene_with_a_probe_grid_is_lit_by_one_on_desktop_gl(self, monkeypatch, api, lit):
+        """Desktop GL has no traced bounce light: a scene that asks for a probe grid is drawn there with sceneProbeGrid."""
+        rec = {}
+        self._patch(monkeypatch, rec)
+        R.render_view(self._spec(probe_grid=True), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, api=api)
+        assert (rec['env'].get('OPENGLCONTEXT_SCENE_PROBE_GRID') == '1') is lit
+        R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, api=api)
+        assert 'OPENGLCONTEXT_SCENE_PROBE_GRID' not in rec['env']
+
+    @pytest.mark.parametrize('probe_grid, seconds', [(False, R.RENDER_TIMEOUT), (True, R.PROBE_GRID_TIMEOUT)])
+    def test_a_view_settling_a_probe_grid_is_given_longer(self, monkeypatch, probe_grid, seconds):
+        given = []
+
+        def slow(cmd, **kw):
+            given.append(kw['timeout'])
+            raise subprocess.TimeoutExpired(cmd, kw['timeout'])
+        monkeypatch.setattr(R.subprocess, 'run', slow)
+        ok, stats = R.render_view(self._spec(probe_grid=probe_grid), None, 'm.glb', 'o.png', (800, 600), 8, 0.5)
+        assert given == [seconds] and seconds > 0
+        assert ok is False and stats == {'error': 'timed out after %d seconds' % seconds}
+        assert R.PROBE_GRID_TIMEOUT > R.RENDER_TIMEOUT
+
     def test_animated_scene_pins_the_animation_time(self, monkeypatch):
         rec = {}
         self._patch(monkeypatch, rec)
@@ -376,7 +399,7 @@ class TestRenderScenes:
         monkeypatch.setattr(R, 'resolve_model_url',
                             lambda _spec, _parth: ('https://x/Duck.glb', True))
 
-        def fake_render(_spec, _camera, _model, out, _size, _frames, _delay, _env, _api=None):
+        def fake_render(_spec, _camera, _model, out, _size, _frames, _delay, _env, _api=None, rays=False):
             _png(out, (10, 20, 30))          # leave a render on disk
             return True, {'load_seconds': 1.0}
         monkeypatch.setattr(R, 'render_view', fake_render)

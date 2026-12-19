@@ -268,7 +268,7 @@ def test_the_drawing_line_does_not_claim_the_view_matches(monkeypatch, tmp_path)
     """A drawn view is not yet compared, so its line must not read as a verdict"""
     monkeypatch.setattr(R, 'resolve_model_url', lambda _spec, _parth: ('https://x/Duck.glb', True))
 
-    def fake_render(_spec, _camera, _model, out, *_rest):
+    def fake_render(_spec, _camera, _model, out, *_rest, **_named):
         _png(out, (10, 20, 30))
         return True, {}
     monkeypatch.setattr(R, 'render_view', fake_render)

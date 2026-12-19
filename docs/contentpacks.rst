@@ -829,8 +829,9 @@ another engine, even when its file format would allow it.
 The engine's own packs
 ----------------------
 
-The engine publishes two packs under the ``openglcontext`` namespace; the registry
-that lists them is ``OpenGLContext/packs.json``:
+The engine's registry, ``OpenGLContext/packs.json``, lists three packs under the
+``openglcontext`` namespace. It publishes two of them, and the third names a
+release published elsewhere:
 
 .. list-table::
    :widths: auto
@@ -845,6 +846,14 @@ that lists them is ``OpenGLContext/packs.json``:
      - The CC0 photographic PBR materials of ``loaders.cc0.CATALOG`` (bark,
        rock, grass, ground, dirt, forest floor, moss and sand) at 1K: colour,
        normal, roughness and occlusion maps, about 42 MB.
+   * - ``openglcontext/gltf-research-scenes``
+     - 31 scenes made for rendering research, converted to glTF, each with the
+       picture it was published with: the
+       `gltf-research-scenes <https://github.com/ErfanMo77/gltf-research-scenes>`__
+       v1.3.0 release, 1.3 GB, pinned by its digest. Each scene keeps its source's
+       licence, recorded in the scene's ``source/LICENSE.txt``. The glTF regression
+       roster draws 25 of them (:ref:`reference-images`); open one with
+       ``oglc-view --pack openglcontext/gltf-research-scenes#<member>``.
 
 With the texture pack installed ``cc0.material`` and ``cc0.physical_material`` read
 the maps from it and never reach ambientCG; without it they use the per-user cache,

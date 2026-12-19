@@ -29,6 +29,7 @@ Opening a scene
    oglc-view path/to/tileset.json
    oglc-view https://example.com/model.glb
    oglc-view --pack openglcontext/gallery
+   oglc-view --pack openglcontext/gltf-research-scenes#gltf_research_scenes/scenes/cornell-box/gltf/cornell_box_extended.glb
    GLTF=path/to/model.gltf oglc-view
 
 The viewer turns on the core profile, the PBR renderer, the GLFW backend and
@@ -42,7 +43,12 @@ the same way.
 (``OpenGLContext/packs.json``): ``openglcontext/gallery`` is the
 :ref:`level-of-detail demo world <lod-demo>`. The first run prints the pack's
 title, size and terms and fetches it into the engine's content store, checked
-against its digest; later runs open it from there without a download.
+against its digest; later runs open it from there without a download. A pack
+that holds many scenes opens the one named after ``#``, as a path under the
+pack's directory: ``openglcontext/gltf-research-scenes`` holds 31 rendering
+research scenes, each as ``gltf_research_scenes/scenes/<scene>/gltf/<name>_extended.glb``.
+A member the pack does not hold is refused with a list of what it does hold,
+and one whose path leads out of the pack's directory is refused.
 
 Supported formats
 ~~~~~~~~~~~~~~~~~

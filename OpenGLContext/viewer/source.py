@@ -35,8 +35,8 @@ if TYPE_CHECKING:
 
 __all__ = ['ARCHIVE_SUFFIXES', 'ENGINE_REGISTRY',
            'UnknownMember', 'declare_content_roots', 'is_archive', 'is_url',
-           'load_gltf_source',
-           'open_archive', 'open_pack', 'pack_named', 'resolve_source',
+           'installed_member', 'load_gltf_source',
+           'open_archive', 'open_pack', 'pack_named', 'pack_root', 'resolve_source',
            'split_member']
 
 #: What is taken to be an archive, and which extractor reads it.
@@ -230,16 +230,51 @@ def open_pack(key: str, registry: str = ENGINE_REGISTRY,
     :func:`~OpenGLContext.contentpacks.fetch.fetch_pack`: its digest checked,
     its unpacking bounded, and a second run finding it without a download.
     Naming the key is the consent; what is fetched, how large it is and whose
-    it is are printed before the download. The pack's marker is the scene.
+    it is are printed before the download.
+
+    The pack's marker is the scene, unless ``key`` names a member after ``#``
+    (``openglcontext/gltf-research-scenes#.../cornell_box_extended.glb``): a
+    pack holding many scenes opens the one named, resolved under the pack's
+    directory and refused if it climbs out of it.
     """
+    key, member = split_member(key)
     pack = pack_named(key, registry)
+    root = pack_root(pack, store)
+    return _member_in(root, member if member is not None else pack.marker, key)
+
+
+def installed_member(key: str, registry: str = ENGINE_REGISTRY,
+                     store: Optional[ContentStore] = None) -> Optional[str]:
+    """The file ``key`` names, as :func:`open_pack` takes it, where its pack is
+    installed and holds it; None where either is not so.
+
+    Nothing is fetched: this is for something worth showing only when it is
+    already here, such as a reference picture published in a pack. A member
+    naming its way out of the pack's directory is refused as it is by
+    :func:`open_pack`.
+    """
+    key, member = split_member(key)
+    pack = pack_named(key, registry)
+    where = store if store is not None else ContentStore(ENGINE_STORE)
+    root = where.root_for(pack)
+    if root is None:
+        return None
+    try:
+        return _member_in(root, member if member is not None else pack.marker, key)
+    except UnknownMember:
+        return None
+
+
+def pack_root(pack: ContentPack, store: Optional[ContentStore] = None) -> str:
+    """The directory ``pack`` is unpacked in, in ``store`` (the engine's own by default),
+    fetching it first where it is not there; see :func:`open_pack`"""
     where = store if store is not None else ContentStore(ENGINE_STORE)
     root = where.root_for(pack)
     if root is None:
         say('Fetching %s (%s) -- %s\n' % (pack.title, pack.human_size(),
                                           pack.copyright))
         root = fetch.fetch_pack(pack, where)
-    return os.path.join(root, pack.marker)
+    return root
 
 
 def declare_content_roots(roots: Sequence[str]) -> None:
