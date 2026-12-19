@@ -25,7 +25,7 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 from vrml import cache
 
-from OpenGLContext.passes import webgpuscene, webgpuskin, webgpustate
+from OpenGLContext.passes import webgpurays, webgpuscene, webgpuskin, webgpustate
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
@@ -42,10 +42,11 @@ _PICTURE, _READ, _TRIANGLES = 'webgpu.ready.picture', 'webgpu.ready.read', 'webg
 
 
 class Picture(NamedTuple):
-    """A texture node's pixels (:func:`~OpenGLContext.passes.webgpuscene.texture_texels`) and their digest."""
+    """A texture node's pixels (:func:`~OpenGLContext.passes.webgpuscene.texture_texels`), their digest and their alpha, counted."""
 
     texels: np.ndarray
     digest: bytes
+    alpha: Optional[webgpurays.AlphaCounts] = None
 
 
 class Triangles(NamedTuple):
@@ -136,7 +137,7 @@ def _wants_picture(node: Any) -> bool:
 
 def _picture_of(node: Any) -> Optional[Picture]:
     texels = webgpuscene.texture_texels(node)
-    return None if texels is None else Picture(texels, digest_of(texels))
+    return None if texels is None else Picture(texels, digest_of(texels), webgpurays.count_alpha(texels))
 
 
 def _hold_picture(node: Any, picture: Picture) -> None:

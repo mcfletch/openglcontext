@@ -8,6 +8,7 @@
 mod boxes;
 mod lights;
 mod lod;
+mod particles;
 mod record;
 mod shadow;
 mod walkers;
@@ -276,6 +277,7 @@ fn opengl_render_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     boxes::register(m)?;
     lights::register(m)?;
     lod::register(m)?;
+    particles::register(m)?;
     shadow::register(m)?;
     walkers::register(m)?;
     Ok(())
