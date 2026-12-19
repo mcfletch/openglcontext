@@ -1877,3 +1877,69 @@ NumPy reductions in the particle prewarm.  The build budget (`_BuildBudget`) alr
   passed in the next; a fresh process counts 53.5 on this branch and on the base for each of 200 frames, and the cause of the one high reading is not
   found.  `test_gltf_player_speed` read 1.65 ms against 0.9 in a serial pass run while the crowd measurements held the machine at a load of 10 to 22,
   and passes with the machine quiet.
+
+## 2026-12-19: pass four, GL: instanced groups in runs, swarm scales, the 55.5
+
+### The unexplained 55.5 (`test_self_draw`)
+
+The import hook of PySide6 is not the cause.  Per-function call counts of the readings in a full `-n 8` run (a `sys.setprofile` counter that wrote each
+reading with its function counts) show two readings of the same scene 273 calls apart, and the extra calls are `shapestate.state_of`, `shape_reflector`,
+`getCachedVolume`, `transformMatrix`, `_flat.unchanged` and `cache.getData`, once for each of the 20 shapes: the frame made the state of every shape again.
+That happens when `shapestate.generation()` moves between two frames, and `_Holder` moves it whenever any holder is cleared or dropped, which is what the collector does
+with an earlier test's scenes at an arbitrary moment in the worker.  A frame after a change costs about 9 calls a shape more than a still one (3356 and 3535 calls
+for 20 shapes with a change made between the two frames), so a change that lands in the reading of one size moves the per-shape figure by up to 12.  The reading of 55.5 itself was not caught: the diagnostic run was stopped at 78 % once the mechanism
+reproduced.  `_steady_frame_calls` in `tests/unit/test_self_draw.py` takes a reading in a frame after one in which the generation did not move and retakes it
+where the generation moved during the reading; `test_a_reading_of_a_frame_is_not_one_that_follows_a_change_to_the_shapes_state` makes the change itself and holds the
+two readings equal (it reads 3535 against 3356 with the plain reading).  The earlier attribution to `render.state.cache()` in the pass 5 section stands for the
+import statements it removed, and is not what produced 55.5.
+
+### Instanced groups in runs
+
+Instanced groups were one `glDrawElementsInstanced` each, with the state of a group set for each: appearance, matrices, draw state, zones, the material array, the
+motion and instance buffers.  At the hearth 26 groups of 4 to 10 members cost 5.5 ms of the opaque pass profiled, 130 µs a group.  All 26 share one texture and pass state and
+differ in mesh, so a whole run of neighbouring groups is one `glMultiDrawElementsIndirect` over the pooled meshes (`passes/instanceruns.py`, `docs/renderpasses.rst#instance-runs`):
+
+- `draws.multi_draw_indirect` is the new verb (GL family: the multi-draw call where present, a `draw_indirect` each otherwise; the WebGPU pass records one each).
+- Groups are neighbours of a run when their meshes are static `PBRMesh` nodes in one `MeshPool` (`PBRMesh.instance_slot`), their keys past the geometry agree, the program variant,
+  `solid`, front face and zone key (`ZonesMixin.groupZoneKey`, the value `applyZonesToGroup` hands the program, with the scoped lights off) agree, and the materials stay within 73.
+  Local fog, clip planes, view copies and picking draw groups singly, as before.
+- The instances of the run's groups are one buffer in order; each command carries its group's mesh, instance count and `baseInstance`.  The pool's vertex arrays are made again with the
+  instance attributes (`MeshPool.vertex_inputs`).  The one shader change is `instance += gl_BaseInstanceARB` in the motion fetch of `pbr.vert`; the instance attributes advance from
+  the base on their own.  The motion test (`test_the_instances_of_a_run_have_the_motion_they_have_drawn_a_group_at_a_time`) reads wrong without it.
+- Materials of the run's groups are one array in order, built from the per-group packed arrays that are already memoised and kept while each is.
+
+Measured (offscreen EGL, 3840x2160, the slice's settings, `OPENGLCONTEXT_MESH_POOL=1` and `MATERIAL_POOL=1`, interleaved twice under the GPU lock; base is the commit before the change, `6c586279`;
+two readings each, base then branch; `gpu_busy_percent` before each run and the one-minute load in the last two columns):
+
+| camera | OnDraw ms base | OnDraw ms branch | opaque CPU base | opaque CPU branch | draws | GPU FRAME base | GPU FRAME branch | busy % b / n | load b / n |
+|---|---|---|---|---|---|---|---|---|---|
+| hearth | 16.5, 15.2 | 14.1, 13.5 | 7.01, 6.61 | 5.16, 5.01 | 151 to 129 | 11.65, 11.47 | 11.53, 11.55 | 3 and 42 / 39 and 40 | 9.3, 6.1 / 7.9, 5.3 |
+| lane | 17.8, 14.8 | 13.8, 13.6 | 7.15, 6.30 | 5.45, 5.34 | 162 to 153 | 14.69, 14.20 | 14.73, 14.66 | 42 and 49 / 42 and 45 | 5.1, 4.3 / 4.8, 3.4 |
+| ring | 10.5, 10.8 | 10.4, 10.4 | 3.78, 3.85 | 3.76, 3.72 | 124 | 12.63, 12.63 | 12.75, 12.70 | 51 and 48 / 48 and 49 | 3.1, 3.4 / 3.2, 2.7 |
+| fields | 5.3, 5.3 | 5.3, 5.2 | 1.90, 1.90 | 1.89, 1.84 | 61 to 59 | 9.57, 9.58 | 9.59, 9.57 | 48 and 55 / 55 and 55 | 2.4, 2.1 / 2.3, 2.4 |
+| wood | 4.6, 4.9 | 4.4, 4.5 | 1.51, 1.64 | 1.44, 1.45 | 39 to 38 | 9.01, 8.91 | 8.88, 8.90 | 55 and 55 / 55 and 57 | 2.9, 2.4 / 2.6, 2.1 |
+
+The hearth's 26 groups are one run and one indirect call (draws 151 to 129); the profiled cost of the pass's instanced draws is 5.47 ms before and
+1.96 ms after (run key 0.41, the run's state and buffers 1.35).  The lane has fewer groups in a run, and the other cameras have none to merge.  GPU time does not change.  The crowd street on GL
+(`_crowd_street_harness.py gl N 60 size=3840x2160 slice=1`, the figures are skinned and not instanced) reads the same on both builds within the load's spread: frame ms at 0, 100, 200 figures are
+5.3, 26.0 and 34.3 against 5.3, 26.3 and 41.5 in the first pair and 5.3, 31.2 and 39.1 against 5.3, 26.2 and 40.5 in the second (load 1.5 to 4.6); draw CPU 3.2, 23.6, 31.0 against 2.9, 23.5, 35.9.
+Of those, `renderFrameShadows` is 12 to 17 ms at 100 to 200 figures on GL, which is not the lit pass's.
+
+### Particle swarms of different scales
+
+`ParticleEmitter.swarmKey` now holds `speed`, `gravity`, `size` and `endSize` divided by the emitter's `size` where the pool keeps a `scale` for each particle (`particles.POOL_SCALES`, true where
+`ParticlePool.emit_many` takes `scale`).  A swarm is then the look at a size of 1, its members emit with their own scale (`emit_many(scale=roster.scales)`), the particles an emitter made alone join with
+its scale, and the swarm's reach is its largest member's.  The hearth's four flame sizes (0.468, 0.702, 1.217, 0.54) are one swarm where `scale` exists.  Nothing changes while the pool has no `scale`.  The interface the swarm needs from `ParticlePool`:
+
+- `ParticlePool.scale`: `float32[capacity]`, 1.0 for a particle made without one.  It is carried by `spawn`, `adopt`, `resized`, `_bury` and the native `pool_age` compaction like `size`.
+- `spawn(..., scale=1.0)` and `emit_many(..., scale=None)`: `scale` is a float, or for `emit_many` an array of one value for each row of `counts` (each emitter's).  The particle's `size` at birth is `vary(size, variation) * scale`
+  and its `scale` is stored.  `emit_many` needs no other change; the swarm passes `size=1.0`.
+- `step(dt, gravity, drag, models)`: the gravity pulls each particle by `gravity * scale[i]`.  A pool whose particles all have scale 1 keeps the present arithmetic (a flag set by `spawn` when any scale is not 1);
+  the native `pool_drift` takes the `scale` array or None.
+
+### What is left
+
+- Hearth CPU is 13.5 to 14.1 ms of OnDraw and the lane 13.6 to 13.8 against 10 to 12 ms for a frame with room for a crowd.  The opaque pass is 5.0 to 5.4 ms, of which the profile (about 2.4 times the real cost) puts 3.1 ms in
+  `draw_planned` (66 a frame), 2.6 in `draw_run` (49 runs of singles), 1.6 in `plan_run` and 0.8 in `formDrawRuns`; the transparent pass is 2.5 to 3.3 ms, 4.5 profiled in `draw_all` (the flames and glass, which the swarm scale
+  merges once `ParticlePool.scale` exists).  The singles that remain are meshes not in a pool or in a state of their own (skinned, wave, texGen) and shapes whose zones differ.
+- The lane is GPU-bound on the 8060S at 4K (GPU FRAME 14.7 ms), so CPU savings there show in OnDraw only up to that.
