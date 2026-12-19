@@ -3589,7 +3589,8 @@ class WebGPUPass:
         """The draws of the frame's layer nodes (terrain, vegetation, ...), each made by its renderer."""
         made: list[_Draw] = []
         self._layered = True
-        for _shape, path, node in swarms_of(self).gather_nodes(self._node_shapes):
+        clips = frame.clips
+        for _shape, path, node in swarms_of(self).gather_nodes(self._node_shapes, clips.reaching if clips else None):
             drawer = self.drawer_of(device, node)
             if drawer is None:
                 continue

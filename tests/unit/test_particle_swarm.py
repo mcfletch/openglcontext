@@ -96,6 +96,37 @@ class TestWhichEmittersGather:
         given = records(pair)
         assert Swarms(additive_minimum=ADDITIVE_SWARM_MINIMUM).gather(given) == given
 
+    def test_emitters_in_different_scopes_are_swarms_of_their_own(self):
+        emitters = [flame() for _ in range(2 * SWARM_MINIMUM)]
+        given = records(emitters)
+        scope = {id(pair[1][4]): index % 2 for index, pair in enumerate(given)}
+        found = Swarms().gather(given, scope=lambda path: scope[id(path)])
+        assert len(found) == 2
+        assert sorted(len(pair[1][5]._members) for pair in found) == [SWARM_MINIMUM, SWARM_MINIMUM]
+
+    def test_an_emitter_alone_in_its_scope_is_drawn_by_itself(self):
+        emitters = [flame() for _ in range(SWARM_MINIMUM + 1)]
+        given = records(emitters)
+        scope = {id(pair[1][4]): int(index == 0) for index, pair in enumerate(given)}
+        found = Swarms().gather(given, scope=lambda path: scope[id(path)])
+        drawn = [pair[1][5] for pair in found]
+        assert emitters[0] in drawn
+        swarms = [each for each in drawn if isinstance(each, Swarm)]
+        assert len(swarms) == 1 and len(swarms[0]._members) == SWARM_MINIMUM
+
+    def test_layer_entries_in_different_scopes_are_swarms_of_their_own(self):
+        emitters = [flame() for _ in range(2 * SWARM_MINIMUM)]
+        paths = [Path(float(index)) for index in range(len(emitters))]
+        entries = [(None, path, each) for path, each in zip(paths, emitters, strict=True)]
+        scope = {id(path): index % 2 for index, path in enumerate(paths)}
+        found = Swarms().gather_nodes(entries, scope=lambda path: scope[id(path)])
+        assert len(found) == 2 and all(isinstance(entry[2], Swarm) for entry in found)
+
+    def test_emitters_in_one_scope_gather_as_they_do_without_one(self):
+        given = records([flame() for _ in range(SWARM_MINIMUM)])
+        found = Swarms().gather(given, scope=lambda path: ())
+        assert isinstance(found[0][1][5], Swarm)
+
     def test_a_pass_names_the_minimum_of_the_swarms_it_makes(self):
         holder = type('Pass', (), {})()
         assert swarms_of(holder, ADDITIVE_SWARM_MINIMUM).additive_minimum == ADDITIVE_SWARM_MINIMUM

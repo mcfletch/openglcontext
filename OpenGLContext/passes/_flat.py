@@ -1651,7 +1651,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         if not transparent:
             return
         if id_map is None:
-            transparent = swarms_of(self, ADDITIVE_SWARM_MINIMUM).gather(transparent)
+            transparent = swarms_of(self, ADDITIVE_SWARM_MINIMUM).gather(
+                transparent, self.clipPlanes.reaching if self.clipPlanes else None)
         self.forgetOpaqueDepth()
         self.stats.transparent += len(transparent)
         self.stats.draws += len(transparent)
