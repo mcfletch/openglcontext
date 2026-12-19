@@ -78,6 +78,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import time
 import warnings
 from collections.abc import Callable, Generator, Iterator, Mapping
 from typing import Any, Literal, Optional, get_args
@@ -86,7 +87,7 @@ import pytest
 
 from OpenGLContext import renderoptions
 from OpenGLContext.render import api as render_api
-from OpenGLContext.testing import drivercull, gl_env, glfwteardown
+from OpenGLContext.testing import drivercull, gl_env, glfwteardown, tiers
 from OpenGLContext.testing.desktopgl import DesktopGLImported, desktop_gl_forbidden, forbid_desktop_gl, refusal_message
 
 # Before anything here imports OpenGL, because the platform module is chosen at
@@ -295,6 +296,21 @@ def pytest_addoption(parser: Any) -> None:
         '--numpy-errors', choices=NUMPY_ERROR_ACTIONS, default=None,
         help='what a floating-point error in NumPy does during each test; '
              'overrides the numpy_errors ini setting')
+    parser.addoption(
+        '--tier', choices=list(tiers.TIERS), default='full',
+        help='run the tests of a tier, chosen from the cost table: canary (about a '
+             'minute), commit (about fifteen minutes across ten workers) or full')
+    parser.addoption(
+        '--tier-costs', default=None, metavar='PATH',
+        help='the cost table --tier chooses from; tests/test-costs.json under '
+             'the root directory by default')
+    parser.addoption(
+        '--tier-seed', type=int, default=0,
+        help='which sample of the tests past the cheap ones a tier takes')
+    parser.addoption(
+        '--record-costs', default=None, metavar='PATH',
+        help='write what each test of the run cost to this table, keeping the '
+             'entries of tests the run did not run')
 
 
 def numpy_errors(config: Any) -> NumpyErrorAction | None:
@@ -413,6 +429,13 @@ def pytest_configure(config: Any) -> None:
         'markers',
         'serial: measures against the clock, so it needs the machine to '
         'itself; run these alone with -m serial after a -m "not serial" pass')
+    chosen = tiers.tier(config.getoption('tier', 'full') or 'full')
+    if chosen is not None:
+        config.pluginmanager.register(TierChooser(chosen, tier_costs_path(config), config.getoption('tier_seed', 0) or 0),
+                                      'openglcontext-tier-chooser')
+    recording = config.getoption('record_costs', None)
+    if recording and not hasattr(config, 'workerinput'):
+        config.pluginmanager.register(CostRecorder(str(recording)), 'openglcontext-cost-recorder')
     # Before any fixture runs, because what it settles is what happens when the
     # first window closes.  Only where this run makes GLFW windows: a run on an
     # offscreen backend frees nothing through GLFW, and asking would spend a
@@ -475,6 +498,60 @@ def pytest_terminal_summary(terminalreporter: Any, config: Any) -> None:
     skipped = getattr(config, '_desktop_gl_skips', 0)
     if skipped:
         terminalreporter.write_line('%d skipped because they import desktop OpenGL, which this run refuses' % skipped)
+
+
+def tier_costs_path(config: Any) -> str:
+    """The cost table ``--tier`` chooses from: ``--tier-costs``, or ``tests/test-costs.json`` under the root directory."""
+    named = config.getoption('tier_costs', None)
+    return str(named) if named else os.path.join(str(config.rootpath), 'tests', 'test-costs.json')
+
+
+class TierChooser:
+    """Deselects what a ``--tier`` leaves out, from what is left once ``-m`` and ``-k`` have deselected theirs."""
+
+    def __init__(self, chosen: tiers.Tier, path: str, seed: int) -> None:
+        self.chosen, self.path, self.seed = chosen, path, seed
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_collection_modifyitems(self, config: Any, items: list) -> None:
+        table = tiers.read_costs(self.path)
+        kept = set(tiers.choose([item.nodeid for item in items], table, budget=self.chosen.budget,
+                                cheap=self.chosen.cheap, seed=self.seed))
+        left = [item for item in items if item.nodeid not in kept]
+        if left:
+            config.hook.pytest_deselected(items=left)
+            items[:] = [item for item in items if item.nodeid in kept]
+
+
+class CostRecorder:
+    """The seconds of each test of a ``--record-costs`` run, by phase (:func:`~OpenGLContext.testing.tiers.split_setup`).
+
+    Registered in the process that reports the run: a worker of a parallel run sends its reports there. The table is written
+    every ``every`` seconds of ``clock`` as tests finish, and once more as the run ends, so a run that hangs or is killed keeps
+    the costs of the tests it finished.
+    """
+
+    def __init__(self, path: str, *, every: float = 60.0, clock: Callable[[], float] = time.monotonic) -> None:
+        self.path = path
+        self.every = every
+        self.clock = clock
+        self.phases: dict[str, dict[str, float]] = {}
+        self.written = clock()
+
+    def pytest_runtest_logreport(self, report: Any) -> None:
+        self.phases.setdefault(report.nodeid, {})[report.when] = float(report.duration)
+        if report.when == 'teardown' and self.clock() - self.written >= self.every:
+            self.write()
+
+    def pytest_sessionfinish(self, session: Any) -> None:
+        self.write()
+
+    def write(self) -> None:
+        """Merge the costs measured so far into the table at :attr:`path`."""
+        self.written = self.clock()
+        if self.phases:
+            spent, overheads = tiers.split_setup(self.phases)
+            tiers.write_costs(self.path, spent, overheads=overheads, merge=True)
 
 
 def pytest_unconfigure(config: Any) -> None:
