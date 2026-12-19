@@ -25,9 +25,10 @@ This module has no GL. ``shaders/_probegrid_inc.glsl`` is the same arithmetic fo
 """
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Iterable, Sequence
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
@@ -112,9 +113,38 @@ def texel_solid_angles(size: int) -> np.ndarray:
     return angles
 
 
+@functools.lru_cache(maxsize=8)
 def cube_directions(size: int) -> np.ndarray:
-    """The unit direction at the centre of each texel of a cube, ``(6, size, size, 3)``, faces in GL order."""
-    return np.stack([imagebasedlight.face_directions(face, int(size)) for face in range(6)])
+    """The unit direction at the centre of each texel of a cube, ``(6, size, size, 3)``, faces in GL order.
+
+    The array is shared by every call with the size and is read-only.
+    """
+    found = np.stack([imagebasedlight.face_directions(face, int(size)) for face in range(6)])
+    found.setflags(write=False)
+    return found
+
+
+class _CaptureTables(NamedTuple):
+    """What a capture of one size is projected with: nothing in it depends on the capture's texels."""
+
+    #: Each texel's nine spherical-harmonic basis values times its solid angle, ``(6 N N, 9)``.
+    basis: np.ndarray
+    #: Each of the visibility tile's texels' weight on each texel of the cube, ``(36, 6 N N)``, and the sum of each row.
+    weights: np.ndarray
+    totals: np.ndarray
+
+
+@functools.lru_cache(maxsize=4)
+def _capture_tables(size: int) -> _CaptureTables:
+    """The tables a cube ``size`` texels on a side is projected with, made once for the size."""
+    directions = cube_directions(size).reshape(-1, 3)
+    angles = np.broadcast_to(texel_solid_angles(size), (6, size, size)).reshape(-1)
+    basis = sh_basis(directions) * angles[:, None]
+    tile = _tile_directions().reshape(-1, 3)
+    weights = np.maximum(tile @ directions.T, 0.0) ** _VISIBILITY_POWER * angles
+    for each in (basis, weights):
+        each.setflags(write=False)
+    return _CaptureTables(basis, weights, weights.sum(axis=1))
 
 
 def project_cube(faces: np.ndarray) -> np.ndarray:
@@ -124,13 +154,7 @@ def project_cube(faces: np.ndarray) -> np.ndarray:
     :func:`irradiance_coefficients` is what a probe stores.
     """
     values = np.asarray(faces, dtype='d')[..., :3]
-    size = values.shape[1]
-    weights = texel_solid_angles(size)
-    found = np.zeros((9, 3))
-    directions = cube_directions(size)
-    for face in range(6):
-        basis = sh_basis(directions[face]) * weights[..., None]
-        found += np.einsum('rci,rcn->in', basis, values[face])
+    found: np.ndarray = _capture_tables(values.shape[1]).basis.T @ values.reshape(-1, 3)
     return found
 
 
@@ -309,15 +333,10 @@ def project_visibility(distances: np.ndarray) -> np.ndarray:
     weighted by solid angle and by the cosine to the power 50.
     """
     values = np.asarray(distances, dtype='d')
-    size = values.shape[1]
-    directions = cube_directions(size).reshape(-1, 3)
-    angles = np.broadcast_to(texel_solid_angles(size), (6, size, size)).reshape(-1)
+    tables = _capture_tables(values.shape[1])
     flat = values.reshape(-1)
-    tile = _tile_directions().reshape(-1, 3)
-    weights = np.maximum(tile @ directions.T, 0.0) ** _VISIBILITY_POWER * angles
-    total = weights.sum(axis=1)
-    mean = (weights @ flat) / total
-    second = (weights @ (flat * flat)) / total
+    mean = (tables.weights @ flat) / tables.totals
+    second = (tables.weights @ (flat * flat)) / tables.totals
     return np.stack([mean, second], axis=-1).reshape(TILE_INTERIOR, TILE_INTERIOR, 2)
 
 

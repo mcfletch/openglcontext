@@ -581,6 +581,45 @@ def test_baking_a_capture_refuses_arrays_of_different_sizes():
         probegrid.bake_capture(np.zeros((6, 8, 8, 3)), np.zeros((6, 16, 16)))
 
 
+# What a capture's size fixes -------------------------------------------------------------------------
+
+def reference_projection(radiance, distances):
+    """The coefficients and the visibility record of a cube by their definitions, texel by texel."""
+    size = distances.shape[1]
+    directions = np.stack([imagebasedlight.face_directions(face, size) for face in range(6)])
+    angles = probegrid.texel_solid_angles(size)
+    coefficients = np.zeros((9, 3))
+    for face in range(6):
+        coefficients += np.einsum('rci,rcn->in', probegrid.sh_basis(directions[face]) * angles[..., None], radiance[face])
+    tile = probegrid._tile_directions().reshape(-1, 3)
+    weights = np.maximum(tile @ directions.reshape(-1, 3).T, 0.0) ** 50.0 * np.tile(angles.reshape(-1), 6)
+    flat = distances.reshape(-1)
+    mean = (weights @ flat) / weights.sum(axis=1)
+    second = (weights @ (flat * flat)) / weights.sum(axis=1)
+    return coefficients, np.stack([mean, second], axis=-1).reshape(6, 6, 2)
+
+
+def test_a_capture_projects_to_what_its_definition_gives():
+    rng = np.random.default_rng(5)
+    radiance = rng.uniform(0.0, 4.0, (6, 16, 16, 3))
+    distances = rng.uniform(0.5, 9.0, (6, 16, 16))
+    coefficients, record = reference_projection(radiance, distances)
+    assert probegrid.project_cube(radiance) == pytest.approx(coefficients, rel=1e-9, abs=1e-12)
+    assert probegrid.project_visibility(distances) == pytest.approx(record, rel=1e-9, abs=1e-12)
+
+
+def test_a_second_capture_of_a_size_makes_none_of_what_the_size_fixes(monkeypatch):
+    """The directions, solid angles and weights of a cube depend on its size alone, so a probe after the first of its size only reads them."""
+    radiance, distances = np.ones((6, 16, 16, 3)), np.full((6, 16, 16), 2.0)
+    probegrid.bake_capture(radiance, distances)
+    made = []
+    for owner, name in ((imagebasedlight, 'face_directions'), (probegrid, 'texel_solid_angles'), (probegrid, '_tile_directions')):
+        held = getattr(owner, name)
+        monkeypatch.setattr(owner, name, lambda *args, _held=held, _name=name, **named: made.append(_name) or _held(*args, **named))
+    probegrid.bake_capture(radiance, distances)
+    assert made == []
+
+
 # Probe normalisation ----------------------------------------------------------------------------------
 
 def test_a_grid_as_bright_as_the_probe_or_brighter_leaves_the_reflection_alone():
