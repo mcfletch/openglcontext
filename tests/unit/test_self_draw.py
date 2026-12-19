@@ -9,7 +9,7 @@ import sys
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import shapedraw
+from OpenGLContext.passes import shapedraw, shapestate
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.testing.glcontext import profile_unavailable
@@ -187,6 +187,33 @@ def _python_calls(work):
     return count[0]
 
 
+def _steady_frame_calls(context):
+    """How many Python functions a frame drawn after one that changed nothing calls
+
+    Cache holders that drop or clear move :func:`~OpenGLContext.passes.shapestate.generation`, and the
+    garbage collector drops them wherever an earlier test's objects happen to be collected, in the
+    middle of this test among them. The next frame then makes the state of every shape again, which
+    is a cost of that change and not of a shape in a still frame. A reading that saw the generation
+    move is taken again.
+    """
+    for _ in range(5):
+        context.OnDraw(force=1)
+        stamp = shapestate.generation()
+        calls = _python_calls(lambda: context.OnDraw(force=1))
+        if shapestate.generation() == stamp:
+            return calls
+    raise AssertionError('the generation of the shapes\' state moved in every one of five frames')
+
+
+def test_a_reading_of_a_frame_is_not_one_that_follows_a_change_to_the_shapes_state():
+    with scene_context(_field(20), size=(96, 96), instancing=False) as context:
+        for _ in range(3):
+            context.OnDraw(force=1)
+        still = _steady_frame_calls(context)
+        shapestate._moved()  # noqa: SLF001 what the collection of another holder does
+        assert _steady_frame_calls(context) == still
+
+
 def test_a_point_or_line_set_costs_a_bounded_number_of_python_calls_a_frame():
     sizes = {}
 
@@ -198,7 +225,7 @@ def test_a_point_or_line_set_costs_a_bounded_number_of_python_calls_a_frame():
             context.OnDraw(force=1)
 
         def work():
-            sizes[n] = _python_calls(lambda: context.OnDraw(force=1))
+            sizes[n] = _steady_frame_calls(context)
             return sizes[n]
         return work
 
@@ -335,7 +362,7 @@ def test_a_text_costs_a_bounded_number_of_python_calls_a_frame():
             context.OnDraw(force=1)
 
         def work():
-            sizes[n] = _python_calls(lambda: context.OnDraw(force=1))
+            sizes[n] = _steady_frame_calls(context)
             return sizes[n]
         return work
 

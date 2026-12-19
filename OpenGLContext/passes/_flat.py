@@ -1450,18 +1450,10 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                 selection.begin()
             self.prepareGroupMotion(groups)
             try:
-                for group in groups:
-                    try:
-                        if selection is not None:
-                            prog = selection.select(selection.variant_of_group(group))
-                        self._drawInstanceGroup(group, shader, prog, id_map)
-                    except Exception as err:
-                        self.renderFailed('instanced', group, err)
-                        self.recoverFromFailedDraw(shader)
-                    else:
-                        self.stats.instanceGroups += 1
-                        self.stats.instances += len(group)
-                        self.stats.draws += 1
+                for run in self.instanceRuns(groups, selection, shader, id_map):
+                    self._drawInstanced(run, selection, shader, prog, id_map)
+                if selection is not None:
+                    prog = shader.program
             finally:
                 self.prepareGroupMotion(())
 
@@ -2107,6 +2099,43 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         geometry + texture set (materials vary per instance via a material array)."""
         from OpenGLContext.passes.instancing import geometry_instance_key
         return geometry_instance_key( shape )
+
+    def instanceRuns(self, groups: list, selection: Any, shader: Any, id_map: Optional[dict]) -> list[list]:  # noqa: ARG002 passes that draw runs of groups use the arguments
+        """``groups`` in order, cut into the runs drawn with one call each; here each group is a run of itself"""
+        return [[group] for group in groups]
+
+    def _drawInstanced(self, run: list, selection: Any, shader: Any, prog: Any, id_map: Optional[dict]) -> None:
+        """Draw the groups of ``run`` with one call where the pass can, each by itself otherwise; a draw that fails is reported and the frame goes on"""
+        if selection is not None:
+            prog = selection.select(selection.variant_of_group(run[0]))
+        if len(run) > 1:
+            try:
+                drawn = self._drawInstanceRun(run, shader, prog)
+            except Exception as err:
+                self.renderFailed('instanced run', run[0], err)
+                self.recoverFromFailedDraw(shader)
+                self._group_runs_failed = True
+                drawn = False
+            if drawn:
+                self.stats.instanceGroups += len(run)
+                self.stats.instances += sum(len(group) for group in run)
+                self.stats.draws += 1
+                return
+        for group in run:
+            try:
+                self._drawInstanceGroup(group, shader, prog, id_map)
+            except Exception as err:
+                self.renderFailed('instanced', group, err)
+                self.recoverFromFailedDraw(shader)
+            else:
+                self.stats.instanceGroups += 1
+                self.stats.instances += len(group)
+                self.stats.draws += 1
+
+    def _drawInstanceRun(self, groups: list, shader: Any, prog: Any) -> bool:
+        raise NotImplementedError(
+            "instanceRuns made a run of several groups but _drawInstanceRun is not implemented"
+        )
 
     def _drawInstanceGroup( self, group: Any, shader: Any, prog: Any,
                             id_map: Optional[dict[int, Any]] ) -> None:

@@ -119,6 +119,9 @@ mat4 instanceModelViewBefore() {
 #ifdef MULTIVIEW_VERTEX
     instance /= viewCount;              // a shared draw of several views repeats each instance once per view
 #endif
+#if PBR_DRAW_RECORDS
+    instance += gl_BaseInstanceARB;     // the draws of a run of groups read one buffer from where each begins
+#endif
     int texel = (instanceMotionBase + instance) * 4;
     return mat4(texelFetch(instanceBefore, texel), texelFetch(instanceBefore, texel + 1),
                 texelFetch(instanceBefore, texel + 2), texelFetch(instanceBefore, texel + 3));

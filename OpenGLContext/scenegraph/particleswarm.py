@@ -7,7 +7,9 @@ one pool, which each emitter feeds from where it stands (:meth:`Swarm.advance`),
 drawn once.
 
 Which emitters share is :meth:`~OpenGLContext.scenegraph.particles.ParticleEmitter.swarmKey`: the fields that decide how a
-particle moves, ages and looks. Where an emitter is, which way it throws, its ``rate`` and its ``maxParticles`` stay its
+particle moves, ages and looks. Where particles keep a scale (``particles.POOL_SCALES``), emitters of one look at different
+sizes are one swarm: the swarm is of the look at a scale of 1, and each particle is born at its emitter's scale, which its size
+and its gravity are multiplied by. Where an emitter is, which way it throws, its ``rate`` and its ``maxParticles`` stay its
 own. An emitter that emits in its own space, from a ``source`` node, under ``physics`` nodes or by a colour ramp keeps its
 own pool and its own draw.
 
@@ -33,7 +35,8 @@ from typing import Any, Optional
 import numpy as np
 
 from OpenGLContext.events import systemtime
-from OpenGLContext.scenegraph.particles import SWARM_FIELDS, ParticleEmitter
+from OpenGLContext.scenegraph import particles
+from OpenGLContext.scenegraph.particles import ParticleEmitter
 from OpenGLContext.scenegraph.particlesim import MAX_STEP, StepClock
 
 __all__ = ['ADDITIVE_SWARM_MINIMUM', 'SWARM_MINIMUM', 'Swarm', 'Swarms', 'swarms_of']
@@ -65,6 +68,8 @@ class _Roster:
         self.low = self.origins.min(axis=0) if len(self.origins) else np.zeros(3)
         self.high = self.origins.max(axis=0) if len(self.origins) else np.zeros(3)
         self.rates = np.array([float(emitter.rate) for emitter in self.emitters], dtype=np.float64)
+        #: Each member's scale (:meth:`~OpenGLContext.scenegraph.particles.ParticleEmitter.swarmScale`), which its particles are born at.
+        self.scales = np.array([emitter.swarmScale() for emitter in self.emitters], dtype=np.float64)
         self.owed = np.array([carried.get(emitter, 0.0) for emitter in self.emitters], dtype=np.float64)
 
     def holds(self, members: list[tuple[ParticleEmitter, Any]]) -> bool:
@@ -82,8 +87,7 @@ class Swarm(ParticleEmitter):
     """
 
     def __init__(self, key: tuple[Any, ...], like: ParticleEmitter, capacity: int) -> None:
-        super().__init__(rate=0.0, burstOnStart=False, maxParticles=max(int(capacity), 1),
-                         **{name: getattr(like, name) for name in SWARM_FIELDS})
+        super().__init__(rate=0.0, burstOnStart=False, maxParticles=max(int(capacity), 1), **like.swarmFields())
         self.key = key
         self._members: list[tuple[ParticleEmitter, Any]] = []
         self._stepping = StepClock(longest=MAX_STEP)
@@ -107,18 +111,36 @@ class Swarm(ParticleEmitter):
         if roster is not None and roster.holds(self._members):
             return roster
         carried = {} if roster is None else dict(zip(roster.emitters, roster.owed.tolist()))
-        pool = self.pool
         for emitter, path in self._members:
             origin, direction = emitter.swarmPose(path)
             emitter._run_prewarm(origin, direction)
             if emitter._pool is not None and emitter._pool.live:
-                pool.adopt(emitter._pool)
+                self._adopt(emitter)
             emission = emitter._emission
             carried[emitter] = carried.get(emitter, 0.0) + emission._owed
             emission._owed = 0.0
         self._roster = roster = _Roster(self._members, carried)
         self._fit_volume()
         return roster
+
+    def _adopt(self, emitter: ParticleEmitter) -> None:
+        """Take the particles ``emitter`` has made on its own into the swarm's pool, at the member's scale where particles keep one."""
+        pool = self.pool
+        before = pool.live
+        pool.adopt(emitter._pool)
+        scale = emitter.swarmScale()
+        if scale != 1.0 and pool.live > before:
+            pool.scale[before:pool.live] = scale
+            pool.size[before:pool.live] *= scale
+
+    def _biggest(self) -> float:
+        """The scale of the largest member, which the reach of the swarm is that many times the reach at a scale of 1."""
+        roster = self._roster
+        return float(roster.scales.max()) if roster is not None and len(roster.scales) else 1.0
+
+    def _reach(self) -> float:
+        """How far from where it starts a particle of the largest member gets, its own size included."""
+        return super()._reach() * self._biggest()
 
     def advance(self, now: float) -> None:
         """Take what each member is due to emit, and step the pool by the time since the last step."""
@@ -134,7 +156,7 @@ class Swarm(ParticleEmitter):
                     counts, roster.origins, roster.velocities, spread=self.spread,
                     speed_variation=self.speedVariation, lifetime=self.lifetime, lifetime_variation=self.lifetimeVariation,
                     size=1.0, size_variation=self.sizeVariation, spin=self.spin, spin_variation=self.spinVariation,
-                    turned=not self.upright)
+                    turned=not self.upright, **({'scale': roster.scales} if particles.POOL_SCALES else {}))
         pool.step(step, gravity=self.gravity, drag=self.drag)
         self._fit_volume()
 
@@ -153,7 +175,7 @@ class Swarm(ParticleEmitter):
         radius = _length(high - low) * 0.5 + self._reach()
         extent = self.pool.extent()
         if extent is not None:
-            half = _length(extent[1] - extent[0]) * 0.5 + max(float(self.size), float(self.endSize))
+            half = _length(extent[1] - extent[0]) * 0.5 + max(float(self.size), float(self.endSize)) * self._biggest()
             radius = max(radius, _length((extent[0] + extent[1]) * 0.5 - centre) + half)
         return centre, radius
 

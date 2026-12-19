@@ -286,6 +286,66 @@ class TestIndirect:
             draws.draw_indirect(PrimitiveTopology.TRIANGLE_LIST)
 
 
+class TestMultiIndirect:
+    def commands(self, target, *rows):
+        return target.create_buffer(BufferUsage.INDIRECT, data=np.asarray(rows, dtype=np.uint32).reshape(-1))
+
+    @pytest.fixture
+    def indirect(self, target):
+        if not target.draw_kit.has('glDrawArraysIndirect'):
+            pytest.skip('this context has no indirect draws')
+
+    def test_each_command_of_the_buffer_is_a_draw(self, target, indirect):
+        vertex_array(target, ALL, list(range(12)))
+        buffer = self.commands(target, (3, 1, 0, 0, 0), (3, 1, 9, 0, 0))
+        draws.multi_draw_indirect(PrimitiveTopology.TRIANGLE_LIST, 2, indexed=IndexFormat.UINT32, buffer=buffer)
+        assert covered(target) == {'lower left', 'upper right'}
+
+    def test_a_command_of_arrays_has_a_count_instances_a_first_vertex_and_a_first_instance(self, target, indirect):
+        vertex_array(target, ALL)
+        buffer = self.commands(target, (3, 1, 3, 0), (3, 1, 6, 0))
+        draws.multi_draw_indirect(PrimitiveTopology.TRIANGLE_LIST, 2, buffer=buffer)
+        assert covered(target) == {'lower right', 'upper left'}
+
+    def test_a_base_vertex_places_the_indices_of_a_command(self, target, indirect):
+        vertex_array(target, ALL, [0, 1, 2])
+        buffer = self.commands(target, (3, 1, 0, 3, 0), (3, 1, 0, 9, 0))
+        draws.multi_draw_indirect(PrimitiveTopology.TRIANGLE_LIST, 2, indexed=IndexFormat.UINT32, buffer=buffer)
+        assert covered(target) == {'lower right', 'upper right'}
+
+    def test_a_stride_steps_over_what_lies_between_commands(self, target, indirect):
+        vertex_array(target, ALL, list(range(12)))
+        buffer = self.commands(target, (3, 1, 0, 0, 0, 7, 7, 7), (3, 1, 6, 0, 0, 7, 7, 7))
+        draws.multi_draw_indirect(PrimitiveTopology.TRIANGLE_LIST, 2, indexed=IndexFormat.UINT32, buffer=buffer, stride=32)
+        assert covered(target) == {'lower left', 'upper left'}
+
+    def test_an_offset_picks_the_first_command(self, target, indirect):
+        vertex_array(target, ALL, list(range(12)))
+        buffer = self.commands(target, (3, 1, 0, 0, 0), (3, 1, 3, 0, 0), (3, 1, 6, 0, 0))
+        draws.multi_draw_indirect(PrimitiveTopology.TRIANGLE_LIST, 2, offset=20, indexed=IndexFormat.UINT32, buffer=buffer)
+        assert covered(target) == {'lower right', 'upper left'}
+
+    def test_no_commands_draw_nothing(self, target, indirect):
+        vertex_array(target, ALL, list(range(12)))
+        draws.multi_draw_indirect(PrimitiveTopology.TRIANGLE_LIST, 0, indexed=IndexFormat.UINT32,
+                                  buffer=self.commands(target, (3, 1, 0, 0, 0)))
+        assert covered(target) == set()
+
+    def test_a_context_with_no_multi_draw_call_draws_each_command(self, target, indirect, monkeypatch):
+        vertex_array(target, ALL, list(range(12)))
+        monkeypatch.setitem(render_backend.memo(target.draw_kit), 'glMultiDrawElementsIndirect', False)
+        monkeypatch.setitem(render_backend.memo(target.draw_kit), 'glMultiDrawArraysIndirect', False)
+        buffer = self.commands(target, (3, 1, 0, 0, 0), (3, 1, 9, 0, 0))
+        draws.multi_draw_indirect(PrimitiveTopology.TRIANGLE_LIST, 2, indexed=IndexFormat.UINT32, buffer=buffer)
+        assert covered(target) == {'lower left', 'upper right'}
+
+    def test_a_multi_draw_is_refused_where_the_api_lacks_indirect_draws(self, target, monkeypatch):
+        vertex_array(target, TWO)
+        monkeypatch.setitem(render_backend.memo(target.draw_kit), 'glDrawArraysIndirect', False)
+        with pytest.raises(DeviceUnavailable, match='indirect_draw'):
+            draws.multi_draw_indirect(PrimitiveTopology.TRIANGLE_LIST, 2)
+
+
 def layout(*attributes, stride=8, step=VertexStep.VERTEX):
     return VertexLayout(stride, tuple(attributes), step)
 

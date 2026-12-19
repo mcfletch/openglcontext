@@ -294,3 +294,83 @@ class TestTheKeyFollowsTheFields:
         for name, value in dict(rate=3.0, maxParticles=7, seed=9, direction=(1.0, 0.0, 0.0), burst=4).items():
             setattr(emitter, name, value)
         assert emitter.swarmKey() == held
+
+
+class TestEmittersOfOneLookAtDifferentScales:
+    """Where particles keep a scale of their own, emitters whose speed, gravity and sizes differ by one factor are one swarm."""
+
+    SCALES = (0.5, 0.8, 1.2, 2.0)
+
+    @pytest.fixture(autouse=True)
+    def scaled_pool(self, monkeypatch):
+        """A pool that takes a ``scale`` in ``emit_many`` and says so, whatever the simulation in this tree does."""
+        from OpenGLContext.scenegraph import particles, particlesim
+        made = []
+        real = particlesim.ParticlePool.emit_many
+
+        def emit_many(pool, counts, positions, velocities, *args, scale=None, **named):
+            made.append((np.array(counts), scale, named))
+            return real(pool, counts, positions, velocities, *args, **named)
+
+        monkeypatch.setattr(particlesim.ParticlePool, 'emit_many', emit_many)
+        monkeypatch.setattr(particles, 'POOL_SCALES', True)
+        self.made = made
+
+    @staticmethod
+    def sized(scale: float, **named) -> ParticleEmitter:
+        fields = dict(size=scale, endSize=0.2 * scale, speed=1.5 * scale, gravity=(0.0, -0.8 * scale, 0.0))
+        fields.update(named)
+        return flame(**fields)
+
+    def test_they_are_one_swarm(self):
+        emitters = [self.sized(scale) for scale in self.SCALES]
+        assert len(Swarms().gather(records(emitters))) == 1
+
+    def test_a_look_whose_fields_differ_by_other_than_one_factor_is_a_swarm_of_its_own(self):
+        emitters = [self.sized(scale) for scale in self.SCALES] + [self.sized(scale, speed=3.0 * scale) for scale in self.SCALES]
+        assert len(Swarms().gather(records(emitters))) == 2
+
+    def test_the_swarm_is_the_look_at_a_scale_of_one(self):
+        swarm, _found = swarm_of([self.sized(scale) for scale in self.SCALES])
+        assert swarm.size == pytest.approx(1.0)
+        assert swarm.endSize == pytest.approx(0.2)
+        assert swarm.speed == pytest.approx(1.5)
+        assert swarm.gravity == pytest.approx([0.0, -0.8, 0.0])
+
+    def test_each_member_emits_at_its_own_scale(self):
+        emitters = [self.sized(scale) for scale in self.SCALES]
+        swarm, _found = swarm_of(emitters)
+        swarm.advance(0.0)
+        swarm.advance(0.5)
+        counts, scale, named = self.made[-1]
+        assert counts.any()
+        assert scale == pytest.approx(self.SCALES)
+        assert named['size'] == 1.0
+
+    def test_a_member_throws_its_particles_at_its_own_speed(self):
+        emitters = [self.sized(scale, direction=(0.0, 1.0, 0.0)) for scale in self.SCALES]
+        swarm, _found = swarm_of(emitters)
+        roster = swarm._rostered()
+        assert roster.velocities[:, 1] == pytest.approx([1.5 * scale for scale in self.SCALES])
+
+    def test_the_swarm_reaches_as_far_as_its_largest_member(self):
+        emitters = [self.sized(scale) for scale in self.SCALES]
+        swarm, _found = swarm_of(emitters)
+        swarm._rostered()
+        assert swarm._reach() == pytest.approx(max(each._reach() for each in emitters))
+
+    def test_the_particles_an_emitter_made_alone_join_at_its_scale(self):
+        emitters = [self.sized(scale) for scale in self.SCALES]
+        emitters[3].pool.spawn(np.zeros((3, 3)), np.zeros((3, 3)), lifetime=5.0, size=2.0)
+        swarm, _found = swarm_of(emitters)
+        swarm.pool.scale = np.ones(swarm.pool.capacity, dtype=np.float32)
+        swarm._rostered()
+        assert swarm.pool.live == 3
+        assert swarm.pool.scale[:3] == pytest.approx([2.0] * 3)
+        assert swarm.pool.size[:3] == pytest.approx([4.0] * 3)
+
+    def test_without_a_scale_in_the_pool_each_look_is_a_swarm_of_its_own(self, monkeypatch):
+        from OpenGLContext.scenegraph import particles
+        monkeypatch.setattr(particles, 'POOL_SCALES', False)
+        emitters = [self.sized(scale) for scale in self.SCALES for _ in range(SWARM_MINIMUM)]
+        assert len(Swarms().gather(records(emitters))) == len(self.SCALES)
