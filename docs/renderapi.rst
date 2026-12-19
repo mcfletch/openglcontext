@@ -126,7 +126,9 @@ fourth API this way and makes a context with it, with no GPU.
 Errors where an API cannot run derive from ``render.device.APIUnavailable``
 (``DeviceUnavailable`` and ``WindowSystemUnavailable``). ``ContextDefinition.apiFallback``
 lists the APIs a context tries, in order, where ``api`` raises one
-(:ref:`rendering-apis-fallback`).
+(:ref:`rendering-apis-fallback`).  A WebGPU adapter that wgpu lists and cannot make a
+device on raises ``DeviceUnavailable`` naming it: wgpu's OpenGL backend is one where the
+driver gives it a context with no compute shaders.
 
 OpenGL ES
 ~~~~~~~~~
@@ -894,7 +896,8 @@ also carry the verbs a draw loop uses:
 - ``Texture.bind(unit)`` and ``unbind``, ``specify`` (define a level of a texture with no
   immutable storage), ``specify_compressed``, ``write``, ``write_compressed``,
   ``generate_mipmaps`` and ``try_generate_mipmaps`` (False where the format has no chain to make),
-  ``copy_from_framebuffer``, ``copy_to`` (image to image where the context has it), ``read``,
+  ``copy_from_framebuffer`` (a texture with alpha copied from a framebuffer without it gets
+  an alpha of one, on ES through a blit), ``copy_to`` (image to image where the context has it), ``read``,
   ``set_sampling(SamplerDescription)``, ``set_swizzle``, ``set_mip_range`` and ``attach_buffer``
   (a texel buffer).
 - ``Sampler.bind(unit)``.
@@ -1533,7 +1536,10 @@ line number in a compile error is the number in that file.
 Slang modules: the lit surface (``shaders/slang/pbr_lit.slang`` and the ``_lit_*.slang`` files it includes) and the bloom
 (``bloom.slang``) are written in Slang, which :mod:`OpenGLContext.render.slang` translates to WGSL for WebGPU and SPIR-V for
 Vulkan.  The translations are built into ``shaders/compiled`` by ``python -m OpenGLContext.render.slang``; where a source is newer
-than they are, ``slangc`` compiles it as it is asked for.  ``pbr_lit`` has a variant for each value of ``LAYERS`` and
+than they are, ``slangc`` compiles it as it is asked for.  Every translation is made by one ``slangc`` release,
+``slang.COMPILER_VERSION``, which ``shaders/compiled/manifest.json`` records: a ``slangc`` that reports another release is
+refused, by the build and by a compile on demand, since two releases translate one source differently.  The releases are at
+https://github.com/shader-slang/slang/releases.  ``pbr_lit`` has a variant for each value of ``LAYERS`` and
 ``BLOCKERS`` (``passes.webgpupass.lit_defines``), and says ``// invariant: position``: its positions are invariant in both
 languages, since the G-buffer and motion passes test depth equal against the colour pass's.
 
@@ -2513,7 +2519,7 @@ The G-buffer pass
     1       RG16F      the view-space shading normal, octahedral (``shaders/slang/_octahedral.slang``)
     2       RGBA8      roughness, metallic, surface class / 255 (1 opaque, 5 planar reflector), base colour luminance
     3       RGBA16F    the image-based diffuse light the surface reflects, before occlusion
-    4       RGBA16F    the image-based specular light it reflects, before occlusion
+    4       RGBA16F    the image-based specular light it reflects, before occlusion, and in alpha the luminance of the environment's irradiance on the surface
     5       RGBA8      what the specular lobe multiplies the radiance arriving along the reflection by
     ======  =========  ====================================================================
 
@@ -2793,13 +2799,14 @@ on GL: ``auto`` is ``full`` on a hardware adapter and ``blend`` on a software on
 answer is kept for the life of the device.
 
 * ``full``: the opaque draws and the background are drawn first.  The picture is then copied
-  into a backdrop, a texture of 8-bit channels with a mip chain down to one texel on its
-  longer side, and the glass is drawn over the same colour and depth targets, farthest
-  first by the eye-space depth of each draw's origin.  Level 0 is the picture clamped to 0 to
-  1 (a linear HDR frame under bloom is clamped as GL's 8-bit copy is), and each level is one bilinear
-  read of the level above at the middle of its texels, which is how a GPU blit
+  into a backdrop with a mip chain down to one texel on its longer side, and the glass is
+  drawn over the same colour and depth targets, farthest first by the eye-space depth of each
+  draw's origin.  The backdrop has 8-bit channels where the frame is drawn for the display and
+  half floats where it is drawn as linear HDR for the bloom and screen-space passes, so light
+  past 1 reaches the glass (``webgpuglass.backdrop_format``), as on GL.  Level 0 is the picture,
+  and each level is one bilinear read of the level above at the middle of its texels, which is how a GPU blit
   makes it: the 2 by 2 average where the level above has even sides.  The backdrop is made
-  again only when the target changes size, and a frame with no glass makes none.
+  again only when the target changes size or format, and a frame with no glass makes none.
 * ``blend``: the glass is a blended surface of opacity ``1 - transmission``, not under 0.08, drawn
   after the opaque draws and before the other blended ones, farthest first.
 * ``off``: the glass is solid.
@@ -2807,8 +2814,10 @@ answer is kept for the life of the device.
 A fragment of glass reads the backdrop where the refracted ray leaves a volume of the
 material's ``thickness`` (in the draw's own units, times the mean scale of its model-view
 matrix), at the mip level ``roughness * clamp(2 ior - 2, 0, 1) * (levels - 1)`` between levels.
-The texel is decoded from sRGB where the frame is lit in linear light, multiplied by the base
-colour, by the volume's Beer-Lambert absorption (``attenuationColor`` over
+The texel is read back as the light it shows before the exposure, which the surface's colour is
+multiplied by: a linear HDR frame holds the exposed light, and a frame drawn for the display has
+its tone curve and sRGB encoding undone first, as ``untoned()`` undoes them.  That light is
+multiplied by the base colour, by the volume's Beer-Lambert absorption (``attenuationColor`` over
 ``attenuationDistance``) and by the light the surface did not reflect, and it replaces the
 diffuse term in proportion to ``transmission``; the specular term stays.  A ``dispersion``
 above 0 reads the three channels at three indices of refraction.  A draw of any material has

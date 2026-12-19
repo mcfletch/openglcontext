@@ -254,6 +254,18 @@ class ContentStore:
         stem = os.path.splitext(named)[0] or 'registry'
         return os.path.join(self.root, REGISTRIES, '%s-%s.zip' % (key, stem))
 
+    def add_registry(self, path: str, name: str) -> str:
+        """Copy the registry ``.json`` at ``path`` in beside the added ones as ``name``; its path.
+
+        It replaces the one added under that name. A release command does this
+        for a pack it built and installed whose consumers do not ship its
+        registry.
+        """
+        self._make_root()
+        where = os.path.join(self.root, REGISTRIES)
+        os.makedirs(where, exist_ok=True)
+        return atomicfiles.copy_file(path, os.path.join(where, '%s.json' % (name,)))
+
     def keep_registry(self, path: str, url: str) -> str:
         """Copy a fetched registry bundle in beside the added ones; its path.
 

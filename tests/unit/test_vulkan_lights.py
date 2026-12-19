@@ -232,6 +232,19 @@ class TestEmissiveLights:
         every = planned_lights(children, emissiveLights=True).count
         assert planned_lights(children, emissiveLights=True, emissiveMergeDistance=20.0).count == every - 1
 
+    def test_a_one_sided_panel_is_a_light_that_faces_the_way_its_front_does(self):
+        view = planned_lights(scenes.glowing_panel(), emissiveLights=True)
+        assert view.count == 1
+        assert view.rows[0, webgpulights.FACING] == 1.0
+        assert view.rows[0, webgpulights.INTENSITY] == pytest.approx(4.0, rel=1e-4)
+
+    def test_a_panel_lights_the_floor_it_faces_and_not_the_floor_behind_it(self):
+        under = (slice(int(96 * 0.55), int(96 * 0.8)), slice(int(128 * 0.35), int(128 * 0.65)))
+        down = drawn(scenes.glowing_panel(facing_down=True), size=(128, 96), emissiveLights=True)
+        up = drawn(scenes.glowing_panel(facing_down=False), size=(128, 96), emissiveLights=True)
+        assert down[under].mean() > 20.0
+        assert up[under].mean() < 0.1 * down[under].mean()
+
     def test_a_glowing_sphere_is_one_light(self):
         children = scenes.neon_street()
         children.append(Transform(translation=(3.0, 1.0, 0.0), children=[

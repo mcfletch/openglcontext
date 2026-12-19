@@ -54,6 +54,9 @@ static const float INV_PI = 0.31830988618379;
 // What the entry run writes.
 [[vk::binding(1, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> written;
 
+// The rays each face of a probe of the cache traces a frame, over the cosine-weighted hemisphere of the face.
+static const int CACHE_RAYS = 4;
+
 // The steps of the sequence a pixel's rays follow from frame to frame.
 static const float GOLDEN_X = 0.7548776662;
 static const float GOLDEN_Y = 0.5698402910;
@@ -69,104 +72,8 @@ float3 cosine_direction(float3 n, float2 u) {
     return across * cos(turn) * tangent + across * sin(turn) * bitangent + sqrt(max(1.0 - u.x, 0.0)) * n;
 }
 
-// The irradiance cache: a grid of probes about the camera, each six texels of the atlas `cache`, the light that arrives from the cell's
-// centre along each of +x, -x, +y, -y, +z and -z (the mean radiance over the cosine-weighted hemisphere of that face, with the probe's
-// validity in alpha).  A cell is a place in the world and its texels are those its coordinates wrap to, so a window that follows the
-// camera writes only the cells it takes in.  A lookup is valid in the window of the cache it reads.
-static float3 lookup_first = float3(0.0);
-static bool lookup_usable = false;
-
-// `light` where it is finite, and none where it is not: the cache is read from half float textures.
-float3 finite(float3 light) {
-    return all(isfinite(light)) ? light : float3(0.0);
-}
-
-// The texel of the atlas that holds the face `face` of the probe of `cell` of the window, where the cell is in it.
-int2 probe_texel(float3 cell, int face) {
-    float3 dims = gi_view.dims.xyz;
-    int3 wrapped = int3(positive_modulo(cell, dims));
-    return int2(wrapped.x * 6 + face, wrapped.z + int(dims.z) * wrapped.y);
-}
-
-// The light that arrives at `position`, a little off a surface facing `normal`, from the eight probes about it: each weighted by
-// distance, by whether it is in front of the surface's plane (a probe behind it is on the far side of what the surface is part of), by
-// the share of its faces that face along `normal` and by whether it is outside geometry.  The probe that weighs most is the one in the
-// surface's own room: the others count only where the links between the probes (rt_gi_links.slang) join them to it along the edges of the
-// cell, so that the light of the room beyond a wall does not reach this side of it.
-float4 cache_irradiance(float3 position, float3 normal) {
-    if (!lookup_usable) return float4(0.0);
-    float3 dims = gi_view.dims.xyz;
-    float cell = gi_view.params.z;
-    float3 found = position / cell - 0.5;
-    float3 base = floor(found);
-    float3 across = found - base;
-    float3 squared = normal * normal;
-    int3 faces = int3(normal.x < 0.0 ? 1 : 0, normal.y < 0.0 ? 3 : 2, normal.z < 0.0 ? 5 : 4);
-    float weights[8];
-    float3 lights[8];
-    float biggest = 0.0;
-    int reference = 0;
-    for (int corner = 0; corner < 8; corner++) {
-        float3 offset = float3(float(corner & 1), float((corner >> 1) & 1), float((corner >> 2) & 1));
-        float3 at = base + offset;
-        float3 inside = at - lookup_first;
-        weights[corner] = 0.0;
-        lights[corner] = float3(0.0);
-        if (any(inside < float3(0.0)) || any(inside >= dims)) continue;
-        float3 shares = lerp(float3(1.0) - across, across, offset);
-        float4 x = cache.Load(int3(probe_texel(at, faces.x), 0));
-        float4 y = cache.Load(int3(probe_texel(at, faces.y), 0));
-        float4 z = cache.Load(int3(probe_texel(at, faces.z), 0));
-        float3 centre = (at + 0.5) * cell;
-        float3 toward = normalize(centre - position);
-        // The surface is on the cell's first 0.3 toward it, the lift at which a hit reads the cache.
-        float front = dot(centre - position, normal) + 0.3 * cell;
-        float facing = clamp(0.5 + 0.5 * dot(toward, normal), 0.0, 1.0);
-        float weight = shares.x * shares.y * shares.z * (facing * facing + 0.02) * clamp((front + 0.1 * cell) / (0.35 * cell), 0.0, 1.0)
-                       * (squared.x * x.a + squared.y * y.a + squared.z * z.a);
-        weights[corner] = weight;
-        lights[corner] = squared.x * x.rgb + squared.y * y.rgb + squared.z * z.rgb;
-        if (weight > biggest) {
-            biggest = weight;
-            reference = corner;
-        }
-    }
-    if (biggest <= 1e-3) return float4(0.0);
-    // The link of the edge from `corner` along the axis `axis` (0, 1 or 2) to the corner a cell on, which the first of them holds.
-    float reach[8];
-    for (int corner = 0; corner < 8; corner++) reach[corner] = corner == reference ? 1.0 : 0.0;
-    float joined[12];
-    int edge = 0;
-    for (int axis = 0; axis < 3; axis++) {
-        for (int corner = 0; corner < 8; corner++) {
-            if (((corner >> axis) & 1) != 0) continue;
-            float3 offset = float3(float(corner & 1), float((corner >> 1) & 1), float((corner >> 2) & 1));
-            joined[edge] = weights[corner] > 0.0 && weights[corner | (1 << axis)] > 0.0 ? links.Load(int3(probe_texel(base + offset, 2 * axis), 0)).r : 0.0;
-            edge++;
-        }
-    }
-    for (int round = 0; round < 3; round++) {
-        edge = 0;
-        for (int axis = 0; axis < 3; axis++) {
-            for (int corner = 0; corner < 8; corner++) {
-                if (((corner >> axis) & 1) != 0) continue;
-                int other = corner | (1 << axis);
-                float link = joined[edge++];
-                float both = max(reach[corner], reach[other]) * link;
-                reach[corner] = max(reach[corner], both);
-                reach[other] = max(reach[other], both);
-            }
-        }
-    }
-    float3 sum = float3(0.0);
-    float total = 0.0;
-    for (int corner = 0; corner < 8; corner++) {
-        float weight = weights[corner] * reach[corner];
-        sum += weight * lights[corner];
-        total += weight;
-    }
-    return float4(finite(sum / total), 1.0);
-}
+#include "_gi_cache.slang"
+#include "_half_rounding.slang"
 
 // A surface point the bounce light shades: only what its diffuse light is made of.
 struct GiPoint {
@@ -466,7 +373,7 @@ float4 trace_at(float2 clip, bool traced) {
     if (gi_view.dims.w < 0.5 && gi_view.far.x > 0.0 && -p.z > gi_view.far.x) {
         float3 world_normal = normalize(mul(ray_view.eye_to_world, float4(n, 0.0)).xyz);
         float3 world_at = mul(ray_view.eye_to_world, float4(p, 1.0)).xyz;
-        float4 held = cache_irradiance(world_at + world_normal * (0.3 * gi_view.params.z), world_normal);
+        float4 held = cache_irradiance(world_at + world_normal * (0.3 * gi_view.params.z), world_normal, true);
         if (held.a > 0.5) return float4(held.rgb * gi_view.params.y, 1.0);
     }
     if (!traced) return float4(0.0);
@@ -550,18 +457,25 @@ float4 cache_at(float2 clip) {
     float3 axis = face_axis(face);
     float3 centre = (cell_at + 0.5) * gi_view.params.z;
     float2 spread = float2(gradient_noise(float2(texel)), gradient_noise(float2(texel).yx * 1.7 + 11.0));
-    float2 u = frac(spread + ssr.params.z * float2(GOLDEN_X, GOLDEN_Y));
     lookup_first = gi_view.before.xyz;
     lookup_usable = gi_view.window.w > 0.5;
-    float distance;
-    bool from_back;
-    bool escaped;
-    float3 direction = cosine_direction(axis, u);
-    float3 light = radiance_along(uint2(texel), centre, direction, 0.0, 0.5, false, distance, from_back, escaped);
     Gathered gathered = start_gathering();
-    gather(gathered, direction, light, escaped);
-    float4 sample = float4(gathered_light(gathered, axis), from_back ? 0.0 : 1.0);
-    return kept ? lerp(old, sample, gi_view.before.w) : sample;
+    float behind = 0.0;
+    for (int number = 0; number < CACHE_RAYS; number++) {
+        // The face's own offset, stepped along a low-discrepancy sequence by the frame's number and the ray's.
+        float2 u = frac(spread + (ssr.params.z * float(CACHE_RAYS) + float(number)) * float2(GOLDEN_X, GOLDEN_Y));
+        float distance;
+        bool from_back;
+        bool escaped;
+        float3 direction = cosine_direction(axis, u);
+        float3 light = radiance_along(uint2(texel), centre, direction, 0.0, 0.5, false, distance, from_back, escaped);
+        gather(gathered, direction, light, escaped);
+        if (from_back) behind += 1.0;
+    }
+    // A probe whose rays meet the backs of surfaces is inside geometry, which its alpha says to the lookups.
+    float4 sample = float4(gathered_light(gathered, axis), 1.0 - behind / float(CACHE_RAYS));
+    // The blend moves a settled probe by less than a half float's step, so it is rounded to keep it on average.
+    return kept ? rounded_for_half(lerp(old, sample, gi_view.before.w), uint2(texel), uint(ssr.params.z)) : sample;
 }
 
 [shader("compute")]

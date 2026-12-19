@@ -1524,6 +1524,11 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             sounds.close()
             if queue is not None:
                 queue.remove_on_frame(self._frameAudio)
+        # The engine of the scene's own sound nodes, made by the render pass
+        # where a frame had one to play.
+        scene_audio = sys.modules.get('OpenGLContext.audio.scene')
+        if scene_audio is not None:
+            scene_audio.close(self)
 
     def runRenderQueue(self) -> int:
         """Make the calls other threads have queued on :attr:`renderQueue`

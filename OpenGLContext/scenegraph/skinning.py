@@ -190,7 +190,7 @@ class JointPalette:
             self._grow(self.capacity + joints)
             base = self._ranges.allocate(joints)
         self._reserved[owner] = base
-        weakref.finalize(owner, self._returned.append, (base, joints)).atexit = False
+        weakref.finalize(owner, self._returned.append, (base, joints)).atexit = False  # type: ignore[misc]  # typeshed puts atexit beside an empty __slots__; CPython makes it a property
         return base
 
     def reserved_base(self, owner: Any) -> Optional[int]:

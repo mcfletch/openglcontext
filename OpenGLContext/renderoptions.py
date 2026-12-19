@@ -105,7 +105,7 @@ ENVIRONMENT: tuple[str, ...] = (
     # comparing frames must not inherit one. See docs/lighting-pipeline.rst.
     'OPENGLCONTEXT_TAA', 'OPENGLCONTEXT_RENDER_SCALE', 'OPENGLCONTEXT_DYNAMIC_RESOLUTION', 'OPENGLCONTEXT_TEXTURE_LOD_BIAS',
     'OPENGLCONTEXT_AO', 'OPENGLCONTEXT_AO_RADIUS', 'OPENGLCONTEXT_SSGI', 'OPENGLCONTEXT_SSR', 'OPENGLCONTEXT_SSR_MAX_ROUGHNESS',
-    'OPENGLCONTEXT_PROBE_GRID', 'OPENGLCONTEXT_DEBUG_VIEW',
+    'OPENGLCONTEXT_PROBE_GRID', 'OPENGLCONTEXT_SCENE_PROBE_GRID', 'OPENGLCONTEXT_DEBUG_VIEW',
     # How a streamed world's draws and GL objects are made: the same pixels by a different route, and
     # a capture comparing routes must not inherit one. See docs/renderpasses.rst and docs/loading.rst.
     'OPENGLCONTEXT_DEPTH_PREPASS', 'OPENGLCONTEXT_MESH_POOL', 'OPENGLCONTEXT_DRAW_RUNS', 'OPENGLCONTEXT_SHAPE_RECORDS', 'OPENGLCONTEXT_MATERIAL_POOL', 'OPENGLCONTEXT_TEMPORAL_VISIBILITY', 'OPENGLCONTEXT_TEMPORAL_FRAMES',
@@ -580,6 +580,7 @@ LIGHTING_OPTIONS: dict[str, tuple[str, str, Any, Optional[tuple[float, float]]]]
     'screenSpaceReflections': ('OPENGLCONTEXT_SSR', 'flag', False, None),
     'ssrMaxRoughness': ('OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 'number', 0.6, (0.0, 1.0)),
     'probeGrid': ('OPENGLCONTEXT_PROBE_GRID', 'flag', True, None),
+    'sceneProbeGrid': ('OPENGLCONTEXT_SCENE_PROBE_GRID', 'flag', False, None),
     'debugView': ('OPENGLCONTEXT_DEBUG_VIEW', 'choice', 'off', None),
     'qualityLadder': ('OPENGLCONTEXT_QUALITY_LADDER', 'flag', False, None),
     'qualityTarget': ('OPENGLCONTEXT_QUALITY_TARGET_MS', 'number', 15.0, (1.0, 1000.0)),

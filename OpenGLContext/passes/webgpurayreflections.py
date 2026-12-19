@@ -5,7 +5,10 @@
 reflections are traced (``rayTracedReflections``): ``shaders/slang/rt_reflect.slang``
 in place of the walk through the depth pyramid, with the filter and the
 correction unchanged.  What the rays meet is a
-:class:`~OpenGLContext.passes.webgpurays.FrameRays`.  It names no graphics API.
+:class:`~OpenGLContext.passes.webgpurays.FrameRays`.  Where the bounce light is
+traced, a hit's diffuse colour is lit by the irradiance cache the bounce light
+wrote a frame before (:class:`HeldCache`) in place of the environment.  It names
+no graphics API.
 """
 from __future__ import annotations
 
@@ -24,10 +27,24 @@ from OpenGLContext.render.device import (
     SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureTableBinding, TextureUsage,
 )
 
-__all__ = ['LAYOUT', 'VIEW_BYTES', 'RayReflections', 'TracedFrame', 'hit_bindings', 'supported', 'view_block']
+__all__ = ['GI_VIEW_BYTES', 'LAYOUT', 'VIEW_BYTES', 'HeldCache', 'RayReflections', 'TracedFrame', 'hit_bindings', 'lit_by', 'supported', 'view_block']
 
 #: The bytes of the ``RayView`` block: two matrices and two vectors.
 VIEW_BYTES = 2 * 64 + 2 * 16
+#: The bytes of the ``GiView`` block of ``shaders/slang/_gi_view.slang``: five vectors.
+GI_VIEW_BYTES = 5 * 16
+
+
+class HeldCache(NamedTuple):
+    """The traced bounce light's irradiance cache as a frame left it (:mod:`~OpenGLContext.passes.webgpuraygi`).
+
+    ``atlas`` holds the probes' light, ``links`` which probes see their neighbours, and ``block`` the ``GiView`` block the atlas was
+    written with, whose window places it in the world.
+    """
+
+    atlas: Texture
+    links: Texture
+    block: bytes
 
 
 def supported(device: Device) -> bool:
@@ -58,6 +75,18 @@ class TracedFrame(NamedTuple):
     #: The view's lights as the light buffer holds them (:func:`~OpenGLContext.passes.webgpulights.rows_of`), which the reflections make their
     #: grid of lights from (:mod:`~OpenGLContext.passes.webgpulightgrid`).
     light_rows: Optional[np.ndarray] = None
+    #: The bounce light's irradiance cache that lights a hit's diffuse colour, None where the bounce light is not traced.
+    cache: Optional[HeldCache] = None
+
+
+def lit_by(traced: TracedFrame) -> tuple[int, Optional[bytes]]:
+    """What the traced light of a frame depends on besides the camera: the ray scene's version and the frame's lights.
+
+    The answer is equal from frame to frame while neither changes, so the passes that average a still view (the reflections' settling and the
+    bounce light's filter and cache) go on averaging only while the light their hits are lit by stays as it is.
+    """
+    rows = traced.light_rows
+    return traced.rays.version, None if rows is None else np.ascontiguousarray(rows).tobytes()
 
 
 def view_block(model_view: np.ndarray, projection: np.ndarray, traced_height: int, casting: int, seed: int = 0,
@@ -90,8 +119,9 @@ LAYOUT = (
     BindingLayout(11, BindingKind.STORAGE, _FRAGMENT),
     BindingLayout(12, BindingKind.STORAGE, _FRAGMENT),
 )
-#: The reflections' group 2: :data:`LAYOUT` and the grid of the view's lights.
-_REFLECTION_LAYOUT = (*LAYOUT, BindingLayout(len(LAYOUT), BindingKind.STORAGE, _FRAGMENT))
+#: The reflections' group 2: :data:`LAYOUT`, the grid of the view's lights and the ``GiView`` block of the bounce light's cache.
+_REFLECTION_LAYOUT = (*LAYOUT, BindingLayout(len(LAYOUT), BindingKind.STORAGE, _FRAGMENT),
+                      BindingLayout(len(LAYOUT) + 1, BindingKind.UNIFORM, _FRAGMENT))
 
 
 def hit_bindings(traced: TracedFrame, view: Buffer, frame: Buffer, sampler: Sampler) -> list[Any]:
@@ -120,7 +150,9 @@ class RayReflections:
 
     def __init__(self, device: Device, block_bytes: int) -> None:
         self._device = device
-        inputs = (DEPTH, COLOUR, COLOUR, SAMPLED, COLOUR, COLOUR)
+        # The frame's depth, normals and surface, the colour and depth of the frame before, the compact target, and the bounce
+        # light's cache and its links.
+        inputs = (DEPTH, COLOUR, COLOUR, SAMPLED, COLOUR, COLOUR, COLOUR, COLOUR)
         self._pass = ComputeScreenPass(device, 'rt_reflect', 'trace_compute', 1, inputs, block_bytes, filter='linear', further=_REFLECTION_LAYOUT)
         #: The checkerboard of :attr:`share` 2: its traced pixels side by side, and them put in their places.
         self._compact = ComputeScreenPass(device, 'rt_reflect', 'compact_trace_compute', 1, inputs, block_bytes, filter='linear',
@@ -132,6 +164,13 @@ class RayReflections:
         self._frame = device.create_buffer(BufferUsage.UNIFORM, webgpuscene.FRAME_BYTES)
         self._sampler = device.create_sampler(filter='linear', wrap='repeat')
         self._group: Optional[tuple[tuple[object, ...], BindGroup, BindGroup, BindGroup]] = None
+        #: The ``GiView`` block of the cache a frame's hits read: all zero where there is none, which the shader reads as no cache.
+        self._gi = device.create_buffer(BufferUsage.UNIFORM, GI_VIEW_BYTES)
+        #: What is bound in place of a cache's atlas and links where there is none.
+        self._no_atlas = device.create_texture(1, 1, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+        self._no_links = device.create_texture(1, 1, TextureFormat.R8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+        self._no_atlas.write(np.zeros((1, 1, 4), np.float16))
+        self._no_links.write(np.zeros((1, 1), np.uint8))
 
     def run(self, frame: Frame, output: Texture, block: bytes, inputs: Sequence[Texture], model_view: np.ndarray,
             projection: np.ndarray, traced: TracedFrame, share: int = 1) -> None:
@@ -145,21 +184,25 @@ class RayReflections:
         self._frame.write(traced.frame_block)
         first = int(np.frombuffer(traced.frame_block, dtype=np.uint32, count=1, offset=webgpuscene.LIGHT_INFO_OFFSET)[0])
         grid = self._grid.run(frame, traced.lights, traced.light_rows, first)
+        cache = traced.cache
+        self._gi.write(cache.block if cache is not None else bytes(GI_VIEW_BYTES))
+        held = (cache.atlas, cache.links) if cache is not None else (self._no_atlas, self._no_links)
         key = (traced.rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones, traced.lights, grid)
         if self._group is None or self._group[0] != key:
-            bindings = [*hit_bindings(traced, self._view, self._frame, self._sampler), BufferBinding(len(LAYOUT), grid)]
+            bindings = [*hit_bindings(traced, self._view, self._frame, self._sampler), BufferBinding(len(LAYOUT), grid),
+                        BufferBinding(len(LAYOUT) + 1, self._gi, size=GI_VIEW_BYTES)]
             self._group = (key, self._pass.group(bindings), self._compact.group(bindings), self._expand.group(bindings))
         # The passes that read no compact target are given the normals in its place.
         if share < 2:
-            self._pass.run(frame, (output,), block, (*inputs, inputs[1]), further=self._group[1])
+            self._pass.run(frame, (output,), block, (*inputs, inputs[1], *held), further=self._group[1])
             return
         halved = (max(1, (output.width + 1) // 2), output.height)
         if self._halved is None or (self._halved.width, self._halved.height) != halved:
             self._halved = self._device.create_texture(*halved, TextureFormat.RGBA16_FLOAT, TextureUsage.STORAGE | TextureUsage.SAMPLED)
             self._compact.release()
             self._expand.release()
-        self._compact.run(frame, (self._halved,), block, (*inputs, inputs[1]), further=self._group[2])
-        self._expand.run(frame, (output,), block, (*inputs, self._halved), further=self._group[3])
+        self._compact.run(frame, (self._halved,), block, (*inputs, inputs[1], *held), further=self._group[2])
+        self._expand.run(frame, (output,), block, (*inputs, self._halved, *held), further=self._group[3])
 
     def release(self) -> None:
         """Forget the bind groups, which hold what they were made for."""

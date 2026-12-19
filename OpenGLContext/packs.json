@@ -24,6 +24,19 @@
    "copyright": "'Marble Bust 01' by Rico Cilliers from Poly Haven, and the floor, wall, ceiling and beam materials from ambientCG -- all CC0 1.0 (public domain). Full attribution in CREDITS.txt inside the pack.",
    "marker": "gallery.glb",
    "notes": "A hall of 120 marble busts on plinths, each a six-level MSFT_lod chain, with a polished parquet floor and dark beams overhead. An ordinary glTF file -- a viewer that does not know the extension draws every bust at its finest level."
+  },
+  {
+   "key": "openglcontext/gltf-research-scenes",
+   "title": "glTF research scenes",
+   "url": "https://github.com/ErfanMo77/gltf-research-scenes/releases/download/v1.3.0/gltf_research_scenes_glb.zip",
+   "directory": "gltf-research-scenes",
+   "archive": "zip",
+   "approximate_bytes": 1325022176,
+   "sha256": "789afc7c74e20353edb59051cc606ff7a5a99c45d6df2c168c572c0da0efa2f8",
+   "copyright": "Each scene keeps its source's licence: CC0 1.0 or CC-BY 2.0/3.0 for 29 of the 31, the Stanford 3D Scanning Repository's terms for sss-dragon (research use; commercial use needs permission) and Beeple's project terms for transparent-machines; packaged by Erfan Momeni (MIT, https://github.com/ErfanMo77/gltf-research-scenes). Each scene's licence is in its source/LICENSE.txt and conversion.yaml.",
+   "marker": "gltf_research_scenes/scenes/cornell-box/gltf/cornell_box_extended.glb",
+   "url_page": "https://github.com/ErfanMo77/gltf-research-scenes",
+   "notes": "31 rendering research scenes (Bitterli's rendering resources and pbrt-v4 scenes) converted to glTF, each with its reference render. The glTF conformance suite renders them; open one with `oglc-view --pack openglcontext/gltf-research-scenes#gltf_research_scenes/scenes/<scene>/gltf/<name>_extended.glb`."
   }
  ]
 }

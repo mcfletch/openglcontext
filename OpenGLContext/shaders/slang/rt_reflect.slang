@@ -7,6 +7,11 @@
 // coverage in rgb and the coverage in alpha, 1 for a hit and 0 for a ray that left the scene, where the surface keeps
 // the environment it was lit with.
 //
+// Where the bounce light is traced, a hit's diffuse colour is lit by the light its irradiance cache held a frame ago where the hit is
+// (_gi_cache.slang), as a hit of the bounce light's own rays is, in place of the environment's diffuse and specular light: a wall of a
+// room the environment does not reach is mirrored as dark as it is drawn.  A hit outside the cache's window, or a frame with no cache
+// (its block all zero), takes the environment's light.
+//
 // With `ssr.traced.z` 1 (the definition's rayTracedReflectionShare 2) half the pixels trace a frame, in a checkerboard that swaps each frame: the
 // traced pixels of a row are written side by side into a target half as wide (compact_trace_compute) and put in their places (expand_compute), and a
 // pixel the frame does not trace holds -1 in alpha, which ssr_resolve.slang fills from the pixels about it and the frames before.
@@ -23,7 +28,10 @@
 [[vk::binding(4, 1)]] Texture2D<float4> previous_depth;
 // The checkerboard's traced pixels side by side, which expand_compute puts in their places.
 [[vk::binding(5, 1)]] Texture2D<float4> compact;
-[[vk::binding(6, 1)]] SamplerState linear_sampler;
+// The bounce light's irradiance cache as the frame before wrote it, and the links between its probes.
+[[vk::binding(6, 1)]] Texture2D<float4> cache;
+[[vk::binding(7, 1)]] Texture2D<float4> links;
+[[vk::binding(8, 1)]] SamplerState linear_sampler;
 
 #include "_screen_compute.slang"
 #include "_gbuffer_view.slang"
@@ -46,6 +54,11 @@ static const float INV_PI = 0.31830988618379;
 // A hit weighs the lights of its cell of the light grid (passes/webgpulightgrid.py).
 #define HIT_LIGHT_GRID
 #include "_rt_scene_hit.slang"
+
+// The GiView block of the cache, after the light grid of group 2.
+#define GI_VIEW_BINDING 14
+#include "_gi_view.slang"
+#include "_gi_cache.slang"
 
 // The roughness from which a reflection is a sample of an estimate: the rays of a lobe that wide are filtered over 5 or more rays.
 static const float THINNED_ROUGHNESS = 0.25;
@@ -97,8 +110,16 @@ float4 trace_at(float2 clip) {
                             query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), ray.Direction);
         // The footprint widens with the distance from the camera, by the angle of a pixel and by the lobe of the roughness.
         float width = (-p.z + distance) * ray_view.reach.w + distance * roughness * roughness;
+        float4 held = float4(0.0);
+        if (gi_view.dims.x > 0.5) {
+            lookup_first = gi_view.window.xyz;
+            lookup_usable = true;
+            held = cache_irradiance(position + hit.normal * (0.3 * gi_view.params.z), hit.normal, true);
+        }
+        if (held.a > 0.5) context.ambient_share = 0.0;
         float3 diffuse;
         radiance = shade_hit(hit, position, ray.Direction, width, context, diffuse);
+        if (held.a > 0.5) radiance += diffuse * held.rgb;
     }
     radiance = limited_sample(radiance, 12.0);
     return float4(radiance, 1.0);

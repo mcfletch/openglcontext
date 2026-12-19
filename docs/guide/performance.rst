@@ -313,8 +313,8 @@ device it is attached to, and ``detach`` puts them back. A record holds:
 
 ``recorder`` is the module and function that opened the pass (``webgpupass.encode_prepass``), found from the Python stack past helpers that only open passes. ``program`` is the shader module and entry (fragment or compute) of the first
 pipeline the pass set (``rt_shadow_mask:mask_compute``), known for pipelines made after the log was attached. ``name`` is the program where there is one, and the recorder otherwise.
-The lit passes name no program. They record their draws in bulk from plans that hold a pipeline each (``draw_runs`` and ``draw_meshes`` of the encoder) and make no ``set_pipeline`` call on the encoder, so the log has no first pipeline
-to name. A pass named by its recorder is a pass of many pipelines.
+With the native recorder installed (``native/render_core``), the lit passes name no program. They record their draws in bulk from plans that hold a pipeline each (``draw_runs`` and ``draw_meshes`` of the encoder) and make no ``set_pipeline`` call on the encoder, so the log has no first pipeline
+to name. A pass named by its recorder is a pass of many pipelines. Without the recorder each draw sets its own pipeline, and a lit pass is named by the first.
 
 The example attaches a log to a small scene and prints the frame:
 

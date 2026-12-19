@@ -3,13 +3,16 @@
 :class:`RayFilter` runs ``shaders/slang/ao_resolve.slang`` (or another module with its bindings, given as ``module``) over a texture of samples (one pixel for each 2 x 2 of the frame): each
 pixel takes its neighbours weighted by their distance, depth and normal, and the result is blended with the frame before, found
 where the surface was, within the range of the samples around it.  The first frames of a view are averaged evenly, later ones
-weigh :data:`NEW_FRAME`.  Traced occlusion (:mod:`~OpenGLContext.passes.webgpurayocclusion`) and traced global illumination
+weigh :data:`NEW_FRAME`, and in a view whose camera and scene stay as they are the frames go on being averaged evenly, down to
+:data:`SETTLED_FRAME` a frame (:func:`frame_weight`).  The history is a half float, whose step is larger than what a frame at that weight
+moves it once it is close to what the rays find; it is stored rounded up or down at random so that it moves by the weight on average
+(``shaders/slang/_half_rounding.slang``), and a still view settles on the mean of its frames.  Traced occlusion (:mod:`~OpenGLContext.passes.webgpurayocclusion`) and traced global illumination
 (:mod:`~OpenGLContext.passes.webgpuraygi`) are filtered by it.  It names no graphics API.
 """
 from __future__ import annotations
 
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -19,28 +22,49 @@ from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
 from OpenGLContext.render.device import Device, Frame, Texture, TextureFormat, TextureUsage
 
-__all__ = ['NEW_FRAME', 'RESOLVE_BYTES', 'SETTLE', 'Guides', 'RayFilter', 'RayGuide', 'guide_of', 'resolve_block']
+__all__ = ['FRAME_NUMBERS', 'NEW_FRAME', 'RESOLVE_BYTES', 'SETTLE', 'SETTLED_FRAME', 'Guides', 'RayFilter', 'RayGuide', 'frame_weight', 'guide_of', 'resolve_block']
 
 #: The bytes of the filter's uniform block: two matrices and two vectors.
 RESOLVE_BYTES = 2 * 64 + 2 * 16
-#: The least a new frame weighs against the frames before it.
+#: The least a new frame weighs against the frames before it while the camera or the scene changes.
 NEW_FRAME = 0.08
+#: The least a new frame weighs in a view whose camera and scene stay as they are: the light of a room lit by its bounces alone is
+#: grain that averages out over this many frames.
+SETTLED_FRAME = 1.0 / 64.0
 #: The frames drawn with the camera and the scene where they are before the grain is gone, which a still view asks for.
-SETTLE = 24
-_USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
+SETTLE = 64
+
+
+def frame_weight(age: int, still: int) -> float:
+    """What a new frame weighs against the ``age`` frames before it, of which the last ``still`` had the camera and the scene it has.
+
+    The first frames are averaged evenly, and later ones weigh :data:`NEW_FRAME`, enough to follow what changes; the frames of a still
+    view go on being averaged evenly, down to :data:`SETTLED_FRAME`.
+    """
+    least = min(NEW_FRAME, max(SETTLED_FRAME, 1.0 / (still + 1)))
+    return max(least, 1.0 / (age + 1))
+
+
+_USAGE =TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
+
+
+#: The frame numbers the rounding of the history is drawn from, which a float holds exactly.
+FRAME_NUMBERS = 1 << 24
 
 
 def resolve_block(drawn: np.ndarray, eye_to_previous: Optional[np.ndarray], size: tuple[int, int], weight: float,
-                  stride: int = 1, accumulate: bool = True) -> bytes:
+                  stride: int = 1, accumulate: bool = True, number: int = 0) -> bytes:
     """The filter's uniform block for a frame ``size`` pixels, drawn with the row-vector projection ``drawn``.
 
     ``eye_to_previous`` takes the eye of this frame to the clip of the frame before, None where there is none, and
     ``weight`` is what this frame weighs against it.  ``stride`` is the pixels between the neighbours a draw takes and
-    ``accumulate`` whether it blends its result with the frame before, for the modules that take them.
+    ``accumulate`` whether it blends its result with the frame before, for the modules that take them.  ``number`` is the frame's
+    number, from which the shader draws the rounding of the history it stores (``shaders/slang/_half_rounding.slang``), taken modulo
+    :data:`FRAME_NUMBERS`.
     """
     previous = np.identity(4) if eye_to_previous is None else eye_to_previous
     return (webgpuscene.matrix_bytes(webgpuscene.inverse_of(np.asarray(drawn, dtype=np.float64))) + webgpuscene.matrix_bytes(previous)
-            + np.array([(1.0 / size[0], 1.0 / size[1], 0.0, 0.0),
+            + np.array([(1.0 / size[0], 1.0 / size[1], float(int(number) % FRAME_NUMBERS), 0.0),
                         (0.0 if eye_to_previous is None else 1.0, weight, float(stride), 1.0 if accumulate else 0.0)], dtype=np.float32).tobytes())
 
 
@@ -141,7 +165,7 @@ class RayFilter:
         #: The model-view and projection of the frame before, and how many frames have accumulated.
         self._camera: Optional[np.ndarray] = None
         self._age = 0
-        self._serial = 0
+        self._serial: Hashable = 0
         self._still = 0
 
     @property
@@ -167,11 +191,12 @@ class RayFilter:
             self._camera, self._age, self._write = None, 0, 0
 
     def run(self, frame: Frame, depth: Texture, gbuffer: GBufferTextures, samples: Texture, drawn: np.ndarray, model_view: np.ndarray,
-            projection: np.ndarray, serial: int, guide: Optional[Texture] = None, previous_guide: Optional[Texture] = None) -> Texture:
+            projection: np.ndarray, serial: Hashable, guide: Optional[Texture] = None, previous_guide: Optional[Texture] = None) -> Texture:
         """Record the filter over ``samples``; the filtered and accumulated texture, valid until the next call.
 
         ``drawn`` is the row-vector projection the frame was drawn with, ``model_view`` and ``projection`` the camera's
-        without jitter, and ``serial`` counts the changes of the scene the samples were traced against.  A guided filter
+        without jitter, and ``serial`` is equal from frame to frame while nothing the samples depend on changes (the scene they were
+        traced against, and the lights where they are lit).  A guided filter
         reads ``guide`` (the size of ``samples``) in place of ``depth`` and the G-buffer, and takes the frame before only where ``previous_guide``, the guide of that frame,
         says the surface is where it was: a pixel whose distance there differs from its own has been uncovered, and starts again.
         """
@@ -185,8 +210,7 @@ class RayFilter:
         changed = self._serial != serial
         self._still = 0 if moved or changed else self._still + 1
         eye_to_previous = None if self._camera is None else eye_to_world @ self._camera
-        # The first frames are averaged evenly, and later ones weigh enough to follow what changes.
-        weight = max(NEW_FRAME, 1.0 / (self._age + 1))
+        weight = frame_weight(self._age, self._still)
         size = (depth.width, depth.height)
         source = samples
         for number, stride in enumerate(self._strides):
@@ -195,7 +219,8 @@ class RayFilter:
             assert target is not None
             # A draw before the last leaves the pixels' own light to the frame before, which only the last reads.
             inputs = (guide, source, previous, previous_guide if previous_guide is not None else guide) if self._guided and guide is not None else (depth, gbuffer.normal, gbuffer.surface, source, previous)
-            self._resolves[number].run(frame, (target,), resolve_block(drawn, eye_to_previous, size, weight, stride, last), inputs)
+            self._resolves[number].run(frame, (target,), resolve_block(drawn, eye_to_previous, size, weight, stride, last, self._age),
+                                         inputs)
             source = target
         self._camera, self._serial = camera, serial
         self._age += 1

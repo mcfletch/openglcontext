@@ -10,7 +10,10 @@ variant it declares, so drawing needs no compiler::
 
 A module whose sources are newer than the built ones, or a variant that was not
 built, is compiled as it is asked for where ``slangc`` is on ``PATH`` or named
-by :data:`COMPILER_VARIABLE`.
+by :data:`COMPILER_VARIABLE`.  Every module is the output of one ``slangc``
+release, :data:`COMPILER_VERSION`, which the manifest records: a ``slangc``
+that reports another version is refused, by the build and by a compile on
+demand, since two releases translate the same source differently.
 
 Conventions of the engine's modules:
 
@@ -61,8 +64,8 @@ from OpenGLContext.render.device import (
 )
 
 __all__ = [
-    'COMPILED_DIR', 'COMPILER_VARIABLE', 'LANGUAGES', 'SLANG_DIR', 'CompiledModule', 'build',
-    'compiler_found', 'digest', 'forget', 'languages_of', 'load', 'module_program', 'sources', 'stage_modules', 'variant_name', 'variants',
+    'COMPILED_DIR', 'COMPILER_VARIABLE', 'COMPILER_VERSION', 'LANGUAGES', 'SLANG_DIR', 'CompiledModule', 'build',
+    'compiler_found', 'compiler_version', 'digest', 'forget', 'languages_of', 'load', 'module_program', 'sources', 'stage_modules', 'variant_name', 'variants',
 ]
 
 _SHADERS = pathlib.Path(__file__).resolve().parent.parent / 'shaders'
@@ -74,6 +77,9 @@ COMPILED_DIR = _SHADERS / 'compiled'
 
 #: Names the ``slangc`` that compiles, where it is not on ``PATH``.
 COMPILER_VARIABLE = 'OPENGLCONTEXT_SLANGC'
+#: The ``slangc`` release every module is built with, as ``slangc -v`` reports it.  2026.24.2 writes WGSL that passes a uniform
+#: block to a function by pointer, which WebGPU refuses.
+COMPILER_VERSION = '2026.24'
 
 #: The language a device takes, and the suffix of the file it is built into.
 LANGUAGES = {'wgsl': 'wgsl', 'spirv': 'spv'}
@@ -92,6 +98,7 @@ _NEGATED_VECTOR = re.compile(r'vec[234]<\w+>\(0\) - ')
 
 _loaded: dict[tuple[str, str, str, str], CompiledModule] = {}
 _digests: dict[str, str] = {}
+_versions: dict[tuple[str, int, int], str] = {}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -102,10 +109,38 @@ class CompiledModule:
     constants: tuple[tuple[str, int, str], ...]
 
 
-def compiler_found() -> Optional[str]:
-    """The ``slangc`` that compiles, or None where there is none."""
+def _compiler_on_path() -> Optional[str]:
     named = renderoptions.env_text(COMPILER_VARIABLE).strip()
     return shutil.which(named or 'slangc')
+
+
+def compiler_version(compiler: str) -> str:
+    """The release the ``slangc`` at ``compiler`` reports, as ``slangc -v`` prints it."""
+    status = os.stat(compiler)
+    key = (os.path.realpath(compiler), status.st_mtime_ns, status.st_size)
+    found = _versions.get(key)
+    if found is None:
+        done = subprocess.run([compiler, '-v'], capture_output=True, text=True, timeout=60)
+        words = (done.stdout + done.stderr).split()
+        found = _versions[key] = words[0] if words else ''
+    return found
+
+
+def compiler_found() -> Optional[str]:
+    """The ``slangc`` of :data:`COMPILER_VERSION` on ``PATH`` or named by :data:`COMPILER_VARIABLE`, or None where there is none."""
+    compiler = _compiler_on_path()
+    if compiler is None or compiler_version(compiler) != COMPILER_VERSION:
+        return None
+    return compiler
+
+
+def _no_compiler() -> str:
+    """Why there is no compiler: none found, or one of another release."""
+    compiler = _compiler_on_path()
+    if compiler is None:
+        return 'there is no slangc (on PATH, or named by %s)' % (COMPILER_VARIABLE,)
+    return 'the slangc at %s is release %s, and the modules are built with %s' % (
+        compiler, compiler_version(compiler) or 'unknown', COMPILER_VERSION)
 
 
 def forget() -> None:
@@ -284,9 +319,7 @@ def load(module: str, language: str, defines: Optional[Mapping[str, int]] = None
         code = _compile(path, language, defines or {})
         constants = _constants(path)
     else:
-        raise DeviceUnavailable(
-            'the Slang module %s is not built for these sources, and there is no slangc to compile it '
-            '(on PATH, or named by %s)' % (name, COMPILER_VARIABLE))
+        raise DeviceUnavailable('the Slang module %s is not built for these sources, and %s' % (name, _no_compiler()))
     found = _loaded[key] = CompiledModule(code, constants)
     return found
 
@@ -299,8 +332,7 @@ def build(directory: pathlib.Path = SLANG_DIR, compiled: pathlib.Path = COMPILED
     """
     directory, compiled = pathlib.Path(directory), pathlib.Path(compiled)
     if not compiler_found():
-        raise DeviceUnavailable('building the Slang modules needs slangc, on PATH or named by %s'
-                                % (COMPILER_VARIABLE,))
+        raise DeviceUnavailable('building the Slang modules needs slangc %s: %s' % (COMPILER_VERSION, _no_compiler()))
     forget()
     compiled.mkdir(parents=True, exist_ok=True)
     modules: dict[str, dict] = {}
@@ -321,7 +353,8 @@ def build(directory: pathlib.Path = SLANG_DIR, compiled: pathlib.Path = COMPILED
             stale.unlink()
     atomicfiles.write_text(
         str(compiled / _MANIFEST),
-        json.dumps({'digest': digest(directory), 'modules': modules}, indent=1, sort_keys=True) + '\n')
+        json.dumps({'compiler': COMPILER_VERSION, 'digest': digest(directory), 'modules': modules},
+                   indent=1, sort_keys=True) + '\n')
     return sorted(modules)
 
 

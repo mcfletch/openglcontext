@@ -160,10 +160,14 @@ class ProbeLayout:
 
     ``center`` and ``size`` are the box in the world; ``counts`` is how many probes lie along each
     axis. The probes sit on the box's faces, ``size / (count - 1)`` apart, and an axis with one probe
-    puts it at the centre. Probe ``(i, j, k)`` is number ``i + nx * (j + ny * k)``.
+    puts it at the centre. Probe ``(i, j, k)`` is number ``i + nx * (j + ny * k)``. ``margin`` is how
+    far in metres past the box the grid still lights fully, before its coverage fades.
     """
 
-    def __init__(self, center: Sequence[float], size: Sequence[float], counts: Sequence[int]) -> None:
+    def __init__(self, center: Sequence[float], size: Sequence[float], counts: Sequence[int], margin: float = 0.0) -> None:
+        self.margin = float(margin)
+        if not (math.isfinite(self.margin) and self.margin >= 0.0):
+            raise ValueError('a probe grid\'s margin is a distance of 0 or more, not %r' % (margin,))
         self.counts = (int(counts[0]), int(counts[1]), int(counts[2]))
         if min(self.counts) < 1:
             raise ValueError('a probe grid has at least one probe along each axis, not %r' % (tuple(counts),))
@@ -186,13 +190,13 @@ class ProbeLayout:
 
     @property
     def box_minimum(self) -> np.ndarray:
-        """The corner of the box the grid covers with the least coordinates."""
-        return np.asarray(self.center - 0.5 * self.size)
+        """The corner of the box the grid covers with the least coordinates: the probes' box and the margin."""
+        return np.asarray(self.center - 0.5 * self.size - self.margin)
 
     @property
     def box_maximum(self) -> np.ndarray:
-        """The corner of the box the grid covers with the greatest coordinates."""
-        return np.asarray(self.center + 0.5 * self.size)
+        """The corner of the box the grid covers with the greatest coordinates: the probes' box and the margin."""
+        return np.asarray(self.center + 0.5 * self.size + self.margin)
 
     @property
     def fade(self) -> float:

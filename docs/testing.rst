@@ -314,7 +314,9 @@ tests the machine can run.
    ``OpenGLContext.testing.plugin.skip_without_gpu(why)`` before the part that
    cannot: the glTF conformance views and the scripts of
    ``tests/test_all_scripts.py`` draw on either, and skip the comparison with a
-   picture drawn on a GPU.
+   picture drawn on a GPU. The ray-traced conformance views and the views of the
+   research-pack scenes skip before they render, since a CPU rasteriser takes
+   longer to draw one than the test timeout allows.
 ``no_desktop_gl``
    The test imports no desktop OpenGL module, for a test of the OpenGL ES
    path. An import of ``OpenGL.GL``, ``OpenGL.GLU`` or ``OpenGL.GLUT`` fails it,
@@ -592,7 +594,10 @@ machine has no such adapter.  A test that asserts something about the software a
 blends by default there, or that a probe is analytic) names it in the definition
 (``webgpuAdapter='software'``), because the default adapter is a GPU where the machine has one.  Outside pytest,
 ``OpenGLContext.testing.glcontext.webgpu_device()`` is the same device as a context
-manager, and ``webgpu_unavailable(prefer)`` answers why there is none.
+manager, and ``webgpu_unavailable(prefer)`` answers why there is none. The probe it makes is
+closed and collected before the call returns: a device left for the garbage collector is released
+later, possibly while another device on the OpenGL backend is current, and wgpu's OpenGL backend
+aborts the process when a release finds the adapter's EGL context in use.
 
 A window system that presents to a real window is tested against GLFW's native
 surface in ``tests/unit/test_webgpu_glfw_real_window.py``, skipped unless
@@ -772,6 +777,47 @@ never fails the run. A view with no Vulkan baseline is ``UNBASELINED``, with the
 command that makes it. The suite compares every view drawn on Vulkan with its
 Vulkan baseline in ``test_view_matches_baseline_on_vulkan``, and fails a view
 that has none.
+
+The ray-traced view has baselines of its own in ``gltf_baseline/vulkan_rays/``.
+``oglc-gltf-regression --rays`` draws, on Vulkan, the scenes whose ``SceneSpec``
+sets ``rays``, with the raster pass's traced shadows, reflections and bounce
+light and with glowing surfaces made into lights
+(``OPENGLCONTEXT_RAY_SHADOWS``, ``OPENGLCONTEXT_RAY_REFLECTIONS``,
+``OPENGLCONTEXT_RAY_GI`` and ``OPENGLCONTEXT_EMISSIVE_LIGHTS``; see
+:doc:`vulkan`). It cannot be combined with ``--api gl``. ``--rays --bless``
+blesses only renders whose JSON records ``"rays": true``, and a raster
+``--bless`` leaves them. The suite compares each such view in
+``test_ray_traced_view_matches_baseline``, and holds it to the Vulkan
+tolerances and waivers.
+
+The roster's rendering research scenes (``Research*``) are members of the
+``openglcontext/gltf-research-scenes`` content pack, a 1.3 GB release of 31
+scenes made for rendering research
+(`gltf-research-scenes <https://github.com/ErfanMo77/gltf-research-scenes>`__).
+A run that draws one installs the pack first if it is not installed, as
+``oglc-view --pack`` does, and the report shows the picture each scene was
+published with (most drawn with Blender's Cycles) in the upstream column.
+Each is shot from its own camera and drawn in the ray-traced view as well. A
+scene is lit and tone mapped as its published picture was, by the
+``reference_render`` of its ``conversion.yaml``: the Khronos PBR Neutral curve
+at the picture's exposure (``SceneSpec.tone_mapping`` and ``exposure``, passed
+to the viewer as ``OPENGLCONTEXT_TONE_MAPPING`` and ``--exposure``),
+and the panorama it was rendered in, a member of the pack, at the picture's
+strength (``environment`` and ``environment_intensity``). A panorama's sun is
+drawn as a directional light that casts shadows, and the sky without it as the
+image-based light (``sun_light``, the viewer's ``--sun-light``). Each is
+captured with its shadows, since its picture is path traced, and with no light
+but its own (``lights='off'``): the viewer's default rig is not added to a
+document with no punctual lights. A scene rendered with no environment is drawn
+against black with no image-based light, lit by its glowing surfaces alone.
+Desktop GL has no traced bounce light, so each scene is drawn there with a
+light-probe grid over it (``SceneSpec.probe_grid``, passed to the viewer as
+``OPENGLCONTEXT_SCENE_PROBE_GRID``; :ref:`probegrid-scene`), and its capture
+waits for the grid's light to settle.
+Each scene keeps its source's
+licence. The two whose terms restrict their use, ``sss-dragon`` (the Stanford
+3D Scanning Repository's research terms) and ``transparent-machines``
+(Beeple's project terms), have no committed baseline.
 
 What a glTF view is held to is in ``OpenGLContext.testing.gltfconformance``, which the
 suite and the command both read, so a view has one standing under both:
@@ -1041,6 +1087,13 @@ not ask), and WebGPU on the software adapter (``OPENGLCONTEXT_WEBGPU_ADAPTER=sof
 block, which outranks an adapter the definition or the run's environment names).  Where the run's
 GL is a CPU rasteriser already, desktop GL is drawn as it would be without the keyword.
 
+The CPU rasterisers are Mesa's: llvmpipe for GL and lavapipe for WebGPU and Vulkan (the
+``mesa-vulkan-drivers`` package on Debian and Ubuntu).  The tests that compile GLSL for Vulkan
+need ``glslangValidator`` (``glslang-tools``).  The tests of the guide's pass listings need
+the native recorder, ``pip install ./native/render_core`` (a Rust build), and skip without it.  The glTF baselines are in the
+``tests/reference_images`` submodule, which ``git submodule update`` brings to the commit this
+checkout records.
+
 A test that compares the pictures of two APIs asks for it on both sides, so that the comparison is
 between two devices of one class.  A GPU's driver draws a few pixels of a picture differently from
 another driver and from a CPU rasteriser: where a point sprite lands, which side of a zone's edge a
@@ -1257,6 +1310,23 @@ about 4 microseconds an open that reaches a checked module; over the engine's
 unit suite the difference is inside the run-to-run spread. OpenGLContext's
 suite runs with ``fail``, and its ``pyproject.toml`` lists which modules open
 files and why.
+
+.. _testing-vehicle:
+
+A car to drive
+~~~~~~~~~~~~~~
+
+``OpenGLContext.testing.vehicle`` makes a :ref:`car <gltf-vehicles>` in code,
+with every vehicle extension and no meshes, so it loads with no GL context and
+no model file. ``car_document()`` returns the glTF JSON, to edit as a test
+needs, and ``glb()`` packs it:
+
+.. code-block:: python
+
+   from OpenGLContext.loaders.gltf.vehicle import load_vehicle
+   from OpenGLContext.testing.vehicle import car_document, glb
+
+   model = load_vehicle( glb( car_document() ) )
 
 .. _audio-testing-calls:
 

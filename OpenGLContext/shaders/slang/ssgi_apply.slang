@@ -3,6 +3,11 @@
 // the share of its diffuse light that comes from in front (the G-buffer's diffuse light's alpha, over 1 where a translucent surface takes light
 // from behind) multiply. What the environment still supplies is written for ambient occlusion to scale.
 //
+// Where the estimates are traced (the block's projection.z), they also say how much light reaches the surface, which the environment's
+// specular light does not: a room whose walls hide the sky reflects less of it.  The image-based specular light left by the reflections
+// is scaled by the traced light over the environment's irradiance on the surface (the alpha of the specular light, which the lit pass
+// writes), by luminance, held to 0 to 1 and eased in by the coverage, and is written for ambient occlusion to scale with the rest.
+//
 // Pixels are counted from the bottom as _gbuffer_view.slang says.
 
 [[vk::binding(0, 1)]] Texture2D<float4> scene;
@@ -12,6 +17,7 @@
 [[vk::binding(4, 1)]] Texture2D<float4> g_diffuse;
 [[vk::binding(5, 1)]] Texture2D<float4> g_colour;
 [[vk::binding(6, 1)]] Texture2D<float4> bounce;
+[[vk::binding(7, 1)]] Texture2D<float4> ambient_specular;
 
 #include "_fullscreen.slang"
 #include "_gbuffer_view.slang"
@@ -20,6 +26,7 @@
 struct Applied {
     float4 colour : SV_Target0;
     float4 diffuse : SV_Target1;
+    float4 specular : SV_Target2;
 };
 
 [shader("fragment")]
@@ -29,11 +36,14 @@ Applied apply_fragment(Screen input) {
     float4 colour = scene.Load(int3(texel, 0));
     float4 diffuse_light = g_diffuse.Load(int3(texel, 0));
     float3 ambient = diffuse_light.rgb;
+    float4 environment = ambient_specular.Load(int3(texel, 0));
+    float3 left = environment.rgb;
     float kind = g_surface.Load(int3(texel, 0)).b * 255.0;
     Applied applied;
     if (kind < 0.5) {
         applied.colour = colour;
         applied.diffuse = float4(ambient, 1.0);
+        applied.specular = environment;
         return applied;
     }
     float depth = depth_at(pixel);
@@ -61,8 +71,15 @@ Applied apply_fragment(Screen input) {
     found = found / total;
     float coverage = clamp(found.a, 0.0, 1.0);
     float3 diffuse_colour = g_colour.Load(int3(texel, 0)).rgb;
-    float3 result = colour.rgb - coverage * ambient + diffuse_colour * diffuse_light.a * found.rgb;
+    float3 gathered = diffuse_colour * diffuse_light.a * found.rgb;
+    float keep = 1.0;
+    if (ssgi.projection.z > 0.5 && environment.a > 1e-4) {
+        float arriving = dot(found.rgb, float3(0.2126, 0.7152, 0.0722));
+        keep = lerp(1.0, clamp(arriving / environment.a, 0.0, 1.0), coverage);
+    }
+    float3 result = colour.rgb - coverage * ambient + gathered - (1.0 - keep) * left;
     applied.colour = float4(max(result, float3(0.0)), colour.a);
     applied.diffuse = float4((1.0 - coverage) * ambient, 1.0);
+    applied.specular = float4(keep * left, environment.a);
     return applied;
 }

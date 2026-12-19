@@ -96,6 +96,13 @@ Most of the cost of a four-kilometre forest is in the far cards, so
 - neither - the cards are chosen by distance only. Use this for an orbiting or
   top-down view.
 
+Choosing again reads every tree in the table, which in a forest of hundreds of
+thousands takes longer than a frame has. ``background=True``, given to the field
+or set on it, chooses on a worker thread: the last set stays drawn and the first
+``update`` after the next one is ready shows it. The first set, and the one after
+``replant()`` or ``lit_by()``, are chosen at once. Leave it off for a capture that
+has to come out the same twice.
+
 The margin around the view grows with distance. A frustum plane meets the
 ground in a straight line, and cutting the cards exactly at the view shows a
 straight edge in the forest whenever the view and the selection disagree
@@ -219,6 +226,17 @@ blocks, and one waits for another only for a block that other is scattering at t
 moment.
 
 The scatter is the expensive half of the work and makes no GL calls.
+A control map says where cover grows a texel at a time, which over a large
+landscape is wider than a lane. ``vegetation.roadside.RoadClearance`` keeps
+plants off a road by its own line: given each road's centreline and the metres
+either side to clear, it is a ``holes`` mask. ``either()`` joins it to another,
+such as the mouths of tunnels:
+
+.. code-block:: python
+
+   from OpenGLContext.scenegraph.vegetation.roadside import RoadClearance, either
+   cover.holes = either(tunnel_mouths, RoadClearance([(centreline, 6.0)], closed=True))
+
 ``GroundCover(..., background=True)`` runs it on a worker thread
 (``vegetation.streaming.BackgroundCompute``): ``update`` hands the near scatter (the
 geometry and the cards) and the far scatter to two workers and stages what they

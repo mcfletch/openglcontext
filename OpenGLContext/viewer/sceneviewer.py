@@ -200,8 +200,8 @@ class SceneViewerMixin( CaptionMixin,
         built-in studio is the environment a model is shown in, so it is not
         dimmed under the viewer's lights: ``iblStudioFill`` is
         :data:`~OpenGLContext.viewer.environment.VIEWER_STUDIO_FILL` where
-        nothing else sets it.  A field the definition passed in already sets is
-        left as it is.
+        nothing else sets it.  ``--lights off`` turns the ``headlight`` off.
+        A field the definition passed in already sets is left as it is.
         """
         resolved = super().resolveDefinition(definition, **named)
         options = cls.options
@@ -217,6 +217,9 @@ class SceneViewerMixin( CaptionMixin,
         if (not _isSet(resolved, 'iblStudioFill')
                 and not renderoptions.env_text_once('OPENGLCONTEXT_IBL_STUDIO_FILL').strip()):
             resolved.iblStudioFill = env.VIEWER_STUDIO_FILL
+        # No light added means none: a scene lit only by its glowing surfaces or its environment is not given the headlight.
+        if options.lights == 'off' and not _isSet(resolved, 'headlight'):
+            resolved.headlight = 'off'
         return resolved
 
     @classmethod
@@ -645,7 +648,8 @@ class SceneViewerMixin( CaptionMixin,
         use_cameras = (not self.options.no_cameras) and bool(scene.viewpoints)
 
         children: List[Any] = []
-        children.extend(self.backdropFor(scene))
+        backdrops = self.backdropFor(scene)
+        children.extend(backdrops)
 
         if use_cameras or not self.adapter.recentres:
             self.modelTransform = Transform(children=[scene.group])
@@ -666,6 +670,7 @@ class SceneViewerMixin( CaptionMixin,
             self.viewpoints = []
 
         children.extend(self.lightsFor(scene))
+        children.extend(self.sunLightsFor(backdrops))
         # Rules the orthographic views of the four; draws nothing in one view.
         children.append(Grid())
         self.sg = SceneGraph(children=children)
@@ -725,10 +730,18 @@ class SceneViewerMixin( CaptionMixin,
         A baked scene's document may give the exposure its lightmaps are metered
         to (the glTF scene's ``extras.OGLC_exposure``); that applies whatever the
         backdrop, since the light it holds is the scene's own.
+
+        An exposure the options give (``--exposure``) is drawn in place of the
+        metered one: a picture compared with one shot at a known exposure.
         """
         metered = float(getattr(scene, 'exposure', 1.0))
         baked = getattr(scene, 'baked_exposure', None)
-        self.gltf_exposure = (metered if self.options.background == 'none' else 1.0) * (baked or 1.0)
+        given = getattr(self.options, 'exposure', None)
+        if given is not None:
+            camera = float(given)
+        else:
+            camera = metered if self.options.background == 'none' else 1.0
+        self.gltf_exposure = camera * (baked or 1.0)
         self.gltf_scene_ambient = 0.0
 
     # -- the backdrop -----------------------------------------------------
@@ -744,8 +757,20 @@ class SceneViewerMixin( CaptionMixin,
         spec = self.options.background
         if spec is None and env.count_backgrounds(scene.group):
             return []
-        backdrop = env.background_for(spec, commentary.warn)
+        backdrop = env.background_for(spec, commentary.warn, sun_light=self.options.sun_light)
         return [backdrop] if backdrop is not None else []
+
+    def sunLightsFor(self, backdrops: List[Any]) -> List[Any]:
+        """The sun of the backdrop's panorama as a directional light, per :attr:`ViewerOptions.sun_light`.
+
+        Its illuminance is scaled as the image-based light is (``iblIntensity``), so the sun and the sky keep the shares of the
+        light they have in the panorama.
+        """
+        if not self.options.sun_light:
+            return []
+        intensity = renderoptions.number(self, 'iblIntensity', renderoptions.env_number('OPENGLCONTEXT_IBL_INTENSITY', 1.0))
+        found = [backdrop.sunLightNode(intensity=intensity) for backdrop in backdrops if hasattr(backdrop, 'sunLightNode')]
+        return [light for light in found if light is not None]
 
     # -- lighting ---------------------------------------------------------
     def lightsFor(self, scene: Any) -> List[Any]:

@@ -202,12 +202,15 @@ OpenGLContext/
 │   ├── application.py  # One application's packs: its registry, its store,
 │   │                 # the first-run fetch and where its art is now
 │   ├── publish.py    # The release command every release-assets.py runs
+│   ├── vehicles.py   # The cars of the installed vehicle packs
+│   │                 # -- docs/contentpacks.rst#contentpacks-vehicles
 │   └── bundletags.py # The annotated git tag of each archive a release
 │                     # builds, named content-<archive>-v<N> -- docs/contentpacks.rst#bundle-tags
-├── packs.json        # The content packs this project publishes: the
-│                     # bust-gallery world's URL, digest and terms, written
-│                     # by release-assets.py, read by oglc-view --pack
-│                     # -- docs/lod.rst
+├── packs.json        # The engine's content packs: the bust-gallery world and
+│                     # the CC0 textures (written by release-assets.py), and
+│                     # the glTF research scenes' release (kept as written),
+│                     # each with its URL, digest and terms; read by
+│                     # oglc-view --pack KEY[#member] -- docs/contentpacks.rst#engine-packs
 ├── debug/            # Developer aids: buffer dumps, GL state, leak counts, and passlog.py, the
 │                     # passes a device records for each frame -- docs/guide/performance.rst
 ├── demos/            # A view inside a Tk or wx application -- docs/embedding.rst
@@ -253,6 +256,8 @@ OpenGLContext/
 │   ├── panorama.py   # Environment panoramas: which sources are (.hdr, .pic,
 │   │                 # .exr) and one decode for all of them -- docs/pbr.rst
 │   ├── hdr.py        # Radiance .hdr read and written (save_hdr) -- no GL
+│   ├── panoramasun.py  # A panorama's sun as a directional light and the
+│   │                 # sky without it (split_sun) -- no GL -- docs/pbr.rst#pbr-panorama-sun
 │   ├── probegridfile.py  # The baked light-probe grid file, irradiance or
 │   │                 # visibility records as half floats -- no GL
 │   │                 # -- docs/probegrid.rst#probegrid-file
@@ -294,6 +299,9 @@ OpenGLContext/
 │   │   │             # -- docs/gltf.rst#gltf-material-pool
 │   │   ├── variants.py  # KHR_materials_variants: GLTFScene.select_variant
 │   │   │             # -- docs/gltf.rst#gltf-variants
+│   │   ├── vehicle.py   # A car in a glTF: its vehicle extensions as engine
+│   │   │             # tuning and wheels, and its wheels, steering wheel,
+│   │   │             # needles and lamps posed -- no GL -- docs/gltf.rst#gltf-vehicles
 │   │   └── notices.py   # asset.copyright, exporter extras and
 │   │                 # KHR_xmp_json_ld packets, as Notice records
 │   └── tiles3d/      # Streamed OGC 3D Tiles -- docs/tiles3d.rst
@@ -493,6 +501,9 @@ OpenGLContext/
 │   │                 # and the probes kept fresh a few a frame
 │   ├── probegridbake.py  # bake_probe_grid, and ProbeUpdater (no GL), which keeps
 │   │                 # a grid's probes fresh -- docs/probegrid.rst#probegrid-bake
+│   ├── scenegrid.py  # The grid sceneProbeGrid lays over a scene's box: its probes'
+│   │                 # spacing and budget, the node held while the box stays -- no GL
+│   │                 # -- docs/probegrid.rst#probegrid-scene
 │   ├── layerguard.py # An optional frame layer, switched off at its first
 │   │                 # failure while the frame is drawn without it
 │   ├── shadow*.py    # Shadow mapping -- docs/shadows.rst
@@ -592,7 +603,7 @@ OpenGLContext/
 │   │                 # lists of a view with many: how far each reaches, which tiles it
 │   │                 # touches -- no device -- docs/vulkan.rst#vulkan-lights
 │   ├── webgpuemitters.py  # emissiveLights: the lights a glowing shape is made into, from its
-│   │                 # place, box and emissive colour -- no device -- docs/vulkan.rst#vulkan-emissive-lights
+│   │                 # place, box, surface and emissive colour -- no device -- docs/vulkan.rst#vulkan-emissive-lights
 │   ├── webgpulightstore.py  # The light buffer and the tile buffer of a device, rewritten
 │   │                 # each frame -- docs/vulkan.rst#vulkan-lights
 │   ├── webgpushadow.py  # The shadow maps of a WebGPU frame, with no device: which
@@ -973,6 +984,8 @@ OpenGLContext/
 │                     # ray tracing GLSL of api='vulkan' and its SPIR-V
 ├── telemetry/        # A whole session to one file, and back -- docs/telemetry.rst
 ├── testing/          # The shipped test machinery conftest.py imports
+│   ├── vehicle.py    # car_document and glb: a car in a glTF made in code, with no
+│   │                 # meshes -- docs/testing.rst#testing-vehicle
 │   ├── audio.py      # RecordingAudio: an Audio that plays nothing and records
 │   │                 # its calls -- docs/testing.rst#audio-testing-calls
 │   ├── gltfconformance.py  # What each glTF roster view is held to against its baseline:

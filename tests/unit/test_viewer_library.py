@@ -145,6 +145,27 @@ class TestWhatIsOnTheShelf:
         assert len(library.categories()) >= 1
         assert len(library.entries) > 20
 
+    def test_a_scene_of_an_installed_pack_is_shelved_as_its_file(self, monkeypatch, tmp_path):
+        scene = tmp_path / 'cornell_box_extended.glb'
+        scene.write_bytes(b'glTF')
+        asked = []
+
+        def installed(key):
+            asked.append(key)
+            return str(scene) if key.endswith('cornell_box_extended.glb') else None
+        monkeypatch.setattr(module.viewer_source, 'installed_member', installed)
+        entries = {entry.name: entry for entry in sample_entries()}
+        assert entries['ResearchCornellBox'].source == str(scene)
+        assert 'ResearchBathroom' not in entries
+        assert all(key.startswith('openglcontext/gltf-research-scenes#') for key in asked)
+
+    def test_a_scene_of_a_pack_not_installed_is_not_shelved(self, monkeypatch):
+        """The shelf fetches nothing, and a pack is a download."""
+        monkeypatch.setattr(module.viewer_source, 'installed_member', lambda _key: None)
+        monkeypatch.setattr(module.viewer_source.fetch, 'fetch_pack',
+                            lambda *_a: (_ for _ in ()).throw(AssertionError('fetched a pack')))
+        assert not [entry for entry in sample_entries() if entry.name.startswith('Research')]
+
     def test_building_the_shelf_touches_no_network(self, monkeypatch):
         """Opening a viewer must not wait on a catalogue download."""
 

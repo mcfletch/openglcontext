@@ -15,7 +15,8 @@ a file of coefficients and ``visibility`` a file of distance records
 (:mod:`OpenGLContext.loaders.probegridfile`), a ``data:`` URL where the document carries its own. Both
 are read in the background, relative to the document, and a grid with no irradiance yet lights nothing.
 ``bias`` is the distance in metres a surface is moved along its normal before its lookup, which keeps a
-surface from reading the probes behind it; ``intensity`` scales the light. ``probesPerFrame`` above 0 has that
+surface from reading the probes behind it; ``intensity`` scales the light; ``margin`` is how far in metres past
+the outermost probes the grid lights fully before its light fades. ``probesPerFrame`` above 0 has that
 many probes captured again each frame, the ones nearest the camera and the lights first, so the grid follows a
 world that changes (see :mod:`OpenGLContext.passes.probegridbake`); each frame is then drawn, since a capture
 is waiting. Where a zone with a probe of
@@ -84,6 +85,7 @@ class LightProbeGrid(nodetypes.Children, node.Node):
     bias = field.newField('bias', 'SFFloat', 1, probegrid.DEFAULT_BIAS)
     intensity = field.newField('intensity', 'SFFloat', 1, 1.0)
     interpolation = field.newField('interpolation', 'SFString', 1, 'TRILINEAR')
+    margin = field.newField('margin', 'SFFloat', 1, 0.0)
     probesPerFrame = field.newField('probesPerFrame', 'SFInt32', 1, 0)
     enabled = field.newField('enabled', 'SFBool', 1, True)
 
@@ -108,9 +110,11 @@ class LightProbeGrid(nodetypes.Children, node.Node):
 
     @property
     def layout(self) -> probegrid.ProbeLayout:
-        """The probes' places: ``center``, ``size`` (made positive) and :attr:`counts`."""
+        """The probes' places: ``center``, ``size`` (made positive) and :attr:`counts`, lighting fully ``margin`` metres past them (none where it is negative or not finite)."""
         size = [abs(float(v)) if np.isfinite(float(v)) else 0.0 for v in self.size]
-        return probegrid.ProbeLayout([float(v) for v in self.center], size, self.counts)
+        margin = float(self.margin)
+        return probegrid.ProbeLayout([float(v) for v in self.center], size, self.counts,
+                                     margin if np.isfinite(margin) and margin > 0.0 else 0.0)
 
     @property
     def tetrahedral(self) -> bool:

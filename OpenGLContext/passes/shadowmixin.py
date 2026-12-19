@@ -206,7 +206,7 @@ class _ReachState:
         self.objects = tuple([item for record in records for item in (record[2], record[3], record[5])])
         self.poses = tuple([geometry.skin_version for geometry in
                             (getattr(record[5], 'geometry', None) for record in records)
-                            if getattr(geometry, 'skin_joints', None) is not None])
+                            if geometry is not None and getattr(geometry, 'skin_joints', None) is not None])
         self.extra = extra
 
     def __eq__(self, other: object) -> bool:
@@ -916,7 +916,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         within = self._castersInReach(reach) if reach is not None else None
         points = self._caster_points if within is None else within[0]
         if points is None or not len(points):
-            if within is None:
+            if within is None or reach is None:
                 return None
             near, far = 0.05, max(0.15, float(reach[1]) * 1.1)
         else:
@@ -1385,7 +1385,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             return False
         if state is not None:
             return bool(owner[2] == state)
-        return owner[2] == self._caster_version and owner[3] == self._caster_poses
+        return bool(owner[2] == self._caster_version and owner[3] == self._caster_poses)
 
     def _markDepthRendered(self, light_node: Any, drawn_from: Any,
                            array_key: Any, state: Optional[_ReachState] = None) -> None:

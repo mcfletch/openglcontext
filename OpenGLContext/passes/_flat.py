@@ -2062,7 +2062,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         binds none (:func:`OpenGLContext.move.navigationinfo.headlight`).
         """
         return navigationinfo.headlight( self.currentNavigation(), lights,
-                                         self.x3dLighting() )
+                                         self.x3dLighting(),
+                                         renderoptions.choice( self.context, 'headlight', 'auto' ) )
 
     # Persistent object-id <-> path map for MRT picking. Stable per-path ids
     # (stashed on the NodePath) mean the {id: path} map is only mutated when the

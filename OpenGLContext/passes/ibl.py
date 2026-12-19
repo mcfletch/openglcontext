@@ -49,6 +49,20 @@ from OpenGLContext.render import draws
 
 log = logging.getLogger(__name__)
 
+#: The largest value a half float holds: the probe's textures are half floats, and a driver makes a brighter value infinite.
+HALF_MAX = float(np.finfo(np.float16).max)
+
+
+def half_rgba(pixels: Any) -> np.ndarray:
+    """``(h, w, 3)`` float radiance as ``(h, w, 4)`` float32, opaque, clamped to what a half float holds.
+
+    The alpha is there because ES takes float data for a half-float texture only as RGBA.
+    """
+    rgb = np.asarray(pixels, dtype=np.float32)
+    rgba = np.ones(rgb.shape[:2] + (4,), dtype=np.float32)
+    rgba[..., :3] = np.clip(rgb[..., :3], -HALF_MAX, HALF_MAX)
+    return rgba
+
 # IBL probe sampler units, kept within the 16-unit budget; see the
 # unit map in pbrpass.PBR_UNITS. These sit at the top of the free range (13-15).
 IBL_UNITS = {'irradiance': 13, 'prefilter': 14, 'brdf': 15}
@@ -603,10 +617,7 @@ class IBLProbe(object):
         if self.env is None:
             return                      # nothing built, so nothing to upload into
         for offset, arr in faces.items():
-            # The env cube is RGBA16F, and ES takes float data for one only as RGBA.
-            rgba = np.ones((arr.shape[0], arr.shape[1], 4), dtype=np.float32)
-            rgba[..., :3] = arr
-            self.env.write(rgba, layer=offset)
+            self.env.write(half_rgba(arr), layer=offset)
         self.env.unbind()
 
     def _render_equirect_env(self, target: RenderTarget, equirect: np.ndarray) -> None:
@@ -617,7 +628,7 @@ class IBLProbe(object):
         through ``ibl_equirect.frag``. The temporary texture and program are freed
         before returning.
         """
-        arr = np.ascontiguousarray(equirect, dtype=np.float32)
+        arr = np.ascontiguousarray(np.clip(np.asarray(equirect, dtype=np.float32), -HALF_MAX, HALF_MAX))
         h, w = arr.shape[0], arr.shape[1]
         resources.select_texture_unit(0)
         # A mip chain on the source panorama: the 128^2 env-cube faces minify a far
@@ -1018,12 +1029,7 @@ class IBLProbe(object):
 
     def _upload_face(self, texture: TextureObject, level: int, layer: int, face: int,
                      pixels: np.ndarray) -> None:
-        rgb = np.asarray(pixels, dtype=np.float32)
-        height, width = rgb.shape[0], rgb.shape[1]
-        # The textures are RGBA16F, and ES takes float data for one only as RGBA.
-        data = np.ones((height, width, 4), dtype=np.float32)
-        data[..., :3] = rgb
-        texture.write(data, level=level, layer=6 * layer + face if texture.kind is TextureKind.CUBE_ARRAY else face)
+        texture.write(half_rgba(pixels), level=level, layer=6 * layer + face if texture.kind is TextureKind.CUBE_ARRAY else face)
 
     def grow(self, layers: int) -> None:
         """Make room for at least ``layers`` layers, keeping those already filled.

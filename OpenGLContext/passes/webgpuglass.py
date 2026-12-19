@@ -21,10 +21,13 @@ from OpenGLContext.render.device import (
     TextureFormat, TextureUsage,
 )
 
-__all__ = ['BACKDROP_FORMAT', 'Backdrop', 'Routing', 'glass_bytes', 'levels_of', 'route']
+__all__ = ['BACKDROP_FORMAT', 'HDR_BACKDROP_FORMAT', 'Backdrop', 'Routing', 'backdrop_format', 'glass_bytes', 'levels_of',
+           'route']
 
-#: The backdrop is 8 bits a channel, as the GL pass's is.
+#: The backdrop of a frame drawn for the display is 8 bits a channel, as the GL pass's is.
 BACKDROP_FORMAT = TextureFormat.RGBA8_UNORM
+#: The backdrop of a frame drawn as linear HDR for the bloom composite, which holds light past 1.
+HDR_BACKDROP_FORMAT = TextureFormat.RGBA16_FLOAT
 #: The opacity under which the blended stand-in for glass does not go.
 GLASS_MIN_OPACITY = 0.08
 
@@ -65,23 +68,33 @@ def glass_bytes(factors: dict, transmission: float) -> bytes:
         factors['attenuation_color'], factors['attenuation_distance'])
 
 
+def backdrop_format(picture: TextureFormat) -> TextureFormat:
+    """The format of the backdrop copied from a picture of the format ``picture``: half floats where it is."""
+    return HDR_BACKDROP_FORMAT if picture in (TextureFormat.RGBA16_FLOAT, TextureFormat.RGBA32_FLOAT) else BACKDROP_FORMAT
+
+
 def levels_of(width: int, height: int) -> int:
     """The mip levels of a backdrop of ``width`` by ``height``, as the GL buffer counts them: down to one texel on the longer side."""
     return max(1, int(math.floor(math.log2(max(width, height, 1)))) + 1)
 
 
 class Backdrop:
-    """The opaque picture of a frame as a mip-mapped 8-bit texture, one for each size of target."""
+    """The opaque picture of a frame as a mip-mapped texture, one for each size and format of target.
+
+    ``format`` is :data:`BACKDROP_FORMAT` for a frame drawn for the display and :data:`HDR_BACKDROP_FORMAT` for one
+    drawn as linear HDR (:func:`backdrop_format`).
+    """
 
     #: The picture read, and for a level the sampler that reads it.
     GROUP = (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT))
 
-    def __init__(self, device: Device, width: int, height: int) -> None:
+    def __init__(self, device: Device, width: int, height: int, format: TextureFormat = BACKDROP_FORMAT) -> None:
         self.device = device
         self.size = (width, height)
+        self.format = format
         self.sampler = device.create_sampler(filter='linear', wrap='clamp')
         self.texture = device.create_texture(
-            width, height, BACKDROP_FORMAT,
+            width, height, format,
             TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC,
             mip_levels=levels_of(width, height))
         self._pipelines: dict[str, Pipeline] = {}
@@ -91,7 +104,7 @@ class Backdrop:
         if entry not in self._pipelines:
             self._pipelines[entry] = self.device.create_pipeline(pipelines.description(
                 PipelineState(), program=slang.module_program(self.device, 'transmission', vertex='screen_vertex', fragment=entry),
-                bind_groups=(self.GROUP[:1] if entry == 'copy_fragment' else self.GROUP,), color_format=BACKDROP_FORMAT))
+                bind_groups=(self.GROUP[:1] if entry == 'copy_fragment' else self.GROUP,), color_format=self.format))
         return self._pipelines[entry]
 
     def record(self, frame: Frame, scene: Texture) -> None:

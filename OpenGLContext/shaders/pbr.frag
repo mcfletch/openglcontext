@@ -833,6 +833,14 @@ vec3 fogged(vec3 color) {
 
 #include "_untoned_inc.glsl"
 
+// A texel of the transmission backdrop as light before cameraExposure, which the
+// lit colour is multiplied by: a frame drawn as linear HDR for the bloom composite
+// holds the exposed light, a frame drawn for the display holds it through the tone
+// curve and encoded, which untoned() takes back out.
+vec3 backdropLight(vec3 c) {
+    return (hdrOutput ? c : untoned(c)) / max(cameraExposure, 1e-6);
+}
+
 // A colour as it is displayed, as it is written out: itself, or its
 // untoned() value for bloom.
 vec3 shown(vec3 color) {
@@ -1206,11 +1214,10 @@ void shadeFragment() {
 #endif
 
     float iorF0 = pow((ior - 1.0) / (ior + 1.0), 2.0);
-    // KHR_materials_specular: specularColorFactor tints the dielectric F0, but the
-    // scalar specularFactor is the grazing reflectance f90 -- NOT folded into F0.
-    // Folding it in (the old code) only dimmed normal incidence and left grazing at
-    // 1.0; carrying it as f90 dims the whole Fresnel curve, which is the spec.
-    vec3 dielF0 = min(specGlossMode ? specularColorEff : iorF0 * specularColorEff, vec3(1.0));
+    // KHR_materials_specular: specularColorFactor tints the dielectric F0, and the
+    // scalar specularFactor weighs both ends of the Fresnel curve, F0 and the
+    // grazing f90, so a factor of 0 is a dielectric that reflects nothing.
+    vec3 dielF0 = min(specGlossMode ? specularColorEff : iorF0 * specularColorEff, vec3(1.0)) * specularWeight;
     vec3 F0 = mix(dielF0, albedo, metallic);
     float specF90 = mix(specularWeight, 1.0, metallic);   // metals keep f90 = 1
     // KHR_materials_iridescence: thin-film Fresnel (hue shifts with view angle; a
@@ -1529,12 +1536,21 @@ void shadeFragment() {
     }
     // A probe grid takes over the environment's diffuse light where it covers this fragment and no
     // zone capture does, and scales the probes' reflection by the diffuse light it knows is there. A
-    // lightmap or a LightGrid has already lit this surface.
-    if (hasProbeGrid && !hasLightmap && !hasLightGrid) {
-        vec3 gridWorld = (eyeToWorld * vec4(vPosition, 1.0)).xyz;
+    // lightmap or a LightGrid has already lit this surface. With no environment to reflect, the
+    // reflection is the grid's light from the reflected direction, as blurred as the probes' cosine lobe.
+    // A clear coat's reflection is scaled, or taken from the grid, as the base layer's is.
+    bool gridLights = hasProbeGrid && !hasLightmap && !hasLightGrid;
+    vec3 gridWorld = (eyeToWorld * vec4(vPosition, 1.0)).xyz;
+    float gridSpecular = 1.0;
+    if (gridLights) {
         vec3 gridDiffuse = probeGridCoverage(gridWorld) > 0.0 ? probeGridDiffuse(gridWorld, Nw) : vec3(0.0);
-        ambSpecular *= probeGridNormalisationWith(gridWorld, gridDiffuse, envIrradiance(Nw));
+        gridSpecular = probeGridNormalisationWith(gridWorld, gridDiffuse, envIrradiance(Nw));
+        ambSpecular *= gridSpecular;
         ambDiffuse = probeGridBlendWith(ambDiffuse, gridWorld, gridDiffuse, albedo * (1.0 - metallic) * ao);
+        if (iblMode == 0) {
+            vec2 pgAB = envBRDFApprox(NdotV, roughness);
+            ambSpecular += probeGridReflected(gridWorld, Rw) * (F0 * pgAB.x + specF90 * pgAB.y) * ao;
+        }
     }
     // Diffuse transmission gives up some reflected-diffuse energy to a back-lit lobe
     // fed by the environment behind the surface (the punctual back lobe is added in
@@ -1559,10 +1575,14 @@ void shadeFragment() {
     if (ccFactorEff > 0.0) {           // clearcoat reflects the environment too
         // Reflect about the COAT normal (Nc), and use NcdotV for its Fresnel.
         vec3 Rwc = normalize(e2w * reflect(-V, Nc));
-        // With the environment off the coat still reflects the analytic sky.
-        vec3 ccEnv = iblMode != 0 ? envRadiance(Rwc, ccRoughEff)
+        // With the environment off the coat still reflects the analytic sky, or the grid's light where a grid covers it.
+        vec3 ccEnv = iblMode != 0 ? envRadiance(Rwc, ccRoughEff) * gridSpecular
             : mix(envColor(Rwc), vec3(0.5, 0.52, 0.55), ccRoughEff * 0.8)
               * iblIntensity * zoneAll;
+        if (iblMode == 0 && gridLights) {
+            float covered = probeGridCoverage(gridWorld) * probeGridShare();
+            ccEnv = mix(ccEnv, probeGridReflected(gridWorld, Rwc), covered);
+        }
         float ccFr = F_Schlick(NcdotV, 0.04);
         float ccAtt = 1.0 - ccFactorEff * ccFr;
         ambDiffuse *= ccAtt;
@@ -1622,14 +1642,14 @@ void shadeFragment() {
                 vec3 refrC = refract(-V, N, 1.0 / max(iors[c], 1.0001));
                 vec4 clipC = projectionMatrix * vec4(vPosition + refrC * max(thick, 1e-3), 1.0);
                 vec2 uvC = clamp((clipC.xy / clipC.w) * 0.5 + 0.5, 0.0, 1.0);
-                bg[c] = toLinear(textureLod(transmissionTexture, uvC, mip).rgb)[c];
+                bg[c] = backdropLight(textureLod(transmissionTexture, uvC, mip).rgb)[c];
             }
         } else {
             vec3 refr = refract(-V, N, 1.0 / max(ior, 1.0001));
             vec3 exitPos = vPosition + refr * max(thick, 1e-3);
             vec4 clip = projectionMatrix * vec4(exitPos, 1.0);
             vec2 backUV = clamp((clip.xy / clip.w) * 0.5 + 0.5, 0.0, 1.0);
-            bg = toLinear(textureLod(transmissionTexture, backUV, mip).rgb);
+            bg = backdropLight(textureLod(transmissionTexture, backUV, mip).rgb);
         }
         // Energy conservation: transmitted light is what the specular reflection did
         // NOT take, so weight the backdrop by (1 - specular reflectance). Without this

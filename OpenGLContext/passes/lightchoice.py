@@ -73,7 +73,8 @@ def importance(places: np.ndarray, strengths: np.ndarray, camera: np.ndarray) ->
     The distance is kept off zero so a light at the camera is the most important rather than not a number.
     """
     offset = np.asarray(places, dtype=np.float64) - np.asarray(camera, dtype=np.float64)
-    return np.asarray(strengths, dtype=np.float64) / np.maximum((offset * offset).sum(axis=1), 1e-6)
+    found: np.ndarray = np.asarray(strengths, dtype=np.float64) / np.maximum((offset * offset).sum(axis=1), 1e-6)
+    return found
 
 
 @dataclass(frozen=True)

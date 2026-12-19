@@ -1029,6 +1029,68 @@ Each mesh keeps its mappings as ``mesh.materialVariants``, and the
 :ref:`writer <writing>` writes them back as ``KHR_materials_variants``, with the
 primitive's own material as its material whichever variant is selected.
 
+.. _gltf-vehicles:
+
+Cars
+~~~~
+
+``OpenGLContext.loaders.gltf.vehicle`` reads a car that carries
+``OMI_physics_body``, ``OMI_vehicle_body`` and ``OMI_vehicle_wheel`` for its
+body and wheels, ``OGLC_vehicle`` for its size, performance, steering wheel,
+lamps and driver's eye, and ``OGLC_gauges`` for its dials.
+``load_vehicle()`` takes a path or the file's bytes and returns a
+``VehicleModel``; a document that does not describe a car raises
+``VehicleError``.
+
+.. code-block:: python
+
+   from OpenGLContext.loaders.gltf.vehicle import load_vehicle
+
+   model = load_vehicle( 'wagon.glb' )
+   body = Transform( children=[ model.root ] )      # follows the simulation
+   world.children.append( body )
+   chassis = physics.add_dynamic(
+       body, Proxy.box( model.car.chassis_box() ), mass=model.car.mass )
+   vehicle = physics.add_vehicle( chassis, model.car.settings() )
+
+Such a file faces +Z. ``model.car``, a ``VehicleDescription``, and the model's
+methods use the engine's vehicle axes: -Z is the car's nose, +X its right, +Y
+up, with the origin at the centre of mass, ``ride_height`` above the ground.
+``model.root`` holds the half turn and the offset that put the drawn car on the
+chassis. Lengths are metres, masses kilograms, forces newtons, power watts and
+speeds metres a second.
+
+``car.settings()`` gives the engine's :ref:`VehicleSettings
+<physics-vehicles>`, with each spring preloaded so that the car at rest stands
+as it was built. ``car.tuning()`` gives the pedals and steering alone. Both take
+replacement fields as keyword arguments, and ``grip_scale`` multiplies the
+file's tyre grip, which is a real tyre's, for livelier handling.
+
+The steering wheel turns at three quarters of a turn a second, so a car with more turns lock
+to lock answers more slowly. The front wheels' lock falls with speed until full
+lock asks 1.2 times the sideways force the tyres give.
+
+Each frame the model is posed from the simulation:
+
+``pose_wheel( number, centre, steer, spin )``
+    One wheel: 0 to 3 are front left, front right, rear left and rear right;
+    ``centre`` is the middle of its axle in the chassis's frame.
+
+``pose_steering( lock )``
+    The steering wheel, from -1 to 1 of its lock, positive to the left.
+
+``pose_needles( speed )``
+    The speed needle, held to its dial's range.
+
+``light( prefix, on )``
+    Every lamp whose name starts with ``prefix`` (``headlamp``, ``tail``,
+    ``reverse``, ``turn``).
+
+``model.car.driver_eye`` is where a cockpit camera goes, and
+``model.scene.select_variant()`` paints the car in one of its :ref:`variants
+<gltf-variants>`. The cars installed on a machine are listed by
+:ref:`vehicle packs <contentpacks-vehicles>`.
+
 .. _assets:
 
 The models a package ships

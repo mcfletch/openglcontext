@@ -165,15 +165,17 @@ class ResourceKit:
     ``api_error`` is the exception class the binding raises for an API error, and
     ``explicit_image_size`` says whether its compressed-upload calls take the byte count of the data
     as an argument (OpenGL ES's do; PyOpenGL's desktop calls work it out).  ``vbo_module`` is
-    PyOpenGL's ``OpenGL.arrays.vbo``, whose buffer class :meth:`array_buffer` builds on.  The name tables are
-    resolved against ``api`` once, here.
+    PyOpenGL's ``OpenGL.arrays.vbo``, whose buffer class :meth:`array_buffer` builds on.  ``copies_add_alpha``
+    says whether a framebuffer copy may add the alpha a framebuffer has none of (desktop GL's may, OpenGL ES's
+    may not).  The name tables are resolved against ``api`` once, here.
     """
 
     def __init__(self, api: Any, read_rgba: Callable[..., np.ndarray],
                  read_buffer: Callable[[int, int, int], bytes], fixed_function: bool = True,
                  explicit_image_size: bool = False, vbo_module: Any = None,
-                 api_error: type[Exception] = RuntimeError) -> None:
+                 api_error: type[Exception] = RuntimeError, copies_add_alpha: bool = True) -> None:
         self.api = api
+        self.copies_add_alpha = copies_add_alpha
         self.api_error = api_error
         self.vbo = vbo_module
         self.array_buffer_class: Any = None if vbo_module is None else type(
@@ -804,14 +806,54 @@ class Texture:
 
     def copy_from_framebuffer(self, x: int, y: int, width: int, height: int, *, level: int = 0,
                               layer: int = 0, dest_x: int = 0, dest_y: int = 0) -> None:
-        """Copy ``width`` by ``height`` pixels at ``(x, y)`` of the bound read framebuffer into mip ``level``."""
+        """Copy ``width`` by ``height`` pixels at ``(x, y)`` of the bound read framebuffer into mip ``level``.
+
+        A texture with alpha copied from a framebuffer without it is given an alpha of one.
+        """
         api = self._kit.api
+        if not self._kit.copies_add_alpha and self._lacks_alpha_to_copy():
+            self._blit_from_framebuffer(x, y, width, height, level=level, layer=layer, dest_x=dest_x, dest_y=dest_y)
+            return
         self.bind()
         if self.kind in (TextureKind.TEXTURE_3D, TextureKind.TEXTURE_2D_ARRAY):
             api.glCopyTexSubImage3D(self.target, level, dest_x, dest_y, layer, x, y, width, height)
         else:
             target = api.GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer if self.kind is TextureKind.CUBE else self.target
             api.glCopyTexSubImage2D(target, level, dest_x, dest_y, x, y, width, height)
+
+    def _lacks_alpha_to_copy(self) -> bool:
+        """Whether this texture has an alpha channel and the buffer being read has none."""
+        if self.format is None or self._kit.formats[self.format][2] < 4:
+            return False
+        api = self._kit.api
+        attachment = (int(api.glGetIntegerv(api.GL_READ_BUFFER))
+                      if int(api.glGetIntegerv(api.GL_READ_FRAMEBUFFER_BINDING)) else api.GL_BACK)
+        return not int(api.glGetFramebufferAttachmentParameteriv(
+            api.GL_READ_FRAMEBUFFER, attachment, api.GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE))
+
+    def _blit_from_framebuffer(self, x: int, y: int, width: int, height: int, *, level: int,
+                               layer: int, dest_x: int, dest_y: int) -> None:
+        """:meth:`copy_from_framebuffer` through a framebuffer around this texture, which converts the components."""
+        api = self._kit.api
+        before = int(api.glGetIntegerv(api.GL_DRAW_FRAMEBUFFER_BINDING))
+        scissored = api.glIsEnabled(api.GL_SCISSOR_TEST)
+        framebuffer = api.glGenFramebuffers(1)
+        try:
+            api.glBindFramebuffer(api.GL_DRAW_FRAMEBUFFER, framebuffer)
+            if self.kind in (TextureKind.TEXTURE_3D, TextureKind.TEXTURE_2D_ARRAY):
+                api.glFramebufferTextureLayer(api.GL_DRAW_FRAMEBUFFER, api.GL_COLOR_ATTACHMENT0, self.id, level, layer)
+            else:
+                target = api.GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer if self.kind is TextureKind.CUBE else self.target
+                api.glFramebufferTexture2D(api.GL_DRAW_FRAMEBUFFER, api.GL_COLOR_ATTACHMENT0, target, self.id, level)
+            if scissored:
+                api.glDisable(api.GL_SCISSOR_TEST)
+            api.glBlitFramebuffer(x, y, x + width, y + height, dest_x, dest_y, dest_x + width, dest_y + height,
+                                  api.GL_COLOR_BUFFER_BIT, api.GL_NEAREST)
+        finally:
+            if scissored:
+                api.glEnable(api.GL_SCISSOR_TEST)
+            api.glBindFramebuffer(api.GL_DRAW_FRAMEBUFFER, before)
+            api.glDeleteFramebuffers(1, np.array([framebuffer], dtype=np.uint32))
 
     def read(self, level: int = 0, layer: Optional[int] = None, floats: bool = True) -> np.ndarray:
         """Mip ``level`` as a ``(height, width, 4)`` array, first stored row first.

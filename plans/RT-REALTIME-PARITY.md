@@ -182,6 +182,65 @@ Foliage in the ray scene and a park to show it, 2026-12-07 (`oglc-garden`, `docs
   A reference frame of 1920 by 1080 and one of 3840 by 2160 with 16 rays a pixel lost the device on this card, whose cause was not found; the stills use `--gi-rays 4`. Vertex-stage wind and proxies for ground cover are not built.
   The sway's CPU cost scales with the groups moved, and each frame that moves any rebuilds the ray scene's top level.
 
+### Research scenes, 2026-12-19
+
+The 25 views of the glTF research scenes (`gltf-research-scenes` pack, `oglc-gltf-regression --rays`) against the path traces they were
+published with, the mean linear brightness of ours over the reference's on our picture cropped to the reference's frame: 17 within 0.75
+to 1.3, Classroom, VeachAjar and Bathroom2 at 0.65 to 0.67, LivingRoom 1.37, Dragon 1.45 (framing), Kitchen and VeachMis 1.6, Bathroom 2.0.
+
+- A traced reflection's hit takes the light of the bounces from the irradiance cache, as a bounce ray's hit does (`_gi_cache.slang`, shared by
+  `rt_gi.slang` and `rt_reflect.slang`), where the bounce light is on.
+- A still view's reflections average evenly down to 1/32 a frame, without the history clamp (`ReflectionSettling`); the rough wood floor of
+  LivingRoom lost its blotches. The reflections' and the occlusion's filters read the frame before a quarter of a texel off, as the bounce
+  light's did before `vk-gi2`; they read it where it is.
+- A pixel past `rayTracedGIFar` and a reflection's hit take as their reference probe the heaviest one a ray reaches: the probes above
+  Kitchen's ceiling, valid and dark, blacked out the top of its walls.
+- Each probe face traces four rays a frame (0.2 to 0.3 ms more of a 15.4 ms frame on a GeForce RTX 3060 Ti, VeachBidir at 1920 by 1080),
+  and a cache whose window and light stay as they are averages evenly down to 1/256 after 40 frames; the filter of a still view averages
+  down to 1/64. The cell-sized blotches of VeachBidir's walls are gone.
+- The cache's window is centred 0.3 of its extent ahead of the eye: VeachBidir's camera stands 12 m outside its 8 m room, and the room's
+  far half was outside a window centred on the camera.
+- The box lit through a hole (`test_vulkan_ray_gi.py`) settles at 1.12 of its radiosity at the default `rayTracedGIFar` (1.16 before).
+  Read from the cache at every pixel it is 1.28 with cells of 1 m and 1.62 with 2 m, where one ray a face gave 1.17 and 1.25: the frame
+  number the rays step by is taken modulo 64, so one ray a face saw 64 directions and four see 256, and 256 spaced a cycle apart give the
+  same 1.28. The excess is in the corners (the floor 1.13 in the middle, 1.55 at the corners; the foot of the walls 1.47), where the
+  probes nearest stand in the walls and the lookup takes probes a cell away. Those probes are in sight of the corner, so a visibility
+  term would keep them; what they lack is the corner's own occlusion, which a pixel's rays give within `rayTracedGIFar` and the
+  occlusion options give past it.
+- The traced bounce light scales the environment's specular light the reflections leave by the light its rays found over the
+  environment's irradiance on the surface (the lit pass writes that irradiance's luminance in the alpha of the G-buffer's specular light).
+  Classroom2's sky reflection lay over the room as a grey haze and its chalkboard read grey; the board is black and the room keeps the
+  reference's contrast (0.98 to 0.79 by brightness, the reference's view taking in more of the windows). Kitchen has no environment and is
+  unchanged at 1.60: its view is wider than the reference's and its walls whiter.
+- On desktop GL the research views are lit by `sceneProbeGrid` (`SceneSpec.probe_grid`), and a grid kept fresh by captures counts the
+  frames until every probe has arrived three times in `framesToConverge`, which a settled capture waits for.
+- A capture on GL (probe grid, zone, mirror probe) drew an `HDRBackground` through the frame's tone curve and clamped to 1 unless bloom
+  was on, and drew its sun where the sun lit the scene as a directional light. It draws the sky in linear radiance, and the sky without
+  its sun where `sunLight` is set (`ZonesMixin.capturingLight`).
+- On GL a clear coat's reflection of the environment was added after the grid's scale of the specular light, and with the environment
+  off the coat reflected an analytic sky at `iblIntensity`: LivingRoom's coated floor reflected the sky at 13 indoors (2.26 of the
+  reference). The grid scales the coat's reflection as the base layer's, and with no environment the coat reflects the grid's light
+  (0.85). GL with the grid against the references: Kitchen 1.01, LivingRoom2 0.99, CornellBox 1.28, BreakfastRoom 0.99, Classroom 1.30,
+  BmwM6 1.38, VintageCar 1.48. VeachBidir is black and Spaceship (0.45) and CoffeeMaker (0.56) dark: their light is small, bright
+  emitters that a capture face of 64 texels mostly misses. Vulkan makes such shapes lights (`emissiveLights`); GL has no counterpart.
+- The filter's history and the cache are half floats, and their least blends (1/64 and 1/256) moved a texel by less than a half float's
+  step once it was within 3 and 12 per cent of what its frames found: each froze where its first frames put it, and those depend on what the
+  scene had built by then, so `--rays` drew BreakfastRoom and Classroom2 differently each run (13 to 44 per cent of pixels). Both are now
+  stored rounded down or up at random (`_half_rounding.slang`), so they move by the blend on average: two runs differ in under 0.6 per cent of
+  pixels. The rounding is to a half float in the shader, since lavapipe truncates when it converts. A box of glowing walls of albedo 0.8
+  settles at 0.92 of its radiance (0.89 frozen), and 0.6 at 0.994 (0.982).
+- Unfrozen, the box lit through a hole reads 1.21 (rays) and 1.41 and 1.79 (the cache alone, cells of 1 m and 2 m): the frozen 1.12,
+  1.28 and 1.62 had been held down by the freeze, and the reference trace is 0.96. The test bounds are 1.25 and 1.45. A probe at its
+  cell's centre is half a cell into the room from the wall it lights, where everything the room sends is nearer.
+- Tried and taken out: measuring each face just short of the side of its cell behind it, a lookup interpolating where the faces were
+  measured. The box went to 1.17 and 1.31 (2 m cells 1.90) and Classroom from 0.72 to 0.86 of its reference, but CornellBox, a 2 m room
+  on the cell boundaries, from 1.01 to 0.85 where the reference trace gives 1.02; testing the setback for a surface in between with the
+  shadow or the seen mask left it at 0.85. The cause was not found.
+- Open: VeachBidir's walls lit only by the bounce are 0.5 to 0.7 of the reference: the metal insides of its two lamps reflect the emitter,
+  which a panel light (`webgpuemitters`) does not carry, and a bounce ray's hit on metal takes no specular light. Bathroom, Kitchen and
+  VeachMis are brighter than their references around their windows and on VeachMis's back wall. The references are square or wider than the
+  900 by 640 views, so the comparison crops ours.
+
 ## Performance
 
 Measured before this plan (`VULKAN-BACKEND.md`, "Large worlds"): the traced

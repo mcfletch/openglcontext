@@ -195,6 +195,9 @@ class ZonesMixin(PassResources):
     _probeRequests: Optional[list[Any]] = None
     #: The zone whose probe is being drawn, while it is.
     _zoneCapturing: Any = None
+    #: True while a capture draws the scene's background: what a capture holds is the light surfaces are lit and reflected by, so a
+    #: sky is drawn in linear radiance, and without the sun the scene is lit by as a directional light.
+    capturingLight: bool = False
     _zoneLighting: Any = None
     _probeLost = 0
     #: Image-based lights given a layer and not yet uploaded into it.
@@ -1322,10 +1325,14 @@ class ZonesMixin(PassResources):
         self.matrix = np.dot(rotation,
                              path.transformMatrix(translate=0, scale=0, rotate=1))
         background = path[-1]
-        if hasattr(background, 'RenderShader'):
-            background.RenderShader(mode=self, clear=True)
-        else:
-            background.Render(mode=self, clear=True)
+        self.capturingLight = True
+        try:
+            if hasattr(background, 'RenderShader'):
+                background.RenderShader(mode=self, clear=True)
+            else:
+                background.Render(mode=self, clear=True)
+        finally:
+            self.capturingLight = False
 
     # -- what the camera sees ------------------------------------------------
     #: The nodes zones hide from the view being culled.

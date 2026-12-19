@@ -615,16 +615,19 @@ both 0 and answers the last frame. ``capture`` waits on the same number.
 
 The ray passes accumulate by a filter of their own, :class:`~OpenGLContext.passes.webgpurayfilter.RayFilter`. It runs over the half-resolution samples of the traced occlusion and the traced bounce light. Each pixel takes its
 neighbours weighted by distance, depth and normal. The result is blended with the frame before, found where the surface was, within the range of the samples around it.
-The first frames are averaged evenly and then a new frame weighs ``NEW_FRAME`` (0.08):
+The first frames are averaged evenly and then a new frame weighs ``NEW_FRAME`` (0.08) while the camera or the scene changes; after
+:math:`s` frames in which neither did, the frames go on being averaged evenly down to ``SETTLED_FRAME`` (1/64)
+(:func:`~OpenGLContext.passes.webgpurayfilter.frame_weight`):
 
 .. math::
 
-   \alpha = \max(0.08,\; 1/(\mathrm{age} + 1))
+   \alpha = \max\left(\min\left(0.08,\; \max\left(\tfrac{1}{64},\; \tfrac{1}{s + 1}\right)\right),\; 1/(\mathrm{age} + 1)\right)
 
-so the first 12 frames are a plain mean (ages 0 to 11) and later ones weigh 0.08. ``SETTLE`` (24) is the number of frames a still view asks for: ``converging`` is ``SETTLE`` minus the frames
+so the first 12 frames are a plain mean (ages 0 to 11), later ones weigh 0.08 while the view moves, and a still view averages up to 64
+frames. ``SETTLE`` (64) is the number of frames a still view asks for: ``converging`` is ``SETTLE`` minus the frames
 since the camera or the scene changed. The two accumulations are in series. The ray filter smooths its samples in screen space, and the resolve then blends the resulting colour with 16 or 32
-frames of history. After the camera stops, the resolve needs 31 more frames at ``renderScale`` 0.5 and 15 at full size, and the filter needs 24. At half scale the resolve is the last to settle.
-At full size with traced occlusion or bounce light the filter is.
+frames of history. After the camera stops, the resolve needs 31 more frames at ``renderScale`` 0.5 and 15 at full size, and the filter needs 64, so with traced
+occlusion or bounce light the filter is the last to settle at either scale.
 
 .. _guide-temporal-hides:
 

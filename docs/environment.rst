@@ -309,7 +309,8 @@ Choosing the renderer
      - a path or a command name
      - ``slangc`` on ``PATH``
      - The compiler of the engine's Slang modules, run where a source is newer
-       than its translation. See :ref:`Slang modules <webgpu-slang>`.
+       than its translation; it must be the release ``slang.COMPILER_VERSION``
+       names. See :ref:`Slang modules <webgpu-slang>`.
    * - ``OPENGLCONTEXT_BACKEND``
      - ``glfw``, ``glut``, ``pygame``, ``tk``, ``wx``, ``qt``, ``egl``,
        ``wgl``, ``offscreen``, or the name a third-party window system
@@ -590,6 +591,11 @@ How much work per frame
      - on
      - Light what moves from the scene's ``LightProbeGrid``. ``no`` leaves the environment's own diffuse light on
        everything. See :doc:`probegrid`.
+   * - ``OPENGLCONTEXT_SCENE_PROBE_GRID``
+     - yes/no
+     - off
+     - Light a scene with no ``LightProbeGrid`` of its own from a grid the pass lays over the scene's box and keeps
+       fresh. See :ref:`probegrid-scene`.
    * - ``OPENGLCONTEXT_DEBUG_VIEW``
      - name
      - off

@@ -35,7 +35,7 @@ class TestStanding:
         assert standing.waiver('Duck') is None
 
     def test_a_driver_tolerance_is_desktop_gl_s_and_not_vulkan_s(self):
-        assert standing.tolerance_for('CommercialRefrigerator') == 5.0
+        assert standing.tolerance_for('CommercialRefrigerator') == 6.0
         assert standing.tolerance_for('CommercialRefrigerator', 'vulkan') == RR.DEFAULT_TOLERANCE
         assert standing.tolerance_for('GlassBrokenWindow') == 5.0
         assert standing.tolerance_for('GlassBrokenWindow', 'vulkan') == RR.DEFAULT_TOLERANCE
@@ -268,7 +268,7 @@ def test_the_drawing_line_does_not_claim_the_view_matches(monkeypatch, tmp_path)
     """A drawn view is not yet compared, so its line must not read as a verdict"""
     monkeypatch.setattr(R, 'resolve_model_url', lambda _spec, _parth: ('https://x/Duck.glb', True))
 
-    def fake_render(_spec, _camera, _model, out, *_rest):
+    def fake_render(_spec, _camera, _model, out, *_rest, **_named):
         _png(out, (10, 20, 30))
         return True, {}
     monkeypatch.setattr(R, 'render_view', fake_render)

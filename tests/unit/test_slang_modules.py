@@ -222,6 +222,51 @@ def test_the_built_modules_are_those_of_the_sources():
                 assert (slang.COMPILED_DIR / ('%s.%s' % (name, suffix))).is_file(), name
 
 
+def test_the_built_modules_were_compiled_by_the_one_compiler():
+    """Every committed module is the output of the ``slangc`` release :data:`slang.COMPILER_VERSION` names."""
+    manifest = json.loads((slang.COMPILED_DIR / 'manifest.json').read_text(encoding='utf-8'))
+    assert manifest['compiler'] == slang.COMPILER_VERSION
+
+
+def test_every_built_wgsl_module_is_one_webgpu_accepts(monkeypatch):
+    """WebGPU validates the WGSL of each module as it makes it: a uniform block passed to a function by pointer is refused."""
+    monkeypatch.setenv('OPENGLCONTEXT_WEBGPU_ADAPTER', 'software')
+    made = device_of('webgpu')
+    refused = {}
+    try:
+        for path in sorted(slang.COMPILED_DIR.glob('*.wgsl')):
+            try:
+                made.shader_module(path.read_text(encoding='utf-8'), label=path.stem)
+            except Exception as error:  # noqa: BLE001 wgpu raises its validation error from the driver's message
+                refused[path.name] = str(error).splitlines()[-1]
+    finally:
+        made.close()
+    assert not refused
+
+
+class TestAnotherCompiler:
+    @pytest.fixture
+    def other(self, tmp_path, monkeypatch):
+        compiler = tmp_path / 'slangc'
+        compiler.write_text('#!/bin/sh\necho 2001.1.1\n', encoding='utf-8')
+        compiler.chmod(0o755)
+        monkeypatch.setenv(slang.COMPILER_VARIABLE, str(compiler))
+        (tmp_path / 'probe.slang').write_text(PROBE, encoding='utf-8')
+        return tmp_path
+
+    def test_a_compiler_of_another_release_is_not_the_compiler(self, other):
+        assert slang.compiler_found() is None
+
+    def test_building_with_it_is_refused_naming_both_releases(self, other):
+        with pytest.raises(DeviceUnavailable, match='2001.1.1.*%s' % re.escape(slang.COMPILER_VERSION)):
+            slang.build(other, other / 'compiled', {'probe': ({},)})
+        assert not (other / 'compiled').exists()
+
+    def test_compiling_a_changed_module_with_it_is_refused(self, other):
+        with pytest.raises(DeviceUnavailable, match='2001.1.1'):
+            slang.load('probe', 'wgsl', directory=other, compiled=other / 'none')
+
+
 class TestWithoutACompiler:
     @pytest.fixture
     def built(self, probe, tmp_path, monkeypatch):
