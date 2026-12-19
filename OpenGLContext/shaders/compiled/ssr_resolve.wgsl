@@ -67,6 +67,7 @@ fn resolve_fragment( _S3 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) 
     var mean_luminance_0 : f32;
     var valid_0 : f32;
     var sum_0 : vec4<f32>;
+    var mean_0 : vec4<f32>;
     var width_0 : u32;
     var height_0 : u32;
     {var dim = textureDimensions((traced_0));((width_0)) = dim.x;((height_0)) = dim.y;};
@@ -176,7 +177,7 @@ fn resolve_fragment( _S3 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) 
     var sum_1 : vec4<f32> = _S17;
     mean_luminance_0 = 0.0f;
     dy_0 = _S14;
-    var mean_0 : vec4<f32> = _S17;
+    var mean_1 : vec4<f32> = _S17;
     var moment_0 : vec4<f32> = _S17;
     valid_0 = 0.0f;
     loop
@@ -191,7 +192,7 @@ fn resolve_fragment( _S3 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) 
         sum_0 = sum_1;
         var total_0 : f32 = mean_luminance_0;
         dx_0 = _S14;
-        var mean_1 : vec4<f32> = mean_0;
+        mean_0 = mean_1;
         var moment_1 : vec4<f32> = moment_0;
         var near_1 : f32 = valid_0;
         loop
@@ -238,19 +239,19 @@ fn resolve_fragment( _S3 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) 
             {
                 var moment_3 : vec4<f32> = moment_1 + ray_1 * ray_1;
                 var near_3 : f32 = near_1 + 1.0f;
-                mean_2 = mean_1 + ray_1;
+                mean_2 = mean_0 + ray_1;
                 moment_2 = moment_3;
                 near_2 = near_3;
             }
             else
             {
-                mean_2 = mean_1;
+                mean_2 = mean_0;
                 moment_2 = moment_1;
                 near_2 = near_1;
             }
             sum_0 = _S20;
             total_0 = _S21;
-            mean_1 = mean_2;
+            mean_0 = mean_2;
             moment_1 = moment_2;
             near_1 = near_2;
             dx_0 = dx_0 + i32(1);
@@ -259,7 +260,7 @@ fn resolve_fragment( _S3 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) 
         sum_1 = sum_0;
         mean_luminance_0 = total_0;
         dy_0 = _S22;
-        mean_0 = mean_1;
+        mean_1 = mean_0;
         moment_0 = moment_1;
         valid_0 = near_1;
     }
@@ -272,7 +273,7 @@ fn resolve_fragment( _S3 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) 
         sum_0 = _S17;
     }
     var _S23 : vec4<f32> = vec4<f32>(max(valid_0, 1.0f));
-    var mean_3 : vec4<f32> = mean_0 / _S23;
+    var mean_3 : vec4<f32> = mean_1 / _S23;
     var before_0 : vec4<f32> = (((vec4<f32>(eye_point_0(pixel_1, _S8), 1.0f)) * (mat4x4<f32>(ssr_0.eye_to_previous_0.data_0[i32(0)][i32(0)], ssr_0.eye_to_previous_0.data_0[i32(1)][i32(0)], ssr_0.eye_to_previous_0.data_0[i32(2)][i32(0)], ssr_0.eye_to_previous_0.data_0[i32(3)][i32(0)], ssr_0.eye_to_previous_0.data_0[i32(0)][i32(1)], ssr_0.eye_to_previous_0.data_0[i32(1)][i32(1)], ssr_0.eye_to_previous_0.data_0[i32(2)][i32(1)], ssr_0.eye_to_previous_0.data_0[i32(3)][i32(1)], ssr_0.eye_to_previous_0.data_0[i32(0)][i32(2)], ssr_0.eye_to_previous_0.data_0[i32(1)][i32(2)], ssr_0.eye_to_previous_0.data_0[i32(2)][i32(2)], ssr_0.eye_to_previous_0.data_0[i32(3)][i32(2)], ssr_0.eye_to_previous_0.data_0[i32(0)][i32(3)], ssr_0.eye_to_previous_0.data_0[i32(1)][i32(3)], ssr_0.eye_to_previous_0.data_0[i32(2)][i32(3)], ssr_0.eye_to_previous_0.data_0[i32(3)][i32(3)]))));
     var _S24 : f32 = before_0.w;
     var _S25 : vec2<f32> = vec2<f32>(0.5f);
@@ -303,8 +304,17 @@ fn resolve_fragment( _S3 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) 
     }
     if(_S9)
     {
-        var spread_0 : vec4<f32> = vec4<f32>(1.5f) * sqrt(max(moment_0 / _S23 - mean_3 * mean_3, _S17)) + vec4<f32>(0.019999999552965164f);
-        sum_0 = mix(clamp((textureSampleLevel((previous_0), (linear_sampler_0), (vec2<f32>(previous_uv_0.x, 1.0f - previous_uv_0.y)), (0.0f))), mean_3 - spread_0, mean_3 + spread_0), sum_0, vec4<f32>(ssr_0.history_0.w));
+        var earlier_0 : vec4<f32> = (textureSampleLevel((previous_0), (linear_sampler_0), (vec2<f32>(previous_uv_0.x + 0.5f * ssr_0.sizes_0.x, 1.0f - previous_uv_0.y - 0.5f * ssr_0.sizes_0.y)), (0.0f)));
+        if(((ssr_0.traced_1.w) < 0.5f))
+        {
+            var spread_0 : vec4<f32> = vec4<f32>(1.5f) * sqrt(max(moment_0 / _S23 - mean_3 * mean_3, _S17)) + vec4<f32>(0.019999999552965164f);
+            mean_0 = clamp(earlier_0, mean_3 - spread_0, mean_3 + spread_0);
+        }
+        else
+        {
+            mean_0 = earlier_0;
+        }
+        sum_0 = mix(mean_0, sum_0, vec4<f32>(ssr_0.history_0.w));
     }
     var _S26 : pixelOutput_0 = pixelOutput_0( sum_0 );
     return _S26;

@@ -370,7 +370,8 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
         }
     }
 
-    // F0 from the index of refraction, tinted by the specular colour; the specular factor is the grazing reflectance.
+    // F0 from the index of refraction, tinted by the specular colour; the specular factor weighs F0 and the grazing reflectance both
+    // (KHR_materials_specular), so a factor of 0 is a dielectric that reflects nothing.
     float3 specular_to_linear = specular_color_texel.rgb;
     float3 sheen_to_linear = sheen_color_texel.rgb;
     float3 translucency_to_linear = translucency_color_texel.rgb;
@@ -385,7 +386,7 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
     float sheen_roughness = mapping.sheen.w * sheen_roughness_texel.a;
     float ior = mapping.glass.y;
     float ior_root = (ior - 1.0) / (ior + 1.0);
-    float3 diel_f0 = min(specular_glossiness ? specular_colour : ior_root * ior_root * specular_colour, float3(1.0));
+    float3 diel_f0 = min(specular_glossiness ? specular_colour : ior_root * ior_root * specular_colour, float3(1.0)) * specular_weight;
     float3 f0 = lerp(diel_f0, albedo, metallic);
     float f90 = lerp(specular_weight, 1.0, metallic);
     float iridescence = omitted(OMIT_IRIDESCENCE) ? 0.0 : mapping.iridescence.x * iridescence_texel.r;

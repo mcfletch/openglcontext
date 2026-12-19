@@ -90,9 +90,12 @@ float4 resolve_fragment(Screen input) : SV_Target {
 
     float4 before = mul(resolve.eye_to_previous, float4(p, 1.0));
     float2 previous_uv = before.xy / before.w * 0.5 + 0.5;
+    // The point is that of the first pixel of the texel's block of the frame, and the frame before's texel is the block's centre,
+    // so a point is looked for in the frame before half a pixel to the right of, and half a pixel above, where the surface is.
+    float2 before_uv = float2(previous_uv.x + 0.5 * resolve.sizes.x, 1.0 - previous_uv.y - 0.5 * resolve.sizes.y);
     if (resolve.history.x > 0.5 && before.w > 0.0 && all(previous_uv >= float2(0.0)) && all(previous_uv <= float2(1.0))
-        && same_surface(float2(previous_uv.x, 1.0 - previous_uv.y), before.w)) {
-        float4 earlier = previous.SampleLevel(linear_sampler, float2(previous_uv.x, 1.0 - previous_uv.y), 0.0);
+        && same_surface(before_uv, before.w)) {
+        float4 earlier = previous.SampleLevel(linear_sampler, before_uv, 0.0);
         // The frame before is held to the mean and spread of the 3 x 3 rays about the pixel: what the surface has changed to is what they say.
         float4 spread = HISTORY_SIGMAS * sqrt(max(moment / max(near, 1.0) - mean * mean, float4(0.0))) + 0.02;
         earlier = clamp(earlier, mean - spread, mean + spread);

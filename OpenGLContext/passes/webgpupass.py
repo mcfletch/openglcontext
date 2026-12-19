@@ -2527,6 +2527,8 @@ class WebGPUPass:
         wanted = self._temporal.converging() if self._temporal is not None else 0
         if self._occlusion is not None:
             wanted = max(wanted, self._occlusion.converging)
+        if self._reflections is not None:
+            wanted = max(wanted, self._reflections.converging)
         if self._traced_bounce is not None:
             wanted = max(wanted, self._traced_bounce.converging)
         note = getattr(context, 'noteConvergence', None)
@@ -7427,11 +7429,16 @@ class WebGPUPass:
         if reflections:
             if self._reflections is None:
                 self._reflections = webgpureflections.WebGPUReflections(device, self._frame_history)
+            reflected_by: Optional[webgpurayreflections.TracedFrame] = None
+            if plan.traced_reflections:
+                # The hits are lit by the cache the bounce light wrote a frame before, which this frame's is written after them.
+                held = self._traced_bounce.held_cache() if bounce and plan.traced_gi and self._traced_bounce is not None else None
+                reflected_by = self.traced_frame(device, plan)._replace(cache=held)
             corrected, probe_specular = self._reflections.apply(
                 frame, lit, depth, gbuffer, plan.clip_projection, plan.model_view,
                 float(renderoptions.option_number(context, 'ssrMaxRoughness')), number=number,
-                traced_frame=self.traced_frame(device, plan) if plan.traced_reflections else None,
-                share=self._quality.number(context, 'rayTracedReflectionShare', 1))
+                traced_frame=reflected_by,
+                share=self._quality.number(context, 'rayTracedReflectionShare', 1), unjittered=plan.projection)
         elif self._reflections is not None:
             self._reflections.release()
             self._reflections = None

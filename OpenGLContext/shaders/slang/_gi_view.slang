@@ -17,7 +17,12 @@ struct GiView {
     float4 far;
 };
 
-[[vk::binding(13, 2)]] ConstantBuffer<GiView> gi_view;
+// The binding of group 2 the block is at: after the hit bindings of passes/webgpurayreflections.py, or where a module that has more of its own
+// puts it.
+#ifndef GI_VIEW_BINDING
+#define GI_VIEW_BINDING 13
+#endif
+[[vk::binding(GI_VIEW_BINDING, 2)]] ConstantBuffer<GiView> gi_view;
 
 float3 positive_modulo(float3 value, float3 span) {
     return value - span * floor(value / span);

@@ -4,7 +4,7 @@ A surface whose light is a fixed share ``light`` of a wall of radiance 1 gives e
 where it leaves (the estimate of ``gi_bounce_estimate``). The pixels are traced in a checkerboard that swaps each frame, as ``trace_fragment``
 of ``rt_gi.slang`` does. ``rt_gi_resolve.slang`` weighs the 5 x 5 pixels about a pixel by their distance (a surface of one plane has no depth or
 normal weights to apply), first with the neighbours 1 pixel apart and then 3 pixels apart, and ``RayFilter`` blends the second draw's result with
-the frames before it with the weight ``max(NEW_FRAME, 1 / (age + 1))``. A flat patch has no edges, so the weights of depth and normal are 1.
+the frames before it with the weight :func:`~OpenGLContext.passes.webgpurayfilter.frame_weight` gives a still view. A flat patch has no edges, so the weights of depth and normal are 1.
 
 Run it with ``python docs/guide/examples/gi_filter.py``.
 """
@@ -14,7 +14,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from OpenGLContext.passes.webgpuraygi import STRIDES
-from OpenGLContext.passes.webgpurayfilter import NEW_FRAME, SETTLE
+from OpenGLContext.passes.webgpurayfilter import SETTLE, frame_weight
 
 __all__ = ['REACH', 'spatial_weights', 'traced_mask', 'ray_samples', 'filter_pass', 'filtered_frame', 'noise_by_stage', 'main']
 
@@ -87,7 +87,7 @@ def noise_by_stage(light: float = 0.19, size: int = 96, frames: int = SETTLE + 1
     for frame in range(frames):
         values, valid = ray_samples((size, size), light, rng, frame)
         first, second = filtered_frame(values, valid)
-        weight = max(NEW_FRAME, 1.0 / (frame + 1))
+        weight = frame_weight(frame, frame)
         held = second if frame == 0 else (1.0 - weight) * held + weight * second
         if frame == 0:
             stages = {'traced': values[valid], 'first draw': first[inner], 'second draw': second[inner]}

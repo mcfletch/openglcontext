@@ -218,11 +218,17 @@ def test_the_render_scale_steps_up_after_thirty_frames_that_leave_room() -> None
     assert steps.scale == 0.588
 
 
-def test_the_ray_filter_averages_12_frames_evenly_and_then_weighs_a_frame_0_08() -> None:
-    assert webgpurayfilter.NEW_FRAME == 0.08 and webgpurayfilter.SETTLE == 24
-    weights = [max(webgpurayfilter.NEW_FRAME, 1.0 / (age + 1)) for age in range(14)]
+def test_the_ray_filter_averages_12_frames_evenly_and_then_weighs_a_frame_0_08_while_the_view_moves() -> None:
+    assert webgpurayfilter.NEW_FRAME == 0.08 and webgpurayfilter.SETTLE == 64
+    weights = [webgpurayfilter.frame_weight(age, 0) for age in range(14)]
     assert weights[:12] == [1.0 / (age + 1) for age in range(12)]
     assert weights[12:] == [0.08, 0.08]
+
+
+def test_a_still_view_averages_up_to_64_frames_of_the_ray_filter() -> None:
+    weights = [webgpurayfilter.frame_weight(age, age) for age in range(80)]
+    assert weights[:64] == [1.0 / (age + 1) for age in range(64)]
+    assert weights[64:] == [webgpurayfilter.SETTLED_FRAME] * 16
 
 
 # the engine script

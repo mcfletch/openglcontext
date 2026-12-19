@@ -1,8 +1,9 @@
 """The irradiance cache's blend of one texel over frames, with the bounces it carries.
 
-Each frame a probe face receives one ray's light and blends it into what the texel held with the weight ``max(CACHE_BLEND, 1 / (age + 1))``
-(``WebGPURayGI.apply`` computes it, ``cache_at`` of ``rt_gi.slang`` applies it). The first frames of a cache are an even average, and
-later frames weigh ``CACHE_BLEND``. The functions here run that rule on a texel fed a fixed light through a one-ray estimate, and on a texel
+Each frame a probe face receives the light of its rays and blends it into what the texel held with the weight
+:func:`~OpenGLContext.passes.webgpuraygi.cache_blend` gives (``WebGPURayGI.apply`` computes it, ``cache_at`` of ``rt_gi.slang`` applies it).
+The first frames of a cache are an even average, and later frames weigh ``CACHE_BLEND``; a cache whose window and light stay as they are
+goes on averaging evenly past ``SETTLE_AFTER`` frames, down to ``SETTLED_BLEND``. The functions here run that rule on a texel fed a fixed light through a one-ray estimate, and on a texel
 that also reads its own light back as the next bounce.
 
 Run it with ``python docs/guide/examples/gi_cache_blend.py``.
@@ -14,16 +15,16 @@ from typing import Callable, Optional
 import numpy as np
 from numpy.typing import NDArray
 
-from OpenGLContext.passes.webgpuraygi import CACHE_BLEND
+from OpenGLContext.passes.webgpuraygi import CACHE_BLEND, cache_blend
 
 __all__ = ['blend_weight', 'accumulate', 'noisy_samples', 'bounce_series', 'equivalent_samples', 'frames_to_reach', 'steady_ratio', 'main']
 
 Array = NDArray[np.float64]
 
 
-def blend_weight(age: int) -> float:
-    """The weight of a new sample of a probe whose cache has been written for ``age`` frames."""
-    return max(CACHE_BLEND, 1.0 / (age + 1))
+def blend_weight(age: int, still: int = 0) -> float:
+    """The weight of a new sample of a probe whose cache has been written for ``age`` frames, the last ``still`` of them with its window and light."""
+    return cache_blend(age, still)
 
 
 def accumulate(samples: Array, weight: Callable[[int], float] = blend_weight, initial: Optional[float] = None) -> Array:

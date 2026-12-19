@@ -102,10 +102,17 @@ float4 resolve_fragment(Screen input) : SV_Target {
     float4 before = mul(ssr.eye_to_previous, float4(p, 1.0));
     float2 previous_uv = before.xy / before.w * 0.5 + 0.5;
     if (ssr.history.x > 0.5 && before.w > 0.0 && all(previous_uv >= float2(0.0)) && all(previous_uv <= float2(1.0))) {
-        float4 earlier = previous.SampleLevel(linear_sampler, float2(previous_uv.x, 1.0 - previous_uv.y), 0.0);
-        // The frame before is held to the mean and spread of the 3 x 3 rays about the pixel: what the surface has changed to is what they say.
-        float4 spread = HISTORY_SIGMAS * sqrt(max(moment / max(near, 1.0) - mean * mean, float4(0.0))) + 0.02;
-        earlier = clamp(earlier, mean - spread, mean + spread);
+        // The point is that of the first pixel of the texel's block of the frame, and the frame before's texel is the block's centre,
+        // so a point is looked for in the frame before half a pixel to the right of, and half a pixel above, where the surface is.
+        float2 before_uv = float2(previous_uv.x + 0.5 * ssr.sizes.x, 1.0 - previous_uv.y - 0.5 * ssr.sizes.y);
+        float4 earlier = previous.SampleLevel(linear_sampler, before_uv, 0.0);
+        // Where the camera or the scene has changed, the frame before is held to the mean and spread of the 3 x 3 rays about the pixel: what
+        // the surface has changed to is what they say.  In a still view it is the average of the frames so far, which the rays of a rough lobe
+        // that now and then find something bright would hold down to the dark of the many that do not.
+        if (ssr.traced.w < 0.5) {
+            float4 spread = HISTORY_SIGMAS * sqrt(max(moment / max(near, 1.0) - mean * mean, float4(0.0))) + 0.02;
+            earlier = clamp(earlier, mean - spread, mean + spread);
+        }
         filtered = lerp(earlier, filtered, ssr.history.w);
     }
     return filtered;
