@@ -513,7 +513,9 @@ Four things in a frame use it:
   table and the packed array of its material blocks, the optional parts of the lit program its members need),
   and answers the same groups again while the shapes, their states, the instance minimum, the winding of each
   record and the scope of each record are the same. A state that moved for another shape's sake finds the
-  states of this one unchanged and keeps the grouping.
+  states of this one unchanged and keeps the grouping. The order the groups and the shapes batching leaves
+  alone are drawn in (the blend and depth modes of each, then the lit program each needs) is kept with the
+  grouping while the program variants are the same, so a frame of the same shapes orders nothing.
 - The walk of the scene. Each renderable path keeps its entry (matrices, volume, corners, drawing) while its
   matrix is the object the transform cache handed over before, its state is the one it was made from and its
   volume answers the same corners. While ``generation()`` is the value the walk was made at, only a path whose
@@ -795,7 +797,12 @@ same units, the same program variant, the same pool, the same ``solid`` flag and
 same zones and light scope. The modelview matrix, the modelview of the frame before and the material index of every draw
 of the frame are written once into a texel buffer on unit 42 (nine ``RGBA32F`` texels a draw, :mod:`OpenGLContext.passes.drawruns`),
 and the vertex shader reads its draw's record by ``gl_DrawIDARB``. The normal matrix and the eye in model space are derived in
-the vertex shader, as for an instanced group. A run holds at most 2048 draws.
+the vertex shader, as for an instanced group. A run holds at most 2048 draws. What two neighbours must share is worked out
+once for a shape's plan (``Planned.run``), and the runs of a frame are kept while the sequence of those keys, with the zones
+that reach each shape, is the sequence of the frame before.
+
+The groups of a frame that has motion in its G-buffer ask the motion history where their members stood a frame ago together
+(``prepareGroupMotion``), not group by group.
 
 A frame is drawn one shape at a time where it picks, has scoped lights, local fog, clip planes, a baked light grid,
 culled faces or texture projectors, draws several views together or tessellated patches, has spent its upload budget, or

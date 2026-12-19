@@ -57,6 +57,22 @@ class TestFormingRuns:
         rows = [_planned(), _planned(), _planned(), _planned()]
         assert _runs(rows, apart=['a', 'a', 'b', 'b']) == [(0, 2), (2, 4)]
 
+    def test_a_row_holding_its_key_is_not_asked_for_it_again(self):
+        row = _planned()
+        row.run = ('held',)
+        assert drawruns.run_key(row) == ('held',)
+        row.run = None
+        assert drawruns.run_key(row) is None
+
+    def test_the_runs_of_keys_are_those_of_the_rows_they_are_made_from(self):
+        rows = [_planned(), _planned(), None, _planned(variant='v'), _planned(variant='v'), _planned(variant='v')]
+        keys = drawruns.run_keys(rows, apart=['a', 'a', 'a', 'a', 'b', 'b'])
+        assert keys[2] is None
+        assert drawruns.runs_of(keys) == _runs(rows, apart=['a', 'a', 'a', 'a', 'b', 'b']) == [(0, 2), (4, 6)]
+
+    def test_a_run_is_cut_at_the_most_draws_one_call_is_given(self):
+        assert drawruns.runs_of(['k'] * 5, most=2) == [(0, 2), (2, 4)]
+
     def test_a_row_the_frame_leaves_out_of_runs_ends_one(self):
         rows = [_planned(), _planned(), _planned(), _planned()]
         assert _runs(rows, allowed=[True, True, False, True]) == [(0, 2)]

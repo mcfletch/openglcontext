@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.scenegraph.particles import ParticleEmitter
-from OpenGLContext.scenegraph.particleswarm import SWARM_MINIMUM, Swarm, Swarms, swarms_of
+from OpenGLContext.scenegraph.particleswarm import ADDITIVE_SWARM_MINIMUM, SWARM_MINIMUM, Swarm, Swarms, swarms_of
 
 
 class Path:
@@ -49,7 +49,7 @@ class TestWhichEmittersGather:
         assert [each for each, _path in swarm._members] == emitters
 
     def test_fewer_than_the_minimum_are_drawn_each_by_itself(self):
-        given = records([flame() for _ in range(SWARM_MINIMUM - 1)])
+        given = records([flame(blending='alpha') for _ in range(SWARM_MINIMUM - 1)])
         assert Swarms().gather(given) == given
 
     def test_looks_that_differ_are_swarms_of_their_own(self):
@@ -84,6 +84,53 @@ class TestWhichEmittersGather:
         found = Swarms().gather([other] + records([flame() for _ in range(SWARM_MINIMUM)]))
         assert found[0] is other
         assert len(found) == 2
+
+    def test_a_pass_may_name_a_lower_minimum_for_additive_looks(self):
+        pair = [flame(blending='additive'), flame(blending='additive')]
+        assert ADDITIVE_SWARM_MINIMUM == len(pair)
+        assert isinstance(Swarms(additive_minimum=ADDITIVE_SWARM_MINIMUM).gather(records(pair))[0][1][5], Swarm)
+        assert len(Swarms().gather(records(pair))) == 2
+
+    def test_a_blended_look_needs_the_full_minimum_whatever_the_additive_one_is(self):
+        pair = [flame(blending='alpha'), flame(blending='alpha')]
+        given = records(pair)
+        assert Swarms(additive_minimum=ADDITIVE_SWARM_MINIMUM).gather(given) == given
+
+    def test_emitters_in_different_scopes_are_swarms_of_their_own(self):
+        emitters = [flame() for _ in range(2 * SWARM_MINIMUM)]
+        given = records(emitters)
+        scope = {id(pair[1][4]): index % 2 for index, pair in enumerate(given)}
+        found = Swarms().gather(given, scope=lambda path: scope[id(path)])
+        assert len(found) == 2
+        assert sorted(len(pair[1][5]._members) for pair in found) == [SWARM_MINIMUM, SWARM_MINIMUM]
+
+    def test_an_emitter_alone_in_its_scope_is_drawn_by_itself(self):
+        emitters = [flame() for _ in range(SWARM_MINIMUM + 1)]
+        given = records(emitters)
+        scope = {id(pair[1][4]): int(index == 0) for index, pair in enumerate(given)}
+        found = Swarms().gather(given, scope=lambda path: scope[id(path)])
+        drawn = [pair[1][5] for pair in found]
+        assert emitters[0] in drawn
+        swarms = [each for each in drawn if isinstance(each, Swarm)]
+        assert len(swarms) == 1 and len(swarms[0]._members) == SWARM_MINIMUM
+
+    def test_layer_entries_in_different_scopes_are_swarms_of_their_own(self):
+        emitters = [flame() for _ in range(2 * SWARM_MINIMUM)]
+        paths = [Path(float(index)) for index in range(len(emitters))]
+        entries = [(None, path, each) for path, each in zip(paths, emitters, strict=True)]
+        scope = {id(path): index % 2 for index, path in enumerate(paths)}
+        found = Swarms().gather_nodes(entries, scope=lambda path: scope[id(path)])
+        assert len(found) == 2 and all(isinstance(entry[2], Swarm) for entry in found)
+
+    def test_emitters_in_one_scope_gather_as_they_do_without_one(self):
+        given = records([flame() for _ in range(SWARM_MINIMUM)])
+        found = Swarms().gather(given, scope=lambda path: ())
+        assert isinstance(found[0][1][5], Swarm)
+
+    def test_a_pass_names_the_minimum_of_the_swarms_it_makes(self):
+        holder = type('Pass', (), {})()
+        assert swarms_of(holder, ADDITIVE_SWARM_MINIMUM).additive_minimum == ADDITIVE_SWARM_MINIMUM
+        assert swarms_of(type('Pass', (), {})()).additive_minimum == SWARM_MINIMUM
 
     def test_a_pass_has_the_swarms_it_made(self):
         holder = type('Pass', (), {})()

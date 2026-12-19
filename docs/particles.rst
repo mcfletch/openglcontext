@@ -444,10 +444,14 @@ emitter's place are its own. An emitter that is not ``enabled``, emits in its ow
 
 A look gets a swarm once four of its emitters (``SWARM_MINIMUM``) are drawn in one
 frame, and keeps it; a scene with fewer emitters of a look draws each by itself. The
+lit pass of the GL renderer forms the swarm of an additive look from two emitters
+(``ADDITIVE_SWARM_MINIMUM``), since additive particles add the same in any order. The
 swarm is drawn where a pass draws blended shapes, at the mean depth of its emitters. A
 blended look (``blending`` of ``alpha``) is therefore ordered against the blended
 surfaces around it by that depth, not by each emitter's; additive looks add the same in
-any order and are not affected. Particles in the air belong to the swarm and go on moving
+any order and are not affected. Emitters of one look that different ``ClipPlane`` nodes
+reach are in swarms of their own, each drawn under the planes that clip its members, and
+count toward the minimum separately. Particles in the air belong to the swarm and go on moving
 while the emitter that made them is out of view; ``burst_at`` and ``fire`` work as they
 do on an emitter on its own, and the particles join the swarm at the emitter's next draw.
 The step throttle above does not apply to a swarm, which is stepped at every draw in
