@@ -113,6 +113,9 @@ class ViewerOptions:
     ibl_intensity: Optional[float] = None
     #: The camera exposure a glTF scene is drawn at, in place of the one its light meter sets; None meters it.
     exposure: Optional[float] = None
+    #: Light with the environment panorama's sun as a directional light that casts shadows, and the sky without it as the
+    #: image-based light (:mod:`OpenGLContext.loaders.panoramasun`).
+    sun_light: bool = False
     #: Image-based environment: a cubemap face prefix, an equirectangular
     #: Radiance ``.hdr``, or a bundled HDRI name.  Reflected by metals and
     #: drawn as the skybox.

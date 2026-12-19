@@ -15,7 +15,7 @@ geometry, so the background and the objects lit by it share one response.
 import logging
 import os
 import weakref
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 from OpenGLContext.render import compat as render_compat
@@ -37,6 +37,9 @@ from OpenGLContext.render.device import (
 from OpenGLContext.scenegraph import bindable
 from OpenGLContext.loaders import background
 from OpenGLContext.render import draws
+
+if TYPE_CHECKING:
+    from OpenGLContext.loaders import panoramasun
 
 
 #: How the panorama is sampled: smooth, wrapping around the horizon and clamped at the poles.
@@ -163,6 +166,9 @@ class _HDRBackground(object):
 
     url = HDRURLField('url')
     exposure = field.newField('exposure', 'SFFloat', 1, 1.0)
+    #: Take the panorama's sun out of the light it registers (:mod:`OpenGLContext.loaders.panoramasun`): the scene is lit by
+    #: the sky without it, and :meth:`sunLightNode` is the sun as a directional light.
+    sunLight = field.newField('sunLight', 'SFBool', 1, False)
     bound = bindable.bound_field()
 
     # Load-thread / render-thread contract for _equirect and _render_data:
@@ -185,10 +191,49 @@ class _HDRBackground(object):
     # pairs belonging to whichever context is current.
     _stale_render_data: Optional[list[Any]] = None
 
+    # The panorama the sun was looked for in and what was found, None where it had no sun; replaced in one store.
+    _split: Optional[tuple[np.ndarray, Optional['panoramasun.SunSplit']]] = None
+
     @property
     def panorama(self) -> Optional[np.ndarray]:
-        """The decoded ``(H, W, 3)`` linear float32 panorama, or None before it has loaded"""
-        return self._equirect
+        """The ``(H, W, 3)`` linear float32 panorama the scene is lit and reflected by, or None before it has loaded.
+
+        The decoded panorama, or with ``sunLight`` the sky without its sun where it has one.  The sky drawn behind the scene is the
+        decoded panorama either way.
+        """
+        split = self.sunSplit()
+        return self._equirect if split is None else split.sky
+
+    def sunSplit(self) -> Optional['panoramasun.SunSplit']:
+        """The loaded panorama's sun and the sky without it, or None without ``sunLight``, before it loads or where it has no sun"""
+        image = self._equirect
+        if image is None or not self.sunLight:
+            return None
+        found = self._split
+        if found is None or found[0] is not image:
+            from OpenGLContext.loaders import panoramasun
+            found = self._split = (image, panoramasun.split_sun(image))
+        return found[1]
+
+    @property
+    def sun(self) -> Optional['panoramasun.Sun']:
+        """The panorama's sun, or None (:meth:`sunSplit`)"""
+        split = self.sunSplit()
+        return None if split is None else split.sun
+
+    def sunLightNode(self, intensity: float = 1.0, shadows: bool = True) -> Any:
+        """The sun as a ``DirectionalLight``, or None where there is no sun.
+
+        Its intensity is the sun's illuminance times ``intensity``, the scale the image-based light is drawn at
+        (``iblIntensity``), so the sun and the sky keep the share of the light they have in the panorama.  The application adds
+        it to its scene.
+        """
+        sun = self.sun
+        if sun is None:
+            return None
+        from OpenGLContext.scenegraph.basenodes import DirectionalLight
+        return DirectionalLight(direction=tuple(float(-v) for v in sun.direction), color=sun.colour,
+                                intensity=sun.illuminance * float(intensity), shadows=shadows)
 
     # -- loading -----------------------------------------------------------
     def loadBackground(self, url: Any, contexts: Any = ()) -> Any:
@@ -240,7 +285,7 @@ class _HDRBackground(object):
             if stale is None:
                 stale = self._stale_render_data = []
             stale.extend(compiled.items())
-        ibl.set_equirect_env(self._equirect, owner=self)
+        ibl.set_equirect_env(self.panorama, owner=self)
         for c_reference in contexts:
             c = c_reference()
             if c is not None:
@@ -425,6 +470,9 @@ class HDRBackground(_HDRBackground, binding.Bindable, nodetypes.Background, node
             OpenEXR ``.exr`` panorama (the latter with ``OpenGLContext[exr]``);
             the first that decodes is used. Loaded asynchronously and cached.
         exposure -- SFFloat multiplier on the sky's brightness (default 1.0).
+        sunLight -- SFBool: the panorama's sun is taken out of the light it
+            registers, and :meth:`sunLightNode` answers it as a directional
+            light (default FALSE).
         set_bind, isBound, bindTime -- X3D's binding (:mod:`vrml.x3d.binding`):
             the background on top of its scene's stack is the one drawn.
 

@@ -243,3 +243,57 @@ class _Path:
 
     def transformMatrix(self, **_):
         return np.identity(4, 'f')
+
+
+def _sunny(h=64, w=128):
+    """A dim sky with a small, very bright sun near the top of it."""
+    env = np.full((h, w, 3), (0.3, 0.4, 0.6), np.float32)
+    env[10:12, 40:42] = (50000.0, 45000.0, 40000.0)
+    return env
+
+
+class TestTheSunOfThePanorama:
+    """With ``sunLight`` the panorama's sun lights the scene as a directional light, and the sky without it as the environment."""
+
+    def test_without_sun_light_the_whole_panorama_is_the_environment(self):
+        image = _sunny()
+        bg = HDRBackground(image=image)
+        assert ibl.get_equirect_env().max() == pytest.approx(50000.0)
+        assert bg.sun is None and bg.sunLightNode() is None
+
+    def test_with_sun_light_the_sky_without_its_sun_is_the_environment(self):
+        bg = HDRBackground(sunLight=True, image=_sunny())
+        assert ibl.get_equirect_env().max() < 1.0
+        assert bg.panorama is ibl.get_equirect_env()
+        assert bg._equirect.max() == pytest.approx(50000.0)      # the sky drawn keeps its sun
+
+    def test_the_sun_is_a_directional_light_shining_from_it(self):
+        bg = HDRBackground(sunLight=True, image=_sunny())
+        light = bg.sunLightNode(intensity=2.0)
+        assert light.direction == pytest.approx(-bg.sun.direction)
+        assert light.intensity == pytest.approx(2.0 * bg.sun.illuminance)
+        assert light.color == pytest.approx(bg.sun.colour)
+        assert light.shadows
+
+    def test_a_panorama_with_no_sun_lights_as_it_is(self):
+        image = _panorama()
+        bg = HDRBackground(sunLight=True, image=image)
+        assert bg.sun is None and bg.sunLightNode() is None
+        assert bg.panorama is bg._equirect
+
+    def test_turning_sun_light_on_after_the_load_takes_the_sun_out(self):
+        bg = HDRBackground(image=_sunny())
+        assert bg.sun is None
+        bg.sunLight = True
+        assert bg.sun is not None and bg.panorama.max() < 1.0
+        ibl.follow_background(bg)
+        assert ibl.get_equirect_env().max() < 1.0
+
+    def test_a_new_panorama_is_searched_for_its_own_sun(self):
+        bg = HDRBackground(sunLight=True, image=_sunny())
+        first = bg.sun
+        moved = _sunny()
+        moved[10:12, 40:42] = 0.3
+        moved[20:22, 90:92] = 50000.0
+        bg.setImage(moved)
+        assert bg.sun is not None and not np.allclose(bg.sun.direction, first.direction)

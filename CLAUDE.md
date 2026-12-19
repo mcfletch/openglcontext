@@ -256,6 +256,8 @@ OpenGLContext/
 │   │                 # .exr) and one decode for all of them -- docs/pbr.rst
 │   ├── hdr.py        # Radiance .hdr read and written (save_hdr) -- no GL
 │   ├── probegridfile.py  # The baked light-probe grid file, irradiance or
+│   ├── panoramasun.py  # A panorama's sun as a directional light and the
+│   │                 # sky without it (split_sun) -- no GL -- docs/pbr.rst#pbr-panorama-sun
 │   │                 # visibility records as half floats -- no GL
 │   │                 # -- docs/probegrid.rst#probegrid-file
 │   ├── notices.py    # A file's copyright and licence notices, as Notice

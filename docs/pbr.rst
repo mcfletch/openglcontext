@@ -908,6 +908,45 @@ light the scene.
 .. _pbr-dusk-sky:
 
 A generated sky
+.. _pbr-panorama-sun:
+
+The sun of a panorama
+~~~~~~~~~~~~~~~~~~~~~
+
+A photographed sky holds much of its light in its sun: the sunflowers panorama
+of the glTF research scenes holds half of it within a degree of the sun. In the
+image-based light that sun casts no shadow, and a traced ray finds it so seldom
+that its light arrives as scattered bright samples. With ``sunLight`` set, an
+``HDRBackground`` lights the scene with the sky without its sun, and
+``sunLightNode(intensity)`` returns the sun as a ``DirectionalLight`` that casts
+shadows, or None where the panorama has no sun, for the application to add to
+its scene:
+
+.. code-block:: python
+
+   sky = HDRBackground(sunLight=True, image=pixels)
+   sun = sky.sunLightNode(intensity=1.0)    # the context's iblIntensity
+   scene.children.append(sky)
+   if sun is not None:
+       scene.children.append(sun)
+
+The light's intensity is the sun's illuminance, in the panorama's units, times
+``intensity``, which is the scale the image-based light is drawn at; the sun
+and the sky then keep the shares of the light they have in the panorama. The
+sky drawn behind the scene keeps its sun. ``sunSplit()`` and ``sun`` give the
+sun found (:class:`~OpenGLContext.loaders.panoramasun.Sun`: its direction,
+illuminance, colour and angular radius) and the sky left.
+
+:func:`OpenGLContext.loaders.panoramasun.split_sun` does the finding. A source is
+a sun where its brightest texel is 100 times the panorama's median luminance or
+more, where the texels that bright within 3 degrees of it hold 90 per cent of
+the bright light within 9 degrees, and where it gives a plane facing it at least
+10 per cent of the light the whole panorama does. A bright strip of studio
+lights or a bright horizon is not one, and a panorama with no sun is used as it
+is. Its texels are filled with the mean of the sky between 3 and 6 degrees from
+it. Finding the sun of a 2048-texel-wide panorama takes about 0.15 s, on the
+thread that installs the image.
+
 ~~~~~~~~~~~~~~~
 
 ``OpenGLContext.scenegraph.dusksky`` makes a panorama for an ``HDRBackground`` from NumPy, with no file:

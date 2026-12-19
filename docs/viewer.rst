@@ -260,6 +260,14 @@ The window
 ~~~~~~~~~~
 
 ``oglc-view`` opens full screen. The :ref:`developer overlay <hud-debug>`
+``--sun-light`` takes the sun out of an ``--environment`` panorama: the sun
+lights the scene as a directional light that casts shadows, at the panorama's
+illuminance times ``--ibl-intensity``, and the sky without it is the
+image-based light. The sky drawn behind the scene keeps its sun. An interior
+lit through its windows needs it, since the environment's own light is not
+occluded and its sun casts no shadow. A panorama with no sun lights as it is
+(:ref:`pbr-panorama-sun`).
+
 starts hidden; :kbd:`Alt`+:kbd:`f` shows it.
 
 .. code-block:: bash
@@ -738,7 +746,7 @@ so each flag and its field share one default. The fields, by group:
   ``look_at``;
 - lighting and environment: ``lights``, ``point_lights`` (a tuple of
   ``PlacedLight``), ``shadows``, ``ibl_intensity``, ``environment``,
-  ``background``;
+  ``sun_light``, ``background``, ``exposure``;
 - animation: ``animate``, ``animation``, ``anim_time``, ``turntable``,
   ``no_rotate``;
 - ``physics``;
