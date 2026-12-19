@@ -6111,7 +6111,7 @@ class WebGPUPass:
             static.deformed = (geometry, geometry.deform_version)
         appearance = shape.appearance or None
         material = pbrpass.drawn_material(appearance, geometry, back)
-        factors = pbrpass._material_factors(material)
+        factors = webgpuprepare.factors_of(material)
         opacity = self.opacity(appearance)
         maps = self.map_textures(device, material, static)
         mapping = texturemapping.texture_mapping(appearance, geometry)
