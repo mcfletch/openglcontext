@@ -357,3 +357,50 @@ class TestTheDigestOfAPicture:
         monkeypatch.setattr(webgpuprepare.hashlib, 'blake2b', noting)
         webgpuprepare.digest_of(np.ones((1024, 1100, 4), dtype=np.uint8))
         assert any(name.startswith('texel-digest') for name in names)
+
+
+class TestMaterialFactors:
+    """The factors of a PhysicalMaterial are made once for the node and again where a field of it or of an extension it holds is set."""
+
+    @pytest.fixture
+    def counted(self, monkeypatch):
+        from OpenGLContext.passes import pbrpass
+
+        made = []
+        real = pbrpass._material_factors
+        monkeypatch.setattr(pbrpass, '_material_factors', lambda material: made.append(material) or real(material))
+        return made
+
+    def test_the_shapes_of_one_material_share_its_factors(self, counted):
+        material = PhysicalMaterial(metallic=0.25)
+        first = webgpuprepare.factors_of(material)
+        assert webgpuprepare.factors_of(material) is first
+        assert len(counted) == 1 and first['metallic'] == 0.25
+
+    def test_a_field_that_was_set_makes_them_again(self, counted):
+        material = PhysicalMaterial(metallic=0.25)
+        webgpuprepare.factors_of(material)
+        material.metallic = 0.75
+        assert webgpuprepare.factors_of(material)['metallic'] == 0.75
+        assert len(counted) == 2
+
+    def test_a_field_of_an_extension_that_was_set_makes_them_again(self, counted):
+        material = PhysicalMaterial(clearcoat=0.5)
+        webgpuprepare.factors_of(material)
+        material.clearcoatRoughness = 0.6
+        assert webgpuprepare.factors_of(material)['clearcoat_roughness'] == pytest.approx(0.6)
+        assert len(counted) == 2
+
+    def test_a_material_that_is_not_physical_is_made_each_time(self, counted):
+        material = basenodes.Material(diffuseColor=(1.0, 0.0, 0.0))
+        webgpuprepare.factors_of(material)
+        webgpuprepare.factors_of(material)
+        assert len(counted) == 2
+
+    def test_prepare_makes_them_ahead_of_the_frame(self, counted):
+        _transform, shape, _texture = tile()
+        webgpuprepare.prepare(shape)
+        material = shape.appearance.material
+        made = len(counted)
+        assert made and webgpuprepare.factors_of(material) is webgpuprepare.factors_of(material)
+        assert len(counted) == made
