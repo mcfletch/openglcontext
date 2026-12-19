@@ -1195,19 +1195,6 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         self._lights_off = int(mask)
         frameblocks.set_lights_off(self._lights_off, before=self.flushDraws)
 
-    def set_instance_world(self, enabled: bool, program: Optional[int] = None) -> bool:
-        """Have the depth program read each instance as a world matrix and place it by the program's modelview; False where it cannot.
-
-        Off, the per-instance matrix is the modelview itself.
-        """
-        if program is None:
-            program = self.program
-        loc = self._get_location('instanceWorld', program)
-        if loc == -1:
-            return False
-        self.setters.int(loc, 1 if enabled else 0)
-        return True
-
     def set_instancing(self, enabled: bool, program: Optional[int] = None) -> None:
         """Toggle the shader's per-instance path (instanced model + object id).
 
