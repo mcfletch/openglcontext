@@ -1506,7 +1506,7 @@ long as the rest, up to 250 ms (``LOADING_STRETCH`` times the slice).  A glTF sc
 of its own, is drawn in under half a minute.
 
 In the loading phase, worker threads (``webgpuprepare.Ahead``, up to four) decode and digest the pictures of 128 by 128 texels or more
-(``LARGE_PICTURE``), and pack and bound the static meshes of 4,096 vertices or more (``LARGE_MESH``).  Half of each slice, at most, goes to
+(``LARGE_PICTURE``) and count the alpha values of those with a non-opaque texel (the histogram the ray tracer's alpha test reads), and pack and bound the static meshes of 4,096 vertices or more (``LARGE_MESH``).  Half of each slice, at most, goes to
 asking the shapes what they read.  A frame builds a shape when its pictures and triangles are ready: it waits for the first shape it makes,
 and for the others only while its slice lasts.  Smaller meshes and pictures are read by the frame, which takes it no longer than handing
 them over would.
