@@ -2514,7 +2514,7 @@ The G-buffer pass
     1       RG16F      the view-space shading normal, octahedral (``shaders/slang/_octahedral.slang``)
     2       RGBA8      roughness, metallic, surface class / 255 (1 opaque, 5 planar reflector), base colour luminance
     3       RGBA16F    the image-based diffuse light the surface reflects, before occlusion
-    4       RGBA16F    the image-based specular light it reflects, before occlusion
+    4       RGBA16F    the image-based specular light it reflects, before occlusion, and in alpha the luminance of the environment's irradiance on the surface
     5       RGBA8      what the specular lobe multiplies the radiance arriving along the reflection by
     ======  =========  ====================================================================
 

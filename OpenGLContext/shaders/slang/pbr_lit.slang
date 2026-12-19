@@ -90,7 +90,7 @@ LitGBufferOutput lit_gbuffer_output(float4 shaded) {
     result.normal = float4(g_normal, 0.0, 1.0);
     result.surface = g_surface;
     result.diffuse = float4(g_diffuse, g_diffuse_share);
-    result.specular = float4(g_specular, 1.0);
+    result.specular = float4(g_specular, g_irradiance);
     result.weight = float4(g_weight, 1.0);
     return result;
 }
@@ -148,7 +148,7 @@ GBufferOutput gbuffer_output() {
     result.normal = float4(g_normal, 0.0, 1.0);
     result.surface = g_surface;
     result.diffuse = float4(g_diffuse, g_diffuse_share);
-    result.specular = float4(g_specular, 1.0);
+    result.specular = float4(g_specular, g_irradiance);
     result.weight = float4(g_weight, 1.0);
     return result;
 }

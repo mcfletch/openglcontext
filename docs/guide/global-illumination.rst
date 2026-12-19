@@ -263,8 +263,10 @@ estimates around the pixel plus a slack.
    :caption: OpenGLContext/shaders/slang/ssgi_apply.slang, the correction
 
 The first excerpt shows a pixel no lit draw wrote (surface class 0), which keeps its colour. In the second, ``colour - coverage * ambient``
-removes the covered share of the environment's light, and ``diffuse_colour * found.rgb`` adds the light of what is in the pixel's view. The second
-target, :math:`(1 - \text{coverage}) \cdot \text{ambient}`, is what ambient occlusion goes on to scale.
+removes the covered share of the environment's light, and ``gathered``, the diffuse colour times ``found.rgb``, adds the light of what is in the
+pixel's view. The second target, :math:`(1 - \text{coverage}) \cdot \text{ambient}`, is what ambient occlusion goes on to scale. Where the
+estimates are traced, ``keep`` is the light they found over the environment's irradiance on the surface (the alpha the lit pass writes beside
+the specular light), and the environment's specular light the reflections left is scaled by it: the third target is what is left of it.
 
 The Python is ``OpenGLContext/passes/webgpugi.py`` (``WebGPUGI.apply``) for Vulkan and WebGPU and ``OpenGLContext/passes/screenspacegi.py``
 (``ScreenSpaceGI``, GLSL ``ssgi_*.frag``) for GL. The Slang modules share the uniform block of ``_ssgi.slang``. The first frame and a frame

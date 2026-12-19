@@ -343,6 +343,8 @@ fn _S8() -> vec3<f32>
 
 var<private> g_specular_0 : vec3<f32>;
 
+var<private> g_irradiance_0 : f32;
+
 fn _S9() -> vec3<f32>
 {
     return vec3<f32>(0.0f);
@@ -374,6 +376,7 @@ fn depth_reset_vertex(@builtin(vertex_index) index_0 : u32) -> vertexOutput_0
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S11 : vertexOutput_0 = vertexOutput_0( vec4<f32>(vec2<f32>(f32((((index_0 << (u32(1)))) & (u32(2)))), f32((index_0 & (u32(2))))) * vec2<f32>(2.0f) - vec2<f32>(1.0f), 1.0f, 1.0f) );
     return _S11;
@@ -408,6 +411,7 @@ fn fill_fragment() -> pixelOutput_0
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S13 : pixelOutput_0 = pixelOutput_0( frame_0.fill_0 );
     return _S13;
@@ -992,6 +996,7 @@ fn vertex_main( _S67 : vertexInput_0) -> VertexOutput_0
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return place_0(plain_input_0(_S68), u32(0));
 }
@@ -1033,6 +1038,7 @@ fn vertex_mapped( _S70 : vertexInput_1) -> VertexOutput_0
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return place_0(_S71, u32(0));
 }
@@ -1094,6 +1100,7 @@ fn vertex_sprite( _S75 : vertexInput_2, @builtin(vertex_index) corner_2 : u32) -
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return squared_0(place_0(plain_input_0(_S76), u32(0)), corner_2);
 }
@@ -1135,6 +1142,7 @@ fn vertex_sprite_mapped( _S78 : vertexInput_3, @builtin(vertex_index) corner_3 :
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return squared_0(place_0(_S79, u32(0)), corner_3);
 }
@@ -1264,6 +1272,7 @@ fn vertex_instanced( _S95 : vertexInput_4, @builtin(instance_index) instance_2 :
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return place_1(plain_input_0(_S96), instance_2, instance_2);
 }
@@ -1305,6 +1314,7 @@ fn vertex_instanced_mapped( _S98 : vertexInput_5, @builtin(instance_index) insta
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return place_1(_S99, instance_3, instance_3);
 }
@@ -1342,6 +1352,7 @@ fn vertex_pick( _S101 : vertexInput_6, @builtin(instance_index) instance_4 : u32
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return place_0(plain_input_0(_S102), instance_4);
 }
@@ -1383,6 +1394,7 @@ fn vertex_pick_mapped( _S104 : vertexInput_7, @builtin(instance_index) instance_
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return place_0(_S105, instance_5);
 }
@@ -1495,6 +1507,7 @@ fn vertex_skinned( _S118 : vertexInput_8) -> VertexOutput_0
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return place_0(pose_of_0(_S119), u32(0));
 }
@@ -1553,6 +1566,7 @@ fn vertex_skinned_instanced( _S125 : vertexInput_9, @builtin(instance_index) ins
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return place_1(pose_of_1(_S126, instance_6), instance_6, instance_6);
 }
@@ -1596,6 +1610,7 @@ fn vertex_skinned_pick( _S128 : vertexInput_10, @builtin(instance_index) instanc
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return place_0(pose_of_0(_S129), instance_7);
 }
@@ -1697,6 +1712,7 @@ fn vertex_wire_skinned_lines(@builtin(vertex_index) index_1 : u32, @builtin(inst
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return wire_posed_vertex_0(face_3, (index_1 / u32(2) + index_1 % u32(2)) % u32(3));
 }
@@ -1725,6 +1741,7 @@ fn vertex_wire_skinned_points(@builtin(vertex_index) index_2 : u32, @builtin(ins
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return wire_posed_vertex_0(face_4, index_2);
 }
@@ -1769,6 +1786,7 @@ fn vertex_wire_lines(@builtin(vertex_index) index_3 : u32, @builtin(instance_ind
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return wire_vertex_0(face_7, (index_3 / u32(2) + index_3 % u32(2)) % u32(3));
 }
@@ -1797,6 +1815,7 @@ fn vertex_wire_points(@builtin(vertex_index) index_4 : u32, @builtin(instance_in
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return wire_vertex_0(face_8, index_4);
 }
@@ -1844,6 +1863,7 @@ fn background_vertex( _S136 : vertexInput_11) -> BackgroundOutput_0
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var result_7 : BackgroundOutput_0;
     result_7.clip_4 = far_clip_0(_S136.position_24);
@@ -2046,6 +2066,7 @@ fn background_fragment( _S148 : pixelInput_0, @invariant @builtin(position) clip
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S150 : pixelOutput_1 = pixelOutput_1( vec4<f32>(displayed_x3d_0(_S148.color_24), object_0.base_color_0.w) );
     return _S150;
@@ -2087,6 +2108,7 @@ fn face_vertex( _S151 : vertexInput_12) -> FaceOutput_0
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var result_8 : FaceOutput_0;
     result_8.clip_6 = far_clip_0(_S151.position_25);
@@ -2128,6 +2150,7 @@ fn face_fragment( _S153 : pixelInput_1, @invariant @builtin(position) clip_7 : v
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var texel_0 : vec4<f32> = (textureSample((base_texture_0), (base_sampler_0), (_S153.uv_21)));
     var _S155 : pixelOutput_2 = pixelOutput_2( vec4<f32>(displayed_x3d_0(texel_0.xyz), texel_0.w) );
@@ -2169,6 +2192,7 @@ fn panorama_vertex( _S156 : vertexInput_13) -> PanoramaOutput_0
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var result_9 : PanoramaOutput_0;
     result_9.clip_8 = far_clip_0(_S156.position_26);
@@ -2216,6 +2240,7 @@ fn panorama_fragment( _S158 : pixelInput_2, @invariant @builtin(position) clip_9
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var d_1 : vec3<f32> = normalize(_S158.direction_5);
     var color_25 : vec3<f32> = (textureSample((base_texture_0), (base_sampler_0), (vec2<f32>(atan2(d_1.z, d_1.x) * 0.15915490686893463f + 0.5f, acos(clamp(d_1.y, -1.0f, 1.0f)) * 0.31830987334251404f)))).xyz * vec3<f32>(object_0.params_0.x);
@@ -2278,6 +2303,7 @@ fn line_vertex( _S161 : vertexInput_14) -> LineOutput_0
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var placed_2 : vec4<f32> = (((vec4<f32>(_S161.position_27, 1.0f)) * (mat4x4<f32>(object_0.model_view_0.data_0[i32(0)][i32(0)], object_0.model_view_0.data_0[i32(1)][i32(0)], object_0.model_view_0.data_0[i32(2)][i32(0)], object_0.model_view_0.data_0[i32(3)][i32(0)], object_0.model_view_0.data_0[i32(0)][i32(1)], object_0.model_view_0.data_0[i32(1)][i32(1)], object_0.model_view_0.data_0[i32(2)][i32(1)], object_0.model_view_0.data_0[i32(3)][i32(1)], object_0.model_view_0.data_0[i32(0)][i32(2)], object_0.model_view_0.data_0[i32(1)][i32(2)], object_0.model_view_0.data_0[i32(2)][i32(2)], object_0.model_view_0.data_0[i32(3)][i32(2)], object_0.model_view_0.data_0[i32(0)][i32(3)], object_0.model_view_0.data_0[i32(1)][i32(3)], object_0.model_view_0.data_0[i32(2)][i32(3)], object_0.model_view_0.data_0[i32(3)][i32(3)]))));
     var result_10 : LineOutput_0;
@@ -2324,6 +2350,7 @@ fn point_vertex( _S163 : vertexInput_15, @builtin(vertex_index) corner_10 : u32)
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var result_11 : LineOutput_0;
     result_11.clip_10 = point_square_0(corner_10, _S163.position_29);
@@ -2494,6 +2521,7 @@ fn line_fragment( _S169 : pixelInput_3, @invariant @builtin(position) clip_11 : 
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     if(((FEATURES_0 & (u32(1)))) != u32(0))
     {
@@ -2548,6 +2576,7 @@ fn shadow_vertex( _S173 : vertexInput_16) -> vertexOutput_1
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S175 : vertexOutput_1 = vertexOutput_1( caster_clip_0(_S173.position_31) );
     return _S175;
@@ -2587,6 +2616,7 @@ fn shadow_instanced_vertex( _S176 : vertexInput_17, @builtin(instance_index) ins
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S178 : CasterView_std430_0 = caster_views_0[instance_8];
     var _S179 : vertexOutput_2 = vertexOutput_2( (((vec4<f32>(_S176.position_32, 1.0f)) * ((((mat4x4<f32>(_S178.view_0.data_2[i32(0)][i32(0)], _S178.view_0.data_2[i32(1)][i32(0)], _S178.view_0.data_2[i32(2)][i32(0)], _S178.view_0.data_2[i32(3)][i32(0)], _S178.view_0.data_2[i32(0)][i32(1)], _S178.view_0.data_2[i32(1)][i32(1)], _S178.view_0.data_2[i32(2)][i32(1)], _S178.view_0.data_2[i32(3)][i32(1)], _S178.view_0.data_2[i32(0)][i32(2)], _S178.view_0.data_2[i32(1)][i32(2)], _S178.view_0.data_2[i32(2)][i32(2)], _S178.view_0.data_2[i32(3)][i32(2)], _S178.view_0.data_2[i32(0)][i32(3)], _S178.view_0.data_2[i32(1)][i32(3)], _S178.view_0.data_2[i32(2)][i32(3)], _S178.view_0.data_2[i32(3)][i32(3)])) * (mat4x4<f32>(frame_0.projection_0.data_0[i32(0)][i32(0)], frame_0.projection_0.data_0[i32(1)][i32(0)], frame_0.projection_0.data_0[i32(2)][i32(0)], frame_0.projection_0.data_0[i32(3)][i32(0)], frame_0.projection_0.data_0[i32(0)][i32(1)], frame_0.projection_0.data_0[i32(1)][i32(1)], frame_0.projection_0.data_0[i32(2)][i32(1)], frame_0.projection_0.data_0[i32(3)][i32(1)], frame_0.projection_0.data_0[i32(0)][i32(2)], frame_0.projection_0.data_0[i32(1)][i32(2)], frame_0.projection_0.data_0[i32(2)][i32(2)], frame_0.projection_0.data_0[i32(3)][i32(2)], frame_0.projection_0.data_0[i32(0)][i32(3)], frame_0.projection_0.data_0[i32(1)][i32(3)], frame_0.projection_0.data_0[i32(2)][i32(3)], frame_0.projection_0.data_0[i32(3)][i32(3)]))))))) );
@@ -2629,6 +2659,7 @@ fn shadow_skinned_instanced_vertex( _S180 : vertexInput_18, @builtin(instance_in
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var record_0 : CasterView_std430_0 = caster_views_0[instance_9];
     var _S182 : f32 = record_0.joint_0.x;
@@ -2690,6 +2721,7 @@ fn shadow_skinned_vertex( _S184 : vertexInput_19) -> vertexOutput_4
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S186 : vertexOutput_4 = vertexOutput_4( caster_clip_0(posed_position_0(_S184.position_35, _S184.joints_10, _S184.weights_10)) );
     return _S186;
@@ -2729,6 +2761,7 @@ fn shadow_waved_vertex( _S187 : vertexInput_20) -> vertexOutput_5
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var state_3 : u32 = u32(object_0.scope_0.y + 0.5f);
     var _S189 : vertexOutput_5 = vertexOutput_5( caster_clip_0(waved_0(_S187.position_36, vec3<f32>(0.0f, 1.0f, 0.0f), draw_states_0[state_3].wave0_0, draw_states_0[state_3].wave1_0, draw_states_0[state_3].wave2_0, draw_states_0[state_3].wave3_0).position_5) );
@@ -2778,6 +2811,7 @@ fn shadow_clipped_vertex( _S190 : vertexInput_21) -> ShadowClipped_0
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return shadow_clipped_0(_S190.position_38);
 }
@@ -2813,6 +2847,7 @@ fn shadow_skinned_clipped_vertex( _S192 : vertexInput_22) -> ShadowClipped_0
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return shadow_clipped_0(posed_position_0(_S192.position_39, _S192.joints_11, _S192.weights_11));
 }
@@ -2846,6 +2881,7 @@ fn shadow_clipped_fragment( _S194 : pixelInput_4, @invariant @builtin(position) 
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S196 : u32 = u32(object_0.scope_0.y + 0.5f);
     clip_by_planes_1(_S196, u32(draw_states_0[_S196].flags_1.z + 0.5f), _S194.local_7);
@@ -2886,6 +2922,7 @@ fn shadow_point_vertex( _S197 : vertexInput_23, @builtin(vertex_index) corner_11
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S199 : vertexOutput_6 = vertexOutput_6( point_square_0(corner_11, _S197.position_40) );
     return _S199;
@@ -2925,6 +2962,7 @@ fn pick_line_vertex( _S200 : vertexInput_24) -> vertexOutput_7
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S202 : vertexOutput_7 = vertexOutput_7( caster_clip_0(_S200.position_41) );
     return _S202;
@@ -2964,6 +3002,7 @@ fn pick_point_vertex( _S203 : vertexInput_25, @builtin(vertex_index) corner_12 :
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S205 : vertexOutput_8 = vertexOutput_8( point_square_0(corner_12, _S203.position_42) );
     return _S205;
@@ -3014,6 +3053,7 @@ fn vertex_motion( _S206 : vertexInput_26, @builtin(instance_index) instance_10 :
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return with_previous_0(place_0(plain_input_0(_S207), instance_10), mat4x4<f32>(motion_table_0[u32(2) + instance_10].data_2[i32(0)][i32(0)], motion_table_0[u32(2) + instance_10].data_2[i32(1)][i32(0)], motion_table_0[u32(2) + instance_10].data_2[i32(2)][i32(0)], motion_table_0[u32(2) + instance_10].data_2[i32(3)][i32(0)], motion_table_0[u32(2) + instance_10].data_2[i32(0)][i32(1)], motion_table_0[u32(2) + instance_10].data_2[i32(1)][i32(1)], motion_table_0[u32(2) + instance_10].data_2[i32(2)][i32(1)], motion_table_0[u32(2) + instance_10].data_2[i32(3)][i32(1)], motion_table_0[u32(2) + instance_10].data_2[i32(0)][i32(2)], motion_table_0[u32(2) + instance_10].data_2[i32(1)][i32(2)], motion_table_0[u32(2) + instance_10].data_2[i32(2)][i32(2)], motion_table_0[u32(2) + instance_10].data_2[i32(3)][i32(2)], motion_table_0[u32(2) + instance_10].data_2[i32(0)][i32(3)], motion_table_0[u32(2) + instance_10].data_2[i32(1)][i32(3)], motion_table_0[u32(2) + instance_10].data_2[i32(2)][i32(3)], motion_table_0[u32(2) + instance_10].data_2[i32(3)][i32(3)]), _S206.position_45);
 }
@@ -3055,6 +3095,7 @@ fn vertex_motion_mapped( _S209 : vertexInput_27, @builtin(instance_index) instan
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return with_previous_0(place_0(_S210, instance_11), mat4x4<f32>(motion_table_0[u32(2) + instance_11].data_2[i32(0)][i32(0)], motion_table_0[u32(2) + instance_11].data_2[i32(1)][i32(0)], motion_table_0[u32(2) + instance_11].data_2[i32(2)][i32(0)], motion_table_0[u32(2) + instance_11].data_2[i32(3)][i32(0)], motion_table_0[u32(2) + instance_11].data_2[i32(0)][i32(1)], motion_table_0[u32(2) + instance_11].data_2[i32(1)][i32(1)], motion_table_0[u32(2) + instance_11].data_2[i32(2)][i32(1)], motion_table_0[u32(2) + instance_11].data_2[i32(3)][i32(1)], motion_table_0[u32(2) + instance_11].data_2[i32(0)][i32(2)], motion_table_0[u32(2) + instance_11].data_2[i32(1)][i32(2)], motion_table_0[u32(2) + instance_11].data_2[i32(2)][i32(2)], motion_table_0[u32(2) + instance_11].data_2[i32(3)][i32(2)], motion_table_0[u32(2) + instance_11].data_2[i32(0)][i32(3)], motion_table_0[u32(2) + instance_11].data_2[i32(1)][i32(3)], motion_table_0[u32(2) + instance_11].data_2[i32(2)][i32(3)], motion_table_0[u32(2) + instance_11].data_2[i32(3)][i32(3)]), _S209.position_46);
 }
@@ -3121,6 +3162,7 @@ fn vertex_motion_skinned( _S222 : vertexInput_28, @builtin(instance_index) insta
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return with_previous_0(place_0(pose_of_0(_S223), instance_12), mat4x4<f32>(motion_table_0[u32(2) + instance_12].data_2[i32(0)][i32(0)], motion_table_0[u32(2) + instance_12].data_2[i32(1)][i32(0)], motion_table_0[u32(2) + instance_12].data_2[i32(2)][i32(0)], motion_table_0[u32(2) + instance_12].data_2[i32(3)][i32(0)], motion_table_0[u32(2) + instance_12].data_2[i32(0)][i32(1)], motion_table_0[u32(2) + instance_12].data_2[i32(1)][i32(1)], motion_table_0[u32(2) + instance_12].data_2[i32(2)][i32(1)], motion_table_0[u32(2) + instance_12].data_2[i32(3)][i32(1)], motion_table_0[u32(2) + instance_12].data_2[i32(0)][i32(2)], motion_table_0[u32(2) + instance_12].data_2[i32(1)][i32(2)], motion_table_0[u32(2) + instance_12].data_2[i32(2)][i32(2)], motion_table_0[u32(2) + instance_12].data_2[i32(3)][i32(2)], motion_table_0[u32(2) + instance_12].data_2[i32(0)][i32(3)], motion_table_0[u32(2) + instance_12].data_2[i32(1)][i32(3)], motion_table_0[u32(2) + instance_12].data_2[i32(2)][i32(3)], motion_table_0[u32(2) + instance_12].data_2[i32(3)][i32(3)]), previous_pose_0(_S223));
 }
@@ -3158,6 +3200,7 @@ fn vertex_motion_instanced( _S225 : vertexInput_29, @builtin(instance_index) ins
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return with_previous_0(place_1(plain_input_0(_S226), instance_13, instance_13), mat4x4<f32>(instance_before_0[instance_13].data_2[i32(0)][i32(0)], instance_before_0[instance_13].data_2[i32(1)][i32(0)], instance_before_0[instance_13].data_2[i32(2)][i32(0)], instance_before_0[instance_13].data_2[i32(3)][i32(0)], instance_before_0[instance_13].data_2[i32(0)][i32(1)], instance_before_0[instance_13].data_2[i32(1)][i32(1)], instance_before_0[instance_13].data_2[i32(2)][i32(1)], instance_before_0[instance_13].data_2[i32(3)][i32(1)], instance_before_0[instance_13].data_2[i32(0)][i32(2)], instance_before_0[instance_13].data_2[i32(1)][i32(2)], instance_before_0[instance_13].data_2[i32(2)][i32(2)], instance_before_0[instance_13].data_2[i32(3)][i32(2)], instance_before_0[instance_13].data_2[i32(0)][i32(3)], instance_before_0[instance_13].data_2[i32(1)][i32(3)], instance_before_0[instance_13].data_2[i32(2)][i32(3)], instance_before_0[instance_13].data_2[i32(3)][i32(3)]), _S225.position_48);
 }
@@ -3199,6 +3242,7 @@ fn vertex_motion_instanced_mapped( _S228 : vertexInput_30, @builtin(instance_ind
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return with_previous_0(place_1(_S229, instance_14, instance_14), mat4x4<f32>(instance_before_0[instance_14].data_2[i32(0)][i32(0)], instance_before_0[instance_14].data_2[i32(1)][i32(0)], instance_before_0[instance_14].data_2[i32(2)][i32(0)], instance_before_0[instance_14].data_2[i32(3)][i32(0)], instance_before_0[instance_14].data_2[i32(0)][i32(1)], instance_before_0[instance_14].data_2[i32(1)][i32(1)], instance_before_0[instance_14].data_2[i32(2)][i32(1)], instance_before_0[instance_14].data_2[i32(3)][i32(1)], instance_before_0[instance_14].data_2[i32(0)][i32(2)], instance_before_0[instance_14].data_2[i32(1)][i32(2)], instance_before_0[instance_14].data_2[i32(2)][i32(2)], instance_before_0[instance_14].data_2[i32(3)][i32(2)], instance_before_0[instance_14].data_2[i32(0)][i32(3)], instance_before_0[instance_14].data_2[i32(1)][i32(3)], instance_before_0[instance_14].data_2[i32(2)][i32(3)], instance_before_0[instance_14].data_2[i32(3)][i32(3)]), _S228.position_49);
 }
@@ -3252,6 +3296,7 @@ fn vertex_motion_skinned_instanced( _S234 : vertexInput_31, @builtin(instance_in
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return with_previous_0(place_1(pose_of_1(_S235, instance_15), instance_15, instance_15), mat4x4<f32>(instance_before_0[instance_15].data_2[i32(0)][i32(0)], instance_before_0[instance_15].data_2[i32(1)][i32(0)], instance_before_0[instance_15].data_2[i32(2)][i32(0)], instance_before_0[instance_15].data_2[i32(3)][i32(0)], instance_before_0[instance_15].data_2[i32(0)][i32(1)], instance_before_0[instance_15].data_2[i32(1)][i32(1)], instance_before_0[instance_15].data_2[i32(2)][i32(1)], instance_before_0[instance_15].data_2[i32(3)][i32(1)], instance_before_0[instance_15].data_2[i32(0)][i32(2)], instance_before_0[instance_15].data_2[i32(1)][i32(2)], instance_before_0[instance_15].data_2[i32(2)][i32(2)], instance_before_0[instance_15].data_2[i32(3)][i32(2)], instance_before_0[instance_15].data_2[i32(0)][i32(3)], instance_before_0[instance_15].data_2[i32(1)][i32(3)], instance_before_0[instance_15].data_2[i32(2)][i32(3)], instance_before_0[instance_15].data_2[i32(3)][i32(3)]), previous_pose_1(_S235, instance_15));
 }
@@ -3290,6 +3335,7 @@ fn vertex_motion_wire_lines(@builtin(vertex_index) index_6 : u32, @builtin(insta
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return wire_motion_0(index_6 / u32(6), wire_line_corner_0(index_6), instance_17);
 }
@@ -3318,6 +3364,7 @@ fn vertex_motion_wire_points(@builtin(vertex_index) index_7 : u32, @builtin(inst
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return wire_motion_0(index_7 / u32(3), index_7 % u32(3), instance_18);
 }
@@ -3364,6 +3411,7 @@ fn vertex_motion_wire_skinned_lines(@builtin(vertex_index) index_8 : u32, @built
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return wire_skinned_motion_0(index_8 / u32(6), wire_line_corner_0(index_8), instance_20);
 }
@@ -3392,6 +3440,7 @@ fn vertex_motion_wire_skinned_points(@builtin(vertex_index) index_9 : u32, @buil
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     return wire_skinned_motion_0(index_9 / u32(3), index_9 % u32(3), instance_21);
 }
@@ -7016,6 +7065,7 @@ fn shade_0( _S431 : VertexOutput_0,  _S432 : bool,  _S433 : bool) -> vec4<f32>
     g_diffuse_0 = (front_light_0 + diffuse_2) * _S528;
     g_diffuse_share_0 = 1.0f + vis_0;
     g_specular_0 = scatter_light_0 * _S528;
+    g_irradiance_0 = dot(env_irradiance_0(n_world_0), _S525) * exposure_0;
     g_weight_0 = kd_0;
     var diffuse_term_0 : vec3<f32> = sheen_sum_0 + diffuse_sum_1;
     var specular_term_0 : vec3<f32> = scatter_light_0 + specular_sum_0;
@@ -7109,6 +7159,7 @@ fn fragment_main( _S531 : pixelInput_5, @builtin(front_facing) front_1 : bool, @
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S534 : vec4<f32> = shade_0(_S532, front_1, false);
     var _S535 : pixelOutput_5 = pixelOutput_5( _S534 );
@@ -8807,6 +8858,7 @@ fn shade_1( _S585 : VertexOutput_0,  _S586 : bool,  _S587 : u32,  _S588 : bool) 
     g_diffuse_0 = (front_light_1 + diffuse_5) * _S683;
     g_diffuse_share_0 = 1.0f + vis_1;
     g_specular_0 = scatter_light_2 * _S683;
+    g_irradiance_0 = dot(env_irradiance_0(n_world_1), _S680) * exposure_1;
     g_weight_0 = kd_2;
     var diffuse_term_2 : vec3<f32> = sheen_sum_2 + diffuse_sum_3;
     var specular_term_2 : vec3<f32> = scatter_light_2 + specular_sum_1;
@@ -8900,6 +8952,7 @@ fn fragment_instanced( _S686 : pixelInput_6, @builtin(front_facing) front_3 : bo
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S689 : vec4<f32> = shade_1(_S687, front_3, _S686.instance_23, false);
     var _S690 : pixelOutput_6 = pixelOutput_6( _S689 );
@@ -8952,6 +9005,7 @@ fn fragment_scatter( _S691 : pixelInput_7, @builtin(front_facing) front_4 : bool
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S694 : vec4<f32> = shade_0(_S692, front_4, true);
     var _S695 : pixelOutput_7 = pixelOutput_7( _S694 );
@@ -9004,6 +9058,7 @@ fn fragment_instanced_scatter( _S696 : pixelInput_8, @builtin(front_facing) fron
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S699 : vec4<f32> = shade_1(_S697, front_5, _S696.instance_25, true);
     var _S700 : pixelOutput_8 = pixelOutput_8( _S699 );
@@ -9029,7 +9084,7 @@ fn lit_gbuffer_output_0( shaded_0 : vec4<f32>) -> LitGBufferOutput_0
     result_17.normal_43 = vec4<f32>(g_normal_0, 0.0f, 1.0f);
     result_17.surface_8 = g_surface_0;
     result_17.diffuse_8 = vec4<f32>(g_diffuse_0, g_diffuse_share_0);
-    result_17.specular_1 = vec4<f32>(g_specular_0, 1.0f);
+    result_17.specular_1 = vec4<f32>(g_specular_0, g_irradiance_0);
     result_17.weight_1 = vec4<f32>(g_weight_0, 1.0f);
     return result_17;
 }
@@ -9075,6 +9130,7 @@ fn fragment_lit_gbuffer( _S701 : pixelInput_9, @builtin(front_facing) front_6 : 
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S704 : vec4<f32> = shade_0(_S702, front_6, false);
     return lit_gbuffer_output_0(_S704);
@@ -9121,6 +9177,7 @@ fn fragment_instanced_lit_gbuffer( _S705 : pixelInput_10, @builtin(front_facing)
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S708 : vec4<f32> = shade_1(_S706, front_7, _S705.instance_27, false);
     return lit_gbuffer_output_0(_S708);
@@ -9167,6 +9224,7 @@ fn fragment_depth_cutout( _S709 : pixelInput_11, @builtin(front_facing) front_8 
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S712 : vec4<f32> = shade_0(_S710, front_8, false);
     return;
@@ -9213,6 +9271,7 @@ fn fragment_instanced_depth_cutout( _S713 : pixelInput_12, @builtin(front_facing
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S716 : vec4<f32> = shade_1(_S714, front_9, _S713.instance_29, false);
     return;
@@ -9295,6 +9354,7 @@ fn fragment_depth_normal( _S719 : pixelInput_13, @builtin(front_facing) front_10
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S722 : pixelOutput_9 = pixelOutput_9( seen_normal_code_0(_S720, front_10) );
     return _S722;
@@ -9346,6 +9406,7 @@ fn fragment_depth_cutout_normal( _S723 : pixelInput_14, @builtin(front_facing) f
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S726 : vec4<f32> = shade_0(_S724, front_11, false);
     var _S727 : pixelOutput_10 = pixelOutput_10( seen_normal_code_0(_S724, front_11) );
@@ -9398,6 +9459,7 @@ fn fragment_instanced_depth_cutout_normal( _S728 : pixelInput_15, @builtin(front
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S731 : vec4<f32> = shade_1(_S729, front_12, _S728.instance_32, false);
     var _S732 : pixelOutput_11 = pixelOutput_11( seen_normal_code_0(_S729, front_12) );
@@ -9421,7 +9483,7 @@ fn gbuffer_output_0() -> GBufferOutput_0
     result_18.normal_51 = vec4<f32>(g_normal_0, 0.0f, 1.0f);
     result_18.surface_16 = g_surface_0;
     result_18.diffuse_9 = vec4<f32>(g_diffuse_0, g_diffuse_share_0);
-    result_18.specular_2 = vec4<f32>(g_specular_0, 1.0f);
+    result_18.specular_2 = vec4<f32>(g_specular_0, g_irradiance_0);
     result_18.weight_2 = vec4<f32>(g_weight_0, 1.0f);
     return result_18;
 }
@@ -9467,6 +9529,7 @@ fn fragment_gbuffer( _S733 : pixelInput_16, @builtin(front_facing) front_13 : bo
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S736 : vec4<f32> = shade_0(_S734, front_13, false);
     return gbuffer_output_0();
@@ -9513,6 +9576,7 @@ fn fragment_instanced_gbuffer( _S737 : pixelInput_17, @builtin(front_facing) fro
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S740 : vec4<f32> = shade_1(_S738, front_14, _S737.instance_34, false);
     return gbuffer_output_0();
@@ -9584,6 +9648,7 @@ fn fragment_motion( _S743 : pixelInput_18, @builtin(front_facing) front_15 : boo
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S746 : vec4<f32> = shade_0(_S744, front_15, false);
     var _S747 : pixelOutput_12 = pixelOutput_12( motion_shift_0(_S744) );
@@ -9636,6 +9701,7 @@ fn fragment_instanced_motion( _S748 : pixelInput_19, @builtin(front_facing) fron
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S751 : vec4<f32> = shade_1(_S749, front_16, _S748.instance_36, false);
     var _S752 : pixelOutput_13 = pixelOutput_13( motion_shift_0(_S749) );
@@ -9688,6 +9754,7 @@ fn fragment_motion_shift( _S753 : pixelInput_20, @invariant @builtin(position) c
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S756 : pixelOutput_14 = pixelOutput_14( motion_shift_0(_S754) );
     return _S756;
@@ -9723,6 +9790,7 @@ fn fragment_pick_stream(@invariant @builtin(position) clip_34 : vec4<f32>) -> Pi
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var result_19 : PickOutput_0;
     result_19.id_0 = u32(object_0.scope_0.y + 0.5f);
@@ -9771,6 +9839,7 @@ fn fragment_pick( _S758 : pixelInput_21, @builtin(front_facing) front_17 : bool,
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S761 : vec4<f32> = shade_0(_S759, front_17, false);
     var result_20 : PickOutput_0;
@@ -9826,6 +9895,7 @@ fn fragment_weighted( _S762 : pixelInput_22, @builtin(front_facing) front_18 : b
     g_diffuse_0 = _S7();
     g_diffuse_share_0 = 1.0f;
     g_specular_0 = _S8();
+    g_irradiance_0 = 0.0f;
     g_weight_0 = _S9();
     var _S765 : vec4<f32> = shade_0(_S763, front_18, false);
     var a_6 : f32 = _S765.w;

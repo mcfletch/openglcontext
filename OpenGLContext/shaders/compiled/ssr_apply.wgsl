@@ -191,7 +191,8 @@ fn apply_fragment( _S12 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -
     var _S14 : vec3<i32> = vec3<i32>(_S13, i32(0));
     var colour_1 : vec4<f32> = (textureLoad((scene_0), ((_S14)).xy, ((_S14)).z));
     var surface_0 : vec4<f32> = (textureLoad((g_surface_0), ((_S14)).xy, ((_S14)).z));
-    var specular_1 : vec3<f32> = (textureLoad((g_specular_0), ((_S14)).xy, ((_S14)).z)).xyz;
+    var environment_0 : vec4<f32> = (textureLoad((g_specular_0), ((_S14)).xy, ((_S14)).z));
+    var specular_1 : vec3<f32> = environment_0.xyz;
     var kind_0 : f32 = surface_0.z * 255.0f;
     var applied_0 : Applied_0;
     var _S15 : bool;
@@ -206,7 +207,7 @@ fn apply_fragment( _S12 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -
     if(_S15)
     {
         applied_0.colour_0 = colour_1;
-        applied_0.specular_0 = vec4<f32>(specular_1, 1.0f);
+        applied_0.specular_0 = environment_0;
         return applied_0;
     }
     var _S16 : f32 = surface_0.x;
@@ -284,7 +285,7 @@ fn apply_fragment( _S12 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -
     {
         untraced_0 = 1.0f - coverage_0;
     }
-    applied_0.specular_0 = vec4<f32>(vec3<f32>(untraced_0) * specular_1, 1.0f);
+    applied_0.specular_0 = vec4<f32>(vec3<f32>(untraced_0) * specular_1, environment_0.w);
     return applied_0;
 }
 
