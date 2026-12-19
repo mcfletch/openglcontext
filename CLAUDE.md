@@ -494,6 +494,9 @@ OpenGLContext/
 │   │                 # and the probes kept fresh a few a frame
 │   ├── probegridbake.py  # bake_probe_grid, and ProbeUpdater (no GL), which keeps
 │   │                 # a grid's probes fresh -- docs/probegrid.rst#probegrid-bake
+│   ├── scenegrid.py  # The grid sceneProbeGrid lays over a scene's box: its probes'
+│   │                 # spacing and budget, the node held while the box stays -- no GL
+│   │                 # -- docs/probegrid.rst#probegrid-scene
 │   ├── layerguard.py # An optional frame layer, switched off at its first
 │   │                 # failure while the frame is drawn without it
 │   ├── shadow*.py    # Shadow mapping -- docs/shadows.rst
