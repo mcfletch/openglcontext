@@ -25,7 +25,7 @@ from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind
 
 __all__ = ['DRAW_RECORD_UNIT', 'DrawRecordBuffer', 'MOST_DRAWS', 'RECORD_TEXELS', 'draw_runs_supported', 'form_runs',
-           'pack_draw_records', 'run_arguments', 'run_key']
+           'pack_draw_records', 'run_arguments', 'run_key', 'run_keys', 'runs_of', 'make_run_key', 'UNKEYED']
 
 log = logging.getLogger(__name__)
 
@@ -57,12 +57,25 @@ def draw_runs_supported() -> bool:
                 and combined is not None and combined > DRAW_RECORD_UNIT)
 
 
+#: The run key of a row that has not had it worked out.
+UNKEYED = object()
+
+
 def run_key(row: Any) -> Optional[Hashable]:
     """What the neighbours of ``row`` must share to be drawn with it in one call; None for a row that is drawn alone
 
-    A row is a mesh in a pool, planned for the lit program with no draw of its own to make.
+    A row is a mesh in a pool, planned for the lit program with no draw of its own to make. A row planned
+    for the frames to come holds its key (:func:`make_run_key`).
     """
-    if row is None or row.own is not None:
+    if row is None:
+        return None
+    held = getattr(row, 'run', UNKEYED)
+    return make_run_key(row) if held is UNKEYED else held
+
+
+def make_run_key(row: Any) -> Optional[Hashable]:
+    """:func:`run_key` worked out from what ``row`` is made of"""
+    if row.own is not None:
         return None
     piece = row.piece
     slot = getattr(piece, 'slot', None)
@@ -72,21 +85,30 @@ def run_key(row: Any) -> Optional[Hashable]:
     return (id(row.state), binds, id(row.variant), id(slot.pool), bool(piece.solid), bool(row.negative), id(row.page))
 
 
-def form_runs(rows: Sequence[Any], key_of: Callable[[Any], Optional[Hashable]] = run_key, apart: Optional[Sequence[Hashable]] = None,
-              allowed: Optional[Sequence[bool]] = None, most: int = MOST_DRAWS) -> list[tuple[int, int]]:
-    """The ``(start, stop)`` of each run of two or more neighbouring ``rows`` that ``key_of`` gives one key
+def run_keys(rows: Sequence[Any], key_of: Callable[[Any], Optional[Hashable]] = run_key, apart: Optional[Sequence[Hashable]] = None,
+             allowed: Optional[Sequence[bool]] = None) -> list[Optional[Hashable]]:
+    """What each of ``rows`` must share with its neighbours to be drawn in one run; None for a row drawn alone
 
     ``apart`` is a value for each row that must also be equal within a run, the zones that reach the shape;
-    a row ``allowed`` says False is drawn alone. A run is cut at ``most`` draws.
+    a row ``allowed`` says False is drawn alone.
     """
+    if allowed is None:
+        keys = [key_of(row) for row in rows]
+    else:
+        keys = [key_of(row) if ok else None for row, ok in zip(rows, allowed, strict=True)]
+    if apart is not None:
+        keys = [None if key is None else (key, each) for key, each in zip(keys, apart, strict=True)]
+    return keys
+
+
+def runs_of(keys: Sequence[Optional[Hashable]], most: int = MOST_DRAWS) -> list[tuple[int, int]]:
+    """The ``(start, stop)`` of each run of two or more neighbouring ``keys`` that are equal and not None, cut at ``most`` draws"""
     runs: list[tuple[int, int]] = []
     start: Optional[int] = None
     held: Any = None
-    count = len(rows)
+    count = len(keys)
     for at in range(count):
-        key = key_of(rows[at]) if allowed is None or allowed[at] else None
-        if key is not None and apart is not None:
-            key = (key, apart[at])
+        key = keys[at]
         if start is not None and key is not None and key == held and at - start < most:
             continue
         if start is not None and at - start > 1:
@@ -95,6 +117,16 @@ def form_runs(rows: Sequence[Any], key_of: Callable[[Any], Optional[Hashable]] =
     if start is not None and count - start > 1:
         runs.append((start, count))
     return runs
+
+
+def form_runs(rows: Sequence[Any], key_of: Callable[[Any], Optional[Hashable]] = run_key, apart: Optional[Sequence[Hashable]] = None,
+              allowed: Optional[Sequence[bool]] = None, most: int = MOST_DRAWS) -> list[tuple[int, int]]:
+    """The ``(start, stop)`` of each run of two or more neighbouring ``rows`` that ``key_of`` gives one key
+
+    ``apart`` is a value for each row that must also be equal within a run, the zones that reach the shape;
+    a row ``allowed`` says False is drawn alone. A run is cut at ``most`` draws.
+    """
+    return runs_of(run_keys(rows, key_of, apart, allowed), most)
 
 
 def slot_arguments(slots: Sequence[Any]) -> tuple[list[int], list[int], list[int]]:

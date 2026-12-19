@@ -2064,6 +2064,10 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
     #: The records of the runs of draws a frame makes, made when the first run is drawn; and the number of the last frame's write.
     _draw_record_buffer: Optional[drawruns.DrawRecordBuffer] = None
     _draw_run_frame = 0
+    #: The groups of the frame and where each one's members stood a frame ago, worked out together (:meth:`prepareGroupMotion`).
+    _group_before: Optional[tuple[Sequence[Any], dict[int, np.ndarray]]] = None
+    #: The keys of the rows the last frame formed runs from and the runs they made.
+    _run_memo: Optional[tuple[list[Any], dict[int, int]]] = None
     #: Where in the record buffer the records of the opaque pass's runs begin.
     recordsBase = 0
 
@@ -2100,7 +2104,14 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         if self._zones:
             apart = [self.zoneKey(record[4], record[2], record[3]) if row is not None and row.piece is not None and row.piece.slot is not None
                      else None for row, (_obj_index, record) in zip(planned, singles, strict=True)]
-        runs = drawruns.form_runs(planned, apart=apart)
+        # Which neighbours run together is a function of their keys, which a frame that plans what it planned before has again.
+        keys = drawruns.run_keys(planned, apart=apart)
+        held = self._run_memo
+        if held is not None and held[0] == keys:
+            runs = held[1]
+        else:
+            runs = dict(drawruns.runs_of(keys))
+            self._run_memo = (keys, runs)
         if not runs:
             return {}
         packed = drawruns.pack_draw_records(records.modelview, records.previous, [row.material_index if row is not None else 0 for row in planned])
@@ -2268,17 +2279,41 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         buf.bind_base(MATERIAL_UBO_BINDING)
         return buf
 
-    def _instanceMotionBase(self, members: list, modelviews: np.ndarray, stack: Optional[np.ndarray]) -> Optional[int]:
+    def prepareGroupMotion(self, groups: Sequence[Any]) -> None:
+        """Work out together where the members of ``groups`` stood a frame ago; ``()`` lets what was kept go
+
+        Each group is then drawn from its share of the answer (:meth:`_instanceMotionBase`), where it asked
+        the history for its own members. A frame with no motion drawn keeps nothing.
+        """
+        self._group_before = None
+        if not groups or self._motion is None or not instance_motion_supported():
+            return
+        members = [record for group in groups for record in group.members]
+        stack = [group.stack if group.stack is not None else np.array([record[1] for record in group.members], dtype=np.float32)
+                 for group in groups]
+        before = self.previousMatrices(members, np.concatenate(stack) if len(stack) > 1 else stack[0])
+        if before is None:
+            return
+        shares: dict[int, np.ndarray] = {}
+        start = 0
+        for group in groups:
+            shares[id(group)] = before[start:start + len(group.members)]
+            start += len(group.members)
+        self._group_before = (groups, shares)
+
+    def _instanceMotionBase(self, members: list, modelviews: np.ndarray, stack: Optional[np.ndarray],
+                            before: Optional[np.ndarray] = None) -> Optional[int]:
         """Where in the instance motion buffer the instances of ``members`` find the modelviews they had a frame ago.
 
         None where the frame draws no motion, the instances stand where they stood, the driver has no unit for the
         buffer or the buffer is full: the group is then drawn without motion of its own. ``modelviews`` is what the
         instances are drawn with now. The matrices of a frame ago are each member's, placed within as the members'
-        placement sets were then.
+        placement sets were then; ``before`` is the members' own where they have been asked for.
         """
         from OpenGLContext.passes.instancing import instance_matrices, stand_for_sets
         history = self._motion
-        before = self.previousMatrices(members, stack if stack is not None else [record[1] for record in members])
+        if before is None:
+            before = self.previousMatrices(members, stack if stack is not None else [record[1] for record in members])
         if history is None or before is None or not instance_motion_supported():
             return None
         within = self.previousPlacements(members) if stand_for_sets(members) else None
@@ -2289,6 +2324,13 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         if buffer is None:
             buffer = self._instance_motion = InstanceMotionBuffer()
         return buffer.write(history.frame, previous)
+
+    def _groupBefore(self, group: Any, members: list) -> Optional[np.ndarray]:
+        """What :meth:`prepareGroupMotion` found for ``group`` where ``members`` are the whole of it"""
+        held = self._group_before
+        if held is None or members is not group.members:
+            return None
+        return held[1].get(id(group))
 
     def _drawInstanceGroup(self, group: Any, shader: Any, prog: Any,
                            id_map: Optional[dict]) -> None:
@@ -2348,7 +2390,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
                 # of them, since they are one node.
                 stack = group.stack if members is group.members else None
                 modelviews = instance_matrices(members, visible=self.visiblePlacements, stack=stack)
-                shader.set_instance_motion(self._instanceMotionBase(members, modelviews, stack), program=prog)
+                shader.set_instance_motion(self._instanceMotionBase(members, modelviews, stack, self._groupBefore(group, members)), program=prog)
                 counts = instance_counts(members, visible=self.visiblePlacements)
                 if id_map is not None:
                     oids = [self._objectIdFor(rec[4]) if self._shapePickable(rec[5])

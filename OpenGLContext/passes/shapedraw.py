@@ -335,6 +335,8 @@ class Planned(NamedTuple):
     #: Where the material's block is, for a mesh in a pool: the page of the material pool or the buffer of its own, and the index of its record.
     page: Any = None
     material_index: int = 0
+    #: What a neighbour must share to be drawn with it in one call (:func:`~OpenGLContext.passes.drawruns.run_key`), once worked out.
+    run: Any = drawruns.UNKEYED
 
 
 def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, records: Any,
@@ -429,7 +431,8 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
         if piece.slot is not None:
             block = shader.draw_material(draw, look, owner)
             page, index = (block.page, block.index) if isinstance(block, materialpool.Slot) else (block, 0)
-        planned = found[at] = Planned(draw, look, fit, piece, state_of(look, fit, piece.vertex_colors), variant, negative[at], None, page, index)
+        planned = Planned(draw, look, fit, piece, state_of(look, fit, piece.vertex_colors), variant, negative[at], None, page, index)
+        planned = found[at] = planned._replace(run=drawruns.make_run_key(planned))
         draw.plan = (made_from, planned[1:])
     return found
 

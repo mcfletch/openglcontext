@@ -1804,7 +1804,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 # Every caster's light-space modelview in one product of the
                 # stacked world matrices.
                 modelviews = (np.asarray([record[2] for record in casters], dtype='f')
-                              .reshape(-1, 4) @ light_view).reshape(-1, 4, 4) if casters else ()
+                              .reshape(-1, 4) @ light_view).reshape(-1, 4, 4) if casters else np.zeros((0, 4, 4), dtype='f')
                 left = (depthruns.draw_depth_runs(self, shader, depth_prog, casters, modelviews) if casters
                         else [])
                 for at in left:
