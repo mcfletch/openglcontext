@@ -154,7 +154,9 @@ def project_cube(faces: np.ndarray) -> np.ndarray:
     :func:`irradiance_coefficients` is what a probe stores.
     """
     values = np.asarray(faces, dtype='d')[..., :3]
-    found: np.ndarray = _capture_tables(values.shape[1]).basis.T @ values.reshape(-1, 3)
+    # einsum and not a matrix product: a product this large is split across BLAS threads, which then spin for a tenth of a second
+    # after it and keep every core busy for as long as captures keep arriving.
+    found: np.ndarray = np.einsum('ni,nj->ij', _capture_tables(values.shape[1]).basis, values.reshape(-1, 3), optimize=False)
     return found
 
 
@@ -335,8 +337,8 @@ def project_visibility(distances: np.ndarray) -> np.ndarray:
     values = np.asarray(distances, dtype='d')
     tables = _capture_tables(values.shape[1])
     flat = values.reshape(-1)
-    mean = (tables.weights @ flat) / tables.totals
-    second = (tables.weights @ (flat * flat)) / tables.totals
+    mean = np.einsum('ij,j->i', tables.weights, flat, optimize=False) / tables.totals
+    second = np.einsum('ij,j->i', tables.weights, flat * flat, optimize=False) / tables.totals
     return np.stack([mean, second], axis=-1).reshape(TILE_INTERIOR, TILE_INTERIOR, 2)
 
 

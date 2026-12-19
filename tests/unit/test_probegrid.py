@@ -688,3 +688,16 @@ def test_a_probe_in_a_closed_room_is_not_buried():
 def test_with_nothing_about_no_probe_is_buried():
     found = probegrid.buried_probes(np.zeros((2, 3)), np.zeros((0, 3, 3)), np.zeros((0, 3)), reach=20.0)
     assert found.tolist() == [False, False]
+
+
+def test_a_capture_does_not_leave_threads_spinning_after_it():
+    """A matrix product of this size wakes the BLAS threads, which then spin and use a core each for as long as captures keep coming."""
+    import time
+    faces = np.random.default_rng(1).random((6, 64, 64, 3), dtype='f4')
+    distances = np.random.default_rng(2).random((6, 64, 64), dtype='f4') * 5.0
+    probegrid.bake_capture(faces, distances)
+    cpu, wall = time.process_time(), time.perf_counter()
+    for _ in range(20):
+        probegrid.bake_capture(faces, distances)
+        time.sleep(0.05)
+    assert (time.process_time() - cpu) / (time.perf_counter() - wall) < 1.5
