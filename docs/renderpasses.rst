@@ -826,8 +826,9 @@ members it has. Groups that set the same state are a run and set it once.
 
 Groups are in one run when their meshes are static ``PBRMesh`` nodes in one mesh pool (:meth:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh.instance_slot`),
 with the same textures and pass state (``InstanceGroup.key``), the same program variant, the same ``solid`` flag and the same
-winding, and the run's materials are no more than 73 (``MAX_INSTANCE_MATERIALS``), the size of the material-array UBO. A frame with
-zones, light scopes, local fog, clip planes, view copies or picking draws its groups one at a time, as does a group whose mesh is
+winding, the same zones reaching them and the same scoped lights off, and the run's materials are no more than 73
+(``MAX_INSTANCE_MATERIALS``), the size of the material-array UBO. A frame with local fog, clip planes, view copies or picking
+draws its groups one at a time, as does a group whose mesh is
 skinned, waved, in no pool or in another one, or one with generated texture coordinates.
 
 The instances of the groups of a run are packed one after another in one buffer and each command of the call names one group's

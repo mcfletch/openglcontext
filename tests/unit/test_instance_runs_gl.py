@@ -7,6 +7,7 @@ import pytest
 from OpenGLContext.render import draws
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
+from OpenGLContext.scenegraph.basenodes import PointLight, Zone, ZoneLights
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -35,10 +36,11 @@ def core():
             pytest.skip('the driver has no multi-draw indirect')
 
 
-def _scene(groups=4, apart=False):
+def _scene(groups=4, apart=False, zoned=False):
     """``groups`` meshes of different sizes, each shared by ``MEMBERS`` shapes of different materials
 
-    With ``apart``, the second group is drawn with a texture of its own, which no neighbour shares.
+    With ``apart``, the second group is drawn with a texture of its own, which no neighbour shares. With
+    ``zoned`` the first two groups stand on the left and the last two on the right, where a zone gives a lamp to what it reaches.
     """
     from PIL import Image
     from OpenGLContext.scenegraph.imagedata import ImageDataTexture
@@ -53,9 +55,14 @@ def _scene(groups=4, apart=False):
                 pixels = np.full((4, 4, 4), 200, np.uint8)
                 look['baseTexture'] = ImageDataTexture(image=Image.fromarray(pixels, 'RGBA'))
             appearance = Appearance(material=PhysicalMaterial(**look))
+            x = (-2.4 + 0.3 * member if group < 2 else 0.9 + 0.3 * member) if zoned else -1.6 + 0.7 * member
             children.append(basenodes.Transform(
-                translation=(-1.6 + 0.7 * member, -1.5 + 0.9 * group, -0.2 * member),
+                translation=(x, -1.5 + 0.9 * group, -0.2 * member),
                 children=[basenodes.Shape(geometry=mesh, appearance=appearance)]))
+    if zoned:
+        lamp = PointLight(location=(1.5, 0.0, 2.0), color=(1.0, 0.2, 0.2), intensity=40.0, radius=30.0, on=True)
+        children += [lamp, basenodes.Transform(translation=(2.0, 0.0, 0.0), children=[
+            Zone(size=(4.0, 20.0, 20.0), settings=[ZoneLights(lights=[lamp])])])]
     return children
 
 
@@ -148,3 +155,12 @@ def test_the_instances_of_a_run_have_the_motion_they_have_drawn_a_group_at_a_tim
     singly, grouped = found
     assert np.abs(singly).max() > 0.0
     assert differing(singly, grouped) < 0.01
+
+
+def test_groups_a_zone_reaches_are_a_run_apart_from_those_it_does_not(core, monkeypatch):
+    singly, _ = _frame(monkeypatch, runs=False, zoned=True)
+    runs, sizes = _frame(monkeypatch, runs=True, zoned=True)
+    plain, _ = _frame(monkeypatch, runs=True)
+    assert sizes == [2, 2]
+    assert not np.array_equal(singly, plain), 'the zone changed nothing, so the test shows nothing'
+    assert same_picture(runs, singly)

@@ -626,16 +626,25 @@ class ZonesMixin(PassResources):
         if clip is not None:
             clip(shader, None, None)
         if not self._zones:
-            scope = 0
-            if self.lightScopes:
-                for record in members:
-                    scope |= self.lightScopes.mask(record[4])
-            self._applyLightsOff(shader, scope, program)
+            self._applyLightsOff(shader, self._groupScope(members), program)
             return
         if len(members) == 1:
             record = members[0]
             self.applyZones(shader, record[4], record[2], record[3], program)
             return
+        pack, mask = self._groupZoneState(members, key)
+        self._applyZoneState(shader, pack, mask, program)
+
+    def _groupScope(self, members: Sequence[Any]) -> int:
+        """The lights that are off for the shapes of an instanced group: the scoped lights none of its members is inside the scope of"""
+        scope = 0
+        if self.lightScopes:
+            for record in members:
+                scope |= self.lightScopes.mask(record[4])
+        return scope
+
+    def _groupZoneState(self, members: Sequence[Any], key: Hashable) -> tuple[Optional[ZonePack], int]:
+        """The zone pack and the lights off for an instanced group of two or more members, from the box round all of them"""
         groups = self._zoneGroups
         if groups is None:
             groups = self._zoneGroups = {}
@@ -652,8 +661,17 @@ class ZonesMixin(PassResources):
             held = (matrices, bounds, _GroupBox(low, high), np.identity(4))
             groups[key] = held
         _matrices, _bounds, box, where = held
-        pack, mask = self.zoneState(box, where, box)
-        self._applyZoneState(shader, pack, mask, program)
+        return self.zoneState(box, where, box)
+
+    def groupZoneKey(self, members: Sequence[Any], key: Hashable) -> Hashable:
+        """What :meth:`applyZonesToGroup` hands the program for an instanced group: equal for two groups given the same zones and lights off"""
+        if not self._zones:
+            return self._groupScope(members)
+        if len(members) == 1:
+            record = members[0]
+            return self.zoneKey(record[4], record[2], record[3])
+        pack, mask = self._groupZoneState(members, key)
+        return (None if pack is None else pack.key, mask)
 
     def _applyZoneState(self, shader: Any, pack: Optional[ZonePack], mask: int,
                         program: Any) -> None:
