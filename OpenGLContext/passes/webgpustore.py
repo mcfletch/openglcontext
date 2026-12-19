@@ -242,6 +242,8 @@ class StaticStore:
         self._spheres = larger(getattr(self, '_spheres', None), (4,), np.float64)
         #: Each shape's box in its own space: the centre, then the half-extents.
         self._boxes = larger(getattr(self, '_boxes', None), (6,), np.float64)
+        #: Each column's mesh's area and summed area vector (webgpuemitters.surface_of), which its emissive light is made from.
+        self._surfaces = larger(getattr(self, '_surfaces', None), (4,), np.float64)
         self._group = larger(getattr(self, '_group', None), (), np.int64)
         self._turned = larger(getattr(self, '_turned', None), (), np.bool_)
 
@@ -322,6 +324,7 @@ class StaticStore:
         sphere = mesh.sphere(static.volume)
         self._spheres[slot] = (*sphere[:3], sphere[3] * POSED_REACH) if posed else sphere
         self._boxes[slot] = mesh.box(static.volume)
+        self._surfaces[slot] = mesh.surface()
         if posed:
             # Drawn in the runs of the entries that move, and kept apart from the entries that moved lately, which come to rest.
             self._posed.add(entry)
@@ -502,7 +505,8 @@ class StaticStore:
             return None
         slots = np.fromiter((entry.slot for entry in entries), np.int64, len(entries))
         boxes = self._boxes[slots]
-        return webgpuemitters.emitters_of(self._worlds[slots], boxes[:, :3], boxes[:, 3:], self._tails[slots, 4:7], threshold)
+        return webgpuemitters.emitters_of(self._worlds[slots], boxes[:, :3], boxes[:, 3:], self._tails[slots, 4:7], threshold,
+                                          surfaces=self._surfaces[slots])
 
     def drop(self, shape: Any) -> None:
         """Let go of ``shape``."""

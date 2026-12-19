@@ -8,6 +8,7 @@ struct Light {
     float4 kind;
     // rgb: the colour, w: X3D's ambientIntensity
     float4 color;
+    // xyz: where it is; w: 1 for a point light that lights only the side `direction` faces, by the cosine to it (a glowing panel)
     float4 position;
     float4 direction;
     // constant, linear, quadratic, range (0 for none)
@@ -103,6 +104,7 @@ float light_attenuation(Light light, float3 at, out float3 l) {
     }
     if (light.kind.z > 0.0 && dist > light.kind.z) attenuation = 0.0;
     if (kind == 3) attenuation = attenuation * spot_attenuation(light, l);
+    else if (light.position.w > 0.5) attenuation = attenuation * max(dot(-l, normalize(light.direction.xyz)), 0.0);
     return attenuation;
 }
 

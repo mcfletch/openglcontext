@@ -4,7 +4,7 @@ import math
 import numpy as np
 
 from OpenGLContext.scenegraph.basenodes import (
-    Appearance, Box, NavigationInfo, PointLight, Shape, Sphere, Transform, Viewpoint,
+    Appearance, Box, Coordinate, IndexedFaceSet, NavigationInfo, PointLight, Shape, Sphere, Transform, Viewpoint,
 )
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 
@@ -65,6 +65,15 @@ def neon_street():
         Transform(translation=(-1.2, 0.5, 0.2), children=[Shape(geometry=Box(size=(1.0, 1.0, 1.0)), appearance=stone((0.7, 0.5, 0.4), 0.4))]),
         Transform(translation=(1.5, 0.8, 0.5), children=[Shape(geometry=Box(size=(0.6, 1.6, 0.6)), appearance=stone((0.4, 0.5, 0.7), 0.4))]),
     ]
+
+
+def glowing_panel(facing_down=True, strength=6.0):
+    """A one-sided square of light a metre and a half over the floor, facing down onto it or up away from it, seen from overhead."""
+    corners = [(-1.0, 1.5, -1.0), (1.0, 1.5, -1.0), (1.0, 1.5, 1.0), (-1.0, 1.5, 1.0)]
+    order = [0, 1, 2, 3, -1] if facing_down else [3, 2, 1, 0, -1]
+    panel = Shape(geometry=IndexedFaceSet(coord=Coordinate(point=corners), coordIndex=order, solid=True),
+                  appearance=neon_appearance((1.0, 0.9, 0.8), strength))
+    return [Viewpoint(position=(0.0, 4.0, 6.0), orientation=(1.0, 0.0, 0.0, -0.6)), NavigationInfo(headlight=False), floor(), panel]
 
 
 def mirror_hall(near_lights):

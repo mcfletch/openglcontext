@@ -549,13 +549,17 @@ glows lights its surroundings. A shape whose emissive colour, the material's fac
 at least ``emissiveLightThreshold`` (default 1, ``OPENGLCONTEXT_EMISSIVE_THRESHOLD``) is given point lights over its bounding box, in the
 light buffer beside the scene's own. The shape is drawn and reflected as it is without the option, and its emissive map is not read.
 
-A shape of extents ``a``, ``b`` and ``c`` in world units is taken to emit like a convex body of radiance ``L``, its emissive colour, over its
-surface ``S = 2(ab + bc + ca)``. The light's colour is ``L`` and its intensity ``S / 4``, the area the body shows on average, so a point at
-distance ``d`` that faces the shape is lit by ``L S / (4 d^2)`` (``webgpuemitters.py``). A shape longer than it is wide is divided along
+A shape lights by its mesh's surface: its area ``A`` and the vector ``N``, the sum of its triangles' areas each along the way the
+triangle faces, both in world units after the shape's place (``webgpuemitters.surface_of``). ``|N|`` of the area faces one way, as a
+panel does, and is a light of intensity ``|N|`` that lights only the side it faces, falling off with the cosine to ``N``: a point at
+distance ``d`` before the panel is lit by ``L |N| cos / d^2``, ``L`` the emissive colour. The rest, ``A - |N|``, lights every way as a
+convex body of radiance ``L`` does, with intensity ``(A - |N|) / 4``, the area the body shows on average. A flat one-sided panel is all
+of the first and a closed body all of the second; a part under 1 per cent of the shape's light is left out. A shape whose mesh has no
+surface to measure is the body of its box, ``A = 2(ab + bc + ca)`` for extents ``a``, ``b`` and ``c``. A shape longer than it is wide is divided along
 its longest side into one light for each width of it, at most 16, which share the intensity equally. A light's source radius is half the
 larger of a part's length and the shape's greatest width. The light's attenuation floor is the square of twice the radius: a point nearer
 the light than that is lit as if it were that far off, so the lights of a strip do not show as spots on a surface beside it. A point is
-lit from the distance ``d`` less three quarters of the shape's smallest extent, ``L S / (4 (d - r)^2)``, since a body is nearer a point
+lit from the distance ``d`` less three quarters of the shape's smallest extent, its attenuation ``1 / (d - r)^2``, since a body is nearer a point
 that faces it than its centre is. A block 0.4 by 1 by 0.4 m, a metre from a white wall, lights the wall with its lamps to 0.89 of what the
 traced bounce light of the block gives it (``rayTracedGI`` with ``emissiveLights`` off), and the rule that the wall is lit once, not
 twice, holds to 15 per cent; a thin tube is shifted by a few centimetres at most. The soft shadow rays of the lamps take about 8 per
@@ -570,8 +574,10 @@ frame, the moving ones, are looked at once a frame. A frame with the option off 
 
 Limits:
 
-* A shape is lit as a box. A ring, a long curve or a shape that is mostly hollow lights as its bounding box would.
-* A flat shape emits a quarter of its area, as a body of that surface would.
+* A shape's lights are placed over its box. A ring, a long curve or a shape that is mostly hollow has its light at the places its box
+  would, with its own surface's intensity.
+* A panel's lights face one way; a far panel merged with other lights (:ref:`vulkan-distant-lights`) lights every way with a quarter of
+  its intensity.
 * A skinned, waved, transparent or crowd shape lights nothing.
 * The lights count with the scene's: a frame with 8 lights and a glowing sign has more than 8, and is tiled.
 
