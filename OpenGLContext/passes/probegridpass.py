@@ -304,6 +304,16 @@ class ProbeGridMixin(PassResources):
                 self._probeGridLimit = max(self._probeGridLimit, per_frame)
                 self._askForFrame()
 
+    def probeGridFramesToSettle(self) -> int:
+        """The most frames any grid kept fresh by captures wants before its light has settled (:meth:`ProbeUpdater.frames_to_settle
+        <OpenGLContext.passes.probegridbake.ProbeUpdater.frames_to_settle>`), 1 for a grid none has been asked of yet; 0 with none."""
+        updaters = self._probeUpdaters or {}
+        wanted = 0
+        for _path, node in self.recapturedGrids():
+            held = updaters.get(node)
+            wanted = max(wanted, held[0].frames_to_settle() if held is not None else 1)
+        return wanted
+
     def recapturedGrids(self) -> list[tuple[Any, lightprobegrid.LightProbeGrid]]:
         """The ``(path, node)`` of each grid kept fresh by captures: ``probesPerFrame`` above 0, with the option on."""
         if not renderoptions.option_flag(self, 'probeGrid'):

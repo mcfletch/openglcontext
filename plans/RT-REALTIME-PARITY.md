@@ -207,6 +207,22 @@ to 1.3, Classroom, VeachAjar and Bathroom2 at 0.65 to 0.67, LivingRoom 1.37, Dra
   probes nearest stand in the walls and the lookup takes probes a cell away. Those probes are in sight of the corner, so a visibility
   term would keep them; what they lack is the corner's own occlusion, which a pixel's rays give within `rayTracedGIFar` and the
   occlusion options give past it.
+- The traced bounce light scales the environment's specular light the reflections leave by the light its rays found over the
+  environment's irradiance on the surface (the lit pass writes that irradiance's luminance in the alpha of the G-buffer's specular light).
+  Classroom2's sky reflection lay over the room as a grey haze and its chalkboard read grey; the board is black and the room keeps the
+  reference's contrast (0.98 to 0.79 by brightness, the reference's view taking in more of the windows). Kitchen has no environment and is
+  unchanged at 1.60: its view is wider than the reference's and its walls whiter.
+- On desktop GL the research views are lit by `sceneProbeGrid` (`SceneSpec.probe_grid`), and a grid kept fresh by captures counts the
+  frames until every probe has arrived three times in `framesToConverge`, which a settled capture waits for.
+- A capture on GL (probe grid, zone, mirror probe) drew an `HDRBackground` through the frame's tone curve and clamped to 1 unless bloom
+  was on, and drew its sun where the sun lit the scene as a directional light. It draws the sky in linear radiance, and the sky without
+  its sun where `sunLight` is set (`ZonesMixin.capturingLight`).
+- On GL a clear coat's reflection of the environment was added after the grid's scale of the specular light, and with the environment
+  off the coat reflected an analytic sky at `iblIntensity`: LivingRoom's coated floor reflected the sky at 13 indoors (2.26 of the
+  reference). The grid scales the coat's reflection as the base layer's, and with no environment the coat reflects the grid's light
+  (0.85). GL with the grid against the references: Kitchen 1.01, LivingRoom2 0.99, CornellBox 1.28, BreakfastRoom 0.99, Classroom 1.30,
+  BmwM6 1.38, VintageCar 1.48. VeachBidir is black and Spaceship (0.45) and CoffeeMaker (0.56) dark: their light is small, bright
+  emitters that a capture face of 64 texels mostly misses. Vulkan makes such shapes lights (`emissiveLights`); GL has no counterpart.
 - Open: VeachBidir's walls lit only by the bounce are 0.5 to 0.7 of the reference: the metal insides of its two lamps reflect the emitter,
   which a panel light (`webgpuemitters`) does not carry, and a bounce ray's hit on metal takes no specular light. Bathroom, Kitchen and
   VeachMis are brighter than their references around their windows and on VeachMis's back wall. The references are square or wider than the

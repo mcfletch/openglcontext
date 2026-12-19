@@ -203,6 +203,7 @@ vec3 probeGridReflected(vec3 world, vec3 r) { return vec3(0.0); }
 vec3 probeGridBlend(vec3 ambient, vec3 world, vec3 n, vec3 reflectance) { return ambient; }
 float probeGridNormalisation(vec3 world, vec3 n, vec3 probeDiffuse) { return 1.0; }
 float probeGridCoverage(vec3 world) { return 0.0; }
+float probeGridShare() { return 0.0; }
 vec3 probeGridDiffuse(vec3 world, vec3 n) { return vec3(0.0); }
 vec3 probeGridBlendWith(vec3 ambient, vec3 world, vec3 gridDiffuse, vec3 reflectance) { return ambient; }
 float probeGridNormalisationWith(vec3 world, vec3 gridDiffuse, vec3 probeDiffuse) { return 1.0; }

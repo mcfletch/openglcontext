@@ -164,6 +164,11 @@ def _capture(context: Any, flat: Any, point: Point, size: int, cap: float, frame
     return request.faces, distances
 
 
+#: The sweeps over a grid after which its light has settled: the first capture of a probe sees the light the surfaces about it give
+#: with no bounce from the grid, and each sweep after it adds one bounce more.
+SETTLE_SWEEPS = 3
+
+
 class ProbeUpdater:
     """The recapture of a grid's probes a few a frame, with no GL.
 
@@ -171,7 +176,8 @@ class ProbeUpdater:
     places in the world. :meth:`wanted` answers the probes to capture now; :meth:`arrived` takes a capture of
     one of them; :meth:`commit` writes what arrived into the node. A node without data is filled in one write
     once every probe has arrived, and updated a frame's arrivals at a time after that. ``buried`` marks the probes inside a
-    solid, which are never asked for and hold nought.
+    solid, which are never asked for and hold nought. :meth:`frames_to_settle` counts the frames until every other probe
+    has arrived :data:`SETTLE_SWEEPS` times.
     """
 
     def __init__(self, grid: LightProbeGrid, per_frame: int, positions: np.ndarray,
@@ -188,6 +194,7 @@ class ProbeUpdater:
         self._coefficients = np.zeros((len(self.positions), 9, 3), dtype='f4')
         self._tiles = np.zeros((len(self.positions), 8, 8, 2), dtype='f4')
         self._seen = hidden.copy()
+        self._arrivals = np.zeros(len(self.positions), dtype=np.int64)
         self._arrived: dict[int, tuple[np.ndarray, np.ndarray]] = {}
 
     @property
@@ -209,6 +216,11 @@ class ProbeUpdater:
         """Take the capture of probe ``index``."""
         self._arrived[int(index)] = (np.asarray(coefficients, dtype='f4'), np.asarray(tile, dtype='f4'))
 
+    def frames_to_settle(self) -> int:
+        """The frames, at :attr:`per_frame` probes a frame, until every probe captured has arrived :data:`SETTLE_SWEEPS` times."""
+        remaining = int(np.maximum(SETTLE_SWEEPS - self._arrivals[self._live], 0).sum())
+        return -(-remaining // self.per_frame)
+
     def commit(self) -> bool:
         """Write the arrivals into the node; whether it changed."""
         if not self._arrived:
@@ -217,6 +229,7 @@ class ProbeUpdater:
         for index in rows:
             self._coefficients[index], self._tiles[index] = self._arrived[int(index)]
         self._seen[rows] = True
+        self._arrivals[rows] += 1
         self._arrived.clear()
         grid = self.grid
         if grid.filled and grid.counts == self.counts:
