@@ -234,7 +234,7 @@ fn particle_vertex( _S2 : vertexInput_0, @builtin(vertex_index) vertex_1 : u32) 
     return result_0;
 }
 
-fn x3d_attenuation_0( light_0 : ptr<uniform, Light_std140_0>,  away_1 : f32) -> f32
+fn x3d_attenuation_0( light_0 : ptr<function, Light_std140_0>,  away_1 : f32) -> f32
 {
     var _S18 : vec4<f32> = (*light_0).kind_0;
     var _S19 : f32 = (*light_0).kind_0.z;
@@ -255,7 +255,7 @@ fn x3d_attenuation_0( light_0 : ptr<uniform, Light_std140_0>,  away_1 : f32) -> 
     return 1.0f / max(a_0.x + a_0.y * away_1 + a_0.z * away_1 * away_1, max(_S18.w, 9.9999997473787516e-05f));
 }
 
-fn x3d_spot_effect_0( light_1 : ptr<uniform, Light_std140_0>,  to_light_0 : vec3<f32>) -> f32
+fn x3d_spot_effect_0( light_1 : ptr<function, Light_std140_0>,  to_light_0 : vec3<f32>) -> f32
 {
     var cos_angle_0 : f32 = dot(- to_light_0, normalize((*light_1).direction_0.xyz));
     var cutoff_0 : f32 = cos((*light_1).spot_0.y);
@@ -271,7 +271,7 @@ fn x3d_spot_effect_0( light_1 : ptr<uniform, Light_std140_0>,  to_light_0 : vec3
     return (cos_angle_0 - cutoff_0) / (beam_0 - cutoff_0);
 }
 
-fn phong_light_0( light_2 : ptr<uniform, Light_std140_0>,  normal_0 : vec3<f32>,  view_1 : vec3<f32>,  eye_1 : vec3<f32>,  diffuse_0 : vec3<f32>,  ambient_material_0 : vec3<f32>,  specular_material_0 : vec3<f32>,  shininess_0 : f32) -> vec3<f32>
+fn phong_light_0( light_2 : ptr<function, Light_std140_0>,  normal_0 : vec3<f32>,  view_1 : vec3<f32>,  eye_1 : vec3<f32>,  diffuse_0 : vec3<f32>,  ambient_material_0 : vec3<f32>,  specular_material_0 : vec3<f32>,  shininess_0 : f32) -> vec3<f32>
 {
     var _S21 : vec4<f32> = (*light_2).kind_0;
     var _S22 : i32 = i32((*light_2).kind_0.x + 0.5f);
@@ -413,8 +413,9 @@ fn particle_fragment( _S26 : pixelInput_0, @builtin(front_facing) front_0 : bool
             {
                 break;
             }
-            var _S33 : vec3<f32> = phong_light_0(&(particles_0.lights_0.data_1[i_0]), n_1, _S30, _S26.eye_2, _S31, vec3<f32>(particles_0.material_0.x) * _S31, particles_0.specular_0.xyz, particles_0.material_0.y);
-            var sum_1 : vec3<f32> = sum_0 + _S33;
+            var _S33 : Light_std140_0 = particles_0.lights_0.data_1[i_0];
+            var _S34 : vec3<f32> = phong_light_0(&(_S33), n_1, _S30, _S26.eye_2, _S31, vec3<f32>(particles_0.material_0.x) * _S31, particles_0.specular_0.xyz, particles_0.material_0.y);
+            var sum_1 : vec3<f32> = sum_0 + _S34;
             i_0 = i_0 + i32(1);
             sum_0 = sum_1;
         }
@@ -428,7 +429,7 @@ fn particle_fragment( _S26 : pixelInput_0, @builtin(front_facing) front_0 : bool
     {
         discard;
     }
-    var _S34 : pixelOutput_0 = pixelOutput_0( color_5 );
-    return _S34;
+    var _S35 : pixelOutput_0 = pixelOutput_0( color_5 );
+    return _S35;
 }
 

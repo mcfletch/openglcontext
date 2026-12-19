@@ -196,7 +196,7 @@ fn untone_curve_0( shown_0 : vec3<f32>,  code_0 : i32) -> vec3<f32>
     return y_1;
 }
 
-fn ld_untoned_0( shown_1 : vec3<f32>,  display_2 : ptr<uniform, LayerDisplay_std140_0>) -> vec3<f32>
+fn ld_untoned_0( shown_1 : vec3<f32>,  display_2 : ptr<function, LayerDisplay_std140_0>) -> vec3<f32>
 {
     var y_2 : vec3<f32> = clamp(shown_1, vec3<f32>(0.0f), vec3<f32>(1.0f));
     var _S20 : vec4<f32> = (*display_2).display_0;
@@ -334,8 +334,9 @@ fn splat_quad_0( vertex_0 : u32,  splat_1 : u32,  shaded_0 : bool) -> SplatOutpu
         }
         if(((splats_0.shading_0.w) > 0.5f))
         {
-            var _S41 : vec3<f32> = ld_untoned_0(color_6, &(splats_0.display_1));
-            color_6 = _S41;
+            var _S41 : LayerDisplay_std140_0 = splats_0.display_1;
+            var _S42 : vec3<f32> = ld_untoned_0(color_6, &(_S41));
+            color_6 = _S42;
         }
     }
     else
@@ -352,9 +353,9 @@ struct vertexInput_0
 };
 
 @vertex
-fn splat_vertex( _S42 : vertexInput_0, @builtin(vertex_index) vertex_1 : u32) -> SplatOutput_0
+fn splat_vertex( _S43 : vertexInput_0, @builtin(vertex_index) vertex_1 : u32) -> SplatOutput_0
 {
-    return splat_quad_0(vertex_1, _S42.splat_2, true);
+    return splat_quad_0(vertex_1, _S43.splat_2, true);
 }
 
 struct vertexInput_1
@@ -363,9 +364,9 @@ struct vertexInput_1
 };
 
 @vertex
-fn splat_depth_vertex( _S43 : vertexInput_1, @builtin(vertex_index) vertex_2 : u32) -> SplatOutput_0
+fn splat_depth_vertex( _S44 : vertexInput_1, @builtin(vertex_index) vertex_2 : u32) -> SplatOutput_0
 {
-    return splat_quad_0(vertex_2, _S43.splat_3, false);
+    return splat_quad_0(vertex_2, _S44.splat_3, false);
 }
 
 struct pixelOutput_0
@@ -380,21 +381,21 @@ struct pixelInput_0
 };
 
 @fragment
-fn splat_fragment( _S44 : pixelInput_0, @builtin(position) clip_3 : vec4<f32>) -> pixelOutput_0
+fn splat_fragment( _S45 : pixelInput_0, @builtin(position) clip_3 : vec4<f32>) -> pixelOutput_0
 {
-    var _S45 : vec2<f32> = _S44.corner_1;
-    var r2_0 : f32 = dot(_S45, _S45);
+    var _S46 : vec2<f32> = _S45.corner_1;
+    var r2_0 : f32 = dot(_S46, _S46);
     if((r2_0 > 1.0f))
     {
         discard;
     }
-    var _S46 : f32 = min(0.99000000953674316f, _S44.color_8.w * exp(-4.5f * r2_0));
-    if((_S46 < 0.0039215688593685627f))
+    var _S47 : f32 = min(0.99000000953674316f, _S45.color_8.w * exp(-4.5f * r2_0));
+    if((_S47 < 0.0039215688593685627f))
     {
         discard;
     }
-    var _S47 : pixelOutput_0 = pixelOutput_0( vec4<f32>(_S44.color_8.xyz * vec3<f32>(_S46), _S46) );
-    return _S47;
+    var _S48 : pixelOutput_0 = pixelOutput_0( vec4<f32>(_S45.color_8.xyz * vec3<f32>(_S47), _S47) );
+    return _S48;
 }
 
 struct pixelInput_1
@@ -404,15 +405,15 @@ struct pixelInput_1
 };
 
 @fragment
-fn splat_depth_fragment( _S48 : pixelInput_1, @builtin(position) clip_4 : vec4<f32>)
+fn splat_depth_fragment( _S49 : pixelInput_1, @builtin(position) clip_4 : vec4<f32>)
 {
-    var _S49 : vec2<f32> = _S48.corner_2;
-    var r2_1 : f32 = dot(_S49, _S49);
+    var _S50 : vec2<f32> = _S49.corner_2;
+    var r2_1 : f32 = dot(_S50, _S50);
     if((r2_1 > 1.0f))
     {
         discard;
     }
-    if(((min(0.99000000953674316f, _S48.color_9.w * exp(-4.5f * r2_1))) < 0.5f))
+    if(((min(0.99000000953674316f, _S49.color_9.w * exp(-4.5f * r2_1))) < 0.5f))
     {
         discard;
     }
@@ -432,15 +433,15 @@ struct pixelInput_2
 };
 
 @fragment
-fn splat_pick_fragment( _S50 : pixelInput_2, @builtin(position) clip_5 : vec4<f32>) -> SplatPick_0
+fn splat_pick_fragment( _S51 : pixelInput_2, @builtin(position) clip_5 : vec4<f32>) -> SplatPick_0
 {
-    var _S51 : vec2<f32> = _S50.corner_3;
-    var r2_2 : f32 = dot(_S51, _S51);
+    var _S52 : vec2<f32> = _S51.corner_3;
+    var r2_2 : f32 = dot(_S52, _S52);
     if((r2_2 > 1.0f))
     {
         discard;
     }
-    if(((min(0.99000000953674316f, _S50.color_10.w * exp(-4.5f * r2_2))) < 0.5f))
+    if(((min(0.99000000953674316f, _S51.color_10.w * exp(-4.5f * r2_2))) < 0.5f))
     {
         discard;
     }

@@ -329,7 +329,7 @@ fn rain_vertex(@builtin(vertex_index) vertex_0 : u32, @builtin(instance_index) i
     return result_0;
 }
 
-fn ld_fogged_0( color_1 : vec3<f32>,  eye_distance_0 : f32,  display_3 : ptr<uniform, LayerDisplay_std140_0>) -> vec3<f32>
+fn ld_fogged_0( color_1 : vec3<f32>,  eye_distance_0 : f32,  display_3 : ptr<function, LayerDisplay_std140_0>) -> vec3<f32>
 {
     var mode_0 : i32 = i32((*display_3).fog_mode_0.x + 0.5f);
     var _S21 : vec4<f32> = (*display_3).fog_0;
@@ -429,7 +429,7 @@ fn tone_curve_0( x_2 : vec3<f32>,  code_0 : i32) -> vec3<f32>
     return x_2;
 }
 
-fn ld_tone_curve_0( x_3 : vec3<f32>,  display_4 : ptr<uniform, LayerDisplay_std140_0>) -> vec3<f32>
+fn ld_tone_curve_0( x_3 : vec3<f32>,  display_4 : ptr<function, LayerDisplay_std140_0>) -> vec3<f32>
 {
     return tone_curve_0(x_3, i32((*display_4).display_0.y + 0.5f));
 }
@@ -504,7 +504,7 @@ fn untone_curve_0( shown_0 : vec3<f32>,  code_1 : i32) -> vec3<f32>
     return y_0;
 }
 
-fn ld_untoned_0( shown_1 : vec3<f32>,  display_5 : ptr<uniform, LayerDisplay_std140_0>) -> vec3<f32>
+fn ld_untoned_0( shown_1 : vec3<f32>,  display_5 : ptr<function, LayerDisplay_std140_0>) -> vec3<f32>
 {
     var y_1 : vec3<f32> = clamp(shown_1, vec3<f32>(0.0f), vec3<f32>(1.0f));
     var _S33 : vec4<f32> = (*display_5).display_0;
@@ -520,7 +520,7 @@ fn ld_untoned_0( shown_1 : vec3<f32>,  display_5 : ptr<uniform, LayerDisplay_std
     return untone_curve_0(y_2, i32(_S33.y + 0.5f));
 }
 
-fn ld_finish_0( color_in_0 : vec3<f32>,  eye_distance_1 : f32,  display_6 : ptr<uniform, LayerDisplay_std140_0>) -> vec3<f32>
+fn ld_finish_0( color_in_0 : vec3<f32>,  eye_distance_1 : f32,  display_6 : ptr<function, LayerDisplay_std140_0>) -> vec3<f32>
 {
     var _S34 : vec4<f32> = (*display_6).fog_mode_0;
     var mode_1 : i32 = i32((*display_6).fog_mode_0.x + 0.5f);
@@ -571,8 +571,10 @@ fn rain_fragment( _S39 : pixelInput_0, @builtin(position) clip_3 : vec4<f32>) ->
     var _S40 : f32 = _S39.across_2.x;
     var edge_1 : f32 = 1.0f - _S40 * _S40;
     var taper_0 : f32 = mix(1.0f, 0.10000000149011612f, _S39.across_2.y);
-    var _S41 : vec3<f32> = ld_finish_0(_S39.colour_3.xyz, 1.0f, &(rain_0.display_1));
-    var _S42 : pixelOutput_0 = pixelOutput_0( vec4<f32>(_S41, _S39.colour_3.w * edge_1 * taper_0) );
-    return _S42;
+    var _S41 : vec3<f32> = _S39.colour_3.xyz;
+    var _S42 : LayerDisplay_std140_0 = rain_0.display_1;
+    var _S43 : vec3<f32> = ld_finish_0(_S41, 1.0f, &(_S42));
+    var _S44 : pixelOutput_0 = pixelOutput_0( vec4<f32>(_S43, _S39.colour_3.w * edge_1 * taper_0) );
+    return _S44;
 }
 

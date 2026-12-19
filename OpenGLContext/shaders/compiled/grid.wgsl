@@ -42,7 +42,7 @@ fn grid_vertex( _S1 : vertexInput_0) -> GridOutput_0
     return result_0;
 }
 
-fn ld_fogged_0( color_2 : vec3<f32>,  eye_distance_0 : f32,  display_2 : ptr<uniform, LayerDisplay_std140_0>) -> vec3<f32>
+fn ld_fogged_0( color_2 : vec3<f32>,  eye_distance_0 : f32,  display_2 : ptr<function, LayerDisplay_std140_0>) -> vec3<f32>
 {
     var mode_0 : i32 = i32((*display_2).fog_mode_0.x + 0.5f);
     var _S2 : vec4<f32> = (*display_2).fog_0;
@@ -142,7 +142,7 @@ fn tone_curve_0( x_2 : vec3<f32>,  code_0 : i32) -> vec3<f32>
     return x_2;
 }
 
-fn ld_tone_curve_0( x_3 : vec3<f32>,  display_3 : ptr<uniform, LayerDisplay_std140_0>) -> vec3<f32>
+fn ld_tone_curve_0( x_3 : vec3<f32>,  display_3 : ptr<function, LayerDisplay_std140_0>) -> vec3<f32>
 {
     return tone_curve_0(x_3, i32((*display_3).display_0.y + 0.5f));
 }
@@ -161,18 +161,22 @@ struct pixelInput_0
 @fragment
 fn grid_fragment( _S6 : pixelInput_0, @builtin(position) clip_2 : vec4<f32>) -> pixelOutput_0
 {
-    var _S7 : vec3<f32> = ld_fogged_0(_S6.color_4, length(_S6.eye_2), &(grid_0.display_1));
+    var _S7 : f32 = length(_S6.eye_2);
+    var _S8 : LayerDisplay_std140_0 = grid_0.display_1;
+    var _S9 : vec3<f32> = ld_fogged_0(_S6.color_4, _S7, &(_S8));
     var color_5 : vec3<f32>;
     if(((grid_0.display_1.display_0.w) > 0.5f))
     {
-        var _S8 : vec3<f32> = ld_tone_curve_0(_S7 * vec3<f32>(grid_0.display_1.display_0.x), &(grid_0.display_1));
-        color_5 = clamp(_S8, vec3<f32>(0.0f), vec3<f32>(1.0f));
+        var _S10 : vec3<f32> = _S9 * vec3<f32>(grid_0.display_1.display_0.x);
+        var _S11 : LayerDisplay_std140_0 = grid_0.display_1;
+        var _S12 : vec3<f32> = ld_tone_curve_0(_S10, &(_S11));
+        color_5 = clamp(_S12, vec3<f32>(0.0f), vec3<f32>(1.0f));
     }
     else
     {
-        color_5 = _S7;
+        color_5 = _S9;
     }
-    var _S9 : pixelOutput_0 = pixelOutput_0( vec4<f32>(color_5, 1.0f) );
-    return _S9;
+    var _S13 : pixelOutput_0 = pixelOutput_0( vec4<f32>(color_5, 1.0f) );
+    return _S13;
 }
 

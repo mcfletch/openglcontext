@@ -163,7 +163,7 @@ fn mesh_light_0( albedo_0 : vec3<f32>,  input_2 : VegOutput_0,  front_1 : bool) 
     return albedo_0 * (mesh_ambient_0(n_2, input_2.shade_0) + veg_0.sun_color_0.xyz * vec3<f32>(max(dot(n_2, - veg_0.sun_dir_eye_0.xyz), 0.0f)) * vec3<f32>(input_2.shade_0));
 }
 
-fn ld_fogged_0( color_0 : vec3<f32>,  eye_distance_0 : f32,  display_2 : ptr<uniform, LayerDisplay_std140_0>) -> vec3<f32>
+fn ld_fogged_0( color_0 : vec3<f32>,  eye_distance_0 : f32,  display_2 : ptr<function, LayerDisplay_std140_0>) -> vec3<f32>
 {
     var mode_0 : i32 = i32((*display_2).fog_mode_0.x + 0.5f);
     var _S11 : vec4<f32> = (*display_2).fog_0;
@@ -263,7 +263,7 @@ fn tone_curve_0( x_2 : vec3<f32>,  code_0 : i32) -> vec3<f32>
     return x_2;
 }
 
-fn ld_tone_curve_0( x_3 : vec3<f32>,  display_3 : ptr<uniform, LayerDisplay_std140_0>) -> vec3<f32>
+fn ld_tone_curve_0( x_3 : vec3<f32>,  display_3 : ptr<function, LayerDisplay_std140_0>) -> vec3<f32>
 {
     return tone_curve_0(x_3, i32((*display_3).display_0.y + 0.5f));
 }
@@ -338,7 +338,7 @@ fn untone_curve_0( shown_0 : vec3<f32>,  code_1 : i32) -> vec3<f32>
     return y_0;
 }
 
-fn ld_untoned_0( shown_1 : vec3<f32>,  display_4 : ptr<uniform, LayerDisplay_std140_0>) -> vec3<f32>
+fn ld_untoned_0( shown_1 : vec3<f32>,  display_4 : ptr<function, LayerDisplay_std140_0>) -> vec3<f32>
 {
     var y_1 : vec3<f32> = clamp(shown_1, vec3<f32>(0.0f), vec3<f32>(1.0f));
     var _S23 : vec4<f32> = (*display_4).display_0;
@@ -354,7 +354,7 @@ fn ld_untoned_0( shown_1 : vec3<f32>,  display_4 : ptr<uniform, LayerDisplay_std
     return untone_curve_0(y_2, i32(_S23.y + 0.5f));
 }
 
-fn ld_finish_0( color_in_0 : vec3<f32>,  eye_distance_1 : f32,  display_5 : ptr<uniform, LayerDisplay_std140_0>) -> vec3<f32>
+fn ld_finish_0( color_in_0 : vec3<f32>,  eye_distance_1 : f32,  display_5 : ptr<function, LayerDisplay_std140_0>) -> vec3<f32>
 {
     var _S24 : vec4<f32> = (*display_5).fog_mode_0;
     var mode_1 : i32 = i32((*display_5).fog_mode_0.x + 0.5f);
@@ -390,8 +390,10 @@ fn ld_finish_0( color_in_0 : vec3<f32>,  eye_distance_1 : f32,  display_5 : ptr<
 
 fn lit_finish_0( color_4 : vec3<f32>,  eye_3 : vec3<f32>) -> vec4<f32>
 {
-    var _S29 : vec3<f32> = ld_finish_0(color_4, length(eye_3), &(veg_0.display_1));
-    return vec4<f32>(_S29, 1.0f);
+    var _S29 : f32 = length(eye_3);
+    var _S30 : LayerDisplay_std140_0 = veg_0.display_1;
+    var _S31 : vec3<f32> = ld_finish_0(color_4, _S29, &(_S30));
+    return vec4<f32>(_S31, 1.0f);
 }
 
 struct pixelOutput_0
@@ -409,12 +411,12 @@ struct pixelInput_0
 };
 
 @fragment
-fn mesh_fragment( _S30 : pixelInput_0, @builtin(front_facing) front_2 : bool, @invariant @builtin(position) clip_2 : vec4<f32>) -> pixelOutput_0
+fn mesh_fragment( _S32 : pixelInput_0, @builtin(front_facing) front_2 : bool, @invariant @builtin(position) clip_2 : vec4<f32>) -> pixelOutput_0
 {
-    var _S31 : VegOutput_0 = VegOutput_0( clip_2, _S30.uv_4, _S30.eye_4, _S30.eye_normal_1, _S30.shade_5, _S30.height_1 );
-    var _S32 : vec3<f32> = mesh_albedo_0(_S31);
-    var _S33 : pixelOutput_0 = pixelOutput_0( lit_finish_0(mesh_light_0(_S32, _S31, front_2), _S30.eye_4) );
-    return _S33;
+    var _S33 : VegOutput_0 = VegOutput_0( clip_2, _S32.uv_4, _S32.eye_4, _S32.eye_normal_1, _S32.shade_5, _S32.height_1 );
+    var _S34 : vec3<f32> = mesh_albedo_0(_S33);
+    var _S35 : pixelOutput_0 = pixelOutput_0( lit_finish_0(mesh_light_0(_S34, _S33, front_2), _S32.eye_4) );
+    return _S35;
 }
 
 fn clump_albedo_0( input_4 : VegOutput_0) -> vec3<f32>
@@ -426,16 +428,16 @@ fn clump_albedo_0( input_4 : VegOutput_0) -> vec3<f32>
     }
     var d_0 : f32 = length(input_4.eye_0);
     var dth_0 : f32 = dither_0(input_4.clip_1);
-    var _S34 : bool;
+    var _S36 : bool;
     if(((veg_0.fades_0.w) > 0.0f))
     {
-        _S34 = ((1.0f - smoothstep(veg_0.fades_0.z, veg_0.fades_0.w, d_0)) >= dth_0);
+        _S36 = ((1.0f - smoothstep(veg_0.fades_0.z, veg_0.fades_0.w, d_0)) >= dth_0);
     }
     else
     {
-        _S34 = false;
+        _S36 = false;
     }
-    if(_S34)
+    if(_S36)
     {
         discard;
     }
@@ -461,18 +463,18 @@ struct pixelInput_1
 };
 
 @fragment
-fn clump_fragment( _S35 : pixelInput_1, @builtin(front_facing) front_3 : bool, @invariant @builtin(position) clip_3 : vec4<f32>) -> pixelOutput_1
+fn clump_fragment( _S37 : pixelInput_1, @builtin(front_facing) front_3 : bool, @invariant @builtin(position) clip_3 : vec4<f32>) -> pixelOutput_1
 {
-    var _S36 : VegOutput_0 = VegOutput_0( clip_3, _S35.uv_5, _S35.eye_5, _S35.eye_normal_2, _S35.shade_6, _S35.height_2 );
-    var _S37 : vec3<f32> = clump_albedo_0(_S36);
-    var _S38 : pixelOutput_1 = pixelOutput_1( lit_finish_0(mesh_light_0(_S37, _S36, front_3), _S35.eye_5) );
-    return _S38;
+    var _S38 : VegOutput_0 = VegOutput_0( clip_3, _S37.uv_5, _S37.eye_5, _S37.eye_normal_2, _S37.shade_6, _S37.height_2 );
+    var _S39 : vec3<f32> = clump_albedo_0(_S38);
+    var _S40 : pixelOutput_1 = pixelOutput_1( lit_finish_0(mesh_light_0(_S39, _S38, front_3), _S37.eye_5) );
+    return _S40;
 }
 
 fn octahedral_fold_0( code_2 : vec2<f32>) -> vec2<f32>
 {
-    var _S39 : vec2<f32> = vec2<f32>(1.0f);
-    return (_S39 - abs(code_2.yx)) * select(vec2<f32>(-1.0f), _S39, (code_2 >= vec2<f32>(0.0f)));
+    var _S41 : vec2<f32> = vec2<f32>(1.0f);
+    return (_S41 - abs(code_2.yx)) * select(vec2<f32>(-1.0f), _S41, (code_2 >= vec2<f32>(0.0f)));
 }
 
 fn encode_normal_octahedral_0( normal_3 : vec3<f32>) -> vec2<f32>
@@ -502,9 +504,9 @@ fn layer_gbuffer_0( normal_5 : vec3<f32>,  roughness_0 : f32,  albedo_1 : vec3<f
     result_2.normal_4 = vec4<f32>(encode_normal_octahedral_0(normal_5), 0.0f, 1.0f);
     result_2.surface_0 = vec4<f32>(roughness_0, 0.0f, 0.0039215688593685627f, clamp(dot(albedo_1, vec3<f32>(0.2125999927520752f, 0.71520000696182251f, 0.072200000286102295f)), 0.0f, 1.0f));
     result_2.diffuse_0 = vec4<f32>(ambient_0, 1.0f);
-    const _S40 : vec4<f32> = vec4<f32>(0.0f, 0.0f, 0.0f, 1.0f);
-    result_2.specular_0 = _S40;
-    result_2.weight_0 = _S40;
+    const _S42 : vec4<f32> = vec4<f32>(0.0f, 0.0f, 0.0f, 1.0f);
+    result_2.specular_0 = _S42;
+    result_2.weight_0 = _S42;
     return result_2;
 }
 
@@ -524,11 +526,11 @@ struct pixelInput_2
 };
 
 @fragment
-fn mesh_fragment_gbuffer( _S41 : pixelInput_2, @builtin(front_facing) front_5 : bool, @invariant @builtin(position) clip_4 : vec4<f32>) -> LayerGBuffer_0
+fn mesh_fragment_gbuffer( _S43 : pixelInput_2, @builtin(front_facing) front_5 : bool, @invariant @builtin(position) clip_4 : vec4<f32>) -> LayerGBuffer_0
 {
-    var _S42 : VegOutput_0 = VegOutput_0( clip_4, _S41.uv_6, _S41.eye_6, _S41.eye_normal_3, _S41.shade_7, _S41.height_3 );
-    var _S43 : vec3<f32> = mesh_albedo_0(_S42);
-    return mesh_gbuffer_0(_S43, _S42, front_5);
+    var _S44 : VegOutput_0 = VegOutput_0( clip_4, _S43.uv_6, _S43.eye_6, _S43.eye_normal_3, _S43.shade_7, _S43.height_3 );
+    var _S45 : vec3<f32> = mesh_albedo_0(_S44);
+    return mesh_gbuffer_0(_S45, _S44, front_5);
 }
 
 struct pixelInput_3
@@ -541,11 +543,11 @@ struct pixelInput_3
 };
 
 @fragment
-fn clump_fragment_gbuffer( _S44 : pixelInput_3, @builtin(front_facing) front_6 : bool, @invariant @builtin(position) clip_5 : vec4<f32>) -> LayerGBuffer_0
+fn clump_fragment_gbuffer( _S46 : pixelInput_3, @builtin(front_facing) front_6 : bool, @invariant @builtin(position) clip_5 : vec4<f32>) -> LayerGBuffer_0
 {
-    var _S45 : VegOutput_0 = VegOutput_0( clip_5, _S44.uv_7, _S44.eye_7, _S44.eye_normal_4, _S44.shade_8, _S44.height_4 );
-    var _S46 : vec3<f32> = clump_albedo_0(_S45);
-    return mesh_gbuffer_0(_S46, _S45, front_6);
+    var _S47 : VegOutput_0 = VegOutput_0( clip_5, _S46.uv_7, _S46.eye_7, _S46.eye_normal_4, _S46.shade_8, _S46.height_4 );
+    var _S48 : vec3<f32> = clump_albedo_0(_S47);
+    return mesh_gbuffer_0(_S48, _S47, front_6);
 }
 
 struct pixelOutput_2
@@ -563,9 +565,9 @@ struct pixelInput_4
 };
 
 @fragment
-fn card_fragment( _S47 : pixelInput_4, @invariant @builtin(position) clip_6 : vec4<f32>) -> pixelOutput_2
+fn card_fragment( _S49 : pixelInput_4, @invariant @builtin(position) clip_6 : vec4<f32>) -> pixelOutput_2
 {
-    var t_2 : vec4<f32> = (textureSample((atlas_0), (atlas_sampler_0), (_S47.uv_8)));
+    var t_2 : vec4<f32> = (textureSample((atlas_0), (atlas_sampler_0), (_S49.uv_8)));
     if(((t_2.w) < 0.40000000596046448f))
     {
         discard;
@@ -573,7 +575,7 @@ fn card_fragment( _S47 : pixelInput_4, @invariant @builtin(position) clip_6 : ve
     var dth_1 : f32 = dither_0(clip_6);
     if(((veg_0.card_0.y) > 0.5f))
     {
-        if(((smoothstep(veg_0.levels_0.y, veg_0.levels_0.z, length(_S47.eye_8))) < dth_1))
+        if(((smoothstep(veg_0.levels_0.y, veg_0.levels_0.z, length(_S49.eye_8))) < dth_1))
         {
             discard;
         }
@@ -582,7 +584,7 @@ fn card_fragment( _S47 : pixelInput_4, @invariant @builtin(position) clip_6 : ve
     {
         if(((veg_0.card_0.z) > 0.5f))
         {
-            var dd_0 : f32 = length(_S47.eye_8);
+            var dd_0 : f32 = length(_S49.eye_8);
             var fout_0 : f32 = smoothstep(veg_0.card_0.z, veg_0.card_0.z * 0.85000002384185791f, dd_0);
             var fin_0 : f32;
             if(((veg_0.card_0.w) > 0.5f))
@@ -599,8 +601,8 @@ fn card_fragment( _S47 : pixelInput_4, @invariant @builtin(position) clip_6 : ve
             }
         }
     }
-    var _S48 : pixelOutput_2 = pixelOutput_2( lit_finish_0(t_2.xyz * (mix(veg_0.ground_ambient_0.xyz, veg_0.sky_ambient_0.xyz, vec3<f32>(clamp(_S47.height_5, 0.0f, 1.0f))) * vec3<f32>(mix(0.55000001192092896f, 1.0f, _S47.shade_9)) + veg_0.sun_color_0.xyz * vec3<f32>(veg_0.levels_0.x) * vec3<f32>(_S47.shade_9)), _S47.eye_8) );
-    return _S48;
+    var _S50 : pixelOutput_2 = pixelOutput_2( lit_finish_0(t_2.xyz * (mix(veg_0.ground_ambient_0.xyz, veg_0.sky_ambient_0.xyz, vec3<f32>(clamp(_S49.height_5, 0.0f, 1.0f))) * vec3<f32>(mix(0.55000001192092896f, 1.0f, _S49.shade_9)) + veg_0.sun_color_0.xyz * vec3<f32>(veg_0.levels_0.x) * vec3<f32>(_S49.shade_9)), _S49.eye_8) );
+    return _S50;
 }
 
 struct vertexInput_2
@@ -614,9 +616,9 @@ struct vertexInput_2
 };
 
 @vertex
-fn mesh_depth_vertex( _S49 : vertexInput_2) -> VegOutput_0
+fn mesh_depth_vertex( _S51 : vertexInput_2) -> VegOutput_0
 {
-    return mesh_place_0(_S49.position_6, _S49.normal_6, _S49.uv_9, _S49.inst_4, _S49.scale_4, _S49.shade_10);
+    return mesh_place_0(_S51.position_6, _S51.normal_6, _S51.uv_9, _S51.inst_4, _S51.scale_4, _S51.shade_10);
 }
 
 struct pixelInput_5
@@ -629,9 +631,9 @@ struct pixelInput_5
 };
 
 @fragment
-fn mesh_depth_fragment( _S50 : pixelInput_5, @invariant @builtin(position) clip_7 : vec4<f32>)
+fn mesh_depth_fragment( _S52 : pixelInput_5, @invariant @builtin(position) clip_7 : vec4<f32>)
 {
-    if((((textureSample((atlas_0), (atlas_sampler_0), (_S50.uv_10))).w) < 0.33000001311302185f))
+    if((((textureSample((atlas_0), (atlas_sampler_0), (_S52.uv_10))).w) < 0.33000001311302185f))
     {
         discard;
     }
