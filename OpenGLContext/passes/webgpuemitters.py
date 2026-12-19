@@ -10,10 +10,14 @@ Where a frame is to shade fewer lights, the lights farther from the eye than a d
 world (:meth:`Emitters.merged_beyond`): the light of the members together, at the centre of it, reaching no farther than they did, so
 that the tiles that listed several list one.
 
-A shape of extents ``a``, ``b`` and ``c`` (world units, after its place's scale) emits like a convex body of radiance ``L`` over its
-surface area ``S = 2(ab + bc + ca)``: the area it shows a point is ``S / 4`` on average over directions.  The light's colour is ``L``
-and its intensity that area, so a point at distance ``d`` facing the shape is lit by ``L S / (4 d^2)``, which is the shape's
-irradiance there with the cosine terms averaged.  A shape much longer than it is wide is split along its length into up to
+A shape lights by its mesh's surface (:func:`surface_of`): its area ``A`` and ``N``, the sum of its triangles' areas each along the way
+the triangle faces, both in world units after the shape's place.  ``|N|`` of the area faces one way, as a panel does, and lights only the
+side it faces: a light of intensity ``|N|`` facing along ``N``, whose light falls off with the cosine to that direction (a Lambertian
+panel's ``L |N| cos``).  The rest, ``A - |N|``, lights every way as a convex body of radiance ``L`` does, which shows a point ``(A - |N|) / 4``
+of its area on average over directions: a light of that intensity.  A flat one-sided panel is all of the first and a closed body all of
+the second.  A part under :data:`LEAST_SHARE` of the shape's light is left out.  A shape whose mesh has no surface to measure is taken as
+the body of its box: a box of extents ``a``, ``b`` and ``c`` has ``A = 2(ab + bc + ca)`` and ``N = 0``.  The light's colour is ``L``, so
+a point at distance ``d`` before a panel is lit by ``L |N| cos / d^2``.  A shape much longer than it is wide is split along its length into up to
 :data:`MAX_PARTS` lights of an equal share each, so that a strip is lit along its length.  Each light's source radius, which a
 sampled shadow ray is aimed within, is half the larger of a part's length and the shape's greatest cross-section; the attenuation
 floor is the square of twice that radius, so a point nearer a light than its part is long is lit as if it were that far off, which keeps
@@ -33,7 +37,7 @@ import numpy as np
 
 from OpenGLContext import renderoptions
 from OpenGLContext.passes.webgpulights import (
-    AMBIENT, ATTENUATION, COLOUR, FLOOR, INTENSITY, KIND, POSITION, RADIUS, RANGE, ROW_FLOATS)
+    AMBIENT, ATTENUATION, COLOUR, DIRECTION, FACING, FLOOR, INTENSITY, KIND, POSITION, RADIUS, RANGE, ROW_FLOATS)
 
 try:
     import opengl_render_core as _native
@@ -42,12 +46,16 @@ except ImportError:
 #: The native loop (``native/render_core``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``emitter_lights`` places no lights.
 NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
 
-__all__ = ['CUTOFF', 'MAX_PARTS', 'MERGE_CELL', 'NEAR', 'RANGE_RATIO', 'THRESHOLD', 'Emitters', 'emitters_of', 'joined']
+__all__ = ['CUTOFF', 'LEAST_SHARE', 'MAX_PARTS', 'MERGE_CELL', 'NEAR', 'RANGE_RATIO', 'THRESHOLD', 'Emitters', 'emitters_of', 'joined',
+           'surface_of']
 
 #: The emissive channel, in linear radiance, at which a shape lights its surroundings unless the definition's ``emissiveLightThreshold`` says otherwise.
 THRESHOLD = 1.0
 #: The lights a shape is split into along its longest side at most.
 MAX_PARTS = 16
+#: The share of a shape's area under which its facing part or its every-way part makes no light: a flat mesh measures a sliver of area
+#: that faces no way, and a closed one a sliver that faces one.
+LEAST_SHARE = 0.01
 #: How far a lamp is taken to sit inside its shape's surface, as a share of the shape's smallest extent: a point that faces a body is lit
 #: from nearer than its centre.  The share is the one at which the lamps of a block a metre from a wall light it as the traced bounce light
 #: of the block does (0.89 of it in ``tests/unit/test_vulkan_ray_gi.py``).
@@ -80,9 +88,15 @@ class Emitters:
     near: Optional[np.ndarray] = None
     #: The farthest each light reaches, in world units, where that is nearer than its intensity would take it; None, or infinity, where it is not.
     bound: Optional[np.ndarray] = None
+    #: The way each light faces, a unit vector in world space, for a light that lights only that side; zeros, or None for all, where it lights every way.
+    facing: Optional[np.ndarray] = None
 
     def __len__(self) -> int:
         return len(self.intensity)
+
+    def facings(self) -> np.ndarray:
+        """:attr:`facing`, with zeros where it is None."""
+        return np.zeros((len(self), 3)) if self.facing is None else np.asarray(self.facing, dtype=np.float64)
 
     def reaches(self) -> np.ndarray:
         """How far each light reaches in world units: :data:`RANGE_RATIO` of the distance its radiance falls to :data:`CUTOFF`, or its ``bound``.
@@ -100,7 +114,8 @@ class Emitters:
 
         The cells are :data:`MERGE_CELL` of ``distance`` on a side and fixed to the world, and one is merged where the whole of it is
         farther than ``distance``.  A merged light has its members' summed intensity, the colour that keeps the sum of their colours, their
-        centre weighted by what each gives, a source that takes theirs in, and a ``bound`` at the farthest any of them reached.
+        centre weighted by what each gives, a source that takes theirs in, and a ``bound`` at the farthest any of them reached.  A merged light lights every way, and a facing
+        member gives it a quarter of its intensity, which sends out the light the member sent: ``pi f`` for a panel of intensity ``f``.
         """
         if distance <= 0.0 or len(self) < 2:
             return self
@@ -128,7 +143,9 @@ class Emitters:
             np.maximum.at(most, group, values)
             return most
 
-        intensity, colour = self.intensity[members], self.colour[members]
+        facing = self.facings()
+        intensity = self.intensity[members] * np.where(np.any(facing[members] != 0.0, axis=1), 0.25, 1.0)
+        colour = self.colour[members]
         given = np.maximum(intensity * np.max(colour, axis=1), 1e-30)
         weight = given / summed(given)[group]
         centre = summed(self.position[members] * weight[:, None])
@@ -139,7 +156,7 @@ class Emitters:
         kept[members] = False
         bound = np.full(len(self), np.inf) if self.bound is None else self.bound
         merged = joined(
-            Emitters(self.position[kept], self.colour[kept], self.intensity[kept], self.source[kept], near[kept], bound[kept]),
+            Emitters(self.position[kept], self.colour[kept], self.intensity[kept], self.source[kept], near[kept], bound[kept], facing[kept]),
             Emitters(centre, summed(colour * intensity[:, None]) / total[:, None], total, largest(offset + self.source[members]),
                      summed(near[members] * weight), largest(self.reaches()[members] + offset)))
         assert merged is not None
@@ -159,7 +176,13 @@ class Emitters:
         rows[:, COLOUR] = self.colour
         rows[:, AMBIENT] = 0.0
         rows[:, POSITION] = (np.concatenate([self.position, np.ones((len(self), 1))], axis=1) @ view)[:, :3]
-        rows[:, 12:15] = (0.0, 0.0, -1.0)
+        facing = self.facings()
+        faces = np.any(facing != 0.0, axis=1)
+        rows[:, FACING] = faces
+        rows[:, DIRECTION] = (0.0, 0.0, -1.0)
+        if faces.any():
+            turned = facing[faces] @ view[:3, :3]
+            rows[faces, DIRECTION] = turned / np.maximum(np.linalg.norm(turned, axis=1, keepdims=True), 1e-30)
         # The distance a point is lit from is that to the shape's surface and not to its middle, a body being nearer than its centre: (d - r)^2.
         near = np.zeros(len(self)) if self.near is None else np.asarray(self.near, dtype=np.float64) * scale
         rows[:, ATTENUATION] = np.column_stack([near * near, -2.0 * near, np.ones(len(self))])
@@ -179,18 +202,39 @@ def joined(*parts: Optional[Emitters]) -> Optional[Emitters]:
     bound = None
     if any(each.bound is not None for each in held):
         bound = np.concatenate([np.full(len(each), np.inf) if each.bound is None else each.bound for each in held])
+    facing = None if all(each.facing is None for each in held) else np.concatenate([each.facings() for each in held])
     return Emitters(np.concatenate([each.position for each in held]), np.concatenate([each.colour for each in held]),
                     np.concatenate([each.intensity for each in held]), np.concatenate([each.source for each in held]),
-                    np.concatenate([np.zeros(len(each)) if each.near is None else each.near for each in held]), bound)
+                    np.concatenate([np.zeros(len(each)) if each.near is None else each.near for each in held]), bound, facing)
+
+
+def surface_of(positions: Any, indices: Any) -> np.ndarray:
+    """``(area, Nx, Ny, Nz)`` of the triangles of ``positions`` (``(n, 3)``) by ``indices``, or by the positions three at a time where that is None.
+
+    ``N`` is the sum of the triangles' areas each along the way it faces by its winding (counter-clockwise seen from the front): as long as the
+    area for a flat mesh facing one way, and nothing for a closed one.  Zeros where there is no triangle.
+    """
+    points = np.asarray(positions, dtype=np.float64).reshape(-1, 3)
+    corners = points[np.asarray(indices, dtype=np.int64).reshape(-1)] if indices is not None else points
+    count = len(corners) // 3
+    if not count:
+        return np.zeros(4)
+    triangles = corners[:3 * count].reshape(count, 3, 3)
+    halved = 0.5 * np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    found = np.zeros(4)
+    found[0] = float(np.linalg.norm(halved, axis=1).sum())
+    found[1:] = halved.sum(axis=0)
+    return found if np.isfinite(found).all() else np.zeros(4)
 
 
 def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emissive: np.ndarray,
-                threshold: float = THRESHOLD) -> Optional[Emitters]:
+                threshold: float = THRESHOLD, surfaces: Optional[np.ndarray] = None) -> Optional[Emitters]:
     """The lights of the shapes among ``worlds`` that glow, or None where none does.
 
     ``worlds`` are ``(n, 4, 4)`` row-vector places, ``centres`` and ``halves`` the centre and half-extents of each shape's box in its own
     space, and ``emissive`` the ``(n, 3)`` emissive colours in linear radiance.  A shape glows where its brightest channel is at least
-    ``threshold``.
+    ``threshold``.  ``surfaces`` are each shape's :func:`surface_of` in its own space; a shape without one, or with an area of 0, lights as
+    its box does.  Each part of a shape gives its facing light, then its every-way light, where it has each.
     """
     if not len(worlds) or threshold <= 0.0 or not math.isfinite(threshold):
         return None
@@ -201,9 +245,12 @@ def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emi
     colour = np.ascontiguousarray(np.asarray(emissive, dtype=np.float64)[glowing])
     centres = np.ascontiguousarray(np.asarray(centres, dtype=np.float64)[glowing])
     halves = np.ascontiguousarray(np.asarray(halves, dtype=np.float64)[glowing])
+    measured = (np.zeros((len(glowing), 4)) if surfaces is None
+                else np.ascontiguousarray(np.asarray(surfaces, dtype=np.float64).reshape(-1, 4)[glowing]))
     placed = getattr(NATIVE, 'emitter_lights', None)
     if placed is not None:
-        return Emitters(*placed(worlds, centres, halves, colour, MAX_PARTS, NEAR))
+        position, colours, intensity, source, near, facing = placed(worlds, centres, halves, colour, measured, MAX_PARTS, NEAR, LEAST_SHARE)
+        return Emitters(position, colours, intensity, source, near, None, facing)
     scale = np.linalg.norm(worlds[:, :3, :3], axis=2)
     axes = worlds[:, :3, :3] / np.maximum(scale[:, :, None], 1e-12)
     full = 2.0 * halves * scale
@@ -213,7 +260,20 @@ def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emi
     rows = np.arange(len(glowing))
     length = full[rows, longest]
     cross = full[rows, middle]
-    area = 2.0 * (full[:, 0] * full[:, 1] + full[:, 1] * full[:, 2] + full[:, 2] * full[:, 0])
+    # What faces one way and what every way, in world units: the box's surface where the mesh gave none.  An area vector goes as a
+    # normal does, times the determinant: |det W| W^-1 N for the row-vector place W.
+    box_area = 2.0 * (full[:, 0] * full[:, 1] + full[:, 1] * full[:, 2] + full[:, 2] * full[:, 0])
+    has_surface = measured[:, 0] > 0.0
+    own_facing = np.linalg.norm(measured[:, 1:], axis=1)
+    linear = worlds[:, :3, :3]
+    turned = np.einsum('nij,nj->ni', np.linalg.pinv(linear), measured[:, 1:]) * np.abs(np.linalg.det(linear))[:, None]
+    facing = np.where(has_surface[:, None], turned, 0.0)
+    pairs = (scale[:, 0] * scale[:, 1] + scale[:, 1] * scale[:, 2] + scale[:, 2] * scale[:, 0]) / 3.0
+    every_way = np.where(has_surface, np.maximum(measured[:, 0] - own_facing, 0.0) * pairs, box_area)
+    facing_area = np.linalg.norm(facing, axis=1)
+    total = facing_area + every_way
+    faces = facing_area > LEAST_SHARE * total
+    spreads = (every_way > LEAST_SHARE * total) | ~faces
     parts = np.clip(np.ceil(length / np.maximum(cross, 1e-3)), 1, MAX_PARTS).astype(np.int64)
     shape_of = np.repeat(rows, parts)
     first = np.cumsum(parts) - parts
@@ -221,6 +281,12 @@ def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emi
     along = (2.0 * which + 1.0) / np.repeat(parts, parts) - 1.0
     direction = axes[rows, longest]
     position = place[shape_of] + direction[shape_of] * (0.5 * length[shape_of] * along)[:, None]
-    source = 0.5 * np.maximum(length[shape_of] / parts[shape_of], cross[shape_of])
-    near = NEAR * full.min(axis=1)
-    return Emitters(position, colour[shape_of], area[shape_of] / (4.0 * parts[shape_of]), np.maximum(source, 1e-3), near[shape_of])
+    source = np.maximum(0.5 * np.maximum(length[shape_of] / parts[shape_of], cross[shape_of]), 1e-3)
+    near = NEAR * full.min(axis=1)[shape_of]
+    kinds = np.stack([faces[shape_of], spreads[shape_of]], axis=1).reshape(-1)
+    part = np.repeat(np.arange(len(shape_of)), 2)[kinds]
+    is_facing = np.tile([True, False], len(shape_of))[kinds]
+    owner = shape_of[part]
+    unit = facing[owner] / np.maximum(facing_area[owner], 1e-30)[:, None]
+    intensity = np.where(is_facing, facing_area[owner], every_way[owner] / 4.0) / parts[owner]
+    return Emitters(position[part], colour[owner], intensity, source[part], near[part], None, np.where(is_facing[:, None], unit, 0.0))

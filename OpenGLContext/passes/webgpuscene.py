@@ -751,6 +751,8 @@ class LightRecord:
     sampled: bool = False
     #: The radius of the sphere the light is emitted from, in eye-space units; a sampled shadow ray goes to a point of it.
     source_radius: float = 0.0
+    #: Whether a point light lights only the side its direction faces, by the cosine to it, as a glowing panel does; the fourth float of the position.
+    facing: bool = False
 
     @classmethod
     def from_row(cls, row: Any) -> 'LightRecord':
@@ -761,13 +763,14 @@ class LightRecord:
                    position=(float(values[2, 0]), float(values[2, 1]), float(values[2, 2])),
                    direction=(float(values[3, 0]), float(values[3, 1]), float(values[3, 2])),
                    attenuation=(float(values[4, 0]), float(values[4, 1]), float(values[4, 2])), light_range=float(values[4, 3]),
-                   beam_width=float(values[5, 0]), cutoff_angle=float(values[5, 1]), sampled=values[5, 2] > 0.5, source_radius=float(values[5, 3]))
+                   beam_width=float(values[5, 0]), cutoff_angle=float(values[5, 1]), sampled=values[5, 2] > 0.5, source_radius=float(values[5, 3]),
+                   facing=values[2, 3] > 0.5)
 
     def pack(self) -> bytes:
         rows = [
             (float(self.kind), self.intensity, self.radius, self.attenuation_floor),
             (*self.color, self.ambient),
-            (*self.position, 1.0),
+            (*self.position, 1.0 if self.facing else 0.0),
             (*self.direction, 0.0),
             (*self.attenuation, self.light_range),
             (self.beam_width, self.cutoff_angle, 1.0 if self.sampled else 0.0, self.source_radius),

@@ -356,6 +356,7 @@ class _Mesh:
         self._corners: Optional[np.ndarray] = None
         self._sphere: Optional[tuple[float, float, float, float]] = None
         self._box: Optional[tuple[float, float, float, float, float, float]] = None
+        self._surface: Optional[np.ndarray] = None
         #: The positions of a mesh of lines, points or a background's quads, which has no arrays to take them from:
         #: the first three floats of each vertex of the packed data.
         self._positions = (None if arrays is not None or packed is None
@@ -397,6 +398,14 @@ class _Mesh:
         """The centre and then the half-extents of the box that holds the mesh's vertices, from the same bounds as :meth:`sphere`; zeros where there are none."""
         self.sphere(volume)
         return self._box or (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+    def surface(self) -> np.ndarray:
+        """The area of the mesh's triangles and the sum of their area vectors (:func:`~OpenGLContext.passes.webgpuemitters.surface_of`); zeros for a
+        mesh with no triangles to read, which a glowing shape then lights as its box does."""
+        if self._surface is None:
+            positions = None if self.arrays is None else self.arrays.attributes.get('POSITION')
+            self._surface = np.zeros(4) if positions is None else webgpuemitters.surface_of(positions, self.arrays.indices)
+        return self._surface
 
     @classmethod
     def of(cls, device: Device, ready: 'webgpuprepare.Triangles') -> '_Mesh':
@@ -1328,7 +1337,8 @@ def _glowing(draws: Iterable['_Draw'], threshold: float) -> Optional[webgpuemitt
         return None
     boxes = np.array([mesh.box() for mesh, _world, _emissive in found], dtype=np.float64)
     return webgpuemitters.emitters_of(np.stack([world for _mesh, world, _emissive in found]), boxes[:, :3], boxes[:, 3:],
-                                      np.stack([emissive for _mesh, _world, emissive in found]).astype(np.float64), threshold)
+                                      np.stack([emissive for _mesh, _world, emissive in found]).astype(np.float64), threshold,
+                                      surfaces=np.stack([mesh.surface() for mesh, _world, _emissive in found]))
 
 
 def _glowing_instances(draws: Iterable['_Draw'], threshold: float) -> Optional[webgpuemitters.Emitters]:
@@ -1346,7 +1356,8 @@ def _glowing_instances(draws: Iterable['_Draw'], threshold: float) -> Optional[w
         box = np.array(draw.mesh.box(), dtype=np.float64)
         worlds = np.asarray(draw.ray_worlds, dtype=np.float64).reshape(-1, 4, 4)[glowing]
         found.append(webgpuemitters.emitters_of(worlds, np.tile(box[:3], (len(glowing), 1)), np.tile(box[3:], (len(glowing), 1)),
-                                                emissive[glowing].astype(np.float64), threshold))
+                                                emissive[glowing].astype(np.float64), threshold,
+                                                surfaces=np.tile(draw.mesh.surface(), (len(glowing), 1))))
     return webgpuemitters.joined(*found)
 
 

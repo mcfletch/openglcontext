@@ -182,6 +182,13 @@ fn light_attenuation_0( light_1 : Light_0,  at_1 : vec3<f32>,  l_0 : ptr<functio
     {
         attenuation_2 = attenuation_2 * spot_attenuation_0(light_1, (*l_0));
     }
+    else
+    {
+        if(((light_1.position_0.w) > 0.5f))
+        {
+            attenuation_2 = attenuation_2 * max(dot(- (*l_0), normalize(light_1.direction_0.xyz)), 0.0f);
+        }
+    }
     return attenuation_2;
 }
 

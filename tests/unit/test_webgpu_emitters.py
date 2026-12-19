@@ -274,3 +274,130 @@ class TestFarLightsMerged:
         both = emitters.joined(found, lamps((0.0, 1.0, 0.0)))
         view = np.eye(4)
         assert both.rows(view)[0, lights.RANGE] == pytest.approx(found.rows(view)[0, lights.RANGE])
+
+
+QUAD = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]])
+QUAD_TRIANGLES = np.array([0, 1, 2, 0, 2, 3])
+
+
+def cube_mesh():
+    """The six faces of the unit cube about the origin, each wound to face out."""
+    corners = np.array([[x, y, z] for x in (-0.5, 0.5) for y in (-0.5, 0.5) for z in (-0.5, 0.5)])
+    faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    return corners, np.array([index for a, b, c, d in faces for index in (a, b, c, a, c, d)])
+
+
+def surfaced(surface, extents=(1.0, 1.0, 0.0), world=None, centre=(0.0, 0.0, 0.0)):
+    """The lights of one shape whose mesh has ``surface``: its area and the sum of its triangles' area vectors."""
+    worlds = IDENTITY if world is None else world[None]
+    return emitters.emitters_of(worlds, np.array([centre]), np.array([extents]) / 2.0, GLOW, 1.0,
+                                surfaces=np.array([surface], dtype=float))
+
+
+class TestTheSurfaceOfAMesh:
+    """``surface_of``: a mesh's area, and the sum of its triangles' areas each along the way the triangle faces."""
+
+    def test_a_square_faces_the_way_its_corners_turn(self):
+        assert emitters.surface_of(QUAD, QUAD_TRIANGLES).tolist() == pytest.approx([1.0, 0.0, 0.0, 1.0])
+
+    def test_a_closed_body_faces_no_way(self):
+        found = emitters.surface_of(*cube_mesh())
+        assert found[0] == pytest.approx(6.0)
+        assert np.abs(found[1:]).max() == pytest.approx(0.0, abs=1e-12)
+
+    def test_a_mesh_with_no_indices_is_its_points_three_at_a_time(self):
+        assert emitters.surface_of(QUAD[QUAD_TRIANGLES], None).tolist() == pytest.approx([1.0, 0.0, 0.0, 1.0])
+
+    def test_a_mesh_of_no_triangles_has_no_surface(self):
+        assert emitters.surface_of(np.zeros((0, 3)), None).tolist() == [0.0, 0.0, 0.0, 0.0]
+        assert emitters.surface_of(QUAD[:2], None).tolist() == [0.0, 0.0, 0.0, 0.0]
+
+
+class TestPanelsAndBodies:
+    """A glowing shape lights by its mesh's surface: the part that faces one way as a panel, the rest as a body."""
+
+    def test_a_panel_lights_only_the_side_it_faces_with_all_its_area(self):
+        made = surfaced((1.0, 0.0, 0.0, 1.0))
+        assert len(made) == 1
+        assert made.intensity[0] == pytest.approx(1.0)
+        assert made.facing[0].tolist() == pytest.approx([0.0, 0.0, 1.0])
+
+    def test_a_closed_body_lights_every_way_with_a_quarter_of_its_own_area(self):
+        sphere = 4.0 * np.pi * 0.5 ** 2
+        made = surfaced((sphere, 0.0, 0.0, 0.0), extents=(1.0, 1.0, 1.0))
+        assert len(made) == 1
+        assert made.intensity[0] == pytest.approx(sphere / 4.0)
+        assert made.facing[0].tolist() == [0.0, 0.0, 0.0]
+
+    def test_a_shape_facing_partly_one_way_is_a_panel_and_a_body(self):
+        made = surfaced((3.0, 0.0, 1.0, 0.0), extents=(1.0, 1.0, 1.0))
+        facing = np.linalg.norm(made.facing, axis=1) > 0.0
+        assert made.intensity[facing].tolist() == pytest.approx([1.0])
+        assert made.facing[facing][0].tolist() == pytest.approx([0.0, 1.0, 0.0])
+        assert made.intensity[~facing].tolist() == pytest.approx([2.0 / 4.0])
+
+    def test_the_place_turns_the_way_a_panel_faces(self):
+        turned = place()
+        turned[:3, :3] = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]]  # +z goes to -y
+        made = surfaced((1.0, 0.0, 0.0, 1.0), world=turned)
+        assert made.facing[0].tolist() == pytest.approx([0.0, -1.0, 0.0])
+
+    def test_the_place_scales_a_panels_area(self):
+        made = surfaced((1.0, 0.0, 0.0, 1.0), world=place(scale=(2.0, 3.0, 5.0)))
+        assert made.intensity.sum() == pytest.approx(6.0)
+
+    def test_a_mirroring_place_keeps_a_panel_facing_out_of_its_front(self):
+        made = surfaced((1.0, 0.0, 0.0, 1.0), world=place(scale=(-1.0, 1.0, 1.0)))
+        assert made.facing[0].tolist() == pytest.approx([0.0, 0.0, 1.0])
+
+    def test_a_long_panel_is_split_along_its_length_in_equal_shares(self):
+        made = surfaced((4.0, 0.0, 0.0, 4.0), extents=(4.0, 1.0, 0.0))
+        assert len(made) == 4
+        assert made.intensity.tolist() == pytest.approx([1.0] * 4)
+
+    def test_a_shape_with_no_surface_is_lit_by_its_box(self):
+        made = surfaced((0.0, 0.0, 0.0, 0.0), extents=(2.0, 2.0, 2.0))
+        assert made.intensity[0] == pytest.approx(6 * 4 / 4)
+        assert made.facing[0].tolist() == [0.0, 0.0, 0.0]
+
+    def test_a_panels_row_is_one_sided_and_faces_its_way_in_eye_space(self):
+        made = surfaced((1.0, 0.0, 0.0, 1.0))
+        view = np.eye(4)
+        view[:3, :3] = [[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]  # a turn about y: +z goes to +x
+        row = made.rows(view)[0]
+        assert row[lights.FACING] == 1.0
+        assert row[lights.DIRECTION].tolist() == pytest.approx([1.0, 0.0, 0.0])
+
+    def test_a_bodys_row_lights_every_way(self):
+        made = surfaced((np.pi, 0.0, 0.0, 0.0), extents=(1.0, 1.0, 1.0))
+        assert made.rows(np.eye(4))[0, lights.FACING] == 0.0
+
+    def test_far_panels_merged_send_out_the_light_they_sent_every_way(self):
+        """A panel of intensity ``f`` along its face sends ``pi f`` in all, which a light of ``f / 4`` every way does too."""
+        held = emitters.Emitters(np.array([[41.0, 1.0, 1.0], [42.0, 1.0, 1.0]]), np.ones((2, 3)), np.array([4.0, 8.0]),
+                                 np.full(2, 0.1), np.zeros(2), facing=np.array([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0]]))
+        found = held.merged_beyond(np.zeros(3), 20.0)
+        assert len(found) == 1
+        assert found.intensity[0] == pytest.approx(3.0)
+        assert found.facings()[0].tolist() == [0.0, 0.0, 0.0]
+
+
+class TestNativeSurfaces:
+    @pytest.mark.parametrize('seed, count', [(4, 1), (5, 9), (6, 300)])
+    def test_the_native_lights_of_meshes_are_the_numpy_lights(self, monkeypatch, seed, count):
+        native = pytest.importorskip('opengl_render_core')
+        shapes = scattered_shapes(seed, count)
+        rng = np.random.default_rng(seed)
+        facing = rng.normal(size=(count, 3)) * rng.choice([0.0, 0.3, 1.0], (count, 1))
+        surfaces = np.column_stack([np.linalg.norm(facing, axis=1) + rng.choice([0.0, 0.0, 2.0], count), facing])
+        surfaces[::5] = 0.0
+        monkeypatch.setattr(emitters, 'NATIVE', None)
+        expected = emitters.emitters_of(*shapes, threshold=1.0, surfaces=surfaces)
+        monkeypatch.setattr(emitters, 'NATIVE', native)
+        made = emitters.emitters_of(*shapes, threshold=1.0, surfaces=surfaces)
+        if expected is None:
+            assert made is None
+            return
+        assert len(made) == len(expected)
+        for name in ('position', 'colour', 'intensity', 'source', 'near', 'facing'):
+            assert np.allclose(getattr(made, name), getattr(expected, name), rtol=1e-12, atol=1e-12), name

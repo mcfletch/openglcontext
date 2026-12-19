@@ -591,7 +591,7 @@ OpenGLContext/
 │   │                 # lists of a view with many: how far each reaches, which tiles it
 │   │                 # touches -- no device -- docs/vulkan.rst#vulkan-lights
 │   ├── webgpuemitters.py  # emissiveLights: the lights a glowing shape is made into, from its
-│   │                 # place, box and emissive colour -- no device -- docs/vulkan.rst#vulkan-emissive-lights
+│   │                 # place, box, surface and emissive colour -- no device -- docs/vulkan.rst#vulkan-emissive-lights
 │   ├── webgpulightstore.py  # The light buffer and the tile buffer of a device, rewritten
 │   │                 # each frame -- docs/vulkan.rst#vulkan-lights
 │   ├── webgpushadow.py  # The shadow maps of a WebGPU frame, with no device: which
