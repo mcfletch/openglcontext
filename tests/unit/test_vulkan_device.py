@@ -24,7 +24,8 @@ from OpenGLContext.backends.vulkan import submission  # noqa: E402 after the ski
 from OpenGLContext.backends.vulkan.device import VulkanDevice, choose_adapter  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.debug.passlog import PassLog  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
+from OpenGLContext.testing.glcontext import (  # noqa: E402 after the skip
+    VULKAN_MEMORY, software_unavailable, vulkan_memory_id, vulkan_unavailable)
 from OpenGLContext.render.device import (  # noqa: E402 after the skip
     BindingKind, BindingLayout, BlendState, BufferBinding, BufferUsage, CompareFunction,
     ComputePipelineDescription, CullMode, DepthState, DeviceClosed, DeviceUnavailable, FrontFace,
@@ -109,12 +110,12 @@ def required():
         pytest.skip(reason)
 
 
-@pytest.fixture(scope='module')
-def shared():
+@pytest.fixture(scope='module', params=VULKAN_MEMORY, ids=vulkan_memory_id)
+def shared(request):
     if not (shutil.which('glslangValidator') or shutil.which('glslang')):
         pytest.skip('no GLSL to SPIR-V compiler')
     required()
-    device = VulkanDevice.create(validation=True)
+    device = VulkanDevice.create(validation=True, memory=request.param)
     yield device
     device.close()
     assert not device.messages
@@ -573,7 +574,7 @@ class TestClosingADeviceNotedLost:
         return made
 
     def test_a_queue_still_busy_at_the_close_is_waited_for(self):
-        reason = vulkan_unavailable(prefer='software')
+        reason = software_unavailable('vulkan')
         if reason or not (shutil.which('glslangValidator') or shutil.which('glslang')):
             pytest.skip(reason or 'no GLSL to SPIR-V compiler')
         run = subprocess.run([sys.executable, '-X', 'faulthandler', '-c', BUSY], capture_output=True, text=True, timeout=300,
@@ -1390,6 +1391,8 @@ def test_staging_memory_is_made_without_clearing_it(device, monkeypatch):
         return inner(usage, *given, **named)
 
     texture = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST | TextureUsage.COPY_SRC)
+    # Staging memory that an earlier upload has room left in is written to before a new buffer is made.
+    device.timeline.wait_all()
     device.timeline._free.clear()
     monkeypatch.setattr(device, 'create_buffer', spy)
     picture = np.arange(8 * 8 * 4, dtype=np.uint8).reshape(8, 8, 4)
