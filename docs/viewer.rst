@@ -254,12 +254,6 @@ meter, which stops down a scene whose punctual lights would otherwise clip it.
 background: the multiplier on its light before the tone curve, for a picture
 compared with one shot at a known exposure.
 
-.. _viewer-window:
-
-The window
-~~~~~~~~~~
-
-``oglc-view`` opens full screen. The :ref:`developer overlay <hud-debug>`
 ``--sun-light`` takes the sun out of an ``--environment`` panorama: the sun
 lights the scene as a directional light that casts shadows, at the panorama's
 illuminance times ``--ibl-intensity``, and the sky without it is the
@@ -268,6 +262,12 @@ lit through its windows needs it, since the environment's own light is not
 occluded and its sun casts no shadow. A panorama with no sun lights as it is
 (:ref:`pbr-panorama-sun`).
 
+.. _viewer-window:
+
+The window
+~~~~~~~~~~
+
+``oglc-view`` opens full screen. The :ref:`developer overlay <hud-debug>`
 starts hidden; :kbd:`Alt`+:kbd:`f` shows it.
 
 .. code-block:: bash
