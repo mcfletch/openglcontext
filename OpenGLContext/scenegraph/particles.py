@@ -639,10 +639,17 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
     #: How many times a field of the emitter was set, or a burst or a restart made it start over; what
     #: :meth:`swarmKey` and a swarm's arrays are kept against.
     _sets = 0
+    #: How many restarts, fires and bursts any emitter made, which change what a swarm emits from without a signal.
+    touched = 0
     _keyed: Optional[tuple[int, Optional[tuple[Any, ...]]]] = None
 
     def _noticeSet(self) -> None:
         self._sets += 1
+
+    def _touch(self) -> None:
+        """Count a change no signal reports."""
+        self._sets += 1
+        ParticleEmitter.touched += 1
 
     def restart(self) -> None:
         """Start the system over from the fields as they are now.
@@ -652,7 +659,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         frame drawn runs the :attr:`prewarm`. A loader that sets fields on a
         new emitter calls this once it has set them.
         """
-        self._sets += 1
+        self._touch()
         self._pool = None
         boundingvolume.dropVolume(self)
         self._emission = Emission()
@@ -686,7 +693,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
 
     def fire(self) -> None:
         """Release another burst on the next step.  An explosion, a muzzle flash."""
-        self._sets += 1
+        self._touch()
         self._emission.burst(self.burst)
 
     def burst_at(self, position: Vector, direction: Optional[Vector] = None,
@@ -714,7 +721,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         wanted = int(self.burst if count is None else count)
         if wanted <= 0:
             return 0
-        self._sets += 1
+        self._touch()
         released = self._emit(wanted, position, direction)
         self._fit_volume()
         return released
