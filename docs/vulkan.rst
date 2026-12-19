@@ -1949,8 +1949,10 @@ and samplers, a top level structure its bottom levels) and the last submission t
   an acceleration structure's build.
 * A submission holds what its commands name. A command that binds a buffer, image, pipeline or descriptor set that the
   frame's ``kept`` list (or what a kept bind group names) does not hold raises ``LifetimeError`` at the submit.
-  A submission the caller waits for at once (``read_texture``, the tracer's ``render``) holds nothing and is not
-  checked.
+  Each frame is held to its own ``kept`` list, and the uploads that run ahead of it to what they keep and the staging
+  they read: a buffer that the uploads of the same submission keep (a buffer the host writes by a copy, on a device
+  whose memory the host cannot reach) is not held for a frame that names it. A submission the caller waits for at once
+  (``read_texture``, the tracer's ``render``) holds nothing and is not checked.
 
 The commands are seen where they are recorded: the audit wraps ``vkCmdBindPipeline``,
 ``vkCmdBindDescriptorSets``, ``vkCmdBindVertexBuffers``, ``vkCmdBindIndexBuffer``, the indirect draws and
@@ -2111,7 +2113,7 @@ the bus, so its buffers are placed by use (:mod:`~OpenGLContext.backends.vulkan.
      - ``Buffer.write`` is a copy from staging memory that runs ahead of the next submission; ``Buffer.read`` copies the bytes out and waits
    * - uniform buffers, and any buffer made with ``hint=BufferHint.STREAM`` or ``DYNAMIC``
      - device-local and host-visible where the window of the host onto the VRAM is at least 1 GiB (resizable BAR), device-local otherwise
-     - in place while no submission uses it, by a copy otherwise
+     - in place while no submission uses it, by a copy otherwise; by a copy always where the memory is not host-visible
    * - the source of a copy (staging)
      - host-visible, coherent, not device-local
      - in place
@@ -2122,6 +2124,15 @@ the bus, so its buffers are placed by use (:mod:`~OpenGLContext.backends.vulkan.
 ``OPENGLCONTEXT_VULKAN_PLACEMENT`` (or ``VulkanDevice.create(placement=...)``) is ``auto`` (the device's type decides),
 ``discrete`` or ``unified``. ``discrete`` on a device that shares its memory runs the copies a discrete GPU needs, with the
 validation layer to watch them, whatever the memory types are.
+
+``OPENGLCONTEXT_VULKAN_MEMORY`` (or ``VulkanDevice.create(memory=...)``) goes further and gives the device the memory types of
+a discrete card to place its buffers among: ``window`` is a card whose window onto the VRAM is 256 MiB (a stream buffer is in
+VRAM the host cannot reach), ``resizable`` one whose window is the VRAM
+(:data:`~OpenGLContext.backends.vulkan.placement.LAYOUTS`; a ``MemoryLayout`` made by hand is also taken). Each memory type of
+the layout is allocated from a type of the device that the host reaches as the layout's type says it does, and is mapped only
+where the layout's type is host-visible, so a device that shares its memory with the host runs the paths of a card that does
+not, and an ``auto`` placement is ``discrete``. The suite's tests of buffers and of the audit run on the device's own memory and
+on each layout (``glcontext.VULKAN_MEMORY``).
 
 :py:class:`~OpenGLContext.backends.vulkan.raytracing.RayTracer` traces meshes
 of your own into a storage texture:

@@ -49,7 +49,8 @@ from OpenGLContext.backends.vulkan import quirks as driver_quirks
 from OpenGLContext.backends.vulkan.audit import ints_of as ints_of_native
 from OpenGLContext.backends.vulkan.acceleration import VulkanRayScene, scratch_alignment
 from OpenGLContext.backends.vulkan.memory import Allocation, MemoryPool
-from OpenGLContext.backends.vulkan.placement import PLACEMENTS, Kind, MemoryLayout, choose, kind_of
+from OpenGLContext.backends.vulkan.placement import (
+    HOST_VISIBLE, LAYOUTS, PLACEMENTS, Backing, Kind, MemoryLayout, choose, kind_of)
 from OpenGLContext.backends.vulkan.submission import Timeline
 from OpenGLContext.render.device import (
     AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferHint, BufferUsage, CompareFunction,
@@ -74,6 +75,10 @@ VALIDATION_VARIABLE = 'OPENGLCONTEXT_VULKAN_VALIDATION'
 
 #: Names where the device's buffers are placed (:mod:`~OpenGLContext.backends.vulkan.placement`): ``auto``, ``discrete`` or ``unified``.
 PLACEMENT_VARIABLE = 'OPENGLCONTEXT_VULKAN_PLACEMENT'
+
+#: Names a memory layout of a discrete card (:data:`~OpenGLContext.backends.vulkan.placement.LAYOUTS`) that the device places its buffers by,
+#: whatever memory it has, and takes ``auto`` placement as ``discrete``.
+MEMORY_VARIABLE = 'OPENGLCONTEXT_VULKAN_MEMORY'
 
 #: Names the extra checks the validation layer makes, joined by ``,``: ``sync`` for hazards between commands and submissions.
 #: Setting it enables the layer.
@@ -178,7 +183,8 @@ class VulkanDevice(Device):
 
     def __init__(self, instance: Any, messenger: Any, physical: Any, properties: Any,
                  ray_tracing: bool, surface_platforms: frozenset[str] = frozenset(),
-                 ray_queries: bool = False, audit: Optional[str] = None, placement: str = 'auto') -> None:
+                 ray_queries: bool = False, audit: Optional[str] = None, placement: str = 'auto',
+                 memory: Optional[MemoryLayout] = None) -> None:
         self.instance = instance
         #: The kinds of window surface the device presents to; empty where it was not made for one.
         self.surface_platforms = surface_platforms
@@ -196,10 +202,13 @@ class VulkanDevice(Device):
         self.ray_tracing = ray_tracing
         self.ray_queries = ray_queries
         self.memory_properties = vk.vkGetPhysicalDeviceMemoryProperties(physical)
-        self.memory_layout = MemoryLayout.of(self.memory_properties)
+        real_layout = MemoryLayout.of(self.memory_properties)
+        #: The memory types buffers are placed among: the device's own, or the layout of ``memory`` standing in for them.
+        self.memory_layout = real_layout if memory is None else memory
+        self._backing = None if memory is None else Backing(memory, real_layout)
         #: Whether the device has memory of its own, in which what a shader reads is placed in device-local memory and written through staging.
-        self.discrete = placement == 'discrete' or (
-            placement == 'auto' and int(properties.deviceType) == int(vk.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU))
+        self.discrete = placement == 'discrete' or (placement == 'auto' and (
+            memory is not None or int(properties.deviceType) == int(vk.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)))
         #: The blocks of device memory resources are placed in.
         self.memory = MemoryPool(self._allocate_block, self._free_block)
         self._serials = itertools.count()
@@ -261,7 +270,8 @@ class VulkanDevice(Device):
 
     @classmethod
     def create(cls, prefer: str = '', validation: Optional[bool] = None, ray_tracing: bool = True,
-               surface: bool = False, audit: Optional[str] = None, placement: Optional[str] = None) -> VulkanDevice:
+               surface: bool = False, audit: Optional[str] = None, placement: Optional[str] = None,
+               memory: Optional[MemoryLayout | str] = None) -> VulkanDevice:
         """A device on the adapter ``prefer`` names; :class:`DeviceUnavailable` where there is none.
 
         ``validation`` enables the validation layer; None follows :data:`VALIDATION_VARIABLE`.
@@ -270,10 +280,19 @@ class VulkanDevice(Device):
         ``'off'`` for the device's :mod:`audit <OpenGLContext.backends.vulkan.audit>`; None follows ``OPENGLCONTEXT_VULKAN_AUDIT``.
         ``placement`` is ``'auto'``, ``'discrete'`` or ``'unified'``: whether buffers are placed as on a device with memory of its own
         (:mod:`~OpenGLContext.backends.vulkan.placement`); None follows :data:`PLACEMENT_VARIABLE`, and ``auto`` takes it from the device's type.
+        ``memory`` is a :class:`~OpenGLContext.backends.vulkan.placement.MemoryLayout` or the name of one of
+        :data:`~OpenGLContext.backends.vulkan.placement.LAYOUTS`; the device places its buffers among those memory types in place of its own,
+        so that a device that shares its memory with the host makes the placements of a discrete card; ``auto`` placement is then ``discrete``.
+        None follows :data:`MEMORY_VARIABLE`.
         """
         placement = (placement or renderoptions.env_text(PLACEMENT_VARIABLE) or 'auto').strip().lower()
         if placement not in PLACEMENTS:
             raise ValueError('the placement is one of %s, not %r' % (', '.join(PLACEMENTS), placement))
+        memory = memory or renderoptions.env_text(MEMORY_VARIABLE).strip().lower() or None
+        if isinstance(memory, str):
+            if memory not in LAYOUTS:
+                raise ValueError('the memory layout is one of %s, not %r' % (', '.join(LAYOUTS), memory))
+            memory = LAYOUTS[memory]
         if not vk.loader_available():
             raise DeviceUnavailable('no Vulkan loader (libvulkan) can be opened')
         features = [name.strip() for name in renderoptions.env_text(VALIDATION_FEATURES_VARIABLE).lower().split(',') if name.strip()]
@@ -327,7 +346,7 @@ class VulkanDevice(Device):
             tracing = ray_tracing and set(RAY_TRACING_EXTENSIONS) <= offered
             if platforms and 'VK_KHR_swapchain' not in offered:
                 raise DeviceUnavailable('%s has no swapchain' % (properties.deviceName.decode('utf-8', 'replace'),))
-            return cls(instance, messenger, physical, properties, tracing, platforms, queries, audit, placement)
+            return cls(instance, messenger, physical, properties, tracing, platforms, queries, audit, placement, memory)
         except BaseException:
             if messenger is not None:
                 messenger.close()
@@ -582,23 +601,26 @@ class VulkanDevice(Device):
     def reserve(self, requirements: Any, flags: int, content: str, device_address: bool = False,
                 kind: Optional[Kind] = None) -> Allocation:
         """Memory meeting ``requirements``, for a ``content`` of ``buffer`` or ``image``: with the property ``flags``, or where ``kind`` says."""
+        bits = requirements.memoryTypeBits
+        backing = self._backing
         try:
-            index = choose(self.memory_layout, requirements.memoryTypeBits, kind or Kind.HOST, None if kind else flags)
+            index = choose(self.memory_layout, bits if backing is None else backing.bits(bits), kind or Kind.HOST, None if kind else flags)
         except LookupError as err:
             raise DeviceUnavailable(str(err)) from err
-        return self.memory.allocate((index, content, device_address), requirements.size, requirements.alignment)
+        made = index if backing is None else backing.type_for(index, bits)
+        return self.memory.allocate((index, content, device_address, made), requirements.size, requirements.alignment)
 
     def _allocate_block(self, key: Any, size: int) -> _Block:
-        index, _content, device_address = key
-        info = vk.VkMemoryAllocateInfo(allocationSize=size, memoryTypeIndex=index)
+        index, _content, device_address, made = key
+        info = vk.VkMemoryAllocateInfo(allocationSize=size, memoryTypeIndex=made)
         audit = self.audit
         if device_address or audit is not None:
             info.pNext = vk.VkMemoryAllocateFlagsInfo(flags=vk.VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT)
         memory = vk.vkAllocateMemory(self.handle, info)
-        visible = self.memory_properties.memoryTypes[index].propertyFlags & vk.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
+        visible = self.memory_layout.types[index].flags & HOST_VISIBLE
         block = _Block(memory, vk.map_memory(self.handle, memory, 0, size) if visible else None)
         if audit is not None:
-            audit.block_made(block, key, size, *self._probe(memory, index))
+            audit.block_made(block, key, size, *self._probe(memory, made))
         return block
 
     def _probe(self, memory: Any, index: int) -> tuple[Any, int]:

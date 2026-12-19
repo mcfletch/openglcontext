@@ -56,8 +56,9 @@ class Timeline:
         self._fences: list[Any] = []
         self._uploads: Any = None
         self._upload_kept: list[object] = []
-        #: The command buffers the next submission runs ahead of the uploads being recorded, in their order, and how many are frames.
-        self._ahead: list[Any] = []
+        #: The command buffers the next submission runs ahead of the uploads being recorded, in their order, each with what it holds
+        #: (what a frame keeps, what the uploads before it keep and the staging they use), and how many are frames.
+        self._ahead: list[tuple[Any, list[object]]] = []
         self._following = 0
         #: Semaphores the next submission waits for, and what to call once it has run.
         self._waits: list[tuple[Any, Callable[[], None]]] = []
@@ -116,8 +117,7 @@ class Timeline:
         """
         self._close_uploads()
         vk.vkEndCommandBuffer(commands)
-        self._ahead.append(commands)
-        self._upload_kept.extend(kept)
+        self._ahead.append((commands, list(kept)))
         self._following += 1
         if self._following > MOST_WAITING:
             self.submit([])
@@ -128,7 +128,8 @@ class Timeline:
             self.device.barrier(self._uploads)
             self._written.clear()
             vk.vkEndCommandBuffer(self._uploads)
-            self._ahead.append(self._uploads)
+            self._ahead.append((self._uploads, [*self._upload_kept, *self._staging]))
+            self._upload_kept = []
             self._uploads = None
 
     def keep(self, resource: object) -> None:
@@ -168,12 +169,15 @@ class Timeline:
         self._close_uploads()
         for each in commands:
             vk.vkEndCommandBuffer(each)
-        batch = [*self._ahead, *commands]
-        fence = self._fences.pop() if self._fences else vk.vkCreateFence(device.handle, vk.VkFenceCreateInfo())
-        waits, self._waits = self._waits, []
+        ahead = self._ahead
+        batch = [*(each for each, _held in ahead), *commands]
+        held = [*(resource for _each, resources in ahead for resource in resources), *self._upload_kept, *(kept or [])]
         audit = device.audit
         if audit is not None:
-            audit.submitted(self.submitted + 1, batch, [*(kept or []), *self._upload_kept, *self._staging], frame, waited)
+            audit.submitted(self.submitted + 1, [*(([each], resources) for each, resources in ahead), *(([each], kept or []) for each in commands)],
+                            held, frame, waited)
+        fence = self._fences.pop() if self._fences else vk.vkCreateFence(device.handle, vk.VkFenceCreateInfo())
+        waits, self._waits = self._waits, []
         info = vk.VkSubmitInfo(pCommandBuffers=batch)
         if waits:
             info.pWaitSemaphores = [semaphore for semaphore, _release in waits]
@@ -187,7 +191,7 @@ class Timeline:
             raise
         self.submitted += 1
         self._pending.append(_Submission(
-            self.submitted, fence, batch, (kept or []) + self._upload_kept,
+            self.submitted, fence, batch, held,
             device.take_retired() + [release for _semaphore, release in waits], self._staging, frame))
         self._upload_kept, self._staging, self._offset = [], [], 0
         self._ahead, self._following = [], 0

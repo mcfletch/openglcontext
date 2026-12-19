@@ -1022,7 +1022,10 @@ A crowd in a street
 The street is 120 metres of lane between two rows of houses with 60 point lamps (two of them, near the camera, cast shadows), a moon
 with cascaded shadows, and the slice settings of the hero town (volumetric fog, weather, bloom, temporal upscaling from half the size,
 screen-space reflections, traced occlusion). The figures are the roster's twelve builds, 60 percent of them walking two lanes and the rest
-idle, with the pose rate of ``AnimationLOD``. ``levels=DIR`` gives each build the coarser mesh of the same name in ``DIR``
+idle, with the pose rate of ``AnimationLOD``. The roster is the ``.glb`` files in ``<application data>/OpenGLContext/showcase/figures``,
+which the showcase writes. A machine without that folder gets a synthetic rig of 57 joints and 4096 vertices (``figures=synthetic`` asks for
+it), whose numbered joints have no humanoid skeleton for ``gaitmeasure`` to sample, so its walkers take a fixed stride of 1.3 metres a
+second. The report's ``provenance`` gives ``figures`` (``roster`` or ``synthetic``) and ``stride`` (``measured``, ``fixed`` or ``none``). ``levels=DIR`` gives each build the coarser mesh of the same name in ``DIR``
 (``level_distance`` metres off, 1,000 triangles against 10,000). The report gives the update and the CPU time of the draw, the sustained
 frame time with the wait for the device, the GPU time of the frame, and for GL the CPU time of each stage. ``capture=FILE.npy`` saves the
 last frame, which is how two builds of the engine are compared by what they draw. ``profile=FILE`` writes a ``cProfile`` of the timed frames.

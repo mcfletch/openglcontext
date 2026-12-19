@@ -8,8 +8,8 @@ and the submissions that have used it, and it checks three rules:
   been abandoned.  A destruction that breaks the rule raises :class:`LifetimeError`.
 * The host writes a buffer in place only where every submission that uses it has run.  A write that breaks the
   rule raises :class:`LifetimeError`.
-* A submission uses only what it holds.  A command that names a resource the submission does not keep alive raises
-  :class:`LifetimeError` at the submit.
+* A submission uses only what it holds.  A command that names a resource that the frame it is recorded in does not keep alive (or that
+  the uploads it is recorded in do not keep, with the staging they read) raises :class:`LifetimeError` at the submit.
 
 When the driver reports the device lost, the audit writes the last submissions and the table of memory blocks to the log,
 with the address of each block, so that the address of a GPU page fault falls in a named allocation or in a block with
@@ -283,26 +283,35 @@ class DeviceAudit:
 
     # -- submissions -------------------------------------------------------------------
 
-    def submitted(self, number: int, commands: Sequence[Any], kept: Iterable[object], counted: bool, waited: bool = False) -> None:
-        """Record submission ``number`` of ``commands``, which holds ``kept`` until it has run.
+    def submitted(self, number: int, groups: Sequence[tuple[Sequence[Any], Sequence[object]]], kept: Iterable[object], counted: bool,
+                  waited: bool = False) -> None:
+        """Record submission ``number``, which runs the command buffers of ``groups`` and holds ``kept`` until it has run.
 
-        Raises :class:`LifetimeError` where the commands use a resource that neither ``kept`` nor what it holds names,
-        unless the caller ``waited`` for the submission, which then needs nothing held.
+        A group is a list of command buffers and what they hold: what a frame keeps, or what the uploads before it keep and the
+        staging they read.  Raises :class:`LifetimeError` where a group's commands use a resource that neither its own holds nor what those
+        hold name, unless the caller ``waited`` for the submission, which then needs nothing held.  What another group of the submission holds
+        does not count: a frame that names a buffer it does not keep is refused though the uploads of the same submission keep it.
         """
         used: set[Record] = set()
         read: set[Record] = set()
-        for each in commands:
-            found = self._recording.pop(int(each), None)
-            if found is not None:
-                used |= found[0]
-                read |= found[1]
-            _RECORDERS.pop(int(each), None)
-        held = self.closure(self._records_of(kept))
-        unheld = [] if waited else [each for each in used if each not in held and each.kind not in _FREE_KINDS]
+        unheld: set[Record] = set()
+        for commands, holds in groups:
+            group_used: set[Record] = set()
+            for each in commands:
+                found = self._recording.pop(int(each), None)
+                if found is not None:
+                    group_used |= found[0]
+                    read |= found[1]
+                _RECORDERS.pop(int(each), None)
+            used |= group_used
+            if not waited:
+                held = self.closure(self._records_of(holds))
+                unheld.update(each for each in group_used if each not in held and each.kind not in _FREE_KINDS)
         for each in read:
             each.used = number
-        entry = _Entry(number, '%s %s' % ('frame' if counted else 'uncounted', self.label), counted, len(commands),
-                       frozenset(used), frozenset(read), len(held), _site())
+        entry = _Entry(number, '%s %s' % ('frame' if counted else 'uncounted', self.label), counted,
+                       sum(len(each) for each, _holds in groups),
+                       frozenset(used), frozenset(read), len(self.closure(self._records_of(kept))), _site())
         self._pending.append(entry)
         self.journal.append(entry)
         if unheld:
@@ -328,6 +337,8 @@ class DeviceAudit:
         timeline = self.device.timeline
         if self.device.closing:
             return
+        # A frame collected without being submitted never runs: its commands are given up before they are asked what they use.
+        self.device.reap_abandoned()
         users = [entry.number for entry in self._pending if record in entry.refs and entry.number > timeline.completed]
         recording = any(record in found[0] for found in self._recording.values())
         record.released = (timeline.submitted, timeline.completed)

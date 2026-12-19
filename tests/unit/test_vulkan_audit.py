@@ -19,15 +19,21 @@ from OpenGLContext.backends.vulkan import acceleration  # noqa: E402 after the s
 from OpenGLContext.backends.vulkan import audit as auditing  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.device import VALIDATION_FEATURES_VARIABLE, VulkanDevice  # noqa: E402 after the skip
 from OpenGLContext.render.device import BufferHint, BufferUsage  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
+from OpenGLContext.testing.glcontext import VULKAN_MEMORY, vulkan_memory_id, vulkan_unavailable  # noqa: E402 after the skip
+
+
+@pytest.fixture(params=VULKAN_MEMORY, ids=vulkan_memory_id)
+def memory(request):
+    """The memory layout the device of the test places its buffers by."""
+    return request.param
 
 
 @pytest.fixture
-def device():
+def device(memory):
     reason = vulkan_unavailable()
     if reason:
         pytest.skip(reason)
-    made = VulkanDevice.create(audit='on')
+    made = VulkanDevice.create(audit='on', memory=memory)
     yield made
     made.close()
 
@@ -39,6 +45,21 @@ class Thing:
 def bind(frame, buffer):
     """A command that names ``buffer`` by its handle, without the bookkeeping of a frame's encoders."""
     vk.vkCmdBindVertexBuffers(frame.recording(), 0, 1, [buffer.handle], [0])
+
+
+def copy_eight(frame, source, target):
+    """A command that reads the first eight bytes of ``source``, which is where a staging buffer is read."""
+    vk.vkCmdCopyBuffer(frame.recording(), source.handle, target.handle, 1, [vk.VkBufferCopy(0, 0, 8)])
+
+
+def staged_copy(device):
+    """``(source, target, frame)``: a frame that copies out of a staging buffer, which the host reaches in place on every memory layout."""
+    source = device.create_buffer(BufferUsage.COPY_SRC, 64)
+    target = device.create_buffer(BufferUsage.COPY_DST, 64)
+    frame = device.begin_frame()
+    copy_eight(frame, source, target)
+    frame.kept[source] = frame.kept[target] = None
+    return source, target, frame
 
 
 class TestTheModes:
@@ -147,6 +168,15 @@ class TestTheReleaseRule:
         record = device.audit.record_of(buffer)
         device.audit.released(record)
         assert record.released == (device.timeline.submitted, device.timeline.completed)
+
+    def test_a_resource_named_by_a_frame_collected_without_being_submitted_is_released(self, device):
+        buffer = device.create_buffer(BufferUsage.VERTEX, 64)
+        frame = device.begin_frame()
+        bind(frame, buffer)
+        del frame
+        gc.collect()
+        device.audit.released(device.audit.record_of(buffer))
+        assert not device.audit.violations
 
     def test_what_a_resource_holds_is_not_named_after_its_release(self, device):
         buffer = device.create_buffer(BufferUsage.VERTEX, 64)
@@ -272,20 +302,14 @@ def not_yet_run(device, monkeypatch):
 
 class TestHostWrites:
     def test_a_buffer_a_submission_that_has_yet_to_run_uses_is_not_written_in_place(self, device, monkeypatch):
-        buffer = device.create_buffer(BufferUsage.VERTEX, 64, hint=BufferHint.STREAM)
-        frame = device.begin_frame()
-        bind(frame, buffer)
-        frame.kept[buffer] = None
+        buffer, _target, frame = staged_copy(device)
         device.submit(frame, counted=False)
         not_yet_run(device, monkeypatch)
         with pytest.raises(auditing.LifetimeError, match=r'written by the host while submission 1, which has yet to run'):
             buffer.fill(memoryview(bytes(8)), 0)
 
     def test_a_buffer_the_finished_submissions_used_is_written_in_place(self, device):
-        buffer = device.create_buffer(BufferUsage.VERTEX, 64, hint=BufferHint.STREAM)
-        frame = device.begin_frame()
-        bind(frame, buffer)
-        frame.kept[buffer] = None
+        buffer, _target, frame = staged_copy(device)
         device.submit(frame, counted=False)
         device.wait_idle()
         buffer.fill(memoryview(bytes(8)), 0)
@@ -294,6 +318,11 @@ class TestHostWrites:
 
 class TestAccelerationStructureInputs:
     """The instances a top level structure is built from are read by a build that runs with the next submission."""
+
+    @pytest.fixture(autouse=True)
+    def _needs_acceleration_structures(self, device):
+        if not (device.ray_tracing or device.ray_queries):
+            pytest.skip('%s offers no VK_KHR_acceleration_structure' % (device.description,))
 
     @staticmethod
     def structures(device):
@@ -406,16 +435,13 @@ class TestWhatUsingAResourceReads:
 
 
 class TestLogMode:
-    def test_a_violation_is_logged_and_the_work_goes_on(self, monkeypatch, caplog):
+    def test_a_violation_is_logged_and_the_work_goes_on(self, memory, monkeypatch, caplog):
         reason = vulkan_unavailable()
         if reason:
             pytest.skip(reason)
-        logging_device = VulkanDevice.create(ray_tracing=False, audit='log')
+        logging_device = VulkanDevice.create(ray_tracing=False, audit='log', memory=memory)
         try:
-            buffer = logging_device.create_buffer(BufferUsage.VERTEX, 64, hint=BufferHint.STREAM)
-            frame = logging_device.begin_frame()
-            bind(frame, buffer)
-            frame.kept[buffer] = None
+            buffer, _target, frame = staged_copy(logging_device)
             logging_device.submit(frame, counted=False)
             not_yet_run(logging_device, monkeypatch)
             with caplog.at_level('ERROR'):
