@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import math
 import operator
+from collections.abc import Callable, Hashable
 from typing import Any, Optional
 
 import numpy as np
@@ -189,16 +190,19 @@ class Swarms:
     def __len__(self) -> int:
         return len(self._swarms)
 
-    def form(self, members: list[tuple[ParticleEmitter, Any]]) -> list[tuple[Swarm, list[int]]]:
+    def form(self, members: list[tuple[ParticleEmitter, Any]],
+             scope: Optional[Callable[[Any], Hashable]] = None) -> list[tuple[Swarm, list[int]]]:
         """The swarms ``members`` (emitters with the paths they are drawn at) make: each with the indices of the members in it.
 
         A swarm is made for a look once the minimum of its members are drawn together, and answers for it from then on.
+        ``scope`` names, for a path, what else the draw of an emitter there depends on (the clip planes reaching it): emitters
+        of one look in different scopes are in swarms of their own.
         """
         groups: dict[tuple[Any, ...], list[int]] = {}
-        for index, (emitter, _path) in enumerate(members):
+        for index, (emitter, path) in enumerate(members):
             key = emitter.swarmKey()
             if key is not None:
-                groups.setdefault(key, []).append(index)
+                groups.setdefault(key if scope is None else (key, scope(path)), []).append(index)
         formed = []
         for key, found in groups.items():
             swarm = self._swarms.get(key)
@@ -210,13 +214,16 @@ class Swarms:
             formed.append((swarm, found))
         return formed
 
-    def gather(self, records: list[tuple[int, tuple[Any, ...]]]) -> list[tuple[int, tuple[Any, ...]]]:
+    def gather(self, records: list[tuple[int, tuple[Any, ...]]],
+               scope: Optional[Callable[[Any], Hashable]] = None) -> list[tuple[int, tuple[Any, ...]]]:
         """``records`` (the pass's ``(index, (key, modelview, matrix, volume, path, node))`` pairs of blended draws) with the
-        emitters of each swarm replaced by one record of the swarm, at the mean of their depths."""
+        emitters of each swarm replaced by one record of the swarm, at the mean of their depths.
+
+        ``scope`` is :meth:`form`'s."""
         pairs = [pair for pair in records if hasattr(pair[1][5], 'swarmKey')]
         if len(pairs) < self.additive_minimum and not self._swarms:
             return records
-        formed = self.form([(pair[1][5], pair[1][4]) for pair in pairs])
+        formed = self.form([(pair[1][5], pair[1][4]) for pair in pairs], scope)
         if not formed:
             return records
         taken = {id(pairs[i]) for _swarm, found in formed for i in found}
@@ -224,12 +231,15 @@ class Swarms:
         kept.extend(self._record(swarm, [pairs[i] for i in found]) for swarm, found in formed)
         return kept
 
-    def gather_nodes(self, entries: list[tuple[Any, Any, Any]]) -> list[tuple[Any, Any, Any]]:
-        """``entries`` (a pass's ``(shape, path, node)`` of layer nodes) with the emitters of each swarm replaced by one entry of the swarm."""
+    def gather_nodes(self, entries: list[tuple[Any, Any, Any]],
+                     scope: Optional[Callable[[Any], Hashable]] = None) -> list[tuple[Any, Any, Any]]:
+        """``entries`` (a pass's ``(shape, path, node)`` of layer nodes) with the emitters of each swarm replaced by one entry of the swarm.
+
+        ``scope`` is :meth:`form`'s."""
         found = [(index, entry) for index, entry in enumerate(entries) if hasattr(entry[2], 'swarmKey')]
         if len(found) < self.additive_minimum and not self._swarms:
             return entries
-        formed = self.form([(entry[2], entry[1]) for _index, entry in found])
+        formed = self.form([(entry[2], entry[1]) for _index, entry in found], scope)
         if not formed:
             return entries
         taken = {found[i][0] for _swarm, group in formed for i in group}
