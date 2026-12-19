@@ -423,7 +423,7 @@ again when a field that decides a level is set (``lod.level_generation()``), and
 a few array expressions and shows a level only to the nodes whose level it changes.  A frame of 107 ``ScreenCoverageLOD`` nodes asks no node for its
 centre, radius or thresholds.  The levels are those each node chooses alone, with the hysteresis band and the finest level any of several
 viewers asks for.  A set that holds a node of another kind is chosen for node by node, as is every set while ``LevelChoice.columns`` is False and
-while nodes are being warmed.
+while nodes are being warmed.  The device pass counts the signals of the nodes on the LOD nodes' paths (``webgpuwatch.Stamp``) and gives the count to ``choose(motion=)``: a frame whose cameras, field generation and count are those of the frame before asks no path for its matrix and leaves every level as it was.
 
 .. _lod-warm:
 
