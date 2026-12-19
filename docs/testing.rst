@@ -1064,6 +1064,15 @@ CPU device only on an EGL display, so Windows and macOS skip these comparisons w
 with that reason.  ``glcontext.software_settings(api)`` is the definition fields and
 environment the keyword adds, for a test that makes its context another way.
 
+A Vulkan test of buffers, uploads or the audit does not assume that a buffer is host-visible: on a discrete card
+a buffer that is not staging or read-back memory is reached by copies, and a stream buffer is reached in place only
+where the card has resizable BAR.  Such a test takes the memory layout the device places its buffers by from the ``MEMORY``
+parameters of ``glcontext.VULKAN_MEMORY`` (the device's own, ``window`` and ``resizable``, which
+``VulkanDevice.create(memory=...)`` gives any device) so that it runs the same paths on a machine whose memory is shared
+with the host.  A test that writes a buffer in place uses a staging buffer (``BufferUsage.COPY_SRC``), which is
+host memory on every layout; a test that counts submissions waits for the device first, since reading a buffer the host
+cannot reach is a submission of its own.
+
 A picture whose pixels come from a hash (an X3D noise generator, the start of a volume's ray in its
 step) is the same on a GPU and on a CPU rasteriser, because the hash is made of integer arithmetic; a
 sine of a large number is rounded by each device, and its fractional part is a different pattern on each.
