@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -168,6 +168,19 @@ def _capture(context: Any, flat: Any, point: Point, size: int, cap: float, frame
 #: with no bounce from the grid, and each sweep after it adds one bounce more.
 SETTLE_SWEEPS = 3
 
+#: The most sweeps a grid is asked to go on for while its probes still move between sweeps, and what moving is: a probe has moved where a coefficient
+#: of its light differs from its last capture's by more than :data:`MOVED_ABSOLUTE` in linear radiance and :data:`MOVED_RELATIVE` of the larger of the two.
+MOST_SWEEPS = 8
+MOVED_ABSOLUTE = 2e-4
+MOVED_RELATIVE = 0.02
+
+#: Once a grid has settled and the world it lights is as it was, one probe is captured every this many frames,
+#: so a change nothing reports (a light's colour, a deforming mesh) is still taken up.
+REFRESH_FRAMES = 8
+
+
+_UNSEEN: Any = object()
+
 
 class ProbeUpdater:
     """The recapture of a grid's probes a few a frame, with no GL.
@@ -195,7 +208,11 @@ class ProbeUpdater:
         self._tiles = np.zeros((len(self.positions), 8, 8, 2), dtype='f4')
         self._seen = hidden.copy()
         self._arrivals = np.zeros(len(self.positions), dtype=np.int64)
+        #: The probes whose last capture differs from the one before it, or that have been captured once.
+        self._moving = np.ones(len(self.positions), dtype=bool)
         self._arrived: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+        self._world: Hashable = _UNSEEN
+        self._held_frames = 0
 
     @property
     def per_frame(self) -> int:
@@ -208,17 +225,58 @@ class ProbeUpdater:
                 and positions.shape == self.positions.shape
                 and bool(np.allclose(positions, self.positions)))
 
+    @property
+    def holding(self) -> bool:
+        """Whether the probes have settled: every probe captured has arrived :data:`SETTLE_SWEEPS` times and none has moved between its last two captures.
+
+        No frame is asked for, and :meth:`wanted` answers one probe every :data:`REFRESH_FRAMES` frames; a probe of those that has moved
+        starts the sweeps again.
+        """
+        return not self._arrived and self.frames_to_settle() == 0
+
+    def observe(self, world: Hashable) -> bool:
+        """Take ``world``, a value that differs whenever what the probes light may have changed; whether it differs from the last.
+
+        A change starts the sweeps again: every probe is wanted and none counts as settled. The first value
+        taken is not a change.
+        """
+        before, self._world = self._world, world
+        if before is _UNSEEN or before == world:
+            return False
+        self._resettle()
+        return True
+
+    def _resettle(self) -> None:
+        """Start the sweeps again: every probe is wanted and none counts as settled."""
+        self._arrivals[:] = 0
+        self._moving[:] = True
+        self._held_frames = 0
+        self.schedule.request()
+
     def wanted(self, camera: Sequence[float], lights: Sequence[Sequence[float]] = ()) -> list[int]:
-        """The probes to capture this frame, nearest to ``camera`` and ``lights`` first."""
-        return [int(self._live[index]) for index in self.schedule.batch(camera, lights)]
+        """The probes to capture this frame, nearest to ``camera`` and ``lights`` first.
+
+        While :attr:`holding`, none but on every :data:`REFRESH_FRAMES`-th frame, and then one.
+        """
+        if not self.holding:
+            return [int(self._live[index]) for index in self.schedule.batch(camera, lights)]
+        self._held_frames += 1
+        if self._held_frames % REFRESH_FRAMES or not len(self._live):
+            return []
+        refreshed = self._held_frames // REFRESH_FRAMES % len(self._live)
+        self.schedule.captured([refreshed])
+        return [int(self._live[refreshed])]
 
     def arrived(self, index: int, coefficients: np.ndarray, tile: np.ndarray) -> None:
         """Take the capture of probe ``index``."""
         self._arrived[int(index)] = (np.asarray(coefficients, dtype='f4'), np.asarray(tile, dtype='f4'))
 
     def frames_to_settle(self) -> int:
-        """The frames, at :attr:`per_frame` probes a frame, until every probe captured has arrived :data:`SETTLE_SWEEPS` times."""
-        remaining = int(np.maximum(SETTLE_SWEEPS - self._arrivals[self._live], 0).sum())
+        """The frames, at :attr:`per_frame` probes a frame, until every probe captured has arrived :data:`SETTLE_SWEEPS` times and none
+        of those has moved between its last two captures; a probe that has moved counts for one more arrival, up to :data:`MOST_SWEEPS`."""
+        arrivals = self._arrivals[self._live]
+        remaining = int(np.maximum(SETTLE_SWEEPS - arrivals, 0).sum())
+        remaining += int(np.count_nonzero(self._moving[self._live] & (arrivals >= SETTLE_SWEEPS) & (arrivals < MOST_SWEEPS)))
         return -(-remaining // self.per_frame)
 
     def commit(self) -> bool:
@@ -226,11 +284,18 @@ class ProbeUpdater:
         if not self._arrived:
             return False
         rows = np.array(sorted(self._arrived), dtype=np.intp)
+        settled = self.frames_to_settle() == 0
         for index in rows:
+            before = self._coefficients[index].copy()
             self._coefficients[index], self._tiles[index] = self._arrived[int(index)]
+            if self._arrivals[index]:
+                moved = np.abs(self._coefficients[index] - before)
+                self._moving[index] = bool(np.any(moved > MOVED_ABSOLUTE + MOVED_RELATIVE * np.maximum(np.abs(before), np.abs(self._coefficients[index]))))
         self._seen[rows] = True
         self._arrivals[rows] += 1
         self._arrived.clear()
+        if settled and bool(self._moving[rows].any()):
+            self._resettle()
         grid = self.grid
         if grid.filled and grid.counts == self.counts:
             grid.update_probes(rows, self._coefficients[rows], self._tiles[rows])

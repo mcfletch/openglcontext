@@ -15,7 +15,7 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import probegrid, probegridbake, scenegrid
+from OpenGLContext.passes import probegrid, probegridbake, scenegrid, shapestate
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.render import resources
 from OpenGLContext.render.capabilities import RenderCapabilities
@@ -26,6 +26,7 @@ from OpenGLContext.render.device import (
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.scenegraph import lightprobegrid, nodepath
 from OpenGLContext.scenegraph.boundingvolume import boundingBox
+from vrml.vrml97 import nodetypes
 
 log = logging.getLogger(__name__)
 
@@ -279,6 +280,7 @@ class ProbeGridMixin(PassResources):
         if camera is None:
             return
         lights = self.lightPositions()
+        world = self.probeWorld()
         for path, node in found:
             per_frame = int(node.probesPerFrame)
             positions = world_positions(node, path.transformMatrix())
@@ -287,6 +289,7 @@ class ProbeGridMixin(PassResources):
                 buried = probegridbake.buried_in(self.scene, positions, probegridbake.capture_distance(node))
                 held = updaters[node] = (probegridbake.ProbeUpdater(node, per_frame, positions, buried), [])
             updater, waiting = held
+            updater.observe(world)
             for index, request in [entry for entry in waiting if entry[1].settled]:
                 waiting.remove((index, request))
                 if request.faces is not None and request.depth is not None:
@@ -295,14 +298,25 @@ class ProbeGridMixin(PassResources):
                             request.depth.stacked(), request.depth.near, request.depth.far,
                             probegridbake.capture_distance(node)))
                     updater.arrived(index, coefficients, tile)
-            if updater.commit():
-                self._askForFrame()
+            updater.commit()
             if not waiting:
                 for index in updater.wanted(camera, lights):
                     point = positions[index]
                     waiting.append((index, self.requestMirrorProbe(point, probegridbake.SIZE, depth=True)))
-                self._probeGridLimit = max(self._probeGridLimit, per_frame)
+                self._probeGridLimit = max(self._probeGridLimit, len(waiting))
+            if not updater.holding:
                 self._askForFrame()
+
+    _probeWorldMoves = 0
+
+    def probeWorld(self) -> tuple[Any, ...]:
+        """What the probes light, as a value that differs when it may have changed: the paths drawn, the states of the shapes, the lights'
+        places and whether any path moved since the walk of the last frame. A light's colour or a mesh deformed in place is not in it."""
+        walk = getattr(self, '_walk', None)
+        if walk is None or walk.moved():
+            self._probeWorldMoves += 1
+        return (getattr(self, '_pathGeneration', None), shapestate.generation(), self._probeWorldMoves,
+                tuple(tuple(map(float, where)) for where in self.lightPositions()))
 
     def probeGridFramesToSettle(self) -> int:
         """The most frames any grid kept fresh by captures wants before its light has settled (:meth:`ProbeUpdater.frames_to_settle
@@ -325,13 +339,12 @@ class ProbeGridMixin(PassResources):
         """Where the scene's point and spot lights are in the world, for the probes nearest them to be captured first."""
         from OpenGLContext.scenegraph.light import PointLight, SpotLight
         found = []
-        for kind in (PointLight, SpotLight):
-            for path in self.paths.get(kind, ()):
-                if getattr(path, 'broken', False):
-                    continue
-                location = getattr(path[-1], 'location', None)
-                if location is not None:
-                    found.append((np.append(np.asarray(location, dtype='d')[:3], 1.0) @ np.asarray(path.transformMatrix(), dtype='d'))[:3])
+        for path in self.paths.get(nodetypes.Light, ()):
+            if getattr(path, 'broken', False) or not isinstance(path[-1], (PointLight, SpotLight)):
+                continue
+            location = getattr(path[-1], 'location', None)
+            if location is not None:
+                found.append((np.append(np.asarray(location, dtype='d')[:3], 1.0) @ np.asarray(path.transformMatrix(), dtype='d'))[:3])
         return found
 
     def setupProbeGrid(self) -> None:

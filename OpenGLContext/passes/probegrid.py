@@ -541,6 +541,12 @@ class ProbeSchedule:
         near = np.linalg.norm(self.positions - np.asarray(point, dtype='d'), axis=1) <= float(radius)
         self._dirty |= near
 
+    def captured(self, indices: Iterable[int]) -> None:
+        """Count the probes ``indices`` captured, as a batch counts the ones it answers."""
+        for index in indices:
+            self._dirty[int(index)] = False
+            self._age[int(index)] = 0
+
     def batch(self, camera: Sequence[float], lights: Sequence[Sequence[float]] = ()) -> list[int]:
         """The probes to capture this frame, nearest first, and the frame counted.
 

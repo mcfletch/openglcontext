@@ -4,6 +4,7 @@ import pytest
 
 from OpenGLContext.passes import probegridpass
 from OpenGLContext.passes.probegridpass import ProbeGridMixin, frame_grid
+from vrml.vrml97 import nodetypes
 from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
 
 
@@ -113,6 +114,81 @@ def test_the_lights_of_the_scene_are_where_their_paths_put_them(units):
         def transformMatrix(self):
             return matrix
 
-    flat.paths = {PointLight: [Path([PointLight(location=(1, 0, 0))])], SpotLight: [Path([SpotLight(location=(0, 1, 0))])]}
+    flat.paths = {nodetypes.Light: [Path([PointLight(location=(1, 0, 0))]), Path([SpotLight(location=(0, 1, 0))])]}
     found = flat.lightPositions()
     assert [tuple(float(v) for v in where) for where in found] == [(2.0, 2.0, 3.0), (1.0, 3.0, 3.0)]
+
+
+class _Request:
+    settled = True
+    faces = object()
+
+    class depth:
+        near, far = 0.1, 10.0
+
+        @staticmethod
+        def stacked():
+            return None
+
+
+class _Recapturing(_Pass):
+    """A pass that serves every capture at once, with the world as the test sets it."""
+
+    def __init__(self, nodes):
+        super().__init__(nodes)
+        self.scene = None
+        self.requested = []
+        self.frames_asked = 0
+        self.world = 0
+        self._pathGeneration = 1
+
+    def _frameCamera(self, frames):
+        return np.zeros(3)
+
+    def requestMirrorProbe(self, point, size, depth=False):
+        self.requested.append(tuple(point))
+        return _Request()
+
+    def _askForFrame(self):
+        self.frames_asked += 1
+
+    def probeWorld(self):
+        return self.world
+
+
+@pytest.fixture
+def served(monkeypatch):
+    monkeypatch.setattr(probegridpass.probegridbake, 'buried_in', lambda scene, positions, reach: np.zeros(len(positions), bool))
+    monkeypatch.setattr(probegridpass.probegrid, 'bake_capture', lambda faces, distances: (np.ones((9, 3), 'f4'), np.ones((8, 8, 2), 'f4')))
+    monkeypatch.setattr(probegridpass.probegrid, 'depth_to_distance', lambda *args: None)
+
+
+def frames_of(flat, count):
+    """The captures asked for and the frames asked of the context in each of ``count`` frames."""
+    seen = []
+    for _frame in range(count):
+        before, asked = len(flat.requested), flat.frames_asked
+        flat.updateProbeGrids([])
+        seen.append((len(flat.requested) - before, flat.frames_asked - asked))
+    return seen
+
+
+def test_a_settled_grid_in_a_still_world_captures_a_probe_in_a_few_frames_and_asks_for_no_frame(units, served):
+    flat = _Recapturing([node(probesPerFrame=4)])
+    settle = max(probegridpass.probegridbake.SETTLE_SWEEPS * 12 // 4 + 4, 1)
+    frames_of(flat, settle + 2)
+    assert flat.probeGridFramesToSettle() == 0
+    later = frames_of(flat, probegridpass.probegridbake.REFRESH_FRAMES * 4)
+    assert sum(captures for captures, _frames in later) <= 4
+    assert sum(asked for _captures, asked in later) == 0
+
+
+def test_a_change_in_the_world_captures_at_the_full_rate_again(units, served):
+    flat = _Recapturing([node(probesPerFrame=4)])
+    frames_of(flat, 20)
+    assert flat.probeGridFramesToSettle() == 0
+    flat.world += 1
+    after = frames_of(flat, 3)
+    assert [captures for captures, _frames in after] == [4, 4, 4]
+    assert all(asked for _captures, asked in after)
+    assert flat.probeGridFramesToSettle() > 0
