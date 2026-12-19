@@ -51,6 +51,10 @@ names it (:ref:`x3d-node-samples`):
    * - ``intensity``
      - SFFloat, 1
      - A multiplier on the grid's light.
+   * - ``margin``
+     - SFFloat, 0
+     - Metres past the outermost probes in which the grid lights fully, before its coverage fades. A negative
+       value is 0.
    * - ``interpolation``
      - SFString, ``TRILINEAR``
      - ``TRILINEAR`` blends eight probes; ``TETRAHEDRAL`` four, which is half the probe reads and
@@ -92,14 +96,18 @@ multiplied by ``intensity``. A receiver hidden from every probe still blends the
 
 The grid lights the diffuse term. Where it covers a fragment it takes the place of the environment's diffuse light:
 
-- Coverage is 1 inside the box and eases to 0 over one probe spacing outside it (half the box for a single probe).
+- Coverage is 1 inside the box and ``margin`` metres past it, and eases to 0 over one probe spacing beyond that (half the
+  box for a single probe).
 - A fragment inside a zone with an environment probe of its own is lit by the zone's capture, and the grid takes the
   share the zones leave: the grid's weight is the coverage times one minus the zones' own shares.
 - A surface that a lightmap or a ``LightGrid`` lights is not lit by the probe grid.
 
-The grid has no specular term. The probes' reflection is scaled by the ratio of the grid's diffuse light to the
-probe's own, by luminance, held between 0 and 1 and eased in by the coverage. A dark corner stops reflecting a bright
-room, and a probe with no diffuse light of its own is left as it is.
+The probes' reflection is scaled by the ratio of the grid's diffuse light to the probe's own, by luminance, held
+between 0 and 1 and eased in by the coverage. A dark corner stops reflecting a bright room, and a probe with no
+diffuse light of its own is left as it is. With the environment light off (``ibl`` off) there is no probe to reflect,
+and a surface reflects the grid's light from the reflected direction, through the same split-sum reflectance as the
+environment: the light is as blurred as the probes' cosine lobe, so a mirror shows the colours of the room and not its
+shapes.
 
 ``shaders/_probegrid_inc.glsl`` is the shader's side. ``OpenGLContext.passes.probegrid`` is the same arithmetic in
 NumPy (spherical-harmonic projection by exact texel solid angle, the layout and weights, visibility records and the
@@ -179,7 +187,8 @@ bounce of light. It is the GL renderer's counterpart of the traced irradiance ca
 - Probes are 0.5 m apart (``SPACING``), or farther apart by one factor on every axis where the box would take more
   than 1024 (``MOST_PROBES``).
 - The probes start half a spacing in from each face of the box, so that none stands in the walls of a room whose
-  box it is. An axis shorter than a spacing has one probe at its middle.
+  box it is, and the grid's ``margin`` is that half spacing, so that it lights the walls fully. An axis shorter than
+  a spacing has one probe at its middle.
 - 8 probes are captured a frame (``PER_FRAME``), each six draws of the scene into faces of 64 texels. A grid of
   1024 probes lights nothing for the first 128 frames, until every probe has arrived, and adds a bounce each 128
   frames after that.

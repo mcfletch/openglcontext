@@ -9,7 +9,7 @@ irradiance cache gives, at the probes' resolution and without the cache's rays.
 
 :func:`grid_layout` places the probes: :data:`SPACING` apart, or farther where the box would take more than
 :data:`MOST_PROBES`, and half a spacing in from each face of the box so that none stands in the walls of a room
-whose box it is. :class:`SceneGrid` holds the node from frame to frame and makes another where the box changes.
+whose box it is; the grid's ``margin`` is that half spacing, so it lights the walls fully. :class:`SceneGrid` holds the node from frame to frame and makes another where the box changes.
 """
 from __future__ import annotations
 
@@ -36,11 +36,13 @@ Box = tuple[Sequence[float], Sequence[float]]
 
 
 class GridLayout(NamedTuple):
-    """Where a :class:`LightProbeGrid` over a box puts its probes: its ``center`` and ``size`` in metres and its ``resolution``."""
+    """Where a :class:`LightProbeGrid` over a box puts its probes: its ``center`` and ``size`` in metres and its ``resolution``, and the
+    ``margin`` from the outermost probes to the box's faces, which the grid lights fully."""
 
     center: tuple[float, float, float]
     size: tuple[float, float, float]
     resolution: tuple[int, int, int]
+    margin: float
 
 
 def grid_layout(minimum: Sequence[float], maximum: Sequence[float], spacing: float = SPACING,
@@ -70,7 +72,7 @@ def grid_layout(minimum: Sequence[float], maximum: Sequence[float], spacing: flo
     return GridLayout(
         (float(centre[0]), float(centre[1]), float(centre[2])),
         (float(inside[0]), float(inside[1]), float(inside[2])),
-        (int(counts[0]), int(counts[1]), int(counts[2])))
+        (int(counts[0]), int(counts[1]), int(counts[2])), step / 2.0)
 
 
 class SceneGrid:
@@ -95,5 +97,5 @@ class SceneGrid:
         self._box = corners
         self._node = None if layout is None else LightProbeGrid(
             center=list(layout.center), size=list(layout.size), resolution=[float(n) for n in layout.resolution],
-            probesPerFrame=PER_FRAME)
+            margin=layout.margin, probesPerFrame=PER_FRAME)
         return self._node

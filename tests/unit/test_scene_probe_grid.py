@@ -16,6 +16,14 @@ def test_a_room_takes_probes_at_the_spacing_inside_its_walls():
     # Half a spacing in from each face, so no probe stands in a wall: 1.5 m across, at 0.5 m.
     assert layout.size == pytest.approx((1.5, 1.5, 1.5))
     assert layout.resolution == (4, 4, 4)
+    assert layout.margin == pytest.approx(0.25)
+
+
+def test_the_scene_grid_lights_the_walls_of_its_box_fully():
+    node = scenegrid.SceneGrid().grid_for(((-1.0, 0.0, -1.0), (1.0, 2.0, 1.0)))
+    assert node is not None
+    corners = np.array([[-1.0, 0.0, -1.0], [1.0, 2.0, 1.0], [0.0, 0.0, 0.0]])
+    assert node.layout.coverage(corners) == pytest.approx([1.0, 1.0, 1.0])
 
 
 def test_a_large_scene_spreads_its_probes_out_to_the_budget():
@@ -59,7 +67,7 @@ def test_the_option_is_a_rendering_field_with_its_variable(monkeypatch):
     assert renderoptions.option_default('sceneProbeGrid') is True
 
 
-def _panel_room():
+def _panel_room(more=()):
     """A closed room of 4 m with a glowing panel on its ceiling and no light: the walls are lit by the panel alone."""
 
     def slab(at, size, emissive=(0.0, 0.0, 0.0)):
@@ -73,21 +81,27 @@ def _panel_room():
         slab((-2.1, 2.0, 0.0), (0.2, 4.0, 4.0)), slab((2.1, 2.0, 0.0), (0.2, 4.0, 4.0)),
         slab((0.0, 2.0, -2.1), (4.0, 4.0, 0.2)), slab((0.0, 2.0, 2.1), (4.0, 4.0, 0.2)),
         slab((0.0, 3.98, 0.0), (1.0, 0.04, 1.0), emissive=(1.0, 1.0, 1.0)),
+        *more,
     ]
 
 
-def _walls(on):
-    """The mean level of the back wall below the panel, with ``sceneProbeGrid`` as ``on``, once the grid has filled and swept again.
+def _settled(on, more=()):
+    """The picture of the panel room with ``sceneProbeGrid`` as ``on``, once the grid has filled and swept again.
 
     The probes are 1 m apart, 64 of them, so that the grid fills in a few frames.
     """
     layout = scenegrid.grid_layout((-2.2, -0.2, -2.2), (2.2, 4.2, 2.2), spacing=scenegrid.SPACING)
     assert layout is not None
     frames = 2 * int(np.prod(layout.resolution)) // scenegrid.PER_FRAME + 8
-    with scene_context(_panel_room(), size=(96, 96), ibl='off', bloom=False, sceneProbeGrid=on) as context:
+    with scene_context(_panel_room(more), size=(96, 96), ibl='off', bloom=False, sceneProbeGrid=on) as context:
         for _ in range(frames):
             picture = drawn_image(context)
-    return np.asarray(picture, dtype=float)[40:80, 16:80, :3].mean()
+    return np.asarray(picture, dtype=float)[..., :3]
+
+
+def _walls(on):
+    """The mean level of the back wall below the panel."""
+    return _settled(on)[40:80, 16:80].mean()
 
 
 def test_a_room_lit_only_by_a_glowing_panel_is_lit_by_the_scene_grid(monkeypatch):
@@ -95,3 +109,12 @@ def test_a_room_lit_only_by_a_glowing_panel_is_lit_by_the_scene_grid(monkeypatch
     dark, lit = _walls(False), _walls(True)
     assert dark < 3.0, dark
     assert lit > 30.0, (dark, lit)
+
+
+def test_a_metal_block_with_no_environment_reflects_the_light_of_the_grid(monkeypatch):
+    """A metal has no diffuse light; with no environment to reflect, it reflects the grid's light, blurred to the probes' lobe."""
+    monkeypatch.setattr(scenegrid, 'SPACING', 1.0)
+    metal = Transform(translation=(0.0, 0.6, 0.0), children=[Shape(geometry=Box(size=(1.6, 1.2, 0.4)), appearance=Appearance(
+        material=PhysicalMaterial(baseColor=(0.9, 0.9, 0.9), metallic=1.0, roughness=0.3)))])
+    block = _settled(True, [metal])[78:94, 26:70].mean()
+    assert block > 15.0, block

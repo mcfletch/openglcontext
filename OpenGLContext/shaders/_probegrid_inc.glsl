@@ -188,9 +188,17 @@ float probeGridNormalisation(vec3 world, vec3 n, vec3 probeDiffuse) {
     return probeGridNormalisationWith(world, probeGridCoverage(world) > 0.0 ? probeGridDiffuse(world, n) : vec3(0.0), probeDiffuse);
 }
 
+// The light the grid holds from the direction `r` at `world`, as blurred as the probes' cosine lobe, where the grid
+// covers the fragment and no zone capture does: the reflection of a surface with no environment to reflect.
+vec3 probeGridReflected(vec3 world, vec3 r) {
+    float share = probeGridCoverage(world) * probeGridShare();
+    return share > 0.0 ? share * probeGridIntensity * probeGridDiffuse(world, r) : vec3(0.0);
+}
+
 #else
 
 const bool hasProbeGrid = false;
+vec3 probeGridReflected(vec3 world, vec3 r) { return vec3(0.0); }
 
 vec3 probeGridBlend(vec3 ambient, vec3 world, vec3 n, vec3 reflectance) { return ambient; }
 float probeGridNormalisation(vec3 world, vec3 n, vec3 probeDiffuse) { return 1.0; }
