@@ -417,7 +417,12 @@ that leaves the arrays the bytes NumPy's step leaves. A model (:class:`~OpenGLCo
 ``OPENGLCONTEXT_NATIVE=off`` steps in NumPy. ``ParticlePool.extent()`` answers from the step's own
 result until a particle is spawned, adopted or cleared. ``ParticlePool.instances()`` writes the rows of the instance buffer
 in the same library (``pool_instances``): position, size, rotation, life, random, frame, colour and velocity, with the rows
-being the ones NumPy writes.
+being the ones NumPy writes. The native step needs a library that reports ``POOL_SCALES``; a library without it is not used, and the step is NumPy's.
+
+Each particle of a pool has a ``scale``, 1 unless ``spawn``, ``emit`` or ``emit_many`` is given another (``scale=``, one number, or for
+``emit_many`` one for each row of ``counts``). A particle is born at its varied ``size`` times its scale, and a step pulls it by the
+gravity times its scale; drag, the models and the lifetime do not read it. A pool whose particles all have a scale of 1 steps by the
+same arithmetic as one that has no scales.
 
 To drive the simulation yourself, from a fixed-tick game loop or a test, call
 ``emitter.simulate(dt, origin=...)``. The draw uses the same method.
@@ -444,12 +449,12 @@ emitter's place are its own. An emitter that is not ``enabled``, emits in its ow
 (``worldSpace`` False), takes its positions from a ``source`` or its forces from
 ``physics`` nodes, or colours its particles by a ``colorRamp`` is drawn by itself.
 
-Where the particle pool keeps a ``scale`` for each particle (``particles.POOL_SCALES``), two emitters whose ``speed``,
+Two emitters whose ``speed``,
 ``gravity``, ``size`` and ``endSize`` differ by one factor are of one look too: a flame at three sizes is one swarm. The key
 holds those four fields divided by the emitter's ``size`` and rounded to six places. The swarm is the look at a ``size`` of 1;
 each emitter's particles are born with its ``size`` as their ``scale``, which multiplies the particle's size at birth and the
 gravity that pulls it, and the emitter's own ``speed`` sets how fast they start. The reach of the swarm is that of its largest
-member. Without a ``scale`` in the pool the four fields stay in the key as they are.
+member.
 
 A look gets a swarm once four of its emitters (``SWARM_MINIMUM``) are drawn in one
 frame, and keeps it; a scene with fewer emitters of a look draws each by itself. The
