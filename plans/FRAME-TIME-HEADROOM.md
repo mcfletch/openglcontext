@@ -2022,3 +2022,54 @@ its scale, and the swarm's reach is its largest member's.  The hearth's four fla
   `draw_planned` (66 a frame), 2.6 in `draw_run` (49 runs of singles), 1.6 in `plan_run` and 0.8 in `formDrawRuns`; the transparent pass is 2.5 to 3.3 ms, 4.5 profiled in `draw_all` (the flames and glass, which the swarm scale
   merges once `ParticlePool.scale` exists).  The singles that remain are meshes not in a pool or in a state of their own (skinned, wave, texGen) and shapes whose zones differ.
 - The lane is GPU-bound on the 8060S at 4K (GPU FRAME 14.7 ms), so CPU savings there show in OnDraw only up to that.
+
+## 2026-12-19: pass 7, particle scales, the swarm roster, announcers, shadow candidates and one apply draw
+
+Measured as in pass 6: the ladder pinned (`OPENGLCONTEXT_QUALITY_TARGET_MS=100`, `LADDER_TARGET=100`), real GPU offscreen under `flock /tmp/gpu.lock`, CPU and GPU ms apart,
+base `vk-spike` b64d28bd against `vk-spike-perf6`, two alternating rounds.  The machine is shared: `gpu_busy_percent` read 3 to 75 and the load 1.0 to 2.5 before the runs (the
+`pre` lines of `vk2-G*.txt`); the base and the branch were read under the same spread, alternating.
+
+### What changed
+
+- `ParticlePool.scale` (`float32[capacity]`, 1.0 by default) is carried by `spawn`, `adopt`, `resized`, `_bury` and the native `pool_age` compaction like `size`.  `spawn(..., scale=1.0)` and
+  `emit_many(..., scale=None)` take a float or, for `emit_many`, one value for each row of `counts`; a particle's size at birth is `vary(size, variation) * scale`.  `step` pulls each particle by
+  `gravity * scale[i]`, and a pool whose scales are all 1 keeps the earlier arithmetic bit for bit.  `pool_drift` takes the scale array or None; `render_core` reports `POOL_SCALES`, and a library
+  without it steps in NumPy.  `particles.POOL_SCALES` is true, so the swarm code merges emitters that differ only in size: the hearth's flames go from 7 swarms and 20 output entries to
+  5 swarms and 10 (`swarmcount.py`).  Tests: `tests/unit/test_particle_scale.py`.
+- `_Roster.holds` compares a swarm's members in one pass over a flat list and asks the emitters nothing while the swarm's `webgpuwatch.Stamp` and `ParticleEmitter.touched` (bumped by `restart`,
+  `fire` and `burst_at`, which set no field) are those of the last frame.  A mutation that disables the count fails `TestARosterHeldByAStamp`.
+- `_Choices` keeps the senders of the last 4096 switch and level announcements, and `_Structure.current()` asks only the nodes that announced since it last asked, with the nodes that cannot
+  announce asked every time.  A walk that re-asked 1360 level nodes now asks the few that announced (`TestAChoiceAsksOnlyWhoAnnouncedIt`: 79 asks to 8 or fewer).
+- `plan_shadows(candidates=)`: `_LampFacts.casting_at` names the lamps that can cast, and the loop asks `_casts` of those only.  At the lane the loop went through 997 lamps a frame.
+- `WebGPUScreenApply` (`screen_apply.slang`): a frame with `screenSpaceReflections` and `ambientOcclusion` and no bounce light applies both in one draw.  `WebGPUReflections.trace`/`correct`
+  and `WebGPUAmbientOcclusion.search`/`correct` are `apply` in two parts; `webgpuscreenapply.FUSE` false draws the two passes.  `tests/unit/test_webgpu_screen_apply.py` holds the fused frame to
+  the unfused one (at most 4 levels, mean within 0.5), and `test_slang_screen_passes.py` holds the WebGPU and Vulkan pictures of the fused frame to 2.
+- `test_slang_screen_passes.py` builds at once (`built_at_once`).  The pass makes statics in slices of wall-clock time, so the first context of a process drew a frame with fewer shapes than the
+  later ones and the WebGPU and Vulkan pictures differed by 4 to 10 levels in whichever case ran first; that failure depended on which cases a worker ran first.
+
+### Measured
+
+Lane, ring, fields, wood and hearth at 3840x2160 from the ladder's full rung, 30 frames settled and 10 s timed, two readings each, base then branch (CPU ms/frame, OnDraw median, GPU median):
+
+| camera | CPU base | CPU branch | OnDraw base | OnDraw branch | GPU base | GPU branch | draws base / branch |
+|---|---|---|---|---|---|---|---|
+| lane | 16.6, 16.3 | 14.9, 14.8 | 15.1, 14.8 | 13.4, 13.3 | 11.2, 11.2 | 10.9, 11.0 | 72 / 63 |
+| ring | 14.8, 14.5 | 13.9, 14.0 | 13.4, 13.0 | 12.3, 12.4 | 9.7, 9.9 | 9.4, 9.5 | 61 / 58 |
+| fields | 11.0, 10.9 | 11.0, 10.9 | 9.7, 9.6 | 9.7, 9.6 | 7.9, 7.9 | 7.6, 7.7 | 29 / 29 |
+| wood | 7.4, 7.3 | 7.3, 7.2 | 6.6, 6.7 | 6.3, 6.3 | 7.7, 7.7 | 7.4, 7.4 | 10 / 10 |
+| hearth | 14.7, 14.8 | 14.0, 14.1 | 13.2, 13.3 | 12.6, 12.7 | 10.0, 10.0 | 9.8, 9.7 | 54 / 52 |
+
+The walk at the lane (8 s settle, 36 s): `plan_shadows` in the slow frames is 9.3 ms in both base rounds and 9.0 and 8.9 on the branch, and 1.75 and 1.84 ms in the fast frames against 1.57 and 1.43;
+`node_draws` slow 3.49 and 3.52 against 2.70 and 2.76; `prepare` slow 28.5 and 28.6 against 27.5 and 27.4, fast 7.88 and 8.28 against 7.86 and 7.16; total fast 13.29 and 13.57 against 13.10 and 12.09.
+The slow frames' `plan_shadows` is in `caster_records` where the caster set changes; a memo of the records by shape needs the shape's points to be read to know they have not changed, which costs
+about what the records do, and is not made.
+
+GPU stages at the lane (`gpustages2`, 8060S, medians): `ssr_apply` 0.37 and `ao_apply` 0.40 ms are `screen_apply` 0.51 and 0.52, which is 0.25 ms less; the whole frame is 10.95 and 11.12 ms on the base
+and 10.88 and 10.89 on the branch.  The fog apply is not in the draw: it reads the volumetric grid and composes after the frame's other corrections.
+
+### What is not done
+
+- Emission in Rust: `emit_many` and `cone_directions_rows` are 0.45 ms of NumPy call overhead at the hearth, and a native emitter would have to consume the random stream as NumPy does, which
+  `uniform` and the trigonometry of the cone do not allow to be reproduced to the bit.
+- `Swarm.worldSphere` and `nearestSphere` are as they were.
+- The fog apply is a separate draw (0.27 ms) and the occlusion trace (`rtao.trace_compute`, 0.8 ms) is the largest single stage of the screen-space group.
