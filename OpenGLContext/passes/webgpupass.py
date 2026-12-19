@@ -1978,6 +1978,9 @@ class WebGPUPass:
         self._cull: Optional[np.ndarray] = None
         #: The count of changes to what the static store's shapes are drawn from, and the answers of the last frames' walks of the shapes that it has not moved from.
         self._changes = webgpuwatch.Changes()
+        #: The counts of the signals of the nodes on the paths of the LOD nodes and of the zones, which say whether any of them moved or was set.
+        self._level_stamp = self._changes.stamp()
+        self._zone_stamp = self._changes.stamp()
         self._settled: list[_Settled] = []
         #: What the static store's shapes cast, as arrays: the token of the set of entries it was made for, and the arrays.
         self._stored_arrays: Optional[tuple[Any, Optional[tuple[np.ndarray, np.ndarray]]]] = None
@@ -3075,8 +3078,11 @@ class WebGPUPass:
             viewers.append(lod.viewer_for(platform, model_view, projection))
         if len(self._levelled) != len(walked.levelled) or any(a is not b for a, b in zip(self._levelled, walked.levelled, strict=True)):
             self._levelled, self._level_generation = list(walked.levelled), self._level_generation + 1
+            self._level_stamp.forget()
+            for path in self._levelled:
+                self._level_stamp.watch_path(path)
         self._levels.warm = self._loading
-        if not self._levels.choose(walked.levelled, viewers, self._level_generation, ready=not self._unbuilt):
+        if not self._levels.choose(walked.levelled, viewers, self._level_generation, ready=not self._unbuilt, motion=self._level_stamp.count):
             return walked
         return self._scene_walk.walked(self._nodes)
 
@@ -3629,7 +3635,7 @@ class WebGPUPass:
         fogs = localfog.local_fogs(walked.local_fogs)
         self._clips = self._clips.following(walked.clip_planes)
         grid = lightgrid.bound_grid(walked.light_grids)
-        if self._zones.place(walked.zones) and self._zone_layers is not None:
+        if self._zones.place(walked.zones, self._zone_stamp) and self._zone_layers is not None:
             self._zone_layers.keep(self._zones.zones)
         if not fogs and not self._clips and grid is None and not self._zones.active and not self._reading_lookups:
             return None
