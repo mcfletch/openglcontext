@@ -91,7 +91,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
-from OpenGLContext.passes import webgputext
+from OpenGLContext.passes import webgpuparticles, webgputext
 from OpenGLContext.passes import fogvolume, quality
 from OpenGLContext.passes import priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpustore, webgpuwatch, webgpuwater
 from OpenGLContext.scenegraph.particleswarm import swarms_of
@@ -1754,7 +1754,9 @@ class WebGPUPass:
         self._layouts: 'collections.OrderedDict[tuple, list[tuple[int, _Mesh]]]' = collections.OrderedDict()
         #: The renderers of the layer nodes (terrain, vegetation, ...) by node, what they share by object, and the layer shapes of the frame being planned.
         self._drawers: 'weakref.WeakKeyDictionary[Any, webgpunodes.NodeDrawer]' = weakref.WeakKeyDictionary()
-        self._node_shared = webgpunodes.SharedResources()
+        #: The count of changes to what the static store's shapes are drawn from, and the answers of the last frames' walks of the shapes that it has not moved from.
+        self._changes = webgpuwatch.Changes()
+        self._node_shared = webgpunodes.SharedResources(self._changes)
         self._node_shapes: list[tuple[Any, Any, Any]] = []
         #: Whether the frame being planned has draws of layer nodes, which are the only ones that record compute work.
         self._layered = False
@@ -1976,11 +1978,11 @@ class WebGPUPass:
         self._no_atlas: Optional[Texture] = None
         self._reading_atlas: Optional[Texture] = None
         self._cull: Optional[np.ndarray] = None
-        #: The count of changes to what the static store's shapes are drawn from, and the answers of the last frames' walks of the shapes that it has not moved from.
-        self._changes = webgpuwatch.Changes()
         #: The counts of the signals of the nodes on the paths of the LOD nodes and of the zones, which say whether any of them moved or was set.
         self._level_stamp = self._changes.stamp()
         self._zone_stamp = self._changes.stamp()
+        #: The layer nodes with their emitters gathered into swarms, kept while none of the emitters was edited.
+        self._swarm_hold = webgpuparticles.HeldSwarms(self._changes)
         self._settled: list[_Settled] = []
         #: What the static store's shapes cast, as arrays: the token of the set of entries it was made for, and the arrays.
         self._stored_arrays: Optional[tuple[Any, Optional[tuple[np.ndarray, np.ndarray]]]] = None
@@ -3597,7 +3599,7 @@ class WebGPUPass:
         """The draws of the frame's layer nodes (terrain, vegetation, ...), each made by its renderer."""
         made: list[_Draw] = []
         self._layered = True
-        for _shape, path, node in swarms_of(self).gather_nodes(self._node_shapes):
+        for _shape, path, node in self._swarm_hold.gather(swarms_of(self), self._node_shapes):
             drawer = self.drawer_of(device, node)
             if drawer is None:
                 continue
