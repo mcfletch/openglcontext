@@ -69,7 +69,7 @@ fn depth_at_0( pixel_1 : vec2<i32>) -> f32
 fn octahedral_fold_0( code_0 : vec2<f32>) -> vec2<f32>
 {
     var _S4 : vec2<f32> = vec2<f32>(1.0f);
-    return (_S4 - abs(code_0.yx)) * select(vec2<f32>(-1.0f), _S4, code_0 >= vec2<f32>(0.0f));
+    return (_S4 - abs(code_0.yx)) * select(vec2<f32>(-1.0f), _S4, (code_0 >= vec2<f32>(0.0f)));
 }
 
 fn decode_normal_octahedral_0( code_1 : vec2<f32>) -> vec3<f32>
@@ -77,7 +77,7 @@ fn decode_normal_octahedral_0( code_1 : vec2<f32>) -> vec3<f32>
     var n_0 : vec3<f32> = vec3<f32>(code_1, 1.0f - abs(code_1.x) - abs(code_1.y));
     var _S5 : f32 = n_0.z;
     var n_1 : vec3<f32>;
-    if(_S5 < 0.0f)
+    if((_S5 < 0.0f))
     {
         n_1 = vec3<f32>(octahedral_fold_0(n_0.xy), _S5);
     }
@@ -118,7 +118,7 @@ fn surface_step_0( inverse_projection_2 : mat4x4<f32>,  texel_0 : vec2<f32>,  pi
         return forward_0;
     }
     var _S9 : vec3<f32>;
-    if((abs(forward_0.z)) < (abs(backward_0.z)))
+    if(((abs(forward_0.z)) < (abs(backward_0.z))))
     {
         _S9 = forward_0;
     }
@@ -132,15 +132,15 @@ fn surface_step_0( inverse_projection_2 : mat4x4<f32>,  texel_0 : vec2<f32>,  pi
 fn geometric_normal_0( inverse_projection_3 : mat4x4<f32>,  texel_1 : vec2<f32>,  pixel_4 : vec2<i32>,  p_3 : vec3<f32>,  shading_0 : vec3<f32>) -> vec3<f32>
 {
     var found_0 : vec3<f32> = cross(surface_step_0(inverse_projection_3, texel_1, pixel_4, vec2<i32>(i32(1), i32(0)), p_3), surface_step_0(inverse_projection_3, texel_1, pixel_4, vec2<i32>(i32(0), i32(1)), p_3));
-    if((dot(found_0, found_0)) < 9.99999968265522539e-21f)
+    if(((dot(found_0, found_0)) < 9.99999968265522539e-21f))
     {
         return shading_0;
     }
     var found_1 : vec3<f32> = normalize(found_0);
     var _S10 : vec3<f32>;
-    if((dot(found_1, shading_0)) < 0.0f)
+    if(((dot(found_1, shading_0)) < 0.0f))
     {
-        _S10 = (vec3<f32>(0) - (found_1));
+        _S10 = - found_1;
     }
     else
     {
@@ -169,7 +169,7 @@ fn upsample_centre_0( inverse_projection_4 : mat4x4<f32>,  texel_2 : vec2<f32>, 
 fn upsample_weight_0( centre_1 : UpsampleCentre_0,  inverse_projection_5 : mat4x4<f32>,  texel_3 : vec2<f32>,  other_0 : vec2<i32>) -> f32
 {
     var position_1 : vec3<f32> = view_position_0(inverse_projection_5, (vec2<f32>(other_0) + vec2<f32>(0.5f)) * texel_3, depth_at_0(other_0));
-    return exp(- abs(dot(position_1 - centre_1.position_0, centre_1.flat_normal_0)) / (0.00999999977648258f * centre_1.distance_0 + 0.00999999977648258f)) * pow(max(dot(centre_1.flat_normal_0, geometric_normal_0(inverse_projection_5, texel_3, other_0, position_1, view_normal_at_0(other_0))), 0.0f), 8.0f);
+    return exp(- abs(dot(position_1 - centre_1.position_0, centre_1.flat_normal_0)) / (0.0099999997764825821f * centre_1.distance_0 + 0.0099999997764825821f)) * pow(max(dot(centre_1.flat_normal_0, geometric_normal_0(inverse_projection_5, texel_3, other_0, position_1, view_normal_at_0(other_0))), 0.0f), 8.0f);
 }
 
 struct Applied_0
@@ -191,22 +191,23 @@ fn apply_fragment( _S12 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -
     var _S14 : vec3<i32> = vec3<i32>(_S13, i32(0));
     var colour_1 : vec4<f32> = (textureLoad((scene_0), ((_S14)).xy, ((_S14)).z));
     var surface_0 : vec4<f32> = (textureLoad((g_surface_0), ((_S14)).xy, ((_S14)).z));
-    var specular_1 : vec3<f32> = (textureLoad((g_specular_0), ((_S14)).xy, ((_S14)).z)).xyz;
+    var environment_0 : vec4<f32> = (textureLoad((g_specular_0), ((_S14)).xy, ((_S14)).z));
+    var specular_1 : vec3<f32> = environment_0.xyz;
     var kind_0 : f32 = surface_0.z * 255.0f;
     var applied_0 : Applied_0;
     var _S15 : bool;
-    if(kind_0 < 0.5f)
+    if((kind_0 < 0.5f))
     {
         _S15 = true;
     }
     else
     {
-        _S15 = kind_0 > 4.5f;
+        _S15 = (kind_0 > 4.5f);
     }
     if(_S15)
     {
         applied_0.colour_0 = colour_1;
-        applied_0.specular_0 = vec4<f32>(specular_1, 1.0f);
+        applied_0.specular_0 = environment_0;
         return applied_0;
     }
     var _S16 : f32 = surface_0.x;
@@ -223,9 +224,9 @@ fn apply_fragment( _S12 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -
     var found_2 : vec4<f32> = vec4<f32>(0.0f);
     var total_0 : f32 = 0.0f;
     var dy_0 : i32 = i32(0);
-    for(;;)
+    loop
     {
-        if(dy_0 < i32(2))
+        if((dy_0 < i32(2)))
         {
         }
         else
@@ -233,9 +234,9 @@ fn apply_fragment( _S12 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -
             break;
         }
         var dx_0 : i32 = i32(0);
-        for(;;)
+        loop
         {
-            if(dx_0 < i32(2))
+            if((dx_0 < i32(2)))
             {
             }
             else
@@ -262,7 +263,7 @@ fn apply_fragment( _S12 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -
                 _S21 = _S20.y;
             }
             var _S22 : vec3<i32> = vec3<i32>(flip_row_0(other_1), i32(0));
-            var w_0 : f32 = untraced_0 * _S21 * upsample_weight_0(_S17, mat4x4<f32>(ssr_0.inverse_projection_0.data_0[i32(0)][i32(0)], ssr_0.inverse_projection_0.data_0[i32(1)][i32(0)], ssr_0.inverse_projection_0.data_0[i32(2)][i32(0)], ssr_0.inverse_projection_0.data_0[i32(3)][i32(0)], ssr_0.inverse_projection_0.data_0[i32(0)][i32(1)], ssr_0.inverse_projection_0.data_0[i32(1)][i32(1)], ssr_0.inverse_projection_0.data_0[i32(2)][i32(1)], ssr_0.inverse_projection_0.data_0[i32(3)][i32(1)], ssr_0.inverse_projection_0.data_0[i32(0)][i32(2)], ssr_0.inverse_projection_0.data_0[i32(1)][i32(2)], ssr_0.inverse_projection_0.data_0[i32(2)][i32(2)], ssr_0.inverse_projection_0.data_0[i32(3)][i32(2)], ssr_0.inverse_projection_0.data_0[i32(0)][i32(3)], ssr_0.inverse_projection_0.data_0[i32(1)][i32(3)], ssr_0.inverse_projection_0.data_0[i32(2)][i32(3)], ssr_0.inverse_projection_0.data_0[i32(3)][i32(3)]), ssr_0.sizes_0.xy, other_1) * exp(- abs((textureLoad((g_surface_0), ((_S22)).xy, ((_S22)).z)).x - _S16) * 8.0f) + 0.00000999999974738f;
+            var w_0 : f32 = untraced_0 * _S21 * upsample_weight_0(_S17, mat4x4<f32>(ssr_0.inverse_projection_0.data_0[i32(0)][i32(0)], ssr_0.inverse_projection_0.data_0[i32(1)][i32(0)], ssr_0.inverse_projection_0.data_0[i32(2)][i32(0)], ssr_0.inverse_projection_0.data_0[i32(3)][i32(0)], ssr_0.inverse_projection_0.data_0[i32(0)][i32(1)], ssr_0.inverse_projection_0.data_0[i32(1)][i32(1)], ssr_0.inverse_projection_0.data_0[i32(2)][i32(1)], ssr_0.inverse_projection_0.data_0[i32(3)][i32(1)], ssr_0.inverse_projection_0.data_0[i32(0)][i32(2)], ssr_0.inverse_projection_0.data_0[i32(1)][i32(2)], ssr_0.inverse_projection_0.data_0[i32(2)][i32(2)], ssr_0.inverse_projection_0.data_0[i32(3)][i32(2)], ssr_0.inverse_projection_0.data_0[i32(0)][i32(3)], ssr_0.inverse_projection_0.data_0[i32(1)][i32(3)], ssr_0.inverse_projection_0.data_0[i32(2)][i32(3)], ssr_0.inverse_projection_0.data_0[i32(3)][i32(3)]), ssr_0.sizes_0.xy, other_1) * exp(- abs((textureLoad((g_surface_0), ((_S22)).xy, ((_S22)).z)).x - _S16) * 8.0f) + 9.9999997473787516e-06f;
             var _S23 : vec3<i32> = vec3<i32>(at_0.x, _S18.y - at_0.y, i32(0));
             var _S24 : vec4<f32> = found_2 + vec4<f32>(w_0) * (textureLoad((reflection_0), ((_S23)).xy, ((_S23)).z));
             var _S25 : f32 = total_0 + w_0;
@@ -276,7 +277,7 @@ fn apply_fragment( _S12 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -
     var found_3 : vec4<f32> = found_2 / vec4<f32>(total_0);
     var coverage_0 : f32 = clamp(found_3.w, 0.0f, 1.0f) * fade_0;
     applied_0.colour_0 = vec4<f32>(max(colour_1.xyz - vec3<f32>(coverage_0) * specular_1 + found_3.xyz * vec3<f32>(fade_0) * (textureLoad((g_weight_0), ((_S14)).xy, ((_S14)).z)).xyz, vec3<f32>(0.0f)), colour_1.w);
-    if((ssr_0.traced_0.x) > 0.5f)
+    if(((ssr_0.traced_0.x) > 0.5f))
     {
         untraced_0 = 1.0f - fade_0;
     }
@@ -284,7 +285,7 @@ fn apply_fragment( _S12 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -
     {
         untraced_0 = 1.0f - coverage_0;
     }
-    applied_0.specular_0 = vec4<f32>(vec3<f32>(untraced_0) * specular_1, 1.0f);
+    applied_0.specular_0 = vec4<f32>(vec3<f32>(untraced_0) * specular_1, environment_0.w);
     return applied_0;
 }
 

@@ -395,6 +395,10 @@ GLX_PROBE = textwrap.dedent('''\
     from OpenGL import EGL
     if EGL.eglGetCurrentContext():
         print('SKIP the context is an EGL context'); sys.exit(0)
+    import pyopengl_video
+    others = [backend.name for backend in pyopengl_video.decoders() if backend.name != 'vaapi']
+    if others:
+        print('SKIP %s decodes under GLX here' % ', '.join(others)); sys.exit(0)
     from OpenGLContext.loaders import background
     from OpenGLContext.scenegraph.movietexture import MovieTexture
 

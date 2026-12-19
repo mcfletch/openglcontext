@@ -358,6 +358,7 @@ class _Mesh:
         self._corners: Optional[np.ndarray] = None
         self._sphere: Optional[tuple[float, float, float, float]] = None
         self._box: Optional[tuple[float, float, float, float, float, float]] = None
+        self._surface: Optional[np.ndarray] = None
         #: The positions of a mesh of lines, points or a background's quads, which has no arrays to take them from:
         #: the first three floats of each vertex of the packed data.
         self._positions = (None if arrays is not None or packed is None
@@ -399,6 +400,14 @@ class _Mesh:
         """The centre and then the half-extents of the box that holds the mesh's vertices, from the same bounds as :meth:`sphere`; zeros where there are none."""
         self.sphere(volume)
         return self._box or (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+    def surface(self) -> np.ndarray:
+        """The area of the mesh's triangles and the sum of their area vectors (:func:`~OpenGLContext.passes.webgpuemitters.surface_of`); zeros for a
+        mesh with no triangles to read, which a glowing shape then lights as its box does."""
+        if self._surface is None:
+            positions = None if self.arrays is None else self.arrays.attributes.get('POSITION')
+            self._surface = np.zeros(4) if positions is None else webgpuemitters.surface_of(positions, self.arrays.indices)
+        return self._surface
 
     @classmethod
     def of(cls, device: Device, ready: 'webgpuprepare.Triangles') -> '_Mesh':
@@ -1332,7 +1341,8 @@ def _glowing(draws: Iterable['_Draw'], threshold: float) -> Optional[webgpuemitt
         return None
     boxes = np.array([mesh.box() for mesh, _world, _emissive in found], dtype=np.float64)
     return webgpuemitters.emitters_of(np.stack([world for _mesh, world, _emissive in found]), boxes[:, :3], boxes[:, 3:],
-                                      np.stack([emissive for _mesh, _world, emissive in found]).astype(np.float64), threshold)
+                                      np.stack([emissive for _mesh, _world, emissive in found]).astype(np.float64), threshold,
+                                      surfaces=np.stack([mesh.surface() for mesh, _world, _emissive in found]))
 
 
 def _glowing_instances(draws: Iterable['_Draw'], threshold: float) -> Optional[webgpuemitters.Emitters]:
@@ -1350,7 +1360,8 @@ def _glowing_instances(draws: Iterable['_Draw'], threshold: float) -> Optional[w
         box = np.array(draw.mesh.box(), dtype=np.float64)
         worlds = np.asarray(draw.ray_worlds, dtype=np.float64).reshape(-1, 4, 4)[glowing]
         found.append(webgpuemitters.emitters_of(worlds, np.tile(box[:3], (len(glowing), 1)), np.tile(box[3:], (len(glowing), 1)),
-                                                emissive[glowing].astype(np.float64), threshold))
+                                                emissive[glowing].astype(np.float64), threshold,
+                                                surfaces=np.tile(draw.mesh.surface(), (len(glowing), 1))))
     return webgpuemitters.joined(*found)
 
 
@@ -2402,7 +2413,7 @@ class WebGPUPass:
                 self._reading_scatter = scattered
             for step in plan.steps:
                 if step.kind == 'backdrop':
-                    backdrop = self.backdrop_for(device, target.width, target.height)
+                    backdrop = self.backdrop_for(device, target.width, target.height, webgpuglass.backdrop_format(target.format))
                     backdrop.record(frame, target)
                     self._reading_backdrop = backdrop
                     continue
@@ -2527,6 +2538,8 @@ class WebGPUPass:
         wanted = self._temporal.converging() if self._temporal is not None else 0
         if self._occlusion is not None:
             wanted = max(wanted, self._occlusion.converging)
+        if self._reflections is not None:
+            wanted = max(wanted, self._reflections.converging)
         if self._traced_bounce is not None:
             wanted = max(wanted, self._traced_bounce.converging)
         note = getattr(context, 'noteConvergence', None)
@@ -3221,7 +3234,7 @@ class WebGPUPass:
             self._wire = 'line'
         ambient = webgpuscene.scene_ambient(context, x3d_lit)
         lamps = [(node, path, None) for node, path in walked.lights]
-        headlight = webgpuscene.has_headlight(len(lamps), x3d_lit, navigation)
+        headlight = webgpuscene.has_headlight(len(lamps), x3d_lit, navigation, renderoptions.choice(context, 'headlight', 'auto'))
         lights, slots = self._lamp_table.rows(walked.lights, headlight, model_view)
         shadowing = renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True))
         facts = self.lamp_facts(lamps, slots)
@@ -6206,10 +6219,11 @@ class WebGPUPass:
             self._oit = webgpuoit.Targets(device, width, height)
         return self._oit
 
-    def backdrop_for(self, device: Device, width: int, height: int) -> webgpuglass.Backdrop:
-        """The backdrop for a target of this size, made again when the size changes."""
-        if self._backdrop is None or self._backdrop.size != (width, height):
-            self._backdrop = webgpuglass.Backdrop(device, width, height)
+    def backdrop_for(self, device: Device, width: int, height: int,
+                     format: TextureFormat = webgpuglass.BACKDROP_FORMAT) -> webgpuglass.Backdrop:
+        """The backdrop for a target of this size, in ``format``; made again when either changes."""
+        if self._backdrop is None or self._backdrop.size != (width, height) or self._backdrop.format != format:
+            self._backdrop = webgpuglass.Backdrop(device, width, height, format)
             self._groups.clear()
         return self._backdrop
 
@@ -7438,9 +7452,14 @@ class WebGPUPass:
         if reflections:
             if self._reflections is None:
                 self._reflections = webgpureflections.WebGPUReflections(device, self._frame_history)
+            reflected_by: Optional[webgpurayreflections.TracedFrame] = None
+            if plan.traced_reflections:
+                # The hits are lit by the cache the bounce light wrote a frame before, which this frame's is written after them.
+                held = self._traced_bounce.held_cache() if bounce and plan.traced_gi and self._traced_bounce is not None else None
+                reflected_by = self.traced_frame(device, plan)._replace(cache=held)
             reflection_arguments: dict[str, Any] = dict(
-                number=number, traced_frame=self.traced_frame(device, plan) if plan.traced_reflections else None,
-                share=self._quality.number(context, 'rayTracedReflectionShare', 1))
+                number=number, traced_frame=reflected_by, share=self._quality.number(context, 'rayTracedReflectionShare', 1),
+                unjittered=plan.projection)
             if fused:
                 reflected, reflected_block = self._reflections.trace(
                     frame, lit, depth, gbuffer, plan.clip_projection, plan.model_view, max_roughness, **reflection_arguments)
@@ -7454,7 +7473,7 @@ class WebGPUPass:
             if self._traced_bounce is None:
                 self._traced_bounce = webgpuraygi.WebGPURayGI(device, self._frame_history)
             rays = self.scene_rays(device)
-            corrected, probe_diffuse = self._traced_bounce.apply(
+            corrected, probe_diffuse, probe_specular = self._traced_bounce.apply(
                 frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection, plan.model_view,
                 plan.projection, self.traced_frame(device, plan), not (rays.scene.pending or rays.waiting),
                 int(renderoptions.option_number(context, 'rayTracedGIRays')),
@@ -7462,16 +7481,16 @@ class WebGPUPass:
                 float(renderoptions.option_number(context, 'rayTracedGIIntensity')), number,
                 cell=float(renderoptions.option_number(context, 'rayTracedGICell')),
                 lamps=self.lamp_threshold(context), reference=int(renderoptions.option_number(context, 'rayTracedGIReference')),
-                far=float(renderoptions.option_number(context, 'rayTracedGIFar')))
+                far=float(renderoptions.option_number(context, 'rayTracedGIFar')), ambient_specular=probe_specular)
         elif self._traced_bounce is not None:
             self._traced_bounce.release()
             self._traced_bounce = None
         if bounce and not plan.traced_gi:
             if self._bounce is None:
                 self._bounce = webgpugi.WebGPUGI(device, self._frame_history)
-            corrected, probe_diffuse = self._bounce.apply(
+            corrected, probe_diffuse, probe_specular = self._bounce.apply(
                 frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection, plan.model_view,
-                webgpugi.DEFAULT_RADIUS, number)
+                webgpugi.DEFAULT_RADIUS, number, ambient_specular=probe_specular)
         elif self._bounce is not None:
             self._bounce.release()
             self._bounce = None

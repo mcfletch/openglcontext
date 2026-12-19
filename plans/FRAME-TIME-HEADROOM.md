@@ -2073,3 +2073,29 @@ and 10.88 and 10.89 on the branch.  The fog apply is not in the draw: it reads t
   `uniform` and the trigonometry of the cone do not allow to be reproduced to the bit.
 - `Swarm.worldSphere` and `nearestSphere` are as they were.
 - The fog apply is a separate draw (0.27 ms) and the occlusion trace (`rtao.trace_compute`, 0.8 ms) is the largest single stage of the screen-space group.
+
+## 2026-12-19: merge of vk-spike and vk-spike-quality
+
+`vk-spike-quality` (probe grids, traced bounce light and reflection settling, `specularFactor`, sun from a panorama, the `headlight` field, glow lights by surface, the glTF research scenes,
+vehicles, slangc 2026.24) merged with `vk-spike` at pass 7.  Both feature sets are kept.
+
+- `RENDERING_FIELDS` holds `sceneProbeGrid` and `qualityTarget`.
+- `WebGPUReflections.trace` and `apply` take `traced_frame`, `share` and `unjittered`: the quality side's settling and bounce-lit frame, and the unjittered projection this side's fused apply needs.
+  `encode_screen_space` picks the traced frame (the held cache with bounce light and traced GI) and passes the same arguments to the fused trace or to `apply`.
+- `ao_resolve.slang` takes the quality side's `same_surface` rejection of the history.  Every `.spv` and `manifest.json` under `shaders/compiled` was rebuilt with slangc 2026.24 and is not a merge of
+  the two sides' binaries.
+- `tests/reference_images` is at `e70a267`, which contains this side's `70761ab`.
+- `test_vulkan_audit` creates its devices with unified placement where the `memory` fixture names none.
+
+Two defects the merge exposed:
+
+- `webgpu_unavailable` made a probe device and closed it, and the collector released it later.  With another OpenGL-backend device live, `wgpuDeviceRelease` reached
+  `get_fence_value`, wgpu-hal's EGL `eglMakeCurrent` answered `BadAccess`, and Rust aborted: "Fatal Python error: Aborted" from whichever test the collection happened in
+  (`test_webgpu_backends` under `-n 8` aborted in 5 of 5 runs).  The probe now deletes the device and collects before returning; `test_webgpu_probe.py` holds the count of live devices.
+- The first frames of a process hold fewer shapes while statics are built in slices of time.  The three screen-space frame test files request `built_at_once`.
+
+`OPENGLCONTEXT_SCENE_PROBE_GRID` is in `renderoptions.ENVIRONMENT`, since the field it sets changes the frame; `test_flateffects_logic` gives its bare pass the `paths` a constructed pass has,
+which the probe grids' convergence now reads.
+
+The research-pack conformance views and the ray-traced ones skip before rendering on a CPU rasteriser: a view takes longer than the 300 s test timeout, which killed the worker.
+

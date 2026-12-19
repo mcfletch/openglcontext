@@ -115,7 +115,16 @@ edge-avoiding à-trous filter (Dammertz et al., 2010) and of the filter of Schie
 The light also changes slowly from one frame to the next, so each frame blends into the frame before it, found where the surface was. A blend of
 weight :math:`w` is an exponential moving average. Its variance is :math:`w / (2 - w)` of one sample's, which equals the variance of
 :math:`(2 - w) / w` independent samples. A weight of 0.08 is worth 24 samples and 0.1 is worth 19. The cost of the average is lag. After a step in the light it needs :math:`\ln 0.1 / \ln(1 - w)` frames to cover 90 per cent of the
-step: 28 frames at 0.08 and 22 at 0.1.
+step: 28 frames at 0.08 and 22 at 0.1. Where nothing changes there is no step to follow, so in a view whose camera and scene stand
+still the frames go on being averaged evenly, a new one weighing :math:`1/(n+1)` after :math:`n` still frames, down to a least weight of
+:math:`1/64` for the filter and :math:`1/256` for the cache.
+
+Both are held in half floats, whose step is :math:`2^{-10}` of the power of two below the value: about 1/1000 of it. A frame
+:math:`d` from the held value :math:`v` at weight :math:`w` moves it by :math:`w d`, which is less than half a step, about :math:`v/2048`,
+once :math:`d` is under :math:`v/(2048 w)`: 3 per cent of the value for the filter and 12 per cent for the cache. Rounded to the nearest half
+float, the texel would stay where its first frames put it. It is stored rounded down or up at random instead, up with probability equal to the fraction of the step
+it lies above the half float below (``shaders/slang/_half_rounding.slang``), so it moves by :math:`w d` on average and settles on the mean of
+its frames. The rounded value is a half float already, so a device that truncates when it converts gives the same result.
 
 ``gi_filter.py`` applies the engine's two draws and its accumulation to a flat patch whose light is :math:`F = 0.19`.
 
@@ -131,11 +140,11 @@ step: 28 frames at 0.08 and 22 at 0.1.
    traced           0.3926   0.1903
    first draw       0.1377   0.1999
    second draw      0.0381   0.1986
-   accumulated      0.0089   0.1910
+   accumulated      0.0051   0.1911
    effective samples of the 5 x 5 weights: 16.4 of 25 taps
 
 One draw over 5 x 5 pixels, in which half the taps carry a ray, divides the spread by 2.9. The draw over taps three pixels apart takes it to
-0.038. Twenty-five frames of accumulation take it to 0.009, 44 times lower than the raw ray. The means stay at 0.19: the filter and the
+0.038. Sixty-five frames of a still view's accumulation take it to 0.005, 77 times lower than the raw ray. The means stay at 0.19: the filter and the
 accumulation remove grain and add no light. On a surface whose light varies, the blur and the lag are the bias.
 
 Bounces gather over frames
@@ -261,8 +270,10 @@ estimates around the pixel plus a slack.
    :caption: OpenGLContext/shaders/slang/ssgi_apply.slang, the correction
 
 The first excerpt shows a pixel no lit draw wrote (surface class 0), which keeps its colour. In the second, ``colour - coverage * ambient``
-removes the covered share of the environment's light, and ``diffuse_colour * found.rgb`` adds the light of what is in the pixel's view. The second
-target, :math:`(1 - \text{coverage}) \cdot \text{ambient}`, is what ambient occlusion goes on to scale.
+removes the covered share of the environment's light, and ``gathered``, the diffuse colour times ``found.rgb``, adds the light of what is in the
+pixel's view. The second target, :math:`(1 - \text{coverage}) \cdot \text{ambient}`, is what ambient occlusion goes on to scale. Where the
+estimates are traced, ``keep`` is the light they found over the environment's irradiance on the surface (the alpha the lit pass writes beside
+the specular light), and the environment's specular light the reflections left is scaled by it: the third target is what is left of it.
 
 The Python is ``OpenGLContext/passes/webgpugi.py`` (``WebGPUGI.apply``) for Vulkan and WebGPU and ``OpenGLContext/passes/screenspacegi.py``
 (``ScreenSpaceGI``, GLSL ``ssgi_*.frag``) for GL. The Slang modules share the uniform block of ``_ssgi.slang``. The first frame and a frame
@@ -355,7 +366,7 @@ Pass order in one frame
    * - 3
      - ``rt_gi:cache_compute``
      - ``ray-gi.cache``
-     - 192 x 512, RGBA16F: a texel for each face of each probe, one ray each
+     - 192 x 512, RGBA16F: a texel for each face of each probe, four rays each
    * - 4
      - ``rt_gi:compact_trace_compute``
      - the compact target
@@ -380,7 +391,7 @@ Pass order in one frame
 The pass reads the frame's depth and the G-buffer (normal, surface class, ambient-diffuse, diffuse colour). It reads the first level of the depth
 pyramid of the frame before (``HiZPair``, which it asks for no level above the first), the colour of the frame before (``WebGPUFrameHistory``), the ray scene and the frame's light buffer. The cache has 32 x 16 x 32
 probes (``CACHE_CELLS``) of 6 faces each. Its atlas is 6 x 32 = 192 texels wide and 32 x 16 = 512 high, which is 98,304 texels. A frame spends
-one ray on each. The pixels of a 1920 by 1080 frame take 259,200 rays (an eighth of its pixels).
+four rays on each (``CACHE_RAYS`` in ``rt_gi.slang``), 393,216 in all. The pixels of a 1920 by 1080 frame take 259,200 rays (an eighth of its pixels).
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpuraygi.py
    :language: python
@@ -462,8 +473,10 @@ A ray that meets a surface off screen needs that surface's own indirect light. A
 and each further bounce would double it again. The cache stores the light that arrives at points in space. A hit reads it in place of tracing
 on.
 
-The cache is a window of 32 x 16 x 32 probes of ``rayTracedGICell`` metres (1 m), centred on the camera. With the default cell it covers 32 m
-by 16 m by 32 m. A probe is a cell of the world. Its texels are those its integer coordinates wrap to in the atlas, so a window that follows the camera
+The cache is a window of 32 x 16 x 32 probes of ``rayTracedGICell`` metres (1 m). With the default cell it covers 32 m by 16 m by 32 m. Its
+centre is ahead of the eye along the way the camera looks, by 0.3 of the window's extent on each axis (``WINDOW_AHEAD``), so the window holds
+more of what is seen than of what is behind the camera, and the eye is inside it: a camera looking along an axis has 25.6 m of the window ahead
+of it and 6.4 m behind. A probe is a cell of the world. Its texels are those its integer coordinates wrap to in the atlas, so a window that follows the camera
 writes only the cells it takes in. A probe holds six texels, one for each of the axes +x, -x, +y, -y, +z and -z. A texel
 holds the mean radiance over the cosine-weighted hemisphere of that axis in rgb. Its alpha says whether the probe is outside geometry. It
 is 0 where the ray met the back of a surface first.
@@ -475,8 +488,9 @@ is 0 where the ray met the back of a surface first.
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/rt_gi.slang, cache_at
 
-Each texel gets one ray a frame from its probe's centre along a cosine-weighted direction about its axis. The sample is blended into what
-the texel held. A cell the window has just taken in has no old value (``kept`` is false) and starts afresh with the sample. The ray's hit is
+Each texel gets four rays a frame from its probe's centre along cosine-weighted directions about its axis, each a step further along the
+sequence of the frame. Their mean is the sample, which is blended into what the texel held; its alpha is the share of the rays that met no
+back of a surface. A cell the window has just taken in has no old value (``kept`` is false) and starts afresh with the sample. The ray's hit is
 shaded where it is met, because the cache pass reads no colour of the frame before. The shading reads the previous frame's atlas, which is how
 bounces chain through the cache. The weight of the new
 sample is set on the CPU:
@@ -491,6 +505,16 @@ sample is set on the CPU:
 .. math::
 
    w(\text{age}) = \max\left(\text{CACHE\_BLEND}, \frac{1}{\text{age} + 1}\right), \qquad \text{CACHE\_BLEND} = 0.1
+
+where the window has moved or the light has changed in the last ``SETTLE_AFTER`` (40) frames, and
+
+.. math::
+
+   w(\text{age}, s) = \max\left(\min\left(\text{CACHE\_BLEND}, \max\left(\text{SETTLED\_BLEND}, \frac{1}{s - 40 + 1}\right)\right), \frac{1}{\text{age} + 1}\right), \qquad \text{SETTLED\_BLEND} = \frac{1}{256}
+
+after :math:`s` frames with the window where it is, the ray scene's version and the frame's lights as they are (``cache_blend``). The first
+40 still frames carry the first bounces to the cache, which an even average from the first frame would hold down. Then each face averages
+up to 256 frames of four rays, where the moving cache averages about 19 frames of four rays.
 
 The age is the number of frames the cache has been written. It restarts at 0 where the cache cannot be read: the first frame, another cell
 size, or a frame drawn while the ray scene was being built. For the first 9 frames the weight is :math:`1/(\text{age}+1)`, which makes the texel
@@ -593,14 +617,17 @@ before. A tap of the second draw reaches 6 pixels of the half-size target, and 8
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpurayfilter.py
    :language: python
-   :start-at: weight = max(NEW_FRAME, 1.0 / (self._age + 1))
+   :start-at: weight = frame_weight(self._age, self._still)
    :end-at: source = target
    :lineno-match:
    :caption: OpenGLContext/passes/webgpurayfilter.py, RayFilter.run
 
-The history weight is :math:`\max(0.08, 1/(\text{age}+1))`. The first frames are an even average, and later frames are an exponential
-average worth 24 samples with a 90 per cent step response of 28 frames. The history is found where the surface was (``eye_to_previous``). ``RayFilter`` counts the frames the camera and scene stood still
-(``SETTLE``, 24), and ``converging`` asks for them.
+The history weight is :math:`\max(\min(0.08, \max(1/64, 1/(s+1))), 1/(\text{age}+1))` after :math:`s` still frames (``frame_weight``). The
+first frames are an even average, and later frames are an exponential average worth 24 samples with a 90 per cent step response of 28 frames
+while the camera or the scene changes. A still view goes on averaging evenly down to :math:`1/64`. A frame is still where the camera is
+where it was and the serial the pass gives is the same: the ray scene's version for traced occlusion, and that with the frame's lights for the
+bounce light (``lit_by``). The history is found where the surface was (``eye_to_previous``). ``RayFilter`` counts the frames the camera and
+scene stood still (``SETTLE``, 64), and ``converging`` asks for them.
 
 .. figure:: ../images/frame/ray-gi.traced.jpg
    :alt: The traced bounce light before the filter, grainy, with empty checkerboard pixels
@@ -751,7 +778,7 @@ illumination", and ``plans/RT-REALTIME-PARITY.md`` vk-gi2, 2026-12-07.
      - 0.20
      - 4.9
 
-The rays are most of the cost, the cache 0.4 to 0.9 ms and the filter 0.3 ms. ``rayTracedGIRays`` multiplies the cost of the rays. ``rayTracedGIFar`` lowers it: 6 m in place of 12 saves a millisecond in the courtyard.
+The rays are most of the cost, the cache 0.4 to 0.9 ms (with one ray a face; four add 0.2 to 0.3 ms on a GeForce RTX 3060 Ti) and the filter 0.3 ms. ``rayTracedGIRays`` multiplies the cost of the rays. ``rayTracedGIFar`` lowers it: 6 m in place of 12 saves a millisecond in the courtyard.
 The cost of a ray grows with the size of the ray scene and with how far the ray goes before it hits something or leaves. In ``oglc-bridge`` at 4K from 1080p with every feature on, the frame runs at 36 to 40 frames a second. The bounce light is 5.0 to 6.0 ms of
 the card's time and 5.6 to 8.5 ms of the frame (vk-bridge). In the garden walk the
 frame is 41.2 ms with every option and 29.7 ms without the bounce light (vk-garden).
@@ -807,10 +834,13 @@ frames. The price is lag. A box is lit by its bounces after 400 frames, and a li
 response and the filter's 28. A game that needs a lamp to switch the room at once sees the
 direct light switch at once and the bounce follow.
 
-The cache has a cost of its own: 98,304 rays a frame, 0.37 to 0.93 ms. It is a world-space structure, so a hit that no pixel showed has light,
-and a pixel far from the eye can skip its rays. Cells of 1 m are a bias. A box of 8 m lit through a hole settles to 1.13 of the radiosity with cells of 1 m and 1.25 with cells of 2 m. The reference trace gives 0.93
-(vk-gi2 measurement). The cell size changes the volume the same
-98,304 rays cover. The window is 32 cells across and 16 high. At the least cell (0.25 m) it spans 8 m by 4 m by 8 m, and at the greatest
+The cache has a cost of its own: 393,216 rays a frame, four for each face of each probe. On a GeForce RTX 3060 Ti the four rays cost 0.2 to
+0.3 ms a frame more than one (``VeachBidir`` at 1920 by 1080, a frame of 15.4 ms with one and 15.65 with four). It is a world-space structure, so a hit that no pixel showed has light,
+and a pixel far from the eye can skip its rays. Cells of 1 m are a bias. A probe stands at the centre of its cell, so beside a wall it is half a cell nearer to everything the room
+sends than the wall is, and gives the wall more light than the wall receives. A box of 8 m lit through a hole settles to 1.21 of the
+radiosity, the pixels tracing their own rays. Read from the cache at every pixel it is 1.41 with cells of 1 m and 1.79 with cells of 2 m,
+most of the excess in the corners. The reference trace gives 0.96. The cell size changes the volume the same
+393,216 rays cover. The window is 32 cells across and 16 high. At the least cell (0.25 m) it spans 8 m by 4 m by 8 m, and at the greatest
 (16 m) it spans 512 m by 256 m by 512 m. A small cell resolves a small patch of light over a short range, and a large cell covers a long range coarsely.
 
 The links are one value for each face. A visibility distribution, as DDGI and the probe grid keep, separates probes by the mean and mean squared distance to the nearest surface.
@@ -839,15 +869,15 @@ The measured outcomes, with the sources:
      - 2.3 to 5.6 levels of 255 at 1920 by 1080 (flat ambient 52 to 70)
      - vk-garden, 2026-12-07
    * - Box lit through a hole, settled, cells of 1 m and 2 m
-     - 1.13 and 1.25 of the radiosity (reference 0.93)
-     - vk-gi2, 2026-12-07
+     - 1.21 settled; the cache alone 1.41 and 1.79 of the radiosity (reference 0.96)
+     - ``plans/RT-REALTIME-PARITY.md``, 2026-12-19
    * - Screen-space bounce light, GL, 4K
      - 6.4 ms over the HDR wrap
      - ``plans/TEMPORAL-AND-SCREEN-SPACE-LIGHTING.md`` (machine not recorded)
 
 Known limits, from "Traced global illumination" in ``docs/vulkan.rst``: water, vegetation cards, skinned meshes and terrain are not in the
-ray scene. Rays pass through them where they are not on screen. Normal, occlusion and light maps are not applied to a hit. The cache covers 32 m by 16 m with the default cell, and
-a hit outside the window gets no further bounce. The filter smooths a gradient of the light finer than the filter's reach.
+ray scene. Rays pass through them where they are not on screen. Normal, occlusion and light maps are not applied to a hit. The cache covers 32 m by 16 m with the default cell, most of it ahead of the
+camera, and a hit outside the window gets no further bounce. The filter smooths a gradient of the light finer than the filter's reach.
 
 .. _guide-gi-alternatives:
 

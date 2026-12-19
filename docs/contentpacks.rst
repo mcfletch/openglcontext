@@ -656,6 +656,8 @@ adding options of the application's own, read back from ``build.options``),
 does not build, such as other people's packages), ``bundle`` (also write the
 registry and its preview pictures as one zip, see :ref:`bundles`), ``store``
 (the store ``--install`` writes into, ``ContentStore(namespace)`` by default),
+``register`` (``--install`` also records the registry in that store, so that a
+program that shipped no registry can find the packs),
 ``remote`` (the git remote tags are pushed to, ``origin`` by default),
 ``notes`` and ``description``.
 
@@ -739,6 +741,43 @@ missing files are simply absent, and no error is raised. A compressed one at
 least fails to decompress. With a digest, a short download is refused instead
 of producing content that renders wrongly later.
 
+.. _contentpacks-vehicles:
+
+Vehicle packs
+~~~~~~~~~~~~~
+A vehicle pack holds :ref:`glTF cars <gltf-vehicles>` and an index of them,
+``vehicles.json``, at its top:
+
+.. code-block:: json
+
+   {"vehicles": [
+       {"name": "wagon79", "title": "Estate wagon, 1979",
+        "file": "wagon79.glb", "preview": "wagon79.jpg"}
+   ]}
+
+``name`` and ``file`` are required; ``file`` and ``preview`` are paths inside
+the pack. All vehicle packs are installed in one store, so a game finds the
+cars whoever published them. The publisher's release command uses it:
+
+.. code-block:: python
+
+   from OpenGLContext.contentpacks import publish, vehicles
+
+   RELEASE = publish.Release(
+       namespace='my-cars', declare=declare, url=URL, catalog=CATALOG,
+       into=INTO, store=vehicles.vehicle_store, register=True )
+
+and a game asks for what is there:
+
+.. code-block:: python
+
+   for car in vehicles.installed_vehicles():
+       print( car.name, car.title, car.model )
+
+``installed_vehicles()`` returns one ``InstalledVehicle`` for each car of each
+installed vehicle pack, ordered by name. Where two packs name one car, the
+first has it. An index or entry that cannot be read is logged and left out.
+
 .. _bundle-tags:
 
 Bundle tags
@@ -790,8 +829,9 @@ another engine, even when its file format would allow it.
 The engine's own packs
 ----------------------
 
-The engine publishes two packs under the ``openglcontext`` namespace; the registry
-that lists them is ``OpenGLContext/packs.json``:
+The engine's registry, ``OpenGLContext/packs.json``, lists three packs under the
+``openglcontext`` namespace. It publishes two of them, and the third names a
+release published elsewhere:
 
 .. list-table::
    :widths: auto
@@ -806,6 +846,14 @@ that lists them is ``OpenGLContext/packs.json``:
      - The CC0 photographic PBR materials of ``loaders.cc0.CATALOG`` (bark,
        rock, grass, ground, dirt, forest floor, moss and sand) at 1K: colour,
        normal, roughness and occlusion maps, about 42 MB.
+   * - ``openglcontext/gltf-research-scenes``
+     - 31 scenes made for rendering research, converted to glTF, each with the
+       picture it was published with: the
+       `gltf-research-scenes <https://github.com/ErfanMo77/gltf-research-scenes>`__
+       v1.3.0 release, 1.3 GB, pinned by its digest. Each scene keeps its source's
+       licence, recorded in the scene's ``source/LICENSE.txt``. The glTF regression
+       roster draws 25 of them (:ref:`reference-images`); open one with
+       ``oglc-view --pack openglcontext/gltf-research-scenes#<member>``.
 
 With the texture pack installed ``cc0.material`` and ``cc0.physical_material`` read
 the maps from it and never reach ambientCG; without it they use the per-user cache,

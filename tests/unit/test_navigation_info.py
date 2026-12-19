@@ -44,6 +44,20 @@ def test_the_headlight(info, lights, document, expected):
     assert navigationinfo.headlight(info, lights, document) is expected
 
 
+@pytest.mark.parametrize('info, lights, document, setting, expected', [
+    (None, 0, False, 'off', False), (None, 0, True, 'off', False), (None, 3, False, 'on', True),
+    (None, 0, False, 'auto', True), (None, 2, False, 'auto', False),
+    (NavigationInfo(), 0, False, 'off', True), (NavigationInfo(headlight=False), 0, False, 'on', False),
+])
+def test_the_contexts_headlight_decides_where_no_navigation_info_is_bound(info, lights, document, setting, expected):
+    assert navigationinfo.headlight(info, lights, document, setting) is expected
+
+
+def test_a_headlight_setting_that_is_no_choice_is_refused():
+    with pytest.raises(ValueError, match='headlight'):
+        navigationinfo.headlight(None, 0, False, 'sometimes')
+
+
 class Paths:
     def __init__(self, scene):
         self.paths = {nodetypes.NavigationInfo: [(scene, child) for child in scene.children]}
@@ -145,6 +159,21 @@ def test_the_headlight_counts_against_the_lights_a_frame_binds(gl_context):
     unlit = brightness(dim + b'<NavigationInfo headlight="false"/>', maximumLights=1)
     assert brightness(dim, maximumLights=1) == pytest.approx(unlit, abs=1)
     assert brightness(dim, maximumLights=2) > unlit + 20
+
+
+def test_a_context_with_the_headlight_off_draws_a_scene_without_lights_by_its_environment_alone(gl_context):
+    assert brightness(b'', headlight='off') == pytest.approx(brightness(b'<NavigationInfo headlight="false"/>'), abs=1)
+
+
+def test_a_context_with_the_headlight_off_leaves_a_bound_navigation_info_to_decide(gl_context):
+    assert brightness(b'<NavigationInfo headlight="true"/>', headlight='off') > brightness(b'', headlight='off') + 20
+
+
+def test_the_webgpu_pass_reads_the_contexts_headlight():
+    from OpenGLContext.testing.glcontext import api_unavailable  # noqa: PLC0415 kept with its use
+    if api_unavailable('webgpu'):
+        pytest.skip(api_unavailable('webgpu'))
+    assert brightness(b'', api='webgpu', headlight='off') < brightness(b'', api='webgpu') - 20
 
 
 def test_the_fixed_function_headlight(gl_context_compat):

@@ -33,17 +33,18 @@ _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | Te
 
 
 def block(projection: np.ndarray, eye_to_previous: np.ndarray, size: tuple[int, int], traced: tuple[int, int], radius: float,
-          number: int, usable: bool) -> bytes:
+          number: int, usable: bool, scales_specular: bool = False) -> bytes:
     """The uniform block of a frame ``size`` pixels across and high whose estimates are ``traced`` of it.
 
     ``projection`` is the row-vector matrix the frame was drawn with, ``eye_to_previous`` takes the eye of this frame to the clip of
-    the frame before, and ``usable`` says that there is one.
+    the frame before, and ``usable`` says that there is one.  ``scales_specular`` says the estimates are traced, and scale the image-based
+    specular light by the diffuse light they found over the environment's.
     """
     matrix = np.asarray(projection, dtype=np.float64)
     return (webgpuscene.matrix_bytes(webgpuscene.inverse_of(matrix)) + webgpuscene.matrix_bytes(eye_to_previous) + np.array([
         (radius, float(number % 64), 1.0 if usable else 0.0, NEW_FRAME),
         (1.0 / size[0], 1.0 / size[1], 1.0 / traced[0], 1.0 / traced[1]),
-        (matrix[0][0], matrix[1][1], 0.0, 0.0)], dtype=np.float32).tobytes())
+        (matrix[0][0], matrix[1][1], 1.0 if scales_specular else 0.0, 0.0)], dtype=np.float32).tobytes())
 
 
 class WebGPUGI:
@@ -57,8 +58,8 @@ class WebGPUGI:
                                  filter='linear')
         self._resolve = ScreenPass(device, 'ssgi_resolve', 'resolve_fragment', (rgba,), (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED),
                                    BLOCK_BYTES, filter='linear')
-        self._apply = ScreenPass(device, 'ssgi_apply', 'apply_fragment', (rgba, rgba),
-                                 (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), BLOCK_BYTES)
+        self._apply = ScreenPass(device, 'ssgi_apply', 'apply_fragment', (rgba, rgba, rgba),
+                                 (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), BLOCK_BYTES)
         self._size: Optional[tuple[int, int]] = None
         self._textures: dict[str, Texture] = {}
         self._write = 0
@@ -68,7 +69,7 @@ class WebGPUGI:
             return
         width, height = size
         half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
-        sizes = {'traced': half, 'filtered0': half, 'filtered1': half, 'corrected': size, 'diffuse': size}
+        sizes = {'traced': half, 'filtered0': half, 'filtered1': half, 'corrected': size, 'diffuse': size, 'specular': size}
         self._textures = {name: self._device.create_texture(*extent, TextureFormat.RGBA16_FLOAT, _USAGE) for name, extent in sizes.items()}
         for each in (self._trace, self._resolve, self._apply):
             each.release()
@@ -77,12 +78,12 @@ class WebGPUGI:
 
     def apply(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
               model_view: np.ndarray, radius: float = DEFAULT_RADIUS, number: int = 0,
-              ambient_diffuse: Optional[Texture] = None) -> tuple[Texture, Texture]:
-        """Record the bounce light: ``scene`` with it gathered, and the image-based diffuse light it leaves uncovered.
+              ambient_diffuse: Optional[Texture] = None, ambient_specular: Optional[Texture] = None) -> tuple[Texture, Texture, Texture]:
+        """Record the bounce light: ``scene`` with it gathered, and the image-based diffuse and specular light it leaves uncovered.
 
         ``projection`` is what the frame was drawn with and ``model_view`` the camera's world-to-eye matrix, in the row-vector
-        convention, without jitter. ``ambient_diffuse`` is the diffuse light to replace where it is not the G-buffer's. Both textures
-        answered are valid until the next call.
+        convention, without jitter. ``ambient_diffuse`` and ``ambient_specular`` are the image-based light where it is not the G-buffer's;
+        the specular light is passed on as it is. The textures answered are valid until the next call.
         """
         size = gbuffer.size
         self._fit(size)
@@ -97,11 +98,12 @@ class WebGPUGI:
                                                    previous_colour if previous_colour is not None else scene), clear=(0.0,) * 4)
         self._resolve.run(frame, (written,), packed, (depth, gbuffer.normal, gbuffer.surface, traced, previous), clear=(0.0,) * 4)
         probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
-        corrected, diffuse = self._textures['corrected'], self._textures['diffuse']
-        self._apply.run(frame, (corrected, diffuse), packed,
-                        (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, written), clear=(0.0,) * 4)
+        reflected = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
+        corrected, diffuse, specular = self._textures['corrected'], self._textures['diffuse'], self._textures['specular']
+        self._apply.run(frame, (corrected, diffuse, specular), packed,
+                        (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, written, reflected), clear=(0.0,) * 4)
         self._write = 1 - self._write
-        return corrected, diffuse
+        return corrected, diffuse, specular
 
     def debug_textures(self) -> dict[str, Texture]:
         """The trace, the filtered result, the corrected colour and the diffuse light left uncovered, by name, for :mod:`~OpenGLContext.passes.webgpudebug`."""

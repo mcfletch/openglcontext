@@ -18,7 +18,7 @@ struct Cull_std140_0
 fn cull_rows(@builtin(global_invocation_id) id_0 : vec3<u32>)
 {
     var at_0 : u32 = id_0.x;
-    if(at_0 >= (cull_0.counts_0.y))
+    if((at_0 >= (cull_0.counts_0.y)))
     {
         return;
     }
@@ -30,9 +30,9 @@ fn cull_rows(@builtin(global_invocation_id) id_0 : vec3<u32>)
     var reach_0 : f32 = cull_0.extent_0.x * scale_0;
     var rise_0 : f32 = cull_0.extent_0.y * scale_0;
     var drop_0 : f32 = cull_0.extent_0.z * scale_0;
-    if((cull_0.disc_0.z) >= 0.0f)
+    if(((cull_0.disc_0.z) >= 0.0f))
     {
-        if((length(vec2<f32>(_S1, _S2) - cull_0.disc_0.xy) - reach_0) > (cull_0.disc_0.z))
+        if(((length(vec2<f32>(_S1, _S2) - cull_0.disc_0.xy) - reach_0) > (cull_0.disc_0.z)))
         {
             return;
         }
@@ -40,9 +40,9 @@ fn cull_rows(@builtin(global_invocation_id) id_0 : vec3<u32>)
     var _S3 : vec3<f32> = position_0 + vec3<f32>(0.0f, 0.5f * (rise_0 - drop_0), 0.0f);
     var _S4 : vec3<f32> = vec3<f32>(reach_0, 0.5f * (rise_0 + drop_0), reach_0);
     var i_0 : u32 = u32(0);
-    for(;;)
+    loop
     {
-        if(i_0 < (cull_0.counts_0.x))
+        if((i_0 < (cull_0.counts_0.x)))
         {
         }
         else
@@ -50,7 +50,7 @@ fn cull_rows(@builtin(global_invocation_id) id_0 : vec3<u32>)
             break;
         }
         var _S5 : vec3<f32> = cull_0.planes_0[i_0].xyz;
-        if((dot(_S5, _S3) + cull_0.planes_0[i_0].w + dot(abs(_S5), _S4)) < 0.0f)
+        if(((dot(_S5, _S3) + cull_0.planes_0[i_0].w + dot(abs(_S5), _S4)) < 0.0f))
         {
             return;
         }
@@ -58,9 +58,9 @@ fn cull_rows(@builtin(global_invocation_id) id_0 : vec3<u32>)
     }
     var slot_0 : u32 = atomicAdd(&(command_0[i32(1)]), u32(1));
     var part_0 : u32 = u32(1);
-    for(;;)
+    loop
     {
-        if(part_0 < (cull_0.counts_0.z))
+        if((part_0 < (cull_0.counts_0.z)))
         {
         }
         else
@@ -72,9 +72,9 @@ fn cull_rows(@builtin(global_invocation_id) id_0 : vec3<u32>)
     }
     var _S7 : u32 = slot_0 * u32(6);
     var k_0 : u32 = u32(0);
-    for(;;)
+    loop
     {
-        if(k_0 < u32(6))
+        if((k_0 < u32(6)))
         {
         }
         else

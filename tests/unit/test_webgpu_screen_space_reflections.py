@@ -28,6 +28,7 @@ class Scene:
         depth, normal, self.hit, self.world = scene_buffers(True)
         self.depth = depth_texture(device, depth)
         light = np.where(self.hit[..., None], probe, 0.0) * np.ones((SIZE, SIZE, 4))
+        light[..., 3] = np.where(self.hit, IRRADIANCE, 0.0)
         self.buffers = gbuffer_textures(device, normal, self.hit, roughness, specular=light)
         self.shown = colour_texture(device, picture(self.world, self.hit))
         self.scene = colour_texture(device, np.full((SIZE, SIZE, 3), lit))
@@ -55,6 +56,11 @@ class Scene:
         for number in range(frames):
             corrected, specular = self.frame(number, maximum, remember=self.remembered)
         return read(self.device, corrected).copy(), read(self.device, specular).copy()
+
+
+#: The luminance of the environment's irradiance the G-buffer holds in the alpha of its specular light, which the leftover specular light
+#: carries on for the bounce light's apply (``ssgi_apply.slang``).
+IRRADIANCE = 0.375
 
 
 @pytest.fixture
@@ -89,7 +95,7 @@ def test_where_the_ray_leaves_the_screen_there_is_no_reflection_and_the_probe_li
     on_floor, on_screen, _colour = expected(held.world, held.hit)
     missed = on_floor & ~on_screen
     assert (corrected[missed][:, :3].max(axis=1) < 0.05).mean() > 0.6
-    assert np.all(specular[..., 3][held.hit] == 1.0)
+    assert np.all(specular[..., 3][held.hit] == IRRADIANCE)
 
 
 def test_a_first_frame_has_no_history_and_traces_nothing(scene):

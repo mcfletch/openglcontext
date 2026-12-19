@@ -139,13 +139,20 @@ def horizon_background(haze: Any = HORIZON_HAZE) -> Background:
     )
 
 
-def hdr_background() -> Any:
-    """The Radiance panorama the IBL probe is using, as a skybox, or None."""
+def hdr_background(sun_light: bool = False) -> Any:
+    """The Radiance panorama the IBL probe is using, as a skybox, or None.
+
+    With `sun_light` the panorama is decoded here rather than on a loader thread, so that its sun
+    (:attr:`~OpenGLContext.scenegraph.hdrbackground.HDRBackground.sun`) is known when the scene's lights are made.
+    """
     source = os.environ.get('OPENGLCONTEXT_ENV_HDR', '').strip()
     if not source:
         return None
     from OpenGLContext.scenegraph.hdrbackground import HDRBackground
-    return HDRBackground(url=[source])
+    if not sun_light:
+        return HDRBackground(url=[source])
+    from OpenGLContext.passes import ibl
+    return HDRBackground(sunLight=True, image=ibl.load_equirect_hdr(source))
 
 
 def cube_background() -> Any:
@@ -168,7 +175,7 @@ def cube_background() -> Any:
     return CubeBackground(faceLayout='CUBEMAP', **urls)
 
 
-def background_for(spec: Optional[str], report: Any = None) -> Any:
+def background_for(spec: Optional[str], report: Any = None, sun_light: bool = False) -> Any:
     """The ``Background`` node a ``--background`` spec asks for.
 
     ``'none'`` draws nothing, ``'sky'`` the gradient above, an ``R,G,B`` triple a
@@ -179,13 +186,15 @@ def background_for(spec: Optional[str], report: Any = None) -> Any:
     ``report`` is called with a message when the spec cannot be read; a bad
     colour falls back to the sky rather than failing, since a viewer that opens
     no window is worse than one with the wrong backdrop.
+
+    `sun_light` takes the sun of an HDR panorama out of its light (:func:`hdr_background`).
     """
     if spec == 'none':
         return None
     if spec == 'sky':
         return sky_background()
     if spec in ('cube', 'hdr', None):
-        return hdr_background() or cube_background() or sky_background()
+        return hdr_background(sun_light) or cube_background() or sky_background()
     try:
         rgb = tuple(float(v) for v in spec.split(','))
         if len(rgb) != 3:

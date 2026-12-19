@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import gc
 import importlib
 import os
 import socket
@@ -1020,7 +1021,12 @@ def webgpu_unavailable(prefer: str = '') -> str | None:
         from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 
         try:
-            WebGPUDevice.create(prefer).close()
+            probe = WebGPUDevice.create(prefer)
+            probe.close()
+            # The wgpu device is released now, while no other device of the process is in use: released later by the collector, the
+            # OpenGL backend's release takes the adapter's EGL context while a device that is in use holds it, and the process aborts.
+            del probe
+            gc.collect()
         except DeviceUnavailable as err:
             _WEBGPU_REFUSAL[asked] = 'no WebGPU device here: %s' % (err,)
         except Exception as err:               # pragma: no cover - driver-specific

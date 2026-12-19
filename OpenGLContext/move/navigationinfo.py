@@ -37,7 +37,7 @@ import weakref
 from collections.abc import Sequence
 from typing import Any, Optional
 
-__all__ = ['MODES', 'TRANSITIONS', 'apply', 'avatar_of', 'chosen_mode', 'clip',
+__all__ = ['HEADLIGHTS', 'MODES', 'TRANSITIONS', 'apply', 'avatar_of', 'chosen_mode', 'clip',
            'document_default', 'headlight', 'requested_modes', 'speed_factor', 'transition_of']
 
 #: The engine's movement modes for each of X3D's navigation types, by name.
@@ -116,15 +116,27 @@ def chosen_mode(info: Any, offered: Sequence[str]) -> Optional[str]:
     return None
 
 
-def headlight(info: Any, lights: int, document: bool = False) -> bool:
+#: The values of ``ContextDefinition.headlight``: the headlight where the scene binds no NavigationInfo.
+HEADLIGHTS = ('auto', 'on', 'off')
+
+
+def headlight(info: Any, lights: int, document: bool = False, setting: str = 'auto') -> bool:
     """Whether a frame with `lights` of the scene's own lights has the headlight
 
     `info` is the bound NavigationInfo, or None where the scene has none;
     `document` says the scene was read from a VRML97 or X3D document.
+    `setting` is the context's ``headlight`` (:data:`HEADLIGHTS`), which
+    decides where no NavigationInfo is bound: ``auto`` gives a document the
+    headlight of X3D's default NavigationInfo and a scene built in code the
+    headlight where it has no lights.
     """
-    if info is None:
-        return document or lights == 0
-    return bool(info.headlight)
+    if setting not in HEADLIGHTS:
+        raise ValueError('headlight is one of %s, not %r' % (HEADLIGHTS, setting))
+    if info is not None:
+        return bool(info.headlight)
+    if setting != 'auto':
+        return setting == 'on'
+    return document or lights == 0
 
 
 def speed_factor(info: Any) -> float:

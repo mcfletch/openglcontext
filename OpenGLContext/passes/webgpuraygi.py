@@ -22,6 +22,7 @@ A pixel no lit draw wrote (surface class 0) or that is a mirror (class 5) is lef
 """
 from __future__ import annotations
 
+from collections.abc import Hashable
 from typing import Optional
 
 import numpy as np
@@ -36,14 +37,16 @@ from OpenGLContext.passes.webgpugi import block as apply_block
 from OpenGLContext.passes.webgpurayfilter import RayFilter, RayGuide, guide_of
 from OpenGLContext.passes.webgpureflections import BLOCK_BYTES, hiz_of
 from OpenGLContext.passes.webgpureflections import block as trace_block
-from OpenGLContext.passes.webgpurayreflections import LAYOUT, VIEW_BYTES, TracedFrame, hit_bindings, view_block
+from OpenGLContext.passes.webgpurayreflections import (
+    GI_VIEW_BYTES, LAYOUT, VIEW_BYTES, HeldCache, TracedFrame, hit_bindings, lit_by, view_block,
+)
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ComputeScreenPass, ScreenPass
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Frame, ShaderStages, Texture,
     TextureFormat, TextureUsage,
 )
 
-__all__ = ['cache_window', 'BOUNCE_FRAMES', 'BounceSettling', 'CACHE_BLEND', 'CACHE_CELLS', 'DEFAULT_CELL', 'DEFAULT_FAR', 'DEFAULT_RANGE', 'GI_BYTES', 'LINKS_BLOCK_BYTES', 'LINKS_FRAMES', 'MAX_RAYS', 'STRIDES', 'WebGPURayGI', 'gi_block']
+__all__ = ['cache_window', 'BOUNCE_FRAMES', 'BounceSettling', 'CACHE_BLEND', 'CACHE_CELLS', 'SETTLED_BLEND', 'SETTLE_AFTER', 'cache_blend', 'DEFAULT_CELL', 'DEFAULT_FAR', 'DEFAULT_RANGE', 'GI_BYTES', 'LINKS_BLOCK_BYTES', 'LINKS_FRAMES', 'MAX_RAYS', 'STRIDES', 'WINDOW_AHEAD', 'WebGPURayGI', 'gi_block']
 
 #: How far a ray goes before it takes the environment's light, in metres, where the definition names none.
 DEFAULT_RANGE = 30.0
@@ -55,6 +58,12 @@ STRIDES = (1, 3)
 #: are averaged evenly, so that the light of the bounces that build up over frames is there within a few of them.
 CACHE_CELLS = (32, 16, 32)
 CACHE_BLEND = 0.1
+#: The least weight a new sample of a probe has while the cache's window and the light it gathers stay as they are, and the frames of such a
+#: stillness after which the samples go on being averaged evenly down to it: by then the first bounces have reached the cache.
+SETTLED_BLEND = 1.0 / 256.0
+SETTLE_AFTER = 40
+#: How far ahead of the eye the centre of the cache's window is, as a share of the window's extent along each axis.
+WINDOW_AHEAD = 0.3
 #: The frames after the ray scene last changed that the light of the bounces takes to gather: each bounce reads the frame and the cache of the
 #: frame before it, so the light builds up over frames, and a scene of albedo 0.5 has 0.9 to 1.0 of the light it settles to after this many.
 BOUNCE_FRAMES = 400
@@ -63,7 +72,7 @@ DEFAULT_FAR = 6.0
 #: The side of a cell of the cache in metres, where the definition names none.
 DEFAULT_CELL = 1.0
 #: The bytes of the ``GiView`` block: five vectors.
-GI_BYTES = 80
+GI_BYTES = GI_VIEW_BYTES
 #: The bytes of the block the links pass is given, which it does not read.
 LINKS_BLOCK_BYTES = 16
 #: The frames the links are made again for after the scene changes.
@@ -73,6 +82,16 @@ _GI_LAYOUT = (*LAYOUT, BindingLayout(len(LAYOUT), BindingKind.UNIFORM, ShaderSta
 _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
 #: The textures the compute passes write: the rays, and the cache and its lights and links.
 _TRACED_USAGE = TextureUsage.STORAGE | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
+
+
+def cache_blend(age: int, still: int) -> float:
+    """The weight of a new sample of a probe whose cache has the ``age`` frames before it, of which the last ``still`` had its window and its light.
+
+    The first frames are averaged evenly, later ones weigh :data:`CACHE_BLEND`; past :data:`SETTLE_AFTER` still frames they go on being
+    averaged evenly, down to :data:`SETTLED_BLEND`.
+    """
+    settled = max(SETTLED_BLEND, 1.0 / (still - SETTLE_AFTER + 1)) if still > SETTLE_AFTER else CACHE_BLEND
+    return max(min(CACHE_BLEND, settled), 1.0 / (age + 1))
 
 
 def gi_block(rays: int, intensity: float, cell: float = DEFAULT_CELL, window: Optional[np.ndarray] = None,
@@ -97,9 +116,16 @@ def gi_block(rays: int, intensity: float, cell: float = DEFAULT_CELL, window: Op
 
 
 def cache_window(model_view: np.ndarray, cell: float) -> np.ndarray:
-    """The first cell of the cache's window for a camera with the row-vector world-to-eye matrix ``model_view``: the window is centred on the camera."""
-    position = webgpuscene.inverse_of(np.asarray(model_view, dtype=np.float64))[3, :3]
-    first: np.ndarray = np.floor(position / cell) - np.array(CACHE_CELLS) // 2
+    """The first cell of the cache's window for a camera with the row-vector world-to-eye matrix ``model_view``.
+
+    The window's centre is :data:`WINDOW_AHEAD` of its extent on each axis ahead of the eye along the way it looks, so that it holds more of what
+    is seen than of what is behind, and the eye is inside it.
+    """
+    to_world = webgpuscene.inverse_of(np.asarray(model_view, dtype=np.float64))
+    forward = -to_world[2, :3] / max(float(np.linalg.norm(to_world[2, :3])), 1e-12)
+    extent = np.array(CACHE_CELLS, dtype=np.float64) * cell
+    centre = to_world[3, :3] + WINDOW_AHEAD * extent * forward
+    first: np.ndarray = np.floor(centre / cell) - np.array(CACHE_CELLS) // 2
     return first
 
 
@@ -155,8 +181,8 @@ class WebGPURayGI:
         self._lights_pass = traced_by('lights_compute')
         self._links_pass = ComputeScreenPass(device, 'rt_gi_links', 'links_compute', 1, (), LINKS_BLOCK_BYTES, further=_GI_LAYOUT)
         self._filter = RayFilter(device, 'rt_gi_resolve', STRIDES, guided=True)
-        self._apply = ScreenPass(device, 'ssgi_apply', 'apply_fragment', (rgba, rgba),
-                                 (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), APPLY_BYTES)
+        self._apply = ScreenPass(device, 'ssgi_apply', 'apply_fragment', (rgba, rgba, rgba),
+                                 (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), APPLY_BYTES)
         self._camera = device.create_buffer(BufferUsage.UNIFORM, VIEW_BYTES)
         self._frame = device.create_buffer(BufferUsage.UNIFORM, webgpuscene.FRAME_BYTES)
         self._gi: Buffer = device.create_buffer(BufferUsage.UNIFORM, GI_BYTES)
@@ -175,7 +201,10 @@ class WebGPURayGI:
         self._window: Optional[np.ndarray] = None
         self._cell: Optional[float] = None
         #: The frames the cache has been written, which set how much a new sample weighs.
-        self._cache_age = 0
+        self._cache_age = self._cache_still = 0
+        self._cache_stays: Optional[tuple[bytes, Hashable]] = None
+        #: The ``GiView`` block the last frame wrote the cache with.
+        self._block: Optional[bytes] = None
         self._cache_group: Optional[tuple[tuple[object, ...], BindGroup]] = None
         #: The scene the links were last made for.
         self._links_serial = -1
@@ -198,7 +227,7 @@ class WebGPURayGI:
             return
         width, height = size
         half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
-        sizes = {'traced': half, 'compact': ((half[0] + 1) // 2, half[1]), 'corrected': size, 'diffuse': size}
+        sizes = {'traced': half, 'compact': ((half[0] + 1) // 2, half[1]), 'corrected': size, 'diffuse': size, 'specular': size}
         self._textures = {name: self._device.create_texture(*extent, TextureFormat.RGBA16_FLOAT,
                                                             _TRACED_USAGE if name in ('traced', 'compact') else _USAGE)
                           for name, extent in sizes.items()}
@@ -222,13 +251,15 @@ class WebGPURayGI:
             self._links_pass.release()
             self._cache_group = None
             self._window = self._cell = None
-            self._cache_age = 0
+            self._cache_age = self._cache_still = 0
+            self._cache_stays = None
 
     def apply(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
               model_view: np.ndarray, unjittered: np.ndarray, traced: TracedFrame, complete: bool = True, rays: int = 1, reach: float = DEFAULT_RANGE,
               intensity: float = 1.0, number: int = 0, ambient_diffuse: Optional[Texture] = None,
-              cell: float = DEFAULT_CELL, lamps: float = 0.0, reference: int = 0, far: float = DEFAULT_FAR) -> tuple[Texture, Texture]:
-        """Record the bounce light: ``scene`` with it traced, and the image-based diffuse light it leaves uncovered.
+              cell: float = DEFAULT_CELL, lamps: float = 0.0, reference: int = 0, far: float = DEFAULT_FAR,
+              ambient_specular: Optional[Texture] = None) -> tuple[Texture, Texture, Texture]:
+        """Record the bounce light: ``scene`` with it traced, and the image-based diffuse and specular light it leaves uncovered.
 
         ``projection`` is what the frame was drawn with and ``model_view`` and ``unjittered`` the camera's world-to-eye and projection
         matrices, in the row-vector convention, without jitter.  ``traced`` is what the rays are traced with and ``complete`` whether the ray
@@ -237,12 +268,15 @@ class WebGPURayGI:
         traced pixel sends, ``reach`` how far in metres a ray looks for a surface, ``intensity`` multiplies the light they gather, ``cell`` is the side in metres of a cell of the cache of the light that reaches
         the surfaces they hit, ``lamps`` the emissive channel from which a shape's emission is no light for a hit (:func:`gi_block`), ``reference`` the path
         length of the reference trace in place of the cache, and ``far`` the distance in metres beyond which a pixel takes the cache's light and sends no ray.
-        ``ambient_diffuse`` is the diffuse light to replace where it is not the G-buffer's.  Both textures answered are valid until the next call.
+        ``ambient_diffuse`` is the diffuse light to replace where it is not the G-buffer's, and ``ambient_specular`` the specular light the
+        reflections left where it is not the G-buffer's: it is scaled by the traced diffuse light over the environment's, since the walls that
+        keep the environment's diffuse light from a surface keep its reflection of the sky from it too.  The textures answered are valid
+        until the next call.
         """
         size = gbuffer.size
         self._fit(size)
         if not complete:
-            return self._held(frame, scene, depth, gbuffer, projection, model_view, unjittered, traced, number, ambient_diffuse)
+            return self._held(frame, scene, depth, gbuffer, projection, model_view, unjittered, traced, number, ambient_diffuse, ambient_specular)
         self._atlases()
         # The rays read the depth of the frame before at the first level of its pyramid and no level of this frame's above it.
         pyramid, earlier, levels = self._hiz.step(frame, depth, full=False)
@@ -258,10 +292,15 @@ class WebGPURayGI:
         window = cache_window(model_view, cell)
         readable = self._window is not None and self._cell == cell
         self._cache_age = self._cache_age + 1 if readable else 0
+        stays = (window.tobytes(), lit_by(traced))
+        self._cache_still = self._cache_still + 1 if readable and stays == self._cache_stays else 0
+        self._cache_stays = stays
         self._settling.frame(traced.rays.version, readable)
         self._reference = reference
-        blend = max(CACHE_BLEND, 1.0 / (self._cache_age + 1))
-        self._gi.write(gi_block(rays, intensity, cell, window, self._window if readable else None, lamps=lamps, reference=reference, blend=blend, far=far))
+        blend = cache_blend(self._cache_age, self._cache_still)
+        self._block = gi_block(rays, intensity, cell, window, self._window if readable else None, lamps=lamps, reference=reference, blend=blend,
+                               far=far)
+        self._gi.write(self._block)
         key = (traced.rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones, traced.lights)
         if self._group is None or self._group[0] != key:
             entries = [*hit_bindings(traced, self._camera, self._frame, self._sampler), BufferBinding(len(LAYOUT), self._gi, size=GI_BYTES)]
@@ -300,18 +339,19 @@ class WebGPURayGI:
         self._atlas_write = 1 - self._atlas_write
         guides = self._guides = guide_of(self._device, gbuffer)
         guide = guides.run(frame, depth, gbuffer, projection).shading
-        filtered = self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, traced.rays.version, guide=guide,
+        filtered = self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, lit_by(traced), guide=guide,
                                     previous_guide=guides.previous.shading if guides.previous is not None else None)
         probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
-        corrected, diffuse = self._textures['corrected'], self._textures['diffuse']
-        covered = apply_block(projection, np.identity(4), size, (target.width, target.height), DEFAULT_RADIUS, number, False)
-        self._apply.run(frame, (corrected, diffuse), covered,
-                        (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, filtered), clear=(0.0,) * 4)
-        return corrected, diffuse
+        reflected = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
+        corrected, diffuse, specular = self._textures['corrected'], self._textures['diffuse'], self._textures['specular']
+        covered = apply_block(projection, np.identity(4), size, (target.width, target.height), DEFAULT_RADIUS, number, False, True)
+        self._apply.run(frame, (corrected, diffuse, specular), covered,
+                        (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, filtered, reflected), clear=(0.0,) * 4)
+        return corrected, diffuse, specular
 
     def _held(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray, model_view: np.ndarray,
               unjittered: np.ndarray, traced: TracedFrame, number: int,
-              ambient_diffuse: Optional[Texture]) -> tuple[Texture, Texture]:
+              ambient_diffuse: Optional[Texture], ambient_specular: Optional[Texture]) -> tuple[Texture, Texture, Texture]:
         """The frame while the ray scene is incomplete: nothing is traced, what a hit is lit by would be wrong, and the light the frames before gathered is applied.
 
         The filter reprojects its history over rays that found nothing, the cache is left as it is, and the frame is not counted toward the
@@ -320,14 +360,22 @@ class WebGPURayGI:
         assert self._empty is not None
         guides = self._guides = guide_of(self._device, gbuffer)
         guide = guides.run(frame, depth, gbuffer, projection).shading
-        filtered = self._filter.run(frame, depth, gbuffer, self._empty, projection, model_view, unjittered, traced.rays.version, guide=guide,
+        filtered = self._filter.run(frame, depth, gbuffer, self._empty, projection, model_view, unjittered, lit_by(traced), guide=guide,
                                     previous_guide=guides.previous.shading if guides.previous is not None else None)
         probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
-        corrected, diffuse = self._textures['corrected'], self._textures['diffuse']
-        covered = apply_block(projection, np.identity(4), gbuffer.size, (self._empty.width, self._empty.height), DEFAULT_RADIUS, number, False)
-        self._apply.run(frame, (corrected, diffuse), covered,
-                        (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, filtered), clear=(0.0,) * 4)
-        return corrected, diffuse
+        reflected = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
+        corrected, diffuse, specular = self._textures['corrected'], self._textures['diffuse'], self._textures['specular']
+        covered = apply_block(projection, np.identity(4), gbuffer.size, (self._empty.width, self._empty.height), DEFAULT_RADIUS, number, False, True)
+        self._apply.run(frame, (corrected, diffuse, specular), covered,
+                        (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, filtered, reflected), clear=(0.0,) * 4)
+        return corrected, diffuse, specular
+
+    def held_cache(self) -> Optional[HeldCache]:
+        """The cache the last frame wrote and the block that places it, which the next frame's reflections light their hits with; None
+        before a frame has written one."""
+        if self._window is None or self._links is None or self._block is None:
+            return None
+        return HeldCache(self._atlas[1 - self._atlas_write], self._links, self._block)
 
     def debug_textures(self) -> dict[str, Texture]:
         """The rays' samples, the guide, the filtered light, the corrected colour, the diffuse light left uncovered and the irradiance cache, by name.
@@ -355,4 +403,5 @@ class WebGPURayGI:
         self._atlas = []
         self._links = self._light_cells = self._links_group = self._lights_group = None
         self._window = self._cell = self._cache_group = self._group = self._compact_group = self._expand_group = self._size = None
+        self._block = None
         self._settling.reset()

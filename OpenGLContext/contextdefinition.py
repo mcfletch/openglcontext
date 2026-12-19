@@ -463,6 +463,12 @@ class ContextDefinition( node.Node ):
     #: (env: OPENGLCONTEXT_SHADOW_FAR_INTERVAL).
     shadowFarInterval = field.newField( "shadowFarInterval", "SFInt32", 1,
                                         lambda: int(renderoptions.env_number('OPENGLCONTEXT_SHADOW_FAR_INTERVAL', 1, integer=True)))
+    #: The headlight, a white directional light along the view, where the scene
+    #: binds no NavigationInfo: ``auto`` gives a VRML97 or X3D document one (X3D's
+    #: default NavigationInfo) and a scene built in code one where it has no
+    #: lights; ``on`` and ``off`` decide for every scene. A bound
+    #: NavigationInfo's ``headlight`` decides for its own scene.
+    headlight = field.newField( "headlight", "SFString", 1, 'auto' )
     #: The most lights a frame is shaded by, the headlight among them. The PBR
     #: pass lists the point and spot lights of a scene with more than 8 by cell,
     #: so each surface is shaded by the lights that reach it; at 8 or fewer, and
@@ -764,6 +770,11 @@ class ContextDefinition( node.Node ):
     #: OPENGLCONTEXT_PROBE_GRID). Off draws the environment's own diffuse light. See docs/probegrid.rst.
     probeGrid = field.newField( "probeGrid", "SFBool", 1,
                                 lambda: renderoptions.option_default('probeGrid'))
+    #: Light a scene that has no LightProbeGrid of its own from one the pass lays over the scene's box and
+    #: captures a few probes a frame, so glowing surfaces and the bounces between surfaces light it (env:
+    #: OPENGLCONTEXT_SCENE_PROBE_GRID). Read where ``probeGrid`` is on. See docs/probegrid.rst.
+    sceneProbeGrid = field.newField( "sceneProbeGrid", "SFBool", 1,
+                                     lambda: renderoptions.option_default('sceneProbeGrid'))
     #: Draws one input or term of the PBR lighting in place of the lit colour, to see what shades a surface:
     #: "off", or one of ``renderoptions.DEBUG_VIEWS`` (env: OPENGLCONTEXT_DEBUG_VIEW). See docs/lighting-pipeline.rst.
     debugView = field.newField( "debugView", "SFString", 1,
@@ -920,6 +931,7 @@ class ContextDefinition( node.Node ):
         'qualityTarget': {'label': 'Quality target (ms of GPU time)', 'minimum': 1.0, 'maximum': 100.0, 'step': 0.5},
         'ssrMaxRoughness': {'label': 'Reflection roughness limit', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.05},
         'probeGrid': {'label': 'Light-probe grid'},
+        'sceneProbeGrid': {'label': 'Probe grid over the scene'},
         'volumetricFog': {'label': 'Volumetric fog'},
         'volumetricFogRange': {'label': 'Fog grid range (m)', 'minimum': 10.0, 'maximum': 1000.0, 'step': 10.0},
         'volumetricFogDensity': {'label': 'Fog density scale', 'minimum': 0.0, 'maximum': 10.0, 'step': 0.1},
@@ -961,7 +973,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'qualityTarget', 'litShadingRate', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'drawRuns', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'qualityTarget', 'litShadingRate', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'sceneProbeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'drawRuns', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

@@ -98,3 +98,22 @@ def test_a_buried_probe_is_never_asked_for_and_holds_no_visibility():
     assert node.filled
     assert node.visibility_tiles[1] == pytest.approx(0.0)
     assert node.coefficients[1] == pytest.approx(0.0)
+
+
+def test_the_frames_until_a_grid_settles_are_its_live_probes_over_the_sweeps_a_few_a_frame():
+    """Each sweep over the grid adds a bounce of light: a grid has settled once every probe it captures has arrived SETTLE_SWEEPS times."""
+    sweeps = probegridbake.SETTLE_SWEEPS
+    plan = updater(grid(), per_frame=2)
+    assert plan.frames_to_settle() == -(-3 * sweeps // 2)
+    for sweep in range(sweeps):
+        for index in range(3):
+            plan.arrived(index, *captured(float(sweep)))
+        plan.commit()
+        assert plan.frames_to_settle() == -(-3 * (sweeps - sweep - 1) // 2)
+    assert plan.frames_to_settle() == 0
+
+
+def test_a_buried_probe_is_not_waited_for():
+    node = grid()
+    plan = ProbeUpdater(node, 1, node.layout.positions(), buried=np.array([False, True, False]))
+    assert plan.frames_to_settle() == 2 * probegridbake.SETTLE_SWEEPS

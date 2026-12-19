@@ -30,12 +30,12 @@ fn compose_fragment(@builtin(position) frag_0 : vec4<f32>) -> pixelOutput_0
     var at_0 : vec3<i32> = vec3<i32>(vec2<i32>(frag_0.xy), i32(0));
     var accum_0 : vec4<f32> = (textureLoad((accumulated_0), ((at_0)).xy, ((at_0)).z));
     var _S2 : f32 = accum_0.w;
-    if(_S2 >= 1.0f)
+    if((_S2 >= 1.0f))
     {
         discard;
     }
     var covered_0 : f32 = 1.0f - _S2;
-    var _S3 : pixelOutput_0 = pixelOutput_0( vec4<f32>(vec3<f32>(covered_0) * accum_0.xyz / vec3<f32>(clamp((textureLoad((weights_0), ((at_0)).xy, ((at_0)).z)).x, 0.00100000004749745f, 50000.0f)), covered_0) );
+    var _S3 : pixelOutput_0 = pixelOutput_0( vec4<f32>(vec3<f32>(covered_0) * accum_0.xyz / vec3<f32>(clamp((textureLoad((weights_0), ((at_0)).xy, ((at_0)).z)).x, 0.0010000000474974513f, 50000.0f)), covered_0) );
     return _S3;
 }
 

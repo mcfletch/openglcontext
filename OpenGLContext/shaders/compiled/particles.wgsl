@@ -48,7 +48,7 @@ struct Particles_std140_0
 
 fn clip_distance_0( index_0 : i32,  position_1 : vec4<f32>) -> f32
 {
-    if(index_0 < i32(particles_0.clip_count_0.x + 0.5f))
+    if((index_0 < i32(particles_0.clip_count_0.x + 0.5f)))
     {
         return dot(particles_0.clip_planes_0[index_0], position_1);
     }
@@ -59,7 +59,7 @@ fn frame_corner_0( vertex_0 : u32) -> u32
 {
     var k_0 : u32 = vertex_0 % u32(4);
     var _S1 : u32;
-    if(k_0 >= u32(2))
+    if((k_0 >= u32(2)))
     {
         _S1 = u32(5) - k_0;
     }
@@ -111,7 +111,7 @@ fn particle_vertex( _S2 : vertexInput_0, @builtin(vertex_index) vertex_1 : u32) 
         {
             var speed_0 : f32 = length(_S2.velocity_0);
             var _S4 : vec3<f32> = vec3<f32>(0.0f);
-            if(speed_0 > 0.0f)
+            if((speed_0 > 0.0f))
             {
                 along_0 = _S2.velocity_0 / vec3<f32>(speed_0);
             }
@@ -149,7 +149,7 @@ fn particle_vertex( _S2 : vertexInput_0, @builtin(vertex_index) vertex_1 : u32) 
         var divisor_0 : f32 = particles_0.point_attenuation_0.x + particles_0.point_attenuation_0.y * away_0 + particles_0.point_attenuation_0.z * away_0 * away_0;
         var _S8 : f32 = particles_0.point_size_0.z;
         var pixels_0 : f32;
-        if(divisor_0 > 0.0f)
+        if((divisor_0 > 0.0f))
         {
             pixels_0 = particles_0.point_size_0.x / divisor_0;
         }
@@ -170,7 +170,7 @@ fn particle_vertex( _S2 : vertexInput_0, @builtin(vertex_index) vertex_1 : u32) 
     var _S10 : bool;
     if(shape_0 == i32(2))
     {
-        _S10 = width_0 > 1.0f;
+        _S10 = (width_0 > 1.0f);
     }
     else
     {
@@ -181,7 +181,7 @@ fn particle_vertex( _S2 : vertexInput_0, @builtin(vertex_index) vertex_1 : u32) 
     {
         var speed_1 : f32 = length(_S2.velocity_0);
         const _S11 : vec3<f32> = vec3<f32>(0.0f, 1.0f, 0.0f);
-        if(speed_1 > 0.0f)
+        if((speed_1 > 0.0f))
         {
             along_0 = _S2.velocity_0 / vec3<f32>(speed_1);
         }
@@ -196,7 +196,7 @@ fn particle_vertex( _S2 : vertexInput_0, @builtin(vertex_index) vertex_1 : u32) 
         var end_0 : vec4<f32> = (((vec4<f32>(_S12 + _S13, 1.0f)) * (placed_0)));
         var seen_0 : vec2<f32> = (end_0.xy / vec2<f32>(end_0.w) - start_0.xy / vec2<f32>(start_0.w)) * particles_0.view_0.xy;
         const _S14 : vec2<f32> = vec2<f32>(1.0f, 0.0f);
-        if((length(seen_0)) > 0.0f)
+        if(((length(seen_0)) > 0.0f))
         {
             st_0 = normalize(vec2<f32>(- seen_0.y, seen_0.x));
         }
@@ -220,7 +220,7 @@ fn particle_vertex( _S2 : vertexInput_0, @builtin(vertex_index) vertex_1 : u32) 
     result_0.corner_0 = seen_corner_0;
     var _S16 : vec2<f32> = _S2.corner_1 + vec2<f32>(0.5f);
     var frame_count_0 : i32 = i32(particles_0.kind_1.y + 0.5f);
-    if(frame_count_0 > i32(0))
+    if((frame_count_0 > i32(0)))
     {
         st_0 = particles_0.frames_0[u32(clamp(i32(_S2.params_0.w + 0.5f), i32(0), frame_count_0 - i32(1))) * u32(4) + frame_corner_0(vertex_1)].xy;
     }
@@ -239,9 +239,9 @@ fn x3d_attenuation_0( light_0 : ptr<function, Light_std140_0>,  away_1 : f32) ->
     var _S18 : vec4<f32> = (*light_0).kind_0;
     var _S19 : f32 = (*light_0).kind_0.z;
     var _S20 : bool;
-    if(_S19 > 0.0f)
+    if((_S19 > 0.0f))
     {
-        _S20 = away_1 > _S19;
+        _S20 = (away_1 > _S19);
     }
     else
     {
@@ -252,19 +252,19 @@ fn x3d_attenuation_0( light_0 : ptr<function, Light_std140_0>,  away_1 : f32) ->
         return 0.0f;
     }
     var a_0 : vec3<f32> = (*light_0).attenuation_0.xyz;
-    return 1.0f / max(a_0.x + a_0.y * away_1 + a_0.z * away_1 * away_1, max(_S18.w, 0.00009999999747379f));
+    return 1.0f / max(a_0.x + a_0.y * away_1 + a_0.z * away_1 * away_1, max(_S18.w, 9.9999997473787516e-05f));
 }
 
 fn x3d_spot_effect_0( light_1 : ptr<function, Light_std140_0>,  to_light_0 : vec3<f32>) -> f32
 {
-    var cos_angle_0 : f32 = dot((vec3<f32>(0) - (to_light_0)), normalize((*light_1).direction_0.xyz));
+    var cos_angle_0 : f32 = dot(- to_light_0, normalize((*light_1).direction_0.xyz));
     var cutoff_0 : f32 = cos((*light_1).spot_0.y);
     var beam_0 : f32 = cos((*light_1).spot_0.x);
-    if(cos_angle_0 < cutoff_0)
+    if((cos_angle_0 < cutoff_0))
     {
         return 0.0f;
     }
-    if(cos_angle_0 > beam_0)
+    if((cos_angle_0 > beam_0))
     {
         return 1.0f;
     }
@@ -279,14 +279,14 @@ fn phong_light_0( light_2 : ptr<function, Light_std140_0>,  normal_0 : vec3<f32>
     var to_light_1 : vec3<f32>;
     if(_S22 == i32(1))
     {
-        to_light_1 = normalize((vec3<f32>(0) - ((*light_2).direction_0.xyz)));
+        to_light_1 = normalize(- (*light_2).direction_0.xyz);
         attenuation_1 = 1.0f;
     }
     else
     {
         var offset_0 : vec3<f32> = (*light_2).position_0.xyz - eye_1;
         var away_2 : f32 = length(offset_0);
-        var to_light_2 : vec3<f32> = offset_0 / vec3<f32>(max(away_2, 0.00009999999747379f));
+        var to_light_2 : vec3<f32> = offset_0 / vec3<f32>(max(away_2, 9.9999997473787516e-05f));
         var _S23 : f32 = x3d_attenuation_0(&((*light_2)), away_2);
         if(_S22 == i32(3))
         {
@@ -299,7 +299,7 @@ fn phong_light_0( light_2 : ptr<function, Light_std140_0>,  normal_0 : vec3<f32>
         }
         to_light_1 = to_light_2;
     }
-    if(attenuation_1 <= 0.0f)
+    if((attenuation_1 <= 0.0f))
     {
         return vec3<f32>(0.0f);
     }
@@ -309,7 +309,7 @@ fn phong_light_0( light_2 : ptr<function, Light_std140_0>,  normal_0 : vec3<f32>
     var diffuse_light_0 : vec3<f32> = diffuse_0 * color_2 * vec3<f32>(max(dot(normal_0, to_light_1), 0.0f));
     var half_vector_0 : vec3<f32> = to_light_1 + view_1;
     var n_dot_h_0 : f32;
-    if((dot(half_vector_0, half_vector_0)) > 9.999999960041972e-13f)
+    if(((dot(half_vector_0, half_vector_0)) > 9.999999960041972e-13f))
     {
         n_dot_h_0 = max(dot(normal_0, normalize(half_vector_0)), 0.0f);
     }
@@ -318,7 +318,7 @@ fn phong_light_0( light_2 : ptr<function, Light_std140_0>,  normal_0 : vec3<f32>
         n_dot_h_0 = 0.0f;
     }
     var highlight_0 : f32;
-    if(shininess_0 > 0.0f)
+    if((shininess_0 > 0.0f))
     {
         highlight_0 = pow(n_dot_h_0, shininess_0 * 128.0f);
     }
@@ -350,13 +350,13 @@ fn particle_fragment( _S26 : pixelInput_0, @builtin(front_facing) front_0 : bool
 {
     var _S27 : vec4<f32> = vec4<f32>(0.0f);
     var _S28 : bool;
-    if((any(((_S26.clip_low_1) < _S27))))
+    if((any((((_S26.clip_low_1) < _S27)))))
     {
         _S28 = true;
     }
     else
     {
-        _S28 = (any(((_S26.clip_high_1) < _S27)));
+        _S28 = (any((((_S26.clip_high_1) < _S27))));
     }
     if(_S28)
     {
@@ -365,13 +365,13 @@ fn particle_fragment( _S26 : pixelInput_0, @builtin(front_facing) front_0 : bool
     var sampled_0 : vec4<f32> = (textureSample((sprite_texture_0), (sprite_sampler_0), (_S26.tex_coord_1)));
     var _S29 : vec4<f32> = vec4<f32>(1.0f);
     var sprite_0 : vec4<f32>;
-    if((particles_0.kind_1.z) > 0.5f)
+    if(((particles_0.kind_1.z) > 0.5f))
     {
         sprite_0 = sampled_0;
     }
     else
     {
-        if((particles_0.kind_1.w) > 0.5f)
+        if(((particles_0.kind_1.w) > 0.5f))
         {
             var radius_0 : f32 = clamp(1.0f - length(_S26.corner_2) * 2.0f, 0.0f, 1.0f);
             sprite_0 = vec4<f32>(1.0f, 1.0f, 1.0f, radius_0 * radius_0);
@@ -383,33 +383,33 @@ fn particle_fragment( _S26 : pixelInput_0, @builtin(front_facing) front_0 : bool
     }
     var color_4 : vec4<f32> = sprite_0 * _S26.color_3;
     var color_5 : vec4<f32>;
-    if((particles_0.material_0.z) > 0.5f)
+    if(((particles_0.material_0.z) > 0.5f))
     {
         var n_0 : vec3<f32> = normalize(_S26.eye_normal_1);
         var n_1 : vec3<f32>;
         if(!front_0)
         {
-            n_1 = (vec3<f32>(0) - (n_0));
+            n_1 = - n_0;
         }
         else
         {
             n_1 = n_0;
         }
-        var _S30 : vec3<f32> = normalize((vec3<f32>(0) - (_S26.eye_2)));
+        var _S30 : vec3<f32> = normalize(- _S26.eye_2);
         var _S31 : vec3<f32> = color_4.xyz;
         var _S32 : vec3<f32> = vec3<f32>(0.0f);
         var i_0 : i32 = i32(0);
         var sum_0 : vec3<f32> = _S32;
-        for(;;)
+        loop
         {
-            if(i_0 < i32(8))
+            if((i_0 < i32(8)))
             {
             }
             else
             {
                 break;
             }
-            if(i_0 >= i32(particles_0.material_0.w + 0.5f))
+            if((i_0 >= i32(particles_0.material_0.w + 0.5f)))
             {
                 break;
             }
@@ -425,7 +425,7 @@ fn particle_fragment( _S26 : pixelInput_0, @builtin(front_facing) front_0 : bool
     {
         color_5 = color_4;
     }
-    if((color_5.w) <= (particles_0.view_0.w))
+    if(((color_5.w) <= (particles_0.view_0.w)))
     {
         discard;
     }

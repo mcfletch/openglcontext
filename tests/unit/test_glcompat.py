@@ -303,11 +303,10 @@ class TestPolygonMode:
         if api != 'gl':
             pytest.skip('desktop only')
         assert immediate.polygon_mode(gl.GL_LINE) is True
-        assert [int(v) for v in gl.glGetIntegerv(gl.GL_POLYGON_MODE)] == [
-            int(gl.GL_LINE), int(gl.GL_LINE)]
+        # One value or two: a core profile may answer only the one both faces share
+        assert int(gl.glGetIntegerv(gl.GL_POLYGON_MODE)[0]) == int(gl.GL_LINE)
         assert immediate.polygon_mode(gl.GL_FILL) is True
-        assert [int(v) for v in gl.glGetIntegerv(gl.GL_POLYGON_MODE)] == [
-            int(gl.GL_FILL), int(gl.GL_FILL)]
+        assert int(gl.glGetIntegerv(gl.GL_POLYGON_MODE)[0]) == int(gl.GL_FILL)
 
     def test_es_has_no_polygon_mode_and_says_so_without_an_error(self, api_context, caplog):
         api, _context = api_context

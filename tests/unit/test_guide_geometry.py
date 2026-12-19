@@ -289,4 +289,5 @@ def test_a_box_that_stands_still_leaves_no_motion_pass() -> None:
 
 
 def test_the_motion_pass_and_its_texture_exist_only_where_something_moved(screen_space: Any) -> None:
+    pytest.importorskip('opengl_render_core', reason='the page lists the frame as the native recorder makes it (native/render_core)')
     assert [each for each in screen_space.passes if each[0] == 'webgpupass.encode_motion']

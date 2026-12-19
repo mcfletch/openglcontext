@@ -65,7 +65,7 @@ fn depth_at_0( pixel_1 : vec2<i32>) -> f32
 fn octahedral_fold_0( code_0 : vec2<f32>) -> vec2<f32>
 {
     var _S4 : vec2<f32> = vec2<f32>(1.0f);
-    return (_S4 - abs(code_0.yx)) * select(vec2<f32>(-1.0f), _S4, code_0 >= vec2<f32>(0.0f));
+    return (_S4 - abs(code_0.yx)) * select(vec2<f32>(-1.0f), _S4, (code_0 >= vec2<f32>(0.0f)));
 }
 
 fn decode_normal_octahedral_0( code_1 : vec2<f32>) -> vec3<f32>
@@ -73,7 +73,7 @@ fn decode_normal_octahedral_0( code_1 : vec2<f32>) -> vec3<f32>
     var n_0 : vec3<f32> = vec3<f32>(code_1, 1.0f - abs(code_1.x) - abs(code_1.y));
     var _S5 : f32 = n_0.z;
     var n_1 : vec3<f32>;
-    if(_S5 < 0.0f)
+    if((_S5 < 0.0f))
     {
         n_1 = vec3<f32>(octahedral_fold_0(n_0.xy), _S5);
     }
@@ -126,13 +126,13 @@ fn resolve_fragment( _S7 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) 
     var _S10 : vec3<i32> = vec3<i32>(flip_row_0(source_0), i32(0));
     var depth_2 : f32 = depth_at_0(source_0);
     var _S11 : bool;
-    if(((textureLoad((g_surface_0), ((_S10)).xy, ((_S10)).z)).z * 255.0f) < 0.5f)
+    if((((textureLoad((g_surface_0), ((_S10)).xy, ((_S10)).z)).z * 255.0f) < 0.5f))
     {
         _S11 = true;
     }
     else
     {
-        _S11 = depth_2 >= 1.0f;
+        _S11 = (depth_2 >= 1.0f);
     }
     if(_S11)
     {
@@ -149,9 +149,9 @@ fn resolve_fragment( _S7 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) 
     var low_0 : vec4<f32> = _S16;
     var high_0 : vec4<f32> = _S17;
     var dy_0 : i32 = i32(-2);
-    for(;;)
+    loop
     {
-        if(dy_0 <= i32(2))
+        if((dy_0 <= i32(2)))
         {
         }
         else
@@ -163,9 +163,9 @@ fn resolve_fragment( _S7 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) 
         var low_1 : vec4<f32> = low_0;
         var high_1 : vec4<f32> = high_0;
         var dx_0 : i32 = i32(-2);
-        for(;;)
+        loop
         {
-            if(dx_0 <= i32(2))
+            if((dx_0 <= i32(2)))
             {
             }
             else
@@ -175,19 +175,19 @@ fn resolve_fragment( _S7 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) 
             var at_0 : vec2<i32> = clamp(pixel_3 + vec2<i32>(dx_0, dy_0), vec2<i32>(i32(0)), limit_0);
             var other_0 : vec2<i32> = at_0 * _S9;
             var _S18 : vec3<i32> = vec3<i32>(flip_row_0(other_0), i32(0));
-            if(((textureLoad((g_surface_0), ((_S18)).xy, ((_S18)).z)).z) < 0.0020000000949949f)
+            if((((textureLoad((g_surface_0), ((_S18)).xy, ((_S18)).z)).z) < 0.0020000000949949026f))
             {
                 dx_0 = dx_0 + i32(1);
                 continue;
             }
-            var w_0 : f32 = exp(- f32(dx_0 * dx_0 + dy_0 * dy_0) / 3.91999983787536621f) * exp(- abs(eye_distance_0(depth_at_0(other_0)) - _S14) / (0.02999999932944775f * _S14 + 0.01999999955296516f)) * pow(max(dot(_S13, view_normal_at_0(other_0)), 0.0f), 8.0f) + 9.99999997475242708e-07f;
+            var w_0 : f32 = exp(- f32(dx_0 * dx_0 + dy_0 * dy_0) / 3.9199998378753662f) * exp(- abs(eye_distance_0(depth_at_0(other_0)) - _S14) / (0.029999999329447746f * _S14 + 0.019999999552965164f)) * pow(max(dot(_S13, view_normal_at_0(other_0)), 0.0f), 8.0f) + 9.99999997475242708e-07f;
             var _S19 : vec3<i32> = vec3<i32>(at_0.x, _S8 - at_0.y, i32(0));
             var ray_0 : vec4<f32> = (textureLoad((traced_0), ((_S19)).xy, ((_S19)).z));
             var _S20 : vec4<f32> = sum_0 + vec4<f32>(w_0) * ray_0;
             var _S21 : f32 = total_1 + w_0;
-            if((abs(dx_0)) <= i32(1))
+            if(((abs(dx_0)) <= i32(1)))
             {
-                _S11 = (abs(dy_0)) <= i32(1);
+                _S11 = ((abs(dy_0)) <= i32(1));
             }
             else
             {
@@ -219,7 +219,7 @@ fn resolve_fragment( _S7 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) 
         high_0 = high_1;
         dy_0 = _S23;
     }
-    if(total_0 > 0.00000999999974738f)
+    if((total_0 > 9.9999997473787516e-06f))
     {
         sum_0 = sum_1 / vec4<f32>(total_0);
     }
@@ -231,9 +231,9 @@ fn resolve_fragment( _S7 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) 
     var before_0 : vec4<f32> = (((vec4<f32>(view_position_0(mat4x4<f32>(ssgi_0.inverse_projection_0.data_0[i32(0)][i32(0)], ssgi_0.inverse_projection_0.data_0[i32(1)][i32(0)], ssgi_0.inverse_projection_0.data_0[i32(2)][i32(0)], ssgi_0.inverse_projection_0.data_0[i32(3)][i32(0)], ssgi_0.inverse_projection_0.data_0[i32(0)][i32(1)], ssgi_0.inverse_projection_0.data_0[i32(1)][i32(1)], ssgi_0.inverse_projection_0.data_0[i32(2)][i32(1)], ssgi_0.inverse_projection_0.data_0[i32(3)][i32(1)], ssgi_0.inverse_projection_0.data_0[i32(0)][i32(2)], ssgi_0.inverse_projection_0.data_0[i32(1)][i32(2)], ssgi_0.inverse_projection_0.data_0[i32(2)][i32(2)], ssgi_0.inverse_projection_0.data_0[i32(3)][i32(2)], ssgi_0.inverse_projection_0.data_0[i32(0)][i32(3)], ssgi_0.inverse_projection_0.data_0[i32(1)][i32(3)], ssgi_0.inverse_projection_0.data_0[i32(2)][i32(3)], ssgi_0.inverse_projection_0.data_0[i32(3)][i32(3)]), (vec2<f32>(source_0) + _S24) * ssgi_0.sizes_0.xy, depth_2), 1.0f)) * (mat4x4<f32>(ssgi_0.eye_to_previous_0.data_0[i32(0)][i32(0)], ssgi_0.eye_to_previous_0.data_0[i32(1)][i32(0)], ssgi_0.eye_to_previous_0.data_0[i32(2)][i32(0)], ssgi_0.eye_to_previous_0.data_0[i32(3)][i32(0)], ssgi_0.eye_to_previous_0.data_0[i32(0)][i32(1)], ssgi_0.eye_to_previous_0.data_0[i32(1)][i32(1)], ssgi_0.eye_to_previous_0.data_0[i32(2)][i32(1)], ssgi_0.eye_to_previous_0.data_0[i32(3)][i32(1)], ssgi_0.eye_to_previous_0.data_0[i32(0)][i32(2)], ssgi_0.eye_to_previous_0.data_0[i32(1)][i32(2)], ssgi_0.eye_to_previous_0.data_0[i32(2)][i32(2)], ssgi_0.eye_to_previous_0.data_0[i32(3)][i32(2)], ssgi_0.eye_to_previous_0.data_0[i32(0)][i32(3)], ssgi_0.eye_to_previous_0.data_0[i32(1)][i32(3)], ssgi_0.eye_to_previous_0.data_0[i32(2)][i32(3)], ssgi_0.eye_to_previous_0.data_0[i32(3)][i32(3)]))));
     var _S25 : f32 = before_0.w;
     var previous_uv_0 : vec2<f32> = before_0.xy / vec2<f32>(_S25) * _S24 + _S24;
-    if((ssgi_0.params_0.z) > 0.5f)
+    if(((ssgi_0.params_0.z) > 0.5f))
     {
-        _S11 = _S25 > 0.0f;
+        _S11 = (_S25 > 0.0f);
     }
     else
     {
@@ -241,7 +241,7 @@ fn resolve_fragment( _S7 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) 
     }
     if(_S11)
     {
-        _S11 = (all((previous_uv_0 >= vec2<f32>(0.0f))));
+        _S11 = (all(((previous_uv_0 >= vec2<f32>(0.0f)))));
     }
     else
     {
@@ -249,7 +249,7 @@ fn resolve_fragment( _S7 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) 
     }
     if(_S11)
     {
-        _S11 = (all((previous_uv_0 <= vec2<f32>(1.0f))));
+        _S11 = (all(((previous_uv_0 <= vec2<f32>(1.0f)))));
     }
     else
     {
@@ -257,7 +257,7 @@ fn resolve_fragment( _S7 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) 
     }
     if(_S11)
     {
-        var slack_0 : vec4<f32> = vec4<f32>(0.5f) * (high_0 - low_0) + vec4<f32>(0.01999999955296516f);
+        var slack_0 : vec4<f32> = vec4<f32>(0.5f) * (high_0 - low_0) + vec4<f32>(0.019999999552965164f);
         sum_0 = mix(clamp((textureSampleLevel((previous_0), (linear_sampler_0), (vec2<f32>(previous_uv_0.x, 1.0f - previous_uv_0.y)), (0.0f))), low_0 - slack_0, high_0 + slack_0), sum_0, vec4<f32>(ssgi_0.params_0.w));
     }
     var _S26 : pixelOutput_0 = pixelOutput_0( sum_0 );

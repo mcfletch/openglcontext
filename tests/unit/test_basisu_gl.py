@@ -16,6 +16,7 @@ pytest.importorskip("glfw")
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext import texture
 from OpenGLContext.loaders import basisu
+from OpenGLContext.testing.glcontext import hidden_window
 from OpenGLContext.loaders.gltf import load_gltf
 from OpenGLContext.loaders.gltf import textures as gtextures
 from OpenGLContext.loaders.gltf.writer import _pack_glb
@@ -94,6 +95,12 @@ def offering(monkeypatch, extensions, version=(3, 3)):
                         lambda: basisu.Capabilities(frozenset(extensions), version))
 
 
+def driver_offers(extensions):
+    """Whether the driver itself lists every one of ``extensions``"""
+    with hidden_window(size=(8, 8)):
+        return extensions <= texture.compressed_capabilities().extensions
+
+
 def quadrants(frame):
     height, width = frame.shape[:2]
     middle_y, middle_x, step = height // 2, width // 2, width // 8
@@ -129,6 +136,8 @@ def base_texture(scene):
 @pytest.mark.usefixtures('env')
 def test_a_basis_texture_draws_its_quadrants(render_scene, monkeypatch, extensions, target,
                                              internal_format):
+    if target == 'astc_4x4' and not driver_offers(extensions):
+        pytest.skip('this GPU does not sample ASTC, so it cannot be given an ASTC texture')
     offering(monkeypatch, extensions)
     made = uploads(monkeypatch)
     scene = load_gltf(basis_quad((FIXTURES / 'etc1s_srgb_mips.ktx2').read_bytes()))

@@ -33,7 +33,9 @@ def device(memory):
     reason = vulkan_unavailable()
     if reason:
         pytest.skip(reason)
-    made = VulkanDevice.create(audit='on', memory=memory)
+    # Stream buffers the host writes in place, as on a device with one kind of memory, which these tests are of; a memory layout
+    # of a discrete card has its own placements, which the device takes from the layout.
+    made = VulkanDevice.create(audit='on', memory=memory, placement=None if memory else 'unified')
     yield made
     made.close()
 
@@ -439,7 +441,7 @@ class TestLogMode:
         reason = vulkan_unavailable()
         if reason:
             pytest.skip(reason)
-        logging_device = VulkanDevice.create(ray_tracing=False, audit='log', memory=memory)
+        logging_device = VulkanDevice.create(ray_tracing=False, audit='log', memory=memory, placement=None if memory else 'unified')
         try:
             buffer, _target, frame = staged_copy(logging_device)
             logging_device.submit(frame, counted=False)

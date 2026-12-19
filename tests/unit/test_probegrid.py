@@ -247,6 +247,19 @@ def test_coverage_is_one_inside_the_box_and_eases_to_nought_one_spacing_outside_
     assert grid.coverage(np.array([[4.0, 0.0, 0.0], [9.0, 9.0, 9.0]])) == pytest.approx([0.0, 0.0])
 
 
+def test_a_margin_lights_fully_past_the_outermost_probes_and_fades_beyond_it():
+    grid = probegrid.ProbeLayout((0.0, 0.0, 0.0), (4.0, 4.0, 4.0), (3, 3, 3), margin=1.0)
+    assert grid.box_minimum == pytest.approx((-3.0, -3.0, -3.0)) and grid.box_maximum == pytest.approx((3.0, 3.0, 3.0))
+    assert grid.minimum == pytest.approx((-2.0, -2.0, -2.0)), 'the probes stay where the size puts them'
+    assert grid.coverage(np.array([[3.0, 3.0, 3.0], [4.0, 0.0, 0.0]])) == pytest.approx([1.0, 0.5])
+
+
+def test_a_negative_or_unbounded_margin_is_refused():
+    for margin in (-1.0, float('inf'), float('nan')):
+        with pytest.raises(ValueError):
+            probegrid.ProbeLayout((0.0, 0.0, 0.0), (4.0, 4.0, 4.0), (3, 3, 3), margin=margin)
+
+
 def test_a_single_probe_fades_over_half_its_box():
     grid = layout(counts=(1, 1, 1), size=(2.0, 2.0, 2.0), center=(0.0, 0.0, 0.0))
     assert grid.fade == pytest.approx(1.0)

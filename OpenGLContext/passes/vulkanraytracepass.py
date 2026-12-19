@@ -23,7 +23,9 @@ from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
+from OpenGLContext import renderoptions
 from OpenGLContext.backends.vulkan.raytracing import RayInstance, RayLight, RayMaterial, RayMesh, RayTracer
+from OpenGLContext.move import navigationinfo
 from OpenGLContext.passes import lightmapcapture, pbrpass
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 
@@ -133,7 +135,8 @@ class VulkanRayTracePass:
         platform = context.getViewPlatform()
         view = np.asarray(platform.modelMatrix(), dtype=np.float64)
         projection = np.asarray(platform.viewMatrix(), dtype=np.float64)
-        self.lights = self.gather_lights(scene, view, navigation) if scene is not None else []
+        setting = renderoptions.choice(context, 'headlight', 'auto')
+        self.lights = self.gather_lights(scene, view, navigation, setting) if scene is not None else []
         tracer = self.tracer(device)
         tracer.set_scene(self.instances)
         tracer.render(system.color, np.linalg.inv(view @ projection), self.lights,
@@ -146,7 +149,6 @@ class VulkanRayTracePass:
         from vrml.vrml97 import nodetypes
         from vrml.x3d import binding
 
-        from OpenGLContext.move import navigationinfo
         from OpenGLContext.passes import viewpointbinding
 
         viewpoints, navigations = [], []
@@ -171,15 +173,15 @@ class VulkanRayTracePass:
                 found.append(RayInstance(mesh, matrix, material_of(shape)))
         return found
 
-    def gather_lights(self, scene: Any, view: np.ndarray, navigation: Any) -> list[RayLight]:
-        """The scene's lights, or a headlight where it has none and ``navigation`` asks for one."""
+    def gather_lights(self, scene: Any, view: np.ndarray, navigation: Any, setting: str = 'auto') -> list[RayLight]:
+        """The scene's lights, or a headlight where it has none and ``navigation`` or the context's ``headlight`` asks for one."""
         found = [
             RayLight(kind=light.kind, color=light.color, position=light.position, direction=light.direction,
                      attenuation=light.attenuation, floor=light.floor, radius=light.radius, range=light.range,
                      beam_width=light.beam_width, cutoff=light.cutoff)
             for light in lightmapcapture.bake_lights(scene)
         ]
-        if not found and (navigation is None or getattr(navigation, 'headlight', True)):
+        if not found and navigationinfo.headlight(navigation, 0, False, setting):
             # Row vectors: the view's third column is the world direction of the camera's +z.
             backward = view[:3, 2]
             found.append(RayLight(direction=_triple(-backward / max(np.linalg.norm(backward), 1e-12))))

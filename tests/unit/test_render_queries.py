@@ -76,11 +76,12 @@ class TestPolygonModeEnum:
         if backend.api != 'gl':
             pytest.skip('desktop only')
         assert immediate.polygon_mode(PolygonMode.LINE) is True
-        assert [int(v) for v in api.glGetIntegerv(api.GL_POLYGON_MODE)] == [int(api.GL_LINE)] * 2
+        # One value or two: a core profile may answer only the one both faces share
+        assert int(api.glGetIntegerv(api.GL_POLYGON_MODE)[0]) == int(api.GL_LINE)
         assert immediate.polygon_mode(PolygonMode.POINT) is True
-        assert [int(v) for v in api.glGetIntegerv(api.GL_POLYGON_MODE)] == [int(api.GL_POINT)] * 2
+        assert int(api.glGetIntegerv(api.GL_POLYGON_MODE)[0]) == int(api.GL_POINT)
         assert immediate.polygon_mode(PolygonMode.FILL) is True
-        assert [int(v) for v in api.glGetIntegerv(api.GL_POLYGON_MODE)] == [int(api.GL_FILL)] * 2
+        assert int(api.glGetIntegerv(api.GL_POLYGON_MODE)[0]) == int(api.GL_FILL)
 
     def test_es_fills_quietly_and_refuses_lines(self, backend):
         if backend.api != 'gles':

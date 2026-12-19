@@ -32,7 +32,7 @@ except ImportError:
 #: The native loop (``native/render_core``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``tile_lists`` has none to list the lights of each tile with.
 NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
 
-__all__ = ['CUTOFF', 'DEVICE_FILL', 'REACH', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'SELECT_FROM', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'DeviceTiles', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows', 'device_tiles',
+__all__ = ['CUTOFF', 'DEVICE_FILL', 'DIRECTION', 'FACING', 'REACH', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'SELECT_FROM', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'DeviceTiles', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows', 'device_tiles',
            'importance', 'importances', 'listed_words', 'nearest_indices', 'reach', 'reaches', 'rows_of', 'strongest', 'strongest_indices', 'strongest_rows', 'view_lights']
 
 #: The side of a tile in pixels; ``TILE_SIZE`` in ``shaders/slang/_lit_frame.slang`` is the same.
@@ -59,6 +59,11 @@ _KIND_DIRECTIONAL = 1
 KIND, INTENSITY, RADIUS, FLOOR = 0, 1, 2, 3
 COLOUR, AMBIENT = slice(4, 7), 7
 POSITION = slice(8, 11)
+#: The fourth float of a light's position: 1 for a light that shines only on the side its direction faces, by the cosine to that direction (a
+#: glowing panel, :mod:`~OpenGLContext.passes.webgpuemitters`), 0 for one that shines every way it is pointed.
+FACING = 11
+#: The direction a spot light points, or a facing light faces, in eye space.
+DIRECTION = slice(12, 15)
 ATTENUATION, RANGE = slice(16, 19), 19
 #: The fourth float of a light's direction, where a view whose tile lists the device makes holds its reach: how far in eye-space units it touches.
 REACH = 15

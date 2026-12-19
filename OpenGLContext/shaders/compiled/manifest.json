@@ -1,5 +1,6 @@
 {
- "digest": "0a216114cb335a18089cebb0c16e22a390a5b6cada09125374f20859497744c0",
+ "compiler": "2026.24",
+ "digest": "2b128bd31571384a732b6031a8fd4a56655ba4702736210ec544229927bc0955",
  "modules": {
   "ao_apply": {
    "constants": []

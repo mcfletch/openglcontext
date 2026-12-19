@@ -31,6 +31,10 @@ TRANSMISSION_UNIT = 12
 
 _SOFTWARE = ('llvmpipe', 'softpipe', 'swrast', 'software')
 
+#: The formats of a backdrop that keeps light past 1: a frame drawn as linear HDR for the
+#: bloom composite is copied into one of these, a frame drawn for the display into 8 bits.
+FLOAT_FORMATS = frozenset({TextureFormat.RGB16_FLOAT, TextureFormat.RGBA16_FLOAT})
+
 
 def resolve_mode(renderer: str = '', requested: str = '') -> str:
     """Choose the transmission path: 'full', 'blend', or 'off'.
@@ -64,18 +68,20 @@ class TransmissionBuffer(object):
         self.w = 0
         self.h = 0
         self.levels = 1
+        self.hdr = False
 
-    def ensure_size(self, w: int, h: int) -> bool:
-        w, h = max(1, int(w)), max(1, int(h))
-        if self.tex is not None and (w, h) == (self.w, self.h):
+    def ensure_size(self, w: int, h: int, hdr: bool = False) -> bool:
+        """Allocate the texture at ``w`` by ``h``, of half floats where ``hdr`` (a frame drawn as linear HDR), else 8 bits a channel."""
+        w, h, hdr = max(1, int(w)), max(1, int(h)), bool(hdr)
+        if self.tex is not None and (w, h, hdr) == (self.w, self.h, self.hdr):
             return True
         if self.tex is not None:
             self.tex.delete()
             self.tex = None
-        self.w, self.h = w, h
+        self.w, self.h, self.hdr = w, h, hdr
         self.levels = max(1, int(math.floor(math.log2(max(w, h)))) + 1)
         self.tex = resources.create_texture(TextureDescription(
-            w, h, TextureFormat.RGB8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+            w, h, TextureFormat.RGB16_FLOAT if hdr else TextureFormat.RGB8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
             mip_levels=self.levels))
         self.tex.set_sampling(SamplerDescription(
             FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR,
@@ -94,7 +100,7 @@ class TransmissionBuffer(object):
         where the target is the window: under MRT the current read buffer may
         be the object-id attachment, and copying that would capture pick ids as the
         transmission backdrop. The caller's read buffer is saved and
-        restored. The copy assumes a linear (non-sRGB) colour FBO, so the RGB8
+        restored. The copy assumes a linear (non-sRGB) colour FBO, so the
         backdrop is sampled and refracted in the same space the shader shades in.
         """
         if self.tex is None:
@@ -136,8 +142,8 @@ class TransmissionBackdrops(object):
         self.buffers: dict[tuple[int, int], TransmissionBuffer] = {}
 
     def for_view(self, width: int, height: int,
-                 sizes: Iterable[tuple[int, int]] = ()) -> TransmissionBuffer:
-        """The backdrop for a view ``width`` by ``height``, allocated if it is new.
+                 sizes: Iterable[tuple[int, int]] = (), hdr: bool = False) -> TransmissionBuffer:
+        """The backdrop for a view ``width`` by ``height``, of half floats where ``hdr``, allocated if it is new.
 
         ``sizes`` are the sizes of every view in the frame; a backdrop of any
         other size belongs to a layout that is gone, and is released.
@@ -149,7 +155,7 @@ class TransmissionBackdrops(object):
         buffer = self.buffers.get(key)
         if buffer is None:
             buffer = self.buffers[key] = TransmissionBuffer()
-            buffer.ensure_size(*key)
+        buffer.ensure_size(*key, hdr=hdr)
         return buffer
 
     def release(self) -> None:

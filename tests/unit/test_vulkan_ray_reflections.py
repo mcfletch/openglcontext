@@ -255,3 +255,51 @@ def test_a_light_with_a_ray_of_its_own_is_shadowed_in_the_reflection_of_what_it_
 def test_a_sampled_light_lights_the_reflection_of_what_it_reaches_whole():
     shaded, lit = shaded_share(8)
     assert lit > 30 and shaded > 0.8 * lit, (shaded, lit)
+
+
+def closed_room():
+    """Walls and a ceiling about the scene, through which none of the environment's light comes in."""
+    grey = Appearance(material=PhysicalMaterial(baseColor=(0.7, 0.7, 0.7), metallic=0.0, roughness=1.0))
+
+    def wall(at, size):
+        return Transform(translation=at, children=[Shape(geometry=Box(size=size), appearance=grey)])
+
+    return [
+        wall((-10.1, 5.0, 0.0), (0.2, 12.0, 20.4)), wall((10.1, 5.0, 0.0), (0.2, 12.0, 20.4)),
+        wall((0.0, 5.0, -10.1), (20.4, 12.0, 0.2)), wall((0.0, 5.0, 10.1), (20.4, 12.0, 0.2)),
+        wall((0.0, 10.1, 0.0), (20.4, 0.2, 20.4)),
+    ]
+
+
+def test_a_surface_the_environment_does_not_reach_is_mirrored_without_its_light():
+    """With the bounce light traced, a hit takes the light the bounce light's cache holds where it is, as the surface drawn on screen does."""
+    options = dict(ibl='analytic', rayTracedGI=True)
+    open_air = drawn(scene(panel(lit_blue())), frames=12, **options)[MIRRORED]
+    enclosed = drawn(scene(panel(lit_blue()), *closed_room()), frames=12, **options)[MIRRORED]
+    assert open_air[2] > 30 and enclosed[2] < 0.3 * open_air[2], (enclosed, open_air)
+
+
+def test_a_still_view_keeps_its_reflection_where_it_is():
+    """The frames a still view averages are each found where the surface was: the reflection of a mirror settles where its first frames put it."""
+    with opened(scene(panel())) as context:
+        device = context.windowsystem.device
+        if not (device.ray_queries and device.texture_table_size):
+            pytest.skip('no ray queries')
+        early = settled(context, 6)
+        late = settled(context, 60)
+    region = (slice(24, 60), slice(8, 56))
+    assert np.abs(late - early)[region].mean() < 2.0, np.abs(late - early)[region].mean()
+    assert late[MIRRORED][0] > 0.9 * early[MIRRORED][0], (late[MIRRORED], early[MIRRORED])
+
+
+def test_a_still_view_averages_out_the_grain_of_a_rough_reflection():
+    """A rough lobe's rays find the panel now and then: a still view averages them over enough frames that one frame is much like the next."""
+    with opened(scene(panel(), floor=mirror(roughness=0.35))) as context:
+        device = context.windowsystem.device
+        if not (device.ray_queries and device.texture_table_size):
+            pytest.skip('no ray queries')
+        before = settled(context, 48)
+        after = settled(context, 1)
+    region = (slice(30, 56), slice(16, 48))
+    assert after[region][..., 0].mean() > 15, after[region][..., 0].mean()
+    assert np.abs(after - before)[region].mean() < 0.6, np.abs(after - before)[region].mean()

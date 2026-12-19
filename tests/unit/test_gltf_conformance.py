@@ -25,6 +25,10 @@ Two levels:
 * :func:`test_view_matches_baseline_on_vulkan` -- the same gate for the view drawn
   on Vulkan, against the Vulkan baseline in the ``vulkan`` folder beside desktop
   GL's (``oglc-gltf-regression --api vulkan --bless``).
+* :func:`test_ray_traced_view_matches_baseline` -- the same gate for the
+  ray-traced view of each scene that asks for one (``SceneSpec.rays``), drawn on
+  Vulkan with traced shadows, reflections and bounce light, against the
+  ``vulkan_rays`` folder (``oglc-gltf-regression --rays --bless``).
 
 ``gltfconformance.WAIVERS`` lists scenes whose glTF features are not yet implemented; they are
 ``xfail`` rather than gated. To (re)establish baselines after reviewing renders
@@ -61,6 +65,17 @@ def _tolerance_for(spec, camera, api=None):
 _BASELINE_ROOT = R.default_baseline_root()
 _BASELINE_IS_FROM_A_GPU = 'the view drew, and its baseline was drawn on a GPU'
 _HAS_DISPLAY = display_available()
+_TOO_HEAVY_FOR_A_CPU = 'the scene is from the research pack, whose scenes take a CPU rasteriser minutes a frame'
+
+
+def _skip_a_scene_too_heavy_for_a_cpu(spec):
+    """Skip before the render where the run's GL is a CPU rasteriser and the scene is a research scene.
+
+    The result of such a render is skipped afterwards in any case, since the
+    baseline is a GPU's; the render itself exceeds the test timeout.
+    """
+    if spec.pack == gltf_demos.RESEARCH_PACK:
+        skip_without_gpu(_TOO_HEAVY_FOR_A_CPU)
 
 # The baselines live in a sibling repository rather than in this one, so a
 # checkout that does not have it has nothing at all to compare against. That is
@@ -82,19 +97,24 @@ _VIEWS = [(spec, camera)
           for camera in spec.camera_ids()]
 _IDS = [spec.slug(camera) for spec, camera in _VIEWS]
 
+# The views of the scenes drawn ray traced as well.
+_RAY_VIEWS = [(spec, camera) for spec, camera in _VIEWS if spec.rays]
+_RAY_IDS = [spec.slug(camera) for spec, camera in _RAY_VIEWS]
 
-def _baseline_path(spec, camera, api=None):
-    """The baseline of this view drawn with ``api``: desktop GL's (None), or Vulkan's in its own folder"""
-    return os.path.join(R.baseline_root_for(_BASELINE_ROOT, api), spec.slug(camera) + '.png')
+
+def _baseline_path(spec, camera, api=None, rays=False):
+    """The baseline of this view drawn with ``api``: desktop GL's (None), Vulkan's in its own folder,
+    or the ray-traced view's in its own"""
+    return os.path.join(R.baseline_root_for(_BASELINE_ROOT, api, rays), spec.slug(camera) + '.png')
 
 
-def _recorded(spec, camera, api=None):
+def _recorded(spec, camera, api=None, rays=False):
     """What the sidecar says this baseline was rendered with, or ``{}``.
 
     ``oglc-gltf-regression --bless`` writes one JSON file beside each image
     holding the parameters of the render and the driver that made it.
     """
-    path = os.path.splitext(_baseline_path(spec, camera, api))[0] + '.json'
+    path = os.path.splitext(_baseline_path(spec, camera, api, rays))[0] + '.json'
     if not os.path.exists(path):
         return {}
     with open(path, encoding='utf-8') as handle:
@@ -162,16 +182,35 @@ def test_vulkan_baseline_was_rendered_for_this_view(spec, camera):
     _assert_the_baseline_is_of_this_view(spec, camera, 'vulkan')
 
 
-def _assert_the_baseline_is_of_this_view(spec, camera, api):
+@pytest.mark.parametrize("spec,camera", _RAY_VIEWS, ids=_RAY_IDS)
+def test_ray_traced_view_has_baseline_or_is_waived(spec, camera):
+    """Every ray-traced view is either baselined or waived on Vulkan (no GL needed)."""
+    waived = standing.waiver(spec.name, 'vulkan')
+    if waived:
+        pytest.xfail("waived on Vulkan (feature unsupported): %s" % waived)
+    assert os.path.exists(_baseline_path(spec, camera, 'vulkan', rays=True)), (
+        "no ray-traced baseline for %s -- draw it (oglc-gltf-regression --rays --only %s), review it, "
+        "then: oglc-gltf-regression --rays --bless %s" % (spec.slug(camera), spec.name, spec.name))
+
+
+@pytest.mark.parametrize("spec,camera", _RAY_VIEWS, ids=_RAY_IDS)
+def test_ray_traced_baseline_was_rendered_for_this_view(spec, camera):
+    """The committed ray-traced image is of the view the roster now describes, drawn ray traced on Vulkan."""
+    _assert_the_baseline_is_of_this_view(spec, camera, 'vulkan', rays=True)
+
+
+def _assert_the_baseline_is_of_this_view(spec, camera, api, rays=False):
     if spec.name in WAIVERS:
         pytest.xfail("waived (feature unsupported): %s" % WAIVERS[spec.name])
-    recorded = _recorded(spec, camera, api)
+    recorded = _recorded(spec, camera, api, rays)
     if not recorded:
         pytest.skip('no sidecar beside this baseline to read')
     reason = stale_reason(spec, recorded)
     if api is not None and recorded.get('api', 'gl') != api:
         reason = '; '.join(filter(None, (reason, 'it was drawn on %s' % recorded.get('api', 'gl'))))
-    flag = ' --api %s' % api if api else ''
+    if bool(recorded.get('rays', False)) != rays:
+        reason = '; '.join(filter(None, (reason, 'it was %sray traced' % ('' if recorded.get('rays') else 'not '))))
+    flag = ' --rays' if rays else ' --api %s' % api if api else ''
     assert reason is None, (
         "the %s baseline%s is of a different view: %s. Re-render it with oglc-gltf-regression%s --only %s, "
         "review it, then: oglc-gltf-regression%s --bless %s"
@@ -228,6 +267,7 @@ def test_view_matches_baseline(spec, camera, tmp_path):
     url, _is_url = R.resolve_model_url(spec, gltf_demos.find_parthenon())
     if url is None:
         pytest.skip("model unavailable (offline / download failed)")
+    _skip_a_scene_too_heavy_for_a_cpu(spec)
 
     out = str(tmp_path / (slug + '.png'))
     diff = str(tmp_path / (slug + '_diff.png'))
@@ -274,6 +314,7 @@ def test_view_matches_baseline_on_vulkan(spec, camera, tmp_path):
     url, _is_url = R.resolve_model_url(spec, gltf_demos.find_parthenon())
     if url is None:
         pytest.skip("model unavailable (offline / download failed)")
+    _skip_a_scene_too_heavy_for_a_cpu(spec)
 
     out = str(tmp_path / (slug + '.png'))
     diff = str(tmp_path / (slug + '_diff.png'))
@@ -284,3 +325,47 @@ def test_view_matches_baseline_on_vulkan(spec, camera, tmp_path):
     result, stats = RR.compare(baseline, out, diff, RR.DIFF_THRESHOLD)
     assert not RR.is_regression(result, _tolerance_for(spec, camera, 'vulkan')), (
         "%s on Vulkan regressed vs its Vulkan baseline: %s" % (slug, result))
+
+
+@pytest.mark.slow
+@pytest.mark.visual
+@pytest.mark.parametrize("spec,camera", _RAY_VIEWS, ids=_RAY_IDS)
+def test_ray_traced_view_matches_baseline(spec, camera, tmp_path):
+    """Draw each ray-traced view and fail if it diverges from the baseline blessed for it.
+
+    The view is the raster pass on Vulkan with ``R.RAY_OPTIONS``: traced shadows,
+    reflections and bounce light, and glowing surfaces made into lights. Whether it
+    shows what the scene's published picture does is reviewed when it is blessed:
+    ``oglc-gltf-regression --rays`` puts that picture beside each render.
+    """
+    from OpenGLContext.testing.glcontext import vulkan_unavailable
+
+    reason = vulkan_unavailable()
+    if reason:
+        pytest.skip(reason)
+    waived = standing.waiver(spec.name, 'vulkan')
+    if waived:
+        pytest.xfail("waived on Vulkan (feature unsupported): %s" % waived)
+    slug = spec.slug(camera)
+    baseline = _baseline_path(spec, camera, 'vulkan', rays=True)
+    if not os.path.exists(baseline):
+        pytest.fail("no ray-traced baseline for %s -- draw it (oglc-gltf-regression --rays --only %s), review it, "
+                    "then: oglc-gltf-regression --rays --bless %s" % (slug, spec.name, spec.name))
+    reason = stale_reason(spec, _recorded(spec, camera, 'vulkan', rays=True))
+    if reason is not None:
+        pytest.fail("the ray-traced %s baseline is of a different view: %s. Re-bless it "
+                    "(oglc-gltf-regression --rays --bless %s)" % (slug, reason, spec.name))
+    url, _is_url = R.resolve_model_url(spec, gltf_demos.find_parthenon())
+    if url is None:
+        pytest.skip("model unavailable (offline / download failed)")
+    skip_without_gpu(_BASELINE_IS_FROM_A_GPU)
+
+    out = str(tmp_path / (slug + '.png'))
+    diff = str(tmp_path / (slug + '_diff.png'))
+    rendered, stats = R.render_view(spec, camera, url, out, R.DEFAULT_SIZE, R.DEFAULT_FRAMES, R.DEFAULT_DELAY,
+                                    'vulkan', 'vulkan', rays=True)
+    assert rendered, "%s drew no ray-traced frame: %s" % (slug, stats.get('error'))
+
+    result, stats = RR.compare(baseline, out, diff, RR.DIFF_THRESHOLD)
+    assert not RR.is_regression(result, _tolerance_for(spec, camera, 'vulkan')), (
+        "%s ray traced regressed vs its baseline: %s" % (slug, result))
