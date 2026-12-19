@@ -421,6 +421,17 @@ def test_a_closed_box_of_glowing_walls_settles_to_the_light_every_bounce_adds_up
     assert 0.89 * expected < traced < 1.07 * expected, (traced, expected)
 
 
+@pytest.mark.parametrize('albedo, least', [(0.6, 0.988), (0.8, 0.91)])
+def test_the_bounces_of_a_still_view_go_on_gathering_once_the_cache_has_settled(albedo, least):
+    """In a box of light walls most of the light is that of many bounces, which reach the cache over hundreds of frames, after it blends a
+    frame in at its least weight.  A probe moved by less than a half float's step a frame keeps the light it had unless it is stored rounded to
+    move by the blend on average; rounded, the box comes close to glow / (1 - albedo) by the time the view has settled."""
+    glow = 0.2
+    traced = linear(drawn(furnace(albedo, glow))[40:150, 40:150].mean())
+    expected = glow / (1.0 - albedo)
+    assert least * expected < traced < 1.03 * expected, (traced, expected)
+
+
 def cube_patches(side, cells):
     """The patches of the inside of the cube [-side, side]^3, ``cells`` along each edge of each face: their centres, the normals that face inward, the
     face each lies on (``2 * axis`` for the face at the positive end of the axis and ``2 * axis + 1`` for the negative end) and the side of a patch."""
@@ -482,10 +493,11 @@ def view_of_cube(picture, side, height, field, cells_per_pixel=3):
 
 
 def test_a_box_lit_through_a_hole_settles_to_its_radiosity():
-    """The light the context settles on, 400 frames after the box is whole and averaged over the frames after, is at 1.12 of the radiosity.
+    """The light the context settles on, 400 frames after the box is whole and averaged over the frames after, is at 1.21 of the radiosity.
 
-    The cells of 1 m of the irradiance cache in a box of 8 m give the light of the further bounces more than the radiosity in the corners
-    (``docs/vulkan.rst``), and the bound is 1.2 above and 0.88 below.
+    The cells of 1 m of the irradiance cache in a box of 8 m give the light of the further bounces more than the radiosity: a probe at the
+    centre of a cell beside a wall is half a cell nearer to everything the room sends than the wall is (``docs/vulkan.rst``).  The bound
+    is 1.25 above and 0.88 below.
     """
     side, thick, hole, albedo, sun = 4.0, 0.2, 0.5, 0.5, 12.0
 
@@ -517,7 +529,7 @@ def test_a_box_lit_through_a_hole_settles_to_its_radiosity():
             if there < 0.05 * sun / 3.0:
                 seen += picture[row, column]
                 expected += there
-    assert 0.88 < seen / expected < 1.2, seen / expected
+    assert 0.88 < seen / expected < 1.25, seen / expected
 
 
 GLOW_BOX = {'side': 4.0, 'thick': 0.2, 'hole': 0.5, 'albedo': 0.5, 'glow': 6.0}
@@ -679,9 +691,9 @@ def test_a_wall_beside_a_neon_strip_has_no_grain_where_the_strip_is_a_lamp():
 
 
 def test_a_box_lit_through_a_hole_has_its_radiosity_where_the_cache_lights_every_pixel():
-    """The cache has the resolution of its cells, so the light it gives a pixel is within 35 per cent of the radiosity where the rays' is within 12.
+    """The cache has the resolution of its cells, so the light it gives a pixel is within 45 per cent of the radiosity where the rays' is within 25.
 
-    With cells of 1 m the walls the sun does not reach are at 1.28 of the radiosity read from the cache alone, most of the excess in the
+    With cells of 1 m the walls the sun does not reach are at 1.41 of the radiosity read from the cache alone, most of the excess in the
     corners (``docs/vulkan.rst``).
     """
     side, thick, hole, albedo, sun = 4.0, 0.2, 0.5, 0.5, 12.0
@@ -708,7 +720,7 @@ def test_a_box_lit_through_a_hole_has_its_radiosity_where_the_cache_lights_every
         if there < 0.05 * sun / 3.0:
             seen += picture[row, column]
             expected += there
-    assert 0.75 < seen / expected < 1.35, seen / expected
+    assert 0.75 < seen / expected < 1.45, seen / expected
 
 
 def test_the_top_of_a_wall_under_a_ceiling_is_lit_by_the_room_and_not_by_the_dark_above_it():
