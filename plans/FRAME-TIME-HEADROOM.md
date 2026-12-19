@@ -1695,3 +1695,13 @@ NumPy reductions in the particle prewarm.  The build budget (`_BuildBudget`) alr
   reflection and occlusion apply passes were not changed, and the SSR and weather costs are as measured in pass 4.
 - Startup: texture creation and device memory blocks on the render thread; creating them from the prepare workers needs `Device.reserve` and the timeline's upload buffer to be safe from two threads.
 - Zones `place`, local sources and the light rows, each under 0.5 ms and untouched.
+
+### The suite at the end of pass 5
+
+`tests/unit` on llvmpipe and software Vulkan, `-n 8 -m "not serial"`: 30101 passed, 623 skipped, 15 xfailed; the serial pass: 27 passed, 8 skipped.  Two tests failed in the first run:
+
+- `test_ray_filter_history[occlusion]`.  `ao_resolve.slang` treats a traced texel of three zeros as a pixel the checkerboard left out, and the test's samples were exact zeros and ones.  The grain is 0.1 and 0.9.
+- `test_self_draw` (`a point or line set costs a bounded number of Python calls a frame`) read 55.5 calls a shape against a bound of 55, in the worker that had run `PySide6` earlier and 53.5 in a process of its own.  PySide6 installs an
+  import hook (`shibokensupport`), and each import statement executed inside a function costs four more Python calls once it is there.  `render.state.cache()`, which every draw asks for, imported
+  `render.backend` in its body; it imports it at the top of the module (`render.backend` does not import `render.state`).  `tests/unit/test_render_state.py` holds that finding the cache executes no import statement.
+  The same function-level import stands in `render/programs.py` (`_backend`), `resources.py` and `targets.py` (`_current`) and `capabilities.py`, which the creation paths call and the draws do not, because `render.backend` imports those modules.
