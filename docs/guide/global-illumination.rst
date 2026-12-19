@@ -827,8 +827,9 @@ direct light switch at once and the bounce follow.
 
 The cache has a cost of its own: 393,216 rays a frame, four for each face of each probe. On a GeForce RTX 3060 Ti the four rays cost 0.2 to
 0.3 ms a frame more than one (``VeachBidir`` at 1920 by 1080, a frame of 15.4 ms with one and 15.65 with four). It is a world-space structure, so a hit that no pixel showed has light,
-and a pixel far from the eye can skip its rays. Cells of 1 m are a bias. A box of 8 m lit through a hole settles to 1.28 of the radiosity with cells of 1 m and 1.62 with cells of 2 m. The reference trace gives 0.93
-(vk-gi2 measurement). The cell size changes the volume the same
+and a pixel far from the eye can skip its rays. Cells of 1 m are a bias. A box of 8 m lit through a hole settles to 1.12 of the radiosity, the pixels tracing their own rays. Read from the cache at every pixel it is
+1.28 with cells of 1 m and 1.62 with cells of 2 m, most of the excess in the corners, where the nearest probes stand in the walls. The reference
+trace gives 0.93 (vk-gi2 measurement). The cell size changes the volume the same
 393,216 rays cover. The window is 32 cells across and 16 high. At the least cell (0.25 m) it spans 8 m by 4 m by 8 m, and at the greatest
 (16 m) it spans 512 m by 256 m by 512 m. A small cell resolves a small patch of light over a short range, and a large cell covers a long range coarsely.
 
@@ -858,7 +859,7 @@ The measured outcomes, with the sources:
      - 2.3 to 5.6 levels of 255 at 1920 by 1080 (flat ambient 52 to 70)
      - vk-garden, 2026-12-07
    * - Box lit through a hole, settled, cells of 1 m and 2 m
-     - 1.28 and 1.62 of the radiosity, four cache rays (reference 0.93)
+     - 1.12 settled; the cache alone 1.28 and 1.62 of the radiosity (reference 0.93)
      - ``plans/RT-REALTIME-PARITY.md``, 2026-12-19
    * - Screen-space bounce light, GL, 4K
      - 6.4 ms over the HDR wrap

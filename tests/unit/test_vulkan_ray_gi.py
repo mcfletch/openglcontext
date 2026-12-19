@@ -482,10 +482,10 @@ def view_of_cube(picture, side, height, field, cells_per_pixel=3):
 
 
 def test_a_box_lit_through_a_hole_settles_to_its_radiosity():
-    """The light the context settles on, 400 frames after the box is whole and averaged over the frames after, is at 1.16 of the radiosity.
+    """The light the context settles on, 400 frames after the box is whole and averaged over the frames after, is at 1.12 of the radiosity.
 
-    The cells of 1 m of the irradiance cache in a box of 8 m give the light of the further bounces 1.13 to 1.16 of it (``docs/vulkan.rst``), and the
-    bound is 20 per cent above it and 12 below.
+    The cells of 1 m of the irradiance cache in a box of 8 m give the light of the further bounces more than the radiosity in the corners
+    (``docs/vulkan.rst``), and the bound is 1.2 above and 0.88 below.
     """
     side, thick, hole, albedo, sun = 4.0, 0.2, 0.5, 0.5, 12.0
 
@@ -653,7 +653,8 @@ def test_a_wall_beside_a_neon_strip_has_no_grain_where_the_strip_is_a_lamp():
 def test_a_box_lit_through_a_hole_has_its_radiosity_where_the_cache_lights_every_pixel():
     """The cache has the resolution of its cells, so the light it gives a pixel is within 35 per cent of the radiosity where the rays' is within 12.
 
-    With cells of 1 m the walls the sun does not reach settle at 1.28 of the radiosity (``docs/vulkan.rst``).
+    With cells of 1 m the walls the sun does not reach are at 1.28 of the radiosity read from the cache alone, most of the excess in the
+    corners (``docs/vulkan.rst``).
     """
     side, thick, hole, albedo, sun = 4.0, 0.2, 0.5, 0.5, 12.0
 

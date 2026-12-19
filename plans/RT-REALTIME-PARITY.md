@@ -200,10 +200,13 @@ to 1.3, Classroom, VeachAjar and Bathroom2 at 0.65 to 0.67, LivingRoom 1.37, Dra
   down to 1/64. The cell-sized blotches of VeachBidir's walls are gone.
 - The cache's window is centred 0.3 of its extent ahead of the eye: VeachBidir's camera stands 12 m outside its 8 m room, and the room's
   far half was outside a window centred on the camera.
-- The box lit through a hole (`test_vulkan_ray_gi.py`) settles at 1.28 of its radiosity with cells of 1 m and 1.62 with 2 m, where one
-  ray a face gave 1.17 and 1.25. The frame number the rays step by is taken modulo 64, so one ray a face saw 64 directions and four see
-  256; 256 spaced a cycle apart give the same 1.28. The cells are larger than the hole and probes near it take in light the walls about
-  them do not receive: open, with the cell size.
+- The box lit through a hole (`test_vulkan_ray_gi.py`) settles at 1.12 of its radiosity at the default `rayTracedGIFar` (1.16 before).
+  Read from the cache at every pixel it is 1.28 with cells of 1 m and 1.62 with 2 m, where one ray a face gave 1.17 and 1.25: the frame
+  number the rays step by is taken modulo 64, so one ray a face saw 64 directions and four see 256, and 256 spaced a cycle apart give the
+  same 1.28. The excess is in the corners (the floor 1.13 in the middle, 1.55 at the corners; the foot of the walls 1.47), where the
+  probes nearest stand in the walls and the lookup takes probes a cell away. Those probes are in sight of the corner, so a visibility
+  term would keep them; what they lack is the corner's own occlusion, which a pixel's rays give within `rayTracedGIFar` and the
+  occlusion options give past it.
 - Open: VeachBidir's walls lit only by the bounce are 0.5 to 0.7 of the reference: the metal insides of its two lamps reflect the emitter,
   which a panel light (`webgpuemitters`) does not carry, and a bounce ray's hit on metal takes no specular light. Bathroom, Kitchen and
   VeachMis are brighter than their references around their windows and on VeachMis's back wall. The references are square or wider than the
