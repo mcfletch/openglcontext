@@ -8,7 +8,7 @@ rung         what it changes                                                    
 ===========  ================================================================================  =====
 ``full``     nothing                                                                           1.00
 ``shared``   ``sampleLightsShare`` 2, ``sampleLightsNearest``, ``rayTracedReflectionShare`` 2, 0.82
-             ``volumetricFogHaloLights`` 4
+             ``rayTracedOcclusionShare`` 2, ``volumetricFogHaloLights`` 4
 ``coarse``   the above and ``litShadingRate`` 2x1                                              0.74
 ``distant``  the above and ``emissiveMergeDistance`` :data:`MERGE_DISTANCE`                    0.52
 ===========  ================================================================================  =====
@@ -63,7 +63,8 @@ class Rung(NamedTuple):
 #: The rungs, full quality first.  Each is listed with what it adds to the ones above it; :func:`rungs_for` gives each all it holds.
 RUNGS: tuple[Rung, ...] = (
     Rung('full', MappingProxyType({}), 1.0),
-    Rung('shared', MappingProxyType({'sampleLightsShare': 2, 'sampleLightsNearest': True, 'rayTracedReflectionShare': 2, 'volumetricFogHaloLights': 4}), 0.82),
+    Rung('shared', MappingProxyType({'sampleLightsShare': 2, 'sampleLightsNearest': True, 'rayTracedReflectionShare': 2,
+                                         'rayTracedOcclusionShare': 2, 'volumetricFogHaloLights': 4}), 0.82),
     Rung('coarse', MappingProxyType({'litShadingRate': '2x1'}), 0.74),
     Rung('distant', MappingProxyType({'emissiveMergeDistance': MERGE_DISTANCE}), 0.52),
 )

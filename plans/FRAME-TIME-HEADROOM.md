@@ -1769,3 +1769,97 @@ would need the instances culled on the GPU.  The change was reverted.
 - The opaque pass's 111 draw groups (62 single draws, 51 runs) and the 26 instanced groups are state changes between neighbours that differ in textures; the
   texture sets above are the 1 to 1.8 ms ceiling on the lane.
 - The crowd street at 1000 figures is the stage per view and per group above.
+
+## 2026-12-19: pass 5, the native particle step, the ladder's target and the fog and occlusion passes
+
+Branch `vk-spike-perf5` from `vk-spike` c5e3f054.  The target machine is an RTX 3060 Ti; the 8060S used here is an integrated GPU, so its GPU
+milliseconds overstate that machine's and its CPU milliseconds transfer.
+
+### Measuring: the ladder is pinned
+
+The quality ladder's default target is 15 ms, and a GPU time under it is spent back as quality.  Every number below was taken with the target at
+100 ms (`OPENGLCONTEXT_QUALITY_TARGET_MS=100` on the branch, `temporaldriver.TARGET_MILLISECONDS` through `LADDER_TARGET=100` for both builds), so the
+rung is `full` in every row and a saving shows as milliseconds.  CPU and GPU milliseconds are given apart.
+
+### What changed
+
+- Particles (`0be57dee`).  `ParticlePool.step` runs in the Rust core (`particles.rs`: `pool_drift`, `pool_move`, `pool_age`), with the physics
+  models' `accelerate` and `confine` called between the kernels, and the extent corners carried out of the aging loop and kept until the pool changes.  The NumPy step stays
+  as the fallback (`OPENGLCONTEXT_NATIVE=off`), and `tests/unit/test_render_core_particles.py` holds the two to the same bits over drag, gravity, the models, deaths and extents.  The
+  profiled cost of the swarms' `draws` fell about 11 % (0.296 to 0.263 s a 60 frames): the rest of a draw is emission, the pose, `screen_radius`, the ring upload and the block
+  building, which the kernel does not touch.  The step rate of far swarms is already throttled on Vulkan (`FAR_PIXELS` 150, `FAR_INTERVAL` 3 through `nearestSphere`):
+  three of the lane's eight swarms step every third frame, and the other five have a member near enough to step every frame.
+- The ladder's target (`725386a1`).  `ContextDefinition.qualityTarget` and `OPENGLCONTEXT_QUALITY_TARGET_MS` (default 15, 1 to 1000), below the pass's own
+  `target_milliseconds` and above the driver's.  `docs/vulkan.rst` says how to pin a rung for a measurement.
+- Fog (`1c83d17f`, `5c973de7`).  The halo of a lamp is sampled only inside the lamp's reach, and drawn at one pixel of each 2 x 2 block with the apply pass filling the
+  rest.  The lane's fog apply fell from 1.2 to 0.4 ms in GPU time (halo pass 0.13 and apply 0.26), the hearth's from 1.4 to 0.5.  The settled captures differ by a mean of 0.14 to 0.23
+  levels, inside the 0.21 to 0.24 two captures of one build differ by.
+- Ray occlusion (`6c76ce68`).  `rayTracedOcclusionShare` (`OPENGLCONTEXT_RAY_OCCLUSION_SHARE`, default 1, 2 on the ladder's `shared` rung) traces every second pixel and the
+  history filter reads 5 x 5 where pixels were left out; the share-1 picture is unchanged.  The lane saves 0.2 to 0.4 ms and the hearth 0.2 on that rung.
+- The compiled shader modules were stale after the fog change, so every shader compiled at runtime on the render thread (3 to 4 s stalls); they are rebuilt (`6025ca6b`).
+- The alpha count of a picture (`f34dc4b1`) is made on the prepare worker beside its digest, since the strided read of a large picture out of cold memory was 28 % of a
+  1.4 s startup stall.  `particlesim.unit` takes its length from `math` (`db82a198`).
+
+### Paired numbers
+
+Base `vk-spike` c5e3f054, branch `vk-spike-perf5` f5b7c1df, alternating base then branch, full rung, offscreen on the RDNA 3.5 8060S at 3840 x 2160 internal, `flock /tmp/gpu.lock`.  Frame ms is the
+median; CPU is the mean ms a frame the CPU spends; GPU is the median of the timestamp readings.
+
+| Camera | Base round 1 | Branch round 1 | Base round 2 | Branch round 2 (loaded) |
+|---|---|---|---|---|
+| lane | 18.7 (CPU 18.4, GPU 11.7) | 16.8 (16.6, 11.1) | 17.8 (17.7, 11.9) | 14.2 (14.6, 13.2) |
+| ring | 16.4 (16.2, 10.3) | 14.8 (14.7, 9.8) | 15.8 (15.7, 10.5) | 13.0 (13.2, 11.4) |
+| fields | 12.0 (12.1, 8.5) | 11.3 (11.4, 7.8) | 11.6 (11.6, 8.7) | 9.2 (8.8, 8.8) |
+| wood | 7.7 (7.5, 7.6) | 7.8 (7.4, 7.7) | 7.9 (6.8, 7.8) | 8.6 (5.9, 8.5) |
+| hearth | 16.5 (16.4, 10.8) | 15.3 (15.1, 10.1) | 16.6 (16.3, 11.1) | 13.0 (13.2, 11.2) |
+
+`gpu_busy_percent` and load at the start of each run: base round 1 20 to 77 and 1.5 to 3.7; branch round 1 48 to 77 and 2.0 to 3.5; base round 2 as round 1; branch
+round 2 3 to 79 and 11.6 to 13.1, because another user's job was running on the GPU and the CPU.  The branch's round-2 GPU column (11.2 to 13.2) is above its round-1 column
+and is not a result of the change; its frame times are the least reliable of the table, and its CPU column is the mean of frames the loaded machine stretched.  The reading that holds is round 1: 1.2 to 1.9 ms off the lane, ring and hearth frames, with 0.5 to 0.7 ms off their GPU and 1.0 to 1.8 off their CPU, and nothing at the wood.
+
+The crowd street (3840 x 2160, 60 frames; frame ms, with draw CPU and GPU ms after it), figures 0 / 50 / 100 / 200 / 400:
+
+| | 0 | 50 | 100 | 200 | 400 |
+|---|---|---|---|---|---|
+| Base round 1 | 4.5 (4.0, 4.1) | 7.3 (5.9, 4.9) | 8.6 (6.9, 5.7) | 9.6 (7.7, 7.1) | 15.2 (11.4, 9.3) |
+| Branch round 1 | 4.5 (3.9, 4.1) | 6.5 (5.2, 5.2) | 7.4 (5.8, 5.7) | 10.0 (7.7, 7.3) | 16.7 (12.6, 9.7) |
+
+The street holds no fog, occlusion or particles to speak of, and 200 figures hold at 10 ms in both builds.  Round 2 of both builds (base at load 2.5 to 4.5, branch at 11 to 15) is
+spread from 7.3 to 54 ms and is not usable.
+
+The walk (`vkwalk2.py`, lane, 36 s after 8 s of settling):
+
+| | Base 1 | Base 2 | Branch 1 | Branch 2 (loaded) |
+|---|---|---|---|---|
+| frame median | 16.9 | 16.5 | 15.5 | 17.2 |
+| CPU of a frame under 1.4 times the median | 13.7 | 13.3 | 12.0 | 11.4 |
+| `node_draws` of those frames | 3.3 | 2.6 | 2.3 | 1.7 |
+| `plan_shadows` of the slower frames | 9.0 | 8.8 | 7.9 | 8.9 |
+| frames in the 36 s | 1939 | 1900 | 2143 | 1979 |
+
+### Startup
+
+First 25 s of the lane, offscreen, `OPENGLCONTEXT_STALL_MS=60`: frames over 60 ms and the sum of them.  With the stale shader modules the total was 8.7 s; after they were rebuilt it was 3.7 s, and after
+the alpha count moved to the worker 3.9 s in one run (11 frames, the longest 1.47 s at 7.5 s), which is inside the spread of the runs.  The stall trace puts 48 % of the
+render thread's time in `Texture.__init__` (`vkCreateImage` and the bind, from `picture_texture` while a shape is built), 9 % in `_allocate_block` (64 MB blocks) and 15 % in
+NumPy reductions in the particle prewarm.  The build budget (`_BuildBudget`) already spreads shapes across frames, so the longest stall is one shape whose own pictures take that long to create.
+
+### What is left
+
+- CPU, at the lane: 16.6 ms in these runs against 11 to 12 for a frame under the 1.4 times the median; the rest is the arrival frames, the particle draws (about 4.5 ms of the profiled
+  18.8) and the `_prepare` of shapes.  A 60 fps frame needs 16.7 ms of both CPU and GPU, and on the 8060S the GPU is 11 ms and the CPU 16.6, so the lane is CPU-bound by a margin that
+  the 3060 Ti does not change.
+- GPU, at the lane, on the full rung (ms): lit G-buffer 4.6, screen-space 3.4, depth pre-pass 1.35, fog about 1.1 (from 1.8), bloom 0.8, ray occlusion about 1.6 (the share is 1 on the full rung, so the saving is on the `shared` rung and below).  Bloom's blur and the
+  reflection and occlusion apply passes were not changed, and the SSR and weather costs are as measured in pass 4.
+- Startup: texture creation and device memory blocks on the render thread; creating them from the prepare workers needs `Device.reserve` and the timeline's upload buffer to be safe from two threads.
+- Zones `place`, local sources and the light rows, each under 0.5 ms and untouched.
+
+### The suite at the end of pass 5
+
+`tests/unit` on llvmpipe and software Vulkan, `-n 8 -m "not serial"`: 30101 passed, 623 skipped, 15 xfailed; the serial pass: 27 passed, 8 skipped.  Two tests failed in the first run:
+
+- `test_ray_filter_history[occlusion]`.  `ao_resolve.slang` treats a traced texel of three zeros as a pixel the checkerboard left out, and the test's samples were exact zeros and ones.  The grain is 0.1 and 0.9.
+- `test_self_draw` (`a point or line set costs a bounded number of Python calls a frame`) read 55.5 calls a shape against a bound of 55, in the worker that had run `PySide6` earlier and 53.5 in a process of its own.  PySide6 installs an
+  import hook (`shibokensupport`), and each import statement executed inside a function costs four more Python calls once it is there.  `render.state.cache()`, which every draw asks for, imported
+  `render.backend` in its body; it imports it at the top of the module (`render.backend` does not import `render.state`).  `tests/unit/test_render_state.py` holds that finding the cache executes no import statement.
+  The same function-level import stands in `render/programs.py` (`_backend`), `resources.py` and `targets.py` (`_current`) and `capabilities.py`, which the creation paths call and the draws do not, because `render.backend` imports those modules.

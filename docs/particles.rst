@@ -409,6 +409,14 @@ per-frame hook a scenegraph node has. This has two consequences:
   and ``screen_radius`` the measure; the WebGPU drawer applies the same
   constants.
 
+Where ``opengl_render_core`` is installed, ``ParticlePool.step`` runs in its native loop
+(``native/render_core/src/particles.rs``): drag and gravity, the move, the turn and the
+ageing, the burial of the dead and the extent of the particles left, in float32 arithmetic
+that leaves the arrays the bytes NumPy's step leaves. A model (:class:`~OpenGLContext.scenegraph.particlesim.Wind`,
+:class:`~OpenGLContext.scenegraph.particlesim.Bounds`) runs in Python between the native calls.
+``OPENGLCONTEXT_NATIVE=off`` steps in NumPy. ``ParticlePool.extent()`` answers from the step's own
+result until a particle is spawned, adopted or cleared.
+
 To drive the simulation yourself, from a fixed-tick game loop or a test, call
 ``emitter.simulate(dt, origin=...)``. The draw uses the same method.
 

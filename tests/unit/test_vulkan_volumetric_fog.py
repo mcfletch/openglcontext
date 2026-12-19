@@ -12,7 +12,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext import contextdefinition  # noqa: E402 after the skip
-from OpenGLContext.passes import fogvolume  # noqa: E402 after the skip
+from OpenGLContext.passes import fogvolume, webgpufog  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, Viewpoint,
 )
@@ -109,6 +109,69 @@ def test_the_definition_and_the_environment_limit_the_lights_integrated_along_th
     lamps = [PointLight(location=(x, 0.0, -5.0)) for x in (-1.0, 0.0, 1.0)]
     drawn(scene(wall(20.0), *lamps, fog=Fog(extinction=0.02)), frames=2, shadows=False, **options)
     assert set(seen) == {halos}
+
+
+def halo_quadrature(position, radius, direction, extinction, end, steps=20_000):
+    """What a lamp of constant attenuation that reaches ``radius`` metres scatters along a ray through a medium of no anisotropy, by the midpoint rule."""
+    t = (np.arange(steps) + 0.5) * end / steps
+    inside = np.linalg.norm(np.asarray(position)[None, :] - t[:, None] * direction[None, :], axis=1) <= radius
+    return float((inside * extinction * np.exp(-extinction * t) / (4.0 * math.pi)).sum() * end / steps)
+
+
+def test_a_lamp_s_halo_is_the_light_it_scatters_inside_its_reach():
+    """A lamp reaching 3 m beside the view's axis, before a black wall: each pixel's light is the integral of what the lamp scatters to it.
+
+    The rows are those whose rays pass the lamp a metre or more away.
+    """
+    position, radius, extinction, intensity = (0.6, 0.0, -10.0), 3.0, 0.2, 4.0
+    lamp = PointLight(location=position, radius=radius, attenuation=(1.0, 0.0, 0.0), intensity=intensity)
+    picture = drawn(scene(wall(30.0, emissive=(0.0, 0.0, 0.0)), lamp, fog=Fog(extinction=extinction, ambientIntensity=0.0, anisotropy=0.0)),
+                    shadows=False)
+    scale = math.tan(0.785398 / 2.0)
+    for row in (20, 44):
+        for column in range(16, 52, 3):
+            x, y = ((column + 0.5) / SIZE[0] * 2.0 - 1.0) * scale, (1.0 - (row + 0.5) / SIZE[1] * 2.0) * scale
+            direction = np.array([x, y, -1.0]) / math.sqrt(x * x + y * y + 1.0)
+            expected = intensity * halo_quadrature(position, radius, direction, extinction, 29.9 * math.sqrt(x * x + y * y + 1.0))
+            assert picture[row, column] == pytest.approx(expected, rel=0.06, abs=0.001), (row, column)
+
+
+def pole_before_a_lamp():
+    """A lamp reaching 3 m, a dark pole standing between it and the eye and a black wall behind: halos ending on two surfaces side by side."""
+    pole = Transform(translation=(0.2, 0.0, -7.0), children=[
+        Shape(geometry=Box(size=(0.3, 6.0, 0.3)), appearance=Appearance(material=PhysicalMaterial(baseColor=(0.0, 0.0, 0.0))))])
+    lamp = PointLight(location=(0.6, 0.0, -10.0), radius=3.0, attenuation=(1.0, 0.0, 0.0), intensity=4.0)
+    return scene(wall(30.0, emissive=(0.0, 0.0, 0.0)), pole, lamp, fog=Fog(extinction=0.2, ambientIntensity=0.0, anisotropy=0.0))
+
+
+def test_the_halos_drawn_a_texel_a_block_are_the_halos_drawn_a_texel_a_pixel(monkeypatch):
+    """The halo lights' scattering drawn at one pixel of each 2 x 2 block, about a pole whose edges cross the glow, against it drawn at every pixel."""
+    blocks = drawn(pole_before_a_lamp(), shadows=False)
+    monkeypatch.setattr(webgpufog, 'HALO_SCALE', 1)
+    pixels = drawn(pole_before_a_lamp(), shadows=False)
+    assert pixels.max() > 0.03
+    difference = np.abs(blocks - pixels)
+    assert difference.mean() < 0.0005 and difference.max() < 0.01, (difference.mean(), difference.max(), pixels.max())
+
+
+@pytest.mark.parametrize('lamps', [0, 1])
+def test_the_halos_are_drawn_at_a_texel_for_each_block_of_a_frame_that_has_them(monkeypatch, lamps):
+    drawn_halos = []
+
+    class Recording(webgpufog.ScreenPass):
+        def __init__(self, device, module, entry, *arguments, **keywords):
+            super().__init__(device, module, entry, *arguments, **keywords)
+            self.entry = entry
+
+        def run(self, frame, outputs, *arguments, **keywords):
+            if self.entry == 'halo_fragment':
+                drawn_halos.append((outputs[0].width, outputs[0].height))
+            return super().run(frame, outputs, *arguments, **keywords)
+
+    monkeypatch.setattr(webgpufog, 'ScreenPass', Recording)
+    lamp = [PointLight(location=(0.6, 0.0, -10.0), radius=3.0)] * lamps
+    drawn(scene(wall(30.0), *lamp, fog=Fog(extinction=0.05)), frames=3, shadows=False)
+    assert drawn_halos == [(SIZE[0] // 2, SIZE[1] // 2)] * (3 * lamps)
 
 
 def test_the_environment_sets_how_many_halo_lights_a_definition_starts_with(monkeypatch):

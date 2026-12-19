@@ -281,10 +281,12 @@ class _Bloom:
         self.glow: Optional[Texture] = None
 
 
-def picture_texture(device: Device, pictures: Sequence[np.ndarray], mips: bool, layers: int = 0, cube: bool = False) -> Texture:
+def picture_texture(device: Device, pictures: Sequence[np.ndarray], mips: bool, layers: int = 0, cube: bool = False,
+                    counted: Optional[webgpurays.AlphaCounts] = None) -> Texture:
     """A device texture holding ``pictures``, one a layer and all of one size, with every mip level where ``mips``.
 
-    The levels are made by the device where it makes them, and by :func:`~OpenGLContext.passes.webgpuscene.mip_chain` where it does not.
+    The levels are made by the device where it makes them, and by :func:`~OpenGLContext.passes.webgpuscene.mip_chain` where it does not.  ``counted`` is the
+    alpha of the first picture where it was counted ahead (:func:`~OpenGLContext.passes.webgpurays.count_alpha`).
     """
     height, width = pictures[0].shape[:2]
     levels = max(width, height).bit_length() if mips else 1
@@ -299,7 +301,7 @@ def picture_texture(device: Device, pictures: Sequence[np.ndarray], mips: bool, 
     if levels > 1 and device.generates_mipmaps:
         device.generate_mipmaps(made)
     if not layers and not cube:
-        webgpurays.note_alpha(made, pictures[0])
+        webgpurays.note_alpha(made, pictures[0], counted)
     return made
 
 
@@ -6649,31 +6651,31 @@ class WebGPUPass:
             return None
         size = (texels.shape[1], texels.shape[0])
         state = webgpuscene.sampler_state(node, size)
-        texture = self.texture_for(device, node, texels, state.mips, None if ready is None else ready.digest)
+        texture = self.texture_for(device, node, texels, state.mips, None if ready is None else ready.digest, None if ready is None else ready.alpha)
         cache.holder(node, _Picture(device, size, state.mips, texture), _PICTURE_KEY).depend(node, 'image')
         webgpuprepare.read(node)
         return texture, state, size[0]
 
     def texture_for(self, device: Device, node: Any, texels: np.ndarray, mips: bool = True,
-                    digest: Optional[bytes] = None) -> Texture:
+                    digest: Optional[bytes] = None, counted: Optional[webgpurays.AlphaCounts] = None) -> Texture:
         """``node``'s texture on the device, made again when its texels change.
 
         With ``mips`` the texture has every mip level (:func:`picture_texture`).  The texels are known
         by their shape and a digest, so the pass holds no copy of the picture; ``digest`` is
-        :func:`~OpenGLContext.passes.webgpuprepare.digest_of` the texels where it has been worked out.
+        :func:`~OpenGLContext.passes.webgpuprepare.digest_of` the texels where it has been worked out, and ``counted`` their alpha where that was.
         """
         key = (texels.shape, digest or webgpuprepare.digest_of(texels))
         held = self._textures.get(node)
         if held is not None and held[1] == mips and held[0] == key:
             return held[2]
-        made = self.upload_texture(device, texels, mips)
+        made = self.upload_texture(device, texels, mips, counted)
         self._textures[node] = (key, mips, made)
         return made
 
     @staticmethod
-    def upload_texture(device: Device, texels: np.ndarray, mips: bool) -> Texture:
+    def upload_texture(device: Device, texels: np.ndarray, mips: bool, counted: Optional[webgpurays.AlphaCounts] = None) -> Texture:
         """A device texture of ``texels``, with its mip levels where ``mips``."""
-        return picture_texture(device, [texels], mips)
+        return picture_texture(device, [texels], mips, counted=counted)
 
     def sampler_for(self, device: Device, state: Optional[webgpuscene.SamplerState]) -> Sampler:
         """The sampler of ``state`` (see :func:`~OpenGLContext.passes.webgpuscene.sampler_state`); repeating and linear for None."""
@@ -7457,7 +7459,7 @@ class WebGPUPass:
                       if plan.traced_occlusion else None)
             corrected = self._occlusion.apply(frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection,
                                               radius, 1.0, number, ambient_specular=probe_specular, ambient_diffuse=probe_diffuse,
-                                              traced=traced)
+                                              traced=traced, share=self._quality.number(context, 'rayTracedOcclusionShare', 1))
         elif self._occlusion is not None:
             self._occlusion.release()
             self._occlusion = None
