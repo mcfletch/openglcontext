@@ -6,7 +6,8 @@ occlusion is traced (``rayTracedOcclusion``): ``shaders/slang/rtao.slang`` trace
 one ray a pixel at half resolution against the frame's
 :class:`~OpenGLContext.passes.webgpurays.FrameRays`, and
 a :class:`~OpenGLContext.passes.webgpurayfilter.RayFilter` filters them and accumulates them over frames,
-for the correction to read.  It names no graphics API.
+for the correction to read.  With a ``share`` of 2 half the pixels trace a frame, in a checkerboard that swaps each frame, and the
+filter fills the others from the pixels about them and the frames before.  It names no graphics API.
 """
 from __future__ import annotations
 
@@ -50,9 +51,10 @@ class RayOcclusion:
     def __init__(self, device: Device, block_bytes: int) -> None:
         self._device = device
         self._trace = ComputeScreenPass(device, 'rtao', 'trace_compute', 1, (DEPTH, COLOUR, COLOUR), block_bytes, further=_LAYOUT)
+        self._checkerboard = ComputeScreenPass(device, 'rtao', 'checkerboard_compute', 1, (DEPTH, COLOUR, COLOUR), block_bytes, further=_LAYOUT)
         self._filter = RayFilter(device)
         self._view = device.create_buffer(BufferUsage.UNIFORM, _VIEW_BYTES)
-        self._group: Optional[tuple[int, BindGroup]] = None
+        self._group: Optional[tuple[int, BindGroup, BindGroup]] = None
         self._rays: Optional[Texture] = None
 
     @property
@@ -65,21 +67,27 @@ class RayOcclusion:
         if self._rays is None or (self._rays.width, self._rays.height) != half:
             self._rays = self._device.create_texture(*half, TextureFormat.RGBA8_UNORM, _USAGE)
             self._trace.release()
+            self._checkerboard.release()
         return self._rays
 
     def search(self, frame: Frame, depth: Texture, gbuffer: GBufferTextures, block: bytes, drawn: np.ndarray,
-               traced: TracedOcclusion) -> Texture:
+               traced: TracedOcclusion, share: int = 1) -> Texture:
         """Record the rays and their filter; the visibility (alpha) and bent normal (rgb) at half the size, valid until the next call.
 
-        ``block`` is the occlusion passes' uniform block and ``drawn`` the row-vector projection the frame was drawn with.
+        ``block`` is the occlusion passes' uniform block and ``drawn`` the row-vector projection the frame was drawn with.  With ``share`` 2
+        half the pixels trace.
         """
         rays_found = self._fit(gbuffer.size)
         model_view = np.asarray(traced.model_view, dtype=np.float64)
         self._view.write(webgpuscene.matrix_bytes(webgpuscene.inverse_of(model_view)) + np.array([BIAS, 0, 0, 0], np.float32).tobytes())
         if self._group is None or self._group[0] != traced.rays.serial:
-            self._group = (traced.rays.serial, self._trace.group([
-                AccelerationBinding(0, traced.rays.scene), BufferBinding(1, self._view, size=_VIEW_BYTES), *traced.rays.alpha_bindings(2)]))
-        self._trace.run(frame, (rays_found,), block, (depth, gbuffer.normal, gbuffer.surface), further=self._group[1])
+            entries = [AccelerationBinding(0, traced.rays.scene), BufferBinding(1, self._view, size=_VIEW_BYTES), *traced.rays.alpha_bindings(2)]
+            self._group = (traced.rays.serial, self._trace.group(entries), self._checkerboard.group(entries))
+        if share >= 2:
+            self._checkerboard.run(frame, (rays_found,), block, (depth, gbuffer.normal, gbuffer.surface), further=self._group[2],
+                                   threads=((rays_found.width + 1) // 2, rays_found.height))
+        else:
+            self._trace.run(frame, (rays_found,), block, (depth, gbuffer.normal, gbuffer.surface), further=self._group[1])
         guides = guide_of(self._device, gbuffer)
         guide = guides.run(frame, depth, gbuffer, drawn).shading
         return self._filter.run(frame, depth, gbuffer, rays_found, drawn, model_view, traced.projection, traced.rays.version, guide=guide,
@@ -94,5 +102,6 @@ class RayOcclusion:
     def release(self) -> None:
         """Give back the targets; the next call makes them again, with no frame before."""
         self._trace.release()
+        self._checkerboard.release()
         self._filter.release()
         self._rays = self._group = None

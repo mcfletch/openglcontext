@@ -50,6 +50,19 @@ class TestWithNoDevice:
         assert read.texels.shape == (8, 8, 4) and read.digest == webgpuprepare.digest_of(read.texels)
         assert webgpuprepare.take_picture(texture) is None
 
+    def test_the_alpha_of_a_picture_is_counted_when_it_is_made_ready(self):
+        from OpenGLContext.passes import webgpurays
+
+        _group, shape, solid = tile()
+        webgpuprepare.prepare(shape)
+        assert webgpuprepare.take_picture(solid).alpha.counts is None, 'an opaque picture has no counts'
+        cutout = ImageDataTexture(image=Image.new('RGBA', (8, 8), (200, 40, 40, 128)))
+        _group, shape, cutout = tile(texture=cutout)
+        webgpuprepare.prepare(shape)
+        read = webgpuprepare.take_picture(cutout)
+        assert read.alpha.counts[128] == 64 and read.alpha.counts.sum() == 64
+        assert np.array_equal(read.alpha.counts, webgpurays.count_alpha(read.texels).counts)
+
     def test_the_vertices_a_ray_hit_reads_are_made_ready_where_the_pass_traces(self, monkeypatch):
         from OpenGLContext.passes import webgpurays
 
@@ -148,6 +161,19 @@ class TestAhead:
         assert shape.geometry.boundingVolume().getPoints() is not None
         assert webgpuprepare.take_picture(texture).texels.shape == (8, 8, 4)
         assert webgpuprepare.take_triangles(shape.geometry).packed[1] == 4
+
+    def test_the_alpha_of_a_picture_is_counted_on_another_thread(self, ahead, monkeypatch):
+        from OpenGLContext.passes import webgpurays
+
+        threads = []
+        inner = webgpurays.count_alpha
+        monkeypatch.setattr(webgpurays, 'count_alpha', lambda texels: threads.append(threading.current_thread()) or inner(texels))
+        _group, shape, texture = tile()
+        ahead.start([shape])
+        assert ahead.ready(shape, None)
+        assert threads and threading.current_thread() not in threads
+        monkeypatch.setattr(webgpurays, 'count_alpha', None)
+        assert webgpuprepare.take_picture(texture).alpha is not None
 
     def test_a_shape_whose_picture_is_still_being_read_is_not_ready(self, ahead, monkeypatch):
         _group, shape, texture = tile()
