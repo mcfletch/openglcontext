@@ -6,8 +6,10 @@ a few tens of megabytes that ambientCG would otherwise be asked to serve to ever
 program that starts, so they are a pack the engine reads from this machine once it is
 installed (:func:`OpenGLContext.loaders.cc0.pack_directory`). The level-of-detail demo's
 world is twelve megabytes of CC0 art. Neither travels in the wheel: each is attached to a
-GitHub release and fetched through :mod:`OpenGLContext.contentpacks`. One command covers
-the whole of that:
+GitHub release and fetched through :mod:`OpenGLContext.contentpacks`. The registry also
+names a third pack this command does not build, the glTF research scenes, a release
+published elsewhere; its entry is kept as it stands when the registry is written. One
+command covers the whole of the engine's own two:
 
     ./release-assets.py                 # build the packs and their registry
     ./release-assets.py --only textures # the textures alone: no Blender needed

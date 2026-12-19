@@ -773,6 +773,47 @@ command that makes it. The suite compares every view drawn on Vulkan with its
 Vulkan baseline in ``test_view_matches_baseline_on_vulkan``, and fails a view
 that has none.
 
+The ray-traced view has baselines of its own in ``gltf_baseline/vulkan_rays/``.
+``oglc-gltf-regression --rays`` draws, on Vulkan, the scenes whose ``SceneSpec``
+sets ``rays``, with the raster pass's traced shadows, reflections and bounce
+light and with glowing surfaces made into lights
+(``OPENGLCONTEXT_RAY_SHADOWS``, ``OPENGLCONTEXT_RAY_REFLECTIONS``,
+``OPENGLCONTEXT_RAY_GI`` and ``OPENGLCONTEXT_EMISSIVE_LIGHTS``; see
+:doc:`vulkan`). It cannot be combined with ``--api gl``. ``--rays --bless``
+blesses only renders whose JSON records ``"rays": true``, and a raster
+``--bless`` leaves them. The suite compares each such view in
+``test_ray_traced_view_matches_baseline``, and holds it to the Vulkan
+tolerances and waivers.
+
+The roster's rendering research scenes (``Research*``) are members of the
+``openglcontext/gltf-research-scenes`` content pack, a 1.3 GB release of 31
+scenes made for rendering research
+(`gltf-research-scenes <https://github.com/ErfanMo77/gltf-research-scenes>`__).
+A run that draws one installs the pack first if it is not installed, as
+``oglc-view --pack`` does, and the report shows the picture each scene was
+published with (most drawn with Blender's Cycles) in the upstream column.
+Each is shot from its own camera and drawn in the ray-traced view as well. A
+scene is lit and tone mapped as its published picture was, by the
+``reference_render`` of its ``conversion.yaml``: the Khronos PBR Neutral curve
+at the picture's exposure (``SceneSpec.tone_mapping`` and ``exposure``, passed
+to the viewer as ``OPENGLCONTEXT_TONE_MAPPING`` and ``--exposure``),
+and the panorama it was rendered in, a member of the pack, at the picture's
+strength (``environment`` and ``environment_intensity``). A panorama's sun is
+drawn as a directional light that casts shadows, and the sky without it as the
+image-based light (``sun_light``, the viewer's ``--sun-light``). Each is
+captured with its shadows, since its picture is path traced, and with no light
+but its own (``lights='off'``): the viewer's default rig is not added to a
+document with no punctual lights. A scene rendered with no environment is drawn
+against black with no image-based light, lit by its glowing surfaces alone.
+Desktop GL has no traced bounce light, so each scene is drawn there with a
+light-probe grid over it (``SceneSpec.probe_grid``, passed to the viewer as
+``OPENGLCONTEXT_SCENE_PROBE_GRID``; :ref:`probegrid-scene`), and its capture
+waits for the grid's light to settle.
+Each scene keeps its source's
+licence. The two whose terms restrict their use, ``sss-dragon`` (the Stanford
+3D Scanning Repository's research terms) and ``transparent-machines``
+(Beeple's project terms), have no committed baseline.
+
 What a glTF view is held to is in ``OpenGLContext.testing.gltfconformance``, which the
 suite and the command both read, so a view has one standing under both:
 

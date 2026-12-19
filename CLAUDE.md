@@ -206,10 +206,11 @@ OpenGLContext/
 │   │                 # -- docs/contentpacks.rst#contentpacks-vehicles
 │   └── bundletags.py # The annotated git tag of each archive a release
 │                     # builds, named content-<archive>-v<N> -- docs/contentpacks.rst#bundle-tags
-├── packs.json        # The content packs this project publishes: the
-│                     # bust-gallery world's URL, digest and terms, written
-│                     # by release-assets.py, read by oglc-view --pack
-│                     # -- docs/lod.rst
+├── packs.json        # The engine's content packs: the bust-gallery world and
+│                     # the CC0 textures (written by release-assets.py), and
+│                     # the glTF research scenes' release (kept as written),
+│                     # each with its URL, digest and terms; read by
+│                     # oglc-view --pack KEY[#member] -- docs/contentpacks.rst#engine-packs
 ├── debug/            # Developer aids: buffer dumps, GL state, leak counts, and passlog.py, the
 │                     # passes a device records for each frame -- docs/guide/performance.rst
 ├── demos/            # A view inside a Tk or wx application -- docs/embedding.rst
@@ -255,9 +256,9 @@ OpenGLContext/
 │   ├── panorama.py   # Environment panoramas: which sources are (.hdr, .pic,
 │   │                 # .exr) and one decode for all of them -- docs/pbr.rst
 │   ├── hdr.py        # Radiance .hdr read and written (save_hdr) -- no GL
-│   ├── probegridfile.py  # The baked light-probe grid file, irradiance or
 │   ├── panoramasun.py  # A panorama's sun as a directional light and the
 │   │                 # sky without it (split_sun) -- no GL -- docs/pbr.rst#pbr-panorama-sun
+│   ├── probegridfile.py  # The baked light-probe grid file, irradiance or
 │   │                 # visibility records as half floats -- no GL
 │   │                 # -- docs/probegrid.rst#probegrid-file
 │   ├── notices.py    # A file's copyright and licence notices, as Notice

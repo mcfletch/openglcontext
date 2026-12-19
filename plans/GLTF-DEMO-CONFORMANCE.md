@@ -366,3 +366,28 @@ named by `OPENGLCONTEXT_PARTHENON` in a git worktree.
   tolerances: GlassBrokenWindow 4.0%, PrimitiveModeNormalsTest 6.5%, `cam05` 3.5%, `cam06` 4.5%.
 - `--first-run` on both regression commands says the baselines are yet to be made; without it a
   run over an empty baseline directory fails.
+
+## The glTF research scenes, and a ray-traced view (2026-12-18)
+
+The 25 scenes of the gltf-research-scenes v1.3.0 release (`openglcontext/gltf-research-scenes`
+in `packs.json`) join `DEMO_SCENES` as `Research*`, read from the installed pack by
+`KEY#member` (`viewer.source.open_pack`, `installed_member`). Each is compared with the
+release's own reference picture, a Cycles render (PBRT's SPPM for the caustic box), in the report.
+
+- `oglc-gltf-regression --rays` is a third view: Vulkan with ray-traced shadows, reflections
+  and bounce light and the emissive surfaces as lights, blessed into `vulkan_rays/`.
+- Not yet joined, each for an engine defect to fix first: glass-of-water (haze over the
+  glass), head and sss-dragon (black skin from `KHR_materials_scatter`), cornell-caustic
+  (the volume slab), teapot-full (no tea), transparent-machines (blank). sss-dragon and
+  transparent-machines are to join waived, with no committed baselines, for their licences.
+- modern-hall's green glass is the asset's own: `thicknessFactor` 8.84 over an
+  `attenuationDistance` of 2.
+- Glass read the backdrop wrongly in a frame drawn as linear HDR (bloom, any screen-space
+  option, every ray option): the texel was decoded from sRGB a second time, which turned the
+  crown's ruby black. The backdrop is now read back as light before the exposure in both
+  kinds of frame (`untoned()` undoes a display frame's curve and encoding), and an HDR
+  frame's backdrop is half floats (`tests/unit/test_transmission_hdr.py`).
+- Measured against the references at 32 by 32, the renders are a median 1.5 times as
+  bright, with a luminance correlation of 0.40 for raster and 0.59 for the ray view.
+  Framing differs where the reference's aspect does; the dragon (5.9 times) and the Cornell
+  and Veach boxes (sky past the open box) are the largest differences.
