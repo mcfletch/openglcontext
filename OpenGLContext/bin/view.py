@@ -283,7 +283,7 @@ def build_parser(prog: str = 'oglc-view') -> argparse.ArgumentParser:
                         help='force shadows on/off (default: on)')
     parser.add_argument('--lights', choices=['auto', 'on', 'off'],
                         help="default light rig: auto (add only if the file has none), "
-                             "on (always add), off (never add)")
+                             "on (always add), off (never add, and no headlight)")
     parser.add_argument('--point-light', dest='point_lights', action=_Accumulate,
                         type=_parse_point_light, metavar='X,Y,Z[,CANDELA]',
                         help='add a warm point light at X,Y,Z (world space, as '

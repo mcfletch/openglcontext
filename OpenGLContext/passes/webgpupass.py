@@ -3217,7 +3217,7 @@ class WebGPUPass:
             self._wire = 'line'
         ambient = webgpuscene.scene_ambient(context, x3d_lit)
         lamps = [(node, path, None) for node, path in walked.lights]
-        headlight = webgpuscene.has_headlight(len(lamps), x3d_lit, navigation)
+        headlight = webgpuscene.has_headlight(len(lamps), x3d_lit, navigation, renderoptions.choice(context, 'headlight', 'auto'))
         lights, slots = self._lamp_table.rows(walked.lights, headlight, model_view)
         shadowing = renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True))
         facts = self.lamp_facts(lamps, slots)

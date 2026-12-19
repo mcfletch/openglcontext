@@ -200,8 +200,8 @@ class SceneViewerMixin( CaptionMixin,
         built-in studio is the environment a model is shown in, so it is not
         dimmed under the viewer's lights: ``iblStudioFill`` is
         :data:`~OpenGLContext.viewer.environment.VIEWER_STUDIO_FILL` where
-        nothing else sets it.  A field the definition passed in already sets is
-        left as it is.
+        nothing else sets it.  ``--lights off`` turns the ``headlight`` off.
+        A field the definition passed in already sets is left as it is.
         """
         resolved = super().resolveDefinition(definition, **named)
         options = cls.options
@@ -217,6 +217,9 @@ class SceneViewerMixin( CaptionMixin,
         if (not _isSet(resolved, 'iblStudioFill')
                 and not renderoptions.env_text_once('OPENGLCONTEXT_IBL_STUDIO_FILL').strip()):
             resolved.iblStudioFill = env.VIEWER_STUDIO_FILL
+        # No light added means none: a scene lit only by its glowing surfaces or its environment is not given the headlight.
+        if options.lights == 'off' and not _isSet(resolved, 'headlight'):
+            resolved.headlight = 'off'
         return resolved
 
     @classmethod

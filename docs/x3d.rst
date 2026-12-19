@@ -1189,7 +1189,10 @@ Binding, viewpoints and navigation
   ``headlight`` true adds a headlight to the scene's lights and false leaves
   it off. A document with no NavigationInfo has X3D's default one: the
   headlight, and ``EXAMINE`` as its type. A scene built in code with none
-  has the headlight only where it has no lights. When one is bound, or its
+  has the headlight only where it has no lights. Where none is bound, the
+  context's ``headlight`` field (``auto``, ``on`` or ``off``, default
+  ``auto``) can decide instead: ``auto`` is the rule above, ``on`` and
+  ``off`` hold for every scene. When one is bound, or its
   ``type`` changes, the first of its ``type`` values the context's declared
   movement modes offer is selected: ``WALK`` is ``walk`` or ``fps``, ``FLY``
   is ``fly``, and ``EXAMINE``, ``LOOKAT`` and ``EXPLORE`` are ``examine``. A
