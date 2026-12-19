@@ -15,8 +15,8 @@ def captured(value):
     return np.full((9, 3), value, 'f4'), np.full((8, 8, 2), value, 'f4')
 
 
-def updater(node, per_frame=1):
-    return ProbeUpdater(node, per_frame, node.layout.positions())
+def updater(node, per_frame=1, **named):
+    return ProbeUpdater(node, per_frame, node.layout.positions(), **named)
 
 
 def test_the_distance_kept_is_twice_the_diagonal_and_at_least_a_metre():
@@ -184,10 +184,80 @@ def test_a_probe_that_goes_on_moving_is_not_waited_for_past_the_most_sweeps():
     assert plan.holding
 
 
-def test_a_probe_of_the_trickle_that_has_moved_starts_the_sweeps_again():
+def test_a_probe_of_the_trickle_that_has_moved_has_every_probe_captured_once_more():
     plan = settled_updater(grid())
-    plan.arrived(1, *captured(4.0))
+    asked = []
+    while not asked:
+        asked = plan.wanted((0.0, 0.0, 0.0))
+    plan.arrived(asked[0], *captured(4.0))
     plan.commit()
     assert not plan.holding
-    assert plan.frames_to_settle() == 3 * probegridbake.SETTLE_SWEEPS // 3
+    assert plan.frames_to_settle() == 1
     assert len(plan.wanted((0.0, 0.0, 0.0))) == 3
+    for index in range(3):
+        plan.arrived(index, *captured(4.0 if index == 1 else 1.0))
+    plan.commit()
+    assert plan.holding
+
+
+def test_a_probe_of_the_trickle_that_has_not_moved_leaves_the_grid_holding():
+    plan = settled_updater(grid())
+    asked = []
+    while not asked:
+        asked = plan.wanted((0.0, 0.0, 0.0))
+    plan.arrived(asked[0], *captured(1.0))
+    plan.commit()
+    assert plan.holding
+
+
+def test_a_frame_asks_for_as_many_probes_as_the_budget_holds_at_the_cost_of_a_capture():
+    plan = updater(grid(counts=(30, 1, 1)), per_frame=8, budgeted=True)
+    assert len(plan.wanted((0.0, 0.0, 0.0))) == 8
+    plan.note_cost(probegridbake.CAPTURE_BUDGET / 2)
+    assert plan.rate == 2
+    plan.note_cost(probegridbake.CAPTURE_BUDGET * 4)
+    for _ in range(40):
+        plan.note_cost(probegridbake.CAPTURE_BUDGET * 4)
+    assert plan.rate == 1
+    assert len(plan.wanted((0.0, 0.0, 0.0))) == 1
+    for _ in range(80):
+        plan.note_cost(probegridbake.CAPTURE_BUDGET / 100)
+    assert plan.rate == 8
+
+
+def test_the_frames_to_settle_are_counted_at_the_rate_the_budget_allows():
+    plan = updater(grid(), per_frame=3, budgeted=True)
+    plan.note_cost(probegridbake.CAPTURE_BUDGET * 2)
+    assert plan.frames_to_settle() == 3 * probegridbake.SETTLE_SWEEPS
+
+
+def test_a_grid_asked_for_fewer_probes_than_it_ages_into_wanting_still_captures_every_probe():
+    plan = updater(grid(counts=(40, 1, 1)), per_frame=8, budgeted=True)
+    plan.note_cost(probegridbake.CAPTURE_BUDGET * 3)
+    assert plan.rate == 1
+    captured_count = np.zeros(40, dtype=int)
+    for _ in range(40 * 4):
+        for index in plan.wanted((0.0, 0.0, 0.0)):
+            captured_count[index] += 1
+    assert captured_count.min() >= 3, captured_count
+
+
+def test_a_few_probes_that_go_on_moving_do_not_hold_the_grid_from_settling():
+    node = grid(counts=(100, 1, 1), size=(99.0, 0.0, 0.0))
+    plan = updater(node, per_frame=100)
+    for sweep in range(probegridbake.SETTLE_SWEEPS + 2):
+        for index in range(100):
+            plan.arrived(index, *captured(1.0 + (sweep if index < 2 else 0)))
+        plan.commit()
+    assert plan.holding
+    for sweep in range(2):
+        for index in range(100):
+            plan.arrived(index, *captured(10.0 + sweep if index < 5 else 1.0))
+        plan.commit()
+    assert not plan.holding
+
+
+def test_a_grid_the_scene_declares_is_asked_for_at_the_rate_the_scene_names_whatever_a_capture_costs():
+    plan = updater(grid(counts=(30, 1, 1)), per_frame=8)
+    plan.note_cost(probegridbake.CAPTURE_BUDGET * 50)
+    assert plan.rate == 8 and len(plan.wanted((0.0, 0.0, 0.0))) == 8

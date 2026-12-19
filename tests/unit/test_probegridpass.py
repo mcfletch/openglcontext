@@ -192,3 +192,23 @@ def test_a_change_in_the_world_captures_at_the_full_rate_again(units, served):
     assert [captures for captures, _frames in after] == [4, 4, 4]
     assert all(asked for _captures, asked in after)
     assert flat.probeGridFramesToSettle() > 0
+
+
+def test_the_seconds_a_capture_took_set_how_many_the_next_frame_asks_for_of_the_grid_the_pass_lays_out(units, served):
+    class Laid:
+        node = None
+
+    asked = {}
+    for laid in (True, False):
+        grid = node(probesPerFrame=8)
+        flat = _Recapturing([grid])
+        if laid:
+            Laid.node = grid
+            flat._sceneGrid = Laid()
+        flat.updateProbeGrids([])
+        assert len(flat.requested) == 8
+        flat.requested.clear()
+        flat._probeServeCost = probegridpass.probegridbake.CAPTURE_BUDGET * 4
+        flat.updateProbeGrids([])
+        asked[laid] = len(flat.requested)
+    assert asked == {True: 1, False: 4}
