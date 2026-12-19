@@ -241,7 +241,7 @@ class WebGPUReflections:
             self.history.reset()
         width, height = size
         half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
-        sizes = {'traced': half, 'filtered0': half, 'filtered1': half, 'corrected': size, 'specular': size}
+        sizes = {'traced': half, 'filtered0': half, 'filtered1': half}
         # where the device traces rays, the trace is written by a compute pass (webgpurayreflections)
         written = TextureUsage.STORAGE if self._device.ray_queries else TextureUsage(0)
         self._textures = {name: self._device.create_texture(*extent, TextureFormat.RGBA16_FLOAT, _USAGE | (written if name == 'traced' else TextureUsage(0)))
@@ -252,16 +252,24 @@ class WebGPUReflections:
         self._size = size
         self._write = 0
 
-    def apply(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
+    def _corrected_textures(self, size: tuple[int, int]) -> tuple[Texture, Texture]:
+        """The corrected colour and the specular light left, made when a frame first applies the reflections by themselves and again where the size changes."""
+        held = self._textures.get('corrected')
+        if held is None or (held.width, held.height) != tuple(size):
+            for name in ('corrected', 'specular'):
+                self._textures[name] = self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE)
+        return self._textures['corrected'], self._textures['specular']
+
+    def trace(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
               model_view: np.ndarray, max_roughness: float, thickness: float = DEFAULT_THICKNESS, reach: float = DEFAULT_REACH,
-              number: int = 0, ambient_specular: Optional[Texture] = None,
-              traced_frame: Optional[TracedFrame] = None, share: int = 1) -> tuple[Texture, Texture]:
-        """Record the reflections: ``scene`` with them traced, and the image-based specular light they leave uncovered.
+              number: int = 0, traced_frame: Optional[TracedFrame] = None, share: int = 1) -> tuple[Texture, bytes]:
+        """Record the rays and the filter of the reflections: the filtered rays, at half the frame's size, and the uniform block they were made with.
 
         ``projection`` is what the frame was drawn with and ``model_view`` the camera's world-to-eye matrix, in the row-vector
         convention, without jitter. ``traced_frame`` is what the rays are traced with by ray query, None for a walk through
         the depth pyramid; with ``share`` 2 half the pixels trace by ray query a frame, in a checkerboard the filter fills.
-        Both textures answered are valid until the next call.
+        The texture answered is valid until the next call, which the correction (:meth:`apply`, or the one of
+        :class:`~OpenGLContext.passes.webgpuscreenapply.WebGPUScreenApply`) reads.
         """
         size = gbuffer.size
         self._fit(size)
@@ -286,19 +294,40 @@ class WebGPUReflections:
                            model_view, projection, traced_frame, 2 if checkerboard else 1)
         guides = guide_of(self._device, gbuffer).run(frame, depth, gbuffer, projection)
         self._resolve.run(frame, (written,), packed, (guides.shading, guides.surface, traced, previous), clear=(0.0,) * 4)
+        self._write = 1 - self._write
+        return written, packed
+
+    def apply(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
+              model_view: np.ndarray, max_roughness: float, thickness: float = DEFAULT_THICKNESS, reach: float = DEFAULT_REACH,
+              number: int = 0, ambient_specular: Optional[Texture] = None,
+              traced_frame: Optional[TracedFrame] = None, share: int = 1) -> tuple[Texture, Texture]:
+        """Record the reflections: ``scene`` with them traced, and the image-based specular light they leave uncovered.
+
+        The arguments are :meth:`trace`'s, and ``ambient_specular`` the image-based specular light to scale where it is not the G-buffer's.
+        Both textures answered are valid until the next call.
+        """
+        written, packed = self.trace(frame, scene, depth, gbuffer, projection, model_view, max_roughness, thickness, reach, number, traced_frame, share)
+        return self.correct(frame, scene, depth, gbuffer, written, packed, ambient_specular)
+
+    def correct(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, written: Texture, packed: bytes,
+                ambient_specular: Optional[Texture] = None) -> tuple[Texture, Texture]:
+        """Record the draw that applies the filtered rays ``written`` and the block ``packed`` that :meth:`trace` answered to ``scene``.
+
+        Answers the corrected colour and the specular light left uncovered, valid until the next call.
+        """
         probe = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
-        corrected, specular = self._textures['corrected'], self._textures['specular']
+        corrected, specular = self._corrected_textures(gbuffer.size)
         self._apply.run(frame, (corrected, specular), packed,
                         (scene, gbuffer.surface, probe, gbuffer.specular_weight, written, depth, gbuffer.normal), clear=(0.0,) * 4)
-        self._write = 1 - self._write
         return corrected, specular
 
     def debug_textures(self) -> dict[str, Texture]:
         """The trace, the filtered result and the corrected colour by name, for :mod:`~OpenGLContext.passes.webgpudebug`."""
         if not self._textures:
             return {}
-        return {'traced': self._textures['traced'], 'filtered': self._textures['filtered%d' % (1 - self._write)],
-                'corrected': self._textures['corrected'], 'specular': self._textures['specular']}
+        return {name: self._textures[key] for name, key in (
+            ('traced', 'traced'), ('filtered', 'filtered%d' % (1 - self._write)), ('corrected', 'corrected'), ('specular', 'specular'))
+            if key in self._textures}
 
     def remember(self, frame: Frame, shown: Texture, model_projection: np.ndarray) -> None:
         """Record the copy of ``shown``, the finished colour of the frame, for the next frame's rays to read.

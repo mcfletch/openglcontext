@@ -73,7 +73,7 @@ import numpy as np
 from OpenGLContext import frustum, gcpacing, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpurays, webgpurayfigures, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightbin, webgpulightstore, webgpuemitters, webgpuweather, webgpucasters)
+    shadowcascades, webgpucrowd, webgpurays, webgpurayfigures, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpuscreenapply, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightbin, webgpulightstore, webgpuemitters, webgpuweather, webgpucasters)
 from OpenGLContext.passes import webgpuquality
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes import webgpufog
@@ -1887,6 +1887,8 @@ class WebGPUPass:
         #: Screen-space reflections (``screenSpaceReflections``), made when the option is first on, and why this device cannot trace them.
         self._reflections: Optional[webgpureflections.WebGPUReflections] = None
         self._reflections_reason: Optional[str] = None
+        #: The one draw that applies both where the reflections and the occlusion are on and no bounce light is added between them.
+        self._screen_apply: Optional[webgpuscreenapply.WebGPUScreenApply] = None
         #: Bounce light (``screenSpaceGI``), and the frame before, which it and the reflections shade with.
         self._bounce: Optional[webgpugi.WebGPUGI] = None
         self._traced_bounce: Optional[webgpuraygi.WebGPURayGI] = None
@@ -7232,8 +7234,8 @@ class WebGPUPass:
             found['motion'] = self._motion.texture
         if device is not None and webgpureflections.has_pair(device):
             add('hiz.', webgpureflections.hiz_of(device).debug_textures())
-        for prefix, held in (('reflections.', self._reflections), ('occlusion.', self._occlusion), ('gi.', self._bounce),
-                             ('ray-gi.', self._traced_bounce), ('fog.', self._fog)):
+        for prefix, held in (('reflections.', self._reflections), ('occlusion.', self._occlusion), ('screen-apply.', self._screen_apply),
+                             ('gi.', self._bounce), ('ray-gi.', self._traced_bounce), ('fog.', self._fog)):
             if held is not None:
                 add(prefix, held.debug_textures())
         if self._oit is not None:
@@ -7429,14 +7431,22 @@ class WebGPUPass:
         corrected: Optional[Texture] = None
         probe_specular: Optional[Texture] = None
         probe_diffuse: Optional[Texture] = None
+        fused = reflections and occlusion and not bounce and webgpuscreenapply.FUSE
+        reflected: Optional[Texture] = None
+        reflected_block = b''
+        max_roughness = float(renderoptions.option_number(context, 'ssrMaxRoughness')) if reflections else 0.0
         if reflections:
             if self._reflections is None:
                 self._reflections = webgpureflections.WebGPUReflections(device, self._frame_history)
-            corrected, probe_specular = self._reflections.apply(
-                frame, lit, depth, gbuffer, plan.clip_projection, plan.model_view,
-                float(renderoptions.option_number(context, 'ssrMaxRoughness')), number=number,
-                traced_frame=self.traced_frame(device, plan) if plan.traced_reflections else None,
+            reflection_arguments: dict[str, Any] = dict(
+                number=number, traced_frame=self.traced_frame(device, plan) if plan.traced_reflections else None,
                 share=self._quality.number(context, 'rayTracedReflectionShare', 1))
+            if fused:
+                reflected, reflected_block = self._reflections.trace(
+                    frame, lit, depth, gbuffer, plan.clip_projection, plan.model_view, max_roughness, **reflection_arguments)
+            else:
+                corrected, probe_specular = self._reflections.apply(
+                    frame, lit, depth, gbuffer, plan.clip_projection, plan.model_view, max_roughness, **reflection_arguments)
         elif self._reflections is not None:
             self._reflections.release()
             self._reflections = None
@@ -7471,12 +7481,33 @@ class WebGPUPass:
             radius = float(renderoptions.option_number(context, 'ambientOcclusionRadius'))
             traced = (webgpurayocclusion.TracedOcclusion(self.scene_rays(device), plan.model_view, plan.projection)
                       if plan.traced_occlusion else None)
-            corrected = self._occlusion.apply(frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection,
-                                              radius, 1.0, number, ambient_specular=probe_specular, ambient_diffuse=probe_diffuse,
-                                              traced=traced, share=self._quality.number(context, 'rayTracedOcclusionShare', 1))
+            share = self._quality.number(context, 'rayTracedOcclusionShare', 1)
+            found: Optional[Texture] = None
+            if fused:
+                assert reflected is not None
+                found = self._occlusion.search(frame, depth, gbuffer, plan.clip_projection, radius, number, traced, share)
+                fused = webgpuscreenapply.can_fuse(reflected, found)
+                if not fused:
+                    corrected, probe_specular = self._reflections.correct(frame, lit, depth, gbuffer, reflected, reflected_block)
+            if fused:
+                assert found is not None and reflected is not None
+                if self._screen_apply is None:
+                    self._screen_apply = webgpuscreenapply.WebGPUScreenApply(device)
+                corrected = self._screen_apply.apply(frame, lit, depth, gbuffer, plan.clip_projection, max_roughness,
+                                                     plan.traced_reflections, 1.0, reflected, found)
+            elif found is not None:
+                corrected = self._occlusion.correct(frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection,
+                                                    found, radius, 1.0, number, ambient_specular=probe_specular, ambient_diffuse=probe_diffuse)
+            else:
+                corrected = self._occlusion.apply(frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection,
+                                                  radius, 1.0, number, ambient_specular=probe_specular, ambient_diffuse=probe_diffuse,
+                                                  traced=traced, share=share)
         elif self._occlusion is not None:
             self._occlusion.release()
             self._occlusion = None
+        if not fused and self._screen_apply is not None:
+            self._screen_apply.release()
+            self._screen_apply = None
         return corrected
 
     def encode_fog(self, device: Device, frame: Frame, plan: _Planned, lit: Texture, depth: Texture, maps: Texture, cubes: Texture) -> Texture:
@@ -7513,7 +7544,7 @@ class WebGPUPass:
         """Give back what the screen-space options hold: the passes' targets, the frame before and, unless ``keep_gbuffer``, the G-buffer, which a frame with the options off does not use."""
         if not keep_gbuffer:
             self._gbuffer = None
-        for name in ('_occlusion', '_reflections', '_bounce', '_traced_bounce', '_frame_history'):
+        for name in ('_occlusion', '_reflections', '_screen_apply', '_bounce', '_traced_bounce', '_frame_history'):
             held = getattr(self, name)
             setattr(self, name, None)
             if held is not None:
