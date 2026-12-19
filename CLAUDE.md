@@ -639,6 +639,8 @@ OpenGLContext/
 │   │                 # ComputeScreenPass, a compute dispatch (_screen_compute.slang) the ray passes use
 │   ├── webgpuambientocclusion.py  # ambientOcclusion on WebGPU, with shaders/slang/gtao.slang and
 │   │                 # ao_apply.slang -- docs/renderapi.rst#webgpu-screen-space
+│   ├── webgpuscreenapply.py  # The reflections and the occlusion applied in one draw, with
+│   │                 # screen_apply.slang -- docs/renderapi.rst#webgpu-screen-space
 │   ├── webgpurayocclusion.py  # rayTracedOcclusion: the rays of rtao.slang and the filter of
 │   │                 # ao_resolve.slang in place of the search -- docs/vulkan.rst#vulkan-ray-occlusion
 │   ├── webgpuframehistory.py  # The finished colour of the frame before on WebGPU, which the

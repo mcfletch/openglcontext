@@ -2539,6 +2539,14 @@ Reflections
     :class:`~OpenGLContext.passes.webgpuframehistory.WebGPUFrameHistory` after the resolve, for the rays of the next frame. The first
     frame, a frame after a resize and a frame after the option was off trace nothing.
 
+Reflections and occlusion together
+    A frame with ``screenSpaceReflections`` and ``ambientOcclusion`` on and no bounce light applies both in one draw,
+    ``shaders/slang/screen_apply.slang`` (:mod:`OpenGLContext.passes.webgpuscreenapply`), which weighs the four half-size texels nearest
+    a pixel by how alike their surface is once for the two signals, and passes the colour the reflections leave and the image-based
+    specular light they leave uncovered to the occlusion as values. The picture is the one the two draws make, to the rounding of the
+    half-float texture between them (``tests/unit/test_webgpu_screen_apply.py``). ``webgpuscreenapply.FUSE`` set false draws the two
+    passes. A frame with only one of the options, or with bounce light, uses the passes above.
+
 Bounce light
     :mod:`OpenGLContext.passes.webgpugi` gathers the light of what is on screen: ``ssgi_trace.slang`` searches two slices through each
     pixel at half size and lends each surface it sees the colour it had a frame ago (the same history the reflections read),
