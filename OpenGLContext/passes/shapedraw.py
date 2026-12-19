@@ -205,8 +205,9 @@ class ShapeDraw:
         self.packed = -1
         #: The material's block: its slot in the pool, or the buffer of its own where materials are not pooled.
         self.ubo: Any = None
-        #: What :func:`plan_run` made of this draw last and what it made it from, to be used again while that is the same.
-        self.plan: Optional[tuple[tuple[Any, ...], Planned]] = None
+        #: What :func:`plan_run` made of this draw last and what it made it from, to be used again while that is the same:
+        #: the fields of its :class:`Planned` after the draw, which would hold the draw in a cycle.
+        self.plan: Optional[tuple[tuple[Any, ...], tuple[Any, ...]]] = None
         self._pieces: dict[tuple[int, bool], Optional[Piece]] = {}
         self._fits: dict[Any, Optional[Fit]] = {}
         self._fit_units: Any = None
@@ -391,7 +392,6 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
         else:
             levels = dict.fromkeys(stepping, 0)
     units = shader.texture_units
-    waiting = uploads is not None and uploads.over
     generation = shapestate.generation()
     pooled_materials = materialpool.pooled_now(owner)
     for at, made in enumerate(draws):
@@ -409,13 +409,15 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
         if draw.radius is not None and lod_on and seen_from_many:
             continue
         level = levels.get(at, 0)
+        # Read for each shape: making the one before may have spent the frame's time for GL objects.
+        waiting = uploads is not None and uploads.over
         variant = selection.variant_for_needs(draw.needs) if selection is not None else None
         fitted_for = variant if variant is not None else units
         # What a plan was made from: the shapes' states and materials (the generation), the level, the program and the placement.
         made_from = (generation, level, pooled_materials, waiting, fitted_for, negative[at])
         memo = draw.plan
         if memo is not None and memo[0] == made_from:
-            found[at] = memo[1]
+            found[at] = Planned(draw, *memo[1])
             continue
         piece = draw.piece(level, functools.partial(shader.make_piece, draw, mode=owner, waiting=waiting, pooled=pooled), pooled)
         if piece is None:
@@ -428,7 +430,7 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
             block = shader.draw_material(draw, look, owner)
             page, index = (block.page, block.index) if isinstance(block, materialpool.Slot) else (block, 0)
         planned = found[at] = Planned(draw, look, fit, piece, state_of(look, fit, piece.vertex_colors), variant, negative[at], None, page, index)
-        draw.plan = (made_from, planned)
+        draw.plan = (made_from, planned[1:])
     return found
 
 

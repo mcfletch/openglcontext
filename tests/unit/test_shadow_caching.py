@@ -1865,3 +1865,40 @@ class TestCastersWithinAView:
 
         assert boxes.beyond(reach) is beyond
         assert boxes.beyond((np.zeros(3), 12.0)) is not beyond
+
+
+class TestHeldCasterListsAreLetGo:
+    """A held list keeps its records, and the records their shapes and GL objects: a scene that was replaced is not kept."""
+
+    def test_a_list_read_in_the_last_frame_is_kept_for_this_one(self):
+        records = TestCastersWithinAView._scene(8)
+        m = ShadowMapMixin()
+        m._ageCasterMemos()
+        boxes = m._casterBoxes(records)
+
+        m._ageCasterMemos()
+
+        assert m._casterBoxes(records) is boxes
+
+    def test_a_list_not_read_for_a_frame_is_dropped(self):
+        records = TestCastersWithinAView._scene(8)
+        m = ShadowMapMixin()
+        m._ageCasterMemos()
+        m._casterBoxes(records)
+
+        m._ageCasterMemos()
+        m._ageCasterMemos()
+
+        assert not any(held[0] is records for held in m._caster_boxes)
+
+    def test_the_answer_for_the_lights_of_a_list_not_read_for_a_frame_is_dropped(self):
+        records = TestCastersWithinAView._scene(8)
+        m = ShadowMapMixin()
+        m._toRender_cache = records
+        m._ageCasterMemos()
+        m._castersInReach((np.zeros(3), 10.0))
+
+        m._ageCasterMemos()
+        m._ageCasterMemos()
+
+        assert m._reach_held is None

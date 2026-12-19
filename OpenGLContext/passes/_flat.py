@@ -1009,6 +1009,10 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         """Render shadow depth maps before the lit passes (mixin override)."""
         return None   # base pass has no shadows; ShadowMapMixin overrides this
 
+    def _beginDepthFrame(self) -> None:
+        """Forget what the frame before kept of its figures' joint ranges (mixin override)."""
+        return None   # base pass has no joint claims; ShadowMapMixin overrides this
+
     def renderFrameShadows(self, frames: Sequence['ViewFrame'],
                            active: 'ViewFrame') -> None:
         """Render the shadow maps once, for every view of the frame to read.
