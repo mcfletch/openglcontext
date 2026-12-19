@@ -1,0 +1,167 @@
+"""A frame's emitters are gathered into swarms once, and again where an emitter or the list of layer nodes is not what it was."""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from OpenGLContext.passes import webgpuwatch
+from OpenGLContext.passes.webgpuparticles import EmitterSaid, HeldSwarms
+from OpenGLContext.scenegraph.particles import ParticleEmitter
+from OpenGLContext.scenegraph.particleswarm import SWARM_MINIMUM, Swarm, Swarms
+
+
+class Path:
+    """What a node path offers an emitter: the world matrix, one object while it does not change."""
+
+    def __init__(self, x: float) -> None:
+        self.matrix = np.eye(4)
+        self.matrix[3, :3] = (x, 0.0, -10.0)
+
+    def transformMatrix(self) -> np.ndarray:
+        return self.matrix
+
+
+class CountingSwarms(Swarms):
+    """Swarms that say how often the frame's emitters were formed into them."""
+
+    formed = 0
+
+    def form(self, members):
+        self.formed += 1
+        return super().form(members)
+
+
+def flame(**named) -> ParticleEmitter:
+    fields = dict(rate=20.0, lifetime=10.0, speed=1.0, worldSpace=True, maxParticles=300, seed=3)
+    fields.update(named)
+    return ParticleEmitter(**fields)
+
+
+def entries_of(emitters, paths=None):
+    paths = paths or [Path(float(i)) for i in range(len(emitters))]
+    return [(emitter, path, emitter) for emitter, path in zip(emitters, paths, strict=True)]
+
+
+class TestAHeldGather:
+    @pytest.fixture
+    def held(self):
+        changes = webgpuwatch.Changes()
+        return changes, HeldSwarms(changes), CountingSwarms()
+
+    def test_the_same_emitters_at_the_same_paths_are_formed_once(self, held):
+        _changes, hold, swarms = held
+        emitters = [flame() for _ in range(SWARM_MINIMUM)]
+        paths = [Path(float(i)) for i in range(SWARM_MINIMUM)]
+        first = hold.gather(swarms, entries_of(emitters, paths))
+        second = hold.gather(swarms, entries_of(emitters, paths))
+        assert swarms.formed == 1
+        assert second == first
+        assert len(first) == 1 and isinstance(first[0][2], Swarm)
+
+    def test_an_emitter_edited_is_formed_again(self, held):
+        _changes, hold, swarms = held
+        emitters = [flame() for _ in range(SWARM_MINIMUM)]
+        paths = [Path(float(i)) for i in range(SWARM_MINIMUM)]
+        hold.gather(swarms, entries_of(emitters, paths))
+        emitters[0].size = 3.0
+        found = hold.gather(swarms, entries_of(emitters, paths))
+        assert swarms.formed == 2
+        assert len(found) == 2, 'the emitter that no longer shares the look is drawn by itself'
+
+    def test_another_list_of_nodes_is_formed_again(self, held):
+        _changes, hold, swarms = held
+        emitters = [flame() for _ in range(SWARM_MINIMUM + 1)]
+        paths = [Path(float(i)) for i in range(SWARM_MINIMUM + 1)]
+        hold.gather(swarms, entries_of(emitters[:-1], paths[:-1]))
+        hold.gather(swarms, entries_of(emitters, paths))
+        assert swarms.formed == 2
+        hold.gather(swarms, entries_of(emitters, [Path(float(i)) for i in range(SWARM_MINIMUM + 1)]))
+        assert swarms.formed == 3, 'a path that is another object is another place'
+
+
+class CountingEmitter(ParticleEmitter):
+    """An emitter that says how often its pose was worked out and its look made."""
+
+    poses = looks = 0
+
+    def _pose(self, mode):
+        self.poses += 1
+        return super()._pose(mode)
+
+    def look(self):
+        self.looks += 1
+        return super().look()
+
+
+class TestWhatAnEmitterSaysEachStep:
+    @pytest.fixture
+    def said(self):
+        changes = webgpuwatch.Changes()
+        emitter = CountingEmitter(rate=20.0, lifetime=10.0, speed=1.0, worldSpace=True, maxParticles=300, seed=3)
+        return emitter, Path(0.0), EmitterSaid(emitter, changes), changes
+
+    def test_the_pose_is_worked_out_once_while_the_path_stays_where_it_is(self, said):
+        emitter, path, says, _changes = said
+        first = says.pose(path)
+        assert says.pose(path) is first and emitter.poses == 1
+        assert np.allclose(first[0], (0.0, 0.0, -10.0))
+
+    def test_a_path_that_moved_is_posed_again(self, said):
+        emitter, path, says, _changes = said
+        says.pose(path)
+        path.matrix = path.matrix.copy()
+        path.matrix[3, 0] = 4.0
+        assert says.pose(path)[0][0] == 4.0 and emitter.poses == 2
+
+    def test_a_direction_that_was_set_is_posed_again(self, said):
+        emitter, path, says, _changes = said
+        before = says.pose(path)[1]
+        emitter.direction = (1.0, 0.0, 0.0)
+        after = says.pose(path)[1]
+        assert emitter.poses == 2 and not np.allclose(before, after)
+
+    def test_a_system_in_its_own_space_has_the_origin_and_no_direction(self, said):
+        emitter, path, _says, changes = said
+        emitter.worldSpace = False
+        says = EmitterSaid(emitter, changes)
+        origin, direction = says.pose(path)
+        assert not origin.any() and direction is None
+        assert says.pose(path)[0] is origin
+
+    def test_the_look_is_made_once_while_no_field_is_set(self, said):
+        emitter, _path, says, _changes = said
+        first = says.look()
+        assert says.look() is first and emitter.looks == 1
+
+    @pytest.mark.parametrize('name, value', [('size', 3.0), ('endAlpha', 0.5), ('color', (1.0, 0.0, 0.0)), ('blending', 'alpha'),
+                                             ('sheetColumns', 2), ('colorKey', [0.0, 1.0])])
+    def test_a_field_that_was_set_makes_the_look_again(self, said, name, value):
+        emitter, _path, says, _changes = said
+        says.look()
+        setattr(emitter, name, value)
+        says.look()
+        assert emitter.looks == 2, name
+
+
+class TestOnTheDevice:
+    @pytest.fixture(autouse=True)
+    def webgpu_is_available(self):
+        from OpenGLContext.testing.glcontext import api_unavailable
+
+        reason = api_unavailable('webgpu')
+        if reason:
+            pytest.skip(reason)
+
+    def test_an_emitter_drawn_over_frames_has_its_look_made_once(self):
+        from OpenGLContext.testing.scenes import drawn_image, scene_context
+        from tests.unit import webgpu_layer_scenes as scenes
+
+        fire = CountingEmitter(rate=30.0, lifetime=1.0, speed=1.0, size=0.2, worldSpace=True)
+        with scene_context([scenes.particle_view(), fire], size=(64, 64), api='webgpu', ibl='off') as context:
+            for _ in range(9):
+                drawn_image(context)
+            assert fire._steps > 1 and fire.looks == 1, 'the look of an emitter stepped again and again is made once'
+            fire.size = 0.5
+            for _ in range(6):
+                drawn_image(context)
+            assert fire.looks == 2, 'and again once a field of it was set'
