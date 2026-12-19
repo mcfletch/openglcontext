@@ -690,6 +690,14 @@ def test_with_nothing_about_no_probe_is_buried():
     assert found.tolist() == [False, False]
 
 
+def test_probes_counted_captured_are_not_wanted_until_they_age():
+    grid, plan = schedule(per_frame=3, max_age=4)
+    plan.captured([0, 1, 2])
+    assert plan.batch(camera=(0.1, 0.0, 0.0)) == [3, 4, 5]
+    plan.captured(range(6, 10))
+    assert plan.pending == 0
+
+
 def test_a_capture_does_not_leave_threads_spinning_after_it():
     """A matrix product of this size wakes the BLAS threads, which then spin and use a core each for as long as captures keep coming."""
     import time

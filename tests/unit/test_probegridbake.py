@@ -107,7 +107,7 @@ def test_the_frames_until_a_grid_settles_are_its_live_probes_over_the_sweeps_a_f
     assert plan.frames_to_settle() == -(-3 * sweeps // 2)
     for sweep in range(sweeps):
         for index in range(3):
-            plan.arrived(index, *captured(float(sweep)))
+            plan.arrived(index, *captured(1.0))
         plan.commit()
         assert plan.frames_to_settle() == -(-3 * (sweeps - sweep - 1) // 2)
     assert plan.frames_to_settle() == 0
@@ -117,3 +117,77 @@ def test_a_buried_probe_is_not_waited_for():
     node = grid()
     plan = ProbeUpdater(node, 1, node.layout.positions(), buried=np.array([False, True, False]))
     assert plan.frames_to_settle() == 2 * probegridbake.SETTLE_SWEEPS
+
+
+def settled_updater(node, per_frame=3):
+    plan = updater(node, per_frame)
+    while not plan.holding:
+        for index in plan.wanted((0.0, 0.0, 0.0)):
+            plan.arrived(index, *captured(1.0))
+        plan.commit()
+    return plan
+
+
+def test_an_updater_holds_once_every_probe_has_settled_and_asks_for_none_but_a_trickle():
+    plan = settled_updater(grid())
+    assert plan.holding
+    asked = [plan.wanted((0.0, 0.0, 0.0)) for _frame in range(probegridbake.REFRESH_FRAMES * 3)]
+    assert [len(batch) for batch in asked] == [1 if frame % probegridbake.REFRESH_FRAMES == probegridbake.REFRESH_FRAMES - 1 else 0
+                                               for frame in range(len(asked))]
+
+
+def test_an_updater_does_not_hold_while_probes_are_still_to_settle():
+    plan = updater(grid(), per_frame=3)
+    assert not plan.holding
+    assert len(plan.wanted((0.0, 0.0, 0.0))) == 3
+
+
+def test_a_change_in_the_world_resumes_the_full_rate():
+    plan = settled_updater(grid())
+    assert plan.observe(('world', 1)) is False
+    assert plan.holding
+    assert plan.observe(('world', 1)) is False
+    assert plan.observe(('world', 2)) is True
+    assert not plan.holding
+    assert len(plan.wanted((0.0, 0.0, 0.0))) == 3
+    assert plan.frames_to_settle() == 3 * probegridbake.SETTLE_SWEEPS // 3
+
+
+def test_the_trickle_cycles_through_every_probe():
+    plan = settled_updater(grid(counts=(9, 1, 1)))
+    seen = set()
+    for _frame in range(probegridbake.REFRESH_FRAMES * 9):
+        seen.update(plan.wanted((0.0, 0.0, 0.0)))
+    assert seen == set(range(9))
+
+
+def test_a_grid_whose_probes_still_move_between_sweeps_has_not_settled():
+    plan = updater(grid(), per_frame=3)
+    for sweep in range(probegridbake.SETTLE_SWEEPS + 2):
+        for index in range(3):
+            plan.arrived(index, *captured(2.0 ** -sweep))
+        plan.commit()
+    assert plan.frames_to_settle() > 0 and not plan.holding
+    for _sweep in range(2):
+        for index in range(3):
+            plan.arrived(index, *captured(2.0 ** -(probegridbake.SETTLE_SWEEPS + 1)))
+        plan.commit()
+    assert plan.frames_to_settle() == 0 and plan.holding
+
+
+def test_a_probe_that_goes_on_moving_is_not_waited_for_past_the_most_sweeps():
+    plan = updater(grid(), per_frame=3)
+    for sweep in range(probegridbake.MOST_SWEEPS):
+        for index in range(3):
+            plan.arrived(index, *captured(1.0 + sweep))
+        plan.commit()
+    assert plan.holding
+
+
+def test_a_probe_of_the_trickle_that_has_moved_starts_the_sweeps_again():
+    plan = settled_updater(grid())
+    plan.arrived(1, *captured(4.0))
+    plan.commit()
+    assert not plan.holding
+    assert plan.frames_to_settle() == 3 * probegridbake.SETTLE_SWEEPS // 3
+    assert len(plan.wanted((0.0, 0.0, 0.0))) == 3

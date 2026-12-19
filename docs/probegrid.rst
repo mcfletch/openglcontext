@@ -169,10 +169,19 @@ the camera and the scene's point and spot lights first (``ProbeSchedule``), and 
 the grid. A node with no data is filled once every probe has been captured, so it never lights with a half-made
 grid, and a node with data is updated a few probes at a time; the context uploads only the probes that changed.
 Each capture is six draws of the scene, so the rate is a cost the application chooses, and a frame is drawn every
-frame while it is above 0. Probes recaptured this way are lit by the grid as it stands, which adds a bounce over
-time. The grid's light has settled once every probe has been captured three times (``probegridbake.SETTLE_SWEEPS``):
-until then the context counts the frames it still wants in ``framesToConverge``, which a settled capture
-(``testing.scenes.settled_image``, ``oglc-view --capture``) draws through.
+frame until the grid holds (below). Probes recaptured this way are lit by the grid as it stands, which adds a bounce over
+time. The grid's light has settled once every probe has been captured three times (``probegridbake.SETTLE_SWEEPS``)
+and none has moved between its last two captures (a coefficient differing by more than 0.0002 and 2 per cent,
+``MOVED_ABSOLUTE`` and ``MOVED_RELATIVE``), or after 8 captures of each (``MOST_SWEEPS``). Until then the context
+counts the frames it still wants in ``framesToConverge``, which a settled capture (``testing.scenes.settled_image``,
+``oglc-view --capture``) draws through.
+
+A settled grid in a world that has not changed holds: it captures one probe every 8 frames
+(``probegridbake.REFRESH_FRAMES``), going round the grid, and asks the context for no frame. The world is what
+``probeWorld()`` answers: the paths drawn, the state of every shape, the places of the point and spot lights, and
+whether any path moved. A change in any of them starts the sweeps again at the full rate. A change the world
+does not report (a light's colour or intensity, a mesh deformed in place) shows when the one probe in 8 frames
+differs from what it held, and starts the sweeps again from there.
 
 .. _probegrid-scene:
 
