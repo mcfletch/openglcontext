@@ -228,6 +228,22 @@ def test_the_built_modules_were_compiled_by_the_one_compiler():
     assert manifest['compiler'] == slang.COMPILER_VERSION
 
 
+def test_every_built_wgsl_module_is_one_webgpu_accepts(monkeypatch):
+    """WebGPU validates the WGSL of each module as it makes it: a uniform block passed to a function by pointer is refused."""
+    monkeypatch.setenv('OPENGLCONTEXT_WEBGPU_ADAPTER', 'software')
+    made = device_of('webgpu')
+    refused = {}
+    try:
+        for path in sorted(slang.COMPILED_DIR.glob('*.wgsl')):
+            try:
+                made.shader_module(path.read_text(encoding='utf-8'), label=path.stem)
+            except Exception as error:  # noqa: BLE001 wgpu raises its validation error from the driver's message
+                refused[path.name] = str(error).splitlines()[-1]
+    finally:
+        made.close()
+    assert not refused
+
+
 class TestAnotherCompiler:
     @pytest.fixture
     def other(self, tmp_path, monkeypatch):

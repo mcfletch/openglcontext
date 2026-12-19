@@ -77,8 +77,9 @@ COMPILED_DIR = _SHADERS / 'compiled'
 
 #: Names the ``slangc`` that compiles, where it is not on ``PATH``.
 COMPILER_VARIABLE = 'OPENGLCONTEXT_SLANGC'
-#: The ``slangc`` release every module is built with, as ``slangc -v`` reports it.
-COMPILER_VERSION = '2026.24.2'
+#: The ``slangc`` release every module is built with, as ``slangc -v`` reports it.  2026.24.2 writes WGSL that passes a uniform
+#: block to a function by pointer, which WebGPU refuses.
+COMPILER_VERSION = '2026.24'
 
 #: The language a device takes, and the suffix of the file it is built into.
 LANGUAGES = {'wgsl': 'wgsl', 'spirv': 'spv'}
