@@ -29,12 +29,13 @@ Applied apply_fragment(Screen input) {
     int2 texel = int2(input.clip.xy);
     float4 colour = scene.Load(int3(texel, 0));
     float4 surface = g_surface.Load(int3(texel, 0));
-    float3 specular = g_specular.Load(int3(texel, 0)).rgb;
+    float4 environment = g_specular.Load(int3(texel, 0));
+    float3 specular = environment.rgb;
     float kind = surface.b * 255.0;
     Applied applied;
     if (kind < 0.5 || kind > 4.5) {
         applied.colour = colour;
-        applied.specular = float4(specular, 1.0);
+        applied.specular = environment;
         return applied;
     }
     // Reflections fade out over the last fifth of the roughness they are asked for.
@@ -74,6 +75,6 @@ Applied apply_fragment(Screen input) {
     // What ambient occlusion may still hide of the environment's light: what no ray found, and where the rays are traced,
     // only the share of a surface too rough for one, since a traced ray that found nothing saw the environment.
     float untraced = ssr.traced.x > 0.5 ? 1.0 - fade : 1.0 - coverage;
-    applied.specular = float4(untraced * specular, 1.0);
+    applied.specular = float4(untraced * specular, environment.a);
     return applied;
 }

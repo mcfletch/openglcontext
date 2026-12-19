@@ -1214,7 +1214,14 @@ Ambient occlusion
 The rays take in what stands near a surface, as occlusion does, so the diffuse light the traced bounce light leaves for
 ambient occlusion to scale is none where a ray was traced: its darkening of the diffuse light has nothing to act on, and the
 bounce light is not darkened twice. What ambient occlusion still scales is the specular light, which traced reflections
-replace where they are on. ``rayTracedOcclusion`` traces rays of its own for that; leave it off with ``rayTracedGI``
+replace where they are on.
+
+The rays also say how much of the environment reaches a surface, which the environment's specular light does not: the
+walls of a room hide the sky from a cupboard door as they hide it from the floor. Where the traced bounce light covers a
+pixel, the specular light of the environment that the reflections leave (all of it with ``rayTracedReflections`` off,
+the share too rough for them with it on) is scaled by the light the rays found over the environment's irradiance on the
+surface, by luminance and held to 1. A surface under the open sky keeps its reflection of it; one in a closed room
+reflects as much of the sky as its rays see. ``rayTracedOcclusion`` traces rays of its own for that; leave it off with ``rayTracedGI``
 unless the specular occlusion of a surface without reflections is wanted.
 
 What the bounce light costs

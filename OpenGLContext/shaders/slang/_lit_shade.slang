@@ -28,6 +28,9 @@ static float g_diffuse_share = 1.0;
 // light in front is multiplied by as much again.
 static const float MOST_BEHIND = 2.0;
 static float3 g_specular = float3(0.0);
+// The luminance of the environment's irradiance on the surface, in the units of the traced bounce light, which ssgi_apply.slang scales the
+// environment's specular light by the bounce light over.
+static float g_irradiance = 0.0;
 static float3 g_weight = float3(0.0);
 
 // The light a fragment's loop takes at round `k`: its index in the view's lights, the share of the lights it stands for, and the share of its
@@ -718,6 +721,7 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
     g_diffuse = (front_light + behind_light) * exposure;
     g_diffuse_share = 1.0 + behind_share;
     g_specular = reflection * exposure;
+    g_irradiance = dot(env_irradiance(n_world), float3(0.2126, 0.7152, 0.0722)) * exposure;
     g_weight = ibl_weight;
 
     float3 diffuse_term = ambient + diffuse_sum;

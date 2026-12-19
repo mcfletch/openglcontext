@@ -539,6 +539,34 @@ def glowing_box():
     ]
 
 
+def dark_box_with_metal():
+    """The closed box of ``glowing_box`` with no glow, a rough metal block on its floor, under the bright sky outside."""
+    side, thick, albedo = (GLOW_BOX[name] for name in ('side', 'thick', 'albedo'))
+
+    def wall(at, size):
+        return block(at, size, (albedo,) * 3)
+    metal = Appearance(material=PhysicalMaterial(baseColor=(0.95, 0.95, 0.95), metallic=1.0, roughness=0.8))
+    return [
+        Viewpoint(position=(0.0, 3.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2), fieldOfView=1.2), NavigationInfo(headlight=False),
+        wall((0, -side - thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        wall((-side - thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)), wall((side + thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
+        wall((0, 0, -side - thick / 2), (2 * side, 2 * side, thick)), wall((0, 0, side + thick / 2), (2 * side, 2 * side, thick)),
+        wall((0, side + thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        Transform(translation=(0.0, -side + 0.5, 0.0), children=[Shape(geometry=Box(size=(3.0, 1.0, 3.0)), appearance=metal)]),
+    ]
+
+
+def test_a_closed_room_hides_the_sky_from_the_specular_light_of_its_surfaces():
+    """The traced bounce light scales the environment's specular light by the diffuse light the rays found over the environment's: a rough
+    metal block in a closed box with no light inside reflects almost none of the sky outside, where without the traced bounce it reflects
+    it fully."""
+    centre = np.s_[72:120, 72:120]
+    plain = linear(drawn(dark_box_with_metal(), rayTracedGI=False, ibl='analytic')[centre]).mean()
+    traced = linear(drawn(dark_box_with_metal(), ibl='analytic')[centre]).mean()
+    assert plain > 0.05
+    assert traced < 0.1 * plain
+
+
 def test_the_context_wants_frames_until_the_bounce_light_has_gathered():
     """``framesToConverge`` counts the frames the light of the bounces takes to gather: the walls of a box lit by a glowing patch, in the rows
     of the picture above and below the patch, are within 10 per cent of their light 200 frames after the context wants no more frames."""

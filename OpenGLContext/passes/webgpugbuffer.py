@@ -26,7 +26,7 @@ index  format     holds
 1      RG16F      the view-space shading normal, octahedral (``passes/normalcoding.py``)
 2      RGBA8      roughness, metallic, surface class / 255, base colour luminance
 3      RGBA16F    the image-based diffuse light the surface reflects and passes, before ambient occlusion, and in alpha that light over the part of it from in front
-4      RGBA16F    the image-based specular light it reflects, before occlusion
+4      RGBA16F    the image-based specular light it reflects, before occlusion, and in alpha the luminance of the environment's irradiance on the surface
 5      RGBA8      what the specular lobe multiplies the radiance arriving along the reflection by
 =====  =========  ====================================================================
 """

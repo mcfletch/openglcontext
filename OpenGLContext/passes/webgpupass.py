@@ -7446,7 +7446,7 @@ class WebGPUPass:
             if self._traced_bounce is None:
                 self._traced_bounce = webgpuraygi.WebGPURayGI(device, self._frame_history)
             rays = self.scene_rays(device)
-            corrected, probe_diffuse = self._traced_bounce.apply(
+            corrected, probe_diffuse, probe_specular = self._traced_bounce.apply(
                 frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection, plan.model_view,
                 plan.projection, self.traced_frame(device, plan), not (rays.scene.pending or rays.waiting),
                 int(renderoptions.option_number(context, 'rayTracedGIRays')),
@@ -7454,16 +7454,16 @@ class WebGPUPass:
                 float(renderoptions.option_number(context, 'rayTracedGIIntensity')), number,
                 cell=float(renderoptions.option_number(context, 'rayTracedGICell')),
                 lamps=self.lamp_threshold(context), reference=int(renderoptions.option_number(context, 'rayTracedGIReference')),
-                far=float(renderoptions.option_number(context, 'rayTracedGIFar')))
+                far=float(renderoptions.option_number(context, 'rayTracedGIFar')), ambient_specular=probe_specular)
         elif self._traced_bounce is not None:
             self._traced_bounce.release()
             self._traced_bounce = None
         if bounce and not plan.traced_gi:
             if self._bounce is None:
                 self._bounce = webgpugi.WebGPUGI(device, self._frame_history)
-            corrected, probe_diffuse = self._bounce.apply(
+            corrected, probe_diffuse, probe_specular = self._bounce.apply(
                 frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection, plan.model_view,
-                webgpugi.DEFAULT_RADIUS, number)
+                webgpugi.DEFAULT_RADIUS, number, ambient_specular=probe_specular)
         elif self._bounce is not None:
             self._bounce.release()
             self._bounce = None
