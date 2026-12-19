@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import time
 from types import MappingProxyType
 from collections.abc import Hashable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Optional
@@ -193,6 +194,8 @@ class ZonesMixin(PassResources):
     _probeTarget: Optional[CaptureTarget] = None
     _probeAtlas: Any = None
     _probeRequests: Optional[list[Any]] = None
+    #: The seconds the last frame's capture draws took each, until a grid's updater takes it.
+    _probeServeCost: Optional[float] = None
     #: The zone whose probe is being drawn, while it is.
     _zoneCapturing: Any = None
     #: True while a capture draws the scene's background: what a capture holds is the light surfaces are lit and reflected by, so a
@@ -923,8 +926,13 @@ class ZonesMixin(PassResources):
         self.updateProbeGrids(frames)
         if self._probeRequests:
             from OpenGLContext.passes import mirrorprobecapture
+            started = time.perf_counter()
+            waiting = sum(1 for request in self._probeRequests if not request.settled)
             mirrorprobecapture.serve(self, self._probeRequests, frames, lighting, self.probeGridCaptureLimit())
             self._probeRequests[:] = [request for request in self._probeRequests if not request.settled]
+            served = waiting - len(self._probeRequests)
+            if served > 0:
+                self._probeServeCost = (time.perf_counter() - started) / served
         probe = getattr(self, '_ibl_probe', None)
         signature = (None if lighting is None else lighting[0], probe,
                      None if probe is None else (probe.arrayed, probe.ready))

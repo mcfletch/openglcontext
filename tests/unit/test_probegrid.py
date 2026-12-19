@@ -709,3 +709,16 @@ def test_a_capture_does_not_leave_threads_spinning_after_it():
         probegrid.bake_capture(faces, distances)
         time.sleep(0.05)
     assert (time.process_time() - cpu) / (time.perf_counter() - wall) < 1.5
+
+
+def test_a_batch_may_be_cut_short_of_the_budget_and_never_to_nothing():
+    grid, plan = schedule(per_frame=3)
+    assert plan.batch(camera=(0.1, 0.0, 0.0), limit=1) == [0]
+    assert plan.batch(camera=(0.1, 0.0, 0.0), limit=0) == [1]
+    assert plan.batch(camera=(0.1, 0.0, 0.0), limit=9) == [2, 3, 4]
+
+
+def test_probes_never_captured_come_before_those_that_are_only_due_by_their_age():
+    grid, plan = schedule(per_frame=1, max_age=2)
+    first = [plan.batch(camera=(0.0, 0.0, 0.0))[0] for _ in range(10)]
+    assert first == list(range(10))

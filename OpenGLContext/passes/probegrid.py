@@ -547,21 +547,26 @@ class ProbeSchedule:
             self._dirty[int(index)] = False
             self._age[int(index)] = 0
 
-    def batch(self, camera: Sequence[float], lights: Sequence[Sequence[float]] = ()) -> list[int]:
+    def batch(self, camera: Sequence[float], lights: Sequence[Sequence[float]] = (),
+              limit: Optional[int] = None) -> list[int]:
         """The probes to capture this frame, nearest first, and the frame counted.
 
         Nearness is the distance to the camera or to the nearest of ``lights``, whichever is less;
-        equal distances go to the lower index. No more than ``per_frame`` are answered, and each
-        is counted captured.
+        equal distances go to the lower index; probes wanted by :meth:`request` and probes not yet captured
+        come before those only due again by their age. No more than ``per_frame`` are answered, or ``limit``
+        where that is fewer, and each is counted captured.
         """
         self._age += 1
+        count = self.per_frame if limit is None else max(1, min(self.per_frame, int(limit)))
         wanted = np.flatnonzero(self._wanted())
         if not len(wanted):
             return []
         sources = np.atleast_2d(np.asarray([camera, *lights], dtype='d'))
         points = self.positions[wanted]
         nearest = np.min(np.linalg.norm(points[:, None, :] - sources[None, :, :], axis=2), axis=1)
-        chosen = wanted[np.lexsort((wanted, nearest))[:self.per_frame]]
+        # A probe asked for (never captured, or a light moved by it) comes before one that is only due again by its age.
+        asked = ~self._dirty[wanted]
+        chosen = wanted[np.lexsort((wanted, nearest, asked))[:count]]
         self._dirty[chosen] = False
         self._age[chosen] = 0
         return [int(i) for i in chosen]

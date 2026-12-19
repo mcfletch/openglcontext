@@ -281,15 +281,19 @@ class ProbeGridMixin(PassResources):
             return
         lights = self.lightPositions()
         world = self.probeWorld()
+        cost, self._probeServeCost = self._probeServeCost, None
         for path, node in found:
             per_frame = int(node.probesPerFrame)
             positions = world_positions(node, path.transformMatrix())
             held = updaters.get(node)
             if held is None or not held[0].matches(node, per_frame, positions):
                 buried = probegridbake.buried_in(self.scene, positions, probegridbake.capture_distance(node))
-                held = updaters[node] = (probegridbake.ProbeUpdater(node, per_frame, positions, buried), [])
+                own = self._sceneGrid is not None and node is self._sceneGrid.node
+                held = updaters[node] = (probegridbake.ProbeUpdater(node, per_frame, positions, buried, budgeted=own), [])
             updater, waiting = held
             updater.observe(world)
+            if cost is not None:
+                updater.note_cost(cost)
             for index, request in [entry for entry in waiting if entry[1].settled]:
                 waiting.remove((index, request))
                 if request.faces is not None and request.depth is not None:
@@ -308,6 +312,8 @@ class ProbeGridMixin(PassResources):
                 self._askForFrame()
 
     _probeWorldMoves = 0
+    #: The seconds a capture took in the last frame that drew some, until a grid's updater takes it.
+    _probeServeCost: Optional[float] = None
 
     def probeWorld(self) -> tuple[Any, ...]:
         """What the probes light, as a value that differs when it may have changed: the paths drawn, the states of the shapes, the lights'
