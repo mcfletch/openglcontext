@@ -611,7 +611,8 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
                  camera_view: np.ndarray, camera_projection: np.ndarray,
                  resolution: int = DEFAULT_RESOLUTION, cascades: int = 1, soft: bool = False,
                  distance: float = 0.0, view_planes: Any = None, bounded: Sequence[np.ndarray] = (),
-                 arrays: Any = _UNSET, needed: Optional[np.ndarray] = None, previous: Optional[ShadowPlan] = None) -> ShadowPlan:
+                 arrays: Any = _UNSET, needed: Optional[np.ndarray] = None, previous: Optional[ShadowPlan] = None,
+                 candidates: Optional[Sequence[int]] = None) -> ShadowPlan:
     """The maps of a frame: ``lamps`` are ``(node, path, matrix)`` as :func:`~webgpuscene.light_records` takes them.
 
     ``casters`` are :func:`caster_records`, and ``bounded`` the world-space boxes (``(n, 8, 3)`` corners, one array for each
@@ -632,6 +633,8 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
     frustum, takes no slot, so that the next light that casts has it; a map of a light that has others sets :attr:`ShadowLayer.empty` where its
     frustum holds none.  A light's planes are snapped to steps (:func:`snap_planes`) where ``needed`` is given, and kept as they were in ``previous``, the plan of the frame
     before, while they enclose its casters.
+
+    ``candidates`` are the positions in ``lamps`` of the lights whose ``shadows`` is set, for a caller that knows them; the others are not asked.
     """
     plan = ShadowPlan(resolution=resolution, soft=soft,
                       cube_resolution=max(shadowmath.SHADOW_MIN_RESOLUTION, resolution // 2))
@@ -645,8 +648,11 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
     camera_view = np.asarray(camera_view, dtype='d')
     before_slots = {} if previous is None else {(slot.light_index, slot.kind): slot for slot in previous.slots if slot.far > 0.0}
     before_planes = {key: (slot.near, slot.far) for key, slot in before_slots.items()}
-    for index, (node, path, _matrix) in enumerate(lamps):
-        if len(plan.slots) >= MAX_SHADOW_LIGHTS or not _casts(node):
+    for index in range(len(lamps)) if candidates is None else candidates:
+        if len(plan.slots) >= MAX_SHADOW_LIGHTS:
+            break
+        node, path, _matrix = lamps[index]
+        if candidates is None and not _casts(node):
             continue
         tmatrix = np.asarray(path.transformMatrix(), dtype='d')
         intensity = shadowmath.shadow_intensity(node)
