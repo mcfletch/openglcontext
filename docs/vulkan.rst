@@ -1303,8 +1303,10 @@ Limits:
   within 4 per cent after 400. The light of a wall that is removed fades over a few tens of frames.
   ``framesToConverge()`` asks for the 400. A scene whose surfaces reflect more than that takes longer, and a picture drawn with fewer
   frames is darker than the one it settles to. In a box of 8 m lit through a hole, with the cache's cells of 1 m, the light of the walls
-  the sun does not reach settles at 1.28 of the box's radiosity, and the reference trace at 0.95; cells of 2 m give 1.62. The cells
-  are larger than the hole, and a probe near it takes in light that the walls about it do not receive.
+  the sun does not reach settles at 1.12 of the box's radiosity, and the reference trace at 0.95. Read from the cache alone at every
+  pixel, as a pixel past ``rayTracedGIFar`` is, it is 1.28 with cells of 1 m and 1.62 with cells of 2 m: the probes nearest a corner
+  stand in the walls, and the lookup takes the light of probes a cell away, which see more of the room than the corner does. The
+  floor of that box is at 1.13 of its radiosity in the middle and 1.55 in the corners.
 * Light that comes from a small bright patch, such as the sunlit square of that box's floor, is met by few rays. A view that moves sees it
   vary from frame to frame; a still view averages it as it settles.
 * ``tests/unit/test_vulkan_ray_gi.py`` solves the radiosity of boxes of diffuse patches (an open top under a flat sky, a hole the sun comes through, a glowing patch) and compares the
