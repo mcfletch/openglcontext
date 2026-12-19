@@ -71,8 +71,9 @@ class HeldSwarms:
     def gather(self, swarms: Swarms, entries: list[tuple[Any, Any, Any]]) -> list[tuple[Any, Any, Any]]:
         """``entries`` with the emitters of each swarm of ``swarms`` replaced by the swarm."""
         held = self._held
+        chain = itertools.chain.from_iterable
         if held is not None and held[1] == self._stamp.count and len(held[0]) == len(entries) and all(
-                map(operator.is_, (part for entry in held[0] for part in entry), (part for entry in entries for part in entry))):
+                map(operator.is_, chain(held[0]), chain(entries))):
             return held[2]
         self._stamp.forget()
         self._stamp.watch(entry[2] for entry in entries if hasattr(entry[2], 'swarmKey'))
