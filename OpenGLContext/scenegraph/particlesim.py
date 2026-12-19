@@ -93,7 +93,7 @@ SURFACE_OFFSET = 1e-4
 def unit(vector: Vector) -> np.ndarray:
     """``vector`` at unit length; a zero vector comes back unchanged."""
     array = np.asarray(vector, dtype=np.float64)[:3]
-    length = float(np.linalg.norm(array))
+    length = math.sqrt(math.fsum(v * v for v in array.tolist()))
     return array if length == 0.0 else np.asarray(array / length)
 
 
