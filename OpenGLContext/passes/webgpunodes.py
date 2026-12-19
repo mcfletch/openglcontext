@@ -24,7 +24,7 @@ from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
-from OpenGLContext.passes import webgpuscene
+from OpenGLContext.passes import webgpuscene, webgpuwatch
 from OpenGLContext.render.device import (
     Buffer, BufferUsage, ComputePassEncoder, Device, RenderPassEncoder, Texture, TextureFormat,
 )
@@ -191,10 +191,12 @@ class SharedResources:
 
     Terrain tiles share the textures of one ground shading, so the first tile to draw makes them and the others
     find them: ``found(key, make)`` answers what was made for ``key`` (an object, held weakly), calling
-    ``make()`` where there is nothing.
+    ``make()`` where there is nothing.  ``changes``, where the pass has one, counts the signals of the nodes a drawer watches
+    (:meth:`~OpenGLContext.passes.webgpuwatch.Changes.stamp`).
     """
 
-    def __init__(self) -> None:
+    def __init__(self, changes: Optional[webgpuwatch.Changes] = None) -> None:
+        self.changes = changes
         self._held: weakref.WeakKeyDictionary[Any, Any] = weakref.WeakKeyDictionary()
 
     def found(self, key: Any, make: Callable[[], Any]) -> Any:

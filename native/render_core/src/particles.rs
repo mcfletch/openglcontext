@@ -1,6 +1,7 @@
 //! The step of a particle pool: `pool_drift`, `pool_move` and `pool_age`, the arithmetic of `ParticlePool.step` in
 //! `OpenGLContext/scenegraph/particlesim.py` over the pool's own float32 arrays, which the tests compare it with
-//! bit for bit.  The models of a step (a wind, a bounds) run between the calls, in Python.
+//! bit for bit.  The models of a step (a wind, a bounds) run between the calls, in Python.  `pool_instances` writes
+//! the rows of the instance buffer from the same arrays.
 
 use numpy::{PyReadwriteArray1, PyReadwriteArray2, PyUntypedArrayMethods};
 use pyo3::exceptions::PyValueError;
@@ -141,9 +142,52 @@ fn pool_age(
     Ok(left)
 }
 
+/// The floats in a row of the instance buffer: position (3), size, rotation, life, random, frame, colour (4), velocity (3), one spare.
+const ROW: usize = 16;
+
+/// Write a row for each of the `live` particles into `out`: where it is, its size and rotation, how far through its life it is
+/// (`age / lifetime`), its random number, frame 0, white where `white` and the velocity.  The colour and the frame of a particle that has
+/// them are written over the rows by the caller.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)] // a column each
+fn pool_instances(
+    mut out: PyReadwriteArray2<'_, f32>,
+    mut position: PyReadwriteArray2<'_, f32>,
+    mut velocity: PyReadwriteArray2<'_, f32>,
+    mut size: PyReadwriteArray1<'_, f32>,
+    mut rotation: PyReadwriteArray1<'_, f32>,
+    mut age: PyReadwriteArray1<'_, f32>,
+    mut lifetime: PyReadwriteArray1<'_, f32>,
+    mut random: PyReadwriteArray1<'_, f32>,
+    live: usize,
+    white: bool,
+) -> PyResult<()> {
+    if out.shape()[1] != ROW || out.shape()[0] < live {
+        return Err(PyValueError::new_err(format!("the rows have {ROW} floats for each of the {live} living particles")));
+    }
+    let (position, velocity) = (rows(&mut position, live, "the position")?, rows(&mut velocity, live, "the velocity")?);
+    let (size, rotation, age) = (column(&mut size, live, "the size")?, column(&mut rotation, live, "the rotation")?, column(&mut age, live, "the age")?);
+    let (lifetime, random) = (column(&mut lifetime, live, "the lifetime")?, column(&mut random, live, "the random")?);
+    let out = &mut out.as_slice_mut()?[..ROW * live];
+    for (at, row) in out.chunks_exact_mut(ROW).enumerate() {
+        row[0..3].copy_from_slice(&position[3 * at..3 * at + 3]);
+        row[3] = size[at];
+        row[4] = rotation[at];
+        row[5] = age[at] / lifetime[at];
+        row[6] = random[at];
+        row[7] = 0.0;
+        if white {
+            row[8..12].fill(1.0);
+        }
+        row[12..15].copy_from_slice(&velocity[3 * at..3 * at + 3]);
+    }
+    Ok(())
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(pool_drift, m)?)?;
     m.add_function(wrap_pyfunction!(pool_move, m)?)?;
     m.add_function(wrap_pyfunction!(pool_age, m)?)?;
+    m.add_function(wrap_pyfunction!(pool_instances, m)?)?;
     Ok(())
 }

@@ -29,8 +29,9 @@ from OpenGLContext.passes import webgpurays, webgpuscene, webgpuskin, webgpustat
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 
-__all__ = ['Ahead', 'Picture', 'Triangles', 'digest_of', 'prepare', 'read', 'take_picture', 'take_triangles']
+__all__ = ['Ahead', 'Picture', 'Triangles', 'digest_of', 'factors_of', 'prepare', 'read', 'take_picture', 'take_triangles']
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +40,8 @@ hit_rows_wanted = False
 
 #: The keys, in the cache of what depends on a node alone, of a picture made ready, one the pass has read, and triangles made ready.
 _PICTURE, _READ, _TRIANGLES = 'webgpu.ready.picture', 'webgpu.ready.read', 'webgpu.ready.triangles'
+#: The key of the factors a material was made ready with.
+_FACTORS = 'webgpu.ready.factors'
 
 
 class Picture(NamedTuple):
@@ -92,11 +95,36 @@ def prepare(shape: Any) -> None:
         made = _triangles_of(geometry)
         if made is not None:
             cache.CACHE.holder(geometry, made, _TRIANGLES)
-    for node in _textures(getattr(shape, 'appearance', None)):
+    appearance = getattr(shape, 'appearance', None)
+    if appearance:
+        from OpenGLContext.passes import pbrpass  # noqa: PLC0415 the pass's module imports this one's siblings
+
+        material = pbrpass.drawn_material(appearance, geometry)
+        if isinstance(pbrpass.source_of(material), PhysicalMaterial):
+            factors_of(material)
+    for node in _textures(appearance):
         if _wants_picture(node):
             picture = _picture_of(node)
             if picture is not None:
                 _hold_picture(node, picture)
+
+
+def factors_of(material: Any) -> dict:
+    """The uniform factors of ``material`` (:func:`~OpenGLContext.passes.pbrpass._material_factors`).
+
+    A PhysicalMaterial's are made once for the node, whichever shapes draw with it, and kept until a field of it or of a node it holds is
+    set; the dict is shared and is not changed.  The factors of any other kind of material are made at each call.
+    """
+    from OpenGLContext.passes import pbrpass, shapestate  # noqa: PLC0415 the pass's module imports this one's siblings
+
+    source = pbrpass.source_of(material)
+    if not isinstance(source, PhysicalMaterial):
+        return pbrpass._material_factors(material)
+    found = cache.CACHE.getData(source, _FACTORS)
+    if found is None:
+        found = pbrpass._material_factors(material)
+        shapestate.watch(cache.CACHE.holder(source, found, _FACTORS), source)
+    return found
 
 
 def _wants_triangles(geometry: Any) -> bool:

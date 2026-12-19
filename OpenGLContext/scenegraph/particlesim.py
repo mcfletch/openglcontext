@@ -43,6 +43,9 @@ except ImportError:
 NATIVE: Any = (None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off'
                else (_native if hasattr(_native, 'pool_age') else None))
 
+#: The native rows of :meth:`ParticlePool.instances`; None where the native loop in use has no ``pool_instances``.
+NATIVE_ROWS: Any = NATIVE if hasattr(NATIVE, 'pool_instances') else None
+
 __all__ = [
     'MAX_STEP', 'MIN_LIFETIME', 'WIND_PRESSURE', 'ParticlePool', 'ParticleSource',
     'PointSource', 'ConeSource', 'SphereSource', 'PolylineSource', 'SurfaceSource',
@@ -444,6 +447,14 @@ class ParticlePool:
         """
         live = self.live
         rows = self._instances[:live]
+        if NATIVE_ROWS is not None:
+            NATIVE_ROWS.pool_instances(self._instances, self.position, self.velocity, self.size, self.rotation, self.age, self.lifetime,
+                                       self.random, live, colors is None)
+            if colors is not None:
+                rows[:, INSTANCE_COLOR:INSTANCE_COLOR + 4] = colors
+            if frames is not None:
+                rows[:, INSTANCE_FRAME] = frames
+            return np.asarray(rows)
         rows[:, INSTANCE_POSITION:INSTANCE_POSITION + 3] = self.position[:live]
         rows[:, INSTANCE_SIZE] = self.size[:live]
         rows[:, INSTANCE_ROTATION] = self.rotation[:live]

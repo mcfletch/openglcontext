@@ -136,3 +136,42 @@ def test_the_native_calls_refuse_arrays_shorter_than_the_live_count(native):
     with pytest.raises(ValueError, match='2 rows of 3'):
         native.pool_age(pool.position, pool.velocity, pool.age, pool.lifetime, pool.size, pool.rotation, pool.spin, pool.random,
                         np.zeros((3, 3), np.float32), 20, 0.01)
+
+
+def instance_rows(pool, monkeypatch=None, **named):
+    """The rows of the pool's instances; with a ``monkeypatch`` they are NumPy's."""
+    if monkeypatch is not None:
+        monkeypatch.setattr(particlesim, 'NATIVE_ROWS', None)
+    try:
+        return np.array(pool.instances(**named))
+    finally:
+        if monkeypatch is not None:
+            monkeypatch.undo()
+
+
+@pytest.fixture
+def native_rows(native):
+    if particlesim.NATIVE_ROWS is None:
+        pytest.skip('the native loop in use has no pool_instances')
+
+
+@pytest.mark.parametrize('seed', range(3))
+def test_the_instance_rows_are_the_numpy_rows(native_rows, monkeypatch, seed):
+    pool = stepped(filled(seed), 3, 0.02)
+    assert pool.live > 0
+    assert np.array_equal(instance_rows(pool), instance_rows(pool, monkeypatch))
+
+
+def test_the_rows_with_a_colour_and_a_frame_each_are_the_numpy_rows(native_rows, monkeypatch):
+    pool = stepped(filled(4), 2, 0.02)
+    colors = np.random.default_rng(1).random((pool.live, 4))
+    frames = np.arange(pool.live, dtype=np.int32) % 7
+    assert np.array_equal(instance_rows(pool, colors=colors, frames=frames), instance_rows(pool, monkeypatch, colors=colors, frames=frames))
+
+
+def test_rows_left_over_from_more_particles_are_left_alone(native_rows):
+    pool = filled(5)
+    pool.instances()
+    pool.live = 10
+    rows = pool.instances()
+    assert len(rows) == 10 and np.array_equal(pool._instances[10:20, 0:3], pool.position[10:20]), 'the rows past the living are not written'

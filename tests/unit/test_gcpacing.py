@@ -154,3 +154,37 @@ def test_the_boundary_collection_is_off_unless_the_environment_asks(monkeypatch)
     assert gcpacing.Pacing().between_frames is True
     monkeypatch.delenv('OPENGLCONTEXT_GC_BETWEEN_FRAMES')
     renderoptions.reset_env_cache()
+
+
+class TestSettling:
+    @pytest.fixture(autouse=True)
+    def thresholds(self):
+        before = gc.get_threshold()
+        yield
+        gc.set_threshold(*before)
+        gc.unfreeze()
+
+    def test_the_collector_is_paced_from_the_first_update_whether_or_not_the_world_has_arrived(self):
+        settling = gcpacing.Settling(3)
+        assert settling.update(False, lambda: True) is None
+        assert gc.get_threshold() == gcpacing.PACED
+
+    def test_nothing_is_frozen_until_the_source_has_stayed_settled(self):
+        settling = gcpacing.Settling(3)
+        answers = iter([True, True, False, True, True, True])
+        results = [settling.update(True, lambda: next(answers)) for _ in range(6)]
+        assert results[:5] == [None] * 5, 'a source that stopped being settled starts the count over'
+        assert isinstance(results[5], int) and settling.frozen == results[5]
+
+    def test_a_world_that_has_not_arrived_is_not_asked_whether_it_settled(self):
+        settling = gcpacing.Settling(1)
+
+        def asked():
+            raise AssertionError('asked')
+
+        assert settling.update(False, asked) is None
+
+    def test_once_frozen_it_does_nothing_more(self):
+        settling = gcpacing.Settling(1)
+        assert settling.update(True, lambda: True) is not None
+        assert settling.update(True, lambda: True) is None
