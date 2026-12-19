@@ -516,6 +516,12 @@ after :math:`s` frames with the window where it is, the ray scene's version and 
 40 still frames carry the first bounces to the cache, which an even average from the first frame would hold down. Then each face averages
 up to 256 frames of four rays, where the moving cache averages about 19 frames of four rays.
 
+Once the light of the bounces has gathered, which is ``BOUNCE_FRAMES`` (400) frames after the ray scene last changed, a frame updates one
+of ``CACHE_STRIDE`` (4) groups of the probes in turn, the groups being sets of eight rows of the atlas, and ``cache_at`` returns what a
+probe held in the frames that are not its group's. A probe new to the window is written in the frame it enters. The weights above are
+those of an update: a probe averages the same samples and takes four times as many frames to do it, and a cache that has not gathered
+its light, or whose ray scene has changed, is updated every frame.
+
 The age is the number of frames the cache has been written. It restarts at 0 where the cache cannot be read: the first frame, another cell
 size, or a frame drawn while the ray scene was being built. For the first 9 frames the weight is :math:`1/(\text{age}+1)`, which makes the texel
 the running mean of its samples. From then on it is 0.1, an exponential average worth 19 samples with a 90 per cent step response of 22 frames.
