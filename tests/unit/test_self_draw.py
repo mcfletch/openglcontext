@@ -198,8 +198,10 @@ def test_a_point_or_line_set_costs_a_bounded_number_of_python_calls_a_frame():
             context.OnDraw(force=1)
 
         def work():
-            sizes[n] = _python_calls(lambda: context.OnDraw(force=1))
-            return sizes[n]
+            # The least of the repeats: a task that runs every so many frames adds calls to the frame it falls in and takes none from another
+            calls = _python_calls(lambda: context.OnDraw(force=1))
+            sizes[n] = min(calls, sizes.get(n, calls))
+            return calls
         return work
 
     prepare.managers = []
@@ -335,8 +337,10 @@ def test_a_text_costs_a_bounded_number_of_python_calls_a_frame():
             context.OnDraw(force=1)
 
         def work():
-            sizes[n] = _python_calls(lambda: context.OnDraw(force=1))
-            return sizes[n]
+            # The least of the repeats: a task that runs every so many frames adds calls to the frame it falls in and takes none from another
+            calls = _python_calls(lambda: context.OnDraw(force=1))
+            sizes[n] = min(calls, sizes.get(n, calls))
+            return calls
         return work
 
     prepare.managers = []
