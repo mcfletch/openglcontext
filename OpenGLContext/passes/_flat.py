@@ -3463,6 +3463,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             self.MAX_LIGHTS = 8 #glGetIntegerv( GL_MAX_LIGHTS )
         self.context = context
         self.cache = context.cache
+        self._beginDepthFrame()
         self.walkPending()
         self.layoutViews( context )
 
