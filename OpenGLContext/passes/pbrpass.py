@@ -2451,12 +2451,12 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
             shader.drawState = None
 
     def instanceRunsOn(self, shader: Any, id_map: Optional[dict]) -> bool:
-        """Whether neighbouring instanced groups are drawn with one call: draw runs are on, the driver has multi-draw indirect, and nothing is told of each group
+        """Whether neighbouring instanced groups are drawn with one call: draw runs are on, the driver has multi-draw indirect, and nothing is told of each group but its zones
 
-        A zone, a light scope, a local fog or a clip plane is applied to a group as it is drawn, and a pass
-        drawing views by copies draws each instance several times; the groups are drawn singly then.
+        A local fog or a clip plane is applied to a group as it is drawn, and a pass drawing views by copies
+        draws each instance several times; the groups are drawn singly then.
         """
-        if (self._group_runs_failed or self._zones or self.lightScopes or self.localFogs or self.clipPlanes or self.viewCopies
+        if (self._group_runs_failed or self.localFogs or self.clipPlanes or self.viewCopies
                 or self.viewerEyes is not None or not self.drawRunsOn(shader, id_map)):
             return False
         return bool(RenderCapabilities.detect().has('multi_draw_indirect'))
@@ -2464,19 +2464,20 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
     def _instanceRunKey(self, group: Any, selection: Any, stamp: int) -> Optional[Any]:
         """What ``group`` must share with its neighbours to be drawn with them in one call; None for a group drawn alone
 
-        The mesh pool and the state the group's key holds do not change while the shapes' state does not
+        The mesh's place in its pool and the state the group's key holds do not change while the shapes' state does not
         (``stamp``, :func:`~OpenGLContext.passes.shapestate.generation`) and are kept on the group.
         """
         held = group.run
         if held is None or held[0] != stamp:
             geometry = group.geometry
             slot = geometry.instance_slot(self) if hasattr(geometry, 'instance_slot') else None
-            held = group.run = (stamp, None if slot is None else (group.key[1:], slot.pool, bool(geometry.solid)))
+            held = group.run = (stamp, None if slot is None else (group.key[1:], slot.pool, bool(geometry.solid)), slot)
         if held[1] is None:
             return None
         geometry = group.geometry
         return (held[1], None if selection is None else selection.variant_of_group(group),
-                geometry._front_face(group.members[0][1], bool(getattr(self, 'mirroredDraw', False))))
+                geometry._front_face(group.members[0][1], bool(getattr(self, 'mirroredDraw', False))),
+                self.groupZoneKey(group.members, group.key) if self._zones or self.lightScopes else None)
 
     def instanceRuns(self, groups: list, selection: Any, shader: Any, id_map: Optional[dict]) -> list[list]:
         """``groups`` in order, cut into the runs that are each drawn with one call; a group that has no neighbour to share state with is a run of itself"""
@@ -2498,9 +2499,9 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         from OpenGLContext.passes.instancing import (
             group_material_table, instance_counts, instance_matrices, pack_instance_buffer,
         )
-        slots = [group.geometry.instance_slot(self) for group in groups]
+        slots = [group.run[2] if group.run is not None else None for group in groups]
         pool = slots[0].pool if slots[0] is not None else None
-        if pool is None or any(slot is None or slot.pool is not pool for slot in slots):
+        if pool is None or any(slot is None or slot.released or slot.pool is not pool for slot in slots):
             return False
         first = groups[0]
         geom = first.geometry
