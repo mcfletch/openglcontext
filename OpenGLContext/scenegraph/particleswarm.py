@@ -13,7 +13,9 @@ own pool and its own draw.
 
 :class:`Swarms` is what a render pass keeps: each frame it takes the swarmable emitters out of the blended draws it is
 handed and puts a swarm in place of each group (:meth:`Swarms.gather`). A look gets a swarm once :data:`SWARM_MINIMUM`
-emitters of it are drawn in one frame, and keeps it from then on; a scene with fewer is drawn emitter by emitter.
+emitters of it are drawn in one frame, and keeps it from then on; a scene with fewer is drawn emitter by emitter. A pass
+that draws what it has gathered can name a lower number for additive looks, whose particles add the same in any order
+(:data:`ADDITIVE_SWARM_MINIMUM` is the one the GL pass gives).
 
 The particles in the air belong to the swarm, so they go on moving while the emitter that made them is out of view, and an
 emitter's ``burst_at`` particles join the swarm at its next draw. A swarm is drawn once, at the mean depth of the emitters it
@@ -33,10 +35,13 @@ from OpenGLContext.events import systemtime
 from OpenGLContext.scenegraph.particles import SWARM_FIELDS, ParticleEmitter
 from OpenGLContext.scenegraph.particlesim import MAX_STEP, StepClock
 
-__all__ = ['SWARM_MINIMUM', 'Swarm', 'Swarms', 'swarms_of']
+__all__ = ['ADDITIVE_SWARM_MINIMUM', 'SWARM_MINIMUM', 'Swarm', 'Swarms', 'swarms_of']
 
 #: How many emitters of one look a frame draws before they are drawn as a swarm.
 SWARM_MINIMUM = 4
+
+#: How many emitters of an additive look the GL pass draws before they are a swarm: their particles add the same in any order.
+ADDITIVE_SWARM_MINIMUM = 2
 
 
 def _length(vector: np.ndarray) -> float:
@@ -175,8 +180,10 @@ class Swarm(ParticleEmitter):
 class Swarms:
     """The swarms of one render pass, by look."""
 
-    def __init__(self, minimum: int = SWARM_MINIMUM) -> None:
+    def __init__(self, minimum: int = SWARM_MINIMUM, additive_minimum: Optional[int] = None) -> None:
         self.minimum = int(minimum)
+        #: How many emitters of an additive look are drawn before they are a swarm: ``minimum`` where it is not given.
+        self.additive_minimum = self.minimum if additive_minimum is None else min(int(additive_minimum), self.minimum)
         self._swarms: dict[tuple[Any, ...], Swarm] = {}
 
     def __len__(self) -> int:
@@ -196,7 +203,7 @@ class Swarms:
         for key, found in groups.items():
             swarm = self._swarms.get(key)
             if swarm is None:
-                if len(found) < self.minimum:
+                if len(found) < (self.additive_minimum if members[found[0]][0].blending == 'additive' else self.minimum):
                     continue
                 swarm = self._swarms[key] = Swarm(key, members[found[0]][0], sum(int(members[i][0].maxParticles) for i in found))
             swarm.gather([members[i] for i in found])
@@ -207,7 +214,7 @@ class Swarms:
         """``records`` (the pass's ``(index, (key, modelview, matrix, volume, path, node))`` pairs of blended draws) with the
         emitters of each swarm replaced by one record of the swarm, at the mean of their depths."""
         pairs = [pair for pair in records if hasattr(pair[1][5], 'swarmKey')]
-        if len(pairs) < self.minimum and not self._swarms:
+        if len(pairs) < self.additive_minimum and not self._swarms:
             return records
         formed = self.form([(pair[1][5], pair[1][4]) for pair in pairs])
         if not formed:
@@ -220,7 +227,7 @@ class Swarms:
     def gather_nodes(self, entries: list[tuple[Any, Any, Any]]) -> list[tuple[Any, Any, Any]]:
         """``entries`` (a pass's ``(shape, path, node)`` of layer nodes) with the emitters of each swarm replaced by one entry of the swarm."""
         found = [(index, entry) for index, entry in enumerate(entries) if hasattr(entry[2], 'swarmKey')]
-        if len(found) < self.minimum and not self._swarms:
+        if len(found) < self.additive_minimum and not self._swarms:
             return entries
         formed = self.form([(entry[2], entry[1]) for _index, entry in found])
         if not formed:
@@ -242,9 +249,9 @@ class Swarms:
         return index, (sort, placed, matrix, volume, path, swarm)
 
 
-def swarms_of(holder: Any) -> Swarms:
-    """The :class:`Swarms` kept on ``holder``, a render pass, made on first use."""
+def swarms_of(holder: Any, additive_minimum: Optional[int] = None) -> Swarms:
+    """The :class:`Swarms` kept on ``holder``, a render pass, made on first use with ``additive_minimum`` for its additive looks."""
     held = getattr(holder, '_swarms', None)
     if held is None:
-        held = holder._swarms = Swarms()
+        held = holder._swarms = Swarms(additive_minimum=additive_minimum)
     return held

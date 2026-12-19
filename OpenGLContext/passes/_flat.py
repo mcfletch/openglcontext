@@ -56,7 +56,7 @@ from OpenGLContext.debug.logs import getTraceback
 from OpenGLContext.passes.renderfailures import describe
 from OpenGLContext.passes.uploadbudget import DEFAULT_MILLISECONDS
 from OpenGLContext.passes.shapedraw import frame_allows, plan_run
-from OpenGLContext.scenegraph.particleswarm import swarms_of
+from OpenGLContext.scenegraph.particleswarm import ADDITIVE_SWARM_MINIMUM, swarms_of
 from OpenGLContext.passes.variantdraw import VariantSelection
 from OpenGLContext.passes.walklooks import WalkLooks
 from OpenGLContext.passes.instancing import winding_signs
@@ -1620,7 +1620,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         if not transparent:
             return
         if id_map is None:
-            transparent = swarms_of(self).gather(transparent)
+            transparent = swarms_of(self, ADDITIVE_SWARM_MINIMUM).gather(transparent)
         self.forgetOpaqueDepth()
         self.stats.transparent += len(transparent)
         self.stats.draws += len(transparent)
