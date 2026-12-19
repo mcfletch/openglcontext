@@ -68,20 +68,16 @@ def render_vulkan(children, **named):
     return image, errors + layer.messages
 
 
-def where_drawn(name):
-    """The size and the context a case is drawn in, and its definition's fields."""
-    made = scenes.CONTEXTS.get(name)
-    return {'size': scenes.SIZES.get(name, scenes.SIZE), 'base': made() if made is not None else None,
-            **scenes.DEFINITIONS.get(name, {})}
+where_drawn = parity.where_drawn
 
 
 def accepted_path(name):
     return os.path.join(ACCEPTED_DIRECTORY, name.replace(' ', '_') + '.png')
 
 
-@pytest.mark.parametrize('name', sorted(set(parity.CASES) - set(ACCEPTED_ON_VULKAN)))
+@pytest.mark.parametrize('name', parity.by_case(sorted(set(parity.CASES) - set(ACCEPTED_ON_VULKAN))))
 def test_the_picture_matches_desktop_gl(name):
-    desktop, desktop_errors = parity.render('gl', parity.CASES[name](), software=True, **where_drawn(name))
+    desktop, desktop_errors = parity.desktop_picture(name)
     vulkan, vulkan_errors = render_vulkan(parity.CASES[name](), **where_drawn(name))
     assert not desktop_errors, 'the desktop render logged errors: %s' % (desktop_errors,)
     assert not vulkan_errors, 'the Vulkan render logged errors: %s' % (vulkan_errors[:5],)
