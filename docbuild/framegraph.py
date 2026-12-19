@@ -107,6 +107,8 @@ CATALOGUE: tuple[Entry, ...] = (
        ['occlusion samples']),
     _e('occlusion-filter', 'Occlusion filter', 'screen', 'guide/reflections', ['ao_resolve:resolve_fragment'], ['depth', 'gbuffer', 'occlusion samples'], ['occlusion']),
     _e('occlusion-apply', 'Occlusion apply', 'screen', 'guide/reflections', ['ao_apply:apply_fragment'], ['lit colour', 'gbuffer', 'occlusion'], ['lit colour']),
+    _e('screen-apply', 'Reflection and occlusion apply', 'screen', 'guide/reflections', ['screen_apply:apply_fragment'],
+       ['lit colour', 'gbuffer', 'reflections', 'occlusion'], ['lit colour'], 'one draw in place of the reflection and occlusion applies'),
     _e('fog-grid', 'Fog grid', 'media', 'guide/media', ['webgpufog.apply'], ['depth', 'lights', 'ray scene', 'environment'], ['fog cells'], 'two compute dispatches'),
     _e('fog-apply', 'Fog apply', 'media', 'guide/media', ['fog_apply:apply_fragment'], ['lit colour', 'depth', 'fog cells'], ['lit colour']),
     _e('motion', 'Motion', 'present', 'guide/geometry', ['webgpupass.encode_motion'], ['depth'], ['motion'], 'drawn only where a shape moved on its own'),
