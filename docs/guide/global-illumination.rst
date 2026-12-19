@@ -119,6 +119,13 @@ step: 28 frames at 0.08 and 22 at 0.1. Where nothing changes there is no step to
 still the frames go on being averaged evenly, a new one weighing :math:`1/(n+1)` after :math:`n` still frames, down to a least weight of
 :math:`1/64` for the filter and :math:`1/256` for the cache.
 
+Both are held in half floats, whose step is :math:`2^{-10}` of the power of two below the value: about 1/1000 of it. A frame
+:math:`d` from the held value :math:`v` at weight :math:`w` moves it by :math:`w d`, which is less than half a step, about :math:`v/2048`,
+once :math:`d` is under :math:`v/(2048 w)`: 3 per cent of the value for the filter and 12 per cent for the cache. Rounded to the nearest half
+float, the texel would stay where its first frames put it. It is stored rounded down or up at random instead, up with probability equal to the fraction of the step
+it lies above the half float below (``shaders/slang/_half_rounding.slang``), so it moves by :math:`w d` on average and settles on the mean of
+its frames. The rounded value is a half float already, so a device that truncates when it converts gives the same result.
+
 ``gi_filter.py`` applies the engine's two draws and its accumulation to a flat patch whose light is :math:`F = 0.19`.
 
 .. literalinclude:: examples/gi_filter.py
@@ -829,9 +836,10 @@ direct light switch at once and the bounce follow.
 
 The cache has a cost of its own: 393,216 rays a frame, four for each face of each probe. On a GeForce RTX 3060 Ti the four rays cost 0.2 to
 0.3 ms a frame more than one (``VeachBidir`` at 1920 by 1080, a frame of 15.4 ms with one and 15.65 with four). It is a world-space structure, so a hit that no pixel showed has light,
-and a pixel far from the eye can skip its rays. Cells of 1 m are a bias. A box of 8 m lit through a hole settles to 1.12 of the radiosity, the pixels tracing their own rays. Read from the cache at every pixel it is
-1.28 with cells of 1 m and 1.62 with cells of 2 m, most of the excess in the corners, where the nearest probes stand in the walls. The reference
-trace gives 0.93 (vk-gi2 measurement). The cell size changes the volume the same
+and a pixel far from the eye can skip its rays. Cells of 1 m are a bias. A probe stands at the centre of its cell, so beside a wall it is half a cell nearer to everything the room
+sends than the wall is, and gives the wall more light than the wall receives. A box of 8 m lit through a hole settles to 1.21 of the
+radiosity, the pixels tracing their own rays. Read from the cache at every pixel it is 1.41 with cells of 1 m and 1.79 with cells of 2 m,
+most of the excess in the corners. The reference trace gives 0.96. The cell size changes the volume the same
 393,216 rays cover. The window is 32 cells across and 16 high. At the least cell (0.25 m) it spans 8 m by 4 m by 8 m, and at the greatest
 (16 m) it spans 512 m by 256 m by 512 m. A small cell resolves a small patch of light over a short range, and a large cell covers a long range coarsely.
 
@@ -861,7 +869,7 @@ The measured outcomes, with the sources:
      - 2.3 to 5.6 levels of 255 at 1920 by 1080 (flat ambient 52 to 70)
      - vk-garden, 2026-12-07
    * - Box lit through a hole, settled, cells of 1 m and 2 m
-     - 1.12 settled; the cache alone 1.28 and 1.62 of the radiosity (reference 0.93)
+     - 1.21 settled; the cache alone 1.41 and 1.79 of the radiosity (reference 0.96)
      - ``plans/RT-REALTIME-PARITY.md``, 2026-12-19
    * - Screen-space bounce light, GL, 4K
      - 6.4 ms over the HDR wrap

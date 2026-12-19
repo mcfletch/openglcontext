@@ -73,6 +73,7 @@ float3 cosine_direction(float3 n, float2 u) {
 }
 
 #include "_gi_cache.slang"
+#include "_half_rounding.slang"
 
 // A surface point the bounce light shades: only what its diffuse light is made of.
 struct GiPoint {
@@ -473,7 +474,8 @@ float4 cache_at(float2 clip) {
     }
     // A probe whose rays meet the backs of surfaces is inside geometry, which its alpha says to the lookups.
     float4 sample = float4(gathered_light(gathered, axis), 1.0 - behind / float(CACHE_RAYS));
-    return kept ? lerp(old, sample, gi_view.before.w) : sample;
+    // The blend moves a settled probe by less than a half float's step, so it is rounded to keep it on average.
+    return kept ? rounded_for_half(lerp(old, sample, gi_view.before.w), uint2(texel), uint(ssr.params.z)) : sample;
 }
 
 [shader("compute")]

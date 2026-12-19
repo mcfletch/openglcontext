@@ -1178,7 +1178,9 @@ How it is drawn, each frame of one view:
   heaviest one a ray from the point reaches with nothing in between, and take no light from the cache where none is reached: a probe above
   a ceiling weighs most for the top of a wall below it, and holds the dark of the space above. A cell the window takes in starts afresh. The first frames of a cache are averaged evenly, and later ones weigh 0.1;
   where the window stays where it is and the ray scene and the lights stay as they are, the frames after the 40th are averaged evenly again,
-  down to 1/256, which takes the grain of the probes out of a still view (``webgpuraygi.cache_blend``).
+  down to 1/256, which takes the grain of the probes out of a still view (``webgpuraygi.cache_blend``). The cache and the filter's history
+  are half floats, and a blend that small moves a texel by less than a half float's step: each is stored rounded down or up at random, so
+  that it moves by the blend on average and a still view settles on the mean of its frames (``shaders/slang/_half_rounding.slang``).
 * A pixel more than ``rayTracedGIFar`` metres from the eye sends no ray: it takes the cache's light where it is, to the cache's resolution.
 * The rays are filtered by two draws over their neighbours, the first over the 5 x 5 pixels about a pixel and the second over
   the 5 x 5 three pixels apart, each weighing a neighbour that was traced by its distance and by its depth and normal against the pixel's.
@@ -1310,10 +1312,11 @@ Limits:
   within 4 per cent after 400. The light of a wall that is removed fades over a few tens of frames.
   ``framesToConverge()`` asks for the 400. A scene whose surfaces reflect more than that takes longer, and a picture drawn with fewer
   frames is darker than the one it settles to. In a box of 8 m lit through a hole, with the cache's cells of 1 m, the light of the walls
-  the sun does not reach settles at 1.12 of the box's radiosity, and the reference trace at 0.95. Read from the cache alone at every
-  pixel, as a pixel past ``rayTracedGIFar`` is, it is 1.28 with cells of 1 m and 1.62 with cells of 2 m: the probes nearest a corner
-  stand in the walls, and the lookup takes the light of probes a cell away, which see more of the room than the corner does. The
-  floor of that box is at 1.13 of its radiosity in the middle and 1.55 in the corners.
+  the sun does not reach settles at 1.21 of the box's radiosity, and the reference trace at 0.96. Read from the cache alone at every
+  pixel, as a pixel past ``rayTracedGIFar`` is, it is 1.41 with cells of 1 m and 1.79 with cells of 2 m: a probe stands at the centre
+  of its cell, half a cell nearer than a wall beside it to everything the room sends, and in a corner the lookup takes probes a cell
+  away, which see more of the room than the corner does. The floor of that box is at about 1.2 of its radiosity in the middle, where it
+  is 10 levels of 255 and a level is a tenth of it, and about 2 in the corners.
 * Light that comes from a small bright patch, such as the sunlit square of that box's floor, is met by few rays. A view that moves sees it
   vary from frame to frame; a still view averages it as it settles.
 * ``tests/unit/test_vulkan_ray_gi.py`` solves the radiosity of boxes of diffuse patches (an open top under a flat sky, a hole the sun comes through, a glowing patch) and compares the

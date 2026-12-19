@@ -4,7 +4,9 @@
 pixel takes its neighbours weighted by their distance, depth and normal, and the result is blended with the frame before, found
 where the surface was, within the range of the samples around it.  The first frames of a view are averaged evenly, later ones
 weigh :data:`NEW_FRAME`, and in a view whose camera and scene stay as they are the frames go on being averaged evenly, down to
-:data:`SETTLED_FRAME` a frame (:func:`frame_weight`).  Traced occlusion (:mod:`~OpenGLContext.passes.webgpurayocclusion`) and traced global illumination
+:data:`SETTLED_FRAME` a frame (:func:`frame_weight`).  The history is a half float, whose step is larger than what a frame at that weight
+moves it once it is close to what the rays find; it is stored rounded up or down at random so that it moves by the weight on average
+(``shaders/slang/_half_rounding.slang``), and a still view settles on the mean of its frames.  Traced occlusion (:mod:`~OpenGLContext.passes.webgpurayocclusion`) and traced global illumination
 (:mod:`~OpenGLContext.passes.webgpuraygi`) are filtered by it.  It names no graphics API.
 """
 from __future__ import annotations
@@ -20,7 +22,7 @@ from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
 from OpenGLContext.render.device import Device, Frame, Texture, TextureFormat, TextureUsage
 
-__all__ = ['NEW_FRAME', 'RESOLVE_BYTES', 'SETTLE', 'SETTLED_FRAME', 'Guides', 'RayFilter', 'RayGuide', 'frame_weight', 'guide_of', 'resolve_block']
+__all__ = ['FRAME_NUMBERS', 'NEW_FRAME', 'RESOLVE_BYTES', 'SETTLE', 'SETTLED_FRAME', 'Guides', 'RayFilter', 'RayGuide', 'frame_weight', 'guide_of', 'resolve_block']
 
 #: The bytes of the filter's uniform block: two matrices and two vectors.
 RESOLVE_BYTES = 2 * 64 + 2 * 16
@@ -46,17 +48,23 @@ def frame_weight(age: int, still: int) -> float:
 _USAGE =TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
 
 
+#: The frame numbers the rounding of the history is drawn from, which a float holds exactly.
+FRAME_NUMBERS = 1 << 24
+
+
 def resolve_block(drawn: np.ndarray, eye_to_previous: Optional[np.ndarray], size: tuple[int, int], weight: float,
-                  stride: int = 1, accumulate: bool = True) -> bytes:
+                  stride: int = 1, accumulate: bool = True, number: int = 0) -> bytes:
     """The filter's uniform block for a frame ``size`` pixels, drawn with the row-vector projection ``drawn``.
 
     ``eye_to_previous`` takes the eye of this frame to the clip of the frame before, None where there is none, and
     ``weight`` is what this frame weighs against it.  ``stride`` is the pixels between the neighbours a draw takes and
-    ``accumulate`` whether it blends its result with the frame before, for the modules that take them.
+    ``accumulate`` whether it blends its result with the frame before, for the modules that take them.  ``number`` is the frame's
+    number, from which the shader draws the rounding of the history it stores (``shaders/slang/_half_rounding.slang``), taken modulo
+    :data:`FRAME_NUMBERS`.
     """
     previous = np.identity(4) if eye_to_previous is None else eye_to_previous
     return (webgpuscene.matrix_bytes(webgpuscene.inverse_of(np.asarray(drawn, dtype=np.float64))) + webgpuscene.matrix_bytes(previous)
-            + np.array([(1.0 / size[0], 1.0 / size[1], 0.0, 0.0),
+            + np.array([(1.0 / size[0], 1.0 / size[1], float(int(number) % FRAME_NUMBERS), 0.0),
                         (0.0 if eye_to_previous is None else 1.0, weight, float(stride), 1.0 if accumulate else 0.0)], dtype=np.float32).tobytes())
 
 
@@ -211,7 +219,8 @@ class RayFilter:
             assert target is not None
             # A draw before the last leaves the pixels' own light to the frame before, which only the last reads.
             inputs = (guide, source, previous, previous_guide if previous_guide is not None else guide) if self._guided and guide is not None else (depth, gbuffer.normal, gbuffer.surface, source, previous)
-            self._resolves[number].run(frame, (target,), resolve_block(drawn, eye_to_previous, size, weight, stride, last), inputs)
+            self._resolves[number].run(frame, (target,), resolve_block(drawn, eye_to_previous, size, weight, stride, last, self._age),
+                                         inputs)
             source = target
         self._camera, self._serial = camera, serial
         self._age += 1

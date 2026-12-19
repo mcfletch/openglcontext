@@ -14,11 +14,12 @@
 [[vk::binding(4, 1)]] SamplerState linear_sampler;
 
 #include "_fullscreen.slang"
+#include "_half_rounding.slang"
 
 struct Resolve {
     float4x4 inverse_projection;   // eye from clip, for the projection the frame was drawn with
     float4x4 eye_to_previous;      // eye of this frame to the clip of the frame before
-    float4 sizes;                  // xy: one texel of the scene
+    float4 sizes;                  // xy: one texel of the scene, z: the frame's number, which the store's rounding is drawn from
     float4 history;                // x: 1 where there is a frame before, y: the weight of the new frame
 };
 
@@ -99,7 +100,7 @@ float4 resolve_fragment(Screen input) : SV_Target {
         // The frame before is held to the mean and spread of the 3 x 3 rays about the pixel: what the surface has changed to is what they say.
         float4 spread = HISTORY_SIGMAS * sqrt(max(moment / max(near, 1.0) - mean * mean, float4(0.0))) + 0.02;
         earlier = clamp(earlier, mean - spread, mean + spread);
-        filtered = lerp(earlier, filtered, resolve.history.y);
+        filtered = rounded_for_half(lerp(earlier, filtered, resolve.history.y), uint2(pixel), uint(resolve.sizes.z));
     }
     return filtered;
 }

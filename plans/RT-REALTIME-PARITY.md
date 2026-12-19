@@ -223,6 +223,19 @@ to 1.3, Classroom, VeachAjar and Bathroom2 at 0.65 to 0.67, LivingRoom 1.37, Dra
   (0.85). GL with the grid against the references: Kitchen 1.01, LivingRoom2 0.99, CornellBox 1.28, BreakfastRoom 0.99, Classroom 1.30,
   BmwM6 1.38, VintageCar 1.48. VeachBidir is black and Spaceship (0.45) and CoffeeMaker (0.56) dark: their light is small, bright
   emitters that a capture face of 64 texels mostly misses. Vulkan makes such shapes lights (`emissiveLights`); GL has no counterpart.
+- The filter's history and the cache are half floats, and their least blends (1/64 and 1/256) moved a texel by less than a half float's
+  step once it was within 3 and 12 per cent of what its frames found: each froze where its first frames put it, and those depend on what the
+  scene had built by then, so `--rays` drew BreakfastRoom and Classroom2 differently each run (13 to 44 per cent of pixels). Both are now
+  stored rounded down or up at random (`_half_rounding.slang`), so they move by the blend on average: two runs differ in under 0.6 per cent of
+  pixels. The rounding is to a half float in the shader, since lavapipe truncates when it converts. A box of glowing walls of albedo 0.8
+  settles at 0.92 of its radiance (0.89 frozen), and 0.6 at 0.994 (0.982).
+- Unfrozen, the box lit through a hole reads 1.21 (rays) and 1.41 and 1.79 (the cache alone, cells of 1 m and 2 m): the frozen 1.12,
+  1.28 and 1.62 had been held down by the freeze, and the reference trace is 0.96. The test bounds are 1.25 and 1.45. A probe at its
+  cell's centre is half a cell into the room from the wall it lights, where everything the room sends is nearer.
+- Tried and taken out: measuring each face just short of the side of its cell behind it, a lookup interpolating where the faces were
+  measured. The box went to 1.17 and 1.31 (2 m cells 1.90) and Classroom from 0.72 to 0.86 of its reference, but CornellBox, a 2 m room
+  on the cell boundaries, from 1.01 to 0.85 where the reference trace gives 1.02; testing the setback for a surface in between with the
+  shadow or the seen mask left it at 0.85. The cause was not found.
 - Open: VeachBidir's walls lit only by the bounce are 0.5 to 0.7 of the reference: the metal insides of its two lamps reflect the emitter,
   which a panel light (`webgpuemitters`) does not carry, and a bounce ray's hit on metal takes no specular light. Bathroom, Kitchen and
   VeachMis are brighter than their references around their windows and on VeachMis's back wall. The references are square or wider than the

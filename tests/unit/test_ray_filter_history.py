@@ -142,3 +142,28 @@ def test_a_still_view_keeps_its_light_where_the_rays_put_it(device, module, stri
     total = light.sum()
     centre = ((rows * light).sum() / total, (columns * light).sum() / total)
     assert centre == pytest.approx((HALF // 2, HALF // 2), abs=0.2), centre
+
+
+@MODULES
+def test_a_still_view_settles_on_what_its_rays_find_whatever_they_found_before(device, module, strides):
+    """The rays of a still view find 1.0 for a while and then 1.05: the light the filter holds settles at 1.05.
+
+    The filter's history is a half float, whose step near 1 is 1/1024.  A still view blends a frame in at 1/64, so a frame 0.05 from the history
+    moves it by less than that step: unless the history is rounded so that it moves by the blend on average, it stops short of what the rays find.
+    """
+    stand_in = device.create_texture(2 * HALF, 2 * HALF, TextureFormat.RGBA16_FLOAT, USAGE)
+    identity = np.identity(4)
+    filter = RayFilter(device, module, strides, guided=True)
+    try:
+        surface = guide(device, np.full((HALF, HALF), 5.0))
+        result = None
+        for number in range(700):
+            level = 1.0 if number < 100 else 1.05
+            frame = device.begin_frame()
+            result = filter.run(frame, stand_in, None, samples_texture(device, np.array([level, level, level, 1.0])), PROJECTION, identity,
+                                PROJECTION, 1, guide=surface, previous_guide=surface if number else None)
+            device.submit(frame)
+        light = device.read_texture(result).astype('d')[1:-1, 1:-1, :3].mean()
+    finally:
+        filter.release()
+    assert light == pytest.approx(1.05, abs=0.004), light
