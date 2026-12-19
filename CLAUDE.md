@@ -1793,12 +1793,12 @@ it pass (green). The test must genuinely exercise the new behavior and fail for 
 right reason before the implementation exists — a test that was never red proves
 nothing.
 
-### Coverage: 100%, or as near as is practical
+### Coverage: 100% on new code, 80-100% on existing code
 
-New code should be fully covered by tests. Aim for 100%; where a line is genuinely
-impractical to reach (a defensive branch that needs a broken GL driver, say),
-cover everything around it and leave the gap deliberate and explained, not
-accidental.
+New code is fully covered by tests. Where a line is genuinely impractical to
+reach (a defensive branch that needs a broken GL driver, say), cover everything
+around it and leave the gap deliberate and explained, not accidental. Existing
+code a change touches is held to 80-100%.
 
 ```bash
 /workspaces/OpenGL-dev/.venv/bin/python -m pytest --cov=OpenGLContext --cov-report=term-missing tests/
@@ -1935,8 +1935,8 @@ work under both, and one that genuinely asks GLFW about a window skips on
 Order-dependent GL failures are almost always **context/state pollution** between
 tests. The fix is better isolation, not weaker assertions: prefer the test harness
 that creates a **fresh window/GL context per test** (and tears it down), so no test
-inherits another's GL state. Run the *whole* suite (not just the files you touched)
-before declaring done.
+inherits another's GL state. Run the *whole* suite after a merge; before a
+commit, `--tier commit` (see *How much of the suite*, below).
 
 ### Asking for a GL context: `gl_context`
 
@@ -2061,7 +2061,7 @@ Scripts are categorized for appropriate testing:
 
 **All new functionality must have unit tests before a task is considered complete.**
 
-**Coverage goal:** 80-100% code coverage. Use coverage reports to identify uncovered lines and target new test cases accordingly:
+**Coverage goal:** 100% on new code, 80-100% on existing code (see *Coverage*, above). Use coverage reports to identify uncovered lines and target new test cases accordingly:
 
 ```bash
 /workspaces/OpenGL-dev/.venv/bin/python -m pytest --cov=OpenGLContext --cov-report=term-missing tests/
@@ -2079,7 +2079,7 @@ Unit tests should:
 
 3. **Verify outputs** - Assert on actual behavior/output, not just that code didn't crash.
 
-4. **Run independently** - Tests should run without requiring a GUI or OpenGL context when possible. Use mock objects for context-dependent code.
+4. **Run independently** - Logic that needs no GL is hoisted into a plain object and tested without a context; code that draws is tested on a real one through `gl_context`.
 
 5. **Review for refactoring** - After tests pass, review for opportunities to create fixtures or helper functions to reduce duplicate code.
 
