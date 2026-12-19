@@ -333,6 +333,14 @@ class TestBuildScenegraph:
         inst.buildScenegraph(scene)
         assert inst.gltf_exposure == 0.5                   # metered on a black backdrop
 
+    def test_an_exposure_given_is_the_one_drawn_in_place_of_the_meters(self):
+        inst = _inst()
+        self._prep(inst, no_cameras=True, background='none', exposure=1.25)
+        scene = _fake_scene()
+        scene.exposure = 0.5
+        inst.buildScenegraph(scene)
+        assert inst.gltf_exposure == 1.25
+
 
 class TestSetupAnimation:
     def test_no_animations_leaves_no_player(self):

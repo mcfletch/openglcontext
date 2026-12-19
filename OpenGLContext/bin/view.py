@@ -292,6 +292,9 @@ def build_parser(prog: str = 'oglc-view') -> argparse.ArgumentParser:
                              'bulb). Repeat for more lamps')
     parser.add_argument('--ibl-intensity', type=float, metavar='SCALE',
                         help='scale the analytic-sky ambient/IBL contribution')
+    parser.add_argument('--exposure', type=float, metavar='SCALE',
+                        help='draw a glTF scene at this camera exposure (a multiplier on its '
+                             'light) in place of the one its light meter sets')
     parser.add_argument('--environment', metavar='PREFIX|HDR|NAME',
                         help='image-based environment: a cubemap face prefix '
                              '(<PREFIX>{RT,LF,UP,DN,FR,BK}.jpg), an equirectangular '

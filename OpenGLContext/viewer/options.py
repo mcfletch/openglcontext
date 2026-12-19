@@ -111,6 +111,8 @@ class ViewerOptions:
     shadows: Optional[bool] = None
     #: Scale on the analytic-sky ambient contribution.
     ibl_intensity: Optional[float] = None
+    #: The camera exposure a glTF scene is drawn at, in place of the one its light meter sets; None meters it.
+    exposure: Optional[float] = None
     #: Image-based environment: a cubemap face prefix, an equirectangular
     #: Radiance ``.hdr``, or a bundled HDRI name.  Reflected by metals and
     #: drawn as the skybox.

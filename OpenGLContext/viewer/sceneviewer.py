@@ -726,10 +726,18 @@ class SceneViewerMixin( CaptionMixin,
         A baked scene's document may give the exposure its lightmaps are metered
         to (the glTF scene's ``extras.OGLC_exposure``); that applies whatever the
         backdrop, since the light it holds is the scene's own.
+
+        An exposure the options give (``--exposure``) is drawn in place of the
+        metered one: a picture compared with one shot at a known exposure.
         """
         metered = float(getattr(scene, 'exposure', 1.0))
         baked = getattr(scene, 'baked_exposure', None)
-        self.gltf_exposure = (metered if self.options.background == 'none' else 1.0) * (baked or 1.0)
+        given = getattr(self.options, 'exposure', None)
+        if given is not None:
+            camera = float(given)
+        else:
+            camera = metered if self.options.background == 'none' else 1.0
+        self.gltf_exposure = camera * (baked or 1.0)
         self.gltf_scene_ambient = 0.0
 
     # -- the backdrop -----------------------------------------------------

@@ -248,6 +248,12 @@ environment is not occluded, so a floor indoors receives the whole sky above
 it: an interior under a sunlit sky reads brighter than its windows allow, and
 a studio panorama suits it better.
 
+A glTF scene drawn against black (``--background none``) is exposed by a light
+meter, which stops down a scene whose punctual lights would otherwise clip it.
+``--exposure SCALE`` draws it at that camera exposure instead, against any
+background: the multiplier on its light before the tone curve, for a picture
+compared with one shot at a known exposure.
+
 .. _viewer-window:
 
 The window
