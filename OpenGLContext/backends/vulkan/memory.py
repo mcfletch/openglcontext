@@ -15,7 +15,7 @@ import numpy as np
 
 __all__ = ['BLOCK_SIZE', 'Allocation', 'MemoryPool', 'Ranges']
 
-#: The size of a shared block; a resource of more than half of it has a block of its own.
+#: The size of a shared block once a kind of memory has grown to it; a resource of more than half of it has a block of its own.
 BLOCK_SIZE = 64 * 1024 * 1024
 
 
@@ -105,14 +105,21 @@ class MemoryPool:
 
     ``allocate_block(key, size)`` makes a block and ``free_block(handle)`` frees one.  One empty
     shared block of a kind is kept, so that a resource made and destroyed each frame allocates once.
+
+    The first shared block of a kind is ``first_block_size`` (a sixteenth of ``block_size`` unless given), and each one
+    made after it twice the one before, up to ``block_size``: a program with a few small resources of a kind holds a few
+    megabytes for them, and one with many reaches full blocks after a few.
     """
 
     def __init__(self, allocate_block: Callable[[Any, int], Any], free_block: Callable[[Any], None],
-                 block_size: int = BLOCK_SIZE) -> None:
+                 block_size: int = BLOCK_SIZE, first_block_size: Optional[int] = None) -> None:
         self._allocate_block = allocate_block
         self._free_block = free_block
         self.block_size = block_size
+        self.first_block_size = min(block_size, first_block_size or max(1, block_size // 16))
         self._blocks: dict[Hashable, list[_Block]] = {}
+        #: The size of the newest shared block of each kind.
+        self._grown: dict[Hashable, int] = {}
 
     @property
     def blocks(self) -> int:
@@ -129,12 +136,21 @@ class MemoryPool:
                     at = block.ranges.take(size, alignment)
                     if at is not None:
                         return Allocation(key, block.handle, at, size)
-        length = self.block_size if shared else size
+        length = self._next_shared(key, size) if shared else size
         block = _Block(self._allocate_block(key, length), length, shared)
         blocks.append(block)
         at = block.ranges.take(size, alignment)
         assert at is not None, 'a new block has room for what it was made for'
         return Allocation(key, block.handle, at, size)
+
+    def _next_shared(self, key: Hashable, size: int) -> int:
+        """The size of the next shared block of ``key``, which holds ``size`` bytes: twice the one before, up to :attr:`block_size`."""
+        before = self._grown.get(key)
+        length = self.first_block_size if before is None else min(self.block_size, 2 * before)
+        while length < size:
+            length = min(self.block_size, 2 * length)
+        self._grown[key] = length
+        return length
 
     def release(self, allocation: Allocation) -> None:
         """Give back an allocation; a block left empty is freed unless it is the one kept."""
@@ -154,3 +170,4 @@ class MemoryPool:
             for block in blocks:
                 self._free_block(block.handle)
         self._blocks.clear()
+        self._grown.clear()
