@@ -47,7 +47,7 @@ import numpy
 from OpenGLContext import frustum
 from OpenGLContext.move import navigationinfo
 from OpenGLContext import contextresources, lighting, renderoptions
-from OpenGLContext.passes import ibl, levelchoice, lightscope, materialpool
+from OpenGLContext.passes import ibl, levelchoice, lightchoice, lightscope, materialpool
 from OpenGLContext.passes.pickids import PickIds
 from OpenGLContext.passes.disposal import let_go
 from OpenGLContext.passes.framestate import FrameState
@@ -853,17 +853,6 @@ def presentFrame( context: Any ) -> Any:
     return context.SwapBuffers()
 
 
-def _lamp_distance(lamp: tuple[Any, Any, Any]) -> float:
-    """How far a bound light is from the camera, for choosing among more lights than slots:
-    nothing for a light with no place (a directional one), which is bound before any other."""
-    light_node, _path, matrix = lamp
-    location = getattr(light_node, 'location', None)
-    if location is None:
-        return -1.0
-    eye = numpy.append(numpy.asarray(location, dtype='d')[:3], 1.0) @ numpy.asarray(matrix, dtype='d')
-    return float(numpy.linalg.norm(eye[:3] / (eye[3] or 1.0)))
-
-
 class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, LayeringPassMixin, MultiviewPassMixin,
                 ProbeGridMixin, ZonesMixin, ClipPlanesMixin,
                 GeneratedTexturesMixin, ProjectorsMixin, SelectionMixin, SGObserver ):
@@ -1191,6 +1180,9 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             light_count += 1
         shader.set_num_lights(light_count)
 
+    #: The view, the lights and the ceiling the last :meth:`sceneLamps` chose among more lights than the ceiling for, and the indices of what it chose.
+    _nearestLamps: Optional[tuple[tuple[Any, ...], Any]] = None
+
     def sceneLamps(self, matrix: Any, ceiling: int) -> list[tuple[Any, Any, Any]]:
         """The scene's lights a frame binds, in slot order: ``(node, path, matrix)`` each
 
@@ -1203,12 +1195,21 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         (:meth:`~OpenGLContext.passes.lightclusterpass.ClusteredLightsMixin.listLights`);
         this is what a program without that binds.
         """
-        lamps: list[tuple[Any, Any, Any]] = [
-            (path[-1], path, dot(path.transformMatrix(), matrix))
-            for path in shading_lights(self.layerPaths(nodetypes.Light))]
-        if len(lamps) > ceiling:
-            lamps = sorted(lamps, key=_lamp_distance)[:ceiling]
-        return lamps
+        lights = self.lightSet() if hasattr(self, 'lightSet') else None
+        paths = shading_lights(self.layerPaths(nodetypes.Light)) if lights is None else lights.shading
+        if len(paths) <= ceiling:
+            return [(path[-1], path, dot(path.transformMatrix(), matrix)) for path in paths]
+        # The frame asks several times with the same view and the same lights: the nearest are worked out once.
+        stamp = (id(lights), None if lights is None else lights.revision, ceiling, numpy.asarray(matrix, dtype='d').tobytes())
+        held = getattr(self, '_nearestLamps', None)
+        if lights is not None and held is not None and held[0] == stamp:
+            chosen = held[1]
+        else:
+            chosen = lightchoice.nearest_lamps(
+                [getattr(path[-1], 'location', None) for path in paths],
+                numpy.array([path.transformMatrix() for path in paths], dtype='d'), matrix, ceiling)
+            self._nearestLamps = (stamp, chosen)
+        return [(paths[at][-1], paths[at], dot(paths[at].transformMatrix(), matrix)) for at in chosen]
 
     def maxLights(self, ceiling: int) -> int:
         """Lights to bind this frame.  The base pass uses all the shader has."""

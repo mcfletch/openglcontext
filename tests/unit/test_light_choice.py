@@ -144,3 +144,38 @@ class TestRecords:
 
     def test_no_lights_make_no_records(self):
         assert lightchoice.records([], []).shape == (0, lightclusters.RECORD_TEXELS, 4)
+
+
+class TestNearestLamps:
+    def reference(self, locations, matrices, view):
+        found = []
+        for location, matrix in zip(locations, matrices, strict=True):
+            if location is None:
+                found.append(-1.0)
+                continue
+            eye = np.append(np.asarray(location, dtype='d')[:3], 1.0) @ (matrix @ view)
+            found.append(float(np.linalg.norm(eye[:3] / (eye[3] or 1.0))))
+        return found
+
+    def scene(self, count, seed=3):
+        generator = np.random.default_rng(seed)
+        locations = [None if n % 97 == 0 else tuple(generator.uniform(-5, 5, 3)) for n in range(count)]
+        matrices = np.tile(np.eye(4), (count, 1, 1))
+        matrices[:, 3, :3] = generator.uniform(-80, 80, (count, 3))
+        view = np.eye(4)
+        view[3, :3] = generator.uniform(-20, 20, 3)
+        return locations, matrices, view
+
+    def test_the_nearest_come_first_as_one_by_one_distances_order_them(self):
+        locations, matrices, view = self.scene(1000)
+        expected = np.argsort(self.reference(locations, matrices, view), kind='stable')[:12]
+        assert lightchoice.nearest_lamps(locations, matrices, view, 12).tolist() == expected.tolist()
+
+    def test_a_light_with_no_place_comes_before_every_other(self):
+        locations, matrices, view = self.scene(200)
+        assert lightchoice.nearest_lamps(locations, matrices, view, 3).tolist()[:3] == [0, 97, 194]
+
+    def test_a_room_of_none_or_a_negative_one_chooses_none(self):
+        locations, matrices, view = self.scene(10)
+        assert len(lightchoice.nearest_lamps(locations, matrices, view, 0)) == 0
+        assert len(lightchoice.nearest_lamps(locations, matrices, view, -2)) == 0
