@@ -36,7 +36,7 @@ from OpenGLContext.scenegraph import nodepath,switch,boundingvolume,lod,lightgri
 from OpenGLContext.scenegraph import rendermodes
 from OpenGLContext.scenegraph import zone as zonenodes
 from OpenGLContext.scenegraph import bindable
-from OpenGLContext.passes import gbuffer, glstate, shapestate
+from OpenGLContext.passes import frameblocks, gbuffer, glstate, shapestate
 from OpenGLContext.render import targets as render_targets
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGLContext.arrays import (
@@ -1151,8 +1151,6 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         # the slots hold what a list cannot.
         listed = self.listLights(shader, matrix)
         lamps = self.sceneLamps(matrix, ceiling) if listed is None else listed.lamps
-        for slot, (light_node, _path, light_matrix) in enumerate(lamps):
-            configure_light_from_node(shader, slot, light_node, light_matrix)
         light_count = len(lamps)
         # Which light went into which slot, for the zones' per-draw light mask.
         bound = [light_node for light_node, _path, _matrix in lamps]
@@ -1172,13 +1170,17 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         self.shaderHeadlight = (self.hasHeadlight(light_count) and light_count < ceiling
                                 if listed is None else listed.headlight)
 
-        if self.shaderHeadlight:
-            # Directional along the view, given in eye space.
-            shader.set_light(light_count, light_type='directional',
-                             color=(1.0, 1.0, 1.0), direction=(0.0, 0.0, -1.0),
-                             intensity=1.0)
-            light_count += 1
-        shader.set_num_lights(light_count)
+        # The slots are written to the values together and the block is committed once.
+        with frameblocks.writing_lights(shader.flushDraws):
+            for slot, (light_node, _path, light_matrix) in enumerate(lamps):
+                configure_light_from_node(shader, slot, light_node, light_matrix)
+            if self.shaderHeadlight:
+                # Directional along the view, given in eye space.
+                shader.set_light(light_count, light_type='directional',
+                                 color=(1.0, 1.0, 1.0), direction=(0.0, 0.0, -1.0),
+                                 intensity=1.0)
+                light_count += 1
+            shader.set_num_lights(light_count)
 
     #: The view, the lights and the ceiling the last :meth:`sceneLamps` chose among more lights than the ceiling for, and the indices of what it chose.
     _nearestLamps: Optional[tuple[tuple[Any, ...], Any]] = None
