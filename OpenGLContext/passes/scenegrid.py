@@ -18,9 +18,10 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
+from OpenGLContext.passes import probegrid
 from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
 
-__all__ = ['MOST_PROBES', 'PER_FRAME', 'SPACING', 'GridLayout', 'SceneGrid', 'grid_layout']
+__all__ = ['MOST_PROBES', 'PER_FRAME', 'SPACING', 'GridLayout', 'SceneGrid', 'bias_for', 'grid_layout']
 
 #: The distance between probes in metres where the scene's box allows it.
 SPACING = 0.5
@@ -75,6 +76,15 @@ def grid_layout(minimum: Sequence[float], maximum: Sequence[float], spacing: flo
         (int(counts[0]), int(counts[1]), int(counts[2])), step / 2.0)
 
 
+def bias_for(spacing: float) -> float:
+    """The distance in metres a receiver is moved along its normal before a lookup in a grid of probes ``spacing`` apart.
+
+    :data:`~OpenGLContext.passes.probegrid.DEFAULT_BIAS` at :data:`SPACING`, and the same share of the spacing at any other: a
+    receiver near a wall, against probes spread farther apart, is otherwise lit by the probes behind the wall.
+    """
+    return probegrid.DEFAULT_BIAS * max(float(spacing), SPACING) / SPACING
+
+
 class SceneGrid:
     """The grid the pass holds for a scene: the same node while the scene keeps its box, so its probes keep their light."""
 
@@ -102,5 +112,5 @@ class SceneGrid:
         self._box = corners
         self._node = None if layout is None else LightProbeGrid(
             center=list(layout.center), size=list(layout.size), resolution=[float(n) for n in layout.resolution],
-            margin=layout.margin, probesPerFrame=PER_FRAME)
+            margin=layout.margin, probesPerFrame=PER_FRAME, bias=bias_for(2.0 * layout.margin))
         return self._node
