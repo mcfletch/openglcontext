@@ -368,6 +368,18 @@ another set. The table gives each variant's GPU time and its difference from ``b
 the cost of the setting it removed. A variant that fails prints ``FAILED`` and a row of dashes.
 With ``--passes`` each variant runs a second time with the GPU timestamps, and the passes and stages of each are listed after the table, so that the cost an ablation removes can be placed in a pass.
 
+Edits of the lit shader name a part of its work. Each ``end-`` edit ends the shader after a stage and writes a colour that depends on what the stage computed
+(``end-normal``: the material and the normal; ``end-lights``: the light loop; ``end-ambient``: the environment light; ``end-compose``: before the exposure), so the difference
+between two of them is the cost of the stage between. ``lights-walk`` leaves the light loop with no reflection lobes, ``no-shadow-reads`` gives every light a shadow factor of 1,
+``eager-shadows`` reads every shadow slot's map before the loop for every fragment, ``shadow-1tap`` reads one tap of each shadow map, ``no-ripple`` leaves out the water's ripple, and
+``no-zone-probes`` puts every draw outside every zone. ``const-modes`` and ``const-lightmap`` make the macros of the specular-glossiness, baked-light, volume-scatter, displayed and
+lightmap modes constants, and ``const-all`` makes those and ``no-ripple`` together, which is the work a program with none of them leaves out. ``prepass-auto`` runs
+``depthPrepassAuto`` (:ref:`depth-prepass-auto`), and the report gives the form it chose (``prepass_arm``) and what each form cost in its last trial (``prepass_costs``).
+
+With ``--passes`` on GL, the passes of a report also list the stretches of the frame no stage covers as ``gap A > B`` (the stamp before and the stamp after; ``frame start`` and
+``frame end`` at the ends) and their sum as ``unstamped``. A stretch is GPU time between two stamped stages: work the stage list does not name, or the GPU waiting for the CPU
+to submit the next stage.
+
 .. code-block:: console
 
    $ python scripts/frame_bench.py ablate --town DIR --cameras fields
