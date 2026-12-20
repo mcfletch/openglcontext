@@ -1137,19 +1137,21 @@ class ZonesMixin(PassResources):
         return True
 
     def drawCubeBatch(self, centres: Sequence[Any], size: int, frames: Sequence[Any],
-                      lighting: Any) -> Optional[np.ndarray]:
+                      lighting: Any, depths: Optional[Sequence[Any]] = None) -> Optional[np.ndarray]:
         with self.shadowsAround(centres, frames):
-            return self._drawCubeBatch(centres, size, frames, lighting)
+            return self._drawCubeBatch(centres, size, frames, lighting, depths)
 
     def _drawCubeBatch(self, centres: Sequence[Any], size: int, frames: Sequence[Any],
-                       lighting: Any) -> Optional[np.ndarray]:
+                       lighting: Any, depths: Optional[Sequence[Any]] = None) -> Optional[np.ndarray]:
         """The scene seen from each of ``centres``, drawn many faces to a submission: ``(N, 6, size, size, 3)`` radiance.
 
         The faces are views of one shared submission (:meth:`renderShared`), each in a tile of an atlas,
         as many to a submission as the driver has viewports, so the scene is walked once for sixteen faces
         where :meth:`drawCubeFaces` walks it for each. The radiance is as the pass writes it, the
-        camera's exposure not divided out. None where nothing could be drawn or the driver cannot share a
-        submission across views; the caller then draws a cube at a time.
+        camera's exposure not divided out. ``depths``, where given, holds one entry for each centre: a
+        :class:`~OpenGLContext.passes.zoneprobes.DepthCapture` given the planes of the projection and each
+        face's depth, read from its tile, or None for a centre that wants none. None where nothing could be
+        drawn or the driver cannot share a submission across views; the caller then draws a cube at a time.
         """
         from OpenGLContext import frustum as frustummodule
         from OpenGLContext.multiview.strategy import MultiviewCapabilities, ViewFrame
@@ -1171,6 +1173,11 @@ class ZonesMixin(PassResources):
         gathered = self.frameGather()
         near, far = self._captureDepth(template)
         projection = shadowmath.cube_projection(near, far)
+        wanted = list(depths) if depths is not None else [None] * len(centres)
+        for depth in wanted:
+            if depth is not None:
+                depth.near, depth.far = float(near), float(far)
+                depth.faces.clear()
         jobs = [(index, face) for index in range(len(centres)) for face in range(6)]
         out = np.zeros((len(centres), 6, size, size, 3), dtype=np.float32)
         active = self.activeFrame
@@ -1198,9 +1205,14 @@ class ZonesMixin(PassResources):
                 if not self._drawCubeViews(atlas, batch, lighting, template):
                     return None
                 image = np.asarray(atlas.texture.read(0, floats=True), dtype=np.float32)[..., :3]
+                distances = (atlas.target.read_depth(0, 0, *atlas.size)
+                             if any(wanted[index] is not None for index, _face in part) else None)
                 for slot, (index, face) in enumerate(part):
                     x, y = (slot % columns) * size, (slot // columns) * size
                     out[index, face] = image[y:y + size, x:x + size]
+                    depth = wanted[index]
+                    if depth is not None and distances is not None:
+                        depth.faces.append(distances[y:y + size, x:x + size].copy())
         finally:
             PBRMesh.reset_draw_state(self)
             shader.use(lit=True)
