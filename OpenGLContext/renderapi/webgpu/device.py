@@ -29,7 +29,7 @@ from OpenGLContext.render.device import (
 
 log = logging.getLogger(__name__)
 
-__all__ = ['ADAPTER_VARIABLE', 'WebGPUDevice', 'choose_adapter', 'is_hardware', 'is_software']
+__all__ = ['ADAPTER_VARIABLE', 'WebGPUDevice', 'choose_adapter', 'held_devices', 'is_hardware', 'is_software']
 
 #: Names the adapter: ``software``, ``hardware``, a backend, or text found in the device name, joined by ``:``.
 ADAPTER_VARIABLE = 'OPENGLCONTEXT_WEBGPU_ADAPTER'
@@ -732,6 +732,19 @@ def _check_buffer_map(device: Any) -> None:
 #: The devices that are open, which a loss reported in wgpu's log is told to.
 _OPEN: 'weakref.WeakSet[WebGPUDevice]' = weakref.WeakSet()
 _OPEN_LOCK = threading.Lock()
+#: The wgpu devices this process has made, until each is collected.
+_MADE: 'weakref.WeakSet[Any]' = weakref.WeakSet()
+
+
+def held_devices() -> int:
+    """The wgpu devices of this process that still hold the driver's device, and its memory.
+
+    A device closed by :meth:`WebGPUDevice.close` holds none, whether or not its Python object has been collected yet.
+    """
+    with _OPEN_LOCK:
+        made = list(_MADE)
+    # wgpu-py keeps the driver's handle in ``_internal`` until the device is released.
+    return sum(1 for device in made if getattr(device, '_internal', None) is not None)
 #: What a device says was the reason where the log gave none.
 _UNSAID = 'the driver reported the device lost'
 _LOST_PREFIX = 'The WGPU device was lost ('
@@ -830,6 +843,7 @@ class WebGPUDevice(Device):
         _watch_for_loss()
         with _OPEN_LOCK:
             _OPEN.add(self)
+            _MADE.add(self.wgpu)
         #: The shader modules made so far, by source: a module holds every entry point, so pipelines of one source share one.
         self._modules: dict[str, Any] = {}
         self._renderable: dict[TextureFormat, bool] = {}
@@ -1248,6 +1262,23 @@ class WebGPUDevice(Device):
             self.wgpu.destroy()
         except Exception:  # noqa: BLE001 a device that is already lost has nothing left to destroy
             log.debug('destroying the WebGPU device failed', exc_info=True)
+        self._release_native()
+
+    def _release_native(self) -> None:
+        """Give the driver the device and its queue back now.
+
+        wgpu-py's device and its queue refer to each other, so the last reference to a closed device frees neither: they
+        wait for a collection of the oldest generation, holding the device's memory (some 200 MB on a discrete GPU) until
+        then. ``_release`` is the call their finalisers make; it drops the queue, ends the cycle, and does nothing a second
+        time.
+        """
+        release = getattr(self.wgpu, '_release', None)
+        if release is None:
+            return
+        try:
+            release()
+        except Exception:  # noqa: BLE001 a device the driver already let go of has nothing to release
+            log.debug('releasing the WebGPU device failed', exc_info=True)
 
 
 class _SamplerHandle(Sampler):

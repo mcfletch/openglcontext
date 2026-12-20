@@ -1540,6 +1540,11 @@ languages, since the G-buffer and motion passes test depth equal against the col
 
 .. _webgpu-device-loss:
 
+Closing a device (``WebGPUDevice.close``, which a window system's ``release`` calls) destroys it and gives the driver
+its device and queue back at once, with their memory: some 200 MB on a discrete GPU, which wgpu-py would otherwise hold until the
+cycle collector next runs, since the device and its queue refer to each other.  ``held_devices()`` in
+``OpenGLContext.renderapi.webgpu.device`` counts the devices of the process that still hold the driver's.
+
 Device loss: wgpu-py reports a lost device (a GPU reset, a Direct3D 12 device removal) by logging ``DEVICE LOST!`` and then the reason on its ``wgpu``
 logger.  ``WebGPUDevice`` reads that logger.  The records name no device, so each open device treats a report as a suspicion and, at its next call
 or read of ``lost``, makes a 4-byte buffer: a lost device refuses it with ``Parent device is lost``, and that device sets ``lost`` to the reason and
