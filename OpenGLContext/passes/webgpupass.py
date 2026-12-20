@@ -1786,6 +1786,8 @@ class WebGPUPass:
         #: What chooses each LOD node's level, the paths it was last given, and a count that moves when they change.
         self._levels = levelchoice.LevelChoice(warm=True)
         self._levelled: list[Any] = []
+        #: The LOD nodes at those paths, which a shape of one of their levels is drawn alone under until the store holds it.
+        self._level_nodes: frozenset[Any] = frozenset()
         #: How many shapes the last frame left unbuilt, which the levels' warm-up waits on.
         self._unbuilt = 0
         self._level_generation = 0
@@ -3097,6 +3099,7 @@ class WebGPUPass:
             viewers.append(lod.viewer_for(platform, model_view, projection))
         if len(self._levelled) != len(walked.levelled) or any(a is not b for a, b in zip(self._levelled, walked.levelled, strict=True)):
             self._levelled, self._level_generation = list(walked.levelled), self._level_generation + 1
+            self._level_nodes = frozenset(path[-1] for path in self._levelled)
             self._level_stamp.forget()
             for path in self._levelled:
                 self._level_stamp.watch_path(path)
@@ -4705,8 +4708,8 @@ class WebGPUPass:
             elif static.kind != 'none' and not self.draws_nothing(shape):
                 if held_here and self.storable(static, shape):
                     if entry is None and holds_some and not loading and self._frames % HOLD_EVERY:
-                        if static.skin is not None:
-                            # A figure (a level of one that came into view) is drawn alone until the frame that holds it.
+                        if static.skin is not None or (self._level_nodes and any(node in self._level_nodes for node in path)):
+                            # A level that came into view (a figure's, or any shape under a LOD node) is drawn alone until the frame that holds it.
                             entries.append((shape, static, matrix, path))
                             bounded = bounded and static.bounded
                             continue
