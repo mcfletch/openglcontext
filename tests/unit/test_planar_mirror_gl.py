@@ -89,6 +89,12 @@ def test_the_mirror_shows_what_stands_behind_the_camera(render_scene):
     assert _red(frame) > 300
 
 
+def test_with_image_based_light_off_the_mirror_still_shows_what_stands_behind_the_camera(render_scene, env):
+    env.setenv('OPENGLCONTEXT_IBL', 'off')
+    frame = frames_of(render_scene, _room(), frames=3, size=SIZE)[-1]
+    assert _red(frame) > 300
+
+
 def test_switched_off_the_mirror_reflects_the_sky(render_scene, env):
     env.setenv('OPENGLCONTEXT_PLANAR_REFLECTIONS', '0')
     frame = frames_of(render_scene, _room(), frames=3, size=SIZE)[-1]

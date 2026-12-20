@@ -598,9 +598,12 @@ Limits
 - Transparent shapes are not drawn into any reflection.
 - A ``Billboard`` faces the main camera in a reflection too, as it is turned
   once a frame, toward the first view.
-- Where a mirror reflects nothing, it shows the environment probe. The probe is
-  the scene's HDR or cubemap sky where it has one, and a procedural one
-  otherwise, which a VRML97 ``Background``'s colours do not change.
+- Where a mirror reflects nothing, it shows what any other surface would reflect
+  there: the environment probe, and the light of a lightmap or a probe grid
+  where the scene has one. The probe is the scene's HDR or cubemap sky where it
+  has one, and a procedural one otherwise, which a VRML97 ``Background``'s
+  colours do not change. A mirror shows its reflection with image-based light
+  switched off (``OPENGLCONTEXT_IBL=off``) as with it on.
 - Sixteen mirror views per submission; more cost another submission.
 - On WebGPU each mirror view is a pass of its own, as under ``sequential``: ``reflectionViews`` of 0 means 2. Water is drawn and
   is a mirror (:ref:`webgpu-mirrors`, :ref:`webgpu-water`).

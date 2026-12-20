@@ -718,6 +718,22 @@ vec3 planarReflected(vec3 probe, vec3 N, float rough) {
 #endif
 }
 
+// The specular light a surface reflects, where ``surroundings`` is what it reflects of the environment,
+// a lightmap and the grids, and ``weight`` its split-sum reflectance. A mirror drawn with a probe reflects
+// the probe; one with a picture of the scene reflects the picture, and ``surroundings`` where the picture
+// has nothing; any other surface, ``surroundings``.
+vec3 mirrorReflected(vec3 surroundings, vec3 weight, vec3 N, float rough) {
+#if PBR_PLANAR_REFLECTION
+    if (hasMirrorProbe) { return mirrorProbeReflectance * mirrorProbeRadiance(N, rough) * weight; }
+    if (!hasPlanarReflection) { return surroundings; }
+    vec4 mirrored = planarSample(N, rough);
+    // The atlas holds colour already multiplied by the camera's exposure, which this term has yet to be.
+    return planarReflectance * mix(surroundings, mirrored.rgb / max(cameraExposure, 1e-6) * weight, mirrored.a);
+#else
+    return surroundings;
+#endif
+}
+
 // Fog: aerial perspective over terrain (mode 1, fogColor in linear light), or
 // a Fog node's curve (modes 2 and 3, fogColor as displayed). fogMode 0 is no
 // fog. See OpenGLContext/scenegraph/fog.py for the modes.
@@ -1531,11 +1547,10 @@ void shadeFragment() {
     ambDiffuse = envIrradiance(Nw) * albedo * (1.0 - metallic) * ao;
     // Only a surface that transmits diffuse light reads what arrives behind it.
     if (diffuseTransFactorEff > 0.0) irrBack = envIrradiance(-Nw);
+    vec2 ab = iblMode == 2 ? texture(brdfLUT, vec2(NdotV, roughness)).rg
+                           : envBRDFApprox(NdotV, roughness);
     if (iblMode != 0) {                // a probe (split-sum LUT) or the analytic sky
-        vec3 pre = planarReflected(
-            envRadiance(Rw, roughness) * mix(iblFill, 1.0, metallic), N, roughness);
-        vec2 ab = iblMode == 2 ? texture(brdfLUT, vec2(NdotV, roughness)).rg
-                               : envBRDFApprox(NdotV, roughness);
+        vec3 pre = envRadiance(Rw, roughness) * mix(iblFill, 1.0, metallic);
         iblSpecularWeight = F0 * ab.x + specF90 * ab.y;
         ambSpecular = pre * iblSpecularWeight * ao;
         if (retroEff > 0.0) {
@@ -1596,6 +1611,10 @@ void shadeFragment() {
             ambSpecular += probeGridReflected(gridWorld, Rw) * (F0 * pgAB.x + specF90 * pgAB.y) * ao;
         }
     }
+    // A mirror reflects its picture of the scene in place of the reflection worked out above, whatever
+    // the environment is, and that reflection where the picture has nothing; the picture is radiance
+    // the scene was drawn with, which no grid's normalisation scales.
+    ambSpecular = mirrorReflected(ambSpecular, (F0 * ab.x + specF90 * ab.y) * ao, N, roughness);
     // Diffuse transmission gives up some reflected-diffuse energy to a back-lit lobe
     // fed by the environment behind the surface (the punctual back lobe is added in
     // the light loop above; this is its image-based counterpart).
