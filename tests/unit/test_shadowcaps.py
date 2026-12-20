@@ -25,6 +25,12 @@ class TestTechniqueSelection:
         assert caps.has_texture_gather is True
         assert caps.has_cube_array is True
 
+    def test_the_layer_from_the_vertex_stage_comes_by_extension_or_version(self):
+        assert ShadowCapabilities.from_features(set(), (4, 5)).has_vertex_layer is False
+        assert ShadowCapabilities.from_features({'GL_ARB_shader_viewport_layer_array'}, (3, 3)).has_vertex_layer is True
+        assert ShadowCapabilities.from_features({'GL_AMD_vertex_shader_layer'}, (3, 3)).has_vertex_layer is True
+        assert ShadowCapabilities.from_features(set(), (4, 6)).has_vertex_layer is True
+
     def test_extension_name_without_gl_prefix(self):
         caps = ShadowCapabilities.from_features({'ARB_texture_cube_map_array'}, (3, 3))
         assert caps.has_cube_array is True

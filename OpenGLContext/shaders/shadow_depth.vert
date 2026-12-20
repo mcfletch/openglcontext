@@ -7,6 +7,13 @@
 // Also the depth pre-pass's program: pbr.vert computes the same value.
 invariant gl_Position;
 
+// SHADOW_LAYERS compiles the program that draws a point light's cube in one pass: each instance is drawn six times,
+// copy i into layer shadowLayerBase + i. The instance matrix is the caster's world matrix, and shadowViews[i] the view
+// of face i, so the product is what a face's own draw puts in its per-instance modelview.
+#ifndef SHADOW_LAYERS
+#define SHADOW_LAYERS 0
+#endif
+
 // Casters drawn with one multi-draw call read their light-space modelview from a record, found by gl_DrawID
 // (OpenGLContext/passes/depthruns.py). The pass defines PBR_DRAW_RECORDS as 1 where the driver has shader draw parameters.
 #ifndef PBR_DRAW_RECORDS
@@ -24,6 +31,10 @@ layout(location = 5) in mat4 aInstanceModelView;
 uniform mat4 modelViewMatrix;
 uniform mat4 projectionMatrix;
 uniform bool instancingEnabled;
+#if SHADOW_LAYERS
+uniform mat4 shadowViews[6];
+uniform int shadowLayerBase;
+#endif
 #if PBR_DRAW_RECORDS
 // Nine RGBA32F texels to a record (the lit program's layout); the modelview is the first four.
 uniform samplerBuffer drawRecords;
@@ -47,6 +58,11 @@ void main() {
     vec3 waveNormal = vec3(0.0, 1.0, 0.0);
     applyWave(position, waveNormal);
     vec4 eyePosition = mv * vec4(position, 1.0);
+#if SHADOW_LAYERS
+    int face = gl_InstanceID % 6;
+    eyePosition = shadowViews[face] * eyePosition;
+    gl_Layer = shadowLayerBase + face;
+#endif
     gl_Position = projectionMatrix * eyePosition;
     clipByPlanes(position);
 }

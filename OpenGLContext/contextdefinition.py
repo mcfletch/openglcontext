@@ -463,6 +463,13 @@ class ContextDefinition( node.Node ):
     #: (env: OPENGLCONTEXT_SHADOW_FAR_INTERVAL).
     shadowFarInterval = field.newField( "shadowFarInterval", "SFInt32", 1,
                                         lambda: int(renderoptions.env_number('OPENGLCONTEXT_SHADOW_FAR_INTERVAL', 1, integer=True)))
+    #: Draw the instanced casters of a point light with a radius into all six faces of its cube map by one instanced draw
+    #: that writes each copy's layer from the vertex stage, instead of one draw of them per face
+    #: (env: OPENGLCONTEXT_LAYERED_CUBE_SHADOWS). Takes effect for a driver with ``GL_ARB_shader_viewport_layer_array``
+    #: or OpenGL 4.6. See docs/shadows.rst.
+    layeredCubeShadows = field.newField(
+        "layeredCubeShadows", "SFBool", 1,
+        lambda: renderoptions.env_flag('OPENGLCONTEXT_LAYERED_CUBE_SHADOWS', True))
     #: The headlight, a white directional light along the view, where the scene
     #: binds no NavigationInfo: ``auto`` gives a VRML97 or X3D document one (X3D's
     #: default NavigationInfo) and a scene built in code one where it has no
@@ -860,6 +867,7 @@ class ContextDefinition( node.Node ):
                            'maximum': 1000.0, 'step': 10.0},
         'shadowFarInterval': {'label': 'Far shadow interval', 'minimum': 1,
                               'maximum': 4, 'step': 1},
+        'layeredCubeShadows': {'label': 'Point shadows in one pass'},
         'maximumLights': {'label': 'Lights', 'minimum': 0, 'maximum': MAX_SHADED_LIGHTS,
                           'step': 4},
         'bloom': {'label': 'Bloom'},
@@ -968,7 +976,7 @@ class ContextDefinition( node.Node ):
     #: Fields a settings screen shows under "Rendering", in the order they
     #: should read: the expensive things first, the diagnostics last.
     RENDERING_FIELDS = (
-        'shadows', 'shadowsSoft', 'shadowCascades', 'shadowDistance', 'shadowFarInterval',
+        'shadows', 'shadowsSoft', 'shadowCascades', 'shadowDistance', 'shadowFarInterval', 'layeredCubeShadows',
         'maximumLights',
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',

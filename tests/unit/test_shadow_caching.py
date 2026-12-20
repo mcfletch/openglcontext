@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from vrml.vrml97 import nodepath, nodetypes
 
+from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.passes.shadowmixin import ShadowMapMixin
 from OpenGLContext.passes.shadowcaps import ShadowCapabilities
 from OpenGLContext.passes import _flat, flatcore, shadowmath
@@ -1199,6 +1200,125 @@ class TestPointFacesCutFromTheCastersInReach(_PointReachRig):
 
         assert self.faces == []
 
+
+
+class _FakeCubeMap:
+    """A cube map that records the order in which its faces are cleared and its layers kept"""
+
+    def __init__(self, layers_ok=True):
+        self.events = []
+        self.layers_ok = layers_ok
+        self.texture = 5
+
+    def bind_face(self, *args):
+        self.events.append(('face', args[-2] if len(args) == 3 else args[0]))
+        return True
+
+    def keep_layers(self, _size=None):
+        self.events.append(('layers',))
+        return self.layers_ok
+
+    def unbind(self):
+        self.events.append(('unbind',))
+
+
+class TestLayeredCube:
+    """A point light's instanced casters are drawn into all six faces by one instanced draw, the rest face by face"""
+
+    def _mixin(self, pool, groups=('group',), singles=(), layered=True):
+        m = ShadowMapMixin()
+        m.frustum = None
+        m.shadow_cube_resolution = 256
+        m._shadow_caps = types.SimpleNamespace(has_vertex_layer=layered)
+        m.shader_program = types.SimpleNamespace(use_layered_depth=lambda: 9)
+        m._toRender_cache = pool
+        m._depthGrouping = lambda _casters: (list(groups), list(singles))
+        self.draws = []
+        m._renderDepth = lambda occ, view, _proj, grouping=None, layers=None: self.draws.append((list(occ), grouping, layers, view))
+        return m
+
+    @staticmethod
+    def _at(z):
+        moved = np.eye(4)
+        moved[3, :3] = (0.0, 0.0, z)
+        return _record(moved, AABoundingBox(center=(0, 0, 0), size=(1.0, 1.0, 1.0)), None)
+
+    def _render(self, m, smap, pool, slot=0, cube_array=False, reach=None):
+        return m._renderCubeFaces(smap, np.zeros(3), shadowmath.cube_projection(0.1, 50.0), slot, cube_array, reach, pool)
+
+    def test_the_groups_are_drawn_once_into_every_face_after_the_faces_are_cleared(self):
+        pool = [self._at(-3.0)]
+        m = self._mixin(pool)
+        smap = _FakeCubeMap()
+
+        assert self._render(m, smap, pool) is True
+
+        assert [e for e in smap.events if e[0] != 'unbind'] == [('face', f) for f in range(6)] + [('layers',)]
+        (occ, grouping, layers, _view), = self.draws
+        assert occ == [] and grouping == (['group'], [])
+        assert layers[0].shape == (6, 4, 4) and layers[1] == 0
+
+    def test_a_cube_in_an_array_writes_the_layers_of_its_own_slot(self):
+        pool = [self._at(-3.0)]
+        m = self._mixin(pool)
+
+        self._render(m, _FakeCubeMap(), pool, slot=2, cube_array=True)
+
+        assert self.draws[0][2][1] == 12
+
+    def test_a_single_is_drawn_into_the_faces_that_see_it_only(self):
+        single = self._at(-3.0)
+        pool = [single]
+        m = self._mixin(pool, groups=(), singles=(single,))
+
+        self._render(m, _FakeCubeMap(), pool)
+
+        assert len(self.draws) == 1
+        assert self.draws[0][0] == [single] and self.draws[0][1] == ([], [single]) and self.draws[0][2] is None
+
+    def test_without_a_vertex_layer_every_face_is_drawn_on_its_own(self):
+        pool = [self._at(-3.0)]
+        m = self._mixin(pool, layered=False)
+        m._castersWithin = lambda casters, _view, _proj, reach=None: list(casters)
+        smap = _FakeCubeMap()
+
+        self._render(m, smap, pool)
+
+        assert len(self.draws) == 6 and all(draw[2] is None for draw in self.draws)
+        assert ('layers',) not in smap.events
+
+    def test_the_option_turns_it_off(self):
+        pool = [self._at(-3.0)]
+        m = self._mixin(pool)
+        m._castersWithin = lambda casters, _view, _proj, reach=None: list(casters)
+        m.contextDefinition = ContextDefinition(layeredCubeShadows=False)
+        smap = _FakeCubeMap()
+
+        self._render(m, smap, pool)
+
+        assert ('layers',) not in smap.events
+
+    def test_a_pass_the_driver_will_not_make_is_drawn_face_by_face_from_then_on(self):
+        pool = [self._at(-3.0)]
+        m = self._mixin(pool)
+        m._castersWithin = lambda casters, _view, _proj, reach=None: list(casters)
+        smap = _FakeCubeMap(layers_ok=False)
+
+        assert self._render(m, smap, pool) is True
+        first = len(self.draws)
+        self._render(m, _FakeCubeMap(), pool)
+
+        assert first == 6 and len(self.draws) == 12
+        assert m._layered_cubes is False
+
+    def test_a_light_with_no_pool_is_drawn_face_by_face(self):
+        m = self._mixin([self._at(-3.0)])
+        m._castersWithin = lambda casters, _view, _proj, reach=None: list(casters)
+        smap = _FakeCubeMap()
+
+        self._render(m, smap, None, reach=(np.zeros(3), 10.0))
+
+        assert len(self.draws) == 6 and ('layers',) not in smap.events
 
 
 class TestCasterBoxesOfASubset:

@@ -162,6 +162,8 @@ class _JointClaims:
 
     def __init__(self) -> None:
         self._bases: dict[Any, Optional[int]] = {}
+        #: Each group's joint base for every one of its members in an array, by the group's ``id``, held with the group.
+        self._members: dict[int, tuple[Any, Optional[np.ndarray]]] = {}
         #: The groups claimed from, held so that an ``id`` is never another group's.
         self._claimed: dict[int, tuple[Any, Optional[dict[Any, int]]]] = {}
 
@@ -181,6 +183,24 @@ class _JointClaims:
                 return None
             bases[geometry] = base
         return bases
+
+    def instance_bases(self, group: Any, bases: dict[Any, int]) -> np.ndarray:
+        """The joint base of every instance of ``group``, in draw order, where ``bases`` is what :meth:`bases_of` answered for it.
+
+        A group cut from another's takes its rows of the array made once for the other.
+        """
+        from OpenGLContext.passes.instancing import group_has_sets, instance_counts, member_joint_bases
+        master = group.master
+        if master is not None and group.rows is not None and not group_has_sets(master):
+            held = self._members.get(id(master))
+            if held is None:
+                claimed = self._claimed.get(id(master))
+                owner_bases = None if claimed is None else claimed[1]
+                held = self._members[id(master)] = (master, None if owner_bases is None else np.fromiter(
+                    (owner_bases[record[5].geometry] for record in master.members), dtype=np.int64, count=len(master.members)))
+            if held[1] is not None:
+                return held[1][group.rows]
+        return np.asarray(member_joint_bases(bases, group.members, instance_counts(group.members)), dtype=np.int64)
 
     def _claim(self, mode: Any, owner: Any) -> Optional[dict[Any, int]]:
         """Claim every figure of ``owner`` not claimed yet and write their poses into the palette in one call."""
@@ -391,6 +411,9 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     _depth_pool_index: Optional[tuple[list, tuple, list, dict[int, tuple[int, int]]]] = None
     #: The palette ranges the frame's figures were claimed into: see :meth:`_jointBases` and :meth:`jointClaims`.
     _depth_bases: Optional['_JointClaims'] = None
+
+    #: Whether a point light's instanced casters are drawn into the six faces of its cube at once; None until asked.
+    _layered_cubes: Optional[bool] = None
 
     # -- public hooks ------------------------------------------------------
     def renderShadowMaps(self, toRender: list) -> None:
@@ -1025,26 +1048,27 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         casters inside it where they have been taken already, which each face is cut from; the frame's
         casters otherwise.
 
+        Where the driver writes a layer from the vertex stage, the instanced casters of ``pool`` are drawn
+        into all six faces at once (:meth:`_renderLayeredCube`); every other caster, and every caster where
+        it does not, is drawn into each face that sees it.
+
         Returns True on success, None if a face bind failed (the caller then skips
         the light this frame).
         """
+        if pool is not None and self._layeredCubes():
+            done = self._renderLayeredCube(smap, pos, proj, slot, cube_array, pool)
+            if done is not False:
+                return done
+            self._layered_cubes = False   # the driver would not attach every face to one pass
+        return self._renderEachFace(smap, pos, proj, slot, cube_array, reach, pool)
+
+    def _renderEachFace(self, smap: Any, pos: np.ndarray, proj: np.ndarray, slot: int, cube_array: bool,
+                        reach: Optional[tuple[np.ndarray, float]], pool: Optional[list]) -> Optional[bool]:
+        """Clear each face of a cube map and draw into it the casters whose bounds meet its frustum; None where a face would not bind"""
         try:
             for face in range(6):
                 view = shadowmath.cube_face_view(pos, face)
-                # Always bind + clear every face to depth 1.0, even when no caster
-                # lies in this face's 90-degree frustum this frame. A receiver samples
-                # the cube by the light->fragment direction, which can land on ANY
-                # face, so a face left holding undefined depth (first frame, from
-                # glTexStorage with no write) or last frame's depth (a caster that has
-                # since left this face's frustum) produces phantom shadows that never
-                # clear. bind_face() issues the glClear, so binding all six resets
-                # them; only the *draw* is skipped when the face has no caster
-                #.
-                if cube_array:
-                    ok = smap.bind_face(slot, face, self.shadow_cube_resolution)
-                else:
-                    ok = smap.bind_face(face, self.shadow_cube_resolution)
-                if not ok:
+                if not self._clearFace(smap, slot, face, cube_array):
                     return None
                 if pool is not None:
                     occluders = self._castersWithin(pool, view, proj)
@@ -1053,6 +1077,63 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 if not occluders:
                     continue   # face cleared above; nothing to render into it
                 self._renderDepth(occluders, view, proj)
+        finally:
+            smap.unbind()
+        return True
+
+    def _clearFace(self, smap: Any, slot: int, face: int, cube_array: bool) -> bool:
+        """Begin the pass on one face of a cube map, which clears it; False where it will not bind.
+
+        Every face is cleared to depth 1.0 each time the cube is drawn, even when no caster lies in its
+        90-degree frustum. A receiver samples the cube by the light-to-fragment direction, which can land
+        on any face, so a face left holding undefined depth (first frame, from glTexStorage with no write)
+        or last frame's depth (a caster that has since left its frustum) gives phantom shadows that never clear.
+        """
+        if cube_array:
+            return bool(smap.bind_face(slot, face, self.shadow_cube_resolution))
+        return bool(smap.bind_face(face, self.shadow_cube_resolution))
+
+    def _layeredCubes(self) -> bool:
+        """Whether a point light's instanced casters are drawn into all six faces of its cube at once.
+
+        Needs a vertex stage that writes the layer, and a depth program built for it. The ``layeredCubeShadows``
+        option, or ``OPENGLCONTEXT_LAYERED_CUBE_SHADOWS``, turns it off.
+        """
+        if not renderoptions.flag(self, 'layeredCubeShadows', renderoptions.env_flag_once('OPENGLCONTEXT_LAYERED_CUBE_SHADOWS', True)):
+            return False
+        caps = self._shadow_caps
+        if self._layered_cubes is None:
+            make = getattr(self.shader_program, 'use_layered_depth', None)
+            self._layered_cubes = bool(caps is not None and caps.has_vertex_layer and make is not None and make() is not None)
+        return self._layered_cubes
+
+    def _renderLayeredCube(self, smap: Any, pos: np.ndarray, proj: np.ndarray, slot: int, cube_array: bool,
+                           pool: list) -> Optional[bool]:
+        """Draw ``pool`` into a cube map: the casters that cannot be instanced into each face that sees them, then every group once for all six.
+
+        False where the driver would not attach all six faces to one pass (the cube is cleared again by the
+        caller's per-face render), None where a face would not bind.
+        """
+        groups, singles = self._depthGrouping(pool)
+        if singles:
+            # The singles' boxes are the pool's, cut to them.
+            held = set(map(id, singles))
+            chosen = np.flatnonzero(np.fromiter((id(record) in held for record in pool), dtype=bool, count=len(pool)))
+            self._keepBoxes(singles, self._casterBoxes(pool).subset(chosen, len(pool)))
+        views = np.stack([shadowmath.cube_face_view(pos, face) for face in range(6)])
+        try:
+            for face in range(6):
+                if not self._clearFace(smap, slot, face, cube_array):
+                    return None
+                if singles:
+                    occluders = self._castersWithin(singles, views[face], proj)
+                    if occluders:
+                        self._renderDepth(occluders, views[face], proj, grouping=([], occluders))
+            if not groups:
+                return True
+            if not smap.keep_layers(self.shadow_cube_resolution):
+                return False
+            self._renderDepth([], np.eye(4, dtype='f'), proj, grouping=(groups, []), layers=(views, slot * 6 if cube_array else 0))
         finally:
             smap.unbind()
         return True
@@ -1600,8 +1681,12 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         from OpenGLContext.passes.instancing import instance_matrices
         return instance_matrices(members, index=2, after=light_view)
 
-    def _renderDepthGroups(self, groups: list, shader: Any, depth_prog: Any, light_view: np.ndarray) -> None:
+    def _renderDepthGroups(self, groups: list, shader: Any, depth_prog: Any, light_view: np.ndarray,
+                           layers: Optional[tuple[np.ndarray, int]] = None) -> None:
         """Write each of ``groups`` into the shadow map, one instanced draw apiece.
+
+        With ``layers`` (the six face views of a cube and its first layer) each instance is drawn six times,
+        once into each face, by the program that writes the layer.
 
         The depth program's instancing, wave, skinning and matrix uniforms are set once for the run, and
         skinning again only where one group is skinned and the next is not. The draws leave the program
@@ -1619,11 +1704,16 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             for group in groups:
                 try:
                     if not armed:
-                        shader.use_depth()
+                        if layers is None:
+                            shader.use_depth()
+                        else:
+                            shader.use_layered_depth()
                         if clip is not None:
                             clip(shader, None, None)
                         # projectionMatrix is the light's; the modelview is each instance's own, read from its attributes.
                         shader.set_matrices(light_view, self.projection, program=depth_prog)
+                        if layers is not None:
+                            shader.set_shadow_views(layers[0], layers[1], program=depth_prog)
                         shader.set_instancing(True, program=depth_prog)
                         if waving is not None:
                             # A batch is never water, and the wave of the last caster of the frame before is still set on the program.
@@ -1636,7 +1726,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                     if skinning is not None and wants != skinned:
                         skinning(0 if wants else None, program=depth_prog, instanced=True)
                         skinned = wants
-                    draw_instanced_mesh(*placed[:2], [0] * len(placed[1]), joint_bases=placed[2])
+                    draw_instanced_mesh(*placed[:2], [0] * len(placed[1]), joint_bases=placed[2],
+                                        copies=0 if layers is None else 6)
                 except Exception as err:
                     # What the failed draw left on the program is not known, so the next group sets it all again.
                     armed = False
@@ -1649,7 +1740,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 # a single ground quad -- reads a per-instance joint base nothing has bound.
                 skinning(None, program=depth_prog)
 
-    def _placeDepthGroup(self, group: Any, light_view: np.ndarray) -> Optional[tuple[Any, np.ndarray, Optional[list[int]]]]:
+    def _placeDepthGroup(self, group: Any, light_view: np.ndarray) -> Optional[tuple[Any, np.ndarray, Optional[np.ndarray]]]:
         """What drawing a whole InstanceGroup into the shadow map takes: its mesh, the members' modelviews and joint bases.
 
         The per-instance modelview is in LIGHT space (tmatrix * light_view), so the
@@ -1662,14 +1753,14 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         built in. The joint bases are None for a group drawn unskinned, and the
         whole answer is None for a group of no instances.
         """
-        from OpenGLContext.passes.instancing import group_world, instance_counts, member_joint_bases
+        from OpenGLContext.passes.instancing import group_world
         # The members' world matrices are stacked once for the group, which lasts while the casters stand still.
         modelviews = np.matmul(group_world(group), np.asarray(light_view, dtype='f'))
         if not len(modelviews):
             return None
         bases = self._jointBases(group)
         return (group.geometry.instanceGPU(self), modelviews,
-                None if bases is None else member_joint_bases(bases, group.members, instance_counts(group.members)))
+                None if bases is None else self.jointClaims().instance_bases(group, bases))
 
     def _ageCasterMemos(self) -> None:
         """Let go of the caster lists that the frame before did not read, and what was worked out from them.
@@ -1790,11 +1881,17 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
 
     def _renderDepth(self, toRender: list, light_view: np.ndarray,
                      light_proj: np.ndarray,
-                     grouping: Optional[tuple[list, list]] = None) -> None:
+                     grouping: Optional[tuple[list, list]] = None,
+                     layers: Optional[tuple[np.ndarray, int]] = None) -> None:
+        """Write ``toRender`` into the depth map the pass is on, as seen through ``light_view`` and ``light_proj``.
+
+        ``layers`` is the six face views of a cube and the layer of the first, for a draw of instanced groups
+        into every face at once: ``light_view`` is then the identity and the groups alone are drawn.
+        """
         shader = self.shader_program
         # Position-only program: a shadow pass is just a vertex transform + depth
         # write, not the full PBR fragment shader (which ran ~22x per frame here).
-        depth_prog = shader.use_depth()
+        depth_prog = shader.use_depth() if layers is None else shader.use_layered_depth()
         saved = (self.matrix, self.projection, self.shadow_pass)
         self.shadow_pass = True
         self.projection = np.asarray(light_proj, dtype='f')
@@ -1828,7 +1925,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                     grouping = self._depthGrouping(toRender)
                 groups, casters = grouping
                 clip = getattr(self, 'applyClipPlanes', None)
-                self._renderDepthGroups(groups, shader, depth_prog, light_view)
+                self._renderDepthGroups(groups, shader, depth_prog, light_view, layers)
                 # Every caster's light-space modelview in one product of the
                 # stacked world matrices.
                 modelviews = (np.asarray([record[2] for record in casters], dtype='f')

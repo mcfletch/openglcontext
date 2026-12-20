@@ -236,6 +236,9 @@ the 32 features; ``RenderCapabilities.has`` raises ``KeyError`` for any other na
    * - ``geometry_stage``
      - 3.2
      - 3.2, ``EXT_geometry_shader``, ``OES_geometry_shader``
+   * - ``vertex_layer``
+     - 4.6, ``ARB_shader_viewport_layer_array`` or ``AMD_vertex_shader_layer``
+     - extension only: ``EXT_shader_viewport_index_layer``, ``NV_viewport_array2``
    * - ``texture_gather``
      - 4.0 or ``ARB_texture_gather``
      - 3.1

@@ -57,6 +57,7 @@ __all__ = (
     'instance_counts',
     'instance_matrices',
     'instance_joint_bases',
+    'group_has_sets',
     'member_joint_bases',
     'per_instance',
     'morton_order',
@@ -667,7 +668,7 @@ class InstanceGroup:
     placement set is among them.
     """
 
-    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'rows', 'run', 'stack', 'table', 'master', 'world')
+    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'rows', 'run', 'sets', 'stack', 'table', 'master', 'world')
 
     def __init__(self, key: Any, geometry: Any, appearance: Any,
                  members: list) -> None:
@@ -692,6 +693,8 @@ class InstanceGroup:
         #: For a group cut from another's (:meth:`subset`), that group and the rows of its members this one holds.
         self.master: Optional[InstanceGroup] = None
         self.rows: Optional[np.ndarray] = None
+        #: Whether a member stands for a set of placements; None until :func:`group_has_sets` is asked.
+        self.sets: Optional[bool] = None
 
     def subset(self, rows: Sequence[int]) -> 'InstanceGroup':
         """The group of the members at ``rows``, which draws what those members would as a group of their own."""
@@ -843,6 +846,14 @@ def _placements_before(record: tuple, placements: np.ndarray, before: Any,
     return np.asarray(before) if len(before) == len(placements) else placements
 
 
+def group_has_sets(group: InstanceGroup) -> bool:
+    """Whether any member of ``group`` stands for a set of placements, which is told once for the group."""
+    found = group.sets
+    if found is None:
+        found = group.sets = stand_for_sets(group.members)
+    return found
+
+
 def group_world(group: InstanceGroup) -> np.ndarray:
     """The world matrices of a group's instances as an ``(N,4,4)`` array, made once for the group.
 
@@ -851,7 +862,7 @@ def group_world(group: InstanceGroup) -> np.ndarray:
     world = group.world
     if world is None:
         master = group.master
-        if master is not None and group.rows is not None and not stand_for_sets(master.members):
+        if master is not None and group.rows is not None and not group_has_sets(master):
             world = group_world(master)[group.rows]
         else:
             world = instance_matrices(group.members, index=2)

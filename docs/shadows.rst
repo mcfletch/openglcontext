@@ -298,6 +298,17 @@ renderer packs all point lights' cubes into one cube-map array where the
 driver supports it, and limits how many lights cast shadows at once (see
 :ref:`budget`).
 
+.. rst-class:: technical
+
+A point light with a ``radius`` draws the casters inside it, and a face is cut from them: a caster is drawn into the faces
+whose frustum its bounds meet, and a face that sees none is cleared and draws nothing. The casters that are drawn instanced
+(the members of an instance group, a crowd of figures among them) are written into all six faces by one instanced draw per
+group, each instance drawn six times with copy ``i`` written to layer ``i`` by the vertex stage
+(``shadow_depth.vert`` compiled with ``SHADOW_LAYERS``, which needs ``GL_ARB_shader_viewport_layer_array`` or OpenGL 4.6).
+That draw is not cut to a face, so the vertex stage runs on every instance for all six faces. The casters that are not instanced are
+still drawn into each face that sees them. ``ContextDefinition.layeredCubeShadows``
+(``OPENGLCONTEXT_LAYERED_CUBE_SHADOWS``) turns the single draw off. The six faces are read back identical either way.
+
 Shadow Quality
 --------------
 

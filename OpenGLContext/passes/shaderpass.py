@@ -306,6 +306,9 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         #: Lines wider than a pixel or dashed, by X3D's LineProperties
         self.wide_line_program: Optional[int] = None
         self.depth_program: Optional[int] = None  # Position-only, for shadow depth passes
+        #: The depth program that writes each instance into the six layers of a cube map in one draw: None until
+        #: asked for (:meth:`use_layered_depth`), 0 where the driver does not take it.
+        self.layered_depth_program: Optional[int] = None
         # Cache uniform locations per program: {program_id: {uniform_name: location}}
         self._location_cache: dict[int, dict[str, int]] = {}
         # Cache last value uploaded per (program, uniform) so a redundant set
@@ -572,7 +575,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
     # Every GL program handle the pass may bind; cleared together on failure.
     _PROGRAM_ATTRS: tuple[str, ...] = (
         'program', 'unlit_program', 'vertex_color_program',
-        'point_program', 'line_program', 'wide_line_program', 'depth_program',
+        'point_program', 'line_program', 'wide_line_program', 'depth_program', 'layered_depth_program',
     )
 
     #: The vertex shader each of those is compiled from. A geometry about to
@@ -586,6 +589,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         'line_program': 'vrml97_line.vert',
         'wide_line_program': 'vrml97_line.vert',
         'depth_program': 'shadow_depth.vert',
+        'layered_depth_program': 'shadow_depth.vert',
     }
 
     def bound_program(self) -> int:
@@ -788,6 +792,40 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         if program:
             self._bind_program(program)
         return program
+
+    def use_layered_depth(self) -> Optional[int]:
+        """Activate the depth program that draws every instance into the six faces of a cube map.
+
+        Returns the program id, or None where this driver does not take it: the program is made on the first
+        ask, and a failure to make it is remembered.
+        """
+        if not self._compiled:
+            self.compile()
+        if not self._ok:
+            return None
+        if self.layered_depth_program is None:
+            try:
+                self.layered_depth_program = self._compile_layered_depth() or 0
+            except Exception as err:
+                log.warning("Layered shadow depth program failed to compile: %s", err)
+                self.layered_depth_program = 0
+        program = self.layered_depth_program
+        if program:
+            self._bind_program(program)
+        return program or None
+
+    def _compile_layered_depth(self) -> Optional[int]:
+        """The layered depth program, linked; None for a program set that has none to offer."""
+        return None
+
+    def set_shadow_views(self, views: Any, layer_base: int, program: Optional[int] = None) -> None:
+        """Give the layered depth program the view of each face (six 4x4 matrices) and the layer its first face is written to."""
+        if program is None:
+            program = self.layered_depth_program
+        loc = self._get_location('shadowViews', program)
+        if loc != -1:
+            self.setters.mat4(loc, np.ascontiguousarray(views, dtype='f'))
+        self._set_uniform1i('shadowLayerBase', int(layer_base), program)
 
     def use_vertex_color(self) -> bool:
         """Activate the vertex color shader program.

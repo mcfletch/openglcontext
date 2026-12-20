@@ -1147,6 +1147,19 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             self._clear_programs()  # null every handle; leave _ok False
             return False
 
+    def _compile_layered_depth(self) -> Optional[int]:
+        """The depth program that writes a copy of each instance to every face of a cube map, in the vertex stage."""
+        ext_defines, skin_defines = self._defines
+        defines = [define for define in skin_defines if 'PBR_DRAW_RECORDS' not in define]
+        defines += ['#define PBR_DRAW_RECORDS 0', '#define SHADOW_LAYERS 1',
+                    '#extension GL_ARB_shader_viewport_layer_array : require']
+        program = _compile_file('shadow_depth.vert', 'shadow_depth.frag', vertex_defines=defines)
+        programs.use_program(program)
+        self._init_skinning(program)
+        self._set_uniform1i('instancingEnabled', 1, program)
+        programs.use_program(0)
+        return program
+
     #: Whether this driver has the texture unit the joint palette needs; False
     #: until a program has been compiled against a real context.
     skinning_supported: bool = False
