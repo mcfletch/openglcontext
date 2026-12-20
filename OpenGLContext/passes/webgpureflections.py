@@ -173,6 +173,13 @@ class HiZPair:
         self._depth: Optional[Texture] = None
         self._result: tuple[Texture, Optional[Texture], int] = (cast(Texture, None), None, 0)
 
+    def release(self) -> None:
+        """Give back both pyramids; the next :meth:`step` makes them again."""
+        for hiz in self._hizs:
+            hiz.release()
+        self._frame, self._depth = _NO_FRAME, None
+        self._result = (cast(Texture, None), None, 0)
+
     def debug_textures(self) -> dict[str, Texture]:
         """The pyramid of the newest frame, by name, for :mod:`~OpenGLContext.passes.webgpudebug`; empty before one is built."""
         texture = self._result[0]
@@ -201,20 +208,14 @@ def _NO_FRAME() -> None:
     return None
 
 
-_PAIRS: 'weakref.WeakKeyDictionary[Device, HiZPair]' = weakref.WeakKeyDictionary()
-
-
 def has_pair(device: Device) -> bool:
     """Whether ``device`` has had its pyramids made."""
-    return device in _PAIRS
+    return device.has_kept(HiZPair)
 
 
 def hiz_of(device: Device) -> HiZPair:
-    """The pyramids ``device``'s screen-space passes share."""
-    found = _PAIRS.get(device)
-    if found is None:
-        found = _PAIRS[device] = HiZPair(device)
-    return found
+    """The pyramids ``device``'s screen-space passes share, kept by the device until it closes (:meth:`~OpenGLContext.render.device.Device.kept`)."""
+    return device.kept(HiZPair, lambda: HiZPair(device))
 
 
 class ReflectionSettling:
