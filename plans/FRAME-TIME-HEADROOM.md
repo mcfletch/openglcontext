@@ -2690,3 +2690,20 @@ Vulkan (ANV) lane 42.3 and fields 23.2.
   2 974, layers 7 173 to 5 091, every part 14 881 to 12 602.
 - `finished()` works out the fog share once (`fogShare()`, from `x3dFogShare`) and lays it over the colour at the early or the late point; plain 1 893 to 1 809 values, every part 12 602 to 12 437. Frames are equal on software GL for exponential and linear fog, with and without bloom.
 - Candidates left, by measured values of the plain program: the tone curve and the inverse for a bloom frame (`hdrOutput` as a constant removes about 215), the lightmap and light grid (about 180), the shadow part for draws that receive no shadows (about 320), `uvFor` sites (about 190).
+
+### Intel run of the size cuts (pass 13d, f8fc0211 plus d8a8156c and the ablations) and what the driver's listing holds
+
+- The lane's lit programs after the cuts: four of 34 000 to 39 000 instructions (25 loops, 780 to 1 180 spills, 2 400 to 2 950 fills; before: 52 000 to 56 000, 28 loops, 1 300 to 1 550 spills,
+  5 089 fills at most) and two of about 3 900 (6 loops, 83 and 88 spills). All six compile at SIMD8 only; SIMD16 and SIMD32 fail with "Failure to register allocate". GL gpu ms, baseline: fields 27.7 to 23.0, lane 49.1 to 43.1.
+  The ablations on the lane: lazy-shadows +10.7, prepass-auto +18.3 (worse than the baseline on this machine), pipeline-2 35.8 (the frame is gpu alone), material-direct +2.7 (the largest program 48 103 instructions: the
+  per-fragment index of the material block makes each read a pull load), const-hdr -0.4.
+- The NIR the driver wrote to the standard error says which program is which. The four large ones declare the uniforms of every part (planar reflection, transmission backdrop, projectors, texture layers, waves): they are the
+  base program with every part. The blended pass drew with it (lane, passes run: opaque 67 ms, blended 9.9 ms of 82). The two small ones are the opaque variants (no parts, and the alpha test) the lane draws with.
+- Live scalar values of the 3 900-instruction program, counted from its NIR (a value from its definition to its last use, widened over a loop that contains a use): peak about 134 at the light loop. A SIMD8 thread has 128
+  registers, so the program spills; a SIMD16 thread has room for about 64 live values. 27 of the 134 were the six G-buffer attachments, assigned zero at the top of `shadeFragment` and written at the end. Without
+  them the peak is about 107 and the program before the light loop holds 50 to 60.
+- Changed: the attachments are cleared by `main()` after the body for a fragment that wrote none (`gbufferWritten`); the blended pass draws each shape with the variant of its parts, in the sorted order
+  (`VariantSelection` as the opaque pass uses it, planned runs fitted to the variant); `scripts/shader_cost.py --compile [--gbuffer] [--clustered]` compiles and draws a variant on the current driver, so
+  `INTEL_DEBUG=fs` lists it, and `--intel` names each program; `frame_bench` reports `lit_programs` (the parts of each program made); an ES dialect defect that left the precision defaults inside a `#if` block
+  whose branch is not taken (every ES lit program without water failed to compile: `test_es_parity`).
+- SIMD16 needs about half the live values the program has after the cuts; the sections that hold them are found with `shader_cost.py --compile --edit` on the target (the sweep in the pass 13e message).
