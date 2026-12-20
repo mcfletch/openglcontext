@@ -782,3 +782,16 @@ class TestStampSync:
             Flat()._shaderRenderOpaque('fails')
         discard = '%#x' % GL.GL_RASTERIZER_DISCARD
         assert calls == ['enable ' + discard, 'draw rows', 'disable ' + discard, 'enable ' + discard, 'draw fails', 'disable ' + discard]
+
+
+class TestGLStages:
+    def test_every_stage_the_cpu_list_wraps_is_a_method_of_its_owner(self, bench):
+        import importlib
+        for spec in bench.GL_STAGES + bench.GL_PRELUDE_STAGES:
+            module, rest = spec.split(':')
+            owner_name, method = rest.split('.')
+            owner = getattr(importlib.import_module(module), owner_name)
+            assert callable(getattr(owner, method)), spec
+
+    def test_the_prelude_stages_are_timed_and_not_stamped_on_the_gpu(self, bench):
+        assert not set(bench.GL_PRELUDE_STAGES) & set(bench.GL_STAGES)

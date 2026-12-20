@@ -150,6 +150,7 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'const-lightmap': {'FRAME_BENCH_SHADER_EDITS': 'const-lightmap'},
     'no-zone-probes': {'FRAME_BENCH_SHADER_EDITS': 'no-zone-probes'},
     'const-all': {'FRAME_BENCH_SHADER_EDITS': 'const-modes,const-lightmap,no-ripple'},
+    'pcf-loop': {'FRAME_BENCH_SHADER_EDITS': 'pcf-loop'},
     'debug-albedo': {'OPENGLCONTEXT_DEBUG_VIEW': 'albedo'},
     'debug-direct': {'OPENGLCONTEXT_DEBUG_VIEW': 'direct-diffuse'},
     'debug-ambient': {'OPENGLCONTEXT_DEBUG_VIEW': 'ambient-diffuse'},
@@ -177,6 +178,13 @@ GL_STAGES = (
     'OpenGLContext.passes._flat:FlatPass.renderShared', 'OpenGLContext.passes._flat:FlatPass.selectRenderViews',
     'OpenGLContext.passes._flat:FlatPass.submitAsyncPicks', 'OpenGLContext.passes._flat:FlatPass.processPickEventsFromBuffer',
 )
+#: Calls before ``prepareViews`` that the CPU stage list also times on GL (they are not stamped on the GPU): the event cascade, making the context current and the setup of the lit programs.
+GL_PRELUDE_STAGES = (
+    'OpenGLContext.context:Context.DoEventCascade', 'OpenGLContext.context:Context.setCurrent', 'OpenGLContext.context:Context.getPickEvents',
+    'OpenGLContext.passes._flat:FlatPass.prepareLightClusters', 'OpenGLContext.passes.flatcore:FlatPass.prepareShadowReads',
+)
+#: The CPU stage that holds the time from the start of ``OnDraw`` to the call of ``prepareViews``.
+LEAD_STAGE = 'frame start > prepareViews'
 #: The same for the Vulkan device pass.
 VULKAN_STAGES = (
     'OpenGLContext.passes.webgpupass:WebGPUPass.draw_frame', 'OpenGLContext.passes.webgpupass:WebGPUPass.prepare',
@@ -879,6 +887,9 @@ def worker(spec: Mapping[str, Any]) -> int:
         @functools.wraps(inner)
         def timed(*args: Any, **named_arguments: Any) -> Any:
             started = time.perf_counter()
+            if key == 'prepareViews':
+                totals[LEAD_STAGE][0] += started - frame_start[0]
+                totals[LEAD_STAGE][1] += 1
             try:
                 return inner(*args, **named_arguments)
             finally:
@@ -886,7 +897,10 @@ def worker(spec: Mapping[str, Any]) -> int:
                 totals[key][1] += 1
         setattr(owner, method, timed)
 
-    for stage in (GL_STAGES if api == 'gl' else VULKAN_STAGES):
+    frame_start = [0.0]
+    if api == 'gl':
+        totals[LEAD_STAGE] = [0.0, 0]
+    for stage in (GL_STAGES + GL_PRELUDE_STAGES if api == 'gl' else VULKAN_STAGES):
         try:
             wrap(stage)
         except (ImportError, AttributeError) as failure:
@@ -911,6 +925,7 @@ def worker(spec: Mapping[str, Any]) -> int:
 
     def on_draw(self: Any, *args: Any, **named_arguments: Any) -> Any:
         now = time.perf_counter()
+        frame_start[0] = now
         if start[0] is None:
             start[0] = now
         if timing_from[0] is None:
@@ -1561,6 +1576,7 @@ SHADER_EDITS: dict[str, list[tuple[str, str]]] = {
 SHADER_CONSTANTS: dict[str, dict[str, str]] = {
     'const-modes': {'specGlossMode': 'false', 'bakedLightMode': 'false', 'volumeScatterMode': 'false', 'displayedMode': 'false', 'dispersion': '0.0'},
     'const-lightmap': {'hasLightmap': 'false'},
+    'pcf-loop': {'PCF_UNROLL_3X3': '0'},
 }
 
 
