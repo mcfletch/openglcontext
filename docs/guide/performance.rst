@@ -260,6 +260,7 @@ offscreen, at 1920 by 1080 and 3840 by 2160, with the quality ladder pinned and 
    $ python scripts/frame_bench.py town --town DIR --apis vulkan --sizes 3840x2160 --ladders pinned --cameras lane,ring --passes
    $ python scripts/frame_bench.py all --town DIR --list            # what would run
    $ python scripts/frame_bench.py all --town DIR --quick           # settle 6 s, a trial of the command
+   $ python scripts/frame_bench.py scene --model scene.glb --view-args="--no-cameras --eye 1,2,3 --look-at 4,5,6" --grids off   # any glTF file, at a fixed pose
 
 ``--town`` names a baked 3D Tiles town: a folder holding ``tileset.json`` and ``cameras.json``, which maps a camera's name to ``{"eye": [x, y, z], "target": [x, y, z]}``.
 ``$OPENGLCONTEXT_BENCH_TOWN`` supplies it where the option is absent. The cameras are ``lane``, ``ring``, ``fields``, ``wood`` and ``hearth``

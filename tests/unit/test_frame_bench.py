@@ -67,6 +67,29 @@ class TestSceneVariants:
         assert (spec['kind'], spec['variant'], spec['fill']) == ('scene', 'on', 150.0)
 
 
+class TestSceneModels:
+    def test_a_glb_path_is_a_scene_of_its_own(self, bench):
+        assert bench.is_model_path('/data/BistroExterior.glb') and bench.is_model_path('town/scene.gltf')
+        assert not bench.is_model_path('ResearchKitchen')
+
+    def test_a_model_scene_is_drawn_at_the_pose_the_view_arguments_give(self, bench):
+        arguments = bench.scene_arguments('/data/Bistro.glb', '1920x1080', ['--no-cameras', '--eye', '1,2,3', '--look-at', '4,5,6'])
+        assert arguments[0] == '/data/Bistro.glb'
+        assert arguments[arguments.index('--size') + 1] == '1920x1080'
+        assert arguments[-5:] == ['--no-cameras', '--eye', '1,2,3', '--look-at', '4,5,6']
+
+    def test_a_model_row_is_named_by_its_file(self, bench):
+        case = bench.Case('scene', 'gl', '1920x1080', 'pinned', '/data/Bistro.glb', variant='off')
+        assert case.name == 'Bistro.glb/off'
+
+    def test_the_worker_is_given_the_view_arguments_as_words(self, bench):
+        options = bench.parser().parse_args(['scene', '--model', '/data/Bistro.glb', '--view-args=--eye 1,2,3 --look-at "4, 5, 6"'])
+        assert options.scenes == ['/data/Bistro.glb']
+        case = bench.Case('scene', 'gl', '1920x1080', 'pinned', '/data/Bistro.glb', variant='off')
+        spec = json.loads(bench.worker_command(case, options)[3])
+        assert spec['view_args'] == ['--eye', '1,2,3', '--look-at', '4, 5, 6']
+
+
 class TestEnvironment:
     def test_a_pinned_ladder_sets_the_target_far_above_the_frame(self, bench):
         environment = bench.child_environment({}, 'vulkan', 'pinned', 'linux')
@@ -202,7 +225,7 @@ class TestCommands:
         command = bench.worker_command(case, self.options(bench, '--settle', '12', '--seconds', '5'))
         assert command[1].endswith('frame_bench.py') and command[2] == '--worker'
         assert json.loads(command[3]) == {'kind': 'town', 'town': '/towns/hero', 'camera': 'lane', 'size': '3840x2160', 'api': 'vulkan', 'settle': 12.0, 'seconds': 5.0,
-                                          'minimum': 30, 'passes': True, 'draws': False, 'top': 15, 'variant': '', 'fill': 0.0, 'quiet': 120}
+                                          'minimum': 30, 'passes': True, 'draws': False, 'top': 15, 'variant': '', 'fill': 0.0, 'quiet': 120, 'view_args': []}
 
     def test_a_crowd_case_runs_the_street_harness_with_the_ladder_on(self, bench):
         case = bench.Case('crowd', 'gl', '1920x1080', 'free', '200')
