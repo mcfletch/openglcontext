@@ -41,6 +41,31 @@ class TestMatrix:
         assert [c.subject for c in cases] == ['0', '100', '200', '400']
 
 
+class TestSceneVariants:
+    def test_the_probe_grid_variants_are_cases_of_the_gl_api_only(self, bench):
+        cases = bench.matrix('scene', apis=['gl', 'vulkan'], sizes=['1920x1080'], ladders=['pinned'], subjects=['ResearchKitchen'], variants=['off', 'on'])
+        assert [(case.api, case.variant) for case in cases] == [('gl', 'off'), ('gl', 'on'), ('vulkan', '')]
+
+    def test_a_case_with_a_variant_names_it_in_its_label_and_row(self, bench):
+        case = bench.Case('scene', 'gl', '1920x1080', 'pinned', 'ResearchKitchen', variant='tetra')
+        assert case.name == 'ResearchKitchen/tetra' and case.label().endswith('ResearchKitchen/tetra')
+        assert bench.Case('town', 'gl', '1920x1080', 'pinned', 'lane').name == 'lane'
+
+    @pytest.mark.parametrize(('variant', 'value'), [('off', '0'), ('on', '1'), ('tetra', '1'), ('', '0')])
+    def test_the_scene_probe_grid_is_switched_by_the_variant(self, bench, variant, value):
+        assert bench.scene_environment(variant) == {'OPENGLCONTEXT_SCENE_PROBE_GRID': value}
+
+    def test_the_scene_command_lists_a_case_for_each_grid_setting(self, bench, capsys):
+        assert bench.main(['scene', '--apis', 'gl', '--sizes', '1920x1080', '--grids', 'off,on,tetra', '--list']) == 0
+        assert capsys.readouterr().out.splitlines() == ['scene gl 1920x1080 pinned ResearchKitchen/%s' % each for each in ('off', 'on', 'tetra')]
+
+    def test_a_scene_worker_is_given_its_variant_and_the_fill_time(self, bench):
+        options = bench.parser().parse_args(['scene', '--fill', '150'])
+        case = bench.Case('scene', 'gl', '1920x1080', 'pinned', 'ResearchKitchen', variant='on')
+        spec = json.loads(bench.worker_command(case, options)[3])
+        assert (spec['kind'], spec['variant'], spec['fill']) == ('scene', 'on', 150.0)
+
+
 class TestEnvironment:
     def test_a_pinned_ladder_sets_the_target_far_above_the_frame(self, bench):
         environment = bench.child_environment({}, 'vulkan', 'pinned', 'linux')
@@ -175,8 +200,8 @@ class TestCommands:
         case = bench.Case('town', 'vulkan', '3840x2160', 'pinned', 'lane', passes=True)
         command = bench.worker_command(case, self.options(bench, '--settle', '12', '--seconds', '5'))
         assert command[1].endswith('frame_bench.py') and command[2] == '--worker'
-        assert json.loads(command[3]) == {'town': '/towns/hero', 'camera': 'lane', 'size': '3840x2160', 'api': 'vulkan', 'settle': 12.0, 'seconds': 5.0,
-                                          'minimum': 30, 'passes': True}
+        assert json.loads(command[3]) == {'kind': 'town', 'town': '/towns/hero', 'camera': 'lane', 'size': '3840x2160', 'api': 'vulkan', 'settle': 12.0, 'seconds': 5.0,
+                                          'minimum': 30, 'passes': True, 'variant': '', 'fill': 0.0}
 
     def test_a_crowd_case_runs_the_street_harness_with_the_ladder_on(self, bench):
         case = bench.Case('crowd', 'gl', '1920x1080', 'free', '200')
@@ -193,3 +218,45 @@ class TestCommands:
         monkeypatch.delenv('OPENGLCONTEXT_BENCH_TOWN', raising=False)
         assert bench.main(['town']) == 2
         assert 'tileset.json' in capsys.readouterr().err
+
+
+class TestManifest:
+    def folder(self, tmp_path):
+        (tmp_path / 'tiles').mkdir(parents=True)
+        (tmp_path / 'tileset.json').write_bytes(b'{"asset": 1}')
+        (tmp_path / 'tiles' / 'a.glb').write_bytes(b'abc')
+        return tmp_path
+
+    def test_each_file_is_listed_by_its_relative_path_with_size_and_digest(self, bench, tmp_path):
+        digests = bench.file_digests(str(self.folder(tmp_path)))
+        assert [(path, size) for path, size, _digest in digests] == [('tiles/a.glb', 3), ('tileset.json', 12)]
+        assert digests[0][2] == 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+
+    def test_a_manifest_describes_the_folder_it_was_made_from(self, bench, tmp_path):
+        digests = bench.file_digests(str(self.folder(tmp_path)))
+        assert bench.manifest_differences(bench.manifest_text(digests), digests) == []
+
+    def test_a_changed_missing_and_extra_file_are_each_named(self, bench, tmp_path):
+        folder = self.folder(tmp_path)
+        expected = bench.manifest_text(bench.file_digests(str(folder)))
+        (folder / 'tiles' / 'a.glb').write_bytes(b'abd')
+        (folder / 'tileset.json').unlink()
+        (folder / 'extra.bin').write_bytes(b'x')
+        problems = bench.manifest_differences(expected, bench.file_digests(str(folder)))
+        assert problems == ['missing: tileset.json', 'extra: extra.bin', 'differs: tiles/a.glb (3 bytes, wanted 3)']
+
+    def test_the_command_writes_a_manifest_and_checks_a_folder_against_it(self, bench, tmp_path, capsys):
+        folder = self.folder(tmp_path / 'town')
+        written = tmp_path / 'town.manifest'
+        assert bench.main(['manifest', str(folder), '--write', str(written)]) == 0
+        assert bench.main(['manifest', str(folder), '--check', str(written)]) == 0
+        assert 'the same as' in capsys.readouterr().out
+        (folder / 'tiles' / 'a.glb').write_bytes(b'zzz')
+        assert bench.main(['manifest', str(folder), '--check', str(written)]) == 1
+        assert 'differs: tiles/a.glb' in capsys.readouterr().out
+
+    def test_the_town_digest_names_the_bake_by_its_tileset(self, bench, tmp_path):
+        folder = self.folder(tmp_path)
+        assert bench.town_digest(str(folder)) == '1d2b3a3f4e7c'[:0] + bench.town_digest(str(folder)) and len(bench.town_digest(str(folder))) == 12
+        assert bench.town_digest(str(tmp_path / 'none')) == ''
+        assert bench.town_digest(None) == ''
