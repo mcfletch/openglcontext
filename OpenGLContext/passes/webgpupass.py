@@ -1886,7 +1886,7 @@ class WebGPUPass:
         self._store_frame = -1
         self._stored_snapshot: Optional[_Settled] = None
         #: The mirror cache and water state the last frame's mirrors were found under, its shapes and paths end to end, and the mirrors.
-        self._mirrors_found: Optional[tuple[Any, bool, list[Any], tuple[Any, ...], tuple[Any, ...]]] = None
+        self._mirrors_found: Optional[tuple[Any, tuple[bool, bool], list[Any], tuple[Any, ...], tuple[Any, ...]]] = None
         #: The meshes, worlds and columns of the shadow casters that stand still, what the columns were made under, and for each caster how many frames it has stood
         #: still (up to :data:`STILL_FRAMES`) and whether it is in the columns.
         self._steady_casters: Optional[tuple[tuple[bool, int], list[Any], list[Any], webgpucasters.CasterColumns, np.ndarray, np.ndarray]] = None
@@ -1932,6 +1932,8 @@ class WebGPUPass:
         #: Water shaded by ray query (``rayTracedWater``), made when a frame first has some, and whether the frame being planned shades its water so.
         self._water: Optional[webgpuwater.TracedWater] = None
         self._water_traced = False
+        #: Whether the frame traces its reflections, so that a mirror is reflected by the trace (whose hits have the frame's bounce light) and is no mirror view.
+        self._mirrors_traced = False
         #: Why this device writes no G-buffer, or None where it can.
         self._screen_space_reason: Optional[str] = None
         self._post_buffer: Optional[Buffer] = None
@@ -2947,6 +2949,8 @@ class WebGPUPass:
         window = context.windowsystem.drawableSize()
         parts = webgpuparts.frame_parts(context, walked, self._part_state, window)
         self._water_traced = parts is None and self.traced_water(context, device)
+        self._mirrors_traced = (parts is None and self.traced_reflections(context, device)
+                                and self._screen_space_reason is None and self._reflections_reason is None)
         if not webgpuwater.supported(device) and renderoptions.flag(
                 context, 'rayTracedWater', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_WATER', False)):
             self.note('ray-water', 'rayTracedWater is off: %s traces no rays over a table of textures' % (device.description,))
@@ -5358,7 +5362,8 @@ class WebGPUPass:
             held = self._mirror_cache = (generation, weakref.WeakKeyDictionary())
         # The shapes and paths of a frame that are the objects of the frame before it, and the water's state, have its mirrors.
         asked = self._mirrors_found
-        if (asked is not None and asked[0] is held and asked[1] == self._water_traced and len(asked[2]) == len(shapes)
+        traced = (self._water_traced, self._mirrors_traced)
+        if (asked is not None and asked[0] is held and asked[1] == traced and len(asked[2]) == len(shapes)
                 and same_pairs(shapes, asked[2], asked[4])):
             return list(asked[3])
         known = held[1]
@@ -5372,7 +5377,10 @@ class WebGPUPass:
         if self._water_traced:
             # Water shaded by ray query reflects the ray scene: it is no mirror view.
             mirrors = [pair for pair in mirrors if not getattr(getattr(pair[0], 'geometry', None), 'waveStyle', None)]
-        self._mirrors_found = (held, self._water_traced, list(shapes), tuple(mirrors), tuple(itertools.chain.from_iterable(shapes)))
+        if self._mirrors_traced:
+            # A frame that traces its reflections reflects its mirrors with the trace; water is reflected by the trace only where it is traced itself.
+            mirrors = [pair for pair in mirrors if getattr(getattr(pair[0], 'geometry', None), 'waveStyle', None)]
+        self._mirrors_found = (held, traced, list(shapes), tuple(mirrors), tuple(itertools.chain.from_iterable(shapes)))
         return mirrors
 
     def plan_mirror_views(self, context: Any, scene: Any, walked: Any, parts: Optional[list[webgpuparts.Part]],
