@@ -1327,7 +1327,7 @@ a vector operation is several instructions on the GPU, and a driver unrolls a lo
 ``--shaders DIR`` reads the sources from another copy of ``OpenGLContext/shaders``, for before and after.
 
 ``--compile`` compiles each variant, with the ``--edit`` texts applied, on the driver of an offscreen context and draws one triangle with it, which is what makes a driver compile its fragment program.
-The line printed for a variant gives the driver's name for its program (``GLSL<n>``), which is the ``program`` column of the ``--intel`` table:
+Before each compile it writes ``shader_cost: compiling <variant>`` to standard error, and the ``program`` column of the ``--intel`` table shows that variant name for the program the driver lists next:
 
 .. code-block:: console
 
