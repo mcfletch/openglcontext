@@ -460,6 +460,14 @@ def pytest_configure(config: Any) -> None:
     _start_open_audit(config)
 
 
+@pytest.hookimpl(tryfirst=True, optionalhook=True)
+def pytest_xdist_make_scheduler(config: Any, log: Any) -> Any:
+    """A ``--dist loadgroup`` run's scheduler: :mod:`OpenGLContext.testing.groups`."""
+    from OpenGLContext.testing import groups
+
+    return groups.scheduler_for(config, log)
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_make_collect_report(collector: Any) -> Generator[None, Any, Any]:
     """A module that imports desktop OpenGL where a run refuses it is skipped, not failed.
