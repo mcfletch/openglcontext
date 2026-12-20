@@ -69,6 +69,10 @@ REFLECTION_UNITS_NEEDED = REFLECTION_UNIT + 1
 #: mesh's extent, and still be a mirror.
 FLATNESS = 0.01
 
+#: Below this share of a mesh's area facing one way, its faces face both ways, as a slab's front and back do, and it
+#: mirrors toward either side.
+TWO_SIDED = 0.5
+
 #: The guard band round a mirror's rectangle, as a share of the rectangle each
 #: side: a turn of the head between redraws stays inside what was drawn.
 GUARD = 0.1
@@ -203,12 +207,23 @@ class MeshPlane(NamedTuple):
     least in, turned to the side its triangles face. ``flat`` says whether
     every point is within :data:`FLATNESS` of the plane; ``corners`` are the
     mesh's bounding box, which is what its rectangle on screen is found from.
+    ``two_sided`` says whether its faces face both ways, as a slab's do, so that
+    it mirrors toward whichever side it is seen from (:func:`facing_eye`).
     """
 
     point: np.ndarray
     normal: np.ndarray
     flat: bool
     corners: np.ndarray
+    two_sided: bool = False
+
+
+def facing_eye(fitted: MeshPlane, plane: Plane, eye: ArrayLike) -> Plane:
+    """``plane``, the placed plane of ``fitted``, turned toward ``eye`` where ``fitted`` is two-sided."""
+    point, normal = plane
+    if fitted.two_sided and float(np.dot(np.asarray(eye, 'd') - point, normal)) < 0.0:
+        return point, -normal
+    return plane
 
 
 def box_corners(points: ArrayLike) -> np.ndarray:
@@ -219,19 +234,19 @@ def box_corners(points: ArrayLike) -> np.ndarray:
                      for y in (low[1], high[1]) for z in (low[2], high[2])])
 
 
-def _facing(points: np.ndarray, indices: Optional[np.ndarray]) -> np.ndarray:
-    """The area-weighted direction the triangles face, by their winding."""
+def _facing(points: np.ndarray, indices: Optional[np.ndarray]) -> tuple[np.ndarray, float]:
+    """The area-weighted direction the triangles face, by their winding, and twice their area."""
     if indices is None or len(indices) < 3:
         count = len(points) - len(points) % 3
         if count < 3:
-            return np.zeros(3)
+            return np.zeros(3), 0.0
         triangles = points[:count].reshape(-1, 3, 3)
     else:
         corners = np.asarray(indices, 'i8').reshape(-1)
         corners = corners[:len(corners) - len(corners) % 3]
         triangles = points[corners].reshape(-1, 3, 3)
-    return np.cross(triangles[:, 1] - triangles[:, 0],
-                    triangles[:, 2] - triangles[:, 0]).sum(axis=0)
+    crossed = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    return crossed.sum(axis=0), float(np.linalg.norm(crossed, axis=1).sum())
 
 
 def fit_plane(positions: ArrayLike, indices: Optional[ArrayLike] = None) -> Optional[MeshPlane]:
@@ -248,13 +263,14 @@ def fit_plane(positions: ArrayLike, indices: Optional[ArrayLike] = None) -> Opti
     offsets = points - centre
     _u, _s, axes = np.linalg.svd(offsets, full_matrices=False)
     normal = axes[-1]
-    facing = _facing(points, None if indices is None else np.asarray(indices))
+    facing, area = _facing(points, None if indices is None else np.asarray(indices))
     if float(np.dot(facing, normal)) < 0.0:
         normal = -normal
+    two_sided = area > 0.0 and float(np.linalg.norm(facing)) < TWO_SIDED * area
     extent = float(np.linalg.norm(points.max(axis=0) - points.min(axis=0)))
     worst = float(np.abs(offsets @ normal).max())
     flat = extent > 0.0 and worst <= FLATNESS * extent
-    return MeshPlane(centre, normal, flat, box_corners(points))
+    return MeshPlane(centre, normal, flat, box_corners(points), two_sided)
 
 
 class _Fit(NamedTuple):
