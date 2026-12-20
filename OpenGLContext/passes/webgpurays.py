@@ -996,7 +996,7 @@ class FrameRays:
         """Give the scene the time to make structures of a loading phase (:data:`LOADING_BUILD_SECONDS`) where ``loading`` or until every structure has been made once (:attr:`drained`), and of a frame otherwise (:data:`BUILD_SECONDS`)."""
         self.scene.build_seconds = LOADING_BUILD_SECONDS if loading or not self.drained else BUILD_SECONDS
 
-    def update(self, casters: Iterable[tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]]],
+    def update(self, casters: Iterable[Caster],
                seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]] = None,
                fixed: Optional[Fixed] = None, moving: Optional[Moved] = None,
                refit: tuple[Sequence[PosedRayGeometry], Sequence[PosedRayGeometry]] = ((), ())) -> None:
@@ -1552,7 +1552,7 @@ class FrameRays:
         """What counts the changes of the records, of the meshes in the buffers and of the structures of joined geometry, which a frame's placements are made from."""
         return (0 if self._held is None else self._held.version, self._meshes.version, 0 if self._joins is None else self._joins.version)
 
-    def _gather(self, casters: Iterable[tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]]],
+    def _gather(self, casters: Iterable[Caster],
                 seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]],
                 placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]],
                 wanted: dict[tuple[Any, ...], None]) -> None:
