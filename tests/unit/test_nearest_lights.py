@@ -80,3 +80,34 @@ def test_a_light_that_is_off_is_not_bound_in_the_place_of_one_that_is_on():
 def test_spot_lights_are_chosen_by_how_near_they_are_too():
     spots = [Path(SpotLight(location=(0, 0, 0)), (0, 0, -d)) for d in (90, 10, 50)]
     assert [round(float(-p.matrix[3, 2])) for p in spots if p.node in lamps(spots, 2)] == [10, 50]
+
+
+class SetScene(Scene):
+    """A scene that has a light set, whose revision moves when a light does."""
+
+    def __init__(self, paths):
+        super().__init__(paths)
+        self.revision = 0
+
+    def lightSet(self):
+        return self
+
+    @property
+    def shading(self):
+        return self.paths
+
+
+def test_the_same_view_and_lights_choose_once_in_a_frame(monkeypatch):
+    from OpenGLContext.passes import lightchoice
+    asked = []
+    real = lightchoice.nearest_lamps
+    monkeypatch.setattr(lightchoice, 'nearest_lamps', lambda *a, **k: asked.append(1) or real(*a, **k))
+    scene = SetScene([point((0, 0, -d)) for d in (90, 10, 70, 30, 50)])
+    view = np.eye(4)
+    first = FlatPass.sceneLamps(scene, view, 2)
+    again = FlatPass.sceneLamps(scene, view, 2)
+    assert len(asked) == 1 and [each[0] for each in again] == [each[0] for each in first]
+    scene.revision += 1
+    FlatPass.sceneLamps(scene, view, 2)
+    FlatPass.sceneLamps(scene, view * 1.0 + np.eye(4) * 0.0, 3)
+    assert len(asked) == 3

@@ -26,7 +26,7 @@ import numpy as np
 from OpenGLContext.passes.lightclusters import RECORD_TEXELS
 
 __all__ = ['DIRECTIONAL', 'GROUP_SHIFT', 'MAX_GROUPS', 'MAX_SHADED_LIGHTS', 'OFF', 'POINT', 'SPOT',
-           'Groups', 'LightRows', 'LightValues', 'SlotPlan', 'group_lights', 'importance', 'kept', 'nearest', 'plan_slots', 'records']
+           'Groups', 'LightRows', 'LightValues', 'SlotPlan', 'group_lights', 'importance', 'kept', 'nearest', 'nearest_lamps', 'plan_slots', 'records']
 
 #: The shader's light types (_lights_inc.glsl).
 OFF, DIRECTIONAL, POINT, SPOT = 0, 1, 2, 3
@@ -110,6 +110,25 @@ def plan_slots(directional: Sequence[bool], shadowed: Sequence[bool], slots: int
 def nearest(distances: np.ndarray, room: int) -> np.ndarray:
     """The indices of the `room` least of `distances`, nearest first"""
     return np.argsort(distances, kind='stable')[:max(0, room)]
+
+
+def nearest_lamps(locations: Sequence[Optional[Sequence[float]]], matrices: np.ndarray, view: np.ndarray, room: int) -> np.ndarray:
+    """The indices of the `room` lights nearest the camera, nearest first, as one expression over all of them
+
+    `locations` is each light's own position, None for a light with no place (a directional one), which comes before any other;
+    `matrices` the ``(n, 4, 4)`` transforms that carry the lights to the world and `view` the matrix after them, both in the
+    row-vector convention, so a light's place in eye space is ``(location, 1) @ matrix @ view``.
+    """
+    if room <= 0 or not len(locations):
+        return np.zeros(0, dtype=np.intp)
+    placed = np.fromiter((place is not None for place in locations), dtype=bool, count=len(locations))
+    homogeneous = np.ones((len(locations), 4))
+    homogeneous[placed, :3] = [np.asarray(place, dtype='d')[:3] for place in locations if place is not None]
+    eye = np.einsum('ni,nij->nj', homogeneous, np.asarray(matrices, dtype='d')) @ np.asarray(view, dtype='d')
+    scale = np.where(eye[:, 3] == 0.0, 1.0, eye[:, 3])
+    distances = np.linalg.norm(eye[:, :3] / scale[:, None], axis=1)
+    distances[~placed] = -1.0
+    return nearest(distances, room)
 
 
 @dataclass(frozen=True)

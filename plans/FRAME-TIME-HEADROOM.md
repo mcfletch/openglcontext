@@ -2287,6 +2287,16 @@ Kitchen, GL, 1080p, flint, `frame_bench.py scene --grids on,tetra --fill 400`, G
 The median rises because capture lands in 178 of 400 held frames instead of 85, each about a third as dear.  Frames over 16.6 ms in 400 held frames: 56 whole, 0 sliced (interval mean 15.56 to 11.22 ms, p95 28.95 to 14.44).
 What the capture costs is Python per-face draw work (`shaderRenderOpaque` 5.7 ms of 8.7 for six faces and the main frame, `read_depth` 1.8); the fill is paced by it.  Capturing the six faces in one layered draw with depth is the way to a faster fill.
 
+### Pass 9: the nearest lights of a scene with many lights
+
+With `maximumLights` at or under the lights a scene holds, `FlatPass.sceneLamps` ordered every light by a per-light NumPy distance and a Python `sorted`, in three calls a frame
+(`setupShaderLights` and two `shadowCandidates`), about 3000 small NumPy calls a frame in the hero town lane (994 lights).  `lightchoice.nearest_lamps` takes all the locations and
+matrices at once, and the choice is kept for the frame by view, light revision and ceiling.  Lights without a place come first, as before
+(`tests/unit/test_light_choice.py::TestNearestLamps`, `tests/unit/test_nearest_lights.py`).
+
+Flint, GL, lane, 1080p pinned, `frame_bench.py ablate --cameras lane`, CPU ms: `lights-1` 25.3 to 11.7, `lights-4` 25.0 to 11.7, `lights-10` 12.0 to 11.8, baseline (8 lights) 12.4 to 12.1.
+A cap under the lights a scene holds is now cheaper than no cap, which `maximumLights` documents.
+
 ### Pass 9: the hero town bake on another machine
 
 The Windows worker's bake of 6b63a0a had 204 files and 602,216,269 bytes.  Three causes, found by baking on flint with each input taken away (one bake is 82 s):
