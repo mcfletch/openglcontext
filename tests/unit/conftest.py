@@ -32,11 +32,17 @@ def session_generated_cache(tmp_path_factory) -> Iterator[None]:
     devices the module-scoped fixtures make keep their compiled pipelines, in
     the user's cache directory. A test that reached it there would read an
     earlier run's entry, and would leave its own in the account running the suite.
+    The GL and Vulkan drivers' shader caches are named where they already are
+    (:func:`OpenGLContext.testing.gl_env.driver_caches`) before the directory moves.
     """
     from OpenGLContext import diskcache
+    from OpenGLContext.testing import gl_env
 
     directory = str(tmp_path_factory.mktemp('cache'))
     with pytest.MonkeyPatch.context() as patch:
+        # The drivers' shader caches stay the machine's: what a driver compiled does not change what it draws.
+        for name, value in gl_env.driver_caches().items():
+            patch.setenv(name, value)
         patch.setenv('XDG_CACHE_HOME', directory)
         patch.setenv('LOCALAPPDATA', directory)
         patch.setattr(diskcache, '_DEFAULTS', {})

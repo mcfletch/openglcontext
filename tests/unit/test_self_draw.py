@@ -4,7 +4,6 @@ The record (:mod:`OpenGLContext.passes.selfdraw`) is held while nothing it was m
 replayed by the lit pass. These tests hold it to the picture ``Shape.Render`` draws, to every input it is
 made from, to what a still frame asks of GL and to what a shape costs.
 """
-import sys
 
 import numpy as np
 import pytest
@@ -14,7 +13,7 @@ from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.memo import check_memo_inputs
-from OpenGLContext.testing.scaling import check_scaling
+from OpenGLContext.testing.scaling import check_scaling, python_calls
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.testing.stillframe import counting_gl
 from tests.unit.frame_costs import counting

@@ -22,8 +22,9 @@ from OpenGLContext.testing.paths import tests_root
 
 pytest.importorskip('OpenGL.EGL', exc_type=ImportError)
 
-# The child draws about forty scenes, each compiling its own programs.
-pytestmark = [pytest.mark.slow, pytest.mark.timeout(1200)]
+# The child draws about forty scenes, each compiling its own programs. Its tests read one run of it, so a parallel run
+# keeps them on one worker.
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(1200), pytest.mark.xdist_group('gles without desktop gl')]
 
 CODE = 'from tests.unit import _es_only_driver; _es_only_driver.run()'
 

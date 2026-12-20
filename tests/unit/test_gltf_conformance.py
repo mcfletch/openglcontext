@@ -101,6 +101,12 @@ _IDS = [spec.slug(camera) for spec, camera in _VIEWS]
 _RAY_VIEWS = [(spec, camera) for spec, camera in _VIEWS if spec.rays]
 _RAY_IDS = [spec.slug(camera) for spec, camera in _RAY_VIEWS]
 
+#: The views drawn on desktop GL. One lit by a probe grid over the scene waits for the grid's light to settle, which
+#: its render is given longer for than the suite gives a test.
+_GL_VIEWS = [pytest.param(spec, camera, id=spec.slug(camera),
+                          marks=[pytest.mark.timeout(R.PROBE_GRID_TIMEOUT + 60)] if spec.probe_grid else [])
+             for spec, camera in _VIEWS]
+
 
 def _baseline_path(spec, camera, api=None, rays=False):
     """The baseline of this view drawn with ``api``: desktop GL's (None), Vulkan's in its own folder,
@@ -243,7 +249,21 @@ def test_an_animated_scene_pins_its_time(spec):
 @pytest.mark.slow
 @pytest.mark.visual
 @pytest.mark.skipif(not _HAS_DISPLAY, reason="no display available for GL rendering")
-@pytest.mark.parametrize("spec,camera", _VIEWS, ids=_IDS)
+def test_a_view_is_given_longer_than_its_render(request):
+    """A view's test outlasts the render it waits for, so a slow render fails that view with its reason
+    instead of the suite's watchdog ending the process the view runs in."""
+    suite = float(request.config.getini('timeout') or 0)
+    short = []
+    for view in _GL_VIEWS:
+        spec = view.values[0]
+        render = R.PROBE_GRID_TIMEOUT if spec.probe_grid else R.RENDER_TIMEOUT
+        marked = [mark.args[0] for mark in view.marks if mark.name == 'timeout']
+        if (marked[0] if marked else suite) <= render:
+            short.append(view.id)
+    assert not short, short
+
+
+@pytest.mark.parametrize("spec,camera", _GL_VIEWS)
 def test_view_matches_baseline(spec, camera, tmp_path):
     """Render each view and fail if it diverges from its blessed baseline."""
     if spec.name in WAIVERS:

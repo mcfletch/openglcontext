@@ -364,7 +364,8 @@ on every machine and in every order of tests:
 
 - Calls made by the import machinery are not counted. Once a process has imported PySide6, every ``import`` statement
   runs 5 calls of PySide6's own, so a test that ran a Qt test first would add them to the frames. A second test counts
-  the ``import`` statements a shape runs, which is none.
+  the ``import`` statements a shape runs, which is none. ``OpenGLContext.testing.scaling.python_calls(work)`` is the
+  count, with these calls left out; ``c_calls=True`` counts the functions written in C as well.
 - A particle emitter in the scene has no rate. An emitter with a rate emits where the time since the last frame is long
   enough for a particle, and the calls of an emission land in one of the two frames the count is the difference of.
 - A function a shape runs imports at the top of its module. A statement inside the function is a count of calls of its
@@ -376,6 +377,66 @@ the code that was loaded. Files edited while a run is in progress give a run of 
 (pictures of a scene that differ between GL and WebGPU, ``inspect.getsource`` answering another function's lines)
 are not in the code at either revision. Run the suite from a checkout no one is editing: a ``git worktree`` of the
 commit, with ``PYTHONPATH`` set to it so that the editable install does not import the main checkout.
+
+.. _testing-tiers:
+
+Tiers: how much of the suite a run takes
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``--tier`` runs a part of the suite chosen from what each test costs:
+
+``canary``
+   About a minute in one process. The cheapest test of each file, so every
+   module is imported and something in it runs, and a sample of the rest.
+``commit``
+   About fifteen minutes across ten workers. Every test that costs half a
+   second or less, each file's cheapest test, and a sample of the rest, most
+   of which draw a scene on two graphics APIs or against a baseline.
+``full``
+   Every test. The default.
+
+.. code-block:: bash
+
+   python -m pytest tests/unit -m "not serial" --tier canary
+   python -m pytest tests/unit -m "not serial" --tier commit -n 10 --dist loadgroup
+
+``-n`` and ``--dist loadgroup`` come from ``pytest-xdist`` (the ``dev`` extra
+installs it) and spread the tests over worker processes one test at a time, so
+the large parametrised files share the workers. A test marked
+``xdist_group(name)`` goes to the worker of the other tests of its group: the
+WebGPU and Vulkan parity cases of one scene are a group, and draw the scene's
+desktop GL picture once between them. The ``serial`` tests still run alone,
+after the rest.
+
+A tier is chosen from what is left once ``-m`` and ``-k`` have deselected
+theirs, and in three steps, as far as its budget reaches: every test at or
+under its cheap limit; each file's cheapest test not yet chosen, cheapest
+files first; then the rest in an order fixed by a hash of each test's id.
+``--tier-seed N`` takes another sample of that rest, so runs with different
+seeds cover more of the expensive tests between them.
+
+The costs are in ``tests/test-costs.json``: the seconds a recorded run spent
+on each test, its setup, call and teardown together. A test of 0.1 seconds or
+more has an entry of its own, and the cheaper tests of a file share one, their
+mean. A new test costs its file's mean until it is recorded, and a test of a
+file the table does not know costs 0.05 seconds.
+
+A module or class fixture is set up by the first test that asks for it. The
+setup a test spent above its file's median is the file's overhead, kept in the
+table's ``overheads`` section and paid once by the first test a tier chooses
+from that file, so a file whose tests share an expensive fixture is costed as
+it runs. Record the table again after
+a change that adds expensive tests or makes tests much faster or slower:
+
+.. code-block:: bash
+
+   python -m pytest tests/unit -m "not serial" -n 10 --dist loadgroup --record-costs tests/test-costs.json
+
+``--record-costs PATH`` keeps the entries of the tests a run did not run, so a
+run of a few files updates theirs. It writes the table once a minute as tests
+finish and again as the run ends, so a run stopped part way keeps what it
+measured. ``--tier-costs PATH`` chooses from another
+table. The tiers and their budgets are :data:`OpenGLContext.testing.tiers.TIERS`.
 
 Continuous integration
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -470,6 +531,18 @@ the two:
 A child process started this way gets the machine's variables, the run's
 configuration, the settings of the running test's marker, and whatever the
 call adds. It gets nothing a previous test left behind.
+
+Each test of ``tests/unit`` has a cache directory of its own
+(``XDG_CACHE_HOME``, and ``LOCALAPPDATA`` on Windows), empty when it starts,
+so :mod:`OpenGLContext.diskcache` finds nothing an earlier test stored. The
+GL and Vulkan drivers keep the shaders they compile under the same
+variables, so before the directory moves the suite names the drivers' own
+caches where they already are: ``MESA_SHADER_CACHE_DIR`` for Mesa's drivers
+(llvmpipe, lavapipe, RADV and the rest) and ``__GL_SHADER_DISK_CACHE_PATH``
+for NVIDIA's (``gl_env.driver_caches()``). The drivers in the suite's
+processes and in their children then reuse what earlier runs compiled,
+which on the CPU rasterisers is most of what drawing a scene costs. A
+suite of an application's own that moves its cache directory does the same.
 
 .. _testing-es-only:
 
