@@ -899,8 +899,6 @@ OpenGLContext/
 │   ├── mirrorhooks.py    # The mirror OGLC_hook kind -- docs/reflections.rst
 │   ├── lettering.py  # Channel letters and extruded outlines as Geometry, from a
 │   │                 # TrueType face's glyph outlines -- no GL -- docs/text.rst#text-channel-letters
-│   ├── dusksky.py    # A dusk or night sky as an equirectangular HDR panorama for an
-│   │                 # HDRBackground -- no GL -- docs/pbr.rst
 │   ├── facade.py     # Building faces as geometry with depth: walls round window
 │   │                 # openings, reveals, sills, frames, a lit room behind each lit
 │   │                 # window, slabs, balconies, fire escapes and roofs, by role,
@@ -993,7 +991,7 @@ OpenGLContext/
 │   └── desktopgl.py  # The guard that refuses desktop OpenGL imports in an ES
 │                     # process, and the child process that runs under it
 │                     # -- docs/testing.rst#testing-es-only
-├── tests/            # A second test root -- being moved to tests/unit/ (C1)
+├── tests/            # A second test root; new unit tests go in tests/unit/
 ├── ui/               # Overlay UI: panels, widgets, skin -- docs/overlayui.rst
 │   ├── overlay.py    # OverlayStack + OverlayStackMixin (a base of Context):
 │   │                 # the stack and input routing
@@ -1249,8 +1247,8 @@ Do **not** use `../.env` or the project-local `openglcontext/.venv` — neither 
 
 ## Environment Variables
 
-**Most of these are now `ContextDefinition` fields**, and the environment
-variable is the field's *default* rather than a competitor: a shell variable
+**Most of these are `ContextDefinition` fields**, and the environment
+variable is the field's *default*: a shell variable
 still pins a feature for a script or a CI run, while the settings screen
 (`OpenGLContext.ui.settings`) writes the field and takes precedence from then on.
 The engine reads the environment only through `OpenGLContext.renderoptions`
@@ -1351,7 +1349,7 @@ Distance level-of-detail for procedurally tessellated geometry (teapot, quadrics
 NURBS surfaces). On by default: geometry far from the camera is tessellated (and
 cached) more coarsely, scaled by object size. Set to `0`/`off`/`false` to force
 full detail at every distance (deterministic output, e.g. reference-image
-regression). The finest level (0, close up) matches the pre-LOD tessellation.
+regression). The finest level (0, close up) is the full tessellation.
 
 ```bash
 export OPENGLCONTEXT_LOD=off
@@ -1823,12 +1821,10 @@ widening the `physics.*` override to escape a real error.
 /workspaces/OpenGL-dev/.venv/bin/python -m mypy --follow-imports=silent OpenGLContext/<path>/
 ```
 
-**Per path, not the whole package.** `OpenGLContext/` as a whole still carries a
-large backlog of pre-existing errors — mostly `name-defined` from the star
-imports in the older modules — which was invisible for as long as `python_version`
-disagreed with the interpreter and mypy aborted on numpy's own stubs before
-checking anything. The gate is that the path you touched is clean; the backlog is
-its own job, and re-suppressing it package-wide is not a way to do it.
+**Per path, not the whole package.** `OpenGLContext/` as a whole carries a
+backlog of errors, mostly `name-defined` from the star imports in the older
+modules. The gate is that the path you touched is clean; do not re-suppress the
+backlog package-wide.
 
 ### Lint: ruff-clean
 
@@ -1958,10 +1954,8 @@ def gl_context(gl_window):
 
 `gl_context_compat` is the compatibility-profile one, for the fixed-function
 paths; `gl_window` is the factory both are built on. **Do not hand-roll the
-GLFW calls in a test module.** Thirty of them did, each subtly different -- four
-never reset the sticky window hints, so the context they got was the one the
-previous test had asked for, and two asked for no profile at all while needing
-`glGenLists` and `glFrustum`. `OpenGLContext.testing.glcontext.hidden_window` is
+GLFW calls in a test module**: GLFW's window hints are sticky, so a hand-rolled
+window gets the context the previous test asked for. `OpenGLContext.testing.glcontext.hidden_window` is
 the same thing without pytest, for a module-scoped fixture or a scratch script,
 and `gl_available()` answers "can this machine render at all" once for the
 process instead of once per test file.
@@ -1986,16 +1980,11 @@ same way, for the same reason.
 The marker is for **a wall-clock margin and nothing else**: every other failure
 in a full run is a real failure to fix.
 
-**The conformance views are no longer among them.** The Parthenon views used to
-be bimodal -- pixel-identical to the baseline or ~10% different, never in
-between -- and other sky-lit views were suspected of the same. The cause was
-image-based lighting adapting to the frame rate while the capture was being
-taken, so the frame landed at whatever point the climb back to `full` had
-reached. A capture now pins it, exactly as it already pinned the shadow
-cascades (`renderoptions`/`ibl.ibl_is_adaptive`), and those views render the
-same bytes every time. `RecursiveSkeletons` was separately nondeterministic
-because it is animated and its scene entry pinned no `anim_time`; it does now.
-If a conformance view starts differing again, it is a regression, not weather.
+**Conformance views are not `serial`.** A capture pins image-based lighting's
+adaptation to the frame rate and the shadow cascades
+(`renderoptions`/`ibl.ibl_is_adaptive`), and an animated scene entry pins
+`anim_time`, so a view renders the same bytes every time. A conformance view
+that differs is a regression.
 
 ### How much of the suite: `--tier`
 
@@ -2067,7 +2056,7 @@ Scripts are categorized for appropriate testing:
 /workspaces/OpenGL-dev/.venv/bin/python -m pytest --cov=OpenGLContext --cov-report=term-missing tests/
 ```
 
-**Test framework:** Use pytest. Run tests in subprocesses when they require OpenGL contexts or other isolated environments.
+**Test framework:** Use pytest. A test that renders asks for the `gl_context` fixture (see *Asking for a GL context*); run a test in a subprocess only when it needs a process of its own, such as a demo script or an environment variable read once at start-up.
 
 **Test naming:** Name tests after the use case or condition being tested, not the implementation detail.
 
@@ -2082,25 +2071,6 @@ Unit tests should:
 4. **Run independently** - Logic that needs no GL is hoisted into a plain object and tested without a context; code that draws is tested on a real one through `gl_context`.
 
 5. **Review for refactoring** - After tests pass, review for opportunities to create fixtures or helper functions to reduce duplicate code.
-
-Example:
-
-```python
-def test_mousemove_events_filtered_when_no_handlers():
-    """Mousemove events should be removed when no handlers are registered."""
-    fp = FlatPass.__new__(FlatPass)
-    fp._has_mousemove_handlers = None
-
-    events = {
-        ('mousemove', (100, 200)): MockEvent('mousemove', 100, 200),
-        ('mousebutton', (100, 200)): MockEvent('mousebutton', 100, 200),
-    }
-
-    result = fp._optimizePickEvents(MockContext(), events)
-
-    assert len(result) == 1
-    assert list(result.values())[0].type == 'mousebutton'
-```
 
 **Tutorial code:** Files with embedded triple-quoted strings describing the code at length are tutorials. Do not modify tutorial code as part of test suite changes.
 
@@ -2155,34 +2125,8 @@ for reference-image regression.
 
 ## Common Debugging
 
-### GL Errors
-
-When debugging GL errors in shader mode:
-
-```python
-err = glGetError()
-if err != GL_NO_ERROR:
-    log.error("GL Error: %s", err)
-```
-
-### Shader Compilation
-
-Shader compilation errors are logged during `VRML97ShaderProgram.compile()`.
-
-### Attribute Verification
-
-To verify shader attribute locations match your VBO setup:
-
-```python
-from OpenGL.GL import glGetAttribLocation
-pos_loc = glGetAttribLocation(program, 'aPosition')
-log.info("aPosition location: %d", pos_loc)
-```
-
-### Matrix Issues
-
-The shader uses column-major matrices. Ensure numpy arrays are in the correct format:
-
-```python
-matrix = np.ascontiguousarray(matrix, dtype='f')
-```
+PyOpenGL raises `GLError` at the failing call while `PYOPENGL_ERROR_CHECKING`
+is on, which is its default; a run that sets it to `0` reports nothing. Shader
+compilation errors are logged by `VRML97ShaderProgram.compile()`. Attribute
+locations are the `LOC_*` constants of `scenegraph/vertexsemantics.py`. The
+shaders read matrices column-major, as contiguous `float32` arrays.
