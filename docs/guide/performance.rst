@@ -346,6 +346,10 @@ probe before timing, and the row's ``drawn`` column then gives the seconds it to
 
    $ python scripts/frame_bench.py scene --apis gl --sizes 1920x1080 --grids off,on,tetra --fill 240
 
+Timing starts once ``--settle`` seconds have passed and the scene has drawn ``--quiet-frames`` frames (120) in a row in which no shape state changed (``shapestate.generation``), so a town still
+streaming in, with its plans being made again, is not timed. A scene that never goes quiet is timed three settle times later; the report's ``quiet`` says whether it did and ``settled_s`` when timing began.
+``--quiet-frames 0`` times at the settle time.
+
 ``ablate`` measures one town camera (``--cameras``, ``fields`` by default) once with the slice settings and once for each change in ``ABLATIONS`` (``--ablations`` names some of them),
 on GL at 1920x1080 unless ``--apis`` and ``--sizes`` say otherwise, with the ladder pinned. Each change is one or two environment variables: a cap of 1, 4 or 10 lights, no shadows, no
 image-based light, no bloom, fog, weather, screen-space reflections, temporal upscaling (which also draws at the full size), probe grid, order-independent transparency,

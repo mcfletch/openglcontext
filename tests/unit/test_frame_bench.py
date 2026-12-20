@@ -201,7 +201,7 @@ class TestCommands:
         command = bench.worker_command(case, self.options(bench, '--settle', '12', '--seconds', '5'))
         assert command[1].endswith('frame_bench.py') and command[2] == '--worker'
         assert json.loads(command[3]) == {'kind': 'town', 'town': '/towns/hero', 'camera': 'lane', 'size': '3840x2160', 'api': 'vulkan', 'settle': 12.0, 'seconds': 5.0,
-                                          'minimum': 30, 'passes': True, 'variant': '', 'fill': 0.0}
+                                          'minimum': 30, 'passes': True, 'variant': '', 'fill': 0.0, 'quiet': 120}
 
     def test_a_crowd_case_runs_the_street_harness_with_the_ladder_on(self, bench):
         case = bench.Case('crowd', 'gl', '1920x1080', 'free', '200')
@@ -308,3 +308,22 @@ class TestAblations:
         assert 'no-bloom' in lines[2] and '-15.0' in lines[2] and '-25%' in lines[2]
         assert lines[1].split()[-1] == 'baseline' or '0.0' in lines[1]
         assert lines[3].rstrip().endswith('-')
+
+
+class TestStillness:
+    def test_a_value_that_stays_for_the_frames_asked_for_is_still(self, bench):
+        still = bench.Stillness(3)
+        assert [still.note(5) for _ in range(5)] == [False, False, False, True, True]
+
+    def test_a_change_starts_the_count_again(self, bench):
+        still = bench.Stillness(2)
+        assert [still.note(value) for value in (1, 1, 1, 2, 2, 2, 3)] == [False, False, True, False, False, True, False]
+
+    def test_the_command_takes_the_frames_of_stillness_the_timing_waits_for(self, bench):
+        assert bench.parser().parse_args(['town']).quiet_frames == 120
+        assert bench.parser().parse_args(['town', '--quiet-frames', '0']).quiet_frames == 0
+
+    def test_a_worker_is_told_how_many_still_frames_to_wait_for(self, bench):
+        options = bench.parser().parse_args(['town', '--town', '/towns/hero', '--quiet-frames', '30'])
+        spec = json.loads(bench.worker_command(bench.Case('town', 'gl', '1920x1080', 'pinned', 'lane'), options)[3])
+        assert spec['quiet'] == 30
