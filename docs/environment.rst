@@ -550,6 +550,11 @@ How much work per frame
      - on
      - With the depth pre-pass, write the depth of the alpha-masked surfaces too. See
        :ref:`depth-prepass`.
+   * - ``OPENGLCONTEXT_OPAQUE_DEPTH_BLIT``
+     - yes/no
+     - on
+     - Copy the opaque depth that volumes and order-independent transparency read by a depth blit rather than
+       ``glCopyTexSubImage2D``. See :ref:`opaque-depth`.
    * - ``OPENGLCONTEXT_TAA``
      - ``off``, ``taa``, ``taau``
      - off

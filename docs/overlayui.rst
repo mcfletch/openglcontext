@@ -320,6 +320,10 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - bool
      - With ``depthPrepass``, write the depth of the alpha-masked surfaces too, by a program that ends after the alpha test. See :ref:`depth-prepass`.
      - ``OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS``
+   * - ``opaqueDepthBlit``
+     - bool
+     - Copy the opaque depth that volumes and order-independent transparency read by a depth blit. See :ref:`opaque-depth`.
+     - ``OPENGLCONTEXT_OPAQUE_DEPTH_BLIT``
    * - ``meshPool``
      - bool
      - Keep a streamed world's static meshes in shared buffers and draw runs of them in one call. See
