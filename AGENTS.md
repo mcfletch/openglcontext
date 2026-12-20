@@ -512,6 +512,8 @@ OpenGLContext/
 │   ├── instancing.py # Collapsing repeated shapes -- docs/instancing.rst
 │   ├── depthprepass.py # The opaque surfaces' depth, written before they are
 │   │                 # lit -- docs/renderpasses.rst#depth-prepass
+│   ├── trialchoice.py # The frame setting that costs least on this machine, found by timing
+│   │                 # each in turn (depthPrepassAuto) -- no GL
 │   ├── gbuffer.py    # The attachments the lit pass writes for the screen-space passes
 │   │                 # that follow it: normal, surface, image-based light -- docs/lighting-pipeline.rst
 │   ├── motionhistory.py # Each shape's modelview a frame ago, for the G-buffer's motion -- no GL
