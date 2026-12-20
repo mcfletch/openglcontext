@@ -524,7 +524,7 @@ class TierChooser:
     def pytest_collection_modifyitems(self, config: Any, items: list) -> None:
         table = tiers.read_costs(self.path)
         kept = set(tiers.choose([item.nodeid for item in items], table, budget=self.chosen.budget,
-                                cheap=self.chosen.cheap, seed=self.seed))
+                                cheap=self.chosen.cheap, dearest=self.chosen.dearest, seed=self.seed))
         left = [item for item in items if item.nodeid not in kept]
         if left:
             config.hook.pytest_deselected(items=left)

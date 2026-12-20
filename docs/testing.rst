@@ -389,7 +389,10 @@ Tiers: how much of the suite a run takes
 ``commit``
    About fifteen minutes across ten workers. Every test that costs half a
    second or less, each file's cheapest test, and a sample of the rest, most
-   of which draw a scene on two graphics APIs or against a baseline.
+   of which draw a scene on two graphics APIs or against a baseline. The
+   sample takes no test whose recorded cost is over a minute (``Tier.dearest``):
+   the views that settle a probe grid take minutes each, and the full run
+   draws them all.
 ``full``
    Every test. The default.
 
