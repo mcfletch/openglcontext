@@ -18,6 +18,7 @@ allows 2, a mean of 0.1, and 0.1% of the pixels differing by more than 1, so a
 change in the lighting maths fails and a compiler's rounding does not.
 """
 
+import functools
 import logging
 
 import numpy as np
@@ -146,13 +147,38 @@ scenes.DEFINITIONS.update(water_scenes.DEFINITIONS)
 scenes.DEFINITIONS.update(lod_scenes.DEFINITIONS)
 
 
-@pytest.mark.parametrize('name', sorted(CASES))
-def test_the_picture_matches_desktop_gl(name):
-    definition = scenes.DEFINITIONS.get(name, {})
+def where_drawn(name):
+    """The size and the context case ``name`` is drawn in, and its definition's fields."""
     made = scenes.CONTEXTS.get(name)
-    where = {'size': scenes.SIZES.get(name, scenes.SIZE), 'base': made() if made is not None else None}
-    desktop, desktop_errors = render('gl', CASES[name](), **where, software=True, **definition)
-    webgpu, webgpu_errors = render('webgpu', CASES[name](), **where, software=True, **definition)
+    return {'size': scenes.SIZES.get(name, scenes.SIZE), 'base': made() if made is not None else None,
+            **scenes.DEFINITIONS.get(name, {})}
+
+
+@functools.lru_cache(maxsize=None)
+def _desktop(name):
+    image, errors = render('gl', CASES[name](), software=True, **where_drawn(name))
+    return image.astype(np.uint8), tuple(errors)
+
+
+def desktop_picture(name):
+    """Case ``name`` drawn on desktop GL's CPU rasteriser, as ints, and the errors drawing it logged.
+
+    Drawn once a process: the WebGPU cases here and the Vulkan cases of ``test_vulkan_parity`` compare with the same picture, and
+    :func:`by_case` puts a case's tests of both in one worker of a ``--dist loadgroup`` run.
+    """
+    image, errors = _desktop(name)
+    return image.astype(int), list(errors)
+
+
+def by_case(names):
+    """``names`` as parameters, each in the xdist group of its case."""
+    return [pytest.param(name, marks=pytest.mark.xdist_group('parity: %s' % name)) for name in names]
+
+
+@pytest.mark.parametrize('name', by_case(sorted(CASES)))
+def test_the_picture_matches_desktop_gl(name):
+    desktop, desktop_errors = desktop_picture(name)
+    webgpu, webgpu_errors = render('webgpu', CASES[name](), software=True, **where_drawn(name))
     assert not desktop_errors, 'the desktop render logged errors: %s' % (desktop_errors,)
     assert not webgpu_errors, 'the WebGPU render logged errors: %s' % (webgpu_errors,)
     assert_the_pictures_match(name, desktop, webgpu)

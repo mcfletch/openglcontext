@@ -36,7 +36,7 @@ from OpenGLContext import renderoptions
 __all__ = [
     'CONFIGURATION_PREFIXES', 'GL_BACKENDS', 'GL_BACKEND_VARIABLE',
     'GL_PLATFORM_BY_OS', 'GL_PLATFORM_VARIABLE', 'backend_available',
-    'configuration', 'gl_platform_for', 'gl_subprocess_env', 'import_unconfigured',
+    'configuration', 'driver_caches', 'gl_platform_for', 'gl_subprocess_env', 'import_unconfigured',
     'is_configuration', 'settle_gl_backend', 'settle_gl_platform',
 ]
 
@@ -86,7 +86,7 @@ _MACHINE_NAMES = frozenset((
 
 #: And the prefixes of the same, which is most of what a graphics driver reads.
 _MACHINE_PREFIXES = (
-    'XDG_', '__GLX_', '__EGL_', '__NV', '__VK', 'NVIDIA_', 'NV_',
+    'XDG_', '__GL_', '__GLX_', '__EGL_', '__NV', '__VK', 'NVIDIA_', 'NV_',
     'LIBGL_', 'MESA_', 'VK_', 'DRI', 'GALLIUM_', 'EGL_', 'GBM_',
 )
 
@@ -111,6 +111,34 @@ def configuration(environ: Mapping[str, str] | None = None) -> dict[str, str]:
     environ = os.environ if environ is None else environ
     return {name: value for name, value in environ.items()
             if is_configuration(name)}
+
+
+def driver_caches(environ: Mapping[str, str] | None = None, platform: str | None = None) -> dict[str, str]:
+    """The variables that name where the GL and Vulkan drivers keep the shaders they compile, set to where they keep them
+    under ``environ``.
+
+    Mesa's drivers (``MESA_SHADER_CACHE_DIR``) keep theirs in ``mesa_shader_cache`` under the user's cache directory, and
+    NVIDIA's (``__GL_SHADER_DISK_CACHE_PATH``) in ``GLCache`` under ``nvidia`` there, or under ``NVIDIA`` in
+    ``LOCALAPPDATA`` on Windows. A suite that gives each test a cache directory of its own sets these first, so the
+    drivers in its processes and their children read and write the machine's caches; a variable ``environ`` already sets
+    keeps its value. ``environ`` defaults to this process's own and ``platform`` to :data:`sys.platform`.
+    """
+    environ = os.environ if environ is None else environ
+    platform = sys.platform if platform is None else platform
+    found: dict[str, str] = {}
+    if platform.startswith('win'):
+        local = environ.get('LOCALAPPDATA')
+        if local:
+            found['__GL_SHADER_DISK_CACHE_PATH'] = os.path.join(local, 'NVIDIA')
+    else:
+        base = environ.get('XDG_CACHE_HOME') or (os.path.join(environ['HOME'], '.cache') if environ.get('HOME') else None)
+        if base:
+            found['MESA_SHADER_CACHE_DIR'] = base
+            found['__GL_SHADER_DISK_CACHE_PATH'] = os.path.join(base, 'nvidia')
+    for name in found:
+        if environ.get(name):
+            found[name] = environ[name]
+    return found
 
 
 def gl_platform_for(platform: str | None = None) -> str | None:

@@ -2005,6 +2005,25 @@ same bytes every time. `RecursiveSkeletons` was separately nondeterministic
 because it is animated and its scene entry pinned no `anim_time`; it does now.
 If a conformance view starts differing again, it is a regression, not weather.
 
+### How much of the suite: `--tier`
+
+The whole unit suite is over 31,000 tests and several CPU-hours, most of it a few
+hundred cases that draw a scene on two graphics APIs on the CPU rasterisers.
+`--tier` runs a part chosen from `tests/test-costs.json` (docs/testing.rst,
+*Tiers*):
+
+```bash
+# about a minute: each file's cheapest test and a sample -- while working
+/workspaces/OpenGL-dev/.venv/bin/python -m pytest tests/unit -m "not serial" --tier canary
+# about fifteen minutes: every test under half a second and a sample of the rest -- before a commit
+/workspaces/OpenGL-dev/.venv/bin/python -m pytest tests/unit -m "not serial" --tier commit -n 10 --dist loadgroup
+# everything -- after a merge, and in preflight
+/workspaces/OpenGL-dev/.venv/bin/python -m pytest tests/unit -m "not serial" -n 10 --dist loadgroup
+```
+
+Record the table again (`--record-costs tests/test-costs.json`) after adding
+expensive tests.
+
 Run tests from the project root:
 
 ```bash
