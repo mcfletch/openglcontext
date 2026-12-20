@@ -146,9 +146,19 @@ def texture(device):
     return device.create_texture(1, 1, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
 
 
+def frame_rays(device, **options):
+    """Rays that make every structure in the frame that asks for it: these tests count frames, and the build budget counts milliseconds.
+
+    The tests of the budget set :attr:`~OpenGLContext.render.device.RayScene.build_seconds` themselves, or have :meth:`loading` set it.
+    """
+    made = webgpurays.FrameRays(device, **options)
+    made.scene.build_seconds = None
+    return made
+
+
 @pytest.fixture
 def rays(device):
-    return webgpurays.FrameRays(device, white=texture(device))
+    return frame_rays(device, white=texture(device))
 
 
 def place(x):
@@ -640,7 +650,7 @@ def test_an_instance_of_a_layer_is_placed_as_its_shader_places_it():
 
 
 def test_a_masked_caster_is_placed_as_opaque_where_the_alpha_test_is_off(device):
-    rays = webgpurays.FrameRays(device, white=texture(device), alpha_tests=False)
+    rays = frame_rays(device, white=texture(device), alpha_tests=False)
     mesh = Mesh()
     shown = masked(0.5, textures=(texture(device),) + (None,) * 5)
     rays.update([(mesh, place(0), shown)], [(mesh, place(1), shown)])
@@ -705,7 +715,7 @@ def test_the_coverage_of_a_picture_that_is_opaque_everywhere_is_not_counted(devi
 
 @pytest.fixture
 def thinning(device):
-    return webgpurays.FrameRays(device, white=texture(device), alpha_thinned=True)
+    return frame_rays(device, white=texture(device), alpha_thinned=True)
 
 
 def masks_of(rays):
@@ -811,7 +821,7 @@ def test_placements_that_move_are_placed_from_columns_and_make_the_scene_the_pla
     columns = instances(rays)
     assert len(columns) == 3
     assert [float(each[3]) for each in columns['transform'][:, 0]] == spots
-    alone = webgpurays.FrameRays(rays.device, white=texture(rays.device))
+    alone = frame_rays(rays.device, white=texture(rays.device))
     alone.scene.build_seconds = 1e9
     wanted = [(mesh, place(1.0)), (other, place(2.0))]
     seen = [(mesh, place(1.0), shown), (other, place(2.0), shown), (mesh, place(3.0), shown)]
@@ -893,7 +903,7 @@ def test_the_vertices_a_ray_hit_reads_are_made_ready_once_a_frame_wants_records(
     from OpenGLContext.passes import webgpuprepare
 
     monkeypatch.setattr(webgpuprepare, 'hit_rows_wanted', False)
-    alone = webgpurays.FrameRays(device, white=texture(device))
+    alone = frame_rays(device, white=texture(device))
     alone.update([(Mesh(), place(0))])
     assert webgpuprepare.hit_rows_wanted is False
     alone.update([], [(Mesh(), place(1), material())])
@@ -1055,7 +1065,7 @@ def test_a_frame_after_the_join_builds_nothing(rays):
 
 
 def test_rays_told_not_to_join_trace_each_placement(device):
-    rays = webgpurays.FrameRays(device, white=texture(device), joined=False)
+    rays = frame_rays(device, white=texture(device), joined=False)
     meshes, shown = meshes_at_one_place()
     for _ in range(4):
         rays.update([], [], still(1, meshes, shown))
@@ -1172,7 +1182,7 @@ def test_a_moving_set_made_again_places_what_a_set_made_at_once_places(rays):
     meshes, shown = meshes_at_one_place()
     settled_places(rays, moving_pairs(meshes, shown, [1, 1, 1, 5, 5, 5], token=1))
     again = settled_places(rays, moving_pairs(meshes, shown, [2, 2, 2, 6, 6, 6, 7, 7, 7], token=2))
-    alone = webgpurays.FrameRays(rays.device, white=texture(rays.device))
+    alone = frame_rays(rays.device, white=texture(rays.device))
     alone.scene.build_seconds = 1e9
     assert again == settled_places(alone, moving_pairs(meshes, shown, [2, 2, 2, 6, 6, 6, 7, 7, 7], token=2))
     assert again == [2.0, 6.0, 7.0]
@@ -1194,7 +1204,7 @@ def test_a_moving_set_made_again_makes_the_placements_of_the_entries_it_has_made
 
 
 def test_a_moving_set_made_again_thins_a_masked_mesh_once_its_picture_is_counted(device):
-    rays = webgpurays.FrameRays(device, white=texture(device), alpha_thinned=True)
+    rays = frame_rays(device, white=texture(device), alpha_thinned=True)
     rays.scene.build_seconds = 1e9
     maps = (texture(device),) + (None,) * 5
     shown = masked(0.5, textures=maps)
@@ -1215,7 +1225,7 @@ def test_a_moving_set_made_again_thins_a_masked_mesh_once_its_picture_is_counted
 
 
 def test_masked_meshes_are_joined_apart_from_their_thinned_copies(device):
-    rays = webgpurays.FrameRays(device, white=texture(device), alpha_thinned=True)
+    rays = frame_rays(device, white=texture(device), alpha_thinned=True)
     maps = (texture(device),) + (None,) * 5
     picture = np.full((2, 2, 4), 255, np.uint8)
     picture[0, 0, 3] = 0
@@ -1288,7 +1298,7 @@ def hits(rays, meshes):
 
 def settled_alone(device, layout, meshes):
     """What a scene made at once of the parts of ``layout`` meets."""
-    alone = webgpurays.FrameRays(device, white=texture(device))
+    alone = frame_rays(device, white=texture(device))
     alone.scene.build_seconds = 1e9
     settle(alone, parted(1, layout))
     return hits(alone, meshes)
@@ -1296,7 +1306,7 @@ def settled_alone(device, layout, meshes):
 
 def arrival_counts(device, monkeypatch, count):
     """What an arrival of three parts and a departure of two among ``count`` parts asks for and makes."""
-    rays = webgpurays.FrameRays(device, white=texture(device))
+    rays = frame_rays(device, white=texture(device))
     rays.scene.build_seconds = 1e9
     mesh, shown = Mesh(), material()
     layout = {number: [(mesh, number, shown)] for number in range(count)}
@@ -1440,7 +1450,7 @@ def test_parts_that_all_leave_take_the_joins_of_their_batch_with_them(rays):
 
 
 def test_parts_are_placed_one_by_one_where_rays_are_told_not_to_join(device):
-    rays = webgpurays.FrameRays(device, white=texture(device), joined=False)
+    rays = frame_rays(device, white=texture(device), joined=False)
     meshes, shown = meshes_at_one_place(3)
     layout = {'a': [(mesh, 0, each) for mesh, each in zip(meshes, shown)]}
     settle(rays, parted(1, layout))
