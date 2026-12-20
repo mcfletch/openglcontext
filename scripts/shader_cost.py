@@ -108,8 +108,11 @@ def spirv_cost(disassembly: str) -> SpirvCost:
 
 
 def lit_source(parts: Optional[Iterable[str]], eager: bool = False, debug_views: bool = False,
-               units: int = TEXTURE_UNITS) -> str:
-    """The fragment shader of the lit program holding ``parts`` (None for every part), as the lit pass assembles it"""
+               units: int = TEXTURE_UNITS, gbuffer: bool = False, clustered: bool = False) -> str:
+    """The fragment shader of the lit program holding ``parts`` (None for every part), as the lit pass assembles it
+
+    ``gbuffer`` writes the attachments the screen-space passes read, and ``clustered`` lists the lights by cell.
+    """
     from OpenGLContext.passes.pbrpass import ALWAYS_COMPILED, PBRShaderProgram
     from OpenGLContext.passes.shadersource import load_fragment_source
     program = PBRShaderProgram()
@@ -117,6 +120,8 @@ def lit_source(parts: Optional[Iterable[str]], eager: bool = False, debug_views:
     program.shadow_cube_array = True
     program.set_shadow_reads('eager' if eager else 'lazy')
     program.set_debug_views(debug_views)
+    program.gbuffer = gbuffer
+    program.clustered = clustered
     wanted = None if parts is None else frozenset(parts) | ALWAYS_COMPILED
     lit = program._lit_parts(wanted)
     return load_fragment_source('pbr.frag', program.MAX_SHADOW_LIGHTS, True, extra_defines=lit.defines)
@@ -231,10 +236,10 @@ def driver_table(programs: Sequence[DriverProgram], minimum: int = 0) -> str:
 
 # -- the driver -----------------------------------------------------------------------------
 
-def vertex_defines() -> list[str]:
+def vertex_defines(gbuffer: bool = False) -> list[str]:
     """The defines of the lit program's vertex stage, as the pass compiles a program with no vertex lighting"""
     from OpenGLContext.passes.pbrpass import PBRShaderProgram
-    return list(PBRShaderProgram()._defines[1])
+    return list(PBRShaderProgram()._defines[1]) + ['#define PBR_GBUFFER %d' % (1 if gbuffer else 0)]
 
 
 def compile_on_driver(source: str, defines: Sequence[str]) -> int:
@@ -283,7 +288,8 @@ def _sampler_types() -> frozenset[int]:
     return frozenset(int(getattr(GL, name)) for name in names if hasattr(GL, name))
 
 
-def _compile_variants(chosen: dict[str, Optional[frozenset[str]]], eager: bool, debug_views: bool, edits: Sequence[tuple[str, str]]) -> int:
+def _compile_variants(chosen: dict[str, Optional[frozenset[str]]], eager: bool, debug_views: bool, edits: Sequence[tuple[str, str]],
+                      gbuffer: bool = False, clustered: bool = False) -> int:
     """Compile and draw each variant on an offscreen context; one line a variant naming the driver's program"""
     from OpenGLContext.scenegraph import basenodes
     from OpenGLContext.testing.scenes import scene_context
@@ -293,9 +299,9 @@ def _compile_variants(chosen: dict[str, Optional[frozenset[str]]], eager: bool, 
         print('driver %s' % (GL.glGetString(GL.GL_RENDERER).decode(),), flush=True)
         status = 0
         for name, parts in chosen.items():
-            source = edited(lit_source(parts, eager, debug_views), edits)
+            source = edited(lit_source(parts, eager, debug_views, gbuffer=gbuffer, clustered=clustered), edits)
             try:
-                program = compile_on_driver(source, vertex_defines())
+                program = compile_on_driver(source, vertex_defines(gbuffer))
             except ValueError as error:
                 print('%-18s %s' % (name, error), flush=True)
                 status = 1
@@ -322,6 +328,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument('--parts', help='measure the program holding exactly these parts, comma separated')
     parser.add_argument('--eager', action='store_true', help='read the shadow maps of every slot before the light walk')
     parser.add_argument('--debug-views', action='store_true', help='compile the code of the debug views in')
+    parser.add_argument('--gbuffer', action='store_true', help='write the G-buffer attachments, as a frame with screen-space reflections or occlusion does')
+    parser.add_argument('--clustered', action='store_true', help='list the lights by cell, as a scene with many lights does')
     parser.add_argument('--source', action='store_true', help='print the assembled GLSL of the first variant and stop')
     parser.add_argument('--edit', action='append', default=[], help='"old=>new": replace a text of the source before measuring')
     parser.add_argument('--shaders', metavar='DIR', help='read the shader sources from DIR, a copy of OpenGLContext/shaders')
@@ -348,16 +356,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     edits = _edits(args.edit)
     if args.source:
         name, parts = next(iter(chosen.items()))
-        sys.stdout.write(edited(lit_source(parts, args.eager, args.debug_views), edits))
+        sys.stdout.write(edited(lit_source(parts, args.eager, args.debug_views, gbuffer=args.gbuffer, clustered=args.clustered), edits))
         return 0
     if args.compile:
-        return _compile_variants(chosen, args.eager, args.debug_views, edits)
+        return _compile_variants(chosen, args.eager, args.debug_views, edits, args.gbuffer, args.clustered)
     if not tools_available():
         print('glslangValidator, spirv-opt and spirv-dis are needed on PATH', file=sys.stderr)
         return 1
     print('%-18s %8s %7s %7s %6s %8s' % ('variant', 'source', 'ops', 'blocks', 'loops', 'samples'))
     for name, parts in chosen.items():
-        source = edited(lit_source(parts, args.eager, args.debug_views), edits)
+        source = edited(lit_source(parts, args.eager, args.debug_views, gbuffer=args.gbuffer, clustered=args.clustered), edits)
         try:
             cost = measure(source)
         except ValueError as error:

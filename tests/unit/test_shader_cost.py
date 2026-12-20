@@ -299,6 +299,14 @@ class TestCompilingOnTheDriver:
         assert [line.split()[0] for line in out if line.startswith(('plain', 'cutout'))] == ['plain', 'cutout']
         assert all('GLSL' in line for line in out if line.startswith(('plain', 'cutout')))
 
+    def test_the_program_of_a_frame_with_screen_space_passes_writes_the_attachments_and_lists_the_lights_by_cell(self, cost, gl_context, capsys):
+        plain = cost.lit_source(cost.VARIANTS['plain'])
+        wide = cost.lit_source(cost.VARIANTS['plain'], gbuffer=True, clustered=True)
+        assert '#define PBR_GBUFFER 0' in plain and '#define CLUSTERED_LIGHTS 0' in plain
+        assert '#define PBR_GBUFFER 1' in wide and '#define CLUSTERED_LIGHTS 1' in wide
+        assert cost.main(['--compile', '--gbuffer', '--clustered', 'plain']) == 0
+        assert 'GLSL' in capsys.readouterr().out
+
     def test_a_source_that_does_not_compile_is_an_error_with_the_message(self, cost, gl_context):
         with pytest.raises(ValueError, match='does not compile'):
             cost.compile_on_driver('#version 330 core\nvoid main() { nonsense }\n', [])
