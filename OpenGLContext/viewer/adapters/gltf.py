@@ -31,7 +31,15 @@ class GLTFAdapter(SceneAdapter):
         document URL a multi-file ``.gltf`` needs to resolve its ``.bin`` and its
         images against.
         """
-        return load_gltf_source(source)
+        return self.marked(load_gltf_source(source))
+
+    @staticmethod
+    def marked(scene: Any) -> Any:
+        """``scene`` with its meshes marked static (:meth:`~OpenGLContext.loaders.gltf.scene.GLTFScene.mark_static`): a viewer does not edit them,
+        and a static mesh is drawn from the shared pool and held by the Vulkan renderer's store, which a model of a thousand parts needs to
+        cost its draws and not its preparation each frame."""
+        scene.mark_static()
+        return scene
 
     def nodes(self, native: Any) -> "list[Any]":
         """The model's ``group``: the nodes a ``GLTFScene`` is drawn as"""
@@ -48,5 +56,5 @@ class GLTFAdapter(SceneAdapter):
         from OpenGLContext.loaders.gltf import loader
         from OpenGLContext.loaders.resolver import is_url
         if is_url(name):
-            return loader.load_gltf(data, base_url=name)
-        return loader.load_gltf(data, base_dir=os.path.dirname(name) or None)
+            return self.marked(loader.load_gltf(data, base_url=name))
+        return self.marked(loader.load_gltf(data, base_dir=os.path.dirname(name) or None))
