@@ -112,10 +112,16 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'no-transmission': {'OPENGLCONTEXT_TRANSMISSION': 'off'},
     'no-multisample': {'OPENGLCONTEXT_MULTISAMPLING': '0'},
     'prepass': {'OPENGLCONTEXT_DEPTH_PREPASS': '1'},
+    'prepass-no-cutouts': {'OPENGLCONTEXT_DEPTH_PREPASS': '1', 'OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS': '0'},
     'lod-bias+2': {'OPENGLCONTEXT_TEXTURE_LOD_BIAS': '2'},
     'white-textures': {'FRAME_BENCH_WHITE_TEXTURES': '1'},
     'flat-shader': {'FRAME_BENCH_FLAT_SHADER': '1'},
     'no-discard': {'FRAME_BENCH_NO_DISCARD': '1'},
+    'no-normal-map': {'FRAME_BENCH_NO_MAPS': 'hasNormal'},
+    'no-metal-rough-map': {'FRAME_BENCH_NO_MAPS': 'hasMetallicRoughness'},
+    'no-occlusion-map': {'FRAME_BENCH_NO_MAPS': 'hasOcclusion'},
+    'no-emissive-map': {'FRAME_BENCH_NO_MAPS': 'hasEmissive'},
+    'no-pbr-maps': {'FRAME_BENCH_NO_MAPS': 'hasNormal,hasMetallicRoughness,hasOcclusion,hasEmissive'},
     'hide-ground': {'FRAME_BENCH_HIDE': GROUND},
     'hide-vegetation': {'FRAME_BENCH_HIDE': VEGETATION},
     'hide-ground-vegetation': {'FRAME_BENCH_HIDE': GROUND + '|' + VEGETATION},
@@ -134,6 +140,10 @@ GL_STAGES = (
     'OpenGLContext.passes._flat:FlatPass.shaderRenderOpaque', 'OpenGLContext.passes._flat:FlatPass.shaderRenderTransparent',
     'OpenGLContext.passes._flat:FlatPass.gatherPaths', 'OpenGLContext.passes._flat:FlatPass.setupViewLighting',
     'OpenGLContext.passes._flat:FlatPass.setupShaderLights', 'OpenGLContext.passes.volumepass:VolumePassMixin.opaqueDepth',
+    'OpenGLContext.passes._flat:FlatPass.renderZoneProbes', 'OpenGLContext.passes._flat:FlatPass.renderGeneratedTextures',
+    'OpenGLContext.passes._flat:FlatPass.renderReflections', 'OpenGLContext.passes._flat:FlatPass.endTemporalDraw',
+    'OpenGLContext.passes._flat:FlatPass.finishViews', 'OpenGLContext.passes._flat:FlatPass._end_bloom',
+    'OpenGLContext.passes._flat:FlatPass.applyScreenSpace', 'OpenGLContext.passes._flat:FlatPass.shaderRenderTransmissive',
 )
 #: The same for the Vulkan device pass.
 VULKAN_STAGES = (
@@ -1299,7 +1309,9 @@ def install_ablations(environ: Mapping[str, str]) -> None:
     if environ.get('FRAME_BENCH_HIDE_SKY'):
         flat = importlib.import_module('OpenGLContext.passes._flat').FlatPass
         flat.currentBackground = lambda self, *args, **named: None  # type: ignore[method-assign]  # the bench swaps the method on the class
-    for variable, edit in (('FRAME_BENCH_FLAT_SHADER', flat_fragment), ('FRAME_BENCH_NO_DISCARD', undiscarded_fragment)):
+    unmapped = unmapped_fragment(tuple(name for name in environ.get('FRAME_BENCH_NO_MAPS', '').split(',') if name))
+    for variable, edit in (('FRAME_BENCH_FLAT_SHADER', flat_fragment), ('FRAME_BENCH_NO_DISCARD', undiscarded_fragment),
+                           ('FRAME_BENCH_NO_MAPS', unmapped)):
         if environ.get(variable):
             # A module that imported the loader after the first was changed holds the changed one.
             for module in ('OpenGLContext.passes.shadersource', 'OpenGLContext.passes.shaderpass', 'OpenGLContext.passes.pbrpass'):
@@ -1321,8 +1333,8 @@ def install_ablations(environ: Mapping[str, str]) -> None:
         texture.specify = white  # type: ignore[method-assign]  # the bench swaps the method on the class
 
 
-#: The line of the lit fragment shader after which ``flat-shader`` ends it, and what it ends it with: the base colour read, the alpha test made, and the fragment written with no lighting.
-FLAT_AFTER = 'if (alphaMode == 1 && alpha < alphaCutoff) discard;  // MASK'
+#: The lines of the lit fragment shader (the alpha test and the end of its ``#if``) after which ``flat-shader`` ends it, and what it ends it with: the base colour read, the alpha test made, and the fragment written with no lighting.
+FLAT_AFTER = 'if (alphaMode == 1 && alpha < alphaCutoff) discard;  // MASK\n#endif'
 FLAT_END = '    fragColor = vec4(albedo, 1.0); fragObjectId = vec4(0.0); return;'
 
 
@@ -1359,6 +1371,28 @@ def undiscarded_fragment(load: Any) -> Any:
         return found[0]
     loaded.edited_by = undiscarded_fragment.__name__  # type: ignore[attr-defined] # a mark the ablation reads
     return loaded
+
+
+def unmapped_fragment(names: Sequence[str]) -> Any:
+    """The edit of ``load`` (``load_fragment_source``) that has the lit shader read none of the maps ``names`` (``hasNormal`` and the like), as a material without them is drawn
+
+    ``ValueError`` where the shader defines no such name. A map that is not read is not fetched, so what the ablation measures is the fetch and what is done with it.
+    """
+    def edit(load: Any) -> Any:
+        @functools.wraps(load)
+        def loaded(filename: str, *args: Any, **named: Any) -> str:
+            source = load(filename, *args, **named)
+            if filename != 'pbr.frag':
+                return source
+            for name in names:
+                source, found = re.subn(r'#define %s \(\(materialTextures & \d+\) != 0\)' % re.escape(name), '#define %s false' % name, source)
+                if not found:
+                    raise ValueError('pbr.frag has no map %r to leave out' % name)
+            return source
+        loaded.edited_by = 'unmapped_fragment'  # type: ignore[attr-defined] # a mark the ablation reads
+        return loaded
+    edit.__name__ = 'unmapped_fragment'
+    return edit
 
 
 #: The ``GL_NVX_gpu_memory_info`` queries, in kilobytes (the count of evictions is a count): the card's own memory, what the driver may use, what is free, and the evictions.

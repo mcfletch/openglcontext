@@ -7,6 +7,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import pathlib
+import re
 import sys
 from types import ModuleType
 
@@ -412,6 +413,29 @@ class TestDrawReports:
     def test_the_undiscarded_shader_refuses_a_shader_with_none(self, bench):
         with pytest.raises(ValueError):
             bench.undiscarded_fragment(lambda filename, *args: 'nothing')('pbr.frag', 1, True)
+
+    def test_the_unmapped_shader_reads_none_of_the_maps_named(self, bench):
+        source = '#define hasNormal ((materialTextures & 4) != 0)\n#define hasOcclusion ((materialTextures & 8) != 0)\n'
+        found = bench.unmapped_fragment(('hasNormal',))(lambda filename, *args: source)('pbr.frag', 1, True)
+        assert '#define hasNormal false' in found and '#define hasOcclusion ((materialTextures & 8) != 0)' in found
+
+    def test_the_unmapped_shader_leaves_other_shaders_alone_and_refuses_a_missing_map(self, bench):
+        edit = bench.unmapped_fragment(('hasNormal',))
+        assert edit(lambda filename, *args: 'x')('other.frag', 1, True) == 'x'
+        with pytest.raises(ValueError):
+            edit(lambda filename, *args: 'nothing')('pbr.frag', 1, True)
+
+    def test_the_lit_shader_defines_each_map_an_ablation_leaves_out(self, bench):
+        shaders = pathlib.Path(bench.__file__).resolve().parent.parent / 'OpenGLContext' / 'shaders' / 'pbr.frag'
+        text = shaders.read_text()
+        for name in ('hasNormal', 'hasMetallicRoughness', 'hasOcclusion', 'hasEmissive'):
+            assert re.search(r'#define %s \(\(materialTextures & \d+\) != 0\)' % name, text), name
+
+    def test_the_flat_shader_ends_after_the_end_of_the_alpha_test_guard(self, bench):
+        shaders = pathlib.Path(bench.__file__).resolve().parent.parent / 'OpenGLContext' / 'shaders' / 'pbr.frag'
+        guarded = bench.flat_fragment(lambda filename, *args: shaders.read_text())('pbr.frag', 1, True)
+        end = guarded.index(bench.FLAT_END)
+        assert guarded[:end].count('#if') == guarded[:end].count('#endif')
 
     def test_an_edited_loader_says_which_edit_it_is(self, bench):
         assert bench.undiscarded_fragment(lambda filename, *args: 'discard;').edited_by == 'undiscarded_fragment'

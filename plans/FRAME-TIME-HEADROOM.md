@@ -2400,3 +2400,20 @@ What follows from it:
 - What the engine can do before the bake changes: a loader option that cuts a joined glTF mesh into chunks and builds the levels at load (`opengl_decimate` is already a dependency of the LOD work), so that an existing bake draws the same.  That is the same work as the bake's, moved to load time and paid once per tile on the upload thread; it is the way for a game's own large merged meshes too.
 
 Not done here: none of the above is built.  The prepass could take a position-only entry (`depth_vertex`) in place of `vertex_main` with its normal, tangent and colour outputs; a pipeline with no fragment stage has no consumer for those outputs, so the gain is expected to be small, and a card has to show the vertex stage in the prepass before it is worth a pipeline key.
+
+### Pass 9: the alpha-masked surfaces in the GL depth pre-pass
+
+The 1650's GL ablations (fields, GPU ms): baseline 74.5, no-discard 28.0, flat-shader 12.3, `prepass` 74.7.  The pre-pass drew only the surfaces that write every fragment they cover, so the foliage (46 of the 62 ms of the lit shader) was not in it, and a covered leaf or card ran the lit fragment shader to its alpha test and past it.
+
+What changed:
+
+- The pre-pass has a second step for the alpha-masked shapes (`DepthPrepassMixin.renderCutoutDepth`). Each shape is drawn by `Shape.Render` as the lit pass draws it, with a variant of the lit program whose fragment stage ends after the alpha test (`USE_CUTOUT_DEPTH`, the `cutout-depth` part), colours masked off and the pre-pass's polygon offset. The variants hold only the parts that decide a fragment's alpha (`CUTOUT_ALPHA_PARTS`: the alpha test, texture layers, extension maps), so a scene has a handful of them (`variantdraw.CutoutDepthSelection`).
+- The lit pass is unchanged and keeps its alpha test: a masked fragment that survives is nearer than the offset depth the step wrote, a covered one is rejected by the depth test, and a hole that is nearer than what is behind it runs the colour read and is discarded.
+- Option `depthPrepassCutouts` (`OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS`, on), effective where `depthPrepass` is on (off by default on GL). Four or more masked shapes; automatic `shaderFeatures` only; members of instanced groups, waving and skinned shapes and those with a program of their own stay with the lit pass.
+- `frame_bench ablate` has `prepass-no-cutouts`.
+
+Equality: `tests/unit/test_depth_prepass.py` draws a scene of masked cards with and without the step and compares every pixel (llvmpipe: identical), and checks that a variant ending after the alpha test was compiled; with the step disabled the test fails.
+
+Flint (Radeon 8060S, GL 1080p pinned, fields, GPU ms; the machine was shared with other jobs, so the lane's rows are not kept): baseline 3.5, `prepass-no-cutouts` 3.4, `prepass` 2.7. The step costs 0.08 ms of GPU in the lane (61 masked records, 214,000 triangles) against 0.99 ms for the opaque step.
+
+Acceptance is on the 1650 and the 3060 Ti: `ablate --ablations baseline,prepass-no-cutouts,prepass` on fields and lane. The step is not on by default because the pre-pass is not: `prepass` shows whether the whole option pays on a card.

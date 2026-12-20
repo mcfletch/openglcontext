@@ -381,6 +381,15 @@ from the same expression, so the lit pass finds the depth the pre-pass wrote
 for a surface equal to its own, before the offset. The offset is
 ``depthprepass.OFFSET_FACTOR`` and ``OFFSET_UNITS`` of ``glPolygonOffset``.
 
+The alpha-masked surfaces (leaves, cards, fences) go in by a second step. Each is drawn as the lit pass draws it, with the lit
+program's vertex stage and a variant of its fragment stage that ends once the alpha test is made, colours masked off and the same
+offset behind the surface. A covered leaf is then rejected by the depth test before the lit fragment shader runs, and a hole in a
+leaf costs the colour map's read. The step needs ``shaderFeatures`` of ``auto``, where the lit program is made in variants, runs for
+four or more masked shapes, and leaves out shapes that wave, are skinned or bring a program of their own, and the members of an
+instanced group. ``ContextDefinition.depthPrepassCutouts`` (``OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS``, on) switches it, with
+``depthPrepass`` on. ``frame_bench.py ablate --ablations baseline,prepass-no-cutouts,prepass`` measures it
+(:ref:`guide-performance-bench`).
+
 ``ContextDefinition.depthPrepass`` switches it (``OPENGLCONTEXT_DEPTH_PREPASS``
 sets the default, which is off), and the settings screen lists it under
 Rendering. A shape's depth is written by a different program from the one that

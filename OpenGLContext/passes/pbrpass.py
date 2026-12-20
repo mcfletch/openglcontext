@@ -31,7 +31,7 @@ from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureKind
 from OpenGLContext.render.resources import BufferObject
 from OpenGLContext.passes.shaderfeatures import (  # noqa: F401 re-exported: callers import them from here
-    SHADER_FEATURES, appearance_needs, frame_needs, is_automatic, shader_features, shape_needs,
+    CUTOUT_DEPTH, SHADER_FEATURES, appearance_needs, frame_needs, is_automatic, shader_features, shape_needs,
 )
 from OpenGLContext.passes.depthprepass import DepthPrepassMixin
 from OpenGLContext.passes.shapedraw import ShapeDrawMixin
@@ -658,7 +658,7 @@ class LitVariant:
 ALWAYS_COMPILED = frozenset({'zone-probes'})
 
 #: Parts a variant may hold although the base program, compiled with every part that fits, does not.
-OPTIONAL_IN_BASE = frozenset({'probe-grid'})
+OPTIONAL_IN_BASE = frozenset({'probe-grid', CUTOUT_DEPTH})
 
 _UNBUILT: Any = object()
 
@@ -793,6 +793,8 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         if wanted is not None:
             defines += pbr_feature_defines(
                 [lobe for lobe in PBR_OPTIONAL_FEATURES if lobe.lower() in wanted])
+            if CUTOUT_DEPTH in wanted:
+                defines.append('#define USE_CUTOUT_DEPTH 1')
         return LitParts(ext_channels, planar, zone_probes, layers, scatter, defines, probe_grid)
 
     @staticmethod
@@ -808,6 +810,8 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         """
         held = {lobe.lower() for lobe in PBR_OPTIONAL_FEATURES
                 if wanted is None or lobe.lower() in wanted}
+        if wanted is not None and CUTOUT_DEPTH in wanted:
+            held.add(CUTOUT_DEPTH)
         for name, present in (('extension-textures', bool(parts.ext_channels)),
                               ('texture-layers', parts.layer_samplers_supported),
                               ('planar-reflection', parts.planar_reflection_supported),

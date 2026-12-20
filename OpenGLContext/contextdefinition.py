@@ -667,6 +667,12 @@ class ContextDefinition( node.Node ):
     #: whose screen-space options want the G-buffer. See docs/renderpasses.rst#depth-prepass
     depthPrepass = field.newField( "depthPrepass", "SFBool", 1,
                                    lambda: renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS', False))
+    #: With ``depthPrepass``, write the depth of the alpha-masked surfaces too, by a
+    #: program that ends after the alpha test, so a covered leaf or card never runs
+    #: the lit fragment shader (env: OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS). On by default
+    #: where ``depthPrepass`` is on. See docs/renderpasses.rst#depth-prepass
+    depthPrepassCutouts = field.newField( "depthPrepassCutouts", "SFBool", 1,
+                                          lambda: renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS', True))
     #: Skin a rigged figure in the vertex shader rather than on the CPU
     #: (env: OPENGLCONTEXT_GPU_SKINNING). Off puts the deform back on the CPU,
     #: which is the reference the shader path is measured against.
@@ -914,6 +920,7 @@ class ContextDefinition( node.Node ):
                               'maximum': 3, 'step': 1},
         'instancing': {'label': 'Instanced batching'},
         'depthPrepass': {'label': 'Depth pre-pass'},
+        'depthPrepassCutouts': {'label': 'Depth pre-pass of cutouts'},
         'temporalAA': {'label': 'Temporal anti-aliasing',
                        'options': renderoptions.CHOICES['temporalAA'],
                        'optionLabels': renderoptions.LABELS['temporalAA']},
@@ -981,7 +988,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'qualityTarget', 'litShadingRate', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'sceneProbeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'drawRuns', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'depthPrepassCutouts', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'qualityTarget', 'litShadingRate', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'sceneProbeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'drawRuns', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

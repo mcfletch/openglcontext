@@ -53,6 +53,13 @@ SHADER_FEATURES: tuple[str, ...] = (
     'clearcoat', 'sheen', 'transmission', 'extension-textures', 'texture-layers',
     'planar-reflection', 'zone-probes', 'volume-scatter', 'probe-grid', 'alpha-test')
 
+#: The part of a variant that ends the fragment shader once the alpha test is made, for the depth pass of the alpha-masked
+#: surfaces (:mod:`OpenGLContext.passes.depthprepass`). It is not one of the parts ``shaderFeatures`` names.
+CUTOUT_DEPTH = 'cutout-depth'
+
+#: The parts that decide what alpha a fragment has: the test, and the layers and maps it is read through.
+CUTOUT_ALPHA_PARTS = frozenset({'alpha-test', 'texture-layers', 'extension-textures'})
+
 #: The ``shaderFeatures`` value that has each shape drawn with a program holding the parts it needs.
 AUTOMATIC = 'auto'
 
