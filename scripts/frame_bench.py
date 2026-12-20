@@ -946,6 +946,7 @@ def worker(spec: Mapping[str, Any]) -> int:
                                 **fills, 'gpu': hooks.device_name(self), 'shapes': stats.shapes, 'draws': stats.draws, 'rung': stats.qualityRung, 'stages': stage_medians(rows),
                                 'gpu_passes': {name: round(float(np.median(values)), 3) for name, values in passes.items()},
                                 **prepass_report(renderpass.current_pass()),
+                                **light_grid_report(renderpass.current_pass()),
                                 **({'cpu_profile': profile_lines(profiler, int(os.environ.get('FRAME_BENCH_PROFILE') or 0), len(ends))} if profiler is not None else {}),
                                 **({'gpu_draws': drawn.report(int(spec.get('top') or 15))} if drawn is not None else {}),
                                 **({'gpu_memory': gl_memory()} if api == 'gl' else {})})
@@ -966,6 +967,21 @@ def prepass_report(flat: Any) -> dict[str, Any]:
         return {}
     return {'prepass_arm': choice.chosen,
             'prepass_costs': {arm: round(cost, 2) for arm in choice.arms if (cost := choice.cost(arm)) is not None}}
+
+
+def light_grid_report(flat: Any) -> dict[str, Any]:
+    """The lights a frame lists by cell, as ``light_grid``: the cell's side, the buckets that list a light and how many each lists; empty where no lights are listed"""
+    import numpy as np  # noqa: PLC0415 kept with its use
+    held = getattr(flat, '_listedLights', None)
+    grid = getattr(held, 'grid', None)
+    if grid is None:
+        return {}
+    listed = grid.counts[grid.counts > 0]
+    report: dict[str, Any] = {'cell': round(float(grid.cell), 3), 'everywhere': int(len(grid.everywhere)), 'buckets': int(listed.size)}
+    if listed.size:
+        report.update({'mean': round(float(listed.mean()), 2), 'median': float(np.median(listed)),
+                       'p95': float(np.percentile(listed, 95)), 'max': int(listed.max())})
+    return {'light_grid': report}
 
 
 def _grid_held(flat: Any, found: dict[str, Any]) -> bool:

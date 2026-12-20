@@ -584,6 +584,20 @@ class TestPrepassReport:
         assert bench.prepass_report(object()) == {}
         assert bench.prepass_report(None) == {}
 
+    def test_the_light_grid_is_reported_by_the_lights_each_bucket_lists(self, bench):
+        import numpy as np
+        from OpenGLContext.passes.lightclusters import LightGrid
+
+        class Held:
+            grid = LightGrid.build(np.array([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (40.0, 0.0, 0.0)]), np.array([2.0, 2.0, 2.0]))
+
+        class Pass:
+            _listedLights = Held()
+        report = bench.light_grid_report(Pass())['light_grid']
+        assert report['max'] >= 2 and report['buckets'] > 0 and report['mean'] >= 1.0
+        assert report['cell'] == Held.grid.cell
+        assert bench.light_grid_report(object()) == {}
+
 
 class TestTheStagesStamped:
     def test_each_stage_of_the_gl_pass_is_a_method_of_its_class(self, bench):
