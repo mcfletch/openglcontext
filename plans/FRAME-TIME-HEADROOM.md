@@ -2417,3 +2417,17 @@ Equality: `tests/unit/test_depth_prepass.py` draws a scene of masked cards with 
 Flint (Radeon 8060S, GL 1080p pinned, fields, GPU ms; the machine was shared with other jobs, so the lane's rows are not kept): baseline 3.5, `prepass-no-cutouts` 3.4, `prepass` 2.7. The step costs 0.08 ms of GPU in the lane (61 masked records, 214,000 triangles) against 0.99 ms for the opaque step.
 
 Acceptance is on the 1650 and the 3060 Ti: `ablate --ablations baseline,prepass-no-cutouts,prepass` on fields and lane. The step is not on by default because the pre-pass is not: `prepass` shows whether the whole option pays on a card.
+
+### Pass 9: the opaque depth copy as a depth blit
+
+Volumes and order-independent transparency read the opaque depth as a texture, and `OpaqueDepth.capture` made it with `glCopyTexSubImage2D` into a `DEPTH24` texture: 2.8 ms of CPU in `copy_from_framebuffer` on the 3060 Ti and 6.7 ms of GPU for `opaqueDepth` on the 1650's lane. The copy was already on the GPU; its cost is the driver's path for a texture copy from a depth buffer, which converts formats where the two differ.
+
+What changed:
+
+- `Target.depth_format()` reads the format of the bound depth from its attachment (`DEPTH16`, `DEPTH24`, `DEPTH24_STENCIL8`, `DEPTH32_FLOAT`, or None).
+- `OpaqueDepth` makes its texture at the first capture in that format and copies with `glBlitFramebuffer` into a target around the texture (`Target.blit(..., color=False, depth=True)`). A format no texture holds, or `opaqueDepthBlit` off (`OPENGLCONTEXT_OPAQUE_DEPTH_BLIT`, on), keeps the `glCopyTexSubImage2D` path into `DEPTH24`. A source of another format than the last capture's makes the texture again.
+- `frame_bench ablate` has `opaque-depth-copy`, which restores the copy.
+
+Tests (`tests/unit/test_opaque_depth_copy.py`): a ramp of depth values blitted from `DEPTH24` and `DEPTH32_FLOAT` targets equals the copy of it; a capture calls no `glReadPixels`, `glGetTexImage`, `glFinish`, `glGetBufferSubData` or `glCopyTexSubImage2D`; a second capture makes no texture or target; a frame with a volume behind an opaque box draws within one level of 255 of the frame the copy draws. With the blit disabled in `capture` five of them fail.
+
+Not measured: flint's `opaqueDepth` stamp is 0.011 ms (Radeon 8060S), so there is nothing to gain there, and the machine was loaded (load average 11) during the check. Acceptance is on the 1650 and the 3060 Ti: `frame_bench ablate --cameras lane --ablations baseline,opaque-depth-copy`, with `--passes` for the `opaqueDepth` stamp. If the blit does not pay on a card, the ablation shows it and `opaqueDepthBlit` is the switch.

@@ -53,6 +53,15 @@ _READ_TIMEOUT = 30.0
 _FLOAT_FORMATS = frozenset(fmt for fmt in TextureFormat if fmt.value.endswith(('float', 'uint')) and not fmt.is_depth)
 
 
+#: The depth formats by (depth bits, stencil bits, floating point), as :meth:`Target.depth_format` reads them from an attachment.
+_DEPTH_FORMATS = {
+    (16, 0, False): TextureFormat.DEPTH16,
+    (24, 0, False): TextureFormat.DEPTH24,
+    (24, 8, False): TextureFormat.DEPTH24_STENCIL8,
+    (32, 0, True): TextureFormat.DEPTH32_FLOAT,
+}
+
+
 class Renderbuffer:
     """GL renderbuffer storage: a target of a pass that no shader samples."""
 
@@ -693,6 +702,20 @@ class Target:
         with self._read_scope(self._kit.cache(), None):
             raw = api.glReadPixels(x, y, width, height, api.GL_STENCIL_INDEX, api.GL_UNSIGNED_BYTE)
         return np.frombuffer(raw, dtype=np.uint8).reshape(height, width).copy()
+
+    def depth_format(self) -> Optional[TextureFormat]:
+        """The format of the depth the target reads, from its attachment; None where the API cannot say or it is none of the sized depth formats."""
+        api = self._kit.api
+        with self._read_scope(self._kit.cache(), None) as name:
+            attachment = api.GL_DEPTH if name == 0 else api.GL_DEPTH_ATTACHMENT
+
+            def parameter(which: int) -> int:
+                return int(np.ravel(api.glGetFramebufferAttachmentParameteriv(
+                    api.GL_READ_FRAMEBUFFER, attachment, which))[0])
+            depth = parameter(api.GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE)
+            stencil = parameter(api.GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE)
+            floating = parameter(api.GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE) == int(api.GL_FLOAT)
+        return _DEPTH_FORMATS.get((depth, stencil, floating))
 
     def _take_buffer(self, nbytes: int) -> Any:
         for index, held in enumerate(self._pool):

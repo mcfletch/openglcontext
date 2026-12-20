@@ -113,6 +113,7 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'no-multisample': {'OPENGLCONTEXT_MULTISAMPLING': '0'},
     'prepass': {'OPENGLCONTEXT_DEPTH_PREPASS': '1'},
     'prepass-no-cutouts': {'OPENGLCONTEXT_DEPTH_PREPASS': '1', 'OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS': '0'},
+    'opaque-depth-copy': {'OPENGLCONTEXT_OPAQUE_DEPTH_BLIT': '0'},
     'lod-bias+2': {'OPENGLCONTEXT_TEXTURE_LOD_BIAS': '2'},
     'white-textures': {'FRAME_BENCH_WHITE_TEXTURES': '1'},
     'flat-shader': {'FRAME_BENCH_FLAT_SHADER': '1'},

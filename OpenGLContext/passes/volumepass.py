@@ -21,6 +21,7 @@ from typing import Any, Optional, cast
 
 import numpy as np
 
+from OpenGLContext import renderoptions
 from OpenGLContext.passes import frameblocks, tonemapping
 from OpenGLContext.passes.volumemath import (
     CUBE as _CUBE, MAX_LIGHTS, MAX_STEPS, STEP, block_fields, box_corners, box_size)
@@ -28,12 +29,13 @@ from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import programs as render_programs
 from OpenGLContext.render import resources, uniforms
+from OpenGLContext.render import targets as render_targets
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import CompareFunction, DepthState, FrontFace, PrimitiveTopology
 from OpenGLContext.render.state import BLEND_ALPHA, ColorMask
 from OpenGLContext.render.device import (
     BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureKind,
-    TextureUsage, UniformBlockLayout, VertexFormat, WrapMode,
+    TextureTarget, TextureUsage, UniformBlockLayout, VertexFormat, WrapMode,
 )
 from OpenGLContext.render.resources import BufferObject, TextureObject, VertexArrayObject
 from OpenGLContext.scenegraph.vertexsemantics import LOC_POSITION
@@ -54,26 +56,68 @@ _RING_RECORDS = 16
 
 
 class OpaqueDepth:
-    """A depth texture one view's size, holding a copy of the depth buffer"""
+    """A depth texture one view's size, holding a copy of the depth buffer
 
-    def __init__(self, width: int, height: int) -> None:
+    The texture is made at the first :meth:`capture`, in the format of the depth being copied, so the copy is
+    a depth blit between two framebuffers of one format, made by the GPU's own blit engine. A source whose
+    format is not one a texture holds, or a context that blits nothing (``blit`` false), is copied with
+    ``glCopyTexSubImage2D`` into a ``DEPTH24`` texture.
+    """
+
+    def __init__(self, width: int, height: int, blit: bool = True) -> None:
         self.width, self.height = max(1, int(width)), max(1, int(height))
-        self.texture: Optional[TextureObject] = resources.create_texture(TextureDescription(
-            self.width, self.height, TextureFormat.DEPTH24,
+        self.blit = blit
+        self.format: Optional[TextureFormat] = None
+        self.texture: Optional[TextureObject] = None
+        self._target: Optional[Any] = None
+        self._blits = 0
+
+    def _make(self, format: TextureFormat) -> None:
+        """The texture, in ``format``, and the target a blit writes it through"""
+        self._drop()
+        self.format = format
+        self.texture = texture = resources.create_texture(TextureDescription(
+            self.width, self.height, format,
             TextureUsage.SAMPLED | TextureUsage.RENDER | TextureUsage.COPY_DST))
-        self.texture.set_sampling(SamplerDescription(
+        texture.set_sampling(SamplerDescription(
             FilterMode.NEAREST, FilterMode.NEAREST, MipmapMode.NONE,
             WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
-        self.texture.unbind()
+        texture.unbind()
+
+    def _drop(self) -> None:
+        target, self._target = self._target, None
+        if target is not None:
+            target.delete()
+        texture, self.texture = self.texture, None
+        if texture is not None:
+            texture.delete()
+
+    @property
+    def blits(self) -> int:
+        """How many captures were made by a depth blit rather than a copy"""
+        return self._blits
 
     def capture(self, x: int, y: int) -> None:
         """Copy the read framebuffer's depth, the texture's size from ``(x, y)``"""
-        if self.texture is None:
+        source = render_targets.current_target() if self.blit else None
+        wanted = source.depth_format() if source is not None else None
+        if self.texture is None or (wanted is not None and wanted != self.format):
+            self._make(wanted or TextureFormat.DEPTH24)
+        texture = self.texture
+        if texture is None:
             return
         try:
-            self.texture.copy_from_framebuffer(int(x), int(y), self.width, self.height)
+            if source is not None and wanted is not None:
+                if self._target is None:
+                    self._target = render_targets.create_target(
+                        [], TextureTarget(texture), 'opaque depth')
+                source.blit(self._target, (int(x), int(y), self.width, self.height),
+                            (0, 0, self.width, self.height), color=False, depth=True)
+                self._blits += 1
+            else:
+                texture.copy_from_framebuffer(int(x), int(y), self.width, self.height)
         finally:
-            self.texture.unbind()
+            texture.unbind()
 
     @property
     def name(self) -> int:
@@ -81,15 +125,14 @@ class OpaqueDepth:
         return 0 if self.texture is None else self.texture.id
 
     def release(self) -> None:
-        if self.texture is not None:
-            texture, self.texture = self.texture, None
-            texture.delete()
+        self._drop()
 
 
 class OpaqueDepths:
     """A pass's depth copies, one for each size of view it draws volumes in"""
 
-    def __init__(self) -> None:
+    def __init__(self, blit: bool = True) -> None:
+        self.blit = blit
         self.copies: dict[tuple[int, int], OpaqueDepth] = {}
 
     def for_view(self, width: int, height: int,
@@ -102,7 +145,7 @@ class OpaqueDepths:
             self.copies.pop(stale).release()
         found = self.copies.get(key)
         if found is None:
-            found = self.copies[key] = OpaqueDepth(*key)
+            found = self.copies[key] = OpaqueDepth(*key, blit=self.blit)
         return found
 
     def release(self) -> None:
@@ -210,6 +253,11 @@ class VolumePassMixin(PassResources):
         phase of a view is starting"""
         self._opaque_depth = None
 
+    def opaqueDepthBlitEnabled(self) -> bool:
+        """Whether the depth copy is made by a depth blit where the source's format allows one"""
+        return renderoptions.flag(
+            self, 'opaqueDepthBlit', renderoptions.env_flag('OPENGLCONTEXT_OPAQUE_DEPTH_BLIT', True))
+
     def opaqueDepth(self) -> int:
         """The opaque scene's depth for the view being drawn, as a texture; 0 without
 
@@ -221,7 +269,7 @@ class VolumePassMixin(PassResources):
             return self._opaque_depth
         x, y, width, height = (int(value) for value in self.viewport)
         if self._opaque_depths is None:
-            self._opaque_depths = OpaqueDepths()
+            self._opaque_depths = OpaqueDepths(self.opaqueDepthBlitEnabled())
         sizes = [(frame.rect[2], frame.rect[3]) for frame in getattr(self, 'viewFrames', ())]
         copy = self._opaque_depths.for_view(width, height, sizes)
         try:

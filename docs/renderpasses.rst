@@ -75,7 +75,7 @@ number of views; the steps after them run once for each view.
     depth asks ``mode.opaqueDepth()`` for it: a depth texture the view's
     size, copied from the depth buffer the first time a view's transparent
     phase asks, or 0 where the copy failed. X3D volumes stop their rays there
-    (:ref:`x3d-volume-rendering`).
+    (:ref:`x3d-volume-rendering`, :ref:`opaque-depth`).
     Particle emitters of one look drawn together are one entry, a swarm
     (:ref:`particle-swarms`).
 
@@ -410,6 +410,18 @@ shades, where otherwise a pass of its own draws the G-buffer after it. The light
 tile's list (:ref:`vulkan-lights`). On a Radeon 8060S at 1920 by 1080 in ``oglc-showcase``, with no ray queries, fog or weather, the
 hero view takes 10.1 ms of GPU time in place of 20.5 and the garden 5.1 in place of 6.9; a settled frame differs from the one without it
 by under one level of 255 on average. A device with ray queries draws the pre-pass for its shadow mask whatever the option says.
+
+.. _opaque-depth:
+
+Opaque Depth Copy
+-----------------
+
+Volumes and order-independent transparency read the opaque scene's depth as a texture. ``mode.opaqueDepth()`` makes
+the copy once for each transparent phase, with a depth blit from the bound framebuffer into a texture of the depth's own
+format (``DEPTH24``, ``DEPTH24_STENCIL8`` or ``DEPTH32_FLOAT``, read from the framebuffer's attachment). The blit runs
+on the GPU and the CPU waits for nothing. A depth whose format no texture holds is copied with ``glCopyTexSubImage2D``
+into a ``DEPTH24`` texture. ``ContextDefinition.opaqueDepthBlit`` (``OPENGLCONTEXT_OPAQUE_DEPTH_BLIT``, on) switches
+the blit; ``scripts/frame_bench.py ablate --ablations opaque-depth-copy`` measures the copy path against it.
 
 .. _upload-budget:
 
