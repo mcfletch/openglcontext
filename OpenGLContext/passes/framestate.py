@@ -31,7 +31,7 @@ _NUMBERS = itertools.count(1)
 class FrameState:
     """The state one frame shares among its stages."""
 
-    __slots__ = ('display', 'fogs', 'gathered', 'number')
+    __slots__ = ('answers', 'display', 'fogs', 'gathered', 'number')
 
     def __init__(self) -> None:
         #: This frame's place in the process's frames, counting from 1.
@@ -43,3 +43,5 @@ class FrameState:
         self.display: Any = None
         #: The fog the frame's layers are drawn in, by the layer drawn, once asked for.
         self.fogs: dict[Any, Any] = {}
+        #: What stages asked of the pass worked out once for the frame, by what they asked (:meth:`FlatPass.frameAnswer`).
+        self.answers: dict[Any, Any] = {}

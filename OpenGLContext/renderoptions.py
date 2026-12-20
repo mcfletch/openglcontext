@@ -297,7 +297,7 @@ def definition(source: Any) -> Optional[Any]:
     None when there is nothing to ask, which is the normal case in a unit test
     that instantiates a pass without a window.
     """
-    if isinstance(source, _definition_class()):
+    if isinstance(source, _DEFINITION_CLASS or _definition_class()):
         return source
     found = getattr(source, 'contextDefinition', None)
     if found is not None:
@@ -318,13 +318,13 @@ def _value(source: Any, name: str) -> Any:
     from then on.
     """
     found = definition(source)
-    if found is None:
+    if found is None or name not in found.__dict__:
         return None
     try:
         declared = protofunctions.getField(found, name)
     except AttributeError:
         return None
-    if not isinstance(declared, field.Field) or not declared.fhas(found):
+    if not isinstance(declared, field.Field):
         return None
     return getattr(found, name, None)
 

@@ -2214,7 +2214,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
 
     @property
     def instancing_enabled(self) -> bool:
-        return instancing_is_enabled(self)
+        return bool(self.frameAnswer('instancing', lambda: instancing_is_enabled(self)))
 
     def _compile_thread(self) -> Any:
         """The context's upload thread, which compiles the lit program's variants; None where it has none"""

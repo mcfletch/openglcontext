@@ -2063,9 +2063,13 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         ``auto``, a scene read from a VRML97 or X3D document is. Also tells
         the material views which rules this pass is drawing with.
         """
-        chosen = renderoptions.choice( self, 'lighting', renderoptions.default_lighting() )
-        lighting.use( chosen )
-        return lighting.scene_x3d_lit( getattr( self, 'scene', None ), chosen )
+        scene = getattr( self, 'scene', None )
+
+        def work() -> bool:
+            chosen = renderoptions.choice( self, 'lighting', renderoptions.default_lighting() )
+            lighting.use( chosen )
+            return lighting.scene_x3d_lit( scene, chosen )
+        return self.frameAnswer( ('x3dLighting', scene), work )
 
     def hasHeadlight( self, lights: int ) -> bool:
         """Whether a frame with ``lights`` of the scene's own lights adds the headlight
@@ -2073,9 +2077,24 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         A scene read from a document has X3D's default NavigationInfo where it
         binds none (:func:`OpenGLContext.move.navigationinfo.headlight`).
         """
-        return navigationinfo.headlight( self.currentNavigation(), lights,
-                                         self.x3dLighting(),
-                                         renderoptions.choice( self.context, 'headlight', 'auto' ) )
+        return self.frameAnswer( ('headlight', lights), lambda: navigationinfo.headlight(
+            self.currentNavigation(), lights, self.x3dLighting(),
+            renderoptions.choice( self.context, 'headlight', 'auto' ) ) )
+
+    def frameAnswer( self, key: Any, work: Callable[[], Any] ) -> Any:
+        """What ``work()`` answers, asked once for ``key`` in the frame being drawn
+
+        The answer is the frame's: the options, the scene and the navigation it is made from do not change
+        while a frame is drawn. Outside a frame (a stage driven on its own, a test) every asking works it out.
+        """
+        state = self.frameState
+        if state is None:
+            return work()
+        answers = state.answers
+        if key in answers:
+            return answers[key]
+        found = answers[key] = work()
+        return found
 
     # Persistent object-id <-> path map for MRT picking. Stable per-path ids
     # (stashed on the NodePath) mean the {id: path} map is only mutated when the
