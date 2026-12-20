@@ -2131,8 +2131,9 @@ pass makes the draw records they read (``webgpumirrors.mirror_record``) and draw
   transform, the bounds, the plane normal and distortion, and whether the surface is replaced, its reflectance and the blurred levels).  The draw's state names
   it in ``DrawState.grid_ambient.w`` (:ref:`webgpu-local-state`).  The atlas is a texture of group 3 (binding 8): the one the frame's mirror views are drawn into for the main
   views, and a copy of it made before the frame's mirror views are drawn for a mirror seen in a mirror view, since a pass may not read the texture it draws into.
-  ``planar_reflected`` of ``pbr_lit.slang`` is ``pbr.frag``'s ``planarReflection``: the lookup through the lookup matrix, the crop, the distortion by the normal
-  map, the blurred level a rough surface reads, the probe where the tile drew nothing, and the surface's own colour and Fresnel or, with ``replace``, none of them.
+  ``mirror_reflected`` of ``pbr_lit.slang`` is ``pbr.frag``'s ``mirrorReflected``: the lookup through the lookup matrix, the crop, the distortion by the normal
+  map, the blurred level a rough surface reads, what the surface reflects of the environment, a lightmap and the light grid where the tile drew nothing,
+  and the surface's own colour and Fresnel, with image-based light on or off; ``planar_reflected``, with ``replace``, is the picture and the probe alone.
 * The blurred levels are the bilinear read of the level above, made after the frame's last mirror view where a reflector is rough (``Atlas.mipmap``).
 * The budget is the definition's (:doc:`reflections`): ``reflectionViews`` mirror views a frame, 2 where it is 0 (each view is a pass, as under GL's ``sequential`` strategy),
   ``reflectionBounces``, ``reflectionSeparateViews``, ``reflectionAtlas``.  A frame that cannot draw every reflection draws the rest in the frames after, in the planner's
