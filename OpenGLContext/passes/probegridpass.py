@@ -306,7 +306,7 @@ class ProbeGridMixin(PassResources):
             if not waiting:
                 for index in updater.wanted(camera, lights):
                     point = positions[index]
-                    waiting.append((index, self.requestMirrorProbe(point, probegridbake.SIZE, depth=True)))
+                    waiting.append((index, self.requestMirrorProbe(point, probegridbake.SIZE, depth=True, faces_per_serve=updater.faces_per_frame)))
                 self._probeGridLimit = max(self._probeGridLimit, len(waiting))
             if not updater.holding:
                 self._askForFrame()

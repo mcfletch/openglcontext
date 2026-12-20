@@ -241,8 +241,17 @@ class ProbeUpdater:
             return self.per_frame
         return max(1, min(self.per_frame, int(CAPTURE_BUDGET / max(self._cost, 1e-6))))
 
+    @property
+    def faces_per_frame(self) -> int:
+        """How many of a capture's six faces are drawn in a frame: all of them while the grid fills, and where the updater is :attr:`budgeted`, :attr:`holding` and
+        a capture costs more than :data:`CAPTURE_BUDGET`, the share of the six that the budget holds, one at least; so the refresh of a held grid
+        adds the same few milliseconds to a run of frames and not a frame of its own."""
+        if not self.budgeted or self._cost is None or self._cost <= CAPTURE_BUDGET or not self.holding:
+            return 6
+        return max(1, int(6 * CAPTURE_BUDGET / self._cost))
+
     def note_cost(self, seconds: float) -> None:
-        """Take the seconds one capture took, which sets :attr:`rate`."""
+        """Take the seconds one whole capture took, which sets :attr:`rate` and :attr:`faces_per_frame`."""
         seconds = max(float(seconds), 0.0)
         self._cost = seconds if self._cost is None else self._cost + COST_BLEND * (seconds - self._cost)
         self.schedule.max_age = max(1, math.ceil(len(self._live) / self.rate))

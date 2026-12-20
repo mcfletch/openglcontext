@@ -2268,6 +2268,25 @@ lookup's cost is its arithmetic and not its fetches, and a version that read eac
 and the eight reads are written out), so the compiler holds them in registers.  GPU median, grid on 4.3 to 3.5 ms and tetrahedral 3.5 to 3.1 ms; the answers are the same
 (`tests/unit/test_probegrid_glsl.py` against NumPy).  The p95 of the GPU time stays 17 to 19 ms: it is the capture of one probe, 11.5 to 12 ms, every 8th frame while the grid holds.
 
+### Pass 9: the refresh of a held probe grid, drawn in slices
+
+A held grid captured one probe every 8 frames, six faces and the read-back in one frame (11.5 to 14 ms against a frame of 8).  `ProbeUpdater.faces_per_frame` gives the faces
+drawn in a frame: 6 while the grid fills, and once it holds, the share of six that `CAPTURE_BUDGET` (4 ms) holds at the cost of a capture, one at least.  `requestMirrorProbe(..., faces_per_serve=)`
+draws that many faces a serve and the request finishes on its sixth; the radiance and depth are the same as a whole capture (`tests/unit/test_mirror_probe_capture_gl.py`), the
+cost the pass notes is the sum of the serves.  A first version sliced the fill too: the fill took 374 s against 145 s, since a frame of 7 ms of its own paid for one face.  Slicing only the held refresh leaves the fill at 130 to 142 s.
+
+Kitchen, GL, 1080p, flint, `frame_bench.py scene --grids on,tetra --fill 400`, GPU idle 3 to 4 per cent:
+
+| held grid | frame median | frame p95 | frame max | GPU p95 | fill |
+|---|---|---|---|---|---|
+| on, whole refresh | 8.45 | 20.64 | 28.9 | 17.6 | 142 s |
+| on, sliced refresh | 9.21 | 12.77 | 14.6 | 8.9 | 130 s |
+| tetra, whole refresh | 8.04 | 19.86 | 25.4 | 16.9 | 130 s |
+| tetra, sliced refresh | 9.02 | 11.97 | 16.9 | 8.3 | 128 s |
+
+The median rises because capture lands in 178 of 400 held frames instead of 85, each about a third as dear.  Frames over 16.6 ms in 400 held frames: 56 whole, 0 sliced (interval mean 15.56 to 11.22 ms, p95 28.95 to 14.44).
+What the capture costs is Python per-face draw work (`shaderRenderOpaque` 5.7 ms of 8.7 for six faces and the main frame, `read_depth` 1.8); the fill is paced by it.  Capturing the six faces in one layered draw with depth is the way to a faster fill.
+
 ### Pass 9: the hero town bake on another machine
 
 The Windows worker's bake of 6b63a0a had 204 files and 602,216,269 bytes.  Three causes, found by baking on flint with each input taken away (one bake is 82 s):
