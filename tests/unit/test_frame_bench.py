@@ -578,9 +578,10 @@ class TestShaderEdits:
         assert changed.index('fragColor = vec4(albedo * 0.001 + LoDiffuse') < changed.index('// --- ambient / environment reflection.')
 
     def test_a_constant_replaces_the_macro_and_nothing_else(self, bench):
-        found = bench.edited_fragment(['const-phong'])(
-            lambda filename, *args: '#define phongMode ((materialFlags & 128) != 0)\n#define displayedMode x\nuse(phongMode)')('pbr.frag', 4, True)
-        assert found == '#define phongMode false\n#define displayedMode false\nuse(phongMode)'
+        names = bench.SHADER_CONSTANTS['const-modes']
+        text = '\n'.join('#define %s (x)' % name for name in names) + '\n#define other (y)\nuse(displayedMode)'
+        found = bench.edited_fragment(['const-modes'])(lambda filename, *args: text)('pbr.frag', 4, True)
+        assert found == '\n'.join('#define %s %s' % item for item in names.items()) + '\n#define other (y)\nuse(displayedMode)'
 
     def test_an_unknown_edit_is_refused(self, bench):
         with pytest.raises(ValueError):

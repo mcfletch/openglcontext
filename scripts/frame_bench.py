@@ -136,12 +136,10 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'lights-walk': {'FRAME_BENCH_SHADER_EDITS': 'lights-walk'},
     'shadow-1tap': {'FRAME_BENCH_SHADER_EDITS': 'shadow-1tap'},
     'no-ripple': {'FRAME_BENCH_SHADER_EDITS': 'no-ripple'},
-    'const-lobes': {'FRAME_BENCH_SHADER_EDITS': 'const-lobes'},
-    'const-phong': {'FRAME_BENCH_SHADER_EDITS': 'const-phong'},
     'const-modes': {'FRAME_BENCH_SHADER_EDITS': 'const-modes'},
     'const-lightmap': {'FRAME_BENCH_SHADER_EDITS': 'const-lightmap'},
     'no-zone-probes': {'FRAME_BENCH_SHADER_EDITS': 'no-zone-probes'},
-    'const-all': {'FRAME_BENCH_SHADER_EDITS': 'const-lobes,const-phong,const-modes,const-lightmap,no-ripple'},
+    'const-all': {'FRAME_BENCH_SHADER_EDITS': 'const-modes,const-lightmap,no-ripple'},
     'debug-albedo': {'OPENGLCONTEXT_DEBUG_VIEW': 'albedo'},
     'debug-direct': {'OPENGLCONTEXT_DEBUG_VIEW': 'direct-diffuse'},
     'debug-ambient': {'OPENGLCONTEXT_DEBUG_VIEW': 'ambient-diffuse'},
@@ -1457,10 +1455,7 @@ SHADER_EDITS: dict[str, list[tuple[str, str]]] = {
 #: Constants the lit shader's macros take, for ``const-`` ablations: the code a constant makes dead is left out of the program, so the difference
 #: from the baseline is what the code costs a program that never takes it.
 SHADER_CONSTANTS: dict[str, dict[str, str]] = {
-    'const-lobes': {'iridescenceFactor': '0.0', 'anisotropyStrength': '0.0', 'retroreflectionFactor': '0.0', 'diffuseTransmissionFactor': '0.0',
-                    'attenuationDistance': '0.0', 'dispersion': '0.0'},
-    'const-phong': {'phongMode': 'false', 'displayedMode': 'false'},
-    'const-modes': {'specGlossMode': 'false', 'bakedLightMode': 'false', 'volumeScatterMode': 'false'},
+    'const-modes': {'specGlossMode': 'false', 'bakedLightMode': 'false', 'volumeScatterMode': 'false', 'displayedMode': 'false', 'dispersion': '0.0'},
     'const-lightmap': {'hasLightmap': 'false'},
 }
 
