@@ -149,6 +149,8 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'shadow-1tap': {'FRAME_BENCH_SHADER_EDITS': 'shadow-1tap'},
     'shadow-cascade-0': {'FRAME_BENCH_SHADER_EDITS': 'shadow-cascade-0'},
     'no-ripple': {'FRAME_BENCH_SHADER_EDITS': 'no-ripple'},
+    'material-direct': {'FRAME_BENCH_SHADER_EDITS': 'material-direct'},
+    'const-hdr': {'FRAME_BENCH_SHADER_EDITS': 'const-hdr'},
     'const-modes': {'FRAME_BENCH_SHADER_EDITS': 'const-modes'},
     'const-lightmap': {'FRAME_BENCH_SHADER_EDITS': 'const-lightmap'},
     'no-zone-probes': {'FRAME_BENCH_SHADER_EDITS': 'no-zone-probes'},
@@ -1708,6 +1710,11 @@ SHADER_EDITS: dict[str, list[tuple[str, str]]] = {
     'shadow-cascade-0': [('        index += c;', '        index += 0;')],
     # Every draw is outside every zone: the loops over a draw's zone layers are left out of the environment lookups.
     'no-zone-probes': [('uniform int zoneLayers;', '#define zoneLayers 0\n//')],
+    # The material's block is read where a factor is used and not copied into the shader's own record when it starts: the registers
+    # that record holds through the whole program are left out.
+    'material-direct': [('Material _M;', '#define _M materials[vMaterialIndex]'), ('    _M = materials[vMaterialIndex];\n', '')],
+    # The frame is never written as linear HDR for the bloom composite: the inverse tone curves that take a displayed colour back are left out.
+    'const-hdr': [('uniform bool hdrOutput;', 'const bool hdrOutput = false;')],
     # The water's ripple, which every lit program holds, left out.
     'no-ripple': [('    if (!waveEnabled || waveSteepness <= 0.0) { return vec2(0.0); }', '    return vec2(0.0);')],
 }
