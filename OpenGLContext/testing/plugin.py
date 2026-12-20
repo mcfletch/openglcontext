@@ -460,6 +460,14 @@ def pytest_configure(config: Any) -> None:
     _start_open_audit(config)
 
 
+@pytest.hookimpl(tryfirst=True, optionalhook=True)
+def pytest_xdist_make_scheduler(config: Any, log: Any) -> Any:
+    """A ``--dist loadgroup`` run's scheduler: :mod:`OpenGLContext.testing.groups`."""
+    from OpenGLContext.testing import groups
+
+    return groups.scheduler_for(config, log)
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_make_collect_report(collector: Any) -> Generator[None, Any, Any]:
     """A module that imports desktop OpenGL where a run refuses it is skipped, not failed.
@@ -516,7 +524,7 @@ class TierChooser:
     def pytest_collection_modifyitems(self, config: Any, items: list) -> None:
         table = tiers.read_costs(self.path)
         kept = set(tiers.choose([item.nodeid for item in items], table, budget=self.chosen.budget,
-                                cheap=self.chosen.cheap, seed=self.seed))
+                                cheap=self.chosen.cheap, dearest=self.chosen.dearest, seed=self.seed))
         left = [item for item in items if item.nodeid not in kept]
         if left:
             config.hook.pytest_deselected(items=left)

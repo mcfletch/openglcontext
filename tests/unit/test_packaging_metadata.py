@@ -1,6 +1,6 @@
 """Packaging hygiene: what the distribution must and must not carry.
 
-AI-workflow docs (top-level CLAUDE.md and plans/) stay out of the sdist. The
+AI-workflow docs (top-level AGENTS.md, CLAUDE.md and plans/) stay out of the sdist. The
 classifiers advertise the Python versions actually supported, and the Python
 floor aligns with the numpy floor (numpy 2.1 dropped 3.9, so >=3.10). Data the
 package reads at runtime -- shaders, and the environment cube maps the demo
@@ -37,9 +37,10 @@ class TestClassifiersAndPython:
 
 
 class TestSdistPrunesDevDocs:
-    def test_manifest_prunes_plans_and_claude(self):
+    def test_manifest_prunes_plans_and_agent_instructions(self):
         manifest = (ROOT / 'MANIFEST.in').read_text()
         assert 'prune plans' in manifest
+        assert 'exclude AGENTS.md' in manifest
         assert 'exclude CLAUDE.md' in manifest
 
 

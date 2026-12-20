@@ -19,7 +19,9 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext.render.device import ProgramDescription, ShaderStage
+from OpenGLContext.backends.common import programbinaries
+from OpenGLContext.backends.common.programbinaries import ProgramBinaries
+from OpenGLContext.render.device import ProgramDescription, ShaderStage, ShaderStageSource
 from OpenGLContext.render.programs import MemoryBarrier, ProgramAttribute, ProgramError, ProgramUniform
 
 __all__ = ['Program', 'ProgramKit']
@@ -156,6 +158,14 @@ class ProgramKit:
         self.uniform_location = api.glGetUniformLocation
         self.attribute_location = api.glGetAttribLocation
         self._masks: dict[MemoryBarrier, int] = {}
+        self._binaries: dict[Optional[str], Optional[ProgramBinaries]] = {}
+
+    def binaries(self) -> Optional[ProgramBinaries]:
+        """The kept program binaries (:mod:`~OpenGLContext.backends.common.programbinaries`), or None where they are off."""
+        where = programbinaries.directory()
+        if where not in self._binaries:
+            self._binaries[where] = ProgramBinaries.for_api(self.api, where or 'off')
+        return self._binaries[where]
 
     def info_log(self, program: int) -> str:
         """The driver's log of the program named ``program``."""
@@ -205,26 +215,36 @@ class ProgramKit:
         """Compile, link and make ready the program ``description`` names; see :func:`OpenGLContext.render.programs.create_program`."""
         api = self.api
         label = description.label
+        texts: list[tuple[ShaderStageSource, str]] = []
+        for stage in description.stages:
+            try:
+                texts.append((stage, self._translate(stage.text, stage.stage.value)))
+            except ValueError as err:
+                raise ProgramError(stage.stage.value, str(err), stage.text, label) from err
+        binaries = self.binaries()
+        key = None if binaries is None else binaries.key(
+            [(stage.stage.value, text) for stage, text in texts], attributes or {}, outputs)
         shaders: list[int] = []
         program = int(api.glCreateProgram())
         try:
-            for stage in description.stages:
-                try:
-                    text = self._translate(stage.text, stage.stage.value)
-                except ValueError as err:
-                    raise ProgramError(stage.stage.value, str(err), stage.text, label) from err
-                shaders.append(self._compile(stage.stage, stage.text, text, label))
-            for shader in shaders:
-                api.glAttachShader(program, shader)
-            for name, location in (attributes or {}).items():
-                api.glBindAttribLocation(program, location, name)
-            bind_output = getattr(api, 'glBindFragDataLocation', None)
-            if bind_output is not None:
-                for name in outputs:
-                    bind_output(program, 0, name)
-            api.glLinkProgram(program)
-            if not int(api.glGetProgramiv(program, api.GL_LINK_STATUS)):
-                raise ProgramError('link', _text(api.glGetProgramInfoLog(program)), label=label)
+            if binaries is None or key is None or not binaries.load(program, key):
+                for stage, text in texts:
+                    shaders.append(self._compile(stage.stage, stage.text, text, label))
+                for shader in shaders:
+                    api.glAttachShader(program, shader)
+                for name, location in (attributes or {}).items():
+                    api.glBindAttribLocation(program, location, name)
+                bind_output = getattr(api, 'glBindFragDataLocation', None)
+                if bind_output is not None:
+                    for name in outputs:
+                        bind_output(program, 0, name)
+                if binaries is not None:
+                    binaries.retrievable(program)
+                api.glLinkProgram(program)
+                if not int(api.glGetProgramiv(program, api.GL_LINK_STATUS)):
+                    raise ProgramError('link', _text(api.glGetProgramInfoLog(program)), label=label)
+                if binaries is not None and key is not None:
+                    binaries.store(program, key)
             if validate:
                 self.validate(program, label)
             self._bind_blocks(program, None)

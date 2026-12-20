@@ -51,6 +51,16 @@ class TestChoosing:
         collected = list(reversed(list(spent)))
         assert choose(spent, collected, budget=1.0) == collected
 
+    def test_a_test_dearer_than_the_tier_allows_is_not_in_its_sample(self):
+        spent = costs(a=[0.1, 100.0, 1.0, 1.0])
+        chosen = choose(spent, budget=1000.0, dearest=60.0)
+        assert 'tests/unit/test_a.py::test_1' not in chosen
+        assert len(chosen) == 3
+
+    def test_a_file_of_only_dear_tests_is_still_represented_by_its_cheapest(self):
+        spent = costs(a=[0.1], b=[200.0, 90.0])
+        assert choose(spent, budget=1000.0, dearest=60.0) == ['tests/unit/test_a.py::test_0', 'tests/unit/test_b.py::test_1']
+
     def test_a_parametrised_test_is_costed_by_its_own_id(self):
         spent = {'tests/unit/test_a.py::test_x[one]': 1.0, 'tests/unit/test_a.py::test_x[two]': 9.0}
         assert choose(spent, budget=2.0) == ['tests/unit/test_a.py::test_x[one]']
@@ -137,6 +147,9 @@ class TestTheTiers:
     def test_the_canary_and_commit_tiers_have_budgets_and_full_has_none(self):
         assert tiers.TIERS['canary'].budget < tiers.TIERS['commit'].budget
         assert tiers.TIERS['full'] is None
+
+    def test_the_commit_tier_samples_no_test_of_more_than_a_minute(self):
+        assert tiers.TIERS['commit'].dearest == 60.0
 
     def test_an_unknown_tier_is_refused_by_name(self):
         with pytest.raises(ValueError, match='nightly'):

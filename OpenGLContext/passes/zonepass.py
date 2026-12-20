@@ -1084,7 +1084,11 @@ class ZonesMixin(PassResources):
 
     def drawCubeFaces(self, target: CaptureTarget, centre: Any, faces: Sequence[int],
                       frames: Sequence[Any], lighting: Any, whole: bool,
-                      zone: Any = None, depth: Any = None) -> bool:
+                      zone: Any = None, depth: Any = None, shadows: bool = True) -> bool:
+        """:meth:`_drawCubeFaces` with the directional shadows fitted about ``centre``, or with those in force where
+        ``shadows`` is False: a caller drawing several cubes in one :meth:`shadowsAround` of all their centres."""
+        if not shadows:
+            return self._drawCubeFaces(target, centre, faces, frames, lighting, whole, zone, depth)
         with self.shadowsAround([centre], frames):
             return self._drawCubeFaces(target, centre, faces, frames, lighting, whole, zone, depth)
 
