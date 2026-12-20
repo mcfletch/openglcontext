@@ -2,7 +2,7 @@
 
     python tests/helpers/_crowd_street_harness.py API FIGURES [FRAMES] [lamps=60] [shadow_lamps=2] [size=1280x720]
                                                   [figures=roster|synthetic] [slice=1] [ladder=0] [walkers=0.6] [length=120] [profile=FILE] [capture=FILE.npy]
-                                                  [levels=DIR] [level_distance=15] [without=FOG,BLOOM,...]
+                                                  [levels=DIR] [level_distance=15] [without=FOG,BLOOM,...] [detail=1]
 
 ``API`` is ``gl`` or ``vulkan``.  The street is ``length`` metres of lane between two rows of houses, with a lamp every
 ``length / lamps`` metres on alternate sides, a moon with shadows, and ``shadow_lamps`` lamps near the camera that cast
@@ -205,10 +205,17 @@ def _device_name(api: str, context: Any) -> str:
     return glGetString(GL_RENDERER).decode()
 
 
-def _stage_timers(api: str) -> dict[str, list[float]]:
+#: The steps inside the GL shadow stage, which ``detail=1`` also reports.  They overlap: each includes the ones under it.
+SHADOW_DETAIL = tuple('OpenGLContext.passes.shadowmixin:ShadowMapMixin.' + name for name in (
+    'renderShadowMaps', '_renderDirectional', '_renderPoint', '_renderCubeFaces', '_castersInReach', '_cullOccluders', '_renderDepth',
+    '_depthGrouping', '_renderDepthGroups', '_placeDepthGroup', '_castersWithin', '_casterBoxes', '_visibleCasters', '_refreshCasterData',
+    '_cascadeCasters'))
+
+
+def _stage_timers(api: str, detail: bool = False) -> dict[str, list[float]]:
     """Wrap the draw's stages so each adds the main-thread seconds it took to ``totals``; the totals by stage name."""
     totals: dict[str, list[float]] = {}
-    for spec in STAGES[api]:
+    for spec in STAGES[api] + (SHADOW_DETAIL if detail and api == 'gl' else ()):
         module, rest = spec.split(':')
         owner_name, method = rest.split('.')
         owner = getattr(importlib.import_module(module), owner_name)
@@ -325,7 +332,7 @@ def measure(api: str, figures: int, frames: int, options: dict[str, str]) -> dic
     environment = slice_environment(options)
     population, nodes, provenance = people(figures, options)
     children = street(options) + nodes
-    totals = _stage_timers(api)
+    totals = _stage_timers(api, options.get('detail') == '1')
     update, draw, sustained = [], [], []
     profiler = cProfile.Profile() if options.get('profile') else None
     stages: dict[str, list[float]] = {key: [] for key in totals}
