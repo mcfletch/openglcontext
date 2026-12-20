@@ -27,6 +27,20 @@ class TestAFile:
         atomicfiles.write_text(str(path), 'new')
         assert path.read_text() == 'new'
 
+    def test_text_is_written_as_the_bytes_it_encodes_to(self, tmp_path, monkeypatch):
+        """A text-mode file turns each line end into the platform's, which on Windows makes a build's output differ from Linux's."""
+        modes = []
+        staged = atomicfiles.staged_file
+
+        def spy(path, mode='wb', encoding=None):
+            modes.append(mode)
+            return staged(path, mode, encoding)
+        monkeypatch.setattr(atomicfiles, 'staged_file', spy)
+        path = tmp_path / 'lines.json'
+        atomicfiles.write_text(str(path), '{\n "a": "\u00e9"\n}\n', encoding='utf-8')
+        assert path.read_bytes() == b'{\n "a": "\xc3\xa9"\n}\n'
+        assert modes == ['wb']
+
     def test_an_interrupted_write_leaves_the_old_content(self, tmp_path):
         path = tmp_path / 'record.json'
         path.write_text('old')
