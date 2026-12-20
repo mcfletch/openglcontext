@@ -2332,3 +2332,28 @@ The Windows worker's bake of 6b63a0a had 204 files and 602,216,269 bytes.  Three
 - The plants folder and the component cache are not inputs of the slice (bakes without them are byte-identical).
 
 Not yet explained: `flame_sheet.png` and a few small files that differed on Windows beyond these.
+
+### Pass 9: GL crowd shadows, point-light cubes
+
+Flint, GL 1080p, ladder on, crowd street, CPU ms per frame (`tests/helpers/_crowd_street_harness.py gl N`, 60 frames, GPU quiet):
+
+| figures | start | cube faces cut from the reach set | layered cube draw |
+|---:|---:|---:|---:|
+| 100 | 19.7 | 19.0 | 18.4 |
+| 200 | 29.0 | 29.0 | 28.3 |
+| 400 | 52.8 | 51.6 | 48.1 |
+
+Shadow maps are 10.3 / 15.4 / 32.2 ms at the start and 8.8 / 15.0 / 27.7 ms after. Vulkan does not use this path.
+
+What changed:
+
+- A point light with a radius cuts every face from the casters inside its radius (`_ReachState.records`), not from the frame's pool. Their boxes are derived from the pool's boxes (`_CasterBoxes.subset`), so no box is rebuilt for a reach set. A face that sees no caster draws nothing; the full-list fallback of `_cullOccluders` drew every caster into it.
+- `_castersWithin` keeps its decision as one boolean array.
+- The instanced casters of that set are drawn into all six faces by one instanced draw (`shadow_depth.vert` with `SHADOW_LAYERS`: copy `i` of an instance goes to layer `base + i` through `gl_Layer`, `shadowViews[6]` holding the face views). Capability `vertex_layer` (4.6, `ARB_shader_viewport_layer_array`, `AMD_vertex_shader_layer`), option `layeredCubeShadows` (`OPENGLCONTEXT_LAYERED_CUBE_SHADOWS`, on). The casters that are not instanced stay face by face. A driver that will not attach all six layers to one pass returns to the per-face draw for good.
+- Joint bases of a cut group are rows of an array made once for its master group; `group_has_sets` tells a group once.
+- The crowd harness takes `detail=1` to time the shadow methods.
+
+Equality: `tests/unit/test_layered_cube_shadows_gl.py` reads the cube back both ways and compares every texel (llvmpipe: identical; a face mapping reversed in the shader fails it).
+
+Not done. The vertex stage runs every instance for all six faces, so a GPU bound on vertices (the GTX 1650 on GL) may lose what the CPU gains; the option is the switch for the A/B. At 400 figures the 28 ms of shadow work is per-record Python over about 2,000 casters: `_refreshCasterData` 5.1, `_depthGrouping` 4.7, `_visibleCasters` 2.8, the cascade placement and draws 14.9 (4 cascades by about 25 groups). The next lever is the caster table as columns (one array per frame for transform, volume, group and row) so that the grouping, culling and placement of every cascade and cube are array operations, or those loops in the Rust core.
+

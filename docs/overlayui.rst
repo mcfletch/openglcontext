@@ -222,6 +222,11 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - Frames between draws of each cascade beyond the nearest. 1 draws every cascade
        every frame.
      - ``OPENGLCONTEXT_SHADOW_FAR_INTERVAL``
+   * - ``layeredCubeShadows``
+     - bool
+     - Draw the instanced casters of a point light with a radius into all six faces of its cube map with one instanced
+       draw, where the driver writes a layer from the vertex stage. On by default.
+     - ``OPENGLCONTEXT_LAYERED_CUBE_SHADOWS``
    * - ``maximumLights``
      - int, 0–1024
      - The most lights a frame is shaded by, the headlight among them

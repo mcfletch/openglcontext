@@ -60,6 +60,10 @@ _RULES: dict[str, dict[str, Rule]] = {
         'gl': ((3, 2), ()),
         'gles': ((3, 2), ('GL_EXT_geometry_shader', 'GL_OES_geometry_shader')),
     },
+    'vertex_layer': {
+        'gl': ((4, 6), ('GL_ARB_shader_viewport_layer_array', 'GL_AMD_vertex_shader_layer')),
+        'gles': (None, ('GL_EXT_shader_viewport_index_layer', 'GL_NV_viewport_array2')),
+    },
     'tessellation': {
         'gl': ((4, 0), ('GL_ARB_tessellation_shader',)),
         'gles': ((3, 2), ('GL_EXT_tessellation_shader', 'GL_OES_tessellation_shader')),
