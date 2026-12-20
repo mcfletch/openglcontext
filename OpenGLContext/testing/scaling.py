@@ -42,6 +42,7 @@ should have and the next one up, with room for the noise a clock has.
 """
 from __future__ import annotations
 
+import gc
 import sys
 import time
 from dataclasses import dataclass
@@ -93,21 +94,30 @@ def python_calls(work: Callable[[], Any], *, c_calls: bool = False) -> int:
     """How many functions ``work`` calls: Python functions, and functions written in C where ``c_calls`` asks.
 
     The import machinery's calls (:data:`IMPORT_SYSTEM`) are not counted, so the count is the same whatever the process
-    imported before.
+    imported before.  Nor are the calls a garbage collection makes while the work runs: the finalizers of objects that
+    anything before the work left in a cycle.
     """
     calls = 0
+    collecting = False
     events = ('call', 'c_call') if c_calls else ('call',)
 
     def counting(frame: Any, event: str, _argument: Any) -> None:
         nonlocal calls
-        if event in events and not frame.f_code.co_filename.startswith(IMPORT_SYSTEM):
+        code = frame.f_code
+        if event in events and not collecting and code is not collection.__code__ and not code.co_filename.startswith(IMPORT_SYSTEM):
             calls += 1
 
+    def collection(phase: str, _info: dict[str, int]) -> None:
+        nonlocal collecting
+        collecting = phase == 'start'
+
+    gc.callbacks.append(collection)
     sys.setprofile(counting)
     try:
         work()
     finally:
         sys.setprofile(None)
+        gc.callbacks.remove(collection)
     return calls
 
 

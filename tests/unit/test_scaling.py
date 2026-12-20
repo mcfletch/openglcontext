@@ -233,6 +233,22 @@ def test_python_calls_leaves_out_an_import_hook_s_calls(monkeypatch):
     assert python_calls(work) == 1
 
 
+def test_python_calls_leaves_out_the_finalizers_of_earlier_garbage():
+    """A collection while the work runs calls the finalizers of whatever an earlier test left in a cycle."""
+    import gc
+
+    class Cycle:
+        def __init__(self):
+            self.me = self
+
+        def __del__(self):
+            pass
+
+    for _ in range(16):
+        Cycle()
+    assert python_calls(lambda: gc.collect() and 1) == 1
+
+
 def test_python_calls_counts_calls_into_c_where_asked():
     once = python_calls(lambda: len(()), c_calls=True)
     assert python_calls(lambda: len(()) + len(()), c_calls=True) == once + 1

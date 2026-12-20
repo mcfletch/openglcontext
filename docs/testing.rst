@@ -357,9 +357,11 @@ time one more object adds. That check is marked ``performance`` as well as
 for the measurements.
 
 ``tests/unit/test_python_calls_per_shape.py`` counts the Python function calls one more shape adds to a frame (still
-camera, moved camera, drawn through ``Shape.Render``) and holds each to a budget. Three rules keep the count the same
+camera, moved camera, drawn through ``Shape.Render``) and holds each to a budget. Four rules keep the count the same
 on every machine and in every order of tests:
 
+- Calls made by a garbage collection while the work runs are not counted: they are the finalizers of objects an
+  earlier test left in a cycle.
 - Calls made by the import machinery are not counted. Once a process has imported PySide6, every ``import`` statement
   runs 5 calls of PySide6's own, so a test that ran a Qt test first would add them to the frames. A second test counts
   the ``import`` statements a shape runs, which is none. ``OpenGLContext.testing.scaling.python_calls(work)`` is the
