@@ -25,7 +25,7 @@ matters is *blank under core*: a script that drew under one profile and drew
 nothing under the other.  ``results.json`` beside the captures holds the whole
 run, so a later comparison does not have to render again.
 
-Requires a GL target.  See the headless notes in CLAUDE.md for CI.
+Requires a GL target.  See the headless notes in AGENTS.md for CI.
 """
 from __future__ import annotations
 

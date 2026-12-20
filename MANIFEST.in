@@ -33,6 +33,7 @@ exclude tests/test-results/*.html
 
 # AI-workflow / internal planning docs are not user-facing; keep them out of the
 # published sdist.
+exclude AGENTS.md
 exclude CLAUDE.md
 prune plans
 
