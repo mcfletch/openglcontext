@@ -130,7 +130,7 @@ GL_STAGES = (
     'OpenGLContext.passes._flat:FlatPass.renderFrameShadows', 'OpenGLContext.passes._flat:FlatPass.renderViewShader',
     'OpenGLContext.passes._flat:FlatPass.shaderRenderOpaque', 'OpenGLContext.passes._flat:FlatPass.shaderRenderTransparent',
     'OpenGLContext.passes._flat:FlatPass.gatherPaths', 'OpenGLContext.passes._flat:FlatPass.setupViewLighting',
-    'OpenGLContext.passes._flat:FlatPass.setupShaderLights',
+    'OpenGLContext.passes._flat:FlatPass.setupShaderLights', 'OpenGLContext.passes.volumepass:VolumePassMixin.opaqueDepth',
 )
 #: The same for the Vulkan device pass.
 VULKAN_STAGES = (
