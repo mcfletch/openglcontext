@@ -1,5 +1,5 @@
 #! /usr/bin/env python
-"""The size of the lit program, per set of optional parts, without drawing anything.
+"""The size of the lit program, per set of optional parts.
 
 ::
 
@@ -11,6 +11,7 @@
     python scripts/shader_cost.py --edit 'old text=>new text' plain   # the variant with a text replaced, for measuring what a section costs
     python scripts/shader_cost.py --shaders OLD/OpenGLContext/shaders   # the variants of another copy of the shader sources
     python scripts/shader_cost.py --intel run.stderr             # a driver's own account of the programs it compiled
+    INTEL_DEBUG=fs python scripts/shader_cost.py --compile plain 2> run.stderr   # compile the variants on this machine's driver
 
 A variant is the fragment shader ``pbr.frag`` as the lit pass assembles it for a set of parts
 (:data:`OpenGLContext.passes.shaderfeatures.SHADER_FEATURES`), with the defines of a driver that has cube-map arrays and units
@@ -34,10 +35,16 @@ The tools are looked for on ``PATH``; without them the sources are still made (`
 tabulates each fragment program it compiled: the widths of the SIMD dispatch that compiled, the instructions, loops,
 spills and fills and sends of the widest, and the widths that failed to allocate registers.  A program that compiles only
 at SIMD8 runs eight pixels to each hardware thread.
+
+``--compile`` compiles each variant (with its ``--edit`` texts applied) on the driver of an offscreen context and draws one triangle with it, which
+is what makes a driver compile its fragment program; the driver's account then goes to the standard error, and the line printed for
+each variant names the program (``GLSL<n>``) the account's rows carry.  A variant is compiled in a second, so a change to the
+shader is measured on the hardware without drawing a scene.
 """
 from __future__ import annotations
 
 import argparse
+import functools
 import os
 import re
 import shutil
@@ -214,12 +221,87 @@ def parse_driver_report(text: str) -> list[DriverProgram]:
 def driver_table(programs: Sequence[DriverProgram], minimum: int = 0) -> str:
     """The programs of ``programs`` of at least ``minimum`` instructions as a table, the largest first"""
     rows = sorted((p for p in programs if p.instructions >= minimum), key=lambda p: -p.instructions)
-    lines = ['%-12s %-10s %7s %6s %6s %6s %7s' % ('src_hash', 'simd', 'instrs', 'loops', 'spills', 'fills', 'sends')]
+    lines = ['%-12s %-8s %-10s %7s %6s %6s %6s %7s' % ('src_hash', 'program', 'simd', 'instrs', 'loops', 'spills', 'fills', 'sends')]
     for program in rows:
         simd = ','.join(str(w) for w in program.widths) + (' (%s failed)' % ','.join(str(w) for w in program.failed) if program.failed else '')
-        lines.append('%-12s %-10s %7d %6d %6d %6d %7d' % (program.source_hash, simd, program.instructions, program.loops,
-                                                         program.spills, program.fills, program.sends))
+        lines.append('%-12s %-8s %-10s %7d %6d %6d %6d %7d' % (program.source_hash, program.name.rsplit(' ', 1)[-1], simd, program.instructions,
+                                                              program.loops, program.spills, program.fills, program.sends))
     return '\n'.join(lines)
+
+
+# -- the driver -----------------------------------------------------------------------------
+
+def vertex_defines() -> list[str]:
+    """The defines of the lit program's vertex stage, as the pass compiles a program with no vertex lighting"""
+    from OpenGLContext.passes.pbrpass import PBRShaderProgram
+    return list(PBRShaderProgram()._defines[1])
+
+
+def compile_on_driver(source: str, defines: Sequence[str]) -> int:
+    """The program made of ``pbr.vert`` and the fragment shader ``source``, linked on the current context and drawn once
+
+    Each sampler has a unit of its own, since the drivers refuse a draw where two types of sampler read one unit.
+    A source that does not compile or link is a ValueError carrying the driver's message.
+    """
+    from OpenGL import GL
+
+    from OpenGLContext.passes.shaderpass import link_program
+    from OpenGLContext.passes.shadersource import preprocess_shader
+    try:
+        program = link_program(preprocess_shader('pbr.vert', list(defines)), source, validate=False)
+    except Exception as error:
+        raise ValueError('does not compile: %s' % (str(error)[:400],)) from error
+    unit = 0
+    GL.glUseProgram(program)
+    for index in range(GL.glGetProgramiv(program, GL.GL_ACTIVE_UNIFORMS)):
+        name, size, kind = GL.glGetActiveUniform(program, index)
+        if int(kind) in _sampler_types():
+            name = name.decode() if isinstance(name, bytes) else name
+            base = name[:-3] if name.endswith('[0]') else name
+            for element in range(size):
+                where = GL.glGetUniformLocation(program, base + ('[%d]' % element if size > 1 else ''))
+                if where >= 0:
+                    GL.glUniform1i(where, unit % int(GL.glGetIntegerv(GL.GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS)))
+                unit += 1
+    vertices = GL.glGenVertexArrays(1)
+    GL.glBindVertexArray(vertices)
+    GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
+    GL.glFinish()
+    GL.glBindVertexArray(0)
+    GL.glDeleteVertexArrays(1, [vertices])
+    GL.glUseProgram(0)
+    return int(program)
+
+
+@functools.lru_cache(maxsize=None)
+def _sampler_types() -> frozenset[int]:
+    """The GL enums of the sampler types a program's uniforms have"""
+    from OpenGL import GL
+    names = ('GL_SAMPLER_2D', 'GL_SAMPLER_3D', 'GL_SAMPLER_CUBE', 'GL_SAMPLER_2D_SHADOW', 'GL_SAMPLER_2D_ARRAY', 'GL_SAMPLER_2D_ARRAY_SHADOW',
+             'GL_SAMPLER_CUBE_SHADOW', 'GL_SAMPLER_CUBE_MAP_ARRAY', 'GL_SAMPLER_CUBE_MAP_ARRAY_SHADOW', 'GL_SAMPLER_BUFFER', 'GL_INT_SAMPLER_2D',
+             'GL_UNSIGNED_INT_SAMPLER_2D', 'GL_INT_SAMPLER_BUFFER', 'GL_UNSIGNED_INT_SAMPLER_BUFFER', 'GL_SAMPLER_2D_RECT', 'GL_SAMPLER_1D')
+    return frozenset(int(getattr(GL, name)) for name in names if hasattr(GL, name))
+
+
+def _compile_variants(chosen: dict[str, Optional[frozenset[str]]], eager: bool, debug_views: bool, edits: Sequence[tuple[str, str]]) -> int:
+    """Compile and draw each variant on an offscreen context; one line a variant naming the driver's program"""
+    from OpenGLContext.scenegraph import basenodes
+    from OpenGLContext.testing.scenes import scene_context
+    from OpenGL import GL
+    with scene_context([basenodes.Shape(geometry=basenodes.Box())], size=(32, 32)) as context:
+        context.OnDraw(force=1)
+        print('driver %s' % (GL.glGetString(GL.GL_RENDERER).decode(),), flush=True)
+        status = 0
+        for name, parts in chosen.items():
+            source = edited(lit_source(parts, eager, debug_views), edits)
+            try:
+                program = compile_on_driver(source, vertex_defines())
+            except ValueError as error:
+                print('%-18s %s' % (name, error), flush=True)
+                status = 1
+                continue
+            print('%-18s GLSL%d' % (name, program), flush=True)
+        return status
 
 
 # -- the command ---------------------------------------------------------------------------------
@@ -243,6 +325,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument('--source', action='store_true', help='print the assembled GLSL of the first variant and stop')
     parser.add_argument('--edit', action='append', default=[], help='"old=>new": replace a text of the source before measuring')
     parser.add_argument('--shaders', metavar='DIR', help='read the shader sources from DIR, a copy of OpenGLContext/shaders')
+    parser.add_argument('--compile', action='store_true', help='compile each variant on this machine\'s driver and draw one triangle with it, for the driver\'s own account')
     parser.add_argument('--intel', nargs='+', metavar='FILE', help='tabulate the programs in INTEL_DEBUG=fs output')
     parser.add_argument('--minimum', type=int, default=0, help='with --intel, leave out programs of fewer instructions')
     args = parser.parse_args(argv)
@@ -267,6 +350,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         name, parts = next(iter(chosen.items()))
         sys.stdout.write(edited(lit_source(parts, args.eager, args.debug_views), edits))
         return 0
+    if args.compile:
+        return _compile_variants(chosen, args.eager, args.debug_views, edits)
     if not tools_available():
         print('glslangValidator, spirv-opt and spirv-dis are needed on PATH', file=sys.stderr)
         return 1

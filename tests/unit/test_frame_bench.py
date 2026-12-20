@@ -599,6 +599,26 @@ class TestPrepassReport:
         assert bench.light_grid_report(object()) == {}
 
 
+class TestLitProgramsReport:
+    def test_the_parts_of_each_lit_program_are_reported_in_the_order_they_were_made(self, bench):
+        class Program:
+            _variants = {frozenset({'zone-probes', 'phong'}): object(), frozenset(): object(), frozenset({'shadows'}): None}
+
+        class Pass:
+            _shader_program_instance = Program()
+        assert bench.lit_programs_report(Pass()) == {'lit_programs': [
+            {'parts': ['phong', 'zone-probes'], 'made': True},
+            {'parts': [], 'made': True},
+            {'parts': ['shadows'], 'made': False}]}
+
+    def test_a_pass_with_no_variants_reports_nothing(self, bench):
+        assert bench.lit_programs_report(object()) == {}
+
+        class Pass:
+            _shader_program_instance = object()
+        assert bench.lit_programs_report(Pass()) == {}
+
+
 class TestTheStagesStamped:
     def test_each_stage_of_the_gl_pass_is_a_method_of_its_class(self, bench):
         import importlib
