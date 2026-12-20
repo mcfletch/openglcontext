@@ -39,7 +39,11 @@ What a row reports, milliseconds a frame (the median of the frames timed unless 
 Under the table, each camera lists the main-thread time of the stages of a frame (``stages``), which are inclusive and overlap:
 ``prepare`` contains ``prepare_part``.  ``--passes`` repeats each case once more with a GPU timestamp pair around each pass and prints
 the passes by time: on Vulkan every screen-space, compute and encode pass; on GL each stage that the CPU stage list names.  The
-stamps add to the GPU time, so those runs are not the ``gpu`` of the table.
+stamps add to the GPU time, so those runs are not the ``gpu`` of the table.  A driver that holds commands until a batch is full (NVIDIA on
+Windows) executes a stamp when its batch is sent, so a stage that issues no GPU work reads as the CPU time until the next batch;
+``FRAME_BENCH_STAMP_SYNC=flush`` sends the commands after each stamp and ``finish`` also waits for the GPU at each stage boundary
+(the ``stamps-flush`` and ``stamps-finish`` ablations set them), which turns the spans into each stage's own GPU time.  The
+``rasterizer-discard`` ablation makes the opaque draws with fragments discarded, so a frame that stays as long is bound by the CPU.
 
 Every timed run holds the lock ``--lock`` names (``/tmp/gpu.lock`` where there is one), so two measurements on a machine never overlap,
 and waits up to ``--busy-wait`` seconds for the GPU to read idle (``gpu_busy_percent`` of a Linux AMD card, ``nvidia-smi``), recording what
@@ -148,6 +152,9 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'debug-albedo': {'OPENGLCONTEXT_DEBUG_VIEW': 'albedo'},
     'debug-direct': {'OPENGLCONTEXT_DEBUG_VIEW': 'direct-diffuse'},
     'debug-ambient': {'OPENGLCONTEXT_DEBUG_VIEW': 'ambient-diffuse'},
+    'stamps-flush': {'FRAME_BENCH_STAMP_SYNC': 'flush'},
+    'stamps-finish': {'FRAME_BENCH_STAMP_SYNC': 'finish'},
+    'rasterizer-discard': {'FRAME_BENCH_RASTERIZER_DISCARD': '1'},
     'bare': {'OPENGLCONTEXT_MAXIMUM_LIGHTS': '1', 'OPENGLCONTEXT_SHADOWS': '0', 'OPENGLCONTEXT_IBL': 'off', 'OPENGLCONTEXT_BLOOM': '0',
              'OPENGLCONTEXT_VOLUMETRIC_FOG': '0', 'OPENGLCONTEXT_WEATHER': '0', 'OPENGLCONTEXT_SSR': '0', 'OPENGLCONTEXT_TAA': 'off',
              'OPENGLCONTEXT_RENDER_SCALE': '1', 'OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY': '0'},
@@ -1408,6 +1415,8 @@ def install_ablations(environ: Mapping[str, str]) -> None:
                     return None
                 return __inner(*args, **named)
             setattr(klass, method, hidden)
+    if environ.get('FRAME_BENCH_RASTERIZER_DISCARD'):
+        _discard_opaque_rasterization(importlib.import_module('OpenGLContext.passes._flat').FlatPass)
     if environ.get('FRAME_BENCH_HIDE_SKY'):
         flat = importlib.import_module('OpenGLContext.passes._flat').FlatPass
         flat.currentBackground = lambda self, *args, **named: None  # type: ignore[method-assign]  # the bench swaps the method on the class
@@ -1435,6 +1444,20 @@ def install_ablations(environ: Mapping[str, str]) -> None:
                 return None
             return specified(self, 1, 1, format, np.full((1, 1, np.asarray(texels).shape[-1]), 255, dtype=np.uint8), *args, **named)
         texture.specify = white  # type: ignore[method-assign]  # the bench swaps the method on the class
+
+
+def _discard_opaque_rasterization(flat: Any) -> None:
+    """Make the opaque draws of ``flat`` (the GL pass) with ``GL_RASTERIZER_DISCARD`` on: the CPU issues them and the vertex stage runs, and no fragment does."""
+    from OpenGL.GL import GL_RASTERIZER_DISCARD, glDisable, glEnable
+    inner = flat._shaderRenderOpaque
+
+    def discarded(self: Any, *args: Any, **named: Any) -> Any:
+        glEnable(GL_RASTERIZER_DISCARD)
+        try:
+            return inner(self, *args, **named)
+        finally:
+            glDisable(GL_RASTERIZER_DISCARD)
+    flat._shaderRenderOpaque = discarded
 
 
 #: The lines of the lit fragment shader (the alpha test and the end of its ``#if``) after which ``flat-shader`` ends it, and what it ends it with: the base colour read, the alpha test made, and the fragment written with no lighting.
@@ -1621,11 +1644,30 @@ def shape_name(path: Any) -> str:
     return '/'.join(names[-2:]) or '-'
 
 
+#: What ``FRAME_BENCH_STAMP_SYNC`` may say a stamp does to the command stream: nothing, send it to the GPU, or wait for the GPU to reach it.
+STAMP_SYNC_MODES = ('', 'flush', 'finish')
+
+
+def stamp_sync_mode(environ: Mapping[str, str]) -> str:
+    """The ``FRAME_BENCH_STAMP_SYNC`` of ``environ``: ``''``, ``'flush'`` or ``'finish'``; anything else raises ``ValueError``.
+
+    A driver that holds commands until a batch is full executes a stamp when the batch is sent, so the span between two stamps with no GPU
+    work between them still counts the time the CPU took to issue the next batch.  ``flush`` sends the commands after each stamp, which
+    moves each stamp to the moment it was issued.  ``finish`` also waits for the GPU before each stage begins and after it ends, so a span
+    is the GPU's own time for the stage with nothing queued behind it.  The frame is slower by the waits; the spans are what each stage costs.
+    """
+    mode = environ.get('FRAME_BENCH_STAMP_SYNC', '')
+    if mode not in STAMP_SYNC_MODES:
+        raise ValueError('FRAME_BENCH_STAMP_SYNC is %r; it may be %s' % (mode, ', '.join(repr(m) for m in STAMP_SYNC_MODES)))
+    return mode
+
+
 def _stamp_gl_stages(state: dict[str, Any]) -> None:
     """Put a GPU timestamp before and after each stage of the GL pass that the CPU stage list names, in the order they run."""
     import importlib
 
-    from OpenGL.GL import GL_TIMESTAMP, glQueryCounter
+    from OpenGL.GL import GL_TIMESTAMP, glFinish, glFlush, glQueryCounter
+    sync = stamp_sync_mode(os.environ)
     for stage in GL_STAGES:
         module, rest = stage.split(':')
         owner_name, method = rest.split('.')
@@ -1637,11 +1679,19 @@ def _stamp_gl_stages(state: dict[str, Any]) -> None:
                 return __inner(*args, **named)
             begin, end = state['queries'][2 + 2 * state['used']], state['queries'][3 + 2 * state['used']]
             state['used'] += 1
+            if sync == 'finish':
+                glFinish()
             glQueryCounter(begin, GL_TIMESTAMP)
+            if sync:
+                glFlush()
             try:
                 return __inner(*args, **named)
             finally:
+                if sync == 'finish':
+                    glFinish()
                 glQueryCounter(end, GL_TIMESTAMP)
+                if sync:
+                    glFlush()
                 state['stamps'].append((__name, begin, end))
         setattr(owner, method, stamped)
 

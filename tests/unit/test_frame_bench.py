@@ -718,3 +718,67 @@ class TestShaderEdits:
                     program.release()
         finally:
             pbrpass.load_fragment_source = real
+
+
+class TestStampSync:
+    def test_the_sync_mode_is_the_environment_variable_or_empty(self, bench):
+        assert bench.stamp_sync_mode({}) == ''
+        assert bench.stamp_sync_mode({'FRAME_BENCH_STAMP_SYNC': 'flush'}) == 'flush'
+        assert bench.stamp_sync_mode({'FRAME_BENCH_STAMP_SYNC': 'finish'}) == 'finish'
+        with pytest.raises(ValueError, match='FRAME_BENCH_STAMP_SYNC'):
+            bench.stamp_sync_mode({'FRAME_BENCH_STAMP_SYNC': 'wait'})
+
+    def test_the_sync_ablations_and_the_discard_ablation_are_environment_changes(self, bench):
+        assert bench.ABLATIONS['stamps-flush'] == {'FRAME_BENCH_STAMP_SYNC': 'flush'}
+        assert bench.ABLATIONS['stamps-finish'] == {'FRAME_BENCH_STAMP_SYNC': 'finish'}
+        assert bench.ABLATIONS['rasterizer-discard'] == {'FRAME_BENCH_RASTERIZER_DISCARD': '1'}
+
+    def _calls_around_one_stage(self, bench, monkeypatch, mode):
+        import types
+
+        from OpenGL import GL
+        calls: list[str] = []
+        monkeypatch.setattr(GL, 'glQueryCounter', lambda query, target: calls.append('stamp'))
+        monkeypatch.setattr(GL, 'glFlush', lambda: calls.append('flush'))
+        monkeypatch.setattr(GL, 'glFinish', lambda: calls.append('finish'))
+        owner = type('Owner', (), {'work': lambda self: calls.append('work')})
+        module = types.ModuleType('stamp_sync_fake')
+        module.Owner = owner  # type: ignore[attr-defined]  # a stand-in module for the stage list
+        monkeypatch.setitem(sys.modules, 'stamp_sync_fake', module)
+        monkeypatch.setattr(bench, 'GL_STAGES', ('stamp_sync_fake:Owner.work',))
+        monkeypatch.setenv('FRAME_BENCH_STAMP_SYNC', mode)
+        state = {'queries': list(range(10)), 'timing': True, 'used': 0, 'stamps': []}
+        bench._stamp_gl_stages(state)
+        owner().work()
+        return calls, state
+
+    def test_a_stamp_alone_is_two_queries_around_the_stage(self, bench, monkeypatch):
+        calls, state = self._calls_around_one_stage(bench, monkeypatch, '')
+        assert calls == ['stamp', 'work', 'stamp']
+        assert state['stamps'] == [('work', 2, 3)]
+
+    def test_flush_sends_the_commands_after_each_stamp(self, bench, monkeypatch):
+        calls, _state = self._calls_around_one_stage(bench, monkeypatch, 'flush')
+        assert calls == ['stamp', 'flush', 'work', 'stamp', 'flush']
+
+    def test_finish_waits_for_the_gpu_before_the_first_stamp_and_before_the_last(self, bench, monkeypatch):
+        calls, _state = self._calls_around_one_stage(bench, monkeypatch, 'finish')
+        assert calls == ['finish', 'stamp', 'flush', 'work', 'finish', 'stamp', 'flush']
+
+    def test_the_opaque_draws_are_made_with_the_rasterizer_discarded_and_it_is_restored_after(self, bench, monkeypatch):
+        from OpenGL import GL
+        calls: list[str] = []
+        monkeypatch.setattr(GL, 'glEnable', lambda token: calls.append('enable %#x' % token))
+        monkeypatch.setattr(GL, 'glDisable', lambda token: calls.append('disable %#x' % token))
+
+        class Flat:
+            def _shaderRenderOpaque(self, rows):
+                calls.append('draw %s' % rows)
+                if rows == 'fails':
+                    raise RuntimeError('draw')
+        bench._discard_opaque_rasterization(Flat)
+        Flat()._shaderRenderOpaque('rows')
+        with pytest.raises(RuntimeError):
+            Flat()._shaderRenderOpaque('fails')
+        discard = '%#x' % GL.GL_RASTERIZER_DISCARD
+        assert calls == ['enable ' + discard, 'draw rows', 'disable ' + discard, 'enable ' + discard, 'draw fails', 'disable ' + discard]
