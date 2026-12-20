@@ -357,7 +357,8 @@ transmission or multisampling, the depth prepass on, every shader feature compil
 ambient diffuse term. ``bare`` makes the changes of the options together, which includes drawing at the full size, so it is compared with ``no-taau`` and not with ``baseline``.
 Four more change what is read or drawn: ``lod-bias+2`` samples every mipmapped texture two levels coarser, ``white-textures`` gives every 2D texture that receives an image one white texel
 (the maps cost their fetch and not their memory), ``hide-ground`` and ``hide-vegetation`` (and both together) leave out the lit draws of the shapes whose names match a pattern, and ``hide-sky``
-draws a black background. The patterns (``GROUND`` and ``VEGETATION`` in the script) match the shape names of the hero town's bake; a ``FRAME_BENCH_HIDE`` pattern in the environment hides
+draws a black background. Two change the lit shader's source: ``flat-shader`` ends it after the base colour read and the alpha test, so a draw costs its fetch, its test and its fill
+and no lighting, and ``no-discard`` leaves every ``discard`` out, so that no draw has one (a cutout card then draws as a solid quad; the opaque draws are what it measures). The patterns (``GROUND`` and ``VEGETATION`` in the script) match the shape names of the hero town's bake; a ``FRAME_BENCH_HIDE`` pattern in the environment hides
 another set. The table gives each variant's GPU time and its difference from ``baseline``, so the largest negative number is
 the cost of the setting it removed. A variant that fails prints ``FAILED`` and a row of dashes.
 
@@ -368,7 +369,9 @@ the cost of the setting it removed. A variant that fails prints ``FAILED`` and a
 
 ``--draws`` runs each GL town case once more with a GPU timestamp pair around each draw of the lit pass of the main view, and lists the largest by the median of their frames (``--top``, 15).
 A row gives the draw's milliseconds, its triangles, the share of the screen its mesh's bounding box covers, the number of maps its material reads and their memory in MiB (four bytes a texel
-and a third again for the mip levels), the shape's name and the lit program's features. The header line gives the sum over the draws against the lit pass and the frame. The sum is below the pass
+and a third again for the mip levels), the shape's name and the lit program's features. Where the driver counts fragment shader invocations (``GL_ARB_pipeline_statistics_query``, core in 4.6) a row
+also has the fragments the draw ran, those in screens (fragments over the frame's pixels) and the nanoseconds a fragment took, which separates a draw that shades many fragments from one that
+shades each slowly; the same draw's fragments on two machines say whether one of them rejects hidden fragments before it shades them. The header line gives the sum over the draws against the lit pass and the frame. The sum is below the pass
 where the GPU idles between draws. The pass is drawn as usual except that the draws of pooled meshes are made as they are asked for and not held to be made together. Every GL report also has
 ``gpu_memory``, the card's video memory in use and the evictions since it was created, from ``GL_NVX_gpu_memory_info`` where the driver has it; ``memory_start`` is the same when timing began, so
 evictions during the timed frames are the difference.
