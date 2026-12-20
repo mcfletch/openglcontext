@@ -384,6 +384,8 @@ With ``--passes`` on GL, the passes of a report also list the stretches of the f
 to submit the next stage. The GL stage stamps include ``prepareViews``, ``clearUncovered``, ``iblPrepare``, ``beginTemporalDraw``, ``beginMotion``, ``_drawBackground``, ``renderShared``,
 ``selectRenderViews``, ``submitAsyncPicks`` and ``processPickEventsFromBuffer``.
 
+A report of a scene that lists its lights by cell (:ref:`many-lights`) carries ``light_grid``: the cell's side in metres, the lights every fragment walks (``everywhere``), the buckets that list a light, and the lights a bucket lists (mean, median, 95th percentile, maximum).
+
 ``FRAME_BENCH_PROFILE=N`` in the environment runs ``cProfile`` over the timed frames of a GL case and adds ``cpu_profile`` to the report: the ``N`` functions with the most time of their own,
 with milliseconds and calls a frame, in the JSON and, with ``--passes``, under the stages. It answers where the main thread's time goes inside a stage; the profiler's own cost makes the frame times of that run
 larger, so the numbers of a profiled run are compared with each other and not with the table.

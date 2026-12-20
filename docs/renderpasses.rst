@@ -806,6 +806,14 @@ mirror view. A shape that reads a reflection (the mirror itself, ``ReflectionsMi
 ``Shape.Render``, which sets the lookup it reads. Before each shape drawn from a record the pass sets none where a mirror
 drawn before it left one set.
 
+``plan_run`` decides, for each shape of a run, which record it is drawn from. A run of the same shapes in the same order, facing the same way
+(the sign of the placement's determinant), at the same levels of detail, under the same program variants and state of the shapes
+(``shapestate.generation``, the environment stamp, the material pool, the frame's time for GL objects) is answered with the plan the run
+before it was made: the cost is a comparison of the shapes and their placements, and none of the shapes is asked for its record. A plan
+made while a shape waits (a texture still loading, a draw not made for want of time) or in a frame that reads planar reflections is not kept.
+The pass keeps one plan for the opaque run and one for the run of the transparent shapes that draw themselves, refers to the shapes weakly, and
+drops them with the pass's resources.
+
 A shape whose geometry draws itself and that has no record of its own is set up from its record (``ShapeDrawMixin.configure_look``) and then
 draws through its geometry.
 

@@ -3334,6 +3334,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         """
         let_go( self, '_shader_program_instance' )
         let_go( self, '_oit_targets' )
+        self.__dict__.pop( '_runPlans', None )
         self.shader_program = None
         super().disposeResources()
 
