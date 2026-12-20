@@ -560,6 +560,30 @@ class TestMemoryReport:
         assert bench.memory_report(read) is None
 
 
+class TestStampGaps:
+    def test_the_stretches_between_stamps_are_named_by_the_stamps_around_them(self, bench):
+        stamps = [('a', 1.0, 3.0), ('b', 5.0, 6.0)]
+        assert bench.stamp_gaps(8.0, stamps) == [
+            ('frame start', 'a', 1.0), ('a', 'b', 2.0), ('b', 'frame end', 2.0)]
+
+    def test_a_stamp_inside_another_covers_nothing_more(self, bench):
+        stamps = [('outer', 0.0, 10.0), ('inner', 2.0, 4.0), ('late', 12.0, 13.0)]
+        assert bench.stamp_gaps(13.0, stamps) == [('outer', 'late', 2.0)]
+
+    def test_a_frame_the_stamps_cover_has_no_gaps(self, bench):
+        assert bench.stamp_gaps(6.0, [('a', 0.0, 3.0), ('b', 3.0, 6.0)]) == []
+
+    def test_a_stamp_that_overlaps_the_one_before_moves_the_edge_to_its_end(self, bench):
+        stamps = [('a', 0.0, 4.0), ('b', 3.0, 6.0), ('c', 8.0, 9.0)]
+        assert bench.stamp_gaps(9.0, stamps) == [('b', 'c', 2.0)]
+
+    def test_a_stretch_under_the_floor_is_timer_granularity(self, bench):
+        assert bench.stamp_gaps(5.01, [('a', 0.01, 5.0)]) == []
+
+    def test_a_frame_with_no_stamps_is_one_gap(self, bench):
+        assert bench.stamp_gaps(4.0, []) == [('frame start', 'frame end', 4.0)]
+
+
 class TestShaderEdits:
     """The source edits ``ablate`` makes to the lit shader."""
 
