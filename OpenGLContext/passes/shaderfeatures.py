@@ -48,10 +48,13 @@ log = logging.getLogger(__name__)
 #: probe; ``volume-scatter`` the volume scattering buffer; ``probe-grid`` a LightProbeGrid's
 #: coefficients and visibility records; ``alpha-test`` the ``discard`` of an alpha-masked
 #: material and of an unfilled polygon, which a program of opaque surfaces does without so that
-#: the depth test runs before the fragment is shaded.
+#: the depth test runs before the fragment is shaded; ``extension-lobes`` iridescence, anisotropy,
+#: retroreflection, diffuse transmission and the absorption of a volume; ``phong`` X3D's Phong
+#: equation for a document's Material; ``water`` the ripple of a surface with a wave style.
 SHADER_FEATURES: tuple[str, ...] = (
     'clearcoat', 'sheen', 'transmission', 'extension-textures', 'texture-layers',
-    'planar-reflection', 'zone-probes', 'volume-scatter', 'probe-grid', 'alpha-test')
+    'planar-reflection', 'zone-probes', 'volume-scatter', 'probe-grid', 'alpha-test',
+    'extension-lobes', 'phong', 'water')
 
 #: The part of a variant that ends the fragment shader once the alpha test is made, for the depth pass of the alpha-masked
 #: surfaces (:mod:`OpenGLContext.passes.depthprepass`). It is not one of the parts ``shaderFeatures`` names.
@@ -171,7 +174,7 @@ def compute_needs(appearance: Any) -> frozenset[str]:
     An appearance that brings a GLSL program of its own (a ``Shader`` node) is drawn
     without the lit program, so it needs none of that program's parts.
     """
-    from OpenGLContext.passes.pbrpass import PBR_EXT_UNITS, PBR_SHARED_CHANNELS
+    from OpenGLContext.passes.pbrpass import PBR_EXT_UNITS, PBR_SHARED_CHANNELS, _absorbing
     from OpenGLContext.passes.scatter import has_volume_scatter
     from OpenGLContext.scenegraph.texturelayers import is_layered
     if not appearance or getattr(appearance, 'bringsProgram', False):
@@ -192,6 +195,12 @@ def compute_needs(appearance: Any) -> frozenset[str]:
                 needed.add('sheen')
             if has_volume_scatter(material):
                 needed.add('volume-scatter')
+            if any(float(part) != 0.0 for part in (
+                    material.iridescence, material.anisotropyStrength, material.retroreflection,
+                    material.diffuseTransmission, _absorbing(float(material.attenuationDistance)))):
+                needed.add('extension-lobes')
+        elif material is not None and hasattr(material, 'diffuseColor'):
+            needed.add('phong')
         if isinstance(material, ChannelMaterial):
             if float(getattr(material, 'transmission', 0.0) or 0.0) > 0.0:
                 needed.add('transmission')
@@ -268,6 +277,8 @@ def _compute_shape_needs(shape: Any) -> frozenset[str]:
     needed = appearance_needs(shape.drawnAppearance)
     if shape_reflector(shape) is not None:
         needed = needed | {'planar-reflection'}
+    if getattr(shape.geometry, 'waveStyle', None):
+        needed = needed | {'water'}
     return needed
 
 
