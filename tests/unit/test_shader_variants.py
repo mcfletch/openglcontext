@@ -423,3 +423,50 @@ class TestTheFramesStateReachesEveryProgram:
         automatic = _lit_frame(scene_context, {effect}, 'auto')
         identical, worst = _same(full, automatic)
         assert identical, 'the frames differ by up to %d' % worst
+
+
+def _blended_looks():
+    """Blended materials as the opaque set has them: a program of parts for each kind"""
+    def look(**material):
+        return Appearance(material=PhysicalMaterial(transparency=0.4, **material))
+    return {
+        'plain': look(baseColor=(0.7, 0.6, 0.5)),
+        'clearcoat': look(baseColor=(0.2, 0.7, 0.2), clearcoat=0.9),
+        'sheen': look(baseColor=(0.6, 0.1, 0.2), sheenColor=(0.8, 0.8, 0.8), sheenRoughness=0.4),
+        'maps': look(baseColor=(0.2, 0.2, 0.8), clearcoat=0.5, clearcoatTexture=_texture()),
+        'iridescent': look(baseColor=(0.8, 0.8, 0.9), metallic=0.8, roughness=0.2, iridescence=1.0),
+    }
+
+
+def _blended_scene(names):
+    looks = _blended_looks()
+    shapes = []
+    for index, name in enumerate(names):
+        place = (-2.0 + 0.9 * (index % 5), -1.0 + 0.6 * (index // 5), -0.15 * index)
+        shapes.append(basenodes.Shape(geometry=_quad(x=place[0], y=place[1], z=place[2], half=0.7), appearance=looks[name]))
+    return shapes
+
+
+class TestBlendedShapesAreDrawnByTheProgramOfTheirParts:
+    NAMES = ['plain', 'clearcoat', 'sheen', 'maps', 'iridescent'] * 2
+
+    def _drawn(self, scene_context, features, records):
+        settings = dict(ENVIRONMENT, OPENGLCONTEXT_INSTANCING='0', OPENGLCONTEXT_OIT='0')
+        with scene_context(_blended_scene(self.NAMES), size=(160, 120), shaderFeatures=features, shapeRecords=records,
+                           environment=settings) as context:
+            for _ in range(4):
+                context.OnDraw(force=1)
+            program = renderpass.FLAT.shader_program
+            return drawn_image(context), Compiled(dict(program._variants), program.base_variant)  # noqa: SLF001 what the pass compiled for this scene
+
+    @pytest.mark.parametrize('records', [True, False], ids=['from_records', 'through_render'])
+    def test_each_blended_material_is_drawn_as_the_full_program_draws_it(self, scene_context, records):
+        full, _ = self._drawn(scene_context, 'all', records)
+        automatic, program = self._drawn(scene_context, 'auto', records)
+        identical, worst = _same(full, automatic)
+        assert identical, 'the frames differ by up to %d' % worst
+        assert len(program.variants) >= 3
+
+    def test_the_picture_is_not_empty(self, scene_context):
+        image, _ = self._drawn(scene_context, 'auto', True)
+        assert image[..., :3].max() > 40
