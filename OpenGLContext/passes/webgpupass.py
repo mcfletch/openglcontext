@@ -2518,6 +2518,11 @@ class WebGPUPass:
         pending = 0 if self._scene_rays is None else self._scene_rays.scene.pending
         return self._unbuilt + self._levels.warming + pending
 
+    def rays_settling(self) -> bool:
+        """Whether what the frame's rays meet is still being made: shapes the pass has not made, which the ray scene has not been given, or ray structures."""
+        rays = self._scene_rays
+        return rays is not None and bool(self.unmade() or rays.waiting)
+
     def ask_for_convergence(self, context: Any) -> None:
         """Tell the context how many more frames a still camera wants for the history to converge, and how many shapes and ray structures are still to be made; ask for the next frame if either is more than 0."""
         pending = 0 if self._scene_rays is None else self._scene_rays.scene.pending
@@ -7445,10 +7450,10 @@ class WebGPUPass:
         if bounce and plan.traced_gi:
             if self._traced_bounce is None:
                 self._traced_bounce = webgpuraygi.WebGPURayGI(device, self._frame_history)
-            rays = self.scene_rays(device)
+            self.scene_rays(device)
             corrected, probe_diffuse, probe_specular = self._traced_bounce.apply(
                 frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection, plan.model_view,
-                plan.projection, self.traced_frame(device, plan), not (rays.scene.pending or rays.waiting),
+                plan.projection, self.traced_frame(device, plan), not self.rays_settling(),
                 int(renderoptions.option_number(context, 'rayTracedGIRays')),
                 float(renderoptions.option_number(context, 'rayTracedGIRange')),
                 float(renderoptions.option_number(context, 'rayTracedGIIntensity')), number,
@@ -7491,7 +7496,7 @@ class WebGPUPass:
             self._fog = webgpufog.WebGPUFog(device)
         rays = self.scene_rays(device) if self._traced else None
         _irradiance, prefilter, _table, sampler = self.environment_probe(device)
-        source = (webgpufog.FogSource(rays=rays, settling=bool(rays.scene.pending or rays.waiting), environment=(prefilter, sampler)) if rays is not None
+        source = (webgpufog.FogSource(rays=rays, settling=self.rays_settling(), environment=(prefilter, sampler)) if rays is not None
                   else webgpufog.FogSource(shadows=(plan.shadow_block, maps, cubes), environment=(prefilter, sampler)))
         return self._fog.apply(frame, lit, depth, plan.fog, source)
 
@@ -7531,8 +7536,7 @@ class WebGPUPass:
         if self._water is not None and plan.water_draws and shown is not None:
             self._water.remember(frame, shown, np.asarray(plan.model_view, dtype=np.float64) @ np.asarray(plan.projection, dtype=np.float64))
         if self._frame_history is not None and (plan.screen_space_options[1] or plan.screen_space_options[2]) and shown is not None:
-            rays = self._scene_rays
-            if plan.traced_gi and rays is not None and (rays.scene.pending or rays.waiting):
+            if plan.traced_gi and self.rays_settling():
                 # A frame drawn while the ray scene is built was shadowed by part of it, and the rays of the next gather its colour.
                 self._frame_history.reset()
                 return
