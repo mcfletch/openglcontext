@@ -9,7 +9,8 @@ the last of them wrote, and the commit compares against the buffer.
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+import contextlib
+from collections.abc import Iterator, Sequence
 from typing import Any, Callable, Optional
 
 import numpy as np
@@ -21,7 +22,7 @@ __all__ = [
     'SharedLights', 'commit_clip_planes', 'commit_fog', 'commit_oit', 'commit_view_route',
     'restore_lights', 'set_clusters', 'set_light', 'set_lights_off', 'set_no_clusters',
     'set_num_lights', 'set_scene_ambient',
-    'snapshot_lights',
+    'snapshot_lights', 'writing_lights',
 ]
 
 Before = Optional[Callable[[], None]]
@@ -103,7 +104,8 @@ def set_light(
     """Write light slot ``index`` into the ``LightBlock`` and commit it.
 
     ``light_type`` is ``'off'``, ``'directional'``, ``'point'`` or ``'spot'``.  A slot past
-    :data:`~OpenGLContext.render.blocks.MAX_LIGHTS` is left alone.
+    :data:`~OpenGLContext.render.blocks.MAX_LIGHTS` is left alone.  Inside :func:`writing_lights`
+    the slot is written to the values and not committed.
     """
     if index >= blocks.MAX_LIGHTS:
         return
@@ -120,14 +122,33 @@ def set_light(
     state.set('lightCutOffAngle[%d]' % index, float(cutoff_angle))
     state.set('lightIntensity[%d]' % index, float(intensity))
     state.set('lightAmbientIntensity[%d]' % index, float(ambient_intensity))
-    state.commit(before)
+    if not _lights_held:
+        state.commit(before)
+
+
+#: The depth of the :func:`writing_lights` blocks being run, on the render thread that writes the lights.
+_lights_held = 0
+
+
+@contextlib.contextmanager
+def writing_lights(before: Before = None) -> Iterator[None]:
+    """Lights set inside the block are committed once, as it ends: a frame that sets the slots of 8 lights writes the buffer once and not 8 times."""
+    global _lights_held
+    _lights_held += 1
+    try:
+        yield
+    finally:
+        _lights_held -= 1
+        if not _lights_held:
+            _lights().commit(before)
 
 
 def set_num_lights(count: int, before: Before = None) -> None:
-    """Make ``count`` slots (at most the block holds) the lights, and commit the block."""
+    """Make ``count`` slots (at most the block holds) the lights, and commit the block unless inside :func:`writing_lights`."""
     state = _lights()
     state.set('numLights', min(int(count), blocks.MAX_LIGHTS))
-    state.commit(before)
+    if not _lights_held:
+        state.commit(before)
 
 
 def set_scene_ambient(ambient: Sequence[float], before: Before = None) -> None:

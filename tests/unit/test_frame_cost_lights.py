@@ -40,3 +40,22 @@ def test_a_frame_of_listed_lights_inverts_no_matrix_by_singular_values(lit_floor
 
 def test_listed_lights_light_the_floor(lit_floor):
     assert float(drawn_image(lit_floor).astype('d')[24:48, 8:56].mean()) > 10
+
+
+def test_the_slot_lights_of_a_frame_are_written_to_the_buffer_with_the_count_in_one_write(lit_floor, monkeypatch):
+    from OpenGLContext.render import blocks, uniforms
+    writes = []
+    real = uniforms.BlockState.commit
+
+    def counted(self, before=None):
+        wrote = real(self, before)
+        if wrote and self.block is blocks.LIGHTS:
+            writes.append(1)
+        return wrote
+
+    monkeypatch.setattr(uniforms.BlockState, 'commit', counted)
+    for lamp in lit_floor.sg.children[:LIGHTS]:
+        x, y, z = lamp.location
+        lamp.location = (x + 0.05, y, z)
+    lit_floor.OnDraw(force=1)
+    assert 0 < len(writes) <= 3, len(writes)
