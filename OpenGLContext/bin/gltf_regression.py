@@ -308,6 +308,8 @@ def render_view(spec: gltf_demos.SceneSpec, camera: int | None, model: str, out:
         args += ['--lights', spec.lights]
     if spec.sun_light:
         args.append('--sun-light')
+    for material in spec.mirrors:
+        args += ['--mirror', material]
 
     # Started from a *clean* rendering environment rather than from whatever
     # this process happens to be carrying: a baseline comparison whose result

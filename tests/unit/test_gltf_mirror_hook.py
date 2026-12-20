@@ -240,3 +240,15 @@ def test_an_infinite_interval_in_a_file_loads():
     reflector = _material_of(scene).reflector
     assert reflector.interval == 3
     assert reflector.scale == pytest.approx(0.5)
+
+
+def test_materials_named_by_the_caller_are_mirrors_and_the_names_found_in_none_are_answered():
+    """A document with no tags has its mirrors named from outside it: each named material gets a reflector of its own."""
+    from OpenGLContext.scenegraph.mirrorhooks import mark_mirrors  # noqa: PLC0415 the call under test
+    silver, steel = PhysicalMaterial(metallic=1.0, roughness=0.0), PhysicalMaterial(metallic=1.0, roughness=0.14)
+    tagged = PhysicalMaterial(reflector=PlanarReflector(interval=1))
+    materials = {'Mirror': silver, 'Steel': steel, 'Tagged': tagged}
+    assert mark_mirrors(materials, ['Mirror', 'Tagged', 'Window']) == ['Window']
+    assert isinstance(silver.reflector, PlanarReflector) and silver.reflector.enabled
+    assert not steel.reflector
+    assert tagged.reflector.interval == 1, "a material the document tagged keeps its own reflector"

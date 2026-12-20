@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import copy
 import logging
+from collections.abc import Iterable, Mapping
 from typing import Any, Optional
 
 from OpenGLContext.loaders.documentvalues import DocumentValues, JSONObject
@@ -63,7 +64,7 @@ from OpenGLContext.scenegraph.shape import Shape
 log = logging.getLogger(__name__)
 
 __all__ = ['KIND', 'PARAMETERS', 'reflector_for', 'hook_for', 'mirror_material',
-           'mirrored', 'mirror_hook']
+           'mirrored', 'mirror_hook', 'mark_mirrors']
 
 #: What a document names this hook.
 KIND = 'mirror'
@@ -120,6 +121,25 @@ def hook_for(reflector: PlanarReflector) -> dict[str, Any]:
         if value != getattr(default, name):
             written[name] = kind(value)
     return written
+
+
+def mark_mirrors(materials: Mapping[str, Any], names: Iterable[str]) -> list[str]:
+    """Make the materials of `materials` that `names` names mirrors; the names that name none.
+
+    `materials` is a loaded document's materials by name
+    (:attr:`~OpenGLContext.loaders.gltf.scene.GLTFScene.materials`). Each one named is given a
+    :class:`~OpenGLContext.scenegraph.reflector.PlanarReflector` with every default, as the
+    ``mirror`` tag on it would; one that carries a reflector already keeps it. This is how a
+    document with no tags has its mirrors named from outside it (``oglc-view --mirror``).
+    """
+    missing: list[str] = []
+    for name in names:
+        material = materials.get(name)
+        if material is None:
+            missing.append(name)
+        elif not getattr(material, 'reflector', None):
+            material.reflector = PlanarReflector()
+    return missing
 
 
 def mirror_material(reflector: PlanarReflector) -> PhysicalMaterial:

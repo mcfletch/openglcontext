@@ -63,6 +63,7 @@ class SceneSpec:
     exposure: Optional[float] = None  # the camera exposure the frame is drawn at; None => the light meter's
     lights: str = ''                # the viewer's --lights: '' => its default rig where the file has no lights; 'off' => none
     sun_light: bool = False         # the environment panorama's sun drawn as a directional light (the viewer's --sun-light)
+    mirrors: tuple[str, ...] = ()   # materials, by name, whose flat surfaces mirror the scene (the viewer's --mirror)
     cameras: tuple[int, ...] = ()   # () => one auto-framed view; else baked-camera indices
     eye: Optional[tuple[float, float, float]] = None      # explicit camera position
     look_at: Optional[tuple[float, float, float]] = None  # + target => interior shot
@@ -483,8 +484,8 @@ DEMO_SCENES: tuple[SceneSpec, ...] = (
     # -- rendering research scenes: a content pack, each from its own camera,
     # compared with the picture it was published with; those lit by a sun are
     # drawn with its shadows -------------------------------------------------
-    _research('bathroom', description='A bathroom with a wooden vanity, lit through its window.'),
-    _research('bathroom2', description='A second bathroom: basins, a bath and a wooden counter.'),
+    _research('bathroom', mirrors=('Mirror',), description='A bathroom with a wooden vanity, lit through its window.'),
+    _research('bathroom2', mirrors=('Mirror',), description='A second bathroom: basins, a bath and a wooden counter.'),
     _research('bmw-m6', description='A car in white paint on a dark floor.'),
     _research('breakfast-room',
               description='A breakfast room: daylight through blinds, pendant lamps.'),
@@ -499,7 +500,7 @@ DEMO_SCENES: tuple[SceneSpec, ...] = (
               description='A house under a clear sky, from outside.'),
     _research('kitchen', description='A kitchen interior.'),
     _research('lamp', description='A desk lamp lit by its own bulb.'),
-    _research('living-room', description='A living room interior.'),
+    _research('living-room', mirrors=('Mirror',), description='A living room interior.'),
     _research('living-room-2', description='A second living room interior.'),
     _research('material-testball', description='The material test ball.'),
     _research('modern-hall', description='A modern hall with a floating staircase.'),
