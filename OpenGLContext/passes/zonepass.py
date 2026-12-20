@@ -894,17 +894,19 @@ class ZonesMixin(PassResources):
             renderoptions.env_number_once('OPENGLCONTEXT_ZONE_CAPTURE_FACES',
                                           FACES_PER_FRAME, integer=True)))))
 
-    def requestMirrorProbe(self, centre: Sequence[float], size: int = 256, depth: bool = False) -> Any:
+    def requestMirrorProbe(self, centre: Sequence[float], size: int = 256, depth: bool = False, faces_per_serve: int = 6) -> Any:
         """Ask for a capture of the scene from ``centre``, in the world, as the six faces of a probe.
 
         Returns a :class:`~OpenGLContext.passes.mirrorprobecapture.ProbeRequest`, answered by the
         frame that draws it, which is the next one: its ``faces`` are the ``(6, size, size, 3)`` array
         of linear radiance, or None while it is waiting; ``failed`` is True where drawing raised. With
         ``depth`` the request's ``depth`` is each face's depth as well
-        (:class:`~OpenGLContext.passes.zoneprobes.DepthCapture`).
+        (:class:`~OpenGLContext.passes.zoneprobes.DepthCapture`). A request with ``depth`` is drawn ``faces_per_serve`` faces
+        to a frame, so a capture is spread over the frames the budget of a frame holds.
         """
         from OpenGLContext.passes.mirrorprobecapture import ProbeRequest
-        request = ProbeRequest((float(centre[0]), float(centre[1]), float(centre[2])), int(size), wants_depth=bool(depth))
+        request = ProbeRequest((float(centre[0]), float(centre[1]), float(centre[2])), int(size), wants_depth=bool(depth),
+                                faces_per_serve=int(faces_per_serve))
         if self._probeRequests is None:
             self._probeRequests = []
         self._probeRequests.append(request)
@@ -926,13 +928,12 @@ class ZonesMixin(PassResources):
         self.updateProbeGrids(frames)
         if self._probeRequests:
             from OpenGLContext.passes import mirrorprobecapture
-            started = time.perf_counter()
-            waiting = sum(1 for request in self._probeRequests if not request.settled)
-            mirrorprobecapture.serve(self, self._probeRequests, frames, lighting, self.probeGridCaptureLimit())
+            served = mirrorprobecapture.serve(self, self._probeRequests, frames, lighting, self.probeGridCaptureLimit())
             self._probeRequests[:] = [request for request in self._probeRequests if not request.settled]
-            served = waiting - len(self._probeRequests)
-            if served > 0:
-                self._probeServeCost = (time.perf_counter() - started) / served
+            finished = [request.seconds for request in served if request.settled]
+            if finished:
+                # a capture drawn over several frames costs the sum of them
+                self._probeServeCost = sum(finished) / len(finished)
         probe = getattr(self, '_ibl_probe', None)
         signature = (None if lighting is None else lighting[0], probe,
                      None if probe is None else (probe.arrayed, probe.ready))

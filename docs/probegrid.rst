@@ -207,6 +207,10 @@ bounce of light. It is the GL renderer's counterpart of the traced irradiance ca
   for one where a capture takes longer, so a scene that costs more to draw takes more frames to fill and settle its grid. A grid of
   1024 probes lights nothing until every probe has arrived, which takes 128 frames at 8 a frame, adds a bounce each
   sweep after that, and has settled after 3 sweeps at the least (384 frames).
+- Once the grid has settled, one probe is captured every 8 frames (``probegridbake.REFRESH_FRAMES``) to take up a change nothing
+  reports. A capture that costs more than the budget is drawn a few faces a frame, in as many frames as the budget asks, so a
+  refresh adds a few milliseconds to a run of frames and not a frame of its own; while the grid fills, each capture is drawn whole.
+  In the closed room below the longest frame of a held grid is 14.6 ms, against 28.9 ms with each refresh drawn whole.
 - The box is measured again when a node is added to the scene or removed from it, and a grid over another box starts
   empty. A shape that moves within the scene does not move the box.
 
@@ -281,12 +285,13 @@ Cost
 ----
 
 A lookup reads the weights of the cell's probes first (the visibility records, eight probes or four with ``TETRAHEDRAL``) and the nine
-coefficients of the probes that carry weight, the diffuse and the reflection scale of a fragment sharing one lookup. On a 3840 by 2160 walk of a
-streamed town the lookup cost 5.9 ms of a 11.4 ms frame with ``TRILINEAR`` before the sharing and 4.7 ms after, and 3.8 ms with ``TETRAHEDRAL``.
+coefficients of the probes that carry weight. The diffuse blend and the normalisation of a fragment share one lookup, and the
+reflection scale of a fragment takes a second. The eight probes are held in slots indexed by constants, which keeps them in registers.
+On a 3840 by 2160 walk of a streamed town the lookup cost 5.9 ms of a 11.4 ms frame with ``TRILINEAR`` and 3.8 ms with ``TETRAHEDRAL``.
 
-On a 1920 by 1080 frame of a closed room with the engine's own scene grid held, the GPU time is 8.3 ms with ``TRILINEAR`` and 5.8 ms with
-``TETRAHEDRAL``, against 2.1 ms with no grid. The engine's own scene grid is ``TRILINEAR``; a ``LightProbeGrid`` an application places sets
-``interpolation`` itself.
+On a 1920 by 1080 frame of a closed room with the engine's own scene grid held (Radeon 8060S), the GPU time is 3.5 ms with ``TRILINEAR`` and
+3.1 ms with ``TETRAHEDRAL``, against 2.1 ms with no grid. The engine's own scene grid is ``TRILINEAR``; a ``LightProbeGrid`` an
+application places sets ``interpolation`` itself.
 
 Limits
 ------

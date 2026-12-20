@@ -228,6 +228,7 @@ def test_a_frame_asks_for_as_many_probes_as_the_budget_holds_at_the_cost_of_a_ca
 def test_the_frames_to_settle_are_counted_at_the_rate_the_budget_allows():
     plan = updater(grid(), per_frame=3, budgeted=True)
     plan.note_cost(probegridbake.CAPTURE_BUDGET * 2)
+    assert plan.rate == 1
     assert plan.frames_to_settle() == 3 * probegridbake.SETTLE_SWEEPS
 
 
@@ -261,3 +262,32 @@ def test_a_grid_the_scene_declares_is_asked_for_at_the_rate_the_scene_names_what
     plan = updater(grid(counts=(30, 1, 1)), per_frame=8)
     plan.note_cost(probegridbake.CAPTURE_BUDGET * 50)
     assert plan.rate == 8 and len(plan.wanted((0.0, 0.0, 0.0))) == 8
+
+
+def held(plan):
+    for _sweep in range(probegridbake.SETTLE_SWEEPS):
+        for index in range(len(plan.positions)):
+            plan.arrived(index, *captured(1.0))
+        plan.commit()
+    assert plan.holding
+    return plan
+
+
+def test_a_held_grid_draws_a_capture_that_costs_more_than_the_budget_a_share_of_its_faces_a_frame():
+    for cost, faces in ((0.5, 6), (1.0, 6), (2.0, 3), (3.0, 2), (6.0, 1), (60.0, 1)):
+        plan = held(updater(grid(), per_frame=3, budgeted=True))
+        plan.note_cost(probegridbake.CAPTURE_BUDGET * cost)
+        assert plan.faces_per_frame == faces
+    assert held(updater(grid(), per_frame=3)).faces_per_frame == 6
+
+
+def test_a_grid_that_is_filling_draws_every_face_of_a_capture_in_a_frame():
+    plan = updater(grid(), per_frame=3, budgeted=True)
+    plan.note_cost(probegridbake.CAPTURE_BUDGET * 6)
+    assert not plan.holding and plan.faces_per_frame == 6
+
+
+def test_a_grid_the_scene_declares_is_captured_whole_whatever_a_capture_costs():
+    plan = updater(grid(), per_frame=2)
+    plan.note_cost(probegridbake.CAPTURE_BUDGET * 50)
+    assert plan.faces_per_frame == 6

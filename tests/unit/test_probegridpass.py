@@ -145,7 +145,7 @@ class _Recapturing(_Pass):
     def _frameCamera(self, frames):
         return np.zeros(3)
 
-    def requestMirrorProbe(self, point, size, depth=False):
+    def requestMirrorProbe(self, point, size, depth=False, faces_per_serve=6):
         self.requested.append(tuple(point))
         return _Request()
 
