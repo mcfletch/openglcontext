@@ -112,6 +112,7 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'no-transmission': {'OPENGLCONTEXT_TRANSMISSION': 'off'},
     'no-multisample': {'OPENGLCONTEXT_MULTISAMPLING': '0'},
     'prepass': {'OPENGLCONTEXT_DEPTH_PREPASS': '1'},
+    'prepass-auto': {'OPENGLCONTEXT_DEPTH_PREPASS_AUTO': '1'},
     'prepass-no-cutouts': {'OPENGLCONTEXT_DEPTH_PREPASS': '1', 'OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS': '0'},
     'opaque-depth-copy': {'OPENGLCONTEXT_OPAQUE_DEPTH_BLIT': '0'},
     'lod-bias+2': {'OPENGLCONTEXT_TEXTURE_LOD_BIAS': '2'},
@@ -913,6 +914,7 @@ def worker(spec: Mapping[str, Any]) -> int:
                 summary.update({'accelerate': _accelerated(), 'engine': os.path.dirname(os.path.dirname(os.path.abspath(OpenGLContext.__file__))),
                                 **fills, 'gpu': hooks.device_name(self), 'shapes': stats.shapes, 'draws': stats.draws, 'rung': stats.qualityRung, 'stages': stage_medians(rows),
                                 'gpu_passes': {name: round(float(np.median(values)), 3) for name, values in passes.items()},
+                                **prepass_report(renderpass.current_pass()),
                                 **({'gpu_draws': drawn.report(int(spec.get('top') or 15))} if drawn is not None else {}),
                                 **({'gpu_memory': gl_memory()} if api == 'gl' else {})})
                 print(REPORT + json.dumps(summary), flush=True)
@@ -923,6 +925,15 @@ def worker(spec: Mapping[str, Any]) -> int:
     install_ablations(os.environ)
     view.main([*view_arguments, '--api', api])
     return 0
+
+
+def prepass_report(flat: Any) -> dict[str, Any]:
+    """The form of the depth pre-pass ``depthPrepassAuto`` chose and what each form cost it in its last trial, as ``prepass_arm`` and ``prepass_costs``; empty where it chose nothing."""
+    choice = getattr(flat, '_prepass_choice', None)
+    if choice is None:
+        return {}
+    return {'prepass_arm': choice.chosen,
+            'prepass_costs': {arm: round(cost, 2) for arm in choice.arms if (cost := choice.cost(arm)) is not None}}
 
 
 def _grid_held(flat: Any, found: dict[str, Any]) -> bool:
