@@ -346,6 +346,18 @@ probe before timing, and the row's ``drawn`` column then gives the seconds it to
 
    $ python scripts/frame_bench.py scene --apis gl --sizes 1920x1080 --grids off,on,tetra --fill 240
 
+``ablate`` measures one town camera (``--cameras``, ``fields`` by default) once with the slice settings and once for each change in ``ABLATIONS`` (``--ablations`` names some of them),
+on GL at 1920x1080 unless ``--apis`` and ``--sizes`` say otherwise, with the ladder pinned. Each change is one or two environment variables: a cap of 1, 4 or 10 lights, no shadows, no
+image-based light, no bloom, fog, weather, screen-space reflections, temporal upscaling (which also draws at the full size), probe grid, order-independent transparency,
+transmission or multisampling, the depth prepass on, every shader feature compiled in, and the debug views that stop the lit shader after the albedo, the direct diffuse term or the
+ambient diffuse term. ``bare`` makes the changes of the options together. The table gives each variant's GPU time and its difference from ``baseline``, so the largest negative number is
+the cost of the setting it removed. A variant that fails prints ``FAILED`` and a row of dashes.
+
+.. code-block:: console
+
+   $ python scripts/frame_bench.py ablate --town DIR --cameras fields
+   $ python scripts/frame_bench.py ablate --town DIR --apis gl,vulkan --ablations baseline,lights-4,no-shadows,no-taau
+
 .. _guide-performance-cpu:
 
 Recording cost
