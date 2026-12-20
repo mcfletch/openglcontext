@@ -51,6 +51,17 @@ def _looks():
                              texture=_holes(), alphaMode='MASK', alphaCutoff=0.5),
         'mirror': Appearance(material=PhysicalMaterial(
             baseColor=(0.1, 0.9, 0.9), metallic=1.0, roughness=0.1, reflector=PlanarReflector())),
+        'iridescent': Appearance(material=PhysicalMaterial(
+            baseColor=(0.8, 0.8, 0.9), metallic=0.8, roughness=0.2, iridescence=1.0)),
+        'anisotropic': Appearance(material=PhysicalMaterial(
+            baseColor=(0.9, 0.7, 0.3), metallic=1.0, roughness=0.3, anisotropyStrength=0.7)),
+        'retroreflective': Appearance(material=PhysicalMaterial(
+            baseColor=(0.9, 0.9, 0.2), roughness=0.4, retroreflection=0.8)),
+        'translucent': Appearance(material=PhysicalMaterial(
+            baseColor=(0.2, 0.8, 0.3), diffuseTransmission=0.6)),
+        'absorbing': Appearance(material=PhysicalMaterial(
+            baseColor=(0.9, 0.9, 0.9), attenuationDistance=0.5, attenuationColor=(0.8, 0.2, 0.1))),
+        'phong': Appearance(material=basenodes.Material(diffuseColor=(0.2, 0.5, 0.8), shininess=0.4)),
     }
 
 
@@ -72,6 +83,7 @@ def _scene(names, per_row=6, shared=False):
 
 
 MIXED = ['plain', 'clearcoat', 'sheen', 'maps', 'layers', 'mirror'] * 3
+LOBES = ['plain', 'iridescent', 'anisotropic', 'retroreflective', 'translucent', 'absorbing', 'phong', 'clearcoat'] * 2
 
 
 class Compiled:
@@ -185,6 +197,26 @@ class TestAMixedSceneIsTheSceneDrawnWithEveryPart:
         assert outcome['auto'][1] >= 1, 'the scene made no instanced group'
         identical, worst = _same(outcome['all'][0], outcome['auto'][0])
         assert identical, 'the frames differ by up to %d' % worst
+
+
+class TestTheLobesAndTheEquationsAreParts:
+    def test_each_material_is_drawn_as_the_full_program_draws_it(self, scene_context):
+        full, _ = _frame(scene_context, LOBES, 'all')
+        automatic, program = _frame(scene_context, LOBES, 'auto')
+        identical, worst = _same(full, automatic)
+        assert identical, 'the frames differ by up to %d' % worst
+        assert not np.array_equal(full, _frame(scene_context, ['plain'] * len(LOBES), 'all')[0])
+
+    def test_a_plain_scene_is_drawn_by_a_program_with_none_of_them(self, scene_context):
+        _image, program = _frame(scene_context, ['plain'] * 4, 'auto')
+        held = set().union(*program.variants)
+        assert not held & {'extension-lobes', 'phong', 'water'}
+        assert {'extension-lobes', 'phong', 'water'} <= program.base.features
+
+    def test_the_materials_that_use_them_are_drawn_by_programs_that_hold_them(self, scene_context):
+        _image, program = _frame(scene_context, LOBES, 'auto')
+        held = set().union(*program.variants)
+        assert {'extension-lobes', 'phong'} <= held and 'water' not in held
 
 
 class TestAPlainSceneIsDrawnWithTheLeanProgram:

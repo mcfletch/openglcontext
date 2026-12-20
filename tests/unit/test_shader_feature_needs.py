@@ -72,8 +72,25 @@ class TestWhatAMaterialNeeds:
                                     occlusionTexture=_texture(), emissiveTexture=_texture())
         assert appearance_needs(Appearance(material=material)) == frozenset()
 
-    def test_iridescence_and_anisotropy_are_not_parts_of_their_own(self):
-        assert appearance_needs(_appearance(iridescence=1.0, anisotropyStrength=0.5)) == frozenset()
+    @pytest.mark.parametrize('field, value', [
+        ('iridescence', 1.0), ('anisotropyStrength', 0.5), ('retroreflection', 0.3),
+        ('diffuseTransmission', 0.4), ('attenuationDistance', 2.0)])
+    def test_a_material_that_sets_an_extension_lobe_needs_the_extension_lobes(self, field, value):
+        assert appearance_needs(_appearance(**{field: value})) == {'extension-lobes'}
+
+    def test_a_material_with_every_lobe_at_rest_needs_none_of_them(self):
+        assert appearance_needs(_appearance(
+            iridescence=0.0, anisotropyStrength=0.0, retroreflection=0.0, diffuseTransmission=0.0)) == frozenset()
+
+    def test_an_absorption_of_infinite_distance_is_none(self):
+        from OpenGLContext.passes.pbrpass import NO_ATTENUATION
+        assert appearance_needs(_appearance(attenuationDistance=NO_ATTENUATION)) == frozenset()
+
+    def test_a_vrml97_material_needs_the_phong_equation(self):
+        assert appearance_needs(Appearance(material=basenodes.Material(diffuseColor=(0.2, 0.4, 0.6)))) == {'phong'}
+
+    def test_a_physical_material_does_not_need_the_phong_equation(self):
+        assert 'phong' not in appearance_needs(_appearance(baseColor=(0.2, 0.4, 0.6)))
 
     def test_a_clearcoat_needs_the_clearcoat_lobe(self):
         assert appearance_needs(_appearance(clearcoat=0.8)) == {'clearcoat'}
@@ -141,7 +158,14 @@ class TestWhatAShapeNeedsBeyondItsMaterial:
 
     def test_water_is_a_mirror_whatever_its_material(self):
         water = basenodes.Shape(geometry=_mesh(waveStyle=WaterStyle()), appearance=_appearance())
-        assert shape_needs(water) == {'planar-reflection'}
+        assert shape_needs(water) == {'planar-reflection', 'water'}
+
+    def test_a_surface_with_a_wave_style_needs_the_water_ripple(self):
+        water = basenodes.Shape(geometry=_mesh(waveStyle=WaterStyle()), appearance=_appearance())
+        assert 'water' in shape_needs(water)
+
+    def test_a_surface_with_no_wave_style_does_not(self):
+        assert 'water' not in shape_needs(basenodes.Shape(geometry=_mesh(), appearance=_appearance()))
 
     def test_a_plain_shape_needs_none(self):
         assert shape_needs(basenodes.Shape(geometry=_mesh(), appearance=_appearance())) == frozenset()
@@ -192,6 +216,18 @@ class TestTheAnswerFollowsEveryInputItIsMadeFrom:
             ('material.clearcoatTexture', lambda: setattr(material, 'clearcoatTexture', _texture())),
             ('material.clearcoatTexture, cleared', lambda: setattr(material, 'clearcoatTexture', None)),
             ('material.multiscatterColor', lambda: setattr(material, 'multiscatterColor', (0.5, 0.5, 0.5))),
+            ('material.iridescence', lambda: setattr(material, 'iridescence', 0.7)),
+            ('material.iridescence, cleared', lambda: setattr(material, 'iridescence', 0.0)),
+            ('material.anisotropyStrength', lambda: setattr(material, 'anisotropyStrength', 0.7)),
+            ('material.anisotropyStrength, cleared', lambda: setattr(material, 'anisotropyStrength', 0.0)),
+            ('material.retroreflection', lambda: setattr(material, 'retroreflection', 0.7)),
+            ('material.retroreflection, cleared', lambda: setattr(material, 'retroreflection', 0.0)),
+            ('material.diffuseTransmission', lambda: setattr(material, 'diffuseTransmission', 0.7)),
+            ('material.diffuseTransmission, cleared', lambda: setattr(material, 'diffuseTransmission', 0.0)),
+            ('material.attenuationDistance', lambda: setattr(material, 'attenuationDistance', 3.0)),
+            ('material.attenuationDistance, cleared', lambda: setattr(material, 'attenuationDistance', 0.0)),
+            ('appearance.material, a VRML97 Material', lambda: setattr(appearance, 'material', basenodes.Material())),
+            ('appearance.material, a physical one again', lambda: setattr(appearance, 'material', material)),
             ('appearance.texture', lambda: setattr(appearance, 'texture', MultiTexture(texture=[_texture()]))),
             ('appearance.texture, cleared', lambda: setattr(appearance, 'texture', None)),
             ('appearance.material', lambda: setattr(appearance, 'material', other)),

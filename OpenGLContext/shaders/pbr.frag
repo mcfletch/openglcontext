@@ -1,4 +1,11 @@
 #version 330 core
+// A program without the water part has no ripple code in its fragment stage; its vertex stage keeps the waves.
+#ifndef USE_WATER
+#define USE_WATER 1
+#endif
+#if !USE_WATER
+#define PBR_WAVE 0
+#endif
 #include "_wave_inc.glsl"
 // Desktop OpenGL 3.3 core; there is no GLSL-ES / WebGL form.
 
@@ -36,6 +43,16 @@
 #endif
 // Whether the program has a discard at all: the alpha test of a MASK material and the unfilled polygon of an X3D FillProperties.
 // A program of opaque surfaces has none, so its fragments are tested against the depth buffer before they are shaded.
+// The extension lobes (iridescence, anisotropy, retroreflection, diffuse transmission and a volume's
+// absorption) and X3D's Phong equation are read from the material's block by uniform-valued branches.
+// A program compiled without the part has the factors as constants, which leaves the branches out.
+#ifndef USE_EXTENSION_LOBES
+#define USE_EXTENSION_LOBES 1
+#endif
+#ifndef USE_PHONG
+#define USE_PHONG 1
+#endif
+
 #ifndef USE_ALPHA_TEST
 #define USE_ALPHA_TEST 1
 #endif
@@ -181,7 +198,6 @@ Material _M;
 #define sheenRoughnessFactor _M.sheenRoughnessFactor
 #define ior                  _M.ior
 #define thicknessFactor      _M.thicknessFactor
-#define attenuationDistance  _M.attenuationDistance
 #define unlitMode            _M.unlitMode
 #define materialFlags        _M.materialFlags
 // Flag 64: the vertex colours are light worked out when the world was built
@@ -190,7 +206,11 @@ Material _M;
 // Flag 128: an X3D Material drawn by X3D's Phong equation, its colours the
 // Material's own and its ambientIntensity and shininess in phongM
 // (pbrpass.phong_factors).
+#if USE_PHONG
 #define phongMode            ((materialFlags & 128) != 0)
+#else
+#define phongMode            false
+#endif
 // Flag 1024: an unlit material whose colours are display values, as an X3D
 // document gives them (pbrpass.DISPLAYED_BIT), drawn as given.
 #define displayedMode        ((materialFlags & 1024) != 0)
@@ -199,16 +219,25 @@ Material _M;
 // The slot (slotTexture) a Phong draw's specularTexture is read through where
 // the specular colour map's own sampler is not compiled in; -1 for none.
 uniform int phongSpecularSlot;
+#if USE_EXTENSION_LOBES
 #define iridescenceFactor    _M.iridescence.x
+#define anisotropyStrength   _M.anisotropyStrengthM
+#define diffuseTransmissionFactor  _M.diffuseTransmissionM.a
+#define retroreflectionFactor      _M.retroScatterM.x
+#define attenuationDistance  _M.attenuationDistance
+#else
+#define iridescenceFactor    0.0
+#define anisotropyStrength   0.0
+#define diffuseTransmissionFactor  0.0
+#define retroreflectionFactor      0.0
+#define attenuationDistance  0.0
+#endif
 #define iridescenceIor       _M.iridescence.y
 #define iridescenceThickMin  _M.iridescence.z
 #define iridescenceThickMax  _M.iridescence.w
-#define anisotropyStrength   _M.anisotropyStrengthM
 #define dispersion           _M.dispersionM
 #define anisotropyDirection  _M.anisotropyDirM.xy
 #define diffuseTransmissionColor   _M.diffuseTransmissionM.rgb
-#define diffuseTransmissionFactor  _M.diffuseTransmissionM.a
-#define retroreflectionFactor      _M.retroScatterM.x
 #define scatterStrengthFactor      _M.retroScatterM.y
 #define scatterAnisotropy          _M.retroScatterM.z
 #define multiscatterColorFactor    _M.multiscatterM.rgb
