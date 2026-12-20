@@ -160,15 +160,21 @@ class MultiviewPassMixin( PassResources ):
         so it draws its shapes itself.
         """
         found: dict[int, list[Any]] = {}
+        # A path is asked once, however many views see it; the frames hold every path until the call returns.
+        apart: set[int] = set()
         for index, frame in enumerate( frames ):
             if self.polygonMode( frame ) is not None:
                 continue
             for record in frame.toRender:
-                if not self.sharesDraw( record ):
-                    continue
-                entry = found.get( id( record[4] ) )
+                key = id( record[4] )
+                entry = found.get( key )
                 if entry is None:
-                    found[id( record[4] )] = entry = [ record, 0 ]
+                    if key in apart:
+                        continue
+                    if not self.sharesDraw( record ):
+                        apart.add( key )
+                        continue
+                    found[key] = entry = [ record, 0 ]
                 entry[1] |= 1 << index
         if not found:
             return {}
