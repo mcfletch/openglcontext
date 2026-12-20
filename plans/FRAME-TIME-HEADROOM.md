@@ -2371,3 +2371,32 @@ What changed:
 Tests: `tests/unit/test_shader_feature_needs.py` (the needs and their memo), `tests/unit/test_shader_variants.py` `TestTheAlphaTestIsAPartOfTheVariant` (opaque scene compiles no variant with the part, a cutout does, `auto` and `all` draw the same holes, a fixed program has it). With the need removed from `compute_needs`, the cutout tests and the needs tests fail.
 
 Flint does not show a gain; the acceptance is `ablate --ablations baseline,no-discard` on the 1650 and the 3060 Ti: the opaque draws of the lane (plaster, stone) should move to the `no-discard` time. The foliage draws stay alpha-tested, so their cost is the next measurement (`--draws` fragment counts against flint, and the alpha-tested prepass that `depthPrepass` does not yet draw).
+
+### Pass 9: the triangle budget of the Vulkan lane, and what bounds it
+
+The GTX 1650's Vulkan lane draws 2.6 million triangles in 49 draws of 599 records: the depth prepass 4.0 ms and the lit pass 7.7 ms.  The prepass reads the lit vertex layout and runs `vertex_main`, the lit pass tests `LESS_EQUAL` against the prepass depth, cutouts are in the prepass (`CUTOUT_ENTRY`), and each pixel is shaded once.  Two passes of 2.6 million triangles at about two clocks a triangle for setup and cull is the 4.0 ms of the prepass, so the frame is bound by the triangle count, not by the pixel count or the fetch (2.6 million triangles of 1.5 million vertices of 48 bytes is 72 MB a pass, 0.6 ms of the card's bandwidth).
+
+What the lane draws, from the baked town's glTF (`tri_budget.py`: every triangle of the 16 tiles with LODs, placed by its node matrices, against the lane camera at 60 degrees vertical, 1920 by 1080):
+
+| | triangles |
+|---|---:|
+| in the tiles whose boxes the frustum touches | 2,595,852 |
+| inside the frustum | 2,134,034 |
+| of those, facing the camera | 1,081,979 |
+| facing the camera, under 1 pixel of projected area | 601,739 (56%) |
+| facing the camera, under 4 pixels | 832,311 (77%) |
+| inside the frustum at 0 to 80 m | 489,945 |
+| inside the frustum beyond 80 m | 1,644,089 (median 0.25 to 0.7 pixels squared) |
+
+The ring camera is the same shape: 2.29 million submitted, 1.50 million in the frustum, 0.75 million facing, 75% of those under 4 pixels.
+
+Why the engine draws them all: the bake emits 17 flat tiles (`ADD`, geometric error 0) whose geometry is one joined mesh a material (`lane.glb`: 36 meshes for 483,111 triangles; the three ring tiles about 31 meshes each for 360,000 to 414,000), so the box of a mesh is the box of its tile, a mesh is never outside the frustum while its tile is inside it, and `levelchoice` has no level to choose (only `tavern.glb` holds `MSFT_lod` nodes, 382 of them).  The static store's frustum cull and the multi-draw records work on those boxes.
+
+What follows from it:
+
+- Cluster culling by frustum is worth 18% of the triangles (2.60 to 2.13 million) and back-face cones another 50% of what is left, which the hardware already discards at a part of the cost of a drawn triangle.  Occlusion by a depth pyramid of the frame before is the larger part for a street, and the branch that measured it on GL (`draw-cost-occlusion`) found the copy, reduction and readback cost what they saved; on Vulkan the cull is a compute pass writing the indirect records with no readback, which changes that sum, and needs the cluster table, the pyramid, the compute pass and a conservative test against camera motion.  It is several weeks of work; the margin a moving camera needs can show as popping at the edge of what is hidden, and the saving, the hidden share of the triangles, is not known until measured.
+- Level of detail is worth three quarters of the triangles by arithmetic: 77% of the facing triangles are under 4 pixels of area, and 1.64 of the 2.13 million in the frustum are beyond 80 m.  A level whose triangles are 4 pixels or more at the distance it is chosen for holds about a tenth of them there.  Counting the beyond-80 m share at a tenth and the rest as drawn, the lane's 2.6 million become about 0.8 million, and both passes follow: the prepass 4.0 to about 1.3 ms and the lit pass 7.7 to about 3 ms (the lit pass keeps its pixel cost).  That is 7 to 8 ms of the 1650's frame, from data the engine already draws (`LOD` nodes, `MSFT_lod`, `levelchoice`) and a reducer that exists (`opengl_decimate`, `MESH-DECIMATION.md`).
+- The bake should emit chunks, not joined tiles: each material's mesh cut by space into pieces of 8 to 20 thousand triangles (a building, or a cell of 16 to 24 m), each piece an `MSFT_lod` node with its full level and two reductions from `opengl_decimate` (a quarter and a sixteenth of the triangles, error bounded in screen pixels at the distance each level is chosen for), with the screen coverage thresholds in the node's `extras.MSFT_screencoverage` as `tavern.glb` has them, and the distant ring and horizon tiles emitted as `REPLACE` children of a root with a geometric error so that the streamer loads the coarse tile first.  The boxes of chunks then cull, the levels choose, and the records stay few because a material's chunks of one level still join into one multi-draw.
+- What the engine can do before the bake changes: a loader option that cuts a joined glTF mesh into chunks and builds the levels at load (`opengl_decimate` is already a dependency of the LOD work), so that an existing bake draws the same.  That is the same work as the bake's, moved to load time and paid once per tile on the upload thread; it is the way for a game's own large merged meshes too.
+
+Not done here: none of the above is built.  The prepass could take a position-only entry (`depth_vertex`) in place of `vertex_main` with its normal, tangent and colour outputs; a pipeline with no fragment stage has no consumer for those outputs, so the gain is expected to be small, and a card has to show the vertex stage in the prepass before it is worth a pipeline key.
