@@ -2297,6 +2297,32 @@ matrices at once, and the choice is kept for the frame by view, light revision a
 Flint, GL, lane, 1080p pinned, `frame_bench.py ablate --cameras lane`, CPU ms: `lights-1` 25.3 to 11.7, `lights-4` 25.0 to 11.7, `lights-10` 12.0 to 11.8, baseline (8 lights) 12.4 to 12.1.
 A cap under the lights a scene holds is now cheaper than no cap, which `maximumLights` documents.
 
+### Pass 9: GL on NVIDIA, per-draw timing and the ablations of what is read
+
+The GTX 1650 draws the fields camera on GL at 1080p in 72 ms of GPU (3060 Ti 12.5, flint 3.5) and the Vulkan frame of the same card in 5 ms.  The 1650's `ablate` rows leave lighting, shadows and the
+screen effects at 0 to 23 per cent of the frame; `debug-albedo` (no lighting) is 75 ms and `no-taau` is 188 ms.  `bare` is 100 ms because it also draws at the full size, so it is compared with
+`no-taau` (188): the changes it makes save 47 per cent of the full-size frame.  The GL `gpu` figure is a timestamp pair around `OnDraw`, so it includes any time the GPU waits for the CPU.
+
+`frame_bench.py town --draws` puts a timestamp pair around each draw of the lit pass of the main view (`shapedraw` `draw_planned`, `draw_run`, `draw_own`, `Shape.Render`, instanced groups) and lists the
+largest with triangles, share of the screen, maps and map memory, and the sum of the draws against the lit pass and the frame; the sum below the frame is GPU idle time.  `--top` sets how many are listed.  Every GL
+report carries `gpu_memory` and `memory_start` (`GL_NVX_gpu_memory_info`: memory in use, evictions).  New ablations: `lod-bias+2`, `white-textures`, `hide-ground`, `hide-vegetation`,
+`hide-ground-vegetation`, `hide-sky` (`FRAME_BENCH_HIDE`, `FRAME_BENCH_HIDE_SKY`, `FRAME_BENCH_WHITE_TEXTURES` in the worker's environment).  Tests: `tests/unit/test_frame_bench.py`.
+
+What the town's materials read: every ground and building material has four map entries over three images of 1024 by 1024 (base colour, occlusion-roughness-metal read as both occlusion and metal-roughness, normal), 15.9 MiB of RGB8 with mips (the `MiB` column counts the shared image twice, 21.3), sampled
+trilinear with no anisotropy (nothing sets `max_anisotropy`, so the engine never asks for it), with the base colour decoded from sRGB in the shader.  Foliage materials have one map of 0.3 to 1.3 MiB.
+The images are JPEG sources uploaded as `RGB8_UNORM`, with no block compression on GL.
+
+Flint, GL, 1080p, GPU idle, `ablate` (GPU ms, difference from baseline):
+
+| camera | baseline | lod-bias+2 | white-textures | hide-ground | hide-vegetation | hide-ground-vegetation | hide-sky |
+|---|---|---|---|---|---|---|---|
+| fields | 3.5 | 3.4 (-4%) | 2.7 (-23%) | 3.3 (-6%) | 1.6 (-54%) | 1.4 (-59%) | 3.5 (0) |
+| lane | 5.6 | 5.3 (-5%) | 5.2 (-7%) | 5.6 (0) | 5.3 (-6%) | 5.2 (-7%) | 5.6 (0) |
+
+The fields frame on flint is half foliage (alpha-tested leaf and card draws, most with a mesh box over the whole screen) and a fifth texture reads.  The lane frame is geometry: 438 draws sum to 4.7 ms of the
+lit pass's 4.9 ms, and the three largest (one 198k-triangle `oak_dark` mesh, `plaster_ochre`, `plaster_worn`, each with a box over the whole screen) are 2.6 ms of it.  The ring is 309 draws, 4.1 of 4.2 ms.
+
+
 ### Pass 9: the hero town bake on another machine
 
 The Windows worker's bake of 6b63a0a had 204 files and 602,216,269 bytes.  Three causes, found by baking on flint with each input taken away (one bake is 82 s):
