@@ -202,7 +202,10 @@ class ShaderDialect:
 
         The defaults go before the first declaration and after every
         ``#extension`` and ``#define`` that precede it, since an extension
-        directive is refused once a declaration has been seen.
+        directive is refused once a declaration has been seen. A first
+        declaration inside a ``#if`` block puts them before the block, so a
+        program whose branch is not taken has them too; a block that asks for
+        an extension keeps them inside it, after that directive.
         """
         names = list(_PRECISION_TYPES)
         for feature, extra in _PRECISION_TYPES_BY_FEATURE:
@@ -211,6 +214,9 @@ class ShaderDialect:
         block = ''.join('\nprecision %s %s;' % (self.precision, name) for name in names)
         out = tail.split('\n')
         in_comment = False
+        depth = 0
+        outermost = 0
+        extension_in_block = False
         for index, line in enumerate(out):
             stripped = line.strip()
             if in_comment:
@@ -219,10 +225,24 @@ class ShaderDialect:
             if stripped.startswith('/*') and '*/' not in stripped:
                 in_comment = True
                 continue
-            if not stripped or stripped.startswith('//') or stripped.startswith('#') or (
+            if stripped.startswith('#'):
+                word = stripped[1:].lstrip().split(None, 1)[0] if stripped[1:].strip() else ''
+                if word in ('if', 'ifdef', 'ifndef'):
+                    if depth == 0:
+                        outermost = index
+                        extension_in_block = False
+                    depth += 1
+                elif word == 'endif':
+                    depth = max(depth - 1, 0)
+                elif word == 'extension' and depth:
+                    extension_in_block = True
+                continue
+            if not stripped or stripped.startswith('//') or (
                 stripped.startswith('/*') and stripped.endswith('*/')
             ):
                 continue
+            if depth and not extension_in_block:
+                index = outermost
             # The block adds lines; `#line` puts the compiler back on the author's.
             return ('\n'.join(out[:index]) + block
                     + '\n#line %d\n' % next_number(out[1:index], first_number)

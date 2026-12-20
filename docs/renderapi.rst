@@ -958,7 +958,7 @@ written. The ES backend's
 
 - the ``#version`` line of its own shading language (``320 es``, ``310 es`` or
   ``300 es``);
-- the precision defaults an ES shader has to declare, ``highp`` throughout;
+- the precision defaults an ES shader has to declare, ``highp`` throughout, placed before the first declaration; where that declaration is inside a ``#if`` block they go before the block, so a program whose branch is not compiled in has them;
 - ``GL_ARB_*`` ``#extension`` lines dropped where ES has the feature as core
   (``explicit_attrib_location``, ``uniform_buffer_object`` and
   ``draw_instanced`` from 3.0, the compute, storage buffer and image extensions
