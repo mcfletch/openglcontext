@@ -170,6 +170,14 @@ class ListedLights:
         self._made = self._placed = None
 
 
+def _inverse(matrix: np.ndarray) -> np.ndarray:
+    """The inverse of a view or grid matrix; the pseudo-inverse of one that has none (a view scaled to nothing)"""
+    try:
+        return np.linalg.inv(matrix)
+    except np.linalg.LinAlgError:
+        return np.linalg.pinv(matrix)
+
+
 def _same(first: Sequence[Any], second: Sequence[Any]) -> bool:
     """Whether two sequences hold the same objects in the same order"""
     return len(first) == len(second) and all(map(operator.is_, first, second))
@@ -338,7 +346,7 @@ class ClusteredLightsMixin:
             return None
         headlight = headlight and len(eligible) < limit
         view = np.asarray(matrix, dtype='d')
-        camera = np.linalg.pinv(view)[3, :3]
+        camera = _inverse(view)[3, :3]
         listing = self._listingOf(lightset, limit, headlight, camera)
         self.lightGroups = listing.group_nodes
         near = lightchoice.nearest(
@@ -441,7 +449,7 @@ class ClusteredLightsMixin:
         shift[3, :3] = grid.origin
         eye_from_grid = shift @ view
         frameblocks.set_clusters(
-            np.linalg.pinv(eye_from_grid), eye_from_grid, grid.low, grid.high, grid.bits,
+            _inverse(eye_from_grid), eye_from_grid, grid.low, grid.high, grid.bits,
             (0, packed.everywhere, packed.headers, packed.lists), 1.0 / grid.cell, scale,
             slots=fixed, everywhere=len(grid.everywhere), headlight=headlight,
             before=shader.flushDraws)
