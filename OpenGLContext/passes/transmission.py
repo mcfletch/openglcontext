@@ -114,9 +114,12 @@ def back_face_geometry(shape: Any, shape_class: type) -> Optional[Any]:
     is :class:`~OpenGLContext.scenegraph.shape.Shape`, passed in because the
     scenegraph imports the passes.
     """
-    if not isinstance(shape, shape_class) or shape.shadowOnly or not shape.objectsReady:
+    if not isinstance(shape, shape_class):
         return None
-    geometry = shape.geometry
+    drawn: Any = shape
+    if drawn.shadowOnly or not drawn.objectsReady:
+        return None
+    geometry = drawn.geometry
     if (not geometry or not callable(getattr(geometry, 'depthDraw', None))
             or getattr(geometry, 'drawsOwnProgram', False)):
         return None

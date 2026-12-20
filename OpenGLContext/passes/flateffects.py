@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from OpenGLContext.passes.ibl import IBLController, IBLProbe
     from OpenGLContext.passes.scatter import ScatterBuffer
     from OpenGLContext.passes.transmission import TransmissionBackdrops
+    from OpenGLContext.render.device import CullMode
 
 log = logging.getLogger(__name__)
 
@@ -76,6 +77,11 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         renderPath: Any
         transparent: bool
         boundLights: Sequence[Any]
+        #: The faces a shape's draw culls, which the shape sets for its draw (``Shape``); None for none.
+        culledFaces: Optional["CullMode"]
+
+        def renderFailed(self, where: str, node: Any, err: BaseException) -> None: ...
+        def recoverFromFailedDraw(self, shader: Any) -> None: ...
 
         def _writeShapeId(self, shader: Any, path: Any, node: Any, prog: Any,
                           id_map: Optional[dict]) -> Any: ...
