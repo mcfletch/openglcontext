@@ -545,6 +545,11 @@ How much work per frame
      - off
      - Write the opaque surfaces' depth before lighting them. See
        :ref:`depth-prepass`.
+   * - ``OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS``
+     - yes/no
+     - on
+     - With the depth pre-pass, write the depth of the alpha-masked surfaces too. See
+       :ref:`depth-prepass`.
    * - ``OPENGLCONTEXT_TAA``
      - ``off``, ``taa``, ``taau``
      - off

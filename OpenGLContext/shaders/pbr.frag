@@ -39,6 +39,9 @@
 #ifndef USE_ALPHA_TEST
 #define USE_ALPHA_TEST 1
 #endif
+#ifndef USE_CUTOUT_DEPTH
+#define USE_CUTOUT_DEPTH 0
+#endif
 #ifndef USE_TRANSMISSION
 #define USE_TRANSMISSION 1
 #endif
@@ -1004,6 +1007,12 @@ void shadeFragment() {
 
 #if USE_ALPHA_TEST
     if (alphaMode == 1 && alpha < alphaCutoff) discard;  // MASK
+#endif
+#if USE_CUTOUT_DEPTH
+    // A depth pass of the alpha-masked surfaces: the colour is masked off, and what survives the test is the depth written.
+    fragColor = vec4(0.0);
+    fragObjectId = vec4(0.0);
+    return;
 #endif
 
     // KHR_materials_unlit: emit base color directly (no lighting)

@@ -358,12 +358,12 @@ streaming in, with its plans being made again, is not timed. A scene that never 
 ``ablate`` measures one town camera (``--cameras``, ``fields`` by default) once with the slice settings and once for each change in ``ABLATIONS`` (``--ablations`` names some of them),
 on GL at 1920x1080 unless ``--apis`` and ``--sizes`` say otherwise, with the ladder pinned. Each change is one or two environment variables: a cap of 1, 4 or 10 lights, no shadows, no
 image-based light, no bloom, fog, weather, screen-space reflections, temporal upscaling (which also draws at the full size), probe grid, order-independent transparency,
-transmission or multisampling, the depth prepass on, every shader feature compiled in, and the debug views that stop the lit shader after the albedo, the direct diffuse term or the
+transmission or multisampling, the depth prepass on (``prepass``, and ``prepass-no-cutouts`` with the alpha-masked surfaces left to the lit pass), every shader feature compiled in, and the debug views that stop the lit shader after the albedo, the direct diffuse term or the
 ambient diffuse term. ``bare`` makes the changes of the options together, which includes drawing at the full size, so it is compared with ``no-taau`` and not with ``baseline``.
 Four more change what is read or drawn: ``lod-bias+2`` samples every mipmapped texture two levels coarser, ``white-textures`` gives every 2D texture that receives an image one white texel
 (the maps cost their fetch and not their memory), ``hide-ground`` and ``hide-vegetation`` (and both together) leave out the lit draws of the shapes whose names match a pattern, and ``hide-sky``
 draws a black background. Two change the lit shader's source: ``flat-shader`` ends it after the base colour read and the alpha test, so a draw costs its fetch, its test and its fill
-and no lighting, and ``no-discard`` leaves every ``discard`` out, so that no draw has one (a cutout card then draws as a solid quad; the opaque draws are what it measures). The patterns (``GROUND`` and ``VEGETATION`` in the script) match the shape names of the hero town's bake; a ``FRAME_BENCH_HIDE`` pattern in the environment hides
+and no lighting, and ``no-discard`` leaves every ``discard`` out, so that no draw has one (a cutout card then draws as a solid quad; the opaque draws are what it measures). ``no-normal-map``, ``no-metal-rough-map``, ``no-occlusion-map`` and ``no-emissive-map`` have the lit shader read none of that map, and ``no-pbr-maps`` none of the four, so that the difference is the fetch of the maps and what the shader does with them. The patterns (``GROUND`` and ``VEGETATION`` in the script) match the shape names of the hero town's bake; a ``FRAME_BENCH_HIDE`` pattern in the environment hides
 another set. The table gives each variant's GPU time and its difference from ``baseline``, so the largest negative number is
 the cost of the setting it removed. A variant that fails prints ``FAILED`` and a row of dashes.
 
