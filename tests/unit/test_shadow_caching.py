@@ -1024,8 +1024,8 @@ class TestPointMapReuse:
         assert self.depths == 6
 
 
-class TestPointMapOfCastersInReach:
-    """A point light with a radius lights nothing past it, so its cube follows the casters inside the radius and not the rest of the scene."""
+class _PointReachRig:
+    """A mixin, two casters and a point light with a radius, drawn with the real reach and the depth render counted"""
 
     def _mixin(self, radius=10.0):
         self.radius = radius
@@ -1037,7 +1037,7 @@ class TestPointMapOfCastersInReach:
         m.shader_program = types.SimpleNamespace(shadow_cube_array=False, MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
         m.shadow_cube_resolution = 256
         m._lightInView = lambda _pos, _node: True
-        m._cullOccluders = lambda tr, _v, _p, reach=None: list(tr)
+        m._castersWithin = lambda tr, _v, _p, reach=None: list(tr)
         self.depths = 0
         m._renderDepth = lambda _occ, _v, _p: setattr(self, 'depths', self.depths + 1)
         m._map_cube = lambda _slot: types.SimpleNamespace(texture=5, bind_face=lambda _face, _size=None: True, unbind=lambda: None)
@@ -1060,6 +1060,9 @@ class TestPointMapOfCastersInReach:
         path[0].radius = self.radius
         m._caster_poses = m._casterPoses(m._toRender_cache)   # what _refreshCasterData does at the start of a frame
         return m._renderPoint(path, path[0], 0, 0, CAPS)
+
+class TestPointMapOfCastersInReach(_PointReachRig):
+    """A point light with a radius lights nothing past it, so its cube follows the casters inside the radius and not the rest of the scene."""
 
     def test_a_caster_past_the_radius_moving_leaves_the_cube(self):
         m = self._mixin()
@@ -1167,6 +1170,63 @@ class TestPointMapOfCastersInReach:
         binding = self._draw(m)
 
         assert binding['far'] < 15.0
+
+
+class TestPointFacesCutFromTheCastersInReach(_PointReachRig):
+    """Each face of a point light's cube is given the casters in its own frustum, and none where there are none"""
+
+    def _mixin(self, radius=10.0):
+        m = super()._mixin(radius)
+        del m._castersWithin   # the real cull
+        self.faces = []
+        m._renderDepth = lambda occ, _v, _p: self.faces.append(list(occ))
+        return m
+
+    def test_a_caster_is_drawn_into_the_faces_that_see_it_only(self):
+        m = self._mixin()
+
+        self._draw(m)
+
+        assert len(self.faces) == 1
+        assert self.faces[0][0] is self.near
+
+    def test_a_caster_past_the_radius_is_given_to_no_face(self):
+        m = self._mixin()
+        self.near = self._at(-30.0)
+        self._place(m)
+
+        self._draw(m)
+
+        assert self.faces == []
+
+
+
+class TestCasterBoxesOfASubset:
+    """The boxes of the records chosen from a list are those a list of only them has"""
+
+    @staticmethod
+    def _records():
+        records = []
+        for z in (-3.0, -60.0, -5.0, -20.0, -7.0):
+            moved = np.eye(4)
+            moved[3, :3] = (0.0, 0.0, z)
+            records.append(_record(moved, AABoundingBox(center=(0, 0, 0), size=(1.0, 2.0, 3.0)), None))
+        records.insert(2, _record(np.eye(4), None, None))   # a record with no box
+        return records
+
+    def test_a_subset_has_the_boxes_of_a_list_of_just_those_records(self):
+        mixin = ShadowMapMixin()
+        records = self._records()
+        chosen = np.array([0, 2, 3, 5])
+
+        derived = mixin._casterBoxes(records).subset(chosen, len(records))
+        rebuilt = ShadowMapMixin()._casterBoxes([records[i] for i in chosen.tolist()])
+
+        assert derived.boxed == rebuilt.boxed
+        assert derived.others == rebuilt.others
+        assert np.array_equal(derived.centres, rebuilt.centres)
+        assert np.array_equal(derived.halves, rebuilt.halves)
+        assert np.array_equal(derived.matrices, rebuilt.matrices)
 
 
 class TestSpotSlotOwnership:

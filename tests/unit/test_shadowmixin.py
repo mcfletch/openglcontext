@@ -376,7 +376,7 @@ class TestCubeFaceClearing:
         m._map_cube = lambda _slot: self.smap
         self.draws = []
         m._renderDepth = lambda occ, _v, _p: self.draws.append(occ)
-        m._cullOccluders = lambda _tr, _v, _p: cull_result
+        m._castersWithin = lambda _tr, _v, _p, reach=None: cull_result
         return m
 
     def _render(self, m):
@@ -396,7 +396,8 @@ class TestCubeFaceClearing:
     def test_a_light_with_a_radius_culls_by_its_reach(self):
         reaches = []
         m = self._mixin(cull_result=['occ'])
-        m._cullOccluders = lambda _tr, _v, _p, reach=None: reaches.append(reach) or ['occ']
+        m._toRender_cache = None   # no pool to take the casters in reach from: every face is cut by the reach itself
+        m._castersWithin = lambda _tr, _v, _p, reach=None: reaches.append(reach) or ['occ']
         light = PointLight(location=(0, 5, 0), attenuation=(1, 0, 0), intensity=1.0, radius=12.0)
         m._caster_points = np.array([[0, 0, 0], [1, 1, 1]], dtype='d')
         m._renderPoint(_FakePath(np.eye(4)), light, 0, 0, CAPS)

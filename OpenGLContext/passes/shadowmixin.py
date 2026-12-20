@@ -100,7 +100,7 @@ def _local_box(volume: Any, box_visible: Any) -> Optional[tuple[Any, Any]]:
 class _CasterBoxes:
     """The boxes of a list of casters' volumes: which records they are, and each box's centre, half-extents and world matrix"""
 
-    __slots__ = ('_beyond', '_placed', 'boxed', 'centres', 'halves', 'matrices', 'others')
+    __slots__ = ('_beyond', '_boxed_at', '_placed', 'boxed', 'centres', 'halves', 'matrices', 'others')
 
     def __init__(self, boxed: list[int], others: list[int], centres: Any, halves: Any, matrices: Any) -> None:
         #: The positions of the records whose volume is a box.
@@ -110,6 +110,24 @@ class _CasterBoxes:
         self.centres, self.halves, self.matrices = centres, halves, matrices
         self._placed: Optional[tuple[np.ndarray, np.ndarray]] = None
         self._beyond: dict[tuple[bytes, float], np.ndarray] = {}
+        self._boxed_at: Optional[np.ndarray] = None
+
+    def subset(self, chosen: np.ndarray, count: int) -> '_CasterBoxes':
+        """The boxes of the records at the ``chosen`` positions (increasing) of a list of ``count``, as a list of just those records has them"""
+        member = np.zeros(count, dtype=bool)
+        member[chosen] = True
+        places = np.cumsum(member) - 1
+        boxed_at = self.boxed_at
+        taken = member[boxed_at]
+        others = [int(places[at]) for at in self.others if member[at]]
+        return _CasterBoxes(places[boxed_at[taken]].tolist(), others, self.centres[taken], self.halves[taken], self.matrices[taken])
+
+    @property
+    def boxed_at(self) -> np.ndarray:
+        """:attr:`boxed` as an index array"""
+        if self._boxed_at is None:
+            self._boxed_at = np.asarray(self.boxed, dtype=np.intp)
+        return self._boxed_at
 
     @property
     def placed(self) -> tuple[np.ndarray, np.ndarray]:
@@ -200,9 +218,11 @@ class _ReachState:
     The objects are held, so an equal answer means the same objects and not an address a later object has been given.
     """
 
-    __slots__ = ('extra', 'objects', 'poses')
+    __slots__ = ('extra', 'objects', 'poses', 'records')
 
     def __init__(self, records: list, extra: Any = None) -> None:
+        #: The casters themselves, in the order of the pool they were taken from.
+        self.records = records
         self.objects = tuple([item for record in records for item in (record[2], record[3], record[5])])
         self.poses = tuple([geometry.skin_version for geometry in
                             (getattr(record[5], 'geometry', None) for record in records)
@@ -221,7 +241,7 @@ class _ReachState:
 _MOST_REACHES = 64
 
 #: The most caster lists whose boxes are kept: the frame's pool, what the camera sees and what each light and view keep of them.
-_MOST_BOX_LISTS = 8
+_MOST_BOX_LISTS = 16
 
 #: The eight corners of the cube of half-side 1 about the origin.
 _CUBE_CORNERS = np.array([[x, y, z] for x in (-1.0, 1.0) for y in (-1.0, 1.0) for z in (-1.0, 1.0)])
@@ -935,7 +955,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         drawn_from = (pos.tobytes(), near, far, self.shadow_cube_resolution)
         state = None if within is None else within[1]
         if not self._depthMapFresh(light_node, drawn_from, (smap.texture, slot), state):
-            if self._renderCubeFaces(smap, pos, proj, slot, cube_array, reach) is None:
+            if self._renderCubeFaces(smap, pos, proj, slot, cube_array, reach, None if state is None else state.records) is None:
                 return None
             self._markDepthRendered(light_node, drawn_from, (smap.texture, slot), state)
         # Cube-array slots share one texture (bound once in bindShadowUniforms);
@@ -980,7 +1000,9 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         inside = np.ones(len(pool), dtype=bool)
         if boxes.boxed:
             inside[np.asarray(boxes.boxed)[self._beyondReach(boxes, reach)]] = False
-        records = [pool[index] for index in np.flatnonzero(inside).tolist()]
+        chosen = np.flatnonzero(inside)
+        records = [pool[index] for index in chosen.tolist()]
+        self._keepBoxes(records, boxes.subset(chosen, len(pool)))
         found = self._casterWorldGeometry(records)[0], _ReachState(records, self._reachExtra())
         if len(held[3]) >= _MOST_REACHES:
             held[3].clear()
@@ -994,11 +1016,14 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
 
     def _renderCubeFaces(self, smap: Any, pos: np.ndarray, proj: np.ndarray,
                          slot: int, cube_array: bool,
-                         reach: Optional[tuple[np.ndarray, float]] = None) -> Optional[bool]:
+                         reach: Optional[tuple[np.ndarray, float]] = None,
+                         pool: Optional[list] = None) -> Optional[bool]:
         """Render (and clear) all six faces of a point light's cube depth map.
 
         ``reach`` is the light's position and radius where it has one: a caster wholly past the
-        radius shadows nothing the light reaches and is left out of every face.
+        radius shadows nothing the light reaches and is left out of every face. ``pool`` is the
+        casters inside it where they have been taken already, which each face is cut from; the frame's
+        casters otherwise.
 
         Returns True on success, None if a face bind failed (the caller then skips
         the light this frame).
@@ -1021,8 +1046,10 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                     ok = smap.bind_face(face, self.shadow_cube_resolution)
                 if not ok:
                     return None
-                occluders = (self._cullOccluders(self._toRender_cache, view, proj) if reach is None
-                             else self._cullOccluders(self._toRender_cache, view, proj, reach=reach))
+                if pool is not None:
+                    occluders = self._castersWithin(pool, view, proj)
+                else:
+                    occluders = self._castersWithin(self._toRender_cache, view, proj, reach)
                 if not occluders:
                     continue   # face cleared above; nothing to render into it
                 self._renderDepth(occluders, view, proj)
@@ -1108,7 +1135,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         except Exception:
             return toRender
         boxes = self._casterBoxes(toRender)
-        keep = [True] * len(toRender)
+        keep = np.ones(len(toRender), dtype=bool)
         for index in boxes.others:
             record = toRender[index]
             try:
@@ -1116,21 +1143,22 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             except Exception:
                 keep[index] = True
         if boxes.boxed:
-            outside = frustum_module.placed_boxes_outside(boxes.placed, np.asarray(frust.planes, dtype='d'))
-            for index, gone in zip(boxes.boxed, outside.tolist()):
-                keep[index] = not gone
+            gone = np.asarray(frustum_module.placed_boxes_outside(boxes.placed, np.asarray(frust.planes, dtype='d')), dtype=bool)
             if reach is not None:
-                for index, beyond in zip(boxes.boxed, self._beyondReach(boxes, reach).tolist()):
-                    if beyond:
-                        keep[index] = False
-        if all(keep):
+                gone = gone | self._beyondReach(boxes, reach)
+            keep[boxes.boxed_at] = ~gone
+        if keep.all():
             return toRender
-        return [record for record, kept in zip(toRender, keep) if kept]
+        return [toRender[index] for index in np.flatnonzero(keep).tolist()]
 
     @staticmethod
     def _beyondReach(boxes: '_CasterBoxes', reach: tuple[np.ndarray, float]) -> np.ndarray:
         """Which of the boxes lie wholly farther from the light than its radius"""
         return boxes.beyond(reach)
+
+    def _keepBoxes(self, records: list, boxes: '_CasterBoxes') -> None:
+        """Hold ``boxes`` as the boxes of the list ``records``, for :meth:`_casterBoxes` to find"""
+        self._caster_boxes = [*self._caster_boxes[-(_MOST_BOX_LISTS - 1):], (records, boxes, [self._shadow_frames])]
 
     def _casterBoxes(self, toRender: list) -> '_CasterBoxes':
         """The boxes of ``toRender``'s volumes as the arrays a frustum test takes, kept for a list that is held
