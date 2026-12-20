@@ -131,6 +131,26 @@ def test_a_grid_kept_fresh_fills_itself_a_few_probes_a_frame():
         assert node.version > version
 
 
+def test_the_probes_of_a_frame_share_one_fit_of_the_suns_shadows(monkeypatch):
+    """A frame capturing several probes draws the sun's cascades about them once, and its own cascades back once."""
+    from OpenGLContext.passes._flat import FlatPass  # noqa: PLC0415 GL
+    from OpenGLContext.scenegraph.basenodes import DirectionalLight  # noqa: PLC0415 GL
+    drawn = []
+    shadows = FlatPass.renderFrameShadows
+
+    def counted(self, *args, **named):
+        drawn.append('fitted' if self._shadow_fit is not None else 'frame')
+        return shadows(self, *args, **named)
+
+    monkeypatch.setattr(FlatPass, 'renderFrameShadows', counted)
+    node = grid(probesPerFrame=4)
+    with scene_context(room() + [DirectionalLight(direction=(0.3, -1.0, 0.2)), node], size=(48, 48)) as context:
+        drawn_image(context)
+        drawn.clear()
+        drawn_image(context)
+    assert drawn.count('fitted') == 1, drawn
+
+
 def test_a_grid_with_no_rate_is_not_captured():
     node = grid()
     with scene_context(room() + [node], size=(48, 48)) as context:
