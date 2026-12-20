@@ -2961,6 +2961,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             self.shader_program = self.getShaderProgram()
             # A scene with more lights than the slots has programs of its own.
             self.prepareLightClusters(self.shader_program)
+            self.prepareShadowReads(self.shader_program)
             self.shader_program.compile()
             # Reset the per-frame program-bind cache so a skip can
             # never be based on a program another pass/frame left bound.

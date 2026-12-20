@@ -20,6 +20,7 @@ FIELDS = {
     'qualityLadder': ('OPENGLCONTEXT_QUALITY_LADDER', False),
     'litShadingRate': ('OPENGLCONTEXT_LIT_SHADING_RATE', '1x1'),
     'vertexLighting': ('OPENGLCONTEXT_VERTEX_LIGHTING', 'off'),
+    'shadowReads': ('OPENGLCONTEXT_SHADOW_READS', 'auto'),
 }
 
 

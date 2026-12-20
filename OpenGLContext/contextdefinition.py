@@ -742,6 +742,11 @@ class ContextDefinition( node.Node ):
     #: A material's ``lighting`` outranks it. See docs/renderpasses.rst#vertex-lit
     vertexLighting = field.newField( "vertexLighting", _UnstoredString, 1,
                                      lambda: renderoptions.option_default('vertexLighting'))
+    #: When the lit programs read a light's shadow map (env: OPENGLCONTEXT_SHADOW_READS): ``lazy`` where the light reaches the fragment,
+    #: ``eager`` for every slot before the light walk, ``auto`` by the driver (eager on NVIDIA). The frame is the same.
+    #: See docs/renderpasses.rst#shadow-reads
+    shadowReads = field.newField( "shadowReads", _UnstoredString, 1,
+                                  lambda: renderoptions.option_default('shadowReads'))
     #: Added to the mip bias a resolve from a lower resolution applies to material textures,
     #: log2(renderScale); negative sharpens (env: OPENGLCONTEXT_TEXTURE_LOD_BIAS).
     textureLodBias = field.newField( "textureLodBias", "SFFloat", 1,
@@ -946,6 +951,9 @@ class ContextDefinition( node.Node ):
         'renderScale': {'label': 'Render scale', 'minimum': 0.5, 'maximum': 1.0, 'step': 0.05},
         'dynamicResolution': {'label': 'Render scale follows the frame time'},
         'qualityLadder': {'label': 'Quality follows the frame time'},
+        'shadowReads': {'label': 'Shadow map reads',
+                        'options': renderoptions.CHOICES['shadowReads'],
+                        'optionLabels': renderoptions.LABELS['shadowReads']},
         'vertexLighting': {'label': 'Diffuse light at the vertices',
                            'options': renderoptions.CHOICES['vertexLighting'],
                            'optionLabels': renderoptions.LABELS['vertexLighting']},
@@ -1010,7 +1018,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'depthPrepassCutouts', 'depthPrepassAuto', 'opaqueDepthBlit', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'qualityTarget', 'litShadingRate', 'vertexLighting', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'sceneProbeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'drawRuns', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'depthPrepassCutouts', 'depthPrepassAuto', 'opaqueDepthBlit', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'qualityTarget', 'litShadingRate', 'vertexLighting', 'shadowReads', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'sceneProbeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'drawRuns', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

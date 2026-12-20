@@ -33,6 +33,7 @@ SETTINGS = {
     'qualityTarget': (9.5, 'OPENGLCONTEXT_QUALITY_TARGET_MS'),
     'litShadingRate': ('2x1', 'OPENGLCONTEXT_LIT_SHADING_RATE'),
     'vertexLighting': ('cutouts', 'OPENGLCONTEXT_VERTEX_LIGHTING'),
+    'shadowReads': ('eager', 'OPENGLCONTEXT_SHADOW_READS'),
 }
 
 

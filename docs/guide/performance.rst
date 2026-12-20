@@ -376,7 +376,7 @@ A driver that holds commands until a batch is full executes a stamp when its bat
 Edits of the lit shader name a part of its work. Each ``end-`` edit ends the shader after a stage and writes a colour that depends on what the stage computed
 (``end-normal``: the material and the normal; ``end-lights``: the light loop; ``end-ambient``: the environment light; ``end-compose``: before the exposure), so the difference
 between two of them is the cost of the stage between. ``lights-walk`` leaves the light loop with no reflection lobes, ``no-shadow-reads`` gives every light a shadow factor of 1,
-``eager-shadows`` reads every shadow slot's map before the loop for every fragment, ``shadow-1tap`` reads one tap of each shadow map, ``no-ripple`` leaves out the water's ripple, and
+``eager-shadows`` and ``lazy-shadows`` set ``shadowReads`` (:ref:`shadow-reads`), ``shadow-1tap`` reads one tap of each shadow map, ``no-ripple`` leaves out the water's ripple, and
 ``no-zone-probes`` puts every draw outside every zone. ``const-modes`` and ``const-lightmap`` make the macros of the specular-glossiness, baked-light, volume-scatter, displayed and
 lightmap modes constants, and ``const-all`` makes those and ``no-ripple`` together, which is the work a program with none of them leaves out. ``prepass-auto`` runs
 ``depthPrepassAuto`` (:ref:`depth-prepass-auto`), and the report gives the form it chose (``prepass_arm``) and what each form cost in its last trial (``prepass_costs``).
