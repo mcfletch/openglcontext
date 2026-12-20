@@ -2688,3 +2688,5 @@ Vulkan (ANV) lane 42.3 and fields 23.2.
   its cascade loops and the slot loops are bounded by `cascadeCount` and `shadowCount`. Frames are equal to the previous shaders' on software GL for the sun, spot and point, soft shadows, the shadow and normal
   debug views and the `all` features. Sizes (values, blocks, loops, fetches): plain 5 578 to 1 893 (16 loops to 9), zones 5 870 to 2 184, extension-lobes 6 118 to 2 433, glass 6 892 to 3 198, phong 8 469 to
   2 974, layers 7 173 to 5 091, every part 14 881 to 12 602.
+- `finished()` works out the fog share once (`fogShare()`, from `x3dFogShare`) and lays it over the colour at the early or the late point; plain 1 893 to 1 809 values, every part 12 602 to 12 437. Frames are equal on software GL for exponential and linear fog, with and without bloom.
+- Candidates left, by measured values of the plain program: the tone curve and the inverse for a bloom frame (`hdrOutput` as a constant removes about 215), the lightmap and light grid (about 180), the shadow part for draws that receive no shadows (about 320), `uvFor` sites (about 190).
