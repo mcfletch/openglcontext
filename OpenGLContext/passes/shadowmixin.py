@@ -61,15 +61,15 @@ SPOT_PERSPECTIVE_LIMIT = light_module.SPOT_PERSPECTIVE_LIMIT
 
 
 def shadow_read_order(choice: str, vendor: str) -> str:
-    """``lazy`` or ``eager``: the order the lit programs read shadow maps in, for the context's ``shadowReads`` ``choice`` on a driver whose ``GL_VENDOR`` is ``vendor``
+    """``lazy`` or ``eager``: the order the lit programs read shadow maps in, for the context's ``shadowReads`` ``choice`` on a driver whose ``GL_VENDOR`` and ``GL_RENDERER`` are in ``vendor``
 
-    ``auto`` is ``eager`` on NVIDIA drivers, where reading every slot before the light walk is shorter than reading a light's map in the walk
-    (GTX 1650 Max-Q, the town's fields camera: 20.8 ms against 23.7 ms of GPU time; the lane camera is unchanged), and ``lazy`` elsewhere (Radeon
-    8060S: the two are equal).
+    ``auto`` is ``eager`` on NVIDIA and Intel drivers and ``lazy`` elsewhere. Reading every slot before the light walk is shorter than reading a light's map in the walk
+    on a GTX 1650 Max-Q (fields camera of the town: 20.8 ms against 23.7 ms of GPU time; the lane camera is unchanged) and on an Intel RPL-P under Mesa (fields 30 ms
+    against 80, lane 55 against 82); on a Radeon 8060S the two are equal.
     """
     if choice in ('lazy', 'eager'):
         return choice
-    return 'eager' if 'nvidia' in vendor.lower() else 'lazy'
+    return 'eager' if any(name in vendor.lower() for name in ('nvidia', 'intel')) else 'lazy'
 
 
 def spot_shadow_kind(cutoff: float, caps: Any) -> str:
@@ -295,8 +295,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         if ask is None:
             return
         choice = renderoptions.option_choice(self, 'shadowReads')
-        vendor = RenderCapabilities.detect().vendor if choice == 'auto' else ''
-        ask(shadow_read_order(choice, vendor))
+        device = RenderCapabilities.detect() if choice == 'auto' else None
+        ask(shadow_read_order(choice, '%s %s' % (device.vendor, device.renderer) if device is not None else ''))
 
     def instanceMinimum(self) -> int:
         """Smallest caster group worth one instanced depth draw.
