@@ -104,7 +104,9 @@ The grid lights the diffuse term. Where it covers a fragment it takes the place 
 
 The probes' reflection is scaled by the ratio of the grid's diffuse light to the probe's own, by luminance, held
 between 0 and 1 and eased in by the coverage. A dark corner stops reflecting a bright room, and a probe with no
-diffuse light of its own is left as it is. With the environment light off (``ibl`` off) there is no probe to reflect,
+diffuse light of its own is left as it is. The light the point and spot lights give the surface is counted with the
+grid's, since the captures do not see those lights: a room lit by lamps, or by the lights of its glowing shapes with
+``emissiveLights`` on, reflects as brightly as they light it. With the environment light off (``ibl`` off) there is no probe to reflect,
 and a surface reflects the grid's light from the reflected direction, through the same split-sum reflectance as the
 environment: the light is as blurred as the probes' cosine lobe, so a mirror shows the colours of the room and not its
 shapes. A clear coat (``KHR_materials_clearcoat``) is treated as the base layer: its reflection of the

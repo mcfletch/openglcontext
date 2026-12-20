@@ -1313,6 +1313,7 @@ void shadeFragment() {
     vec3 LoDiffuse = vec3(0.0);
     vec3 LoSpecular = vec3(0.0);
     vec3 LoSheen = vec3(0.0);          // KHR_materials_sheen, accumulated separately
+    vec3 localLight = vec3(0.0);       // E / pi from the point and spot lights, which a probe grid's captures do not see
     float shadowWeight = 0.0;          // for debugView: the light facing the surface, and the part of it unshadowed
     float shadowSeen = 0.0;
     LightWalk walk = walkLights(vPosition);
@@ -1344,6 +1345,7 @@ void shadeFragment() {
         if (atten <= 0.0) continue;
         float shade = slot < 0 ? 1.0 : lightShadow[slot];
         vec3 radianceBase = light.color * light.intensity * atten * shade;
+        if (light.kind != LIGHT_DIRECTIONAL) localLight += radianceBase * NdotL * INV_PI;
         if (debugView == 6) {
             float facing = dot(light.color * light.intensity * atten, vec3(0.2126, 0.7152, 0.0722)) * NdotL;
             shadowWeight += facing;
@@ -1551,7 +1553,7 @@ void shadeFragment() {
     float gridSpecular = 1.0;
     if (gridLights) {
         vec3 gridDiffuse = probeGridCoverage(gridWorld) > 0.0 ? probeGridDiffuse(gridWorld, Nw) : vec3(0.0);
-        gridSpecular = probeGridNormalisationWith(gridWorld, gridDiffuse, envIrradiance(Nw));
+        gridSpecular = probeGridNormalisationWith(gridWorld, gridDiffuse, envIrradiance(Nw), localLight);
         ambSpecular *= gridSpecular;
         ambDiffuse = probeGridBlendWith(ambDiffuse, gridWorld, gridDiffuse, albedo * (1.0 - metallic) * ao);
         if (iblMode == 0) {
