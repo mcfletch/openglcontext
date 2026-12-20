@@ -1229,11 +1229,12 @@ class _OthersKey:
 
 
 def _ray_parts(stored: Sequence[webgpustore.Entry], proxies: Sequence[Any], stand_ins: Sequence[tuple['_Static', np.ndarray]], materials: bool,
-               others: _OthersKey) -> webgpurays.FixedParts:
-    """The fixed placements of a frame's ray scene as parts: each shape of the store that stands still, keyed by its entry and the entry's
-    :attr:`~OpenGLContext.passes.webgpustore.Entry.serial`, and the ray proxies of layer nodes (``proxies``) and of ``RayProxy`` nodes
-    (``stand_ins``) as one part keyed by ``others``.  Reflections show the stand-ins with their materials where ``materials``."""
-    keys: list[Hashable] = [(entry, entry.serial) for entry in stored if entry.static.rays and not entry.dynamic]
+               others: _OthersKey, threshold: float = 0.0) -> webgpurays.FixedParts:
+    """The fixed placements of a frame's ray scene as parts: each shape of the store that stands still, keyed by its entry, the entry's
+    :attr:`~OpenGLContext.passes.webgpustore.Entry.serial` and ``threshold``, and the ray proxies of layer nodes (``proxies``) and of ``RayProxy`` nodes
+    (``stand_ins``) as one part keyed by ``others``.  Reflections show the stand-ins with their materials where ``materials``.  A shape of the store
+    that glows at ``threshold`` (``emissiveLights``) is a caster that does not shadow the lights of glowing shapes."""
+    keys: list[Hashable] = [(entry, entry.serial, threshold) for entry in stored if entry.static.rays and not entry.dynamic]
     keys.append(others)
 
     def casters(key: Hashable) -> Iterable[webgpurays.Caster]:
@@ -1241,7 +1242,7 @@ def _ray_parts(stored: Sequence[webgpustore.Entry], proxies: Sequence[Any], stan
             return itertools.chain((item for found in proxies for item in found.items()),
                                    ((static.mesh, world, None) for static, world in stand_ins if static.casts))
         entry = cast(tuple, key)[0]
-        return (_stored_caster(entry),) if entry.static.casts else ()
+        return (_stored_caster(entry, threshold),) if entry.static.casts else ()
 
     def seen(key: Hashable) -> Iterable[webgpurays.Shown]:
         if key is others:
@@ -1267,13 +1268,26 @@ def _caster_material(draw: _Draw) -> Optional[webgpurays.HitMaterial]:
     return webgpurays.HitMaterial(draw.tail, draw.mapping, draw.resources)
 
 
-def _stored_caster(entry: webgpustore.Entry) -> tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]:
-    """``(mesh, world, material)`` of a shape of the static store that casts, the material where it is alpha-masked."""
+def _stored_caster(entry: webgpustore.Entry, threshold: float = 0.0) -> tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial], bool]:
+    """``(mesh, world, material, glows)`` of a shape of the static store that casts, the material where it is alpha-masked, and whether it glows at
+    ``threshold`` (:func:`_tail_glows`)."""
+    glows = _tail_glows(entry.static.tail, threshold)
     if not entry.static.cutout:
-        return entry.static.mesh, entry.world, None
+        return entry.static.mesh, entry.world, None, glows
     if entry.seen is None:
         entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
-    return entry.static.mesh, entry.world, entry.seen
+    return entry.static.mesh, entry.world, entry.seen, glows
+
+
+def _tail_glows(tail: bytes, threshold: float) -> bool:
+    """Whether the material block ``tail`` glows at ``threshold`` (:func:`~OpenGLContext.passes.webgpuemitters.glowing`): its emissive colour, the
+    second vector of the block."""
+    return len(tail) >= 28 and bool(webgpuemitters.glowing(np.frombuffer(tail, np.float32, 3, 16), threshold)[0])
+
+
+def _emits(draw: '_Draw') -> bool:
+    """Whether ``draw`` is one ``emissiveLights`` makes lights of where its material glows: an opaque triangle mesh, drawn, not posed or waved."""
+    return draw.kind == 'mesh' and not (draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None or draw.shadow_only)
 
 
 def _traced_figure(entry: webgpustore.Entry) -> bool:
@@ -1321,8 +1335,7 @@ def _glowing(draws: Iterable['_Draw'], threshold: float) -> Optional[webgpuemitt
 
     The emissive colours of the draws are read from their tails together, so that a frame of ten thousand draws makes a light only for the few that glow.
     """
-    eligible = [draw for draw in draws
-                if draw.kind == 'mesh' and not (draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None or draw.shadow_only)]
+    eligible = [draw for draw in draws if _emits(draw)]
     if not eligible:
         return None
     tails = [draw.tail for draw in eligible]
@@ -1405,6 +1418,14 @@ class _CasterBatch(NamedTuple):
     skin: Any
     #: The ``skin_version`` of each figure's pose, which a shadow map drawn from the poses is kept while it is the same; None for figures that are not posed.
     poses: Optional[tuple[int, ...]] = None
+    #: Each figure's emissive colour, ``(n, 3)``, which says the figures that glow (``emissiveLights``); None for figures none of which glows.
+    emissive: Optional[np.ndarray] = None
+
+    def glows(self, threshold: float) -> np.ndarray:
+        """Which figures glow at ``threshold`` (:func:`~OpenGLContext.passes.webgpuemitters.glowing`)."""
+        if self.emissive is None:
+            return np.zeros(len(self.worlds), dtype=bool)
+        return webgpuemitters.glowing(self.emissive, threshold)
 
 
 def _box_of(centre: np.ndarray, half: np.ndarray) -> tuple[float, float, float, float, float, float]:
@@ -2122,8 +2143,11 @@ class WebGPUPass:
         """
         main = (planned.stack or [planned])[0]
         rays = self.scene_rays(device)
-        single: Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]] = (
-            (draw.mesh, world, _caster_material(draw)) for draw in main.loose_casters if _rays_meet(draw) for world in _placed_worlds(draw))
+        # The shapes made into lights (emissiveLights) cast no shadow of those lights.
+        threshold = self.lamp_threshold(self.context)
+        single: Iterable[webgpurays.Caster] = (
+            (draw.mesh, world, _caster_material(draw), _emits(draw) and _tail_glows(draw.tail, threshold))
+            for draw in main.loose_casters if _rays_meet(draw) for world in _placed_worlds(draw))
         stored = main.stored
         materials = bool(main.traced_reflections or main.traced_gi or main.water_draws)
         # The shapes that moved lately are placed from columns whose places the frame writes, the others by the token's frames: a move changes no token.
@@ -2136,10 +2160,11 @@ class WebGPUPass:
         if self._ray_others is None or self._ray_others[0] != others:
             self._ray_others = (others, _OthersKey())
         fixed = webgpurays.Fixed.in_parts(
-            (self._store.generation, self.stored_token(main, 'rays', _IN_RAYS), *others),
-            functools.partial(_ray_parts, stored, proxies, stand_ins, materials, self._ray_others[1]))
+            (self._store.generation, self.stored_token(main, 'rays', _IN_RAYS), threshold, *others),
+            functools.partial(_ray_parts, stored, proxies, stand_ins, materials, self._ray_others[1], threshold))
         # Shapes drawn as one instanced batch are held apart, as columns of their places.
-        batched = ((batch.mesh, world) for batch in main.crowd_casters if batch.skin is None for world in batch.worlds)
+        batched = ((batch.mesh, world, None, bool(glows)) for batch in main.crowd_casters if batch.skin is None
+                   for world, glows in zip(batch.worlds, batch.glows(threshold), strict=True))
         seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]] = None
         if materials:
             seen = _reflected(main, self._states, stored=False)
@@ -2148,7 +2173,7 @@ class WebGPUPass:
         figures, posed = self.posed_rays(device, main, rays)
         refit = ((), ()) if posed is None else (posed.refitted, posed.rebuilt)
         rays.loading(self._loading)
-        rays.update(itertools.chain(single, batched), seen, fixed, self.moved_rays(main, materials, seen is not None, figures, posed), refit)
+        rays.update(itertools.chain(single, batched), seen, fixed, self.moved_rays(main, materials, seen is not None, figures, posed, threshold), refit)
         if rays.scene.pending or rays.waiting:
             self._rays_behind = self._frames
             self.request_redraw()
@@ -2180,18 +2205,19 @@ class WebGPUPass:
         return figures, posed
 
     def moved_rays(self, main: '_Planned', materials: bool, shown: bool, figures: Sequence[webgpustore.Entry] = (),
-                   posed: Optional[webgpurayfigures.Posed] = None) -> Optional[webgpurays.Moved]:
+                   posed: Optional[webgpurayfigures.Posed] = None, threshold: float = 0.0) -> Optional[webgpurays.Moved]:
         """The shapes of the static store that moved lately, as the ray scene places them: each one's mesh and material are the same while the set of them is, and its place is a row of the store's column.
 
         ``materials`` says that reflections show each with its material, ``shown`` that rays that are not shadows meet them at all.  The
-        ``figures`` follow them, each a caster of its geometry of ``posed``.
+        ``figures`` follow them, each a caster of its geometry of ``posed``.  A shape that glows at ``threshold`` casts no shadow of the lights of
+        glowing shapes.
         """
         moving = [entry for entry in self.moving_entries(main) if entry.static.rays]
         if not moving and posed is None:
             return None
         store = self._store
         geometries = () if posed is None else tuple(posed.geometries)
-        token = (store.generation, tuple(map(id, moving)), tuple(map(id, figures)), geometries, materials, shown)  # noqa: OGC131 the plan holds the entries
+        token = (store.generation, tuple(map(id, moving)), tuple(map(id, figures)), geometries, materials, shown, threshold)  # noqa: OGC131 the plan holds the entries
         held = self._moving_slots
         if held is None or held[0] != token:
             held = self._moving_slots = (token, np.fromiter((entry.slot for entry in itertools.chain(moving, figures)), np.int64, len(moving) + len(figures)))
@@ -2203,7 +2229,8 @@ class WebGPUPass:
                 static = entry.static
                 if entry.seen is None and (static.cutout or (shown and materials)):
                     entry.seen = webgpurays.HitMaterial(static.tail, static.mapping, static.resources)
-                found.append(webgpurays.MovedEntry(static.mesh, bool(static.casts), entry.seen if static.cutout else None, entry.seen if materials else None))
+                found.append(webgpurays.MovedEntry(static.mesh, bool(static.casts), entry.seen if static.cutout else None, entry.seen if materials else None,
+                                                   glows=_tail_glows(static.tail, threshold)))
             for entry, geometry in zip(figures, geometries, strict=True):
                 static = entry.static
                 if entry.seen is None and static.cutout:
@@ -5096,7 +5123,10 @@ class WebGPUPass:
         self.stats.instances += len(group)
         if group.casts:
             worlds, joints = group.casters()
-            self._crowd_casters.append(_CasterBatch(first.mesh, worlds, joints, group.boxes, first.skin, group.poses()))
+            emissive = np.ascontiguousarray(group.tails[:, 16:28]).view(np.float32) if group.tails.shape[1] >= 28 else None
+            if emissive is not None and not group.all_cast:
+                emissive = emissive[group.casting]
+            self._crowd_casters.append(_CasterBatch(first.mesh, worlds, joints, group.boxes, first.skin, group.poses(), emissive))
 
     def record_crowds(self, device: Device, shapes: list) -> None:
         """Keep the crowds :meth:`crowd_batches` just drew as columns, where every figure of them is one a frame need ask nothing of again.
@@ -5171,7 +5201,8 @@ class WebGPUPass:
             self._crowd_casters.append(_CasterBatch(
                 first.mesh, np.asarray([matrix for _shape, _static, matrix, _path in members], dtype=np.float64),
                 np.asarray(joints, dtype=np.float32) if first.skin is not None else None, local, first.skin,
-                tuple(static.skin.skin_version for static in statics) if first.skin is not None else None))
+                tuple(static.skin.skin_version for static in statics) if first.skin is not None else None,
+                np.array([np.frombuffer(static.tail, np.float32, 3, 16) for static in statics]) if len(first.tail) >= 28 else None))
 
     @staticmethod
     def draws_nothing(shape: Any) -> bool:

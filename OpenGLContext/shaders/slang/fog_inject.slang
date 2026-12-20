@@ -37,7 +37,7 @@ float light_visibility(uint index, Light light, float3 eye, float3 toward, float
     ray.TMax = max(away - fog.reach.x, 0.0);
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | ALPHA_RAY_FLAGS> query;
     // The rays are jittered samples of a cell that the history averages: they meet what the rays that are samples of an estimate do (_ray_alpha.slang).
-    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, THINNED_CASTS, ray);
+    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, light_casts(light, THINNED_CASTS), ray);
     proceed_masked(query);
     return query.CommittedStatus() == COMMITTED_NOTHING ? 1.0 : 0.0;
 }
@@ -186,7 +186,7 @@ void inject_cells(uint3 group : SV_GroupID, uint3 lane : SV_GroupThreadID) {
             traces = (fog.counts.y & (1u << i)) != 0u;
 #endif
             if (traces) {
-                float away = int(light.kind.x + 0.5) == 1 ? fog.reach.y : max(length(light.position.xyz - eye) - SOURCE_CLEARANCE * light.spot.w, 0.0);
+                float away = int(light.kind.x + 0.5) == 1 ? fog.reach.y : length(light.position.xyz - eye);
                 visible = light_visibility(fog.origins[i >> 2u][i & 3u], light, eye, toward, away);
             }
             scattered += radiance * visible * henyey_greenstein(dot(-toward, view), fog.medium.y);

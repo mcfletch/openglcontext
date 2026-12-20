@@ -748,8 +748,12 @@ class LightRecord:
     sampled: bool = False
     #: The radius of the sphere the light is emitted from, in eye-space units; a sampled shadow ray goes to a point of it.
     source_radius: float = 0.0
-    #: Whether a point light lights only the side its direction faces, by the cosine to it, as a glowing panel does; the fourth float of the position.
+    #: Whether a point light lights only the side its direction faces, by the cosine to it, as a glowing panel does: the
+    #: :data:`~OpenGLContext.passes.webgpulights.FACES` flag of the fourth float of the position.
     facing: bool = False
+    #: Whether the light is made from a glowing shape, whose shadow rays meet the casters that do not glow: the
+    #: :data:`~OpenGLContext.passes.webgpulights.GLOWS` flag of the fourth float of the position.
+    glowing: bool = False
 
     @classmethod
     def from_row(cls, row: Any) -> 'LightRecord':
@@ -761,13 +765,13 @@ class LightRecord:
                    direction=(float(values[3, 0]), float(values[3, 1]), float(values[3, 2])),
                    attenuation=(float(values[4, 0]), float(values[4, 1]), float(values[4, 2])), light_range=float(values[4, 3]),
                    beam_width=float(values[5, 0]), cutoff_angle=float(values[5, 1]), sampled=values[5, 2] > 0.5, source_radius=float(values[5, 3]),
-                   facing=values[2, 3] > 0.5)
+                   facing=bool(int(round(values[2, 3])) & 1), glowing=bool(int(round(values[2, 3])) & 2))
 
     def pack(self) -> bytes:
         rows = [
             (float(self.kind), self.intensity, self.radius, self.attenuation_floor),
             (*self.color, self.ambient),
-            (*self.position, 1.0 if self.facing else 0.0),
+            (*self.position, float(self.facing) + 2.0 * float(self.glowing)),
             (*self.direction, 0.0),
             (*self.attenuation, self.light_range),
             (self.beam_width, self.cutoff_angle, 1.0 if self.sampled else 0.0, self.source_radius),
