@@ -77,26 +77,37 @@ def serve(flat: Any, requests: list[ProbeRequest], frames: Sequence[Any], lighti
     that want no depth are drawn together (:meth:`~OpenGLContext.passes.zonepass.ZonesMixin.drawCubeBatch`)
     where the pass can, and the rest a cube at a time.
     """
-    from OpenGLContext.passes.zoneprobes import CaptureTarget, DepthCapture
     waiting = [request for request in requests if not request.settled][:max(1, int(limit))]
     if len(waiting) > 1 and hasattr(flat, 'drawCubeBatch'):
         _serve_together(flat, waiting, frames, lighting)
-    for request in [request for request in waiting if not request.settled]:
-        target = getattr(flat, '_probeTarget', None)
-        if target is None or target.size != request.size:
-            if target is not None:
-                target.release()
-            target = flat._probeTarget = CaptureTarget(request.size)
-        depth = DepthCapture() if request.wants_depth else None
-        try:
-            drawn = flat.drawCubeFaces(target, request.centre, range(6), frames, lighting, False, depth=depth)
-            if not drawn:
+    rest = [request for request in waiting if not request.settled]
+    if not rest:
+        return
+    # The cubes share one fit of the directional shadows about all their centres, drawn once for the frame.
+    with flat.shadowsAround([request.centre for request in rest], frames):
+        for request in rest:
+            if not _serve_one(flat, request, frames, lighting):
                 return
-            request.faces = read_faces(target) / capture_exposure(flat)
-            request.depth = depth
-        except Exception:
-            log.exception('the mirror probe at %r was not captured', request.centre)
-            request.failed = True
+
+
+def _serve_one(flat: Any, request: ProbeRequest, frames: Sequence[Any], lighting: Any) -> bool:
+    """Draw ``request``'s cube under the shadows in force and settle it; False where the pass had nothing to draw from."""
+    from OpenGLContext.passes.zoneprobes import CaptureTarget, DepthCapture
+    target = getattr(flat, '_probeTarget', None)
+    if target is None or target.size != request.size:
+        if target is not None:
+            target.release()
+        target = flat._probeTarget = CaptureTarget(request.size)
+    depth = DepthCapture() if request.wants_depth else None
+    try:
+        if not flat.drawCubeFaces(target, request.centre, range(6), frames, lighting, False, depth=depth, shadows=False):
+            return False
+        request.faces = read_faces(target) / capture_exposure(flat)
+        request.depth = depth
+    except Exception:
+        log.exception('the mirror probe at %r was not captured', request.centre)
+        request.failed = True
+    return True
 
 
 def _serve_together(flat: Any, waiting: list[ProbeRequest], frames: Sequence[Any], lighting: Any) -> None:

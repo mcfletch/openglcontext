@@ -25,6 +25,7 @@ This module has no GL. ``shaders/_probegrid_inc.glsl`` is the same arithmetic fo
 """
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Iterable, Sequence
 from typing import Any, Optional
@@ -39,7 +40,7 @@ __all__ = [
     'LUMINANCE', 'ProbeLayout', 'ProbeSchedule',
     'bake_capture', 'buried_probes', 'chebyshev_visibility', 'cube_directions', 'evaluate', 'irradiance_coefficients', 'project_cube',
     'depth_to_distance', 'project_visibility', 'sample_irradiance', 'sh_basis', 'sh_volume',
-    'specular_normalisation', 'texel_solid_angles', 'visibility_atlas', 'visibility_lookup', 'visibility_tile',
+    'specular_normalisation', 'texel_solid_angles', 'visibility_atlas', 'visibility_lookup', 'visibility_tile', 'visibility_weights',
 ]
 
 #: Texels on a side of a probe's visibility tile, the one-texel border included.
@@ -301,24 +302,33 @@ def _tile_directions() -> np.ndarray:
     return np.asarray(normalcoding.decode(np.stack([x, y], axis=-1).reshape(-1, 2))).reshape(TILE_INTERIOR, TILE_INTERIOR, 3)
 
 
+@functools.lru_cache(maxsize=8)
+def visibility_weights(size: int) -> np.ndarray:
+    """The weight of each texel of a cube of ``size`` texels a face in each texel of a visibility record, ``(36, 6 * size * size)``.
+
+    Solid angle times the cosine to the power 50 between the texel's direction and the record texel's; made once for
+    a size, and not writable, since every probe of that size shares it.
+    """
+    directions = cube_directions(size).reshape(-1, 3)
+    angles = np.broadcast_to(texel_solid_angles(size), (6, size, size)).reshape(-1)
+    tile = _tile_directions().reshape(-1, 3)
+    weights: np.ndarray = np.maximum(tile @ directions.T, 0.0) ** _VISIBILITY_POWER * angles
+    weights /= weights.sum(axis=1, keepdims=True)
+    weights.flags.writeable = False
+    return weights
+
+
 def project_visibility(distances: np.ndarray) -> np.ndarray:
     """A probe's visibility record from the distance to the nearest surface along each texel of a cube.
 
     ``distances`` is ``(6, N, N)``. Returns ``(6, 6, 2)`` by ``[row, column]``: each octahedral texel
     holds the mean distance and the mean squared distance of the cube's texels around its direction,
-    weighted by solid angle and by the cosine to the power 50.
+    weighted by solid angle and by the cosine to the power 50 (:func:`visibility_weights`).
     """
     values = np.asarray(distances, dtype='d')
-    size = values.shape[1]
-    directions = cube_directions(size).reshape(-1, 3)
-    angles = np.broadcast_to(texel_solid_angles(size), (6, size, size)).reshape(-1)
     flat = values.reshape(-1)
-    tile = _tile_directions().reshape(-1, 3)
-    weights = np.maximum(tile @ directions.T, 0.0) ** _VISIBILITY_POWER * angles
-    total = weights.sum(axis=1)
-    mean = (weights @ flat) / total
-    second = (weights @ (flat * flat)) / total
-    return np.stack([mean, second], axis=-1).reshape(TILE_INTERIOR, TILE_INTERIOR, 2)
+    weights = visibility_weights(values.shape[1])
+    return np.stack([weights @ flat, weights @ (flat * flat)], axis=-1).reshape(TILE_INTERIOR, TILE_INTERIOR, 2)
 
 
 def visibility_tile(interior: np.ndarray) -> np.ndarray:
