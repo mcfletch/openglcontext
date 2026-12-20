@@ -1334,6 +1334,7 @@ The line printed for a variant gives the driver's name for its program (``GLSL<n
    $ INTEL_DEBUG=fs MESA_SHADER_CACHE_DISABLE=true python scripts/shader_cost.py --compile plain cutout 2> run.stderr
    $ python scripts/shader_cost.py --intel run.stderr
 
+``--gbuffer`` and ``--clustered`` compile the program of a frame with screen-space passes and of a scene that lists its lights by cell.
 A change to the shader is measured on the hardware in a second a variant, without a scene.
 
 ``--intel`` reads the standard error of a process run with ``INTEL_DEBUG=fs`` and lists each fragment program the driver compiled: the SIMD widths that compiled and those that failed to allocate registers, the instructions,
