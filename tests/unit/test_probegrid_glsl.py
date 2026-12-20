@@ -5,6 +5,9 @@ one per pixel of a float framebuffer, over 3D and 2D textures made from
 :func:`~OpenGLContext.passes.probegrid.sh_volume` and :func:`~OpenGLContext.passes.probegrid.visibility_atlas`,
 and read back against :func:`~OpenGLContext.passes.probegrid.sample_irradiance`.
 """
+import pathlib
+import re
+
 import numpy as np
 import pytest
 from OpenGL import GL
@@ -308,3 +311,13 @@ def test_a_probe_with_no_light_is_not_normalised(program):
     grid, stored, points, normals = _scene(count=4)
     drawn = _drawn(program, grid, stored, None, points, normals, normalise=(0.0, 0.0, 0.0))
     assert drawn[:, 0] == pytest.approx(1.0)
+
+
+def test_the_probe_slots_are_indexed_by_constants_so_they_stay_in_registers():
+    """A slot read at a computed index sends the eight probes to private memory, which costs the lookup about a quarter of its time."""
+    source = (pathlib.Path(probegrid.__file__).parents[1] / 'shaders' / '_probegrid_inc.glsl').read_text()
+    indices = re.findall(r'probeGrid(?:Cell|Weight)\[([^\]]+)\]', source)
+    used = set(indices) - {'8'}                  # the declarations' length
+    assert used and used <= {'slot', *map(str, range(8))}
+    calls = re.findall(r'probeGrid(?:Take|Corner|Add)\((\w+),', source)
+    assert {each for each in calls if not each.isdigit()} <= {'slot', 'corner'}

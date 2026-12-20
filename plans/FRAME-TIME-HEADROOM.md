@@ -2257,3 +2257,13 @@ The table's title names the device, the engine checkout and whether the accelera
 `pyopengl/accelerate` and puts it on `PYTHONPATH`.  An A/B of two engine trees puts the other tree first on `PYTHONPATH`; the title shows which was measured.
 
 With the accelerators, the lane at 3840 by 2160, ladder pinned, flint, GPU idle (3 per cent): Vulkan frame 14.8, CPU 15.0, draw 13.4, GPU 11.2; GL frame 24.1 (serial: `OnDraw` 11.3 plus the wait), CPU 14.2, GPU 14.4.
+
+### Pass 9: the GL probe grid lookup
+
+The kitchen (`oglc-gltf-regression` ResearchKitchen) at 1920 by 1080 on GL, flint, `frame_bench.py scene --grids off,on,tetra --fill 240`: the held scene grid cost 2.2 ms of GPU and 1.9 ms of CPU
+over no grid (GPU median 2.1 off, 4.3 on, 3.5 tetrahedral).  Ablations of the lookup (grid on): no reflected lookup 3.2, no visibility reads 4.1, no coefficient fetches 4.2.  The
+lookup's cost is its arithmetic and not its fetches, and a version that read each probe's coefficients once for the diffuse and the reflected lookups gave 4.4, so it was dropped.
+
+`probeGridDiffuse` kept the eight probes' cells and weights in global arrays indexed by a running count.  Each probe now has a slot written and read by constant index (the eight corners
+and the eight reads are written out), so the compiler holds them in registers.  GPU median, grid on 4.3 to 3.5 ms and tetrahedral 3.5 to 3.1 ms; the answers are the same
+(`tests/unit/test_probegrid_glsl.py` against NumPy).  The p95 of the GPU time stays 17 to 19 ms: it is the capture of one probe, 11.5 to 12 ms, every 8th frame while the grid holds.
