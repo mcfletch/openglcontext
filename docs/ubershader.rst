@@ -609,6 +609,8 @@ comma-separated list compiles just those:
      - The scattering buffer of volume materials.
    * - ``probe-grid``
      - A light-probe grid's coefficients and visibility records (:doc:`probegrid`).
+   * - ``alpha-test``
+     - The ``discard`` of an alpha-masked material and of an unfilled polygon (``USE_ALPHA_TEST``). A fixed program always has it.
 
 A part that is left out of a fixed program draws as if the material did not ask
 for it: a mirror reflects the environment probe, a transmissive surface is
@@ -661,6 +663,11 @@ material and without GL:
        frame needs it, whatever its material. The part needs two fragment
        samplers, and a variant holds it even where the program with every other
        part has none left.
+   * - ``alpha-test``
+     - the appearance's ``alphaMode`` is ``MASK``, or it has ``fillProperties``. A program without it
+       has no ``discard``, and a driver that does the depth test after a shader that may discard
+       shades the fragments a nearer surface covers; the opaque shapes of a scene are drawn by a
+       program that has none.
 
 A shape whose appearance brings a GLSL program of its own (a ``Shader`` node)
 is not drawn by the lit program and needs none of these parts.

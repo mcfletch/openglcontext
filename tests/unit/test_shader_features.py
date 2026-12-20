@@ -116,7 +116,7 @@ class TestTheProgramIsCompiledForTheFeatures:
         program = self.compiled(frozenset({'sheen'}))
         defines = dict(d.replace('#define ', '').split() for d in program._defines[0]
                        if d.startswith('#define USE_'))
-        assert defines == {'USE_CLEARCOAT': '0', 'USE_SHEEN': '1', 'USE_TRANSMISSION': '0'}
+        assert defines == {'USE_CLEARCOAT': '0', 'USE_SHEEN': '1', 'USE_TRANSMISSION': '0', 'USE_ALPHA_TEST': '1'}
 
     def test_the_default_adds_no_lobe_defines(self):
         program = self.compiled(None)

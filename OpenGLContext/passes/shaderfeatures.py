@@ -25,7 +25,7 @@ from typing import Any, Optional
 from vrml import cache, node, protofunctions
 
 from OpenGLContext.passes import shapestate
-from OpenGLContext.scenegraph.physicalmaterial import ChannelMaterial, PhysicalMaterial, side_material
+from OpenGLContext.scenegraph.physicalmaterial import ChannelMaterial, PhysicalMaterial, appearance_alpha, side_material
 from OpenGLContext.scenegraph.shape import Shape
 
 __all__ = [
@@ -46,10 +46,12 @@ log = logging.getLogger(__name__)
 #: ``texture-layers`` an X3D appearance's texture layers and projectors;
 #: ``planar-reflection`` the reflection atlas; ``zone-probes`` a zone's own environment
 #: probe; ``volume-scatter`` the volume scattering buffer; ``probe-grid`` a LightProbeGrid's
-#: coefficients and visibility records.
+#: coefficients and visibility records; ``alpha-test`` the ``discard`` of an alpha-masked
+#: material and of an unfilled polygon, which a program of opaque surfaces does without so that
+#: the depth test runs before the fragment is shaded.
 SHADER_FEATURES: tuple[str, ...] = (
     'clearcoat', 'sheen', 'transmission', 'extension-textures', 'texture-layers',
-    'planar-reflection', 'zone-probes', 'volume-scatter', 'probe-grid')
+    'planar-reflection', 'zone-probes', 'volume-scatter', 'probe-grid', 'alpha-test')
 
 #: The ``shaderFeatures`` value that has each shape drawn with a program holding the parts it needs.
 AUTOMATIC = 'auto'
@@ -139,12 +141,12 @@ def appearance_needs(appearance: Any) -> frozenset[str]:
 def _depend_on_needs(holder: Any, appearance: Any) -> None:
     """Make ``holder`` clear when what :func:`compute_needs` read from ``appearance`` is set
 
-    The appearance's three fields that say what it is drawn with, those of them its node
+    The appearance's fields that say what it is drawn with, those of them its node
     declares, and each material's fields, which the material watches for all its readers
     at once.
     """
     declared = {field.name for field in protofunctions.getFields(appearance)}
-    for name in ('material', 'backMaterial', 'texture'):
+    for name in ('material', 'backMaterial', 'texture', 'alphaMode', 'fillProperties'):
         if name in declared:
             holder.depend(appearance, name)
     for name in ('material', 'backMaterial'):
@@ -168,6 +170,8 @@ def compute_needs(appearance: Any) -> frozenset[str]:
     if not appearance or getattr(appearance, 'bringsProgram', False):
         return frozenset()
     needed: set[str] = set()
+    if appearance_alpha(appearance)[0] == 'MASK' or getattr(appearance, 'fillProperties', None):
+        needed.add('alpha-test')
     layered = is_layered(getattr(appearance, 'texture', None))
     materials = [side_material(appearance)]
     back = side_material(appearance, back=True)

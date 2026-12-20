@@ -2,6 +2,10 @@
 // whether the polygon is filled. OpenGLContext.scenegraph.drawproperties
 // reads the node into these uniforms.
 
+#ifndef USE_ALPHA_TEST
+#define USE_ALPHA_TEST 1
+#endif
+
 uniform int hatchStyle;      // 0: none; 1 to 6 are ISO/IEC 9973's first six
 uniform vec3 hatchColor;
 uniform bool unfilled;       // FillProperties.filled false
@@ -34,8 +38,10 @@ bool x3dHatch(out vec4 color) {
     if (hatchStyle > 0 && onHatch(floor(gl_FragCoord.xy))) {
         return true;
     }
+#if USE_ALPHA_TEST
     if (unfilled) {
         discard;
     }
+#endif
     return false;
 }
