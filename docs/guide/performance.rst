@@ -263,7 +263,34 @@ offscreen, at 1920 by 1080 and 3840 by 2160, with the quality ladder pinned and 
 
 ``--town`` names a baked 3D Tiles town: a folder holding ``tileset.json`` and ``cameras.json``, which maps a camera's name to ``{"eye": [x, y, z], "target": [x, y, z]}``.
 ``$OPENGLCONTEXT_BENCH_TOWN`` supplies it where the option is absent. The cameras are ``lane``, ``ring``, ``fields``, ``wood`` and ``hearth``
-(``--cameras``). Two machines compare only if they draw the same baked folder, so a folder is copied between them and not baked again.
+(``--cameras``). Two machines compare only if they draw the same bytes. The run's header prints the first 12 digits of the SHA-256 of the town's ``tileset.json``, and
+``frame_bench.py manifest`` compares a whole folder with a manifest.
+
+.. _guide-performance-bench-town:
+
+Baking the hero town
+^^^^^^^^^^^^^^^^^^^^
+
+The hero town is the gate lane of ``openglcontext-towns``, branch ``hero-night`` at commit ``6b63a0a``. A bake of one commit gives the same bytes on every run, whatever the hash seed or the
+number of processes, when it reads the same texture files. The texture files are not all downloadable: 363 of the 960 the bake looks at are pictures made for the hero buildings, so they travel
+as one archive, ``towns-textures-hero.tar`` (960 files, 276,604,496 bytes, SHA-256 ``40897525cb13006e220d24af98ca7e4830f17f983dc9d4b6908adf57b7294ce2``).
+
+.. code-block:: console
+
+   $ git clone -b hero-night https://github.com/mcfletch/openglcontext-towns && git -C openglcontext-towns checkout 6b63a0a
+   $ pip install numpy pillow opengl_extrusions                 # what the generator imports besides the engine
+   $ mkdir textures && tar -C textures -xf towns-textures-hero.tar
+   $ python scripts/frame_bench.py manifest textures --check towns-textures-hero.manifest
+   $ export PYTHONPATH=<engine checkout>:<PyOpenGL checkout>:<PyOpenGL checkout>/accelerate:openglcontext-towns/src
+   $ export OPENGLCONTEXT_TOWNS_TEXTURES=$PWD/textures
+   $ python -m openglcontext_towns.herotown.cli slice town            # 80 to 100 s on a 32-thread desktop; writes town/
+   $ python scripts/frame_bench.py manifest town --check slice-6b63a0a.manifest
+
+A correct bake is 208 files and 615,539,904 bytes, and ``tileset.json`` is 7,517 bytes with SHA-256 ``ed9769594ca3e462f87152b19ba99da6a02c77f5806fca4df52931b0e55afebf``. ``--check`` names each
+file whose bytes differ, are missing or are extra. The manifests are text files with a line ``sha256  size  path`` for each file. The Pillow, NumPy and engine versions go into the bytes of
+a PNG, a JPEG and a glTF writer's output, so a difference that ``--check`` names is the first thing to read with ``pip list``.
+
+Then ``python scripts/frame_bench.py town --town town``.
 
 The scene is drawn with the settings of the hero town's slice view: volumetric fog, weather, bloom, ray occlusion, screen-space reflections, and temporal upscaling from half the size.
 A pinned ladder sets ``OPENGLCONTEXT_QUALITY_TARGET_MS=100``, so the ladder keeps the full render scale and every option. A free ladder leaves the target at 15 ms, and the
@@ -302,6 +329,14 @@ own offscreen window system. GL draws through EGL on Linux with no display and t
 
 The crowd is ``tests/helpers/_crowd_street_harness.py``: 120 m of lamp-lit lane between two rows of houses, 60 lamps, a moon, and a population of walking and standing figures. The harness takes
 ``slice=1 ladder=1`` from the command. Its other options (``lamps=``, ``length=``, ``without=``) are in its docstring.
+
+A glTF research scene is timed with ``scene``, which draws it as ``oglc-gltf-regression`` does (``--scenes``, default ``ResearchKitchen``) and, on GL, with the engine's scene probe grid
+off, on or on with four probes a lookup (``--grids off,on,tetra``). A grid starts empty and fills a few probes a frame: ``--fill SECONDS`` waits at most that long for it to hold every
+probe before timing, and the row's ``drawn`` column then gives the seconds it took and the milliseconds a capture cost. Vulkan has no scene grid, so it gets one case a scene.
+
+.. code-block:: console
+
+   $ python scripts/frame_bench.py scene --apis gl --sizes 1920x1080 --grids off,on,tetra --fill 240
 
 .. _guide-performance-cpu:
 

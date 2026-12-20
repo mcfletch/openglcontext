@@ -54,6 +54,7 @@ import argparse
 import contextlib
 import dataclasses
 import functools
+import hashlib
 import itertools
 import json
 import os
@@ -113,23 +114,33 @@ class Case:
     #: The camera's name for a town, the figure count for a crowd.
     subject: str
     passes: bool = False
+    #: For a scene, whether the engine's scene probe grid is ``off``, ``on`` or ``tetra`` (on, with four probes a lookup); else empty.
+    variant: str = ''
 
     def label(self) -> str:
-        return '%s %s %s %s %s%s' % (self.kind, self.api, self.size, self.ladder, self.subject, ' passes' if self.passes else '')
+        return '%s %s %s %s %s%s%s' % (self.kind, self.api, self.size, self.ladder, self.subject, '/' + self.variant if self.variant else '',
+                                       ' passes' if self.passes else '')
+
+    @property
+    def name(self) -> str:
+        """What a table row calls the case: the subject, and the grid variant of a scene."""
+        return self.subject + ('/' + self.variant if self.variant else '')
 
 
-def matrix(kind: str, *, apis: Sequence[str], sizes: Sequence[str], ladders: Sequence[str], subjects: Sequence[str], passes: bool = False) -> list[Case]:
+def matrix(kind: str, *, apis: Sequence[str], sizes: Sequence[str], ladders: Sequence[str], subjects: Sequence[str], passes: bool = False,
+           variants: Sequence[str] = ('',)) -> list[Case]:
     """The cases of a run: one for each API, size, ladder setting and subject, and a second with ``passes`` for each where it asks.
 
+    A ``variant`` (the scene probe grid's setting) applies to the GL cases only: the Vulkan device pass has no scene grid, so its cases have none.
     The order keeps what is compared together side by side: the APIs of a size and ladder setting are consecutive, and so are the
     subjects of an API, so one table of a size and a ladder setting is printed whole before the next.
     """
     cases: list[Case] = []
     for size, ladder, api in itertools.product(sizes, ladders, apis):
-        for subject in subjects:
-            cases.append(Case(kind, api, size, ladder, str(subject)))
+        for subject, variant in itertools.product(subjects, variants if api == 'gl' else ('',)):
+            cases.append(Case(kind, api, size, ladder, str(subject), variant=variant))
             if passes:
-                cases.append(Case(kind, api, size, ladder, str(subject), passes=True))
+                cases.append(Case(kind, api, size, ladder, str(subject), passes=True, variant=variant))
     return cases
 
 
@@ -264,7 +275,7 @@ def table(rows: Iterable[Mapping[str, Any]]) -> str:
     """The rows of one size and ladder setting as text: a line each, the cameras (or figure counts) by API."""
     lines = ['%-8s %-7s %7s %7s %7s %7s %7s %7s  %s' % ('subject', 'api', 'frame', 'cpu', 'draw', 'gpu', 'gpu p95', 'bound', 'drawn')]
     for row in rows:
-        drawn = ', '.join('%s %s' % (name, row[name]) for name in ('shapes', 'draws', 'rung') if row.get(name) is not None)
+        drawn = ', '.join('%s %s' % (name, row[name]) for name in ('shapes', 'draws', 'rung', 'fill_s', 'capture_ms') if row.get(name) is not None)
         lines.append('%-8s %-7s %s  %s' % (row['subject'], row['api'], ' '.join(cell(row, key) for key in
                                                                                 ('frame_ms', 'cpu_ms', 'draw_ms', 'gpu_ms', 'gpu_p95_ms', 'bound_ms')), drawn))
     return '\n'.join(lines)
@@ -302,8 +313,9 @@ def worker_command(case: Case, options: argparse.Namespace) -> list[str]:
         harness = os.path.join(os.path.dirname(os.path.dirname(here)), 'tests', 'helpers', '_crowd_street_harness.py')
         return [sys.executable, harness, case.api, case.subject, str(options.crowd_frames), 'size=' + case.size, 'slice=1', 'ladder=1',
                 'lamps=%d' % options.lamps]
-    spec = {'town': options.town, 'camera': case.subject, 'size': case.size, 'api': case.api, 'settle': options.settle,
-            'seconds': options.seconds, 'minimum': options.min_frames, 'passes': case.passes}
+    spec = {'kind': case.kind, 'town': options.town, 'camera': case.subject, 'size': case.size, 'api': case.api, 'settle': options.settle,
+            'seconds': options.seconds, 'minimum': options.min_frames, 'passes': case.passes, 'variant': case.variant,
+            'fill': options.fill if case.kind == 'scene' else 0.0}
     return [sys.executable, here, '--worker', json.dumps(spec)]
 
 
@@ -313,6 +325,8 @@ def run_case(case: Case, options: argparse.Namespace) -> dict[str, Any]:
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     # The checkout this script is in is the last on the path, so a PYTHONPATH naming another engine checkout measures that one.
     environment['PYTHONPATH'] = os.pathsep.join(filter(None, [environment.get('PYTHONPATH', ''), here, os.path.join(here, 'tests')]))
+    if case.kind == 'scene':
+        environment.update(scene_environment(case.variant))
     command = worker_command(case, options)
     with held(options.lock):
         busy = quiet_gpu(options.busy_wait)
@@ -329,9 +343,14 @@ def run_case(case: Case, options: argparse.Namespace) -> dict[str, Any]:
         report = {'error': 'exit %d: %s' % (done.returncode, ' | '.join(tail))}
     if case.kind == 'crowd' and 'error' not in report:
         report = crowd_row(report)
-    report.update({'case': dataclasses.asdict(case), 'subject': case.subject, 'api': case.api, 'size': case.size, 'ladder': case.ladder,
+    report.update({'case': dataclasses.asdict(case), 'subject': case.name, 'api': case.api, 'size': case.size, 'ladder': case.ladder,
                    'gpu_busy_before': busy, 'seconds_taken': round(time.monotonic() - started, 1)})
     return report
+
+
+def scene_environment(variant: str) -> dict[str, str]:
+    """The environment that turns the engine's scene probe grid on (``on``, ``tetra``) or off (anything else)."""
+    return {'OPENGLCONTEXT_SCENE_PROBE_GRID': '1' if variant in ('on', 'tetra') else '0'}
 
 
 def crowd_row(report: Mapping[str, Any]) -> dict[str, Any]:
@@ -343,6 +362,63 @@ def crowd_row(report: Mapping[str, Any]) -> dict[str, Any]:
     row['cpu_ms'] = round(cpu, 2)
     row['bound_ms'] = round(max(cpu, row['gpu_ms']), 2) if row['gpu_ms'] is not None else None
     return row
+
+
+def file_digests(folder: str) -> list[tuple[str, int, str]]:
+    """``(relative path, size in bytes, sha256)`` of every file under ``folder``, sorted by path, with ``/`` between the parts of a path."""
+    found = []
+    for base, _folders, names in os.walk(folder):
+        for name in names:
+            path = os.path.join(base, name)
+            digest = hashlib.sha256()
+            with open(path, 'rb') as handle:
+                for block in iter(lambda: handle.read(1 << 20), b''):
+                    digest.update(block)
+            found.append((os.path.relpath(path, folder).replace(os.sep, '/'), os.path.getsize(path), digest.hexdigest()))
+    return sorted(found)
+
+
+def manifest_text(digests: Sequence[tuple[str, int, str]]) -> str:
+    """The manifest of a folder: a line a file, ``sha256  size  path``."""
+    return ''.join('%s  %10d  %s\n' % (digest, size, path) for path, size, digest in digests)
+
+
+def manifest_differences(expected: str, digests: Sequence[tuple[str, int, str]]) -> list[str]:
+    """What differs between a manifest's text and the files of a folder: a line a file that is missing, extra or has other bytes."""
+    wanted = {}
+    for line in expected.splitlines():
+        digest, size, path = line.split(None, 2)
+        wanted[path] = (int(size), digest)
+    found = {path: (size, digest) for path, size, digest in digests}
+    problems = ['missing: %s' % path for path in sorted(wanted.keys() - found.keys())]
+    problems += ['extra: %s' % path for path in sorted(found.keys() - wanted.keys())]
+    problems += ['differs: %s (%d bytes, wanted %d)' % (path, found[path][0], wanted[path][0]) for path in sorted(found.keys() & wanted.keys())
+                 if found[path] != wanted[path]]
+    return problems
+
+
+def manifest_command(options: argparse.Namespace) -> int:
+    """``manifest FOLDER``: print the manifest of a folder, write it to ``--write``, or compare it with ``--check``; 1 where it differs."""
+    digests = file_digests(options.folder)
+    total = sum(size for _path, size, _digest in digests)
+    if options.check:
+        problems = manifest_differences(Path(options.check).read_text(encoding='utf-8'), digests)
+        print('\n'.join(problems[:50] + (['... %d more' % (len(problems) - 50)] if len(problems) > 50 else [])))
+        print('%d files, %d bytes: %s' % (len(digests), total, 'differs from ' + options.check if problems else 'the same as ' + options.check))
+        return 1 if problems else 0
+    text = manifest_text(digests)
+    if options.write:
+        Path(options.write).write_text(text, encoding='utf-8')
+        print('%d files, %d bytes written to %s' % (len(digests), total, options.write))
+    else:
+        print(text, end='')
+    return 0
+
+
+def town_digest(folder: Optional[str]) -> str:
+    """The first 12 hexadecimal digits of the SHA-256 of a town's ``tileset.json``, which names the bake; empty where there is none."""
+    path = os.path.join(folder or '', 'tileset.json')
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12] if folder and os.path.exists(path) else ''
 
 
 def provenance(report: Mapping[str, Any]) -> str:
@@ -364,6 +440,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if arguments[:1] == ['--worker']:
         return worker(json.loads(arguments[1]))
     options = parser().parse_args(arguments)
+    if options.command == 'manifest':
+        return manifest_command(options)
     options.town = options.town or os.environ.get('OPENGLCONTEXT_BENCH_TOWN')
     if options.quick:
         options.settle, options.seconds, options.crowd_frames, options.min_frames = 6.0, 4.0, 20, 10
@@ -373,6 +451,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print('a town is needed: --town DIR or $OPENGLCONTEXT_BENCH_TOWN (a folder with tileset.json and cameras.json)', file=sys.stderr)
             return 2
         cases += matrix('town', apis=options.apis, sizes=options.sizes, ladders=options.ladders, subjects=options.cameras, passes=options.passes)
+    if options.command == 'scene':
+        cases += matrix('scene', apis=options.apis, sizes=options.sizes, ladders=['pinned'], subjects=options.scenes, passes=options.passes,
+                        variants=options.grids)
     if options.command in ('crowd', 'all'):
         cases += matrix('crowd', apis=options.apis, sizes=options.sizes, ladders=options.ladders, subjects=[str(n) for n in options.figures])
     if options.list:
@@ -380,6 +461,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(case.label())
         return 0
     print('frame_bench: %s; %d measurements; settle %.0f s, %.0f s timed' % (describe_machine(), len(cases), options.settle, options.seconds), flush=True)
+    if options.town:
+        print('town %s, tileset.json sha256 %s' % (options.town, town_digest(options.town) or 'missing'), flush=True)
     failures = 0
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for case in cases:
@@ -410,7 +493,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 def parser() -> argparse.ArgumentParser:
     """The command line."""
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=('town', 'crowd', 'all'), help='the hero town, the crowd street, or both')
+    parser.add_argument('command', choices=('town', 'crowd', 'scene', 'all', 'manifest'),
+                        help='the hero town, the crowd street, research scenes, the town and the crowd, or the manifest of a baked folder')
+    parser.add_argument('folder', nargs='?', help='manifest: the folder to describe')
+    parser.add_argument('--write', help='manifest: write the manifest to this file')
+    parser.add_argument('--check', help='manifest: compare the folder with the manifest in this file')
+    parser.add_argument('--scenes', type=csv, default=['ResearchKitchen'], help='the glTF research scenes of the scene command (default %(default)s)')
+    parser.add_argument('--grids', type=csv, default=['off', 'on'], help='the scene probe grid of GL scenes: off, on, tetra (default off,on)')
+    parser.add_argument('--fill', type=float, default=0.0, help='scene command: seconds to wait at most for the probe grid to settle before timing (default none)')
     parser.add_argument('--town', help='a baked town: a folder with tileset.json and cameras.json (default $OPENGLCONTEXT_BENCH_TOWN)')
     parser.add_argument('--apis', type=csv, default=APIS, help='comma list of gl, vulkan (default both)')
     parser.add_argument('--sizes', type=csv, default=SIZES, help='comma list of WIDTHxHEIGHT (default %s)' % ','.join(SIZES))
@@ -440,32 +530,81 @@ def csv(text: str) -> list[str]:
 # ---------------------------------------------------------------------------------------------------------------------------------
 # The worker: one town camera, in the process that draws it.
 
+def scene_arguments(name: str, size: str) -> list[str]:
+    """The ``oglc-view`` arguments that draw the research scene ``name`` as the glTF regression does, and the environment it sets."""
+    from OpenGLContext.bin import gltf_regression
+    from OpenGLContext.loaders import gltf_demos
+    scene = gltf_demos.scene_for(name)
+    model = gltf_regression.pack_model(scene)
+    if model is None:
+        raise SystemExit('the research scene %s is not on this machine' % name)
+    camera = scene.camera_ids()[0]
+    arguments = [model, '--no-physics', '--size', size, '--background', scene.capture_background]
+    if not scene.shadows:
+        arguments.append('--no-shadows')
+    if camera is None:
+        arguments += ['--no-cameras', '--no-rotate', '--yaw', repr(scene.yaw), '--elevation', repr(scene.elevation), '--tilt', repr(scene.tilt),
+                      '--margin', repr(scene.margin)]
+    else:
+        arguments += ['--camera', str(camera), '--no-rotate']
+    if scene.capture_background == 'cube':
+        environment, intensity = gltf_regression._environment_for(scene)
+        if environment:
+            arguments += ['--environment', environment, '--ibl-intensity', intensity]
+    if scene.exposure is not None:
+        arguments += ['--exposure', repr(float(scene.exposure))]
+    if scene.lights:
+        arguments += ['--lights', scene.lights]
+    if scene.sun_light:
+        arguments.append('--sun-light')
+    if scene.tone_mapping:
+        os.environ['OPENGLCONTEXT_TONE_MAPPING'] = scene.tone_mapping
+    os.environ.setdefault('OPENGLCONTEXT_BLOOM', '1' if getattr(scene, 'bloom', False) else '0')
+    return arguments
+
+
 def worker(spec: Mapping[str, Any]) -> int:
-    """Draw the town from a camera, time the frames after the settle and print the report line.  Does not return where it succeeds."""
+    """Draw the town from a camera or a research scene, time the frames after the settle and print the report line.  Does not return where it succeeds."""
     import importlib
 
     import numpy as np
-    folder = str(spec['town'])
-    with open(os.path.join(folder, 'cameras.json'), encoding='utf-8') as handle:
-        cameras = json.load(handle)
-    if spec['camera'] not in cameras:
-        print('no camera %r in %s; it has %s' % (spec['camera'], folder, ', '.join(cameras)), file=sys.stderr)
-        return 2
-    pose = cameras[spec['camera']]
     api = str(spec['api'])
     settle, length, stamped = float(spec['settle']), float(spec['seconds']), bool(spec['passes'])
-    minimum = int(spec['minimum'])
+    minimum, fill = int(spec['minimum']), float(spec.get('fill') or 0.0)
     width, height = parse_size(str(spec['size']))
+    scene = spec.get('kind') == 'scene'
+    if scene:
+        view_arguments = scene_arguments(str(spec['camera']), str(spec['size']))
+    else:
+        folder = str(spec['town'])
+        with open(os.path.join(folder, 'cameras.json'), encoding='utf-8') as handle:
+            cameras = json.load(handle)
+        if spec['camera'] not in cameras:
+            print('no camera %r in %s; it has %s' % (spec['camera'], folder, ', '.join(cameras)), file=sys.stderr)
+            return 2
+        pose = cameras[spec['camera']]
+        view_arguments = [os.path.join(folder, 'tileset.json'), '--eye=' + ','.join(map(str, pose['eye'])), '--look-at=' + ','.join(map(str, pose['target']))]
 
     import OpenGLContext
     from OpenGLContext.bin import view
     from OpenGLContext.context import Context
+    from OpenGLContext.passes import renderpass
     from OpenGLContext.processexit import flush_and_exit
     from OpenGLContext.viewer.options import ViewerOptions
     named = ViewerOptions.window
     ViewerOptions.window = lambda self: {**named(self), 'windowsystem': 'offscreen', 'size': (width, height), 'fullscreen': False}  # type: ignore[method-assign]  # the bench swaps the method on the class
     # The measurement draws every frame whether or not anything moved.
     Context.wantsMoreFrames = lambda self, *a: True  # type: ignore[method-assign]  # the bench swaps the method on the class
+    if spec.get('variant') == 'tetra':
+        from OpenGLContext.passes import scenegrid
+        laid = scenegrid.SceneGrid.grid_for
+
+        def tetrahedral(self: Any, box: Any) -> Any:
+            node = laid(self, box)
+            if node is not None:
+                node.interpolation = 'TETRAHEDRAL'
+            return node
+        scenegrid.SceneGrid.grid_for = tetrahedral  # type: ignore[method-assign]  # the bench swaps the method on the class
 
     totals: dict[str, list[float]] = {}
 
@@ -494,6 +633,9 @@ def worker(spec: Mapping[str, Any]) -> int:
             print('stage %s is not measured: %s' % (stage, failure), file=sys.stderr)
 
     start: list[Optional[float]] = [None]
+    #: When timing starts: after ``settle`` seconds, or where the scene probe grid is asked to fill first, once it holds.
+    timing_from: list[Optional[float]] = [None]
+    fills: dict[str, Any] = {}
     ends: list[float] = []
     draws: list[float] = []
     rows: list[dict[str, tuple[float, int]]] = []
@@ -507,7 +649,13 @@ def worker(spec: Mapping[str, Any]) -> int:
         now = time.perf_counter()
         if start[0] is None:
             start[0] = now
-        timing = now - start[0] > settle
+        if timing_from[0] is None:
+            if fill <= 0.0:
+                timing_from[0] = now + settle
+            elif _grid_held(renderpass.current_pass(), fills) or now - start[0] > fill:
+                fills['fill_s'] = round(now - start[0], 1) if fills.get('held') else None
+                timing_from[0] = now + settle
+        timing = timing_from[0] is not None and now >= timing_from[0]
         before = {key: tuple(value) for key, value in totals.items()} if timing else {}
         hooks.before(self, timing)
         result = inner_draw(self, *args, **named_arguments)
@@ -518,21 +666,34 @@ def worker(spec: Mapping[str, Any]) -> int:
             draws.append((end - now) * 1000.0)
             cpu_marks.append(time.process_time())
             rows.append({key: (totals[key][0] - before[key][0], int(totals[key][1] - before[key][1])) for key in totals})
-            if end - start[0] > settle + length and len(ends) > minimum:
+            if end - timing_from[0] > length and len(ends) > minimum:
                 intervals = [(b - a) * 1000.0 for a, b in zip(ends, ends[1:], strict=False)]
                 summary = summarise(frames=intervals, draws=draws[1:], cpu_seconds=cpu_marks[-1] - cpu_marks[0] if len(cpu_marks) > 1 else 0.0, gpu=gpu)
                 stats = self.renderStats
                 summary.update({'accelerate': _accelerated(), 'engine': os.path.dirname(os.path.dirname(os.path.abspath(OpenGLContext.__file__))),
-                                'gpu': hooks.device_name(self), 'shapes': stats.shapes, 'draws': stats.draws, 'rung': stats.qualityRung, 'stages': stage_medians(rows),
+                                **fills, 'gpu': hooks.device_name(self), 'shapes': stats.shapes, 'draws': stats.draws, 'rung': stats.qualityRung, 'stages': stage_medians(rows),
                                 'gpu_passes': {name: round(float(np.median(values)), 3) for name, values in passes.items()}})
                 print(REPORT + json.dumps(summary), flush=True)
                 flush_and_exit(0)
         return result
 
     Context.OnDraw = on_draw  # type: ignore[method-assign]  # the bench swaps the method on the class
-    view.main([os.path.join(folder, 'tileset.json'), '--api', api, '--eye=' + ','.join(map(str, pose['eye'])),
-               '--look-at=' + ','.join(map(str, pose['target']))])
+    view.main([*view_arguments, '--api', api])
     return 0
+
+
+def _grid_held(flat: Any, found: dict[str, Any]) -> bool:
+    """Whether the frame's recaptured probe grids have settled; ``found`` takes the probes, the capture cost and rate of the grids."""
+    if flat is None or not hasattr(flat, 'recapturedGrids'):
+        return False
+    updaters = (getattr(flat, '_probeUpdaters', None) or {}).values()
+    if not flat.recapturedGrids() or not updaters:
+        return False
+    found.update({'probes': sum(len(each._live) for each, _waiting in updaters),
+                  'capture_ms': round(max((each._cost or 0.0) for each, _waiting in updaters) * 1000.0, 2),
+                  'capture_rate': max(each.rate for each, _waiting in updaters)})
+    found['held'] = all(each.holding for each, _waiting in updaters)
+    return bool(found['held'])
 
 
 def _accelerated() -> bool:
