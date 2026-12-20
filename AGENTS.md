@@ -2093,7 +2093,7 @@ no toolkit to ask.
 Key test files:
 
 - `tests/tutorials/scenegraph/particles_simple.py` - Particle system (PointSet with colors/textures)
-- `tests/nurbssurface.py` - NURBS with per-vertex colors
+- `tests/tutorials/scenegraph/nurbsobject.py` - NURBS with per-vertex colors
 - `tests/shader_*.py` - Shader-specific tests
 - `tests/lighting_*.py` - Lighting model tests
 
