@@ -75,10 +75,11 @@ def serve(flat: Any, requests: list[ProbeRequest], frames: Sequence[Any], lighti
 
     A request is settled either way: its faces, or ``failed`` where drawing raised. Requests of one size
     are drawn together (:meth:`~OpenGLContext.passes.zonepass.ZonesMixin.drawCubeBatch`), their depth read
-    from the same tiles, where the pass can, and the rest a cube at a time.
+    from the same tiles, where the pass can, and the rest a cube at a time.  A request alone is drawn the
+    way it would be drawn with others, so a probe captured again compares with what it held.
     """
     waiting = [request for request in requests if not request.settled][:max(1, int(limit))]
-    if len(waiting) > 1 and hasattr(flat, 'drawCubeBatch'):
+    if waiting and hasattr(flat, 'drawCubeBatch'):
         _serve_together(flat, waiting, frames, lighting)
     rest = [request for request in waiting if not request.settled]
     if not rest:
