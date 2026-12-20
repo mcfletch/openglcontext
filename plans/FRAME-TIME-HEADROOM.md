@@ -2267,3 +2267,13 @@ lookup's cost is its arithmetic and not its fetches, and a version that read eac
 `probeGridDiffuse` kept the eight probes' cells and weights in global arrays indexed by a running count.  Each probe now has a slot written and read by constant index (the eight corners
 and the eight reads are written out), so the compiler holds them in registers.  GPU median, grid on 4.3 to 3.5 ms and tetrahedral 3.5 to 3.1 ms; the answers are the same
 (`tests/unit/test_probegrid_glsl.py` against NumPy).  The p95 of the GPU time stays 17 to 19 ms: it is the capture of one probe, 11.5 to 12 ms, every 8th frame while the grid holds.
+
+### Pass 9: the hero town bake on another machine
+
+The Windows worker's bake of 6b63a0a had 204 files and 602,216,269 bytes.  Three causes, found by baking on flint with each input taken away (one bake is 82 s):
+
+- The four grass cards of the meadow come from `$OPENGLCONTEXT_TOWNS_TREES`, or the forest demo's assets; with neither the bake has no grass and says nothing.  A flint bake with an empty trees folder is 204 files, 602,220,741 bytes, with the same seven tiles smaller (`deep-road` 17.7 MB against 25.1, `road`, `land`, `fields-*`) as on Windows.  A trees folder of just the four cards gives the 208-file town.  `towns-grass-cards.tar` carries them.  openglcontext-towns 4b26768 makes `slice` refuse to run without them.
+- `atomicfiles.write_text` wrote text mode, so Windows had CRLF in `tileset.json` (477 lines: 7,517 + 477 = 7,994) and `cameras.json` (157 lines: 1,376 + 157 = 1,533).  Engine 7db2041f writes the bytes.
+- The plants folder and the component cache are not inputs of the slice (bakes without them are byte-identical).
+
+Not yet explained: `flame_sheet.png` and a few small files that differed on Windows beyond these.

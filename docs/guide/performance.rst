@@ -279,16 +279,24 @@ as one archive, ``towns-textures-hero.tar`` (960 files, 276,604,496 bytes, SHA-2
 
    $ git clone -b hero-night https://github.com/mcfletch/openglcontext-towns && git -C openglcontext-towns checkout 6b63a0a
    $ pip install numpy pillow opengl_extrusions                 # what the generator imports besides the engine
-   $ mkdir textures && tar -C textures -xf towns-textures-hero.tar
+   $ mkdir textures trees && tar -C textures -xf towns-textures-hero.tar && tar -C trees -xf towns-grass-cards.tar
    $ python scripts/frame_bench.py manifest textures --check towns-textures-hero.manifest
+   $ python scripts/frame_bench.py manifest trees --check towns-grass-cards.manifest
    $ export PYTHONPATH=<engine checkout>:<PyOpenGL checkout>:<PyOpenGL checkout>/accelerate:openglcontext-towns/src
-   $ export OPENGLCONTEXT_TOWNS_TEXTURES=$PWD/textures
+   $ export OPENGLCONTEXT_TOWNS_TEXTURES=$PWD/textures OPENGLCONTEXT_TOWNS_TREES=$PWD/trees
    $ python -m openglcontext_towns.herotown.cli slice town            # 80 to 100 s on a 32-thread desktop; writes town/
    $ python scripts/frame_bench.py manifest town --check slice-6b63a0a.manifest
 
+The meadow's four grass cards (``grass_medium_*_card.png``, CC0, 818,082 bytes; ``towns-grass-cards.tar`` has SHA-256 ``fe366e0dc08edac2fec455d94536deff61231fdbe5b9bb2ad8723a88c37ffbfb``) are read from
+``$OPENGLCONTEXT_TOWNS_TREES``, or where it is not set from the assets of the ``openglcontext_forest_demo`` package, which an engine-only machine does not have. A bake without them has 204 files and
+602,220,741 bytes, with no grass textures and smaller ``land``, ``road``, ``deep-road`` and ``fields-*`` tiles, and says nothing; from openglcontext-towns ``4b26768`` ``slice`` refuses to run
+without them (``--trees DIR`` names the folder, ``--allow-missing-inputs`` bakes without). The plants folder (``$OPENGLCONTEXT_TOWNS_PLANTS``) and the component cache
+(``$OPENGLCONTEXT_TOWNS_COMPONENTS``, 31 GB on flint) do not change the slice: bakes with no plants and with an empty component cache are the same bytes.
+
 A correct bake is 208 files and 615,539,904 bytes, and ``tileset.json`` is 7,517 bytes with SHA-256 ``ed9769594ca3e462f87152b19ba99da6a02c77f5806fca4df52931b0e55afebf``. ``--check`` names each
 file whose bytes differ, are missing or are extra. The manifests are text files with a line ``sha256  size  path`` for each file. The Pillow, NumPy and engine versions go into the bytes of
-a PNG, a JPEG and a glTF writer's output, so a difference that ``--check`` names is the first thing to read with ``pip list``.
+a PNG, a JPEG and a glTF writer's output, so a difference that ``--check`` names is the first thing to read with ``pip list``. Before engine commit ``7db2041f``, Windows wrote ``tileset.json`` and
+``cameras.json`` with CRLF line ends (7,994 and 1,533 bytes where the files are 7,517 and 1,376); ``atomicfiles.write_text`` now writes the text's own line ends on every platform.
 
 Then ``python scripts/frame_bench.py town --town town``.
 
