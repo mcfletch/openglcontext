@@ -84,3 +84,31 @@ Compiled pipelines
 The Vulkan backend keeps the driver's compiled pipelines in the namespace
 ``vulkan-pipelines``, one entry per device and driver version. See
 :ref:`vulkan-pipeline-cache`.
+
+.. _program-binaries:
+
+Linked programs
+---------------
+
+The OpenGL and OpenGL ES backends keep each program they link as the driver's
+own binary (``glGetProgramBinary``), and the next run that makes the same
+program links it from that binary instead of compiling its stages
+(:mod:`OpenGLContext.backends.common.programbinaries`). The PBR program takes
+seconds to compile on some drivers, which the first frame to draw with it
+waits; from a kept binary it takes milliseconds. The drivers keep a cache of
+their own, but NVIDIA's is a file one process holds, so a second process
+running at the same time compiles everything again.
+
+An entry's key is the text of each stage as the driver is given it, the
+attribute locations and fragment outputs bound before the link, and the
+driver's vendor, renderer and version strings, so a changed shader, another GPU
+or a new driver finds no entry. A binary the driver refuses is removed and the
+program is compiled from its sources.
+
+``OPENGLCONTEXT_PROGRAM_CACHE`` names the directory, or turns the cache off with
+``0``, ``off`` or ``false``. By default it is ``OpenGLContext/programs`` in the
+user's cache directory, and it holds at most 1 GiB; the entries read least
+recently are removed first. The variable says where the machine keeps what it
+compiled rather than how a frame is drawn, so a child process inherits it and
+the test suite keeps one directory for all its tests, as it does the drivers'
+caches.
