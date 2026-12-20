@@ -363,6 +363,9 @@ uniform float transmissionFactor;
 uniform bool  hasTransmissionBackdrop;
 uniform sampler2D transmissionTexture; // opaque backdrop (mipmapped)
 uniform float transmissionMaxLod;      // highest mip level of the backdrop
+// The depth of the transmissive shapes' back faces (passes/transmission.py), read
+// through the lightmap's sampler by a glass draw that samples no lightmap.
+uniform bool  hasTransmissionDepth;
 
 #if PBR_PLANAR_REFLECTION
 // The scene mirrored in this surface's plane: a tile of the reflection atlas,
@@ -530,6 +533,35 @@ uniform sampler2D emissiveTexture;
 // dynamic lights still apply on top of it.
 uniform sampler2D lightmapTexture;
 uniform float lightmapStrength;              // exposure of the baked levels
+
+#if USE_TRANSMISSION
+// The eye-space point at view position uv (0 to 1) whose window depth is depth,
+// through the projection the frame is drawn with (transmission.eye_point_from_depth).
+vec3 eyePointAtDepth(vec2 uv, float depth) {
+    vec2 ndc = uv * 2.0 - 1.0;
+    float zn = depth * 2.0 - 1.0;
+    float z = (projectionMatrix[3][2] - zn * projectionMatrix[3][3])
+            / (zn * projectionMatrix[2][3] - projectionMatrix[2][2]);
+    float w = projectionMatrix[2][3] * z + projectionMatrix[3][3];
+    return vec3((ndc.x * w - projectionMatrix[2][0] * z - projectionMatrix[3][0]) / projectionMatrix[0][0],
+                (ndc.y * w - projectionMatrix[2][1] * z - projectionMatrix[3][1]) / projectionMatrix[1][1],
+                z);
+}
+// KHR_materials_volume thickness as drawn: the declared thickness, or the distance
+// to the nearest back face behind this fragment where that is less
+// (transmission.measured_thickness). A pixel where no back face was recorded, a
+// recorded face nearer than the fragment and a back-facing fragment keep it.
+float measuredThickness(float declared) {
+    if (!gl_FrontFacing) return declared;
+    vec4 clip = projectionMatrix * vec4(vPosition, 1.0);
+    vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    float depth = textureLod(lightmapTexture, uv, 0.0).r;
+    if (depth >= 1.0) return declared;
+    vec3 back = eyePointAtDepth(uv, depth);
+    if (back.z >= vPosition.z) return declared;
+    return min(declared, distance(back, vPosition));
+}
+#endif
 #include "_lightmap_directional_inc.glsl"
 
 // The same baked solution, sampled for an object that has no lightmap because
@@ -1267,6 +1299,9 @@ void shadeFragment() {
     if (hasThicknessMap) volumeThickness *= texture(thicknessMap, uvFor(CH_THICKNESS)).g;
 #endif
     volumeThickness *= vModelScale;               // local -> world units (model scale)
+#if USE_TRANSMISSION
+    if (hasTransmissionDepth && hasTransmissionBackdrop) volumeThickness = measuredThickness(volumeThickness);
+#endif
     vec3 volumeAttenuation = vec3(1.0);
     if (attenuationDistance > 0.0) {
         vec3 sigma = -log(clamp(attenuationColor, 1e-4, 1.0)) / attenuationDistance;

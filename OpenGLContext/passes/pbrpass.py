@@ -273,6 +273,19 @@ def draw_slots(sampled: Iterable[str], ext: Iterable[str], phong: bool,
     return DrawSlots(found, layers + tuple(free))
 
 
+def transmission_depth_slot_free(sampled: int, slots: DrawSlots, layered: bool) -> bool:
+    """Whether a glass draw can read the back faces' depth through the lightmap's sampler
+
+    ``sampled`` is the draw's ``materialTextures`` bits, ``slots`` its
+    :func:`draw_slots` and ``layered`` whether it binds texture layers. The
+    sampler is free where the draw samples no lightmap and neither its Phong
+    specular map nor its layers are read through it; a draw it is not free for
+    keeps its material's declared thickness.
+    """
+    return not (sampled & PBR_TEXTURE_BITS['lightmap'] or slots.specular == SLOT_LIGHTMAP
+                or (layered and SLOT_LIGHTMAP in slots.layers))
+
+
 def pbr_fragment_samplers(ext: bool, planar: bool, cube_array: bool,
                           shadow_lights: int) -> int:
     """How many samplers the PBR fragment stage declares without the texture layers'
@@ -1386,6 +1399,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self._set_uniform1i('transmissionTexture', TransmissionBuffer.UNIT, self.program)
         self._set_uniform1i('phongSpecularSlot', -1, self.program)
         self._set_uniform1i('hasTransmissionBackdrop', 0, self.program)
+        self._set_uniform1i('hasTransmissionDepth', 0, self.program)
         if self.planar_reflection_supported:
             self._set_uniform1i('planarReflection', REFLECTION_UNIT, self.program)
             self._set_uniform1i('hasPlanarReflection', 0, self.program)
@@ -1531,10 +1545,16 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             self.use_material_buffer(self._material_ubo(material))
 
     def bind_transmission_backdrop(self, buffer: TransmissionBuffer) -> None:
-        """Make the captured opaque backdrop available to the transmission path."""
+        """Make the captured opaque backdrop available to the transmission path
+
+        Where the buffer holds the back faces of this frame's glass
+        (:attr:`TransmissionBuffer.measured`), each glass draw that leaves the
+        lightmap's sampler free reads them through it (:meth:`_point_transmission_depth`).
+        """
         buffer.bind()
         self._set_uniform1i('hasTransmissionBackdrop', 1, self.program)
         self._set_uniform1f('transmissionMaxLod', buffer.max_lod, self.program)
+        self._transmission_depth = bool(buffer.measured and buffer.depth is not None)
 
     def set_planar_reflection(self, lookup: Any = None, program: Any = None) -> None:
         """Have the next draws read a mirror's reflection, or none.
@@ -1590,7 +1610,28 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self._set_uniform1f('mirrorProbeLevels', float(levels), target)
 
     def clear_transmission_backdrop(self) -> None:
+        """Stop the draws reading the backdrop and the back faces, and point the lightmap's sampler at its own unit"""
         self._set_uniform1i('hasTransmissionBackdrop', 0, self.program)
+        if self._transmission_depth:
+            self._transmission_depth = False
+            self._set_uniform1i('hasTransmissionDepth', 0, self.program)
+            self._set_uniform1i('lightmapTexture', PBR_UNITS['lightmap'], self.program)
+
+    #: Whether the glass draws read the back faces' depth (:meth:`bind_transmission_backdrop`).
+    _transmission_depth: bool = False
+
+    def _point_transmission_depth(self, layered: bool) -> None:
+        """Have the next glass draw read the back faces through the lightmap's sampler, where it is free
+
+        A draw it is not free for (:func:`transmission_depth_slot_free`) reads its
+        lightmap there and is drawn with its declared thickness.
+        """
+        if not self._transmission_depth:
+            return
+        free = transmission_depth_slot_free(self._sampled, self._slots, layered)
+        self._set_uniform1i('hasTransmissionDepth', 1 if free else 0, self.program)
+        self._set_uniform1i('lightmapTexture', TransmissionBuffer.DEPTH_UNIT if free else PBR_UNITS['lightmap'],
+                            self.program)
 
     def set_lightmap_strength(self, strength: float = 1.0) -> None:
         """Scale the baked irradiance a lightmap contributes (1.0 = as authored).
@@ -2023,13 +2064,15 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self.bind_pbr_textures(material, mode)
         self._slots = self._draw_slots(material)
         self._bind_borrowed(material, self._slots, mode)
-        if self.set_texture_layers(layers, mode, geometry,
-                                   units=self.slot_units(self._slots.layers)):
+        layered = bool(self.set_texture_layers(layers, mode, geometry,
+                                               units=self.slot_units(self._slots.layers)))
+        if layered:
             # Units the layers took from extension maps are not sampled as them,
             # and the next material binds its own maps on them again.
             self._set_uniform1i('materialTextures', self._sampled & ~self.layerBits(),
                                 self.program)
             self._boundTextures = None
+        self._point_transmission_depth(layered)
 
     def set_ibl_mode(self, mode_code: int, intensity: float = 1.0,
                      fill_scale: float = 1.0) -> None:
