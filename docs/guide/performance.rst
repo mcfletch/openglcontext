@@ -378,7 +378,12 @@ lightmap modes constants, and ``const-all`` makes those and ``no-ripple`` togeth
 
 With ``--passes`` on GL, the passes of a report also list the stretches of the frame no stage covers as ``gap A > B`` (the stamp before and the stamp after; ``frame start`` and
 ``frame end`` at the ends) and their sum as ``unstamped``. A stretch is GPU time between two stamped stages: work the stage list does not name, or the GPU waiting for the CPU
-to submit the next stage.
+to submit the next stage. The GL stage stamps include ``prepareViews``, ``clearUncovered``, ``iblPrepare``, ``beginTemporalDraw``, ``beginMotion``, ``_drawBackground``, ``renderShared``,
+``selectRenderViews``, ``submitAsyncPicks`` and ``processPickEventsFromBuffer``.
+
+``FRAME_BENCH_PROFILE=N`` in the environment runs ``cProfile`` over the timed frames of a GL case and adds ``cpu_profile`` to the report: the ``N`` functions with the most time of their own,
+with milliseconds and calls a frame, in the JSON and, with ``--passes``, under the stages. It answers where the main thread's time goes inside a stage; the profiler's own cost makes the frame times of that run
+larger, so the numbers of a profiled run are compared with each other and not with the table.
 
 .. code-block:: console
 

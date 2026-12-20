@@ -2465,3 +2465,42 @@ Vulkan calls per frame (flint, ten figures, 100 frames): 426.8 in all, of them `
 
 Field set path (pyvrml97 `fieldset-perf`, d93855b): a flat tuple or list of numbers set on a vector field is read without flattening, and a clear prunes the holder list only when a holder has gone. A field set of 4.1 to 4.3 us is 3.4 to 3.5 us. A first profile put a set at 37 us because cProfile inflates Python-heavy functions about eight times; unprofiled a crowd figure costs 17 us for update and draw together. Vulkan crowd at 1080p, unprofiled draw CPU ms: 10 figures 4.0, 100 figures 5.2, 400 figures 10.9. The `place_moved` path is 4.3 us a figure and stays as it is.
 
+
+## 2026-12-20: pass 10, the lit shader's parts, per-light shadow reads, the prepass choice
+
+Branch `vk-spike-perf10` from `vk-spike-perf9` ebf4e200. The goal is the GL path under 16.6 ms on the GTX 1650 Max-Q, then the RTX 3060 Ti and the Radeon 8060S. Worker runs (messages 79 and after
+on `frame-perf`) were not back when this was written; the numbers below are flint's, taken with the GPU quiet and used as relative checks.
+
+### What landed
+
+- Lit shader parts: `extension-lobes` (iridescence, anisotropy, retroreflection, diffuse transmission, absorbing volumes), `phong` (a non-PBR material with a diffuse colour), `water`
+  (a geometry's wave style) and `zone-loops` (the loops over a zone's layers, present when the frame has zones). A variant without a part has its factors as constants. Flint fields, GPU: baseline
+  3.13 ms, `features-all` 4.22 ms, so the lean variants save about 26 per cent against a program with every part.
+- Shadow maps are read per light inside the light loop (`shadowOfLight`), for fragments the light reaches and faces. `eager-shadows` (every slot read before the loop) and baseline read 2.86 and 3.13 ms
+  on flint fields, equal within the noise of the runs. `no-shadow-reads` reads 2.28 ms, so the reads cost about 0.8 ms (26 per cent) of that frame. `tests/unit/test_lazy_shadows.py` holds the frames identical.
+- The clustered light walk tests a light's reach in grid units before the eye-space transform (`tests/unit/test_light_reach.py`). Flint lane GPU, `benchP` (before) against `benchH` (after):
+  4.64 and 4.61 ms. The lane on flint is bound by the stages before the normal (3.2 of 4.5 ms) and the lights cost about 0.6 ms, so a change in the walk does not show there; the 1650's lane has
+  19 ms in the lights (`lights-1`), where it can.
+- `depthPrepassAuto` (`OPENGLCONTEXT_DEPTH_PREPASS_AUTO`, off by default): a frame is drawn with no prepass, the opaque prepass and the cutout prepass in turn, each for blocks of frames, timed
+  by CPU and GPU, and the cheapest by the larger of the two is kept for 900 frames (`passes/trialchoice.py`). Flint fields: costs off 2.30, opaque 2.12, cutouts 2.99 ms; it chooses `opaque`.
+- Bench: stage-ending and constant edits of the lit shader (`end-*`, `const-*`, `no-zone-probes`, `no-shadow-reads`, `eager-shadows`, `shadow-1tap`, `lights-walk`), `prepass-auto`, `gap A > B` and
+  `unstamped` rows with `--passes`, ten more GL stage stamps, and `FRAME_BENCH_PROFILE=N`.
+
+### Findings
+
+- 3060 Ti (Caramon, ablate3, GL 1080p): fields baseline 12.4 ms GPU, `flat-shader` 5.2, `no-discard` 5.8, `prepass` 12.9; lane 23.6, 16.3, 19.5 and 23.3. The prepass gains nothing there.
+  `plan_run` runs three times a frame at 0.19 ms (0.58 ms a frame) in the lane and is rebuilt every frame.
+- Flint fields, CPU: the cutout prepass costs 16.9 ms of CPU a frame against 11.3 without cutouts (profiled runs). The profile shows the added time in `dict.get`, `getattr`, `isinstance`,
+  `draw_elements` (169 against 132 calls) and the matrix and uniform setters: the cutout step draws each shape through `Shape.Render`, which makes about 37 draws at ~150 us of Python each.
+  The GPU gain is 0.1 to 0.3 ms.
+- Flint lane GPU (older tree): the stages before the normal cost 3.2 ms of 4.5, `end-normal` 3.39, `end-lights` 3.82, `end-ambient` 4.04, `end-compose` 4.17.
+
+### Open
+
+- The cutout prepass draws through `Shape.Render`. Drawing it from records (`plan_run` and `draw_planned`) needs the plan memo of a `ShapeDraw`, which holds one program's fit, to hold the
+  cutout variant's as well; with one slot the lit pass and the cutout step replace each other's plan every frame.
+- The NVIDIA default for `depthPrepass`, `depthPrepassCutouts` and `depthPrepassAuto` waits for the 1650 and 3060 Ti rows of Run 1; it stays off until all three machines have numbers.
+- Whether the 1650's `const-all` and `no-zone-probes` savings justify parts for the specular-glossiness, baked-light, volume-scatter and lightmap modes.
+- Whether `gap` rows name the 9.5 ms of unstamped lane GPU time on the 1650 (Run 2).
+- A pixel-changing cheap lit variant for small or distant shapes, and a cheaper shadow filter (edge detection or fewer taps), both off by default.
+- `trialchoice.py` is not in the passes map of `CLAUDE.md` in the main checkout.
