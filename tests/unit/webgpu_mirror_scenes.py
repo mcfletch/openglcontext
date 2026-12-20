@@ -7,6 +7,7 @@ error in the mirrored camera, the crop or the tile moves.  Each draws the planne
 import numpy as np
 
 from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.reflector import PlanarReflector
 
 SIZE = (96, 96)
@@ -26,6 +27,21 @@ def mirror_material(reflector=None, base=(0.9, 0.9, 0.95), metallic=1.0, roughne
 def mirror(place=(0, 0, 0), size=(6.0, 4.0), rotation=(0, 1, 0, 0), reflector=None, **material):
     shape = basenodes.Shape(appearance=basenodes.Appearance(material=mirror_material(reflector, **material)), geometry=sheet(*size))
     return basenodes.Transform(translation=place, rotation=rotation, children=[shape])
+
+
+def slab_mirror(place=(0, 0, 0), size=(6.0, 4.0), depth=0.006):
+    """A mirror modelled as a closed slab ``depth`` thick, as a document's mirror is: front, back and edges, each face with its own
+    corners and normal, whose faces cancel."""
+    x, y, z = size[0] / 2.0, size[1] / 2.0, depth / 2.0
+    corners = [(-x, -y, z), (x, -y, z), (x, y, z), (-x, y, z), (-x, -y, -z), (x, -y, -z), (x, y, -z), (-x, y, -z)]
+    quads = [((0, 1, 2, 3), (0, 0, 1)), ((5, 4, 7, 6), (0, 0, -1)), ((4, 5, 1, 0), (0, -1, 0)), ((6, 7, 3, 2), (0, 1, 0)),
+             ((7, 4, 0, 3), (-1, 0, 0)), ((5, 6, 2, 1), (1, 0, 0))]
+    points = np.array([corners[index] for quad, _normal in quads for index in quad], 'f')
+    normals = np.array([normal for _quad, normal in quads for _corner in range(4)], 'f')
+    indices = np.array([4 * face + corner for face in range(len(quads)) for corner in (0, 1, 2, 0, 2, 3)], np.uint32)
+    geometry = PBRMesh(positions=points, normals=normals, indices=indices)
+    shape = basenodes.Shape(appearance=basenodes.Appearance(material=mirror_material()), geometry=geometry)
+    return basenodes.Transform(translation=place, children=[shape])
 
 
 def ball(place, colour, radius=0.7):
@@ -54,6 +70,10 @@ def room(camera=((0, 0.5, 7.0), (0, 1, 0, 0))):
 
 def a_mirror_on_the_wall():
     return [*room(), mirror((0, 0.3, -1.0))]
+
+
+def a_slab_mirror_on_the_wall():
+    return [*room(), slab_mirror((0, 0.3, -1.0))]
 
 
 def a_mirror_seen_from_the_side():

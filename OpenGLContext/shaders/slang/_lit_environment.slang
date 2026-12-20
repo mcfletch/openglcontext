@@ -39,6 +39,15 @@ float3 planar_reflected(float3 eye, float3 probe, float3 n, float rough) {
     return mirror_states[mirror_slot].flags.y * lerp(probe, mirrored.rgb / max(frame.display.x, 1e-6), mirrored.a);
 }
 
+// The specular light a surface reflects, where `surroundings` is what it reflects of the environment, a lightmap and the light grid, and
+// `weight` its split-sum reflectance: a mirror's picture of the scene, and `surroundings` where the picture has nothing; any other surface,
+// `surroundings`.  The atlas holds colour already multiplied by the exposure.
+float3 mirror_reflected(float3 eye, float3 surroundings, float3 weight, float3 n, float rough) {
+    if (mirror_slot == 0u) return surroundings;
+    float4 mirrored = planar_sample(eye, n, rough);
+    return mirror_states[mirror_slot].flags.y * lerp(surroundings, mirrored.rgb / max(frame.display.x, 1e-6) * weight, mirrored.a);
+}
+
 // --- KHR_materials_transmission ---
 
 // The backdrop at the screen position of the eye-space point `at`, as light before the exposure, which the lit surface
