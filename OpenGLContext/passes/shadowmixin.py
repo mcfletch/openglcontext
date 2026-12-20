@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Optional, cast
 import numpy as np
 
 from OpenGLContext.render import immediate
+from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import CullMode, DepthState
 from OpenGLContext.arrays import dot  # numpy re-export via vrml.arrays star import
 from OpenGLContext import frustum as frustum_module
@@ -57,6 +58,18 @@ SHADOW_NORMAL_OFFSET = 0.02    # receiver normal offset, world units (shader)
 #: drawn as one perspective map. Past it the map's texels spread too thin to
 #: hold a shadow, and the spot is shadowed with a cube map as a point light is.
 SPOT_PERSPECTIVE_LIMIT = light_module.SPOT_PERSPECTIVE_LIMIT
+
+
+def shadow_read_order(choice: str, vendor: str) -> str:
+    """``lazy`` or ``eager``: the order the lit programs read shadow maps in, for the context's ``shadowReads`` ``choice`` on a driver whose ``GL_VENDOR`` is ``vendor``
+
+    ``auto`` is ``eager`` on NVIDIA drivers, where reading every slot before the light walk is shorter than reading a light's map in the walk
+    (GTX 1650 Max-Q, the town's fields camera: 20.8 ms against 23.7 ms of GPU time; the lane camera is unchanged), and ``lazy`` elsewhere (Radeon
+    8060S: the two are equal).
+    """
+    if choice in ('lazy', 'eager'):
+        return choice
+    return 'eager' if 'nvidia' in vendor.lower() else 'lazy'
 
 
 def spot_shadow_kind(cutoff: float, caps: Any) -> str:
@@ -272,6 +285,18 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
 
     if TYPE_CHECKING:
         pipeline: Any
+
+    def prepareShadowReads(self, shader: Any) -> None:
+        """Have the lit programs read shadow maps in the order the context's ``shadowReads`` names, where that changes how they are compiled
+
+        Called before the frame's programs are compiled.
+        """
+        ask = getattr(shader, 'set_shadow_reads', None)
+        if ask is None:
+            return
+        choice = renderoptions.option_choice(self, 'shadowReads')
+        vendor = RenderCapabilities.detect().vendor if choice == 'auto' else ''
+        ask(shadow_read_order(choice, vendor))
 
     def instanceMinimum(self) -> int:
         """Smallest caster group worth one instanced depth draw.

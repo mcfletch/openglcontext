@@ -88,6 +88,10 @@
 #endif
 
 // The G-buffer attachments for the screen-space passes (passes/gbuffer.py), written while the frame needs them.
+// 1 reads every slot's shadow map before the light walk; 0 reads a light's where the light reaches the fragment.
+#ifndef SHADOW_READS_EAGER
+#define SHADOW_READS_EAGER 0
+#endif
 #ifndef PBR_GBUFFER
 #define PBR_GBUFFER 0
 #endif
@@ -1386,6 +1390,11 @@ void shadeFragment() {
     vec3 LoSheen = vec3(0.0);          // KHR_materials_sheen, accumulated separately
     float shadowWeight = 0.0;          // for debugView: the light facing the surface, and the part of it unshadowed
     float shadowSeen = 0.0;
+#if SHADOW_READS_EAGER
+    // Every slot's shadow map is read before the walk, so the reads are in flight while the lights are summed.
+    float lightShadow[MAX_LIGHTS];
+    resolveShadows(lightShadow);
+#endif
     LightWalk walk = walkLights(vPosition);
     for (int n = 0; n < walk.count; n++) {
         SceneLight light;
@@ -1399,7 +1408,11 @@ void shadeFragment() {
         // A light's shadow map is read only where the light reaches the fragment, and only for a
         // fragment it lights from the front or through a diffuse transmission (shaders/_shadow_inc.glsl).
         float shade = 1.0;
+#if SHADOW_READS_EAGER
+        if (slot >= 0) shade = lightShadow[slot];
+#else
         if (slot >= 0 && (NdotL > 0.0 || diffuseTransFactorEff > 0.0)) shade = shadowOfLight(slot);
+#endif
         vec3 radianceBase = light.color * light.intensity * atten * shade;
         if (debugView == 6) {
             float facing = dot(light.color * light.intensity * atten, vec3(0.2126, 0.7152, 0.0722)) * NdotL;

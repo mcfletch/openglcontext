@@ -328,6 +328,10 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - choice
      - Evaluate the lights and shadow reads of alpha-masked shapes (``cutouts``) or every opaque shape (``all``) at the vertices. See :ref:`vertex-lit`.
      - ``OPENGLCONTEXT_VERTEX_LIGHTING``
+   * - ``shadowReads``
+     - choice
+     - Read a light's shadow map in the light walk (``lazy``) or every slot's before it (``eager``); ``auto`` follows the driver. See :ref:`shadow-reads`.
+     - ``OPENGLCONTEXT_SHADOW_READS``
    * - ``opaqueDepthBlit``
      - bool
      - Copy the opaque depth that volumes and order-independent transparency read by a depth blit. See :ref:`opaque-depth`.

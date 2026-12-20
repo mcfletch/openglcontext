@@ -5,17 +5,19 @@ The frame drawn that way is the frame drawn by resolving every slot's shadow bef
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import pbrpass
+from OpenGLContext.contextdefinition import ContextDefinition
+from OpenGLContext.passes import pbrpass, shadowmixin
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 
 LAZY = """        float shade = 1.0;
+#if SHADOW_READS_EAGER
+        if (slot >= 0) shade = lightShadow[slot];
+#else
         if (slot >= 0 && (NdotL > 0.0 || diffuseTransFactorEff > 0.0)) shade = shadowOfLight(slot);
+#endif
 """
-EAGER = """        float shade = slot < 0 ? 1.0 : lightShadow[slot];
-"""
-LIGHT_LOOP = "    LightWalk walk = walkLights(vPosition);\n"
 
 
 def _scene(lights=None):
@@ -37,24 +39,17 @@ def _scene(lights=None):
     return [eye, basenodes.NavigationInfo(headlight=False), *chosen, floor, caster, leaf]
 
 
-def _frame(monkeypatch, edit, lights=None):
+def _frame(monkeypatch, edit, lights=None, **settings):
     real = pbrpass.load_fragment_source
 
     def edited(filename, *args, **kwargs):
         text = real(filename, *args, **kwargs)
         return edit(text) if filename == 'pbr.frag' else text
     monkeypatch.setattr(pbrpass, 'load_fragment_source', edited)
-    with scene_context(_scene(lights), size=(160, 120), shaderFeatures='all') as context:
+    with scene_context(_scene(lights), size=(160, 120), shaderFeatures='all', **settings) as context:
         for _ in range(3):
             context.OnDraw(force=1)
         return drawn_image(context).astype(int)
-
-
-def _eager(text):
-    assert text.count(LAZY) == 1
-    assert text.count(LIGHT_LOOP) == 1
-    return text.replace(LAZY, EAGER).replace(
-        LIGHT_LOOP, '    float lightShadow[MAX_LIGHTS];\n    resolveShadows(lightShadow);\n' + LIGHT_LOOP)
 
 
 def _unshadowed(text):
@@ -65,14 +60,52 @@ def _unshadowed(text):
 @pytest.mark.parametrize('lights', ['sun and spot', 'point', 'all'])
 class TestTheShadowIsReadWhereTheLightReaches:
     def test_the_frame_is_the_one_every_slot_resolved_first_draws(self, monkeypatch, lights):
-        lazy = _frame(monkeypatch, lambda text: text, lights)
-        eager = _frame(monkeypatch, _eager, lights)
+        lazy = _frame(monkeypatch, lambda text: text, lights, shadowReads='lazy')
+        eager = _frame(monkeypatch, lambda text: text, lights, shadowReads='eager')
         assert np.array_equal(lazy, eager), 'the frames differ by up to %d' % np.abs(lazy - eager).max()
 
     def test_the_frame_has_shadows_in_it(self, monkeypatch, lights):
-        lazy = _frame(monkeypatch, lambda text: text, lights)
-        unshadowed = _frame(monkeypatch, _unshadowed, lights)
+        lazy = _frame(monkeypatch, lambda text: text, lights, shadowReads='lazy')
+        unshadowed = _frame(monkeypatch, _unshadowed, lights, shadowReads='lazy')
         assert np.abs(lazy - unshadowed).max() > 20
+
+
+class TestTheReadOrderChoice:
+    @pytest.mark.parametrize(('choice', 'vendor', 'order'), [
+        ('lazy', 'NVIDIA Corporation', 'lazy'), ('eager', 'AMD', 'eager'), ('eager', '', 'eager'),
+        ('auto', 'NVIDIA Corporation', 'eager'), ('auto', 'nvidia', 'eager'), ('auto', 'AMD', 'lazy'),
+        ('auto', 'Mesa', 'lazy'), ('auto', '', 'lazy')])
+    def test_auto_is_eager_on_nvidia_and_lazy_elsewhere(self, choice, vendor, order):
+        assert shadowmixin.shadow_read_order(choice, vendor) == order
+
+    def test_the_order_is_changed_by_asking_for_another_and_only_by_that(self):
+        program = pbrpass.PBRShaderProgram()
+        assert program.shadow_reads == 'lazy'
+        assert program.set_shadow_reads('eager') is True
+        assert program.set_shadow_reads('eager') is False
+        assert program.set_shadow_reads('lazy') is True
+        with pytest.raises(ValueError, match='lazy or eager'):
+            program.set_shadow_reads('auto')
+
+    def test_the_lit_defines_say_the_order(self):
+        program = pbrpass.PBRShaderProgram()
+        program.texture_budget = 16
+        assert '#define SHADOW_READS_EAGER 0' in program._lit_parts(None).defines
+        program.set_shadow_reads('eager')
+        assert '#define SHADOW_READS_EAGER 1' in program._lit_parts(None).defines
+
+    @pytest.mark.parametrize(('choice', 'order'), [('lazy', 'lazy'), ('eager', 'eager')])
+    def test_the_pass_gives_its_program_the_order_the_definition_names(self, choice, order):
+        class Host:
+            contextDefinition = ContextDefinition(shadowReads=choice)
+        program = pbrpass.PBRShaderProgram()
+        shadowmixin.ShadowMapMixin.prepareShadowReads(Host(), program)
+        assert program.shadow_reads == order
+
+    def test_a_program_without_the_choice_is_left_alone(self):
+        class Host:
+            contextDefinition = ContextDefinition(shadowReads='eager')
+        shadowmixin.ShadowMapMixin.prepareShadowReads(Host(), object())
 
 
 if __name__ == '__main__':

@@ -222,6 +222,11 @@ Choosing the renderer
      - ``off``
      - The default of the definition's ``vertexLighting``: which draws of the GL lit pass have their lights and shadow reads evaluated at the vertices
        (``cutouts``: the alpha-masked shapes; ``all``: every opaque shape the part can draw). See :ref:`vertex-lit`.
+   * - ``OPENGLCONTEXT_SHADOW_READS``
+     - ``auto``, ``lazy`` or ``eager``
+     - ``auto``
+     - The default of the definition's ``shadowReads``: whether the GL lit programs read a light's shadow map in the light walk (``lazy``) or read every slot's map before
+       it (``eager``). ``auto`` is ``eager`` on NVIDIA drivers. See :ref:`shadow-reads`.
    * - ``OPENGLCONTEXT_LIT_SHADING_RATE``
      - ``1x1``, ``2x1`` or ``2x2``
      - ``1x1``

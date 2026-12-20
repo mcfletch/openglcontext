@@ -110,7 +110,7 @@ ENVIRONMENT: tuple[str, ...] = (
     # The temporal and screen-space lighting pipeline: each changes what a frame holds, and a capture
     # comparing frames must not inherit one. See docs/lighting-pipeline.rst.
     'OPENGLCONTEXT_TAA', 'OPENGLCONTEXT_RENDER_SCALE', 'OPENGLCONTEXT_DYNAMIC_RESOLUTION', 'OPENGLCONTEXT_TEXTURE_LOD_BIAS',
-    'OPENGLCONTEXT_VERTEX_LIGHTING',
+    'OPENGLCONTEXT_VERTEX_LIGHTING', 'OPENGLCONTEXT_SHADOW_READS',
     'OPENGLCONTEXT_AO', 'OPENGLCONTEXT_AO_RADIUS', 'OPENGLCONTEXT_SSGI', 'OPENGLCONTEXT_SSR', 'OPENGLCONTEXT_SSR_MAX_ROUGHNESS',
     'OPENGLCONTEXT_PROBE_GRID', 'OPENGLCONTEXT_SCENE_PROBE_GRID', 'OPENGLCONTEXT_DEBUG_VIEW',
     # How a streamed world's draws and GL objects are made: the same pixels by a different route, and
@@ -245,6 +245,7 @@ CHOICES: dict[str, tuple[str, ...]] = {
     'ambientOcclusion': ('off', 'gtao'),
     'litShadingRate': ('1x1', '2x1', '2x2'),
     'vertexLighting': ('off', 'cutouts', 'all'),
+    'shadowReads': ('auto', 'lazy', 'eager'),
     'debugView': DEBUG_VIEWS,
     'renderer': ('pbr','vrml97'),
     'lighting': ('auto', 'x3d', 'engine'),
@@ -265,6 +266,7 @@ LABELS: dict[str, tuple[str, ...]] = {
     'ambientOcclusion': ('Off', 'Ground-truth occlusion'),
     'litShadingRate': ('Every pixel', 'Pairs of pixels', 'Blocks of four'),
     'vertexLighting': ('Every pixel', 'Cutouts at the vertices', 'Everything at the vertices'),
+    'shadowReads': ('Automatic', 'Where a light reaches', 'Every slot first'),
     'debugView': DEBUG_VIEW_LABELS,
     'renderer': ('Physically Based','VRML97'),
     'lighting': ('By the scene', 'X3D', 'Engine'),
@@ -595,6 +597,7 @@ LIGHTING_OPTIONS: dict[str, tuple[str, str, Any, Optional[tuple[float, float]]]]
     'qualityTarget': ('OPENGLCONTEXT_QUALITY_TARGET_MS', 'number', 15.0, (1.0, 1000.0)),
     'litShadingRate': ('OPENGLCONTEXT_LIT_SHADING_RATE', 'choice', '1x1', None),
     'vertexLighting': ('OPENGLCONTEXT_VERTEX_LIGHTING', 'choice', 'off', None),
+    'shadowReads': ('OPENGLCONTEXT_SHADOW_READS', 'choice', 'auto', None),
 }
 
 
