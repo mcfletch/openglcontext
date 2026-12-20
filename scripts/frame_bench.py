@@ -65,6 +65,7 @@ import hashlib
 import itertools
 import json
 import os
+import re
 import platform
 import shutil
 import statistics
@@ -113,6 +114,8 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'prepass': {'OPENGLCONTEXT_DEPTH_PREPASS': '1'},
     'lod-bias+2': {'OPENGLCONTEXT_TEXTURE_LOD_BIAS': '2'},
     'white-textures': {'FRAME_BENCH_WHITE_TEXTURES': '1'},
+    'flat-shader': {'FRAME_BENCH_FLAT_SHADER': '1'},
+    'no-discard': {'FRAME_BENCH_NO_DISCARD': '1'},
     'hide-ground': {'FRAME_BENCH_HIDE': GROUND},
     'hide-vegetation': {'FRAME_BENCH_HIDE': VEGETATION},
     'hide-ground-vegetation': {'FRAME_BENCH_HIDE': GROUND + '|' + VEGETATION},
@@ -144,6 +147,9 @@ VULKAN_STAGES = (
 )
 #: The most draws of a frame that ``--draws`` stamps.
 DRAW_STAMPS = 4096
+
+#: The GL query targets that count what a draw ran and kept: fragment shader invocations (``GL_ARB_pipeline_statistics_query``, core in 4.6) and samples that passed the depth test.
+FRAGMENT_INVOCATIONS, SAMPLES_PASSED = 0x82F4, 0x8914
 #: The Vulkan pass's encoders that record whole passes, which ``--passes`` stamps.
 VULKAN_ENCODERS = ('encode_prepass', 'encode_lit_gbuffer', 'encode_gbuffer', 'encode_motion', 'encode_fog', 'encode_water', 'encode_bloom')
 
@@ -418,16 +424,30 @@ def texture_mib(sizes: Iterable[Optional[tuple[int, int]]]) -> float:
     return round(sum(w * h for w, h in (each for each in sizes if each)) * 4 * 4 / 3 / 2**20, 1)
 
 
-def rank_draws(samples: Mapping[Any, Sequence[float]], info: Mapping[Any, Mapping[str, Any]], top: int = 15) -> dict[str, Any]:
+def rank_draws(samples: Mapping[Any, Sequence[float]], info: Mapping[Any, Mapping[str, Any]], top: int = 15,
+               counts: Optional[Mapping[Any, Sequence[tuple[int, int]]]] = None, pixels: int = 0) -> dict[str, Any]:
     """The draws with the largest median GPU time: ``{'top': [...], 'draws': n, 'total_ms': sum of medians}``.
 
     ``samples`` has each draw's milliseconds in each frame it was drawn in, ``info`` what is known of the draw (its ``name``, ``material``,
-    ``triangles``, ``share`` of the screen and ``program``); each row of ``top`` is that with ``ms`` and ``frames`` added.
+    ``triangles``, ``share`` of the screen and ``program``); each row of ``top`` is that with ``ms`` and ``frames`` added.  ``counts`` has each
+    draw's fragment shader invocations and samples that passed the depth test in each frame; a row then has the median ``fragments`` and
+    ``passed``, ``ns_per_fragment``, and, where ``pixels`` is the frame's, ``screens``: the fragments run in screens' worth of pixels.
     """
     import numpy as np
     medians = {key: float(np.median(values)) for key, values in samples.items() if len(values)}
     ordered = sorted(medians, key=lambda key: -medians[key])
-    rows = [{**info.get(key, {}), 'ms': round(medians[key], 3), 'frames': len(samples[key])} for key in ordered[:top]]
+    rows = []
+    for key in ordered[:top]:
+        row = {**info.get(key, {}), 'ms': round(medians[key], 3), 'frames': len(samples[key])}
+        found = (counts or {}).get(key)
+        if found:
+            row['fragments'] = int(np.median([ran for ran, _kept in found]))
+            row['passed'] = int(np.median([kept for _ran, kept in found]))
+            if pixels:
+                row['screens'] = round(row['fragments'] / pixels, 2)
+            if row['fragments']:
+                row['ns_per_fragment'] = round(row['ms'] * 1e6 / row['fragments'], 1)
+        rows.append(row)
     return {'top': rows, 'draws': len(medians), 'total_ms': round(sum(medians.values()), 3)}
 
 
@@ -438,11 +458,11 @@ def draw_lines(report: Mapping[str, Any]) -> list[str]:
         return []
     lines = ['  %d draws, %.1f ms of GPU in them; the lit pass %.1f ms, the frame %.1f ms' % (found['draws'], found['total_ms'], found.get('opaque_ms') or 0.0,
                                                                                                report.get('gpu_ms') or 0.0),
-             '  %7s %7s %-10s %6s %4s %6s  %-30s %s' % ('ms', 'tris', 'kind', 'screen', 'maps', 'MiB', 'shape', 'program')]
+             '  %7s %7s %-10s %6s %8s %7s %6s %4s %6s  %-30s %s' % ('ms', 'tris', 'kind', 'screen', 'frags', 'screens', 'ns/frag', 'maps', 'MiB', 'shape', 'program')]
     for row in found['top']:
-        lines.append('  %7.3f %7s %-10s %5.1f%% %4s %6s  %-30s %s' % (row['ms'], row.get('triangles', '-'), row.get('kind', '-'), 100.0 * row.get('share', 0.0),
-                                                                      row.get('maps', '-'), row.get('map_mib', '-'), str(row.get('name', '-'))[:30],
-                                                                      row.get('program', '-')))
+        lines.append('  %7.3f %7s %-10s %5.1f%% %8s %7s %6s %4s %6s  %-30s %s' % (
+            row['ms'], row.get('triangles', '-'), row.get('kind', '-'), 100.0 * row.get('share', 0.0), row.get('fragments', '-'), row.get('screens', '-'),
+            row.get('ns_per_fragment', '-'), row.get('maps', '-'), row.get('map_mib', '-'), str(row.get('name', '-'))[:30], row.get('program', '-')))
     return lines
 
 
@@ -745,7 +765,7 @@ def worker(spec: Mapping[str, Any]) -> int:
     import numpy as np
     api = str(spec['api'])
     settle, length, stamped = float(spec['settle']), float(spec['seconds']), bool(spec['passes'])
-    drawn = DrawStamps() if spec.get('draws') and api == 'gl' else None
+    drawn = DrawStamps(parse_size(str(spec['size']))[0] * parse_size(str(spec['size']))[1]) if spec.get('draws') and api == 'gl' else None
     if drawn is not None:
         drawn.install()
     minimum, fill = int(spec['minimum']), float(spec.get('fill') or 0.0)
@@ -1064,8 +1084,15 @@ class DrawStamps:
              ('OpenGLContext.passes.shapedraw', 'ShapeDrawMixin', 'draw_own'), ('OpenGLContext.scenegraph.shape', 'Shape', 'Render'),
              ('OpenGLContext.passes.pbrpass', 'PBRPass', '_drawInstanceGroup'))
 
-    def __init__(self) -> None:
+    def __init__(self, pixels: int = 0) -> None:
+        #: The pixels of the frame, which the fragments a draw ran are counted against.
+        self.pixels = int(pixels)
         self.samples: dict[Any, list[float]] = {}
+        #: Each draw's fragment shader invocations and samples that passed the depth test, a pair for each frame it was drawn in; empty where the driver cannot count them.
+        self.counts: dict[Any, list[tuple[int, int]]] = {}
+        self._counting: Optional[bool] = None
+        self._counters: list[int] = []
+        self._fragments: list[tuple[Any, int, int]] = []
         self.info: dict[Any, dict[str, Any]] = {}
         self.opaque: list[float] = []
         self._queries: Optional[list[int]] = None
@@ -1102,9 +1129,27 @@ class DrawStamps:
         import OpenGL.GL as gl
         if self._queries is None:
             self._queries = [int(v) for v in gl.glGenQueries(2 + 2 * DRAW_STAMPS)]
+            self._counting = self._can_count()
+            if self._counting:
+                self._counters = [int(v) for v in gl.glGenQueries(2 * DRAW_STAMPS)]
         self._timing = timing
         self._stamps = []
+        self._fragments = []
         self._opaque = None
+
+    @staticmethod
+    def _can_count() -> bool:
+        """Whether the driver counts fragment shader invocations, found by asking it to for no draws."""
+        import OpenGL.GL as gl
+        try:
+            gl.glGetError()
+            name = int(gl.glGenQueries(1)[0])
+            gl.glBeginQuery(FRAGMENT_INVOCATIONS, name)
+            gl.glEndQuery(FRAGMENT_INVOCATIONS)
+            gl.glDeleteQueries(1, [name])
+            return gl.glGetError() == 0
+        except Exception:
+            return False
 
     def _view(self, inner: Any, args: tuple[Any, ...], named: dict[str, Any]) -> Any:
         self._views += 1
@@ -1139,11 +1184,22 @@ class DrawStamps:
         if key not in self.info:
             self.info[key] = label()
         self._inside = True
+        counted = self._counting and len(self._fragments) < DRAW_STAMPS
+        if counted:
+            from OpenGL.GL import glBeginQuery
+            fragments, passed = self._counters[2 * len(self._fragments)], self._counters[2 * len(self._fragments) + 1]
+            glBeginQuery(FRAGMENT_INVOCATIONS, fragments)
+            glBeginQuery(SAMPLES_PASSED, passed)
         glQueryCounter(begin, GL_TIMESTAMP)
         try:
             return inner(*args, **named)
         finally:
             glQueryCounter(end, GL_TIMESTAMP)
+            if counted:
+                from OpenGL.GL import glEndQuery
+                glEndQuery(SAMPLES_PASSED)
+                glEndQuery(FRAGMENT_INVOCATIONS)
+                self._fragments.append((key, fragments, passed))
             self._inside = False
             self._stamps.append((key, begin, end))
 
@@ -1203,13 +1259,18 @@ class DrawStamps:
             return (last.value - first.value) / 1e6
         for key, begin, end in self._stamps:
             self.samples.setdefault(key, []).append(milliseconds(begin, end))
+        for key, fragments, passed in self._fragments:
+            ran, kept = ctypes.c_uint64(), ctypes.c_uint64()
+            glGetQueryObjectui64v(fragments, GL_QUERY_RESULT, ran)
+            glGetQueryObjectui64v(passed, GL_QUERY_RESULT, kept)
+            self.counts.setdefault(key, []).append((ran.value, kept.value))
         if self._opaque is not None:
             self.opaque.append(milliseconds(*self._opaque))
 
     def report(self, top: int = 15) -> dict[str, Any]:
         """:func:`rank_draws` of the frames read, with the median time of the opaque pass as ``opaque_ms``."""
         import numpy as np
-        found = rank_draws(self.samples, self.info, top)
+        found = rank_draws(self.samples, self.info, top, self.counts, self.pixels)
         found['opaque_ms'] = round(float(np.median(self.opaque)), 3) if self.opaque else None
         return found
 
@@ -1222,7 +1283,6 @@ def install_ablations(environ: Mapping[str, str]) -> None:
     cost the fetch and not the memory.
     """
     import importlib
-    import re
     pattern = environ.get('FRAME_BENCH_HIDE')
     if pattern:
         found = re.compile(pattern)
@@ -1239,6 +1299,13 @@ def install_ablations(environ: Mapping[str, str]) -> None:
     if environ.get('FRAME_BENCH_HIDE_SKY'):
         flat = importlib.import_module('OpenGLContext.passes._flat').FlatPass
         flat.currentBackground = lambda self, *args, **named: None  # type: ignore[method-assign]  # the bench swaps the method on the class
+    for variable, edit in (('FRAME_BENCH_FLAT_SHADER', flat_fragment), ('FRAME_BENCH_NO_DISCARD', undiscarded_fragment)):
+        if environ.get(variable):
+            # A module that imported the loader after the first was changed holds the changed one.
+            for module in ('OpenGLContext.passes.shadersource', 'OpenGLContext.passes.shaderpass', 'OpenGLContext.passes.pbrpass'):
+                module_object = importlib.import_module(module)
+                if not getattr(module_object.load_fragment_source, 'edited_by', None) == edit.__name__:
+                    module_object.load_fragment_source = edit(module_object.load_fragment_source)
     if environ.get('FRAME_BENCH_WHITE_TEXTURES'):
         import numpy as np
         resources = importlib.import_module('OpenGLContext.backends.common.resources')
@@ -1252,6 +1319,46 @@ def install_ablations(environ: Mapping[str, str]) -> None:
                 return None
             return specified(self, 1, 1, format, np.full((1, 1, np.asarray(texels).shape[-1]), 255, dtype=np.uint8), *args, **named)
         texture.specify = white  # type: ignore[method-assign]  # the bench swaps the method on the class
+
+
+#: The line of the lit fragment shader after which ``flat-shader`` ends it, and what it ends it with: the base colour read, the alpha test made, and the fragment written with no lighting.
+FLAT_AFTER = 'if (alphaMode == 1 && alpha < alphaCutoff) discard;  // MASK'
+FLAT_END = '    fragColor = vec4(albedo, 1.0); fragObjectId = vec4(0.0); return;'
+
+
+def flat_fragment(load: Any) -> Any:
+    """``load`` (``load_fragment_source``) made to end the lit shader at :data:`FLAT_AFTER`, so that a draw costs its texture read, its alpha test and its fill.
+
+    ``ValueError`` where the shader has no such line, so that a measurement is not of a shader the ablation did not change.
+    """
+    @functools.wraps(load)
+    def loaded(filename: str, *args: Any, **named: Any) -> str:
+        source = load(filename, *args, **named)
+        if filename != 'pbr.frag':
+            return source
+        if FLAT_AFTER not in source:
+            raise ValueError('pbr.frag has no line %r to end the flat shader at' % FLAT_AFTER)
+        return source.replace(FLAT_AFTER, FLAT_AFTER + '\n' + FLAT_END, 1)
+    loaded.edited_by = flat_fragment.__name__  # type: ignore[attr-defined] # a mark the ablation reads
+    return loaded
+
+
+def undiscarded_fragment(load: Any) -> Any:
+    """``load`` (``load_fragment_source``) made to leave every ``discard`` out of the lit shader and the shaders it includes, so that no draw has one.
+
+    The alpha-tested cards then draw as solid quads; what the ablation measures is the opaque draws, which an early depth test may then reject.
+    """
+    @functools.wraps(load)
+    def loaded(filename: str, *args: Any, **named: Any) -> str:
+        source = load(filename, *args, **named)
+        if filename != 'pbr.frag':
+            return source
+        found = re.subn(r'\bdiscard\s*;', ';', source)
+        if not found[1]:
+            raise ValueError('pbr.frag has no discard to leave out')
+        return found[0]
+    loaded.edited_by = undiscarded_fragment.__name__  # type: ignore[attr-defined] # a mark the ablation reads
+    return loaded
 
 
 #: The ``GL_NVX_gpu_memory_info`` queries, in kilobytes (the count of evictions is a count): the card's own memory, what the driver may use, what is free, and the evictions.

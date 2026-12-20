@@ -377,6 +377,50 @@ class TestDrawReports:
         assert [row['ms'] for row in found['top']] == [2.5, 1.0]
         assert found['draws'] == 3 and found['total_ms'] == pytest.approx(4.0)
 
+    def test_the_fragments_a_draw_ran_are_counted_against_the_screen_and_its_time(self, bench):
+        found = bench.rank_draws({'a': [2.0, 2.0]}, {'a': {'name': 'leaves'}}, counts={'a': [(1_000_000, 900_000), (3_000_000, 2_000_000)]}, pixels=2_000_000)
+        row = found['top'][0]
+        assert row['fragments'] == 2_000_000 and row['passed'] == 1_450_000 and row['screens'] == 1.0 and row['ns_per_fragment'] == 1.0
+
+    def test_a_draw_without_counts_has_none(self, bench):
+        row = bench.rank_draws({'a': [2.0]}, {})['top'][0]
+        assert 'fragments' not in row and 'ns_per_fragment' not in row
+
+    def test_the_lines_give_the_fragments_of_a_draw(self, bench):
+        report = {'gpu_ms': 5.0, 'gpu_draws': {'draws': 1, 'total_ms': 3.0, 'opaque_ms': 3.5,
+                                               'top': [{'ms': 2.0, 'frames': 9, 'name': 'leaves', 'fragments': 3217882, 'screens': 1.55, 'ns_per_fragment': 3.1}]}}
+        text = '\n'.join(bench.draw_lines(report))
+        assert '3217882' in text and '1.55' in text and '3.1' in text
+
+    def test_the_flat_shader_ends_the_lit_shader_after_its_alpha_test(self, bench):
+        source = 'a\n' + bench.FLAT_AFTER + '\nlighting\n'
+        flat = bench.flat_fragment(lambda filename, *args: source)('pbr.frag', 1, True)
+        assert flat.index(bench.FLAT_END) == flat.index(bench.FLAT_AFTER) + len(bench.FLAT_AFTER) + 1 and 'lighting' in flat
+
+    def test_the_flat_shader_leaves_other_shaders_alone(self, bench):
+        assert bench.flat_fragment(lambda filename, *args: 'x')('other.frag', 1, True) == 'x'
+
+    def test_the_flat_shader_refuses_a_shader_it_cannot_end(self, bench):
+        with pytest.raises(ValueError):
+            bench.flat_fragment(lambda filename, *args: 'nothing here')('pbr.frag', 1, True)
+
+    def test_the_undiscarded_shader_has_no_discard(self, bench):
+        source = 'if (a) discard;\nif (b) {\n  discard;\n}\nkeep discarded;'
+        found = bench.undiscarded_fragment(lambda filename, *args: source)('pbr.frag', 1, True)
+        assert 'discard;' not in found.replace('discarded;', '') and 'discarded;' in found
+
+    def test_the_undiscarded_shader_refuses_a_shader_with_none(self, bench):
+        with pytest.raises(ValueError):
+            bench.undiscarded_fragment(lambda filename, *args: 'nothing')('pbr.frag', 1, True)
+
+    def test_an_edited_loader_says_which_edit_it_is(self, bench):
+        assert bench.undiscarded_fragment(lambda filename, *args: 'discard;').edited_by == 'undiscarded_fragment'
+        assert bench.flat_fragment(lambda filename, *args: 'x').edited_by == 'flat_fragment'
+
+    def test_the_lit_shader_has_the_line_the_flat_shader_ends_at(self, bench):
+        shaders = pathlib.Path(bench.__file__).resolve().parent.parent / 'OpenGLContext' / 'shaders' / 'pbr.frag'
+        assert bench.FLAT_AFTER in shaders.read_text()
+
     def test_a_draw_with_no_frames_is_left_out(self, bench):
         assert bench.rank_draws({'a': [], 'b': [1.0]}, {})['draws'] == 1
 
