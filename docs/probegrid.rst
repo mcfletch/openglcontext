@@ -211,6 +211,9 @@ every glow. A grid baked with ``bake_probe_grid`` captures every glow.
 - The probes start half a spacing in from each face of the box, so that none stands in the walls of a room whose
   box it is, and the grid's ``margin`` is that half spacing, so that it lights the walls fully. An axis shorter than
   a spacing has one probe at its middle.
+- The grid's ``bias`` is 0.2 m at a spacing of 0.5 m and the same share of the spacing where the probes are farther
+  apart (``scenegrid.bias_for``). A surface near a wall is otherwise lit by the probes on the wall's far side, which
+  shows as a light and dark pattern of the grid's cells across the wall.
 - Up to 8 probes are captured a frame (``PER_FRAME``), each six draws of the scene into faces of 64 texels. The pass times the
   captures and asks for no more in a frame than 4 ms (``probegridbake.CAPTURE_BUDGET``) holds at what a capture has taken, and
   for one where a capture takes longer, so a scene that costs more to draw takes more frames to fill and settle its grid. While a
