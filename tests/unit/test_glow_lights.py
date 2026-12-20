@@ -1,4 +1,5 @@
 """The lights of glowing shapes on desktop GL (``emissiveLights``): light nodes the GL pass walks beside the scene."""
+import dataclasses
 import math
 
 import numpy as np
@@ -58,6 +59,24 @@ def test_a_glowing_panel_is_a_spot_light_facing_the_way_it_faces():
     assert lamp.intensity == pytest.approx(10.0, rel=1e-3)
     assert np.allclose(lamp.location, (0.0, 2.9, 0.0), atol=1e-6)
     assert lamp.radius > 0.0 and lamp._attenuation_floor > 0.0
+    assert lamp._facing
+
+
+def test_a_facing_light_is_carried_into_the_clustered_lights_and_the_device_light_buffer():
+    """The many-lights record and the WebGPU and Vulkan light buffer both hold the flag the lit shaders read."""
+    from OpenGLContext.passes import lightchoice, webgpuscene  # noqa: PLC0415 the modules under test
+    values = lightchoice.LightValues(kind=lightchoice.SPOT, position=(0.0, 0.0, 0.0), direction=(0.0, -1.0, 0.0), color=(1.0, 1.0, 1.0),
+                                     intensity=1.0, attenuation=(1.0, 0.0, 0.0), attenuation_floor=1.0, light_range=0.0, radius=0.0,
+                                     beam_width=0.0, cutoff_angle=math.pi / 2, ambient_intensity=0.0, facing=True)
+    (record,) = lightchoice.records([values], [0])
+    assert record[5][1] == 1.0
+    assert lightchoice.records([dataclasses.replace(values, facing=False)], [0])[0][5][1] == 0.0
+    recorder = webgpuscene._LightRecorder()
+    recorder.set_light(0, 'spot', direction=(0.0, -1.0, 0.0), beam_width=0.0, cutoff_angle=math.pi / 2, facing=True)
+    recorder.set_light(1, 'spot', direction=(0.0, -1.0, 0.0))
+    facing, cone = recorder.records
+    assert (facing.kind, facing.facing) == (2, True), 'a facing light is a point light lit by the cosine to its direction'
+    assert (cone.kind, cone.facing) == (3, False)
 
 
 def test_a_glowing_box_lights_every_way_and_a_dim_or_blended_shape_gives_no_light():
@@ -159,6 +178,17 @@ def test_a_room_lit_only_by_a_glowing_panel_is_lit_on_desktop_gl_as_on_vulkan():
     vulkan = floor_light('vulkan', emissiveLights=True)
     assert dark < 0.01, dark
     assert lit > 0.05, lit
+    assert 0.75 * vulkan < lit < 1.25 * vulkan, (lit, vulkan)
+
+
+def test_a_glowing_panel_lights_a_wall_beside_it_on_desktop_gl_as_on_vulkan():
+    """The panel's light falls off with the cosine of the angle from the way it faces, as a Lambertian panel's does: the middle of a side
+    wall, about 54 degrees off the panel's axis, is lit on desktop GL as on Vulkan, to 25 per cent."""
+    room = lit_room()
+    room[0] = Viewpoint(position=(0.0, 1.5, 0.0), orientation=(0.0, 1.0, 0.0, -math.pi / 2), fieldOfView=0.5)
+    lit = floor_light('gl', room, emissiveLights=True)
+    vulkan = floor_light('vulkan', room, emissiveLights=True)
+    assert lit > 0.01, lit
     assert 0.75 * vulkan < lit < 1.25 * vulkan, (lit, vulkan)
 
 

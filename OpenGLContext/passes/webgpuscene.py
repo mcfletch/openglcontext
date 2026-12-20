@@ -788,10 +788,13 @@ class _LightRecorder:
                   attenuation: Any = (1.0, 0.0, 0.0), intensity: float = 1.0,
                   beam_width: float = 1.57, cutoff_angle: float = 0.785, light_range: float = 0.0,
                   light_radius: float = 0.0, attenuation_floor: float = 1.0,
-                  ambient_intensity: float = 0.0, program: Optional[int] = None) -> None:
+                  ambient_intensity: float = 0.0, facing: bool = False, program: Optional[int] = None) -> None:
         kind = {'off': 0, 'directional': 1, 'point': 2, 'spot': 3}.get(light_type, 0)
         if kind == 0:
             return
+        if facing:
+            # The record's facing light is a point light lit by the cosine to its direction.
+            kind = 2
         self.slots[index] = len(self.records)
         self.records.append(LightRecord(
             kind=kind, intensity=float(intensity),
@@ -801,7 +804,7 @@ class _LightRecorder:
             attenuation=tuple(float(v) for v in attenuation[:3]),  # type: ignore[arg-type]  # three floats
             radius=float(light_radius), attenuation_floor=float(attenuation_floor),
             light_range=float(light_range), beam_width=float(beam_width),
-            cutoff_angle=float(cutoff_angle), ambient=float(ambient_intensity)))
+            cutoff_angle=float(cutoff_angle), ambient=float(ambient_intensity), facing=bool(facing)))
 
 
 class LampTable:

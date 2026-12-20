@@ -809,11 +809,13 @@ vec2 envBRDFApprox(float NdotV, float rough) {
     return vec2(-1.04, 1.04) * a004 + r.zw;
 }
 
-// Spot cone falloff. smoothstep between the outer cutoff and inner beam gives a
-// soft edge (matches most glTF viewers); VRML97 tolerates either shape.
+// Spot cone falloff: KHR_lights_punctual's ramp between the outer cutoff and the
+// inner beam, or a facing light's cosine.
 float spotAttenuation(SceneLight light, vec3 L) {
     vec3 spotDir = normalize(light.direction);
     float cosA = dot(-L, spotDir);
+    // A glowing panel's light: Lambertian, the cosine to the way it faces.
+    if (light.facing > 0.5) return max(cosA, 0.0);
     float cutoff = cos(light.cutOffAngle);   // outer cone (half-angle)
     float beam = cos(light.beamWidth);       // inner cone (half-angle)
     // Reference KHR_lights_punctual angular falloff: a clamped linear ramp squared

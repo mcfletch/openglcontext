@@ -32,6 +32,7 @@ layout(std140) uniform LightBlock {
     float lightCutOffAngle[MAX_LIGHTS];   // spot outer cone (radians)
     float lightIntensity[MAX_LIGHTS];
     float lightAmbientIntensity[MAX_LIGHTS]; // X3D's ambientIntensity; 0 for glTF's and the headlight
+    float lightFacing[MAX_LIGHTS];        // 1: a spot lit by the cosine to its direction, a glowing panel
     vec3  sceneAmbient;
     int   lightsOff;   // one bit for each slot (and each projector and environment scope) the draw is outside of
 };
@@ -50,13 +51,14 @@ struct SceneLight {
     float cutOffAngle;
     float intensity;
     float ambientIntensity;
+    float facing;
 };
 
 SceneLight slotLight(int i) {
     return SceneLight(lightType[i], lightColor[i], lightPosition[i].xyz, lightDirection[i],
                       lightAttenuation[i], lightAttenuationFloor[i], lightRange[i],
                       lightRadius[i], lightBeamWidth[i], lightCutOffAngle[i],
-                      lightIntensity[i], lightAmbientIntensity[i]);
+                      lightIntensity[i], lightAmbientIntensity[i], lightFacing[i]);
 }
 
 // The lights of a fragment, walked one at a time:

@@ -88,6 +88,7 @@ LIGHTS = REGISTRY.define('LightBlock', 8, [
     UniformField('lightCutOffAngle', _F, count=MAX_LIGHTS),
     UniformField('lightIntensity', _F, count=MAX_LIGHTS),
     UniformField('lightAmbientIntensity', _F, count=MAX_LIGHTS),
+    UniformField('lightFacing', _F, count=MAX_LIGHTS),
     UniformField('sceneAmbient', UniformType.VEC3),
     UniformField('lightsOff', _I),
 ])

@@ -86,8 +86,8 @@ bool walkLight(LightWalk walk, int n, vec3 position, out SceneLight light, out i
     vec4 color = texelFetch(lightClusters, record + 1);    // colour, intensity
     vec4 fall = texelFetch(lightClusters, record + 2);     // attenuation, its floor
     vec4 cone = texelFetch(lightClusters, record + 4);     // range, world radius, beam width, cut-off
-    float ambient = texelFetch(lightClusters, record + 5).x;
+    vec4 extra = texelFetch(lightClusters, record + 5);    // ambient intensity, facing
     light = SceneLight(code & 3, color.rgb, centre, mat3(eyeFromGrid) * aim.xyz, fall.xyz, fall.w,
-                       cone.x, cone.y * clusterScale.y, cone.z, cone.w, color.a, ambient);
+                       cone.x, cone.y * clusterScale.y, cone.z, cone.w, color.a, extra.x, extra.y);
     return true;
 }

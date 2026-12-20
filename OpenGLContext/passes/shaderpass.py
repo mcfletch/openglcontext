@@ -1115,6 +1115,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         light_radius: float = 0.0,
         attenuation_floor: float = 1.0,
         ambient_intensity: float = 0.0,
+        facing: bool = False,
         program: Optional[int] = None
     ) -> None:
         """Set the parameters of a single light.
@@ -1137,12 +1138,14 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
                 and near 0 for glTF's, which fall off inverse-square
             ambient_intensity: X3D's ambientIntensity, the light's ambient
                 term in the Phong equation; 0 for a glTF light
+            facing: a spot light that falls off with the cosine of the angle
+                from its direction, as a glowing panel does, in place of its cone
             program: accepted and ignored: every program reads the same lights
         """
         frameblocks.set_light(
             index, light_type, color, position, direction, attenuation, intensity, beam_width,
             cutoff_angle, light_range, light_radius, attenuation_floor, ambient_intensity,
-            before=self.flushDraws)
+            facing, before=self.flushDraws)
 
     def set_texture_enabled(self, enabled: bool, texture_unit: int = 0) -> None:
         """Enable or disable diffuse texture."""
@@ -1645,6 +1648,7 @@ def configure_light_from_node(
             light_radius=_eye_radius(light_node, modelview_matrix),
             attenuation_floor=_attenuation_floor(light_node),
             ambient_intensity=_ambient_intensity(light_node),
+            facing=bool(getattr(light_node, '_facing', False)),
             program=program,
         )
 
