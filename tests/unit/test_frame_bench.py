@@ -558,3 +558,61 @@ class TestMemoryReport:
         def read(token):
             raise RuntimeError('no extension')
         assert bench.memory_report(read) is None
+
+
+class TestShaderEdits:
+    """The source edits ``ablate`` makes to the lit shader."""
+
+    @pytest.fixture()
+    def source(self, bench):
+        from OpenGLContext.passes import shadersource
+        return shadersource.load_fragment_source('pbr.frag', 4, True)
+
+    def test_every_edit_applies_to_the_lit_shader_once(self, bench, source):
+        for name in list(bench.SHADER_EDITS) + list(bench.SHADER_CONSTANTS):
+            changed = bench.edited_fragment([name])(lambda filename, *args: source)('pbr.frag', 4, True)
+            assert changed != source, name
+
+    def test_an_end_edit_leaves_a_return_after_the_stage_it_names(self, bench, source):
+        changed = bench.edited_fragment(['end-lights'])(lambda filename, *args: source)('pbr.frag', 4, True)
+        assert changed.index('fragColor = vec4(albedo * 0.001 + LoDiffuse') < changed.index('// --- ambient / environment reflection.')
+
+    def test_a_constant_replaces_the_macro_and_nothing_else(self, bench):
+        found = bench.edited_fragment(['const-phong'])(
+            lambda filename, *args: '#define phongMode ((materialFlags & 128) != 0)\n#define displayedMode x\nuse(phongMode)')('pbr.frag', 4, True)
+        assert found == '#define phongMode false\n#define displayedMode false\nuse(phongMode)'
+
+    def test_an_unknown_edit_is_refused(self, bench):
+        with pytest.raises(ValueError):
+            bench.edited_fragment(['no-such-edit'])
+
+    def test_an_edit_whose_text_is_missing_or_repeated_is_refused(self, bench):
+        edit = bench.edited_fragment(['no-ripple'])
+        with pytest.raises(ValueError):
+            edit(lambda filename, *args: 'nothing')('pbr.frag', 4, True)
+        text = bench.SHADER_EDITS['no-ripple'][0][0]
+        with pytest.raises(ValueError):
+            edit(lambda filename, *args: text + text)('pbr.frag', 4, True)
+
+    def test_other_shaders_are_left_alone(self, bench):
+        assert bench.edited_fragment(['no-ripple'])(lambda filename, *args: 'x')('other.frag', 4, True) == 'x'
+
+    def test_the_ablations_name_edits_that_exist(self, bench):
+        for name, environment in bench.ABLATIONS.items():
+            for edit in environment.get('FRAME_BENCH_SHADER_EDITS', '').split(','):
+                assert not edit or edit in bench.SHADER_EDITS or edit in bench.SHADER_CONSTANTS, name
+
+    def test_each_edited_shader_compiles(self, bench, gl_context):
+        from OpenGLContext.passes import pbrpass, shadersource
+        names = list(bench.SHADER_EDITS) + list(bench.SHADER_CONSTANTS)
+        real = pbrpass.load_fragment_source
+        try:
+            for name in names:
+                pbrpass.load_fragment_source = bench.edited_fragment([name])(real)
+                program = pbrpass.PBRShaderProgram()
+                try:
+                    assert program.compile(), name
+                finally:
+                    program.release()
+        finally:
+            pbrpass.load_fragment_source = real

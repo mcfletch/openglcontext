@@ -128,6 +128,19 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'hide-ground-vegetation': {'FRAME_BENCH_HIDE': GROUND + '|' + VEGETATION},
     'hide-sky': {'FRAME_BENCH_HIDE_SKY': '1'},
     'features-all': {'OPENGLCONTEXT_SHADER_FEATURES': 'all'},
+    'end-normal': {'FRAME_BENCH_SHADER_EDITS': 'end-normal'},
+    'end-shadows': {'FRAME_BENCH_SHADER_EDITS': 'end-shadows'},
+    'end-lights': {'FRAME_BENCH_SHADER_EDITS': 'end-lights'},
+    'end-ambient': {'FRAME_BENCH_SHADER_EDITS': 'end-ambient'},
+    'end-compose': {'FRAME_BENCH_SHADER_EDITS': 'end-compose'},
+    'lights-walk': {'FRAME_BENCH_SHADER_EDITS': 'lights-walk'},
+    'shadow-1tap': {'FRAME_BENCH_SHADER_EDITS': 'shadow-1tap'},
+    'no-ripple': {'FRAME_BENCH_SHADER_EDITS': 'no-ripple'},
+    'const-lobes': {'FRAME_BENCH_SHADER_EDITS': 'const-lobes'},
+    'const-phong': {'FRAME_BENCH_SHADER_EDITS': 'const-phong'},
+    'const-modes': {'FRAME_BENCH_SHADER_EDITS': 'const-modes'},
+    'const-lightmap': {'FRAME_BENCH_SHADER_EDITS': 'const-lightmap'},
+    'const-all': {'FRAME_BENCH_SHADER_EDITS': 'const-lobes,const-phong,const-modes,const-lightmap,no-ripple'},
     'debug-albedo': {'OPENGLCONTEXT_DEBUG_VIEW': 'albedo'},
     'debug-direct': {'OPENGLCONTEXT_DEBUG_VIEW': 'direct-diffuse'},
     'debug-ambient': {'OPENGLCONTEXT_DEBUG_VIEW': 'ambient-diffuse'},
@@ -1317,8 +1330,10 @@ def install_ablations(environ: Mapping[str, str]) -> None:
         flat = importlib.import_module('OpenGLContext.passes._flat').FlatPass
         flat.currentBackground = lambda self, *args, **named: None  # type: ignore[method-assign]  # the bench swaps the method on the class
     unmapped = unmapped_fragment(tuple(name for name in environ.get('FRAME_BENCH_NO_MAPS', '').split(',') if name))
+    edits = [name for name in environ.get('FRAME_BENCH_SHADER_EDITS', '').split(',') if name]
+    edited = edited_fragment(edits) if edits else unmapped
     for variable, edit in (('FRAME_BENCH_FLAT_SHADER', flat_fragment), ('FRAME_BENCH_NO_DISCARD', undiscarded_fragment),
-                           ('FRAME_BENCH_NO_MAPS', unmapped)):
+                           ('FRAME_BENCH_NO_MAPS', unmapped), ('FRAME_BENCH_SHADER_EDITS', edited)):
         if environ.get(variable):
             # A module that imported the loader after the first was changed holds the changed one.
             for module in ('OpenGLContext.passes.shadersource', 'OpenGLContext.passes.shaderpass', 'OpenGLContext.passes.pbrpass'):
@@ -1399,6 +1414,82 @@ def unmapped_fragment(names: Sequence[str]) -> Any:
         loaded.edited_by = 'unmapped_fragment'  # type: ignore[attr-defined] # a mark the ablation reads
         return loaded
     edit.__name__ = 'unmapped_fragment'
+    return edit
+
+
+#: Edits of the lit fragment shader's source that ``ablate`` makes, each a list of ``(text, replacement)``: every ``text`` occurs once in
+#: ``pbr.frag`` and its includes.  An ``end-`` edit ends the shader after the stage it names, writing a colour that depends on what the stage
+#: computed so that the compiler keeps the stage; the cost of a stage is the difference between two of them.
+SHADER_EDITS: dict[str, list[tuple[str, str]]] = {
+    'end-normal': [('    float NcdotV = max(dot(Nc, V), 1e-4);',
+                    '    float NcdotV = max(dot(Nc, V), 1e-4);\n'
+                    '    fragColor = vec4(albedo * NdotV + N * 0.01 + V * 0.001 + vec3(zoneAll * 0.001 + NcdotV * 0.001), alpha);\n'
+                    '    fragObjectId = vec4(0.0); return;')],
+    'end-shadows': [('    resolveShadows(lightShadow);',
+                     '    resolveShadows(lightShadow);\n'
+                     '    fragColor = vec4(albedo * (lightShadow[0] + lightShadow[1] + lightShadow[2] + lightShadow[3]\n'
+                     '                               + lightShadow[4] + lightShadow[5] + lightShadow[6] + lightShadow[7]) * 0.1 + N * 0.01 + V * 0.001, alpha);\n'
+                     '    fragObjectId = vec4(0.0); return;')],
+    'end-lights': [('    // --- ambient / environment reflection.',
+                    '    fragColor = vec4(albedo * 0.001 + LoDiffuse + LoSpecular + LoSheen, alpha);\n'
+                    '    fragObjectId = vec4(0.0); return;\n'
+                    '    // --- ambient / environment reflection.')],
+    'end-ambient': [('    vec3 diffuseTerm = ambDiffuse + LoDiffuse;',
+                     '    fragColor = vec4(ambDiffuse + ambSpecular + LoDiffuse + LoSpecular, alpha);\n'
+                     '    fragObjectId = vec4(0.0); return;\n'
+                     '    vec3 diffuseTerm = ambDiffuse + LoDiffuse;')],
+    'end-compose': [('    color *= cameraExposure;',
+                     '    fragColor = vec4(color, alpha);\n'
+                     '    fragObjectId = vec4(0.0); return;\n'
+                     '    color *= cameraExposure;')],
+    # The light loop with no reflection lobes: the walk, the attenuation and the shadow factor are read and summed.
+    'lights-walk': [('        if (NdotL <= 0.0) continue;      // the reflection lobes need a front-lit face',
+                     '        { LoDiffuse += radianceBase * NdotL; continue; }')],
+    # One tap of the shadow map for every shadowed light.
+    'shadow-1tap': [('    int r = int(clamp(ceil(radiusTexels * 0.5), 1.0, float(PCF_MAX_RADIUS)));', '    int r = 0;'),
+                    ('    float spacing = radiusTexels / float(r);', '    float spacing = 0.0;')],
+    # The water's ripple, which every lit program holds, left out.
+    'no-ripple': [('    if (!waveEnabled || waveSteepness <= 0.0) { return vec2(0.0); }', '    return vec2(0.0);')],
+}
+#: Constants the lit shader's macros take, for ``const-`` ablations: the code a constant makes dead is left out of the program, so the difference
+#: from the baseline is what the code costs a program that never takes it.
+SHADER_CONSTANTS: dict[str, dict[str, str]] = {
+    'const-lobes': {'iridescenceFactor': '0.0', 'anisotropyStrength': '0.0', 'retroreflectionFactor': '0.0', 'diffuseTransmissionFactor': '0.0',
+                    'attenuationDistance': '0.0', 'dispersion': '0.0'},
+    'const-phong': {'phongMode': 'false', 'displayedMode': 'false'},
+    'const-modes': {'specGlossMode': 'false', 'bakedLightMode': 'false', 'volumeScatterMode': 'false'},
+    'const-lightmap': {'hasLightmap': 'false'},
+}
+
+
+def edited_fragment(names: Sequence[str]) -> Any:
+    """The edit of ``load`` (``load_fragment_source``) that makes the changes ``names`` give: the :data:`SHADER_EDITS` and :data:`SHADER_CONSTANTS`
+
+    ``ValueError`` where a name is in neither, or where a text an edit replaces is not in the shader exactly once.
+    """
+    unknown = [name for name in names if name not in SHADER_EDITS and name not in SHADER_CONSTANTS]
+    if unknown:
+        raise ValueError('no shader edit %s' % ', '.join(unknown))
+
+    def edit(load: Any) -> Any:
+        @functools.wraps(load)
+        def loaded(filename: str, *args: Any, **named: Any) -> str:
+            source = load(filename, *args, **named)
+            if filename != 'pbr.frag':
+                return source
+            for name in names:
+                for old, new in SHADER_EDITS.get(name, ()):
+                    if source.count(old) != 1:
+                        raise ValueError('pbr.frag has %d of the text %r that %s replaces' % (source.count(old), old, name))
+                    source = source.replace(old, new, 1)
+                for macro, value in SHADER_CONSTANTS.get(name, {}).items():
+                    source, found = re.subn(r'^#define %s\b.*$' % re.escape(macro), '#define %s %s' % (macro, value), source, flags=re.MULTILINE)
+                    if found != 1:
+                        raise ValueError('pbr.frag defines %r %d times, which %s makes %s' % (macro, found, name, value))
+            return source
+        loaded.edited_by = 'edited_fragment'  # type: ignore[attr-defined] # a mark the ablation reads
+        return loaded
+    edit.__name__ = 'edited_fragment'
     return edit
 
 
