@@ -856,17 +856,17 @@ vec2 envBRDFApprox(float NdotV, float rough) {
     return vec2(-1.04, 1.04) * a004 + r.zw;
 }
 
-// A colour faded into the fog colour by this fragment's distance from its
+// The share of the fog colour this fragment takes, by its distance from its
 // viewer. The aerial-perspective curve (mode 1) is applied to linear light,
 // X3D's two curves (modes 2 and 3) to the colour as it is displayed, where
-// X3D's fog equation is written: displayed() and the Phong and unlit branches
-// call it at those two points.
-vec3 fogged(vec3 color) {
+// X3D's fog equation is written: finished() and the Phong and unlit branches
+// apply it at those two points.
+float fogShare() {
     // A FogCoordinate's depth is the share of the fog colour itself, in
     // place of the one the distance gives (X_ITE's reading).
     if (hasFogDepths && fogMode > 0 && fogDensity > 0.0)
-        return mix(color, fogColor, clamp(vFogDepth, 0.0, 1.0));
-    return x3dFogged(color, length(toViewer(vPosition)));
+        return clamp(vFogDepth, 0.0, 1.0);
+    return x3dFogShare(length(toViewer(vPosition)));
 }
 
 #include "_untoned_inc.glsl"
@@ -893,8 +893,11 @@ vec3 shown(vec3 color) {
 // as X_ITE applies them. Correct only with GL_FRAMEBUFFER_SRGB disabled,
 // which the pass sets.
 vec3 finished(vec3 color, bool toned) {
-    if (fogMode == 1 || (fogMode > 1 && !drawLinear)) {
-        color = fogged(color);
+    bool fogFirst = fogMode == 1 || (fogMode > 1 && !drawLinear);
+    bool fogLast = fogMode > 1 && drawLinear;
+    float fog = (fogFirst || fogLast) ? fogShare() : 0.0;
+    if (fogFirst) {
+        color = mix(color, fogColor, fog);
     }
     if (hdrOutput && toned && drawLinear == frameLinear() && fogMode <= 1) {
         return color;              // bloom: the composite tone-maps and encodes
@@ -903,8 +906,8 @@ vec3 finished(vec3 color, bool toned) {
         color = toneCurve(color);
     }
     color = drawLinear ? linearToSRGB(color) : clamp(color, 0.0, 1.0);
-    if (fogMode > 1 && drawLinear) {
-        color = fogged(color);
+    if (fogLast) {
+        color = mix(color, fogColor, fog);
     }
     return shown(color);
 }

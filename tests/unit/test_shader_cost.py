@@ -154,6 +154,16 @@ class TestLoopsTakeTheirBoundsFromUniforms:
         assert 'uniform int textureLayerCount;' in cost.lit_source(cost.VARIANTS['layers'])
 
 
+class TestFogIsWorkedOutOnce:
+    """The distance's fog equation is one call however many places the fog is laid over the colour."""
+
+    def test_a_finished_colour_asks_for_the_share_once_and_lays_it_over_twice(self, cost):
+        source = cost.lit_source(cost.VARIANTS['plain'])
+        body = source[source.index('vec3 finished('):source.index('// Linear HDR colour')]
+        assert body.count('fogShare()') == 1
+        assert body.count('mix(color, fogColor, fog)') == 2
+
+
 @needs_tools
 class TestTheSizeOfEachVariant:
     """What the structure of the program gives: the variants are sized, and a part left out is code left out."""
