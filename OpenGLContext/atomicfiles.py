@@ -85,9 +85,13 @@ def write_bytes(path: str, data: bytes) -> str:
 
 
 def write_text(path: str, text: str, encoding: str = 'utf-8') -> str:
-    """Replace the file at ``path`` with ``text``; returns ``path``."""
-    with staged_file(path, 'w', encoding=encoding) as target:
-        target.write(text)
+    """Replace the file at ``path`` with ``text`` encoded; returns ``path``.
+
+    The line ends in ``text`` are written as they are, on every platform: a file made by a build is the same bytes
+    on Windows as on Linux.
+    """
+    with staged_file(path, 'wb') as target:
+        target.write(text.encode(encoding))
     return path
 
 
