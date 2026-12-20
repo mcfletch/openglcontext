@@ -579,6 +579,32 @@ class TestPrepassReport:
         assert bench.prepass_report(None) == {}
 
 
+class TestProfileLines:
+    def test_the_functions_with_the_most_own_time_are_listed_a_frame(self, bench):
+        import cProfile
+        import time
+
+        def spin():
+            time.sleep(0.01)
+
+        def caller():
+            for _ in range(3):
+                spin()
+        profiler = cProfile.Profile()
+        profiler.enable()
+        caller()
+        profiler.disable()
+        lines = bench.profile_lines(profiler, 2, 3)
+        assert len(lines) == 2
+        assert 'sleep' in lines[0]
+        assert lines[0].split()[0] == '10.000' or float(lines[0].split()[0]) >= 9.0
+        assert float(lines[0].split()[2]) == 1.0
+
+    def test_a_report_with_a_profile_lists_it_with_the_stages(self, bench):
+        lines = bench.stage_lines({'stages': {'a': (1.0, 1.0)}, 'cpu_profile': ['row one', 'row two']})
+        assert lines[-2:] == ['      row one', '      row two']
+
+
 class TestStampGaps:
     def test_the_stretches_between_stamps_are_named_by_the_stamps_around_them(self, bench):
         stamps = [('a', 1.0, 3.0), ('b', 5.0, 6.0)]

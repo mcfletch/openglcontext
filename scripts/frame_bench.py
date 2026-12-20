@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import cProfile
 import dataclasses
 import functools
 import hashlib
@@ -401,11 +402,25 @@ def cell(row: Mapping[str, Any], key: str) -> str:
     return '%7.1f' % row[key] if row.get(key) is not None else '%7s' % '-'
 
 
+def profile_lines(profiler: Any, limit: int, frames: int) -> list[str]:
+    """The ``limit`` functions that held the main thread longest in ``profiler``'s frames, as ``milliseconds a frame, calls a frame, name``.
+
+    The time is the function's own, and the profiler's cost is in every figure, so the rows say where the time went and not what it came to.
+    """
+    import pstats
+    stats = pstats.Stats(profiler)
+    rows = sorted(stats.stats.items(), key=lambda item: -item[1][2])[:limit]  # type: ignore[attr-defined]  # pstats' table is not in its stubs
+    count = max(frames, 1)
+    return ['%8.3f ms %7.1f calls  %s:%d %s' % (values[2] * 1000.0 / count, values[0] / count, os.path.basename(key[0]), key[1], key[2])
+            for key, values in rows]
+
+
 def stage_lines(report: Mapping[str, Any], limit: int = 12) -> list[str]:
     """The ``stages`` of a report, the largest first, one line each."""
     stages = report.get('stages') or {}
     ordered = sorted(stages.items(), key=lambda item: -item[1][0])
-    return ['    %-34s %8.2f ms  x %.1f' % (name, milliseconds, calls) for name, (milliseconds, calls) in ordered[:limit]]
+    found = ['    %-34s %8.2f ms  x %.1f' % (name, milliseconds, calls) for name, (milliseconds, calls) in ordered[:limit]]
+    return found + (['    profile: milliseconds and calls a frame, own time'] + ['      ' + line for line in report['cpu_profile']] if report.get('cpu_profile') else [])
 
 
 def pass_lines(report: Mapping[str, Any], limit: int = 14) -> list[str]:
@@ -875,6 +890,7 @@ def worker(spec: Mapping[str, Any]) -> int:
     gpu: list[float] = []
     passes: dict[str, list[float]] = {}
     hooks = _gpu_hooks(api, stamped, gpu, passes, drawn)
+    profiler = cProfile.Profile() if os.environ.get('FRAME_BENCH_PROFILE') else None
     inner_draw = Context.OnDraw
 
     def on_draw(self: Any, *args: Any, **named_arguments: Any) -> Any:
@@ -900,7 +916,13 @@ def worker(spec: Mapping[str, Any]) -> int:
         timing = timing_from[0] is not None and now >= timing_from[0] and quiet[0]
         before = {key: tuple(value) for key, value in totals.items()} if timing else {}
         hooks.before(self, timing)
-        result = inner_draw(self, *args, **named_arguments)
+        if profiler is not None and timing:
+            profiler.enable()
+        try:
+            result = inner_draw(self, *args, **named_arguments)
+        finally:
+            if profiler is not None and timing:
+                profiler.disable()
         end = time.perf_counter()
         waited = hooks.after(self, timing)
         if timing:
@@ -916,6 +938,7 @@ def worker(spec: Mapping[str, Any]) -> int:
                                 **fills, 'gpu': hooks.device_name(self), 'shapes': stats.shapes, 'draws': stats.draws, 'rung': stats.qualityRung, 'stages': stage_medians(rows),
                                 'gpu_passes': {name: round(float(np.median(values)), 3) for name, values in passes.items()},
                                 **prepass_report(renderpass.current_pass()),
+                                **({'cpu_profile': profile_lines(profiler, int(os.environ.get('FRAME_BENCH_PROFILE') or 0), len(ends))} if profiler is not None else {}),
                                 **({'gpu_draws': drawn.report(int(spec.get('top') or 15))} if drawn is not None else {}),
                                 **({'gpu_memory': gl_memory()} if api == 'gl' else {})})
                 print(REPORT + json.dumps(summary), flush=True)
