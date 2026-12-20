@@ -2197,6 +2197,11 @@ where the layout's type is host-visible, so a device that shares its memory with
 not, and an ``auto`` placement is ``discrete``. The suite's tests of buffers and of the audit run on the device's own memory and
 on each layout (``glcontext.VULKAN_MEMORY``).
 
+Buffers and images are ranges of shared blocks of device memory (``backends/vulkan/memory.py``), kept apart by memory type,
+by buffer or image and by device address.  The first block of each kind is 4 MiB and each after it twice the one before, up
+to 64 MiB (``BLOCK_SIZE``); a resource larger than half of that has a block of its own.  A device with a few small resources
+of a kind holds a few megabytes for them.
+
 :py:class:`~OpenGLContext.backends.vulkan.raytracing.RayTracer` traces meshes
 of your own into a storage texture:
 
