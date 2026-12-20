@@ -103,6 +103,18 @@ class TestTheSharedRecords:
         solid.toRender = wire.toRender = [_record(shape)]
         assert list(passing.sharedRecords([solid, wire], solid)) == [0b01]
 
+    def test_whether_a_shape_shares_is_asked_once_however_many_views_see_it(self, passing, monkeypatch):
+        shared, alone = _shape(), _shape()
+        frames = [_frame(float(x)) for x in range(16)]
+        for frame in frames:
+            frame.toRender = [_record(shared), _record(alone, transparent=True)]
+        asked = []
+        answer = passing.sharesDraw
+        monkeypatch.setattr(passing, 'sharesDraw', lambda record: asked.append(record[5]) or answer(record))
+        groups = passing.sharedRecords(frames, frames[0])
+        assert [record[5] for record in groups[(1 << 16) - 1]] == [shared]
+        assert sorted(map(id, asked)) == sorted([id(shared), id(alone)])
+
     def test_nothing_that_shares_is_no_group(self, passing):
         frame = _frame(0.0)
         frame.toRender = [_record(_shape(), transparent=True)]
