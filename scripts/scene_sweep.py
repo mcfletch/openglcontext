@@ -5,6 +5,7 @@
 
     python scripts/scene_sweep.py list                                     # the axes and the scenes of each
     python scripts/scene_sweep.py run --axes unique,lights --apis gl --out run.jsonl
+    python scripts/scene_sweep.py run --scenes shadows/spot4,tiny/cube --apis gl    # single scenes
     python scripts/scene_sweep.py run --tree base=/old/checkout:/pyopengl --tree head=/new/checkout:/pyopengl --repeats 3 --out ab.jsonl
     python scripts/scene_sweep.py report ab.jsonl                          # a table an axis, trees side by side
 
@@ -718,13 +719,21 @@ class Case:
         return '%s/%s %s %s' % (self.axis, self.label, self.api, self.size)
 
 
-def cases(axes: Sequence[str], apis: Sequence[str], sizes: Sequence[str]) -> list[Case]:
-    """The cases of a run: the reference, then every scene of each axis in ``axes``, on each API at each size."""
-    chosen = [('reference', REFERENCE[0])]
+def cases(axes: Sequence[str], apis: Sequence[str], sizes: Sequence[str], scenes: Sequence[str] = ()) -> list[Case]:
+    """The cases of a run: the reference, then every scene of each axis in ``axes``, then the ``AXIS/LABEL`` scenes, on each API at each size.
+
+    A run that names ``scenes`` and no axes leaves the reference out.
+    """
+    chosen = [('reference', REFERENCE[0])] if axes or not scenes else []
     for axis in axes:
         if axis not in AXES:
             raise ValueError('the axes are %s, not %r' % (', '.join(AXES), axis))
         chosen.extend((axis, label) for label, _ in AXES[axis])
+    for scene in scenes:
+        axis, _, label = scene.partition('/')
+        if axis not in AXES or label not in dict(AXES[axis]):
+            raise ValueError('a scene is AXIS/LABEL, one of %s; not %r' % (', '.join('%s/%s' % pair for pair in scene_names()), scene))
+        chosen.append((axis, label))
     return [Case(axis, label, api, size) for size in sizes for api in apis for axis, label in chosen]
 
 
@@ -872,7 +881,8 @@ def parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('command', nargs='?', choices=('list', 'run', 'report'), help='the scenes, a measurement run, or the table of a run\'s file')
     parser.add_argument('file', nargs='?', help='report: the JSON lines file of a run')
-    parser.add_argument('--axes', default=','.join(AXES), help='run: comma list of axes (default all: %s)' % ', '.join(AXES))
+    parser.add_argument('--axes', default=None, help='run: comma list of axes (default all, or none where --scenes is given: %s)' % ', '.join(AXES))
+    parser.add_argument('--scenes', default='', help='run: comma list of AXIS/LABEL scenes; with no --axes the reference is left out')
     parser.add_argument('--apis', default='gl', help='run: comma list of gl, vulkan (default gl)')
     parser.add_argument('--sizes', default=SIZE, help='run: comma list of WIDTHxHEIGHT (default %(default)s)')
     parser.add_argument('--tree', action='append', default=[], metavar='LABEL=PATH', help='run: a PYTHONPATH to draw with; repeat to compare trees')
@@ -910,7 +920,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(table(rows, options.key))
         return 0
     trees = parse_trees(options.tree)
-    todo = cases([each for each in options.axes.split(',') if each], options.apis.split(','), options.sizes.split(','))
+    scenes = [each for each in options.scenes.split(',') if each]
+    axes = options.axes if options.axes is not None else ('' if scenes else ','.join(AXES))
+    todo = cases([each for each in axes.split(',') if each], options.apis.split(','), options.sizes.split(','), scenes)
     out = open(options.out, 'a', encoding='utf-8') if options.out else None
     for number, case in enumerate(todo, 1):
         for repeat in range(options.repeats):
