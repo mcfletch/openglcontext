@@ -1047,6 +1047,24 @@ def _label_screen_pass(cls: Any, stamp_around: Any) -> None:
     cls.run = stamped_run
 
 
+def stamp_gaps(total: float, stamps: Iterable[tuple[str, float, float]], floor: float = 0.05) -> list[tuple[str, str, float]]:
+    """The stretches of a ``total`` milliseconds frame that no stamp covers, as ``(the stamp before, the stamp after, milliseconds)``.
+
+    ``stamps`` are ``(name, begin, end)`` in milliseconds from the frame's start; stamps nest, and a stretch inside one is covered.  The frame's
+    start and end are named ``frame start`` and ``frame end``.  Stretches shorter than ``floor`` are timer granularity and are left out.
+    """
+    gaps: list[tuple[str, str, float]] = []
+    edge, previous = 0.0, 'frame start'
+    for name, begin, end in sorted(stamps, key=lambda stamp: (stamp[1], -stamp[2])):
+        if begin > edge + floor:
+            gaps.append((previous, name, begin - edge))
+        if end > edge:
+            edge, previous = end, name
+    if total > edge + floor:
+        gaps.append((previous, 'frame end', total - edge))
+    return gaps
+
+
 def _gl_hooks(stamped: bool, gpu: list[float], passes: dict[str, list[float]], draws: Optional[DrawStamps] = None) -> _Hooks:
     import ctypes
 
@@ -1082,11 +1100,17 @@ def _gl_hooks(stamped: bool, gpu: list[float], passes: dict[str, list[float]], d
             glGetQueryObjectui64v(queries[1], GL_QUERY_RESULT, last)
             gpu.append((last.value - first.value) / 1e6)
             each: dict[str, float] = {}
+            spans: list[tuple[str, float, float]] = []
             for name, begin, end in state['stamps']:
                 a, b = ctypes.c_uint64(), ctypes.c_uint64()
                 glGetQueryObjectui64v(begin, GL_QUERY_RESULT, a)
                 glGetQueryObjectui64v(end, GL_QUERY_RESULT, b)
                 each[name] = each.get(name, 0.0) + (b.value - a.value) / 1e6
+                spans.append((name, (a.value - first.value) / 1e6, (b.value - first.value) / 1e6))
+            gaps = stamp_gaps((last.value - first.value) / 1e6, spans)
+            for before, after_name, length in gaps:
+                each['gap %s > %s' % (before, after_name)] = each.get('gap %s > %s' % (before, after_name), 0.0) + length
+            each['unstamped'] = sum(length for _before, _after, length in gaps)
             for name, value in each.items():
                 passes.setdefault(name, []).append(value)
             if draws is not None:
