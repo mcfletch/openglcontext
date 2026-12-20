@@ -146,3 +146,32 @@ class TestChains:
         _chain_glb(path, 50.0)
         lines = budget.report(*budget.budget([path], EYE, TARGET, 60.0, (1920, 1080)))
         assert any('level 1: 1' in line for line in lines)
+
+
+class TestTileset:
+    def _town(self, tmp_path):
+        box = [0, 0, 0, 5, 0, 0, 0, 5, 0, 0, 0, 5]
+        document = {
+            'asset': {'version': '1.1', 'gltfUpAxis': 'Y'}, 'geometricError': 100.0,
+            'root': {'boundingVolume': {'box': box}, 'geometricError': 100.0, 'refine': 'ADD', 'children': [
+                {'boundingVolume': {'box': box}, 'geometricError': 2.0, 'refine': 'REPLACE', 'content': {'uri': 'tiles/a-far.glb'},
+                 'children': [{'boundingVolume': {'box': box}, 'geometricError': 0.0, 'content': {'uri': 'tiles/a.glb'}}]},
+                {'boundingVolume': {'box': box}, 'geometricError': 0.0, 'content': {'uri': 'tiles/b.glb'}}]},
+        }
+        (tmp_path / 'tiles').mkdir()
+        (tmp_path / 'tileset.json').write_text(json.dumps(document))
+        return tmp_path
+
+    def test_a_tileset_names_the_files_the_viewer_draws_from_the_camera(self, tmp_path):
+        town = self._town(tmp_path)
+        near = budget.selected_tiles(str(town), np.array([0.0, 0.0, 3.0]), 60.0, 1080)
+        far = budget.selected_tiles(str(town), np.array([0.0, 0.0, 500.0]), 60.0, 1080)
+        assert sorted(os.path.basename(path) for path in near) == ['a.glb', 'b.glb']
+        assert sorted(os.path.basename(path) for path in far) == ['a-far.glb', 'b.glb']
+
+    def test_a_folder_without_a_tileset_is_every_file_in_its_tiles(self, tmp_path):
+        (tmp_path / 'tiles').mkdir()
+        for name in ('x.glb', 'y.glb'):
+            (tmp_path / 'tiles' / name).write_bytes(b'')
+        found = budget.selected_tiles(str(tmp_path), np.array([0.0, 0.0, 0.0]), 60.0, 1080)
+        assert [os.path.basename(path) for path in found] == ['x.glb', 'y.glb']

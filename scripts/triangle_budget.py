@@ -223,9 +223,27 @@ def report(everything: int, submitted: int, rows: np.ndarray, levels: dict[int, 
     return lines
 
 
+def selected_tiles(town: str, eye: np.ndarray, fovy: float, height: int, max_sse: float = 16.0) -> list[str]:
+    """The files of ``town`` the viewer draws from ``eye``: the tiles its ``tileset.json`` selects by screen-space error, or every file in ``tiles/`` where there is none.
+
+    ``eye`` is in the frame the cameras file names, y up, as the tile files see it; the tileset's boxes are in its own up axis.
+    """
+    path = os.path.join(town, 'tileset.json')
+    if not os.path.exists(path):
+        return sorted(glob.glob(os.path.join(town, 'tiles', '*.glb')))
+    from OpenGLContext.loaders.tiles3d.tileset import build_runtime_tileset, gltf_up_axis_matrix  # noqa: PLC0415 only a town with a tileset reads them
+    from OpenGLContext.loaders.tiles3d.traversal import select_tiles  # noqa: PLC0415 as above
+
+    with open(path, encoding='utf-8') as handle:
+        document = json.load(handle)
+    camera = gltf_up_axis_matrix(document['asset'])[:3, :3] @ eye
+    chosen = select_tiles(build_runtime_tileset(document, base_uri=town), camera, height, np.radians(fovy), max_sse).render
+    return sorted(tile.content_uri for tile in chosen)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    parser.add_argument('--town', required=True, help='a baked town folder: tiles/*.glb and cameras.json')
+    parser.add_argument('--town', required=True, help='a baked town folder: tileset.json or tiles/*.glb, and cameras.json')
     parser.add_argument('--camera', default='lane', help='a name in cameras.json (default %(default)s)')
     parser.add_argument('--fov', type=float, default=60.0, help='vertical field of view in degrees (default %(default)s)')
     parser.add_argument('--size', default='1920x1080', help='the frame in pixels (default %(default)s)')
@@ -234,7 +252,7 @@ def main(argv: list[str] | None = None) -> int:
     with open(os.path.join(arguments.town, 'cameras.json'), encoding='utf-8') as handle:
         camera = json.load(handle)[arguments.camera]
     width, height = (int(each) for each in arguments.size.split('x'))
-    tiles = [path for path in sorted(glob.glob(os.path.join(arguments.town, 'tiles', '*.glb')))
+    tiles = [path for path in selected_tiles(arguments.town, np.array(camera['eye'], 'f8'), arguments.fov, height)
              if not any(text in os.path.basename(path) for text in arguments.skip)]
     answer = budget(tiles, np.array(camera['eye'], 'f8'), np.array(camera['target'], 'f8'), arguments.fov, (width, height))
     print('%s, %s at %.0f degrees, %s' % (arguments.town, arguments.camera, arguments.fov, arguments.size))
