@@ -2555,3 +2555,74 @@ on `frame-perf` and not back when this was written.
 - A shape's vertex-lit variant is a program of its own; the lane's +0.3 ms for `cutouts` may be that program's switch. A per-draw estimate of fragments a vertex (from the bound and the screen) would let `cutouts` leave the small ones to the pixel.
 - The 1650 and 3060 Ti rows: `vertex-lit-cutouts` and `vertex-lit-all` for fields and lane, `lights-1`, `lights-4`, `lights-10`, and `--draws --top 14` for the fragment cost of the leaf cards.
 - The cutout prepass still draws through `Shape.Render`.
+
+
+## 2026-12-20: pass 12, the shapes pass 8 to 11 slowed, and static meshes on Vulkan
+
+Branch `vk-spike-perf12` from `vk-spike-perf11` 9a85929f with `audit-driver` merged. The audit that started it drew the scenes of `scripts/scene_sweep.py` with BASE `632eb1d4` and HEAD `4b1ccf3c`
+(flint, Radeon 8060S, GL, 1920x1080, ladder pinned, alternating repeats) and found six shapes slower than BASE. Medians of 5 repeats, frame ms, `--settle 3 --seconds 3`.
+
+### Numbers (flint, GL)
+
+| Scene | BASE | HEAD 4b1ccf3c | pass 12 |
+|---|---|---|---|
+| `tiny/cube` | 0.597 | 0.623 | 0.602 |
+| `shadows/spot4` | 1.422 | 2.179 | 1.204 |
+| `screen/ao` | 1.081 | 1.208 | 1.101 |
+| `screen/all` | 1.706 | 1.713 | 1.744 |
+| `lights/point16` | 1.348 | 1.630 | 1.630 |
+| `lights/point64` | 1.378 | 3.911 | 3.887 |
+| `lights/spot64` | 1.420 | 3.971 | 3.682 |
+| `lights/point64-near` | 1.295 | 1.070 | 0.991 |
+| `unique/u1000` (GL, 3 repeats) | 5.946 | 5.014 | 4.177 |
+| `materials/tex1000` (GL) | 3.792 | 3.394 | 3.102 |
+| `shadows/point4-moving100` | 16.93 | 9.86 | 9.90 |
+| `particles/e50` | 9.90 | 1.651 | 1.638 |
+| `overdraw/opaque16` | 5.385 | 3.390 | 3.275 |
+| `reflections/scene-probe-grid` (fill, `--settle 3`) | 0.870 (no such option) | 10.77 | 10.50 |
+| `reflections/scene-probe-grid` (`--settle 40`) | | | 2.33 |
+| `unique/u1000` Vulkan | | 8.30 | 8.20 |
+| `unique/u1000-static` Vulkan | | 8.35 | 0.768 |
+| `materials/tex1000` Vulkan | | 3.87 | 3.85 |
+| `materials/tex1000-static` Vulkan | | 3.87 | 0.695 |
+
+BASE has no Vulkan renderer, so the Vulkan rows have no BASE.
+
+### What landed
+
+- Spot-light shadows: `ShadowMapMixin._castersInCone` holds the casters of a cone, the view and projection of its map and the reach state, under the key of the light's position, direction, cone and reach,
+  while the casters and the light hold (`_heldReaches`, the same validation as the point light's). A still frame of 4 spots over 24 casters makes no `_casterEntries`, `_castersWithin`, `_ReachState` or
+  `_spotViewProjection` call; moving one caster makes one `_castersWithin` for each light. `spot4` 2.18 to 1.20 ms (BASE 1.42). `tests/unit/test_frame_cost_spots.py`.
+- The empty frame: `renderoptions._value` answers a name that is not a field of the definition before `getField`; `FrameState.answers` and `FlatPass.frameAnswer(key, work)` keep what a frame asks of an option once
+  (`shadows`, `maximumLights`, `instancing`, `sceneProbeGrid`), the headlight and `x3dLighting`; `prepareLightClusters` counts the shading lights from the light set and asks for the headlight only when the count is at
+  the slots. A still frame of a cube and a light reads `renderoptions._value` 49 times where it read 63, and asks for the headlight once where it asked twice. `tests/unit/test_frame_cost_empty.py`. `tiny/cube` is 0.602 ms,
+  BASE's 0.597 within the 0.03 spread. The option reads also lower `unique/u1000` GL (5.01 to 4.18) and `tex1000` (3.39 to 3.10).
+- Listed lights: the camera and the grid are placed with `numpy.linalg.inv` and not `pinv` (a singular value decomposition twice a frame), the 8 slot lights and the count are written to the block in one commit
+  (`frameblocks.writing_lights`; 8 writes of the block a frame became 1), and the range window is two squarings and not `pow(x, 4.0)`. `tests/unit/test_frame_cost_lights.py`. The saving is below the 0.1 ms spread
+  of `point16` (1.455 against HEAD's 1.476 CPU).
+- Vulkan: a static, non-skinned mesh that is shared by content (`content_key` is not None, which is every `PBRMesh` that is not `unique`) takes a range of a page of the mesh pool, as a `unique` one did, so 1000 distinct
+  static meshes are held by the static store and drawn as multi-draws. `unique/u1000-static` 8.35 to 0.77 ms, `tex1000-static` 3.87 to 0.70 ms; on GL the same scenes are 4.2 and 3.1.
+  `tests/unit/test_webgpu_mesh_pool.py`.
+- `scene_sweep`: `--scenes AXIS/LABEL`, `lights/point64-near`, `lights/spot64-near`, `unique/u1000-static`, `materials/tex1000-static`, and the `light_radius` and `static` parameters.
+
+### Findings
+
+- Many lights: a lamp that reaches a fragment costs about 50 microseconds of GPU time at 1920x1080 on flint (`point64`: 3.40 ms GPU, 64 lamps reaching nearly every fragment; `point16` 0.83 ms). Lamps that reach 4 m cost 0.13 ms for 64
+  (`point64-near`, 0.99 ms a frame, BASE 1.30). The cost follows the lamps that reach a fragment. BASE's 1.38 ms for `point64` is a frame that shades 8 lamps, and HEAD's `maximumLights` of 1024 shades all of them.
+  Ablating `pbr.frag`'s loop on `point64` (GPU ms): the walk alone (list fetch, record fetches, reach test, no shading) 1.13, with attenuation 1.72, with the `NdotL` test 2.10, whole 3.31. So the walk is 30 per cent,
+  attenuation 18, the rest of the lamp's terms 12 and the BRDF 36.
+- `maximumLights`: 8 on `point64` gives 0.98 ms and a picture lit by the 8 nearest lamps; 1024 gives 3.9 ms and the picture of all of them. The default stays at 1024: a scene whose lamps overlap this much and needs a frame
+  budget sets `maximumLights` or gives its lamps shorter reaches (`point64-near`).
+- Ambient occlusion and screen all: GPU time is equal in all three trees (0.44 and 0.60 ms). The CPU difference is the fixed cost every frame pays: `screen/ao` 1.101 against BASE 1.081 and HEAD 1.208.
+- Vulkan: `u1000` and `tex1000` as `scene_sweep` builds them are not `static`, so each shape is walked and drawn singly on every frame, about 8 microseconds of Python each; GL draws them in 4.2 and 3.1 ms. A mesh a
+  loader marks `static` is held by the store and costs 0.7 to 0.8 ms for 1000 shapes. Code that builds `PBRMesh` nodes that never change sets `static = True`.
+- Scene probe grid: the 10.5 ms of `scene-probe-grid` is the filling of the grid (1024 probes captured in 4 ms of frame each frame and three times over: 384 frames or more). Settled (`--settle 40`) the frame is 2.33 ms: one probe
+  of 1024 captured every 8 frames. BASE has no such option, so its 0.87 is a scene with no grid. The refresh of a settled grid is how a change nothing reports is found, one probe at a time; a backed-off interval would
+  make that search 8 times slower or more, so it is kept at 8. Documented in `docs/probegrid.rst`.
+
+### Open
+
+- `lights/point16` CPU 1.455 against BASE 1.243: listing, the 8 slot lights and `pinv`-free placement remain; the rest is the per-light `configure_light_from_node` (about 15 microseconds each) and `listLights`.
+- The GL light walk's 7 dependent fetches a lamp: a record of 4 texels (a point lamp needs none of the cone, direction or ambient texels) would remove 2 or 3 of them from the walk's 30 per cent; not tried.
+- A `PBRMesh` that is not `static` on Vulkan: the per-shape walk (`shape_draws`, `mesh_draw`, `build_instance_groups`, `encode`) is about 8 microseconds a shape with no single term above 10 per cent of it.
+- Nothing of the branch is pushed.

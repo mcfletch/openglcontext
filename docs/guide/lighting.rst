@@ -306,7 +306,7 @@ Deferred lighting accumulates each light into a screen-space buffer by drawing a
 makes each visible pixel shade once (a colour pass that could write depth shaded 1.9 fragments for each pixel of the frame in the crane shot of ``oglc-showcase``, ``docs/vulkan.rst``, 2026-12-07), and the pass writes a G-buffer as it shades. So the pass has the main
 benefit of deferred shading, one evaluation per pixel, with the materials in one shader and with blended surfaces drawn the same way.
 
-The GL passes use neither. ``pbr.frag`` loops over at most 8 lights (``MAX_LIGHTS``), and the definition's ``maximumLights`` limits it further.
+The GL passes use neither. ``pbr.frag`` walks the lights of the fragment's cell (:ref:`many-lights`), and the definition's ``maximumLights`` limits how many lights are listed.
 
 Source files: ``passes/webgpulights.py``, ``passes/webgpulightbin.py``, ``passes/webgpulightstore.py``, ``shaders/slang/light_bin.slang``, ``_light_walk.slang``. Tests:
 ``tests/unit/test_vulkan_light_bin.py``, ``tests/unit/test_webgpu_lights.py``. Debug: ``webgpudebug.light_counts``.
