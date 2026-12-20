@@ -107,9 +107,16 @@ uniform samplerCubeShadow shadowCube_3;
 #endif
 
 // Surface position nudged along the normal, on the side being drawn, to combat shadow acne (normal-offset).
+// The fragment stage lights the point and normal it is given by the vertex stage; the vertex stage of the
+// vertex-lit class (_vertexlit_inc.glsl) names its own, and the side it lights.
+#ifndef SHADOW_FRONT_FACING
+#define SHADOW_FRONT_FACING gl_FrontFacing
+#define SHADOW_POSITION vPosition
+#define SHADOW_NORMAL vNormal
+#endif
 vec3 shadowSamplePos() {
-    vec3 N = normalize(vNormal);
-    return vPosition + (gl_FrontFacing ? N : -N) * shadowNormalOffset;
+    vec3 N = normalize(SHADOW_NORMAL);
+    return SHADOW_POSITION + (SHADOW_FRONT_FACING ? N : -N) * shadowNormalOffset;
 }
 
 // Variable-radius PCF over one layer of the shared depth array. Both the spot
@@ -191,7 +198,7 @@ float csmFactor(int slot) {
         }
         if (c < 0) return 1.0;                         // outside every cascade: lit
     } else {
-        float depth = -vPosition.z;                    // eye-space distance from camera
+        float depth = -SHADOW_POSITION.z;                    // eye-space distance from camera
         for (int i = 0; i < MAX_CASCADES; i++) {
             if (i >= n) break;
             if (depth <= cascadeSplit[slot * MAX_CASCADES + i]) { c = i; break; }
@@ -212,7 +219,7 @@ float csmFactor(int slot) {
     float lit = pcfArray(p.xy, layer, ref, radius);
     vec2 fade = cascadeFade[slot];
     if (fade.y > 0.0 && cascadeByFit != 1 && !viewCascadesByFit()) {
-        lit = mix(lit, 1.0, smoothstep(fade.x, fade.y, -vPosition.z));
+        lit = mix(lit, 1.0, smoothstep(fade.x, fade.y, -SHADOW_POSITION.z));
     }
     return lit;
 }

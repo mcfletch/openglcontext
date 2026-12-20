@@ -52,6 +52,15 @@
 #ifndef USE_PHONG
 #define USE_PHONG 1
 #endif
+// The diffuse light is read from the vertex stage (_vertexlit_inc.glsl) in place of the light loop and the
+// environment's lobes; a program holds the part only where it is named, and a shared draw of several views is lit at the pixel.
+#ifndef USE_VERTEX_LIT
+#define USE_VERTEX_LIT 0
+#endif
+#ifdef MULTIVIEW_VIEWS
+#undef USE_VERTEX_LIT
+#define USE_VERTEX_LIT 0
+#endif
 
 #ifndef USE_ALPHA_TEST
 #define USE_ALPHA_TEST 1
@@ -108,6 +117,14 @@
 
 in vec3 vNormal;
 in vec3 vPosition;
+#if USE_VERTEX_LIT
+in vec3 vLitFrontDirect;     // the diffuse light (radiance / pi) a fragment on the normal's side has from its own side
+in vec3 vLitFrontThrough;    // and from behind it
+in vec3 vLitBackDirect;      // the same for a fragment on the other side
+in vec3 vLitBackThrough;
+in vec3 vAmbientFront;       // the environment's irradiance from the normal's side
+in vec3 vAmbientBack;
+#endif
 #include "_viewer_inc.glsl"
 in vec2 vSurface;        // where on the water this is, in its own plane
 in vec3 vSurfX;          // that plane's axes in eye space
@@ -767,21 +784,7 @@ bool drawLinear = true;
 // A colour texel as this draw lights with it ("decode this texel").
 vec3 toLinear(vec3 c) { return drawLinear ? sRGBToLinear(c) : c; }
 
-// Cheap analytic environment (a sky/ground gradient) standing in for an IBL
-// probe, so metals reflect *something* and read as metal rather than plastic.
-// (Full image-based lighting is a later phase.)
-vec3 envColor(vec3 dir) {
-    // High-contrast neutral studio (matches ibl_env.frag's base gradient): bright
-    // top, dark floor, so metals show a bright-on-dark reflection (reads as metal)
-    // rather than a flat even tint. Neutral hue keeps gold reading as gold.
-    float t = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 sky = vec3(0.55, 0.56, 0.58);
-    vec3 horizon = vec3(0.32, 0.32, 0.33);
-    vec3 ground = vec3(0.03, 0.03, 0.03);
-    vec3 c = mix(horizon, sky, smoothstep(0.45, 1.0, t));
-    c = mix(c, ground, smoothstep(0.45, 0.0, t));
-    return c;
-}
+#include "_envsky_inc.glsl"
 
 // The environment's diffuse irradiance arriving from direction `d` (world
 // space), as the mode and the zones this fragment is in make it. Scaled by
@@ -840,19 +843,6 @@ vec2 envBRDFApprox(float NdotV, float rough) {
     vec4 r = rough * c0 + c1;
     float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
     return vec2(-1.04, 1.04) * a004 + r.zw;
-}
-
-// Spot cone falloff. smoothstep between the outer cutoff and inner beam gives a
-// soft edge (matches most glTF viewers); VRML97 tolerates either shape.
-float spotAttenuation(SceneLight light, vec3 L) {
-    vec3 spotDir = normalize(light.direction);
-    float cosA = dot(-L, spotDir);
-    float cutoff = cos(light.cutOffAngle);   // outer cone (half-angle)
-    float beam = cos(light.beamWidth);       // inner cone (half-angle)
-    // Reference KHR_lights_punctual angular falloff: a clamped linear ramp squared
-    // (t*t), not smoothstep -- a slightly crisper edge that matches the sample viewer.
-    float t = clamp((cosA - cutoff) / max(beam - cutoff, 1e-4), 0.0, 1.0);
-    return t * t;
 }
 
 // A colour faded into the fog colour by this fragment's distance from its
@@ -1109,6 +1099,55 @@ void shadeFragment() {
         return;
     }
 
+#if USE_VERTEX_LIT
+    {
+        // The vertex-lit class: the base colour map, the alpha test, the occlusion and emissive maps and the fog are read
+        // here, and the diffuse light, shadows and the environment's diffuse term come from the vertices. There is no
+        // specular lobe, no normal map and no metallic/roughness map.
+        float metallic = metallicFactor;
+        vec3 emissive = emissiveFactor * emissiveStrength;
+        if (hasEmissive) emissive *= toLinear(texture(emissiveTexture, uvFor(CH_EMISSIVE)).rgb);
+        float ao = occlusionShare();
+        if (hasVertexColor && bakedLightMode) {
+            ao *= vColor.a;
+            emissive += albedo * vColor.rgb;
+        }
+        float dielectric = pow((ior - 1.0) / (ior + 1.0), 2.0);
+        vec3 body = albedo * ((1.0 - metallic) * (1.0 - dielectric));
+        // The light on the side being drawn is the sum for the normal's side where the fragment faces it.
+        bool facing = flatShading ? true : gl_FrontFacing;
+        vec3 direct = facing ? vLitFrontDirect : vLitBackDirect;
+        vec3 ambient = facing ? vAmbientFront : vAmbientBack;
+        vec3 behind = facing ? vLitFrontThrough : vLitBackThrough;
+        vec3 ambientBehind = facing ? vAmbientBack : vAmbientFront;
+        float transmitted = diffuseTransmissionFactor;
+        vec3 lit = body * direct * (1.0 - transmitted) + diffuseTransmissionColor * transmitted * behind;
+        vec3 lightAmbient = (body * ambient * (1.0 - transmitted)
+                             + diffuseTransmissionColor * transmitted * (1.0 - metallic) * ambientBehind) * ao;
+        if (scatterPass) {
+            fragColor = vec4(vec3(0.0), -vPosition.z);
+            fragObjectId = encodeObjectId(effectiveObjectId());
+            return;
+        }
+        vec3 colored = (lit + lightAmbient + emissive) * cameraExposure;
+        colored = displayed(colored);
+        fragColor = vec4(colored, alpha);
+        fragObjectId = encodeObjectId(effectiveObjectId());
+#if PBR_GBUFFER
+        fragObjectId = vec4(albedo * (1.0 - metallic), 1.0);
+        gNormal = vec4(encodeNormalOctahedral(facingNormal()), 0.0, 1.0);
+        gSurface = vec4(1.0, metallic, 1.0 / 255.0, clamp(dot(albedo, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
+        gAmbientDiffuse = vec4(lightAmbient * cameraExposure, 1.0);
+        gAmbientSpecular = vec4(0.0, 0.0, 0.0, 1.0);
+        gSpecularWeight = vec4(0.0, 0.0, 0.0, 1.0);
+        if (vMotionBefore.w > 1e-4 && vMotionNow.w > 1e-4) {
+            gMotion = vec4(vMotionNow.xy / vMotionNow.w - vMotionBefore.xy / vMotionBefore.w, 0.0, 1.0);
+        }
+#endif
+        return;
+    }
+#endif
+
     float metallic = metallicFactor;
     float roughness = roughnessFactor;
     if (specGlossMode) {
@@ -1355,25 +1394,8 @@ void shadeFragment() {
         int slot;
         if (!walkLight(walk, n, vPosition, light, slot)) continue;
 
-        vec3 L; float atten = 1.0;
-        if (light.kind == LIGHT_DIRECTIONAL) {
-            L = normalize(-light.direction);
-        } else {
-            vec3 lv = light.position - vPosition;
-            float dist = length(lv);
-            L = lv / max(dist, 1e-4);
-            vec3 a = light.attenuation;
-            atten = 1.0 / max(a.x + a.y * dist + a.z * dist * dist,
-                              max(light.attenuationFloor, 1e-4));
-            // KHR_lights_punctual range window: clamp(1-(d/range)^4,0,1)/d^2, applied
-            // ONCE (the reference windows the inverse-square a single time, not w*w).
-            if (light.range > 0.0) {
-                atten *= clamp(1.0 - pow(dist / light.range, 4.0), 0.0, 1.0);
-            }
-            // VRML97/X3D radius: nothing past it is lit.
-            if (light.radius > 0.0 && dist > light.radius) atten = 0.0;
-            if (light.kind == LIGHT_SPOT) atten *= spotAttenuation(light, L);
-        }
+        vec3 L;
+        float atten = attenuationAt(light, vPosition, L);
         float NdotL = max(dot(N, L), 0.0);
         if (atten <= 0.0) continue;
         // A light's shadow map is read only where the light reaches the fragment, and only for a

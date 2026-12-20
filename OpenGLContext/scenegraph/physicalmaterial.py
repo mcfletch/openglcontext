@@ -222,6 +222,10 @@ class PhysicalMaterial(ChannelMaterial, xite.PhysicalMaterial):
     #: `clearcoatNormalTexture.scale`; X_ITE's clearcoat node has no such
     #: field, so it is the material's own.
     clearcoatNormalScale = field.newField('clearcoatNormalScale', 'SFFloat', 1, 1.0)
+    #: Where the surface's diffuse light is worked out: ``auto`` leaves it to the context's ``vertexLighting``, ``vertex`` has
+    #: it made at the vertices and interpolated, and ``pixel`` at each fragment whatever the context says.
+    #: See docs/renderpasses.rst#vertex-lit
+    lighting = field.newField('lighting', 'SFString', 1, 'auto')
     sheenColor = ExtensionValue('sheenColor')
     sheenRoughness = ExtensionValue('sheenRoughness')
     ior = ExtensionValue('ior')

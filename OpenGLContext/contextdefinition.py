@@ -736,6 +736,12 @@ class ContextDefinition( node.Node ):
     #: See docs/vulkan.rst#vulkan-shading-rate.
     litShadingRate = field.newField( "litShadingRate", _UnstoredString, 1,
                                      lambda: renderoptions.option_default('litShadingRate'))
+    #: Where the diffuse light of the lit surfaces is worked out (env: OPENGLCONTEXT_VERTEX_LIGHTING): ``off`` at each pixel,
+    #: ``cutouts`` at the vertices for the alpha-masked surfaces whose material says ``auto`` (foliage cards, fences), ``all``
+    #: for every surface the class can light, and the interpolation of the vertices' light is what the surface has. Off by default.
+    #: A material's ``lighting`` outranks it. See docs/renderpasses.rst#vertex-lit
+    vertexLighting = field.newField( "vertexLighting", _UnstoredString, 1,
+                                     lambda: renderoptions.option_default('vertexLighting'))
     #: Added to the mip bias a resolve from a lower resolution applies to material textures,
     #: log2(renderScale); negative sharpens (env: OPENGLCONTEXT_TEXTURE_LOD_BIAS).
     textureLodBias = field.newField( "textureLodBias", "SFFloat", 1,
@@ -940,6 +946,9 @@ class ContextDefinition( node.Node ):
         'renderScale': {'label': 'Render scale', 'minimum': 0.5, 'maximum': 1.0, 'step': 0.05},
         'dynamicResolution': {'label': 'Render scale follows the frame time'},
         'qualityLadder': {'label': 'Quality follows the frame time'},
+        'vertexLighting': {'label': 'Diffuse light at the vertices',
+                           'options': renderoptions.CHOICES['vertexLighting'],
+                           'optionLabels': renderoptions.LABELS['vertexLighting']},
         'litShadingRate': {'label': 'Shading rate',
                            'options': renderoptions.CHOICES['litShadingRate'],
                            'optionLabels': renderoptions.LABELS['litShadingRate']},
@@ -1001,7 +1010,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'depthPrepassCutouts', 'depthPrepassAuto', 'opaqueDepthBlit', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'qualityTarget', 'litShadingRate', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'sceneProbeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'drawRuns', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'depthPrepassCutouts', 'depthPrepassAuto', 'opaqueDepthBlit', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'qualityTarget', 'litShadingRate', 'vertexLighting', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'sceneProbeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'drawRuns', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

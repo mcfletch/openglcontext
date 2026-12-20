@@ -31,7 +31,7 @@ from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureKind
 from OpenGLContext.render.resources import BufferObject
 from OpenGLContext.passes.shaderfeatures import (  # noqa: F401 re-exported: callers import them from here
-    CUTOUT_DEPTH, SHADER_FEATURES, appearance_needs, frame_needs, is_automatic, shader_features, shape_needs,
+    CUTOUT_DEPTH, SHADER_FEATURES, VERTEX_LIT, appearance_needs, frame_needs, is_automatic, lighting_class, shader_features, shape_needs,
 )
 from OpenGLContext.passes.depthprepass import DepthPrepassMixin
 from OpenGLContext.passes.shapedraw import ShapeDrawMixin
@@ -42,7 +42,7 @@ from OpenGLContext.passes.instancing import instance_collapse_is_enabled
 from OpenGLContext.passes.lightclusterpass import LIGHT_CLUSTER_UNIT
 from OpenGLContext.passes.shaderpass import (
     VRML97ShaderProgram, link_program, load_fragment_source, resolve_shadow_config,
-    preprocess_shader, _NOT_SET,
+    preprocess_shader, shadow_defines, _NOT_SET,
 )
 from OpenGLContext.scenegraph import vertexsemantics
 from OpenGLContext.scenegraph.lightmap import lightmap_strength
@@ -451,7 +451,7 @@ def _material_factors(material: Any) -> dict:
 # Optional PBR lobes that can be compiled out of the uber-shader (the USE_* guards
 # in pbr.frag). Each costs register/uniform footprint on every draw even behind a
 # coherent uniform branch.
-PBR_OPTIONAL_FEATURES = ('CLEARCOAT', 'SHEEN', 'TRANSMISSION', 'ALPHA-TEST', 'EXTENSION-LOBES', 'PHONG', 'WATER', 'ZONE-LOOPS')
+PBR_OPTIONAL_FEATURES = ('CLEARCOAT', 'SHEEN', 'TRANSMISSION', 'ALPHA-TEST', 'EXTENSION-LOBES', 'PHONG', 'WATER', 'ZONE-LOOPS', 'VERTEX-LIT')
 
 
 def pbr_feature_defines(enabled: Optional[Any] = None) -> list:
@@ -658,7 +658,7 @@ class LitVariant:
 ALWAYS_COMPILED = frozenset({'zone-probes'})
 
 #: Parts a variant may hold although the base program, compiled with every part that fits, does not.
-OPTIONAL_IN_BASE = frozenset({'probe-grid', CUTOUT_DEPTH})
+OPTIONAL_IN_BASE = frozenset({'probe-grid', CUTOUT_DEPTH, VERTEX_LIT})
 
 _UNBUILT: Any = object()
 
@@ -809,7 +809,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         ``wanted`` less what the driver has no units for.
         """
         held = {lobe.lower() for lobe in PBR_OPTIONAL_FEATURES
-                if wanted is None or lobe.lower() in wanted}
+                if (lobe != 'VERTEX-LIT' if wanted is None else lobe.lower() in wanted)}
         if wanted is not None and CUTOUT_DEPTH in wanted:
             held.add(CUTOUT_DEPTH)
         for name, present in (('extension-textures', bool(parts.ext_channels)),
@@ -821,6 +821,18 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             if present:
                 held.add(name)
         return frozenset(held)
+
+    def _vertex_lit_defines(self, wanted: Optional[frozenset[str]], parts: LitParts) -> list[str]:
+        """The defines the vertex stage needs to work out the diffuse light, for a program holding the ``vertex-lit`` part
+
+        The stage reads the lights, the shadow maps and the environment the fragment stage does, so it is
+        given what those are compiled with. None for a program without the part.
+        """
+        if wanted is None or VERTEX_LIT not in wanted:
+            return []
+        skin = self._defines[1] if self._defines[1] else []
+        return [define for define in shadow_defines(self.MAX_SHADOW_LIGHTS, bool(self.shadow_cube_array)) + parts.defines
+                if define not in skin and not define.startswith('#define USE_')] + ['#define USE_VERTEX_LIT 1']
 
     def _current_variant(self, features: frozenset[str]) -> LitVariant:
         """The program and capabilities in this object's attributes, as a variant"""
@@ -946,7 +958,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         """
         base = self._base
         assert base is not None  # a variant is asked for once the program is compiled
-        wanted = (needs | ALWAYS_COMPILED) & (base.features | OPTIONAL_IN_BASE)
+        wanted = (lighting_class(needs) | ALWAYS_COMPILED) & (base.features | OPTIONAL_IN_BASE)
         if 'texture-layers' in wanted:
             wanted |= base.features & {'extension-textures'}
         return frozenset(wanted)
@@ -985,7 +997,8 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         try:
             parts = self._lit_parts(key)
             arguments = ('pbr.vert', 'pbr.frag', self.MAX_SHADOW_LIGHTS, self.shadow_cube_array)
-            options: dict[str, Any] = {'extra_defines': parts.defines, 'vertex_defines': self._defines[1]}
+            options: dict[str, Any] = {'extra_defines': parts.defines,
+                                       'vertex_defines': self._defines[1] + self._vertex_lit_defines(key, parts)}
             thread = self.compile_thread() if self.compile_thread is not None else None
             if thread is not None:
                 try:
@@ -1121,7 +1134,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             # unit 0 at link time; real units are assigned before drawing.
             self.program = _compile_shadow_frag(
                 'pbr.vert', 'pbr.frag', self.MAX_SHADOW_LIGHTS, self.shadow_cube_array,
-                extra_defines=ext_defines, vertex_defines=skin_defines)
+                extra_defines=ext_defines, vertex_defines=skin_defines + self._vertex_lit_defines(fixed, parts))
             # selection + auxiliary geometry reuse the VRML97 helper programs
             self.unlit_program = _compile_file('vrml97_unlit.vert', 'vrml97_unlit.frag')
             # vertex_color now #includes _shadow_inc (2a), so bake the same shadow

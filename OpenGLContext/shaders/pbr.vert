@@ -1,5 +1,13 @@
 #version 330 core
 #extension GL_ARB_shader_draw_parameters : enable
+// Whether the diffuse light is worked out here (_vertexlit_inc.glsl); a shared draw of several views is lit at the pixel.
+#ifndef USE_VERTEX_LIT
+#define USE_VERTEX_LIT 0
+#endif
+#ifdef MULTIVIEW_VIEWS
+#undef USE_VERTEX_LIT
+#define USE_VERTEX_LIT 0
+#endif
 
 // PBR (metallic/roughness) vertex shader. Shares the OpenGLContext attribute
 // location convention; tangent at location 3 is used for normal mapping.
@@ -148,6 +156,10 @@ vec2 octahedralUV(vec3 direction, bool hemi) {
 }
 
 #include "_clipplane_inc.glsl"
+#if USE_VERTEX_LIT
+// The diffuse light of the vertex-lit class, which pbr.frag reads in place of its own light loop.
+#include "_vertexlit_inc.glsl"
+#endif
 
 void main() {
     mat4 mv = instancingEnabled ? aInstanceModelView : modelViewMatrix;
@@ -223,8 +235,11 @@ void main() {
     vec4 eyePosition = impostorGrid > 0 ? eyePositionOverride
                                         : mv * vec4(position, 1.0);
     vPosition = eyePosition.xyz;
-    vNormal = impostorGrid > 0 ? vec3(0.0, 0.0, 1.0)
-                               : normalize(nrm * normal);
+    vec3 eyeNormal = impostorGrid > 0 ? vec3(0.0, 0.0, 1.0) : normalize(nrm * normal);
+    vNormal = eyeNormal;
+#if USE_VERTEX_LIT
+    vertexLight(eyePosition.xyz, eyeNormal);
+#endif
     // Tangents are surface-direction vectors, so they transform by the modelview
     // upper-3x3, NOT the inverse-transpose normalMatrix (that is for normals).
     // Guard the normalize: with no tangent attribute location 3 defaults to 0, and

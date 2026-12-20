@@ -19,6 +19,7 @@ FIELDS = {
     'ssrMaxRoughness': ('OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 0.6),
     'qualityLadder': ('OPENGLCONTEXT_QUALITY_LADDER', False),
     'litShadingRate': ('OPENGLCONTEXT_LIT_SHADING_RATE', '1x1'),
+    'vertexLighting': ('OPENGLCONTEXT_VERTEX_LIGHTING', 'off'),
 }
 
 

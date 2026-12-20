@@ -217,6 +217,11 @@ Choosing the renderer
      - ``15``
      - The default of the definition's ``qualityTarget``: the GPU time per frame that the quality ladder and dynamic resolution aim at.
        See :ref:`vulkan-quality-ladder`.
+   * - ``OPENGLCONTEXT_VERTEX_LIGHTING``
+     - ``off``, ``cutouts`` or ``all``
+     - ``off``
+     - The default of the definition's ``vertexLighting``: which draws of the GL lit pass have their lights and shadow reads evaluated at the vertices
+       (``cutouts``: the alpha-masked shapes; ``all``: every opaque shape the part can draw). See :ref:`vertex-lit`.
    * - ``OPENGLCONTEXT_LIT_SHADING_RATE``
      - ``1x1``, ``2x1`` or ``2x2``
      - ``1x1``
