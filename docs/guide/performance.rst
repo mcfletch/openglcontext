@@ -321,7 +321,9 @@ Each table has one line a camera (or figure count) and API, in milliseconds a fr
      - Meaning
    * - ``frame``
      - The median interval between frames. On Vulkan the device runs frames while the next is recorded, so it is the larger of the CPU and GPU times. On GL it is ``OnDraw`` plus the wait for
-       the GPU, since an offscreen context has no swap to pace it and the measurement ends each frame in ``glFinish``.
+       the GPU, since an offscreen context has no swap to pace it and the measurement ends each frame in ``glFinish``, so the CPU and the GPU do not overlap in it. ``FRAME_BENCH_GL_PIPELINE=2`` (the
+       ``pipeline-2`` and ``pipeline-3`` ablations) leaves that many frames in flight behind fences, as a swapping window does, and ``frame`` is then the larger of the two times where the frame has no wait of its own.
+       It reads one GPU time a frame and cannot be combined with ``--passes`` or ``--draws``. ``FRAME_BENCH_STDERR_DIR=DIR`` keeps each worker's standard error as ``DIR/<case>.stderr``, where a driver's own report (Mesa's ``INTEL_DEBUG=fs``) is.
    * - ``cpu``
      - The CPU time of the process in a frame, all threads. In the crowd tables it is the update and the draw on the main thread.
    * - ``draw``

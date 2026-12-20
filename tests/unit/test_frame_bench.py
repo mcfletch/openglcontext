@@ -811,3 +811,69 @@ class TestShadowReport:
         import types
         assert bench.shadow_report(types.SimpleNamespace(_shadow_bindings=[])) == {}
         assert bench.shadow_report(types.SimpleNamespace()) == {}
+
+
+class TestPipelinedGL:
+    def test_the_depth_is_the_environment_variable_or_zero(self, bench):
+        assert bench.gl_pipeline_depth({}) == 0
+        assert bench.gl_pipeline_depth({'FRAME_BENCH_GL_PIPELINE': ' 2 '}) == 2
+        with pytest.raises(ValueError, match='FRAME_BENCH_GL_PIPELINE'):
+            bench.gl_pipeline_depth({'FRAME_BENCH_GL_PIPELINE': '-1'})
+
+    def test_the_pipeline_ablations_set_the_depth(self, bench):
+        assert bench.ABLATIONS['pipeline-2'] == {'FRAME_BENCH_GL_PIPELINE': '2'}
+        assert bench.ABLATIONS['pipeline-3'] == {'FRAME_BENCH_GL_PIPELINE': '3'}
+
+    def test_a_frame_is_waited_for_once_depth_frames_are_in_flight(self, bench):
+        made, waited = [], []
+        fences = bench.FrameFences(3, lambda: made.append(len(made)) or len(made) - 1, waited.append)
+        assert fences.submit('a') is None
+        assert fences.submit('b') is None
+        item, seconds = fences.submit('c')
+        assert item == 'a' and seconds >= 0.0
+        assert waited == [0]
+        item, _seconds = fences.submit('d')
+        assert item == 'b'
+        assert waited == [0, 1]
+
+    def test_draining_waits_for_every_frame_left_oldest_first(self, bench):
+        waited = []
+        counter = iter(range(10))
+        fences = bench.FrameFences(2, lambda: next(counter), waited.append)
+        fences.submit('a')
+        fences.submit('b')
+        fences.submit('c')
+        assert [item for item, _seconds in fences.drain()] == ['c']
+        assert waited == [0, 1, 2]
+
+    def test_a_depth_of_one_waits_for_each_frame_as_it_is_submitted(self, bench):
+        fences = bench.FrameFences(1, lambda: 'f', lambda fence: None)
+        assert fences.submit('a')[0] == 'a'
+        assert fences.submit('b')[0] == 'b'
+
+    def test_a_pipeline_holds_at_least_one_frame(self, bench):
+        with pytest.raises(ValueError, match='at least one'):
+            bench.FrameFences(0, lambda: None, lambda fence: None)
+
+    def test_stage_stamps_and_draw_stamps_are_refused_with_a_pipeline(self, bench, monkeypatch):
+        monkeypatch.setenv('FRAME_BENCH_GL_PIPELINE', '2')
+        with pytest.raises(ValueError, match='--passes'):
+            bench._gl_hooks(True, [], {})
+
+
+class TestKeepStderr:
+    def _case(self, bench, variant='baseline', passes=False):
+        return bench.Case(kind='ablate', api='gl', size='1920x1080', ladder='pinned', subject='lane', variant=variant, passes=passes)
+
+    def test_the_text_is_written_under_the_name_of_the_case(self, bench, tmp_path):
+        path = bench.keep_stderr(str(tmp_path / 'logs'), self._case(bench, 'eager-shadows'), 'SIMD16 shader: 1\n')
+        assert path.name == 'ablate-gl-lane-eager-shadows.stderr'
+        assert path.read_text() == 'SIMD16 shader: 1\n'
+
+    def test_a_passes_run_has_a_name_of_its_own(self, bench, tmp_path):
+        assert bench.keep_stderr(str(tmp_path), self._case(bench, passes=True), 'x').name.endswith('-passes.stderr')
+
+    def test_no_folder_or_no_text_keeps_nothing(self, bench, tmp_path):
+        assert bench.keep_stderr('', self._case(bench), 'x') is None
+        assert bench.keep_stderr(str(tmp_path), self._case(bench), '') is None
+        assert list(tmp_path.iterdir()) == []
