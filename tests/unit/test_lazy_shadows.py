@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.contextdefinition import ContextDefinition
-from OpenGLContext.passes import pbrpass, shadowmixin
+from OpenGLContext.passes import pbrpass, renderpass, shadowmixin
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -101,6 +101,12 @@ class TestTheReadOrderChoice:
         program = pbrpass.PBRShaderProgram()
         shadowmixin.ShadowMapMixin.prepareShadowReads(Host(), program)
         assert program.shadow_reads == order
+
+    @pytest.mark.parametrize(('choice', 'order'), [('lazy', 'lazy'), ('eager', 'eager')])
+    def test_a_drawn_context_compiles_the_order_its_definition_names(self, monkeypatch, choice, order):
+        with scene_context(_scene('point'), size=(64, 48), shaderFeatures='all', shadowReads=choice) as context:
+            context.OnDraw(force=1)
+            assert renderpass.current_pass().getShaderProgram().shadow_reads == order
 
     def test_a_program_without_the_choice_is_left_alone(self):
         class Host:
