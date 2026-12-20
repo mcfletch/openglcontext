@@ -180,8 +180,8 @@ Choosing the renderer
    * - ``OPENGLCONTEXT_EMISSIVE_LIGHTS``
      - ``1`` or ``0``
      - ``0``
-     - The default of the definition's ``emissiveLights``: an ``api='vulkan'`` or ``api='webgpu'`` context lights the surroundings of
-       the shapes whose material glows. See :ref:`vulkan-emissive-lights`.
+     - The default of the definition's ``emissiveLights``: a context lights the surroundings of the shapes whose material glows. See
+       :ref:`vulkan-emissive-lights` and, for desktop GL, :ref:`gl-emissive-lights`.
    * - ``OPENGLCONTEXT_EMISSIVE_THRESHOLD``
      - a number
      - ``1``

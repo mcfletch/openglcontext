@@ -12,6 +12,7 @@ under the PBR pass without per-shape program switches.
 from __future__ import annotations
 
 import logging
+import math
 import weakref
 from types import MappingProxyType
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -2100,6 +2101,15 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         """Emit linear HDR (bloom pass) rather than tone-mapping in the shader."""
         self.hdr_output = bool(enabled)
         self._set_uniform1i('hdrOutput', 1 if enabled else 0, self.program)
+
+    def set_glow_cutoff(self, cutoff: float) -> None:
+        """Leave out the glow of a material whose emissive colour times its strength reaches `cutoff` in a channel; 0 draws every glow.
+
+        A probe grid's capture with ``emissiveLights`` on is drawn with the option's threshold: the lights of those shapes
+        (:mod:`~OpenGLContext.passes.glowlights`) light their surroundings directly, and the grid would light them a second time.
+        """
+        value = float(cutoff)
+        self._set_uniform1f('glowCutoff', value if math.isfinite(value) and value > 0.0 else 0.0, self.program)
 
 
 def instancing_is_enabled(source: Any = None) -> bool:

@@ -214,9 +214,13 @@ class _ShadowUniformMixin:
     def bind_cube_slot(self, slot: int, light_index: int,
                        cube_texture_id: Optional[int],
                        light_pos_world: Any, near: float, far: float,
-                       bias_terms: Any = (0.0, 0.0, 0.0)) -> None:
+                       bias_terms: Any = (0.0, 0.0, 0.0), source: float = 0.0) -> None:
         """Point a slot at a point light. Fallback path binds a per-slot cube map;
-        the cube-array path shares one texture bound via :meth:`bind_cube_array`."""
+        the cube-array path shares one texture bound via :meth:`bind_cube_array`.
+
+        ``source`` is the radius of the light's source in world units: above 0 the cube is read
+        at several points across it, so the shadow's edge is as soft as a source that size makes it.
+        """
         if slot >= self.MAX_SHADOW_LIGHTS or self._shadow_prog is None:
             return
         if not self.shadow_cube_array and cube_texture_id:
@@ -226,6 +230,7 @@ class _ShadowUniformMixin:
         self._set_uniform3f(f'cubeLightPos[{slot}]', tuple(light_pos_world), self._shadow_prog)
         self._set_uniform1f(f'cubeNear[{slot}]', float(near), self._shadow_prog)
         self._set_uniform1f(f'cubeFar[{slot}]', float(far), self._shadow_prog)
+        self._set_uniform1f(f'cubeSource[{slot}]', max(float(source), 0.0), self._shadow_prog)
         # The cube reads its bias from the slot's first layer entry: its six faces
         # share one projection, so one conversion serves them all.
         self._set_depth_bias(slot, 0, bias_terms)

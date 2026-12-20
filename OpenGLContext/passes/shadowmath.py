@@ -570,6 +570,15 @@ def casts_shadow_afresh(node: Any) -> bool:
     return not getattr(material, 'octahedralViews', 0)
 
 
+def lets_light_through(node: Any) -> bool:
+    """Whether a shape's material lets light through it: a transmission or a transparency above 0."""
+    material = getattr(getattr(node, 'appearance', None), 'material', None)
+    try:
+        return float(getattr(material, 'transmission', 0.0) or 0.0) > 0.0 or float(getattr(material, 'transparency', 0.0) or 0.0) > 0.0
+    except (TypeError, ValueError):
+        return False
+
+
 def light_depth_bias(light: Any) -> float:
     """The depth bias ``light`` asks its receivers to use, in shadow texels."""
     bias = getattr(light, 'shadowBias', None)
