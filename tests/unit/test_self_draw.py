@@ -170,22 +170,6 @@ def test_a_still_frame_makes_nothing_and_draws_each_shape_once():
     assert calls['glDrawArrays'] + calls['glMultiDrawArrays'] >= count
 
 
-def _python_calls(work):
-    """How many Python functions ``work`` calls"""
-    count = [0]
-
-    def profile(_frame, event, _argument):
-        if event == 'call':
-            count[0] += 1
-
-    sys.setprofile(profile)
-    try:
-        work()
-    finally:
-        sys.setprofile(None)
-    return count[0]
-
-
 def _steady_frame_calls(context):
     """How many Python functions a frame drawn after one that changed nothing calls
 
@@ -198,7 +182,7 @@ def _steady_frame_calls(context):
     for _ in range(5):
         context.OnDraw(force=1)
         stamp = shapestate.generation()
-        calls = _python_calls(lambda: context.OnDraw(force=1))
+        calls = python_calls(lambda: context.OnDraw(force=1))
         if shapestate.generation() == stamp:
             return calls
     raise AssertionError('the generation of the shapes\' state moved in every one of five frames')

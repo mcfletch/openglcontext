@@ -40,7 +40,7 @@ __all__ = [
     'LUMINANCE', 'ProbeLayout', 'ProbeSchedule',
     'bake_capture', 'buried_probes', 'chebyshev_visibility', 'cube_directions', 'evaluate', 'irradiance_coefficients', 'project_cube',
     'depth_to_distance', 'project_visibility', 'sample_irradiance', 'sh_basis', 'sh_volume',
-    'specular_normalisation', 'texel_solid_angles', 'visibility_atlas', 'visibility_lookup', 'visibility_tile',
+    'specular_normalisation', 'texel_solid_angles', 'visibility_atlas', 'visibility_lookup', 'visibility_tile', 'visibility_weights',
 ]
 
 #: Texels on a side of a probe's visibility tile, the one-texel border included.
@@ -129,9 +129,6 @@ class _CaptureTables(NamedTuple):
 
     #: Each texel's nine spherical-harmonic basis values times its solid angle, ``(6 N N, 9)``.
     basis: np.ndarray
-    #: Each of the visibility tile's texels' weight on each texel of the cube, ``(36, 6 N N)``, and the sum of each row.
-    weights: np.ndarray
-    totals: np.ndarray
 
 
 @functools.lru_cache(maxsize=4)
@@ -140,11 +137,8 @@ def _capture_tables(size: int) -> _CaptureTables:
     directions = cube_directions(size).reshape(-1, 3)
     angles = np.broadcast_to(texel_solid_angles(size), (6, size, size)).reshape(-1)
     basis = sh_basis(directions) * angles[:, None]
-    tile = _tile_directions().reshape(-1, 3)
-    weights = np.maximum(tile @ directions.T, 0.0) ** _VISIBILITY_POWER * angles
-    for each in (basis, weights):
-        each.setflags(write=False)
-    return _CaptureTables(basis, weights, weights.sum(axis=1))
+    basis.setflags(write=False)
+    return _CaptureTables(basis)
 
 
 def project_cube(faces: np.ndarray) -> np.ndarray:
@@ -327,18 +321,35 @@ def _tile_directions() -> np.ndarray:
     return np.asarray(normalcoding.decode(np.stack([x, y], axis=-1).reshape(-1, 2))).reshape(TILE_INTERIOR, TILE_INTERIOR, 3)
 
 
+@functools.lru_cache(maxsize=8)
+def visibility_weights(size: int) -> np.ndarray:
+    """The weight of each texel of a cube of ``size`` texels a face in each texel of a visibility record, ``(36, 6 * size * size)``.
+
+    Solid angle times the cosine to the power 50 between the texel's direction and the record texel's; made once for
+    a size, and not writable, since every probe of that size shares it.
+    """
+    directions = cube_directions(size).reshape(-1, 3)
+    angles = np.broadcast_to(texel_solid_angles(size), (6, size, size)).reshape(-1)
+    tile = _tile_directions().reshape(-1, 3)
+    weights: np.ndarray = np.maximum(tile @ directions.T, 0.0) ** _VISIBILITY_POWER * angles
+    weights /= weights.sum(axis=1, keepdims=True)
+    weights.flags.writeable = False
+    return weights
+
+
 def project_visibility(distances: np.ndarray) -> np.ndarray:
     """A probe's visibility record from the distance to the nearest surface along each texel of a cube.
 
     ``distances`` is ``(6, N, N)``. Returns ``(6, 6, 2)`` by ``[row, column]``: each octahedral texel
     holds the mean distance and the mean squared distance of the cube's texels around its direction,
-    weighted by solid angle and by the cosine to the power 50.
+    weighted by solid angle and by the cosine to the power 50 (:func:`visibility_weights`).
     """
     values = np.asarray(distances, dtype='d')
-    tables = _capture_tables(values.shape[1])
     flat = values.reshape(-1)
-    mean = np.einsum('ij,j->i', tables.weights, flat, optimize=False) / tables.totals
-    second = np.einsum('ij,j->i', tables.weights, flat * flat, optimize=False) / tables.totals
+    weights = visibility_weights(values.shape[1])
+    # einsum and not a matrix product, as in project_cube: a product of this size is split across BLAS threads
+    mean = np.einsum('ij,j->i', weights, flat, optimize=False)
+    second = np.einsum('ij,j->i', weights, flat * flat, optimize=False)
     return np.stack([mean, second], axis=-1).reshape(TILE_INTERIOR, TILE_INTERIOR, 2)
 
 

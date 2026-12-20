@@ -370,6 +370,12 @@ module = [
 ]
 ignore_missing_imports = true
 
+# pytest-xdist, whose group scheduler OpenGLContext.testing.groups subclasses,
+# is in the dev extra and not in what the typecheck environment installs.
+[[tool.mypy.overrides]]
+module = ["xdist", "xdist.*"]
+ignore_missing_imports = true
+
 # numpy arithmetic is typed to return ``Any`` in the shipped stubs, so
 # ``warn_return_any`` fires on nearly every array-returning function in the
 # vectorized physics core and buries the genuine type errors.  Turn it off for

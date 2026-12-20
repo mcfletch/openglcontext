@@ -441,6 +441,10 @@ class TestACleanRenderingEnvironment:
             # Whether garbage is collected at the boundary of a frame.  It moves
             # when a collection happens and not what any frame holds.
             'OPENGLCONTEXT_GC_BETWEEN_FRAMES',
+            # Where the linked programs are kept as the driver's binaries.  A
+            # program linked from one draws what it would compiled, and a child
+            # that inherits it reuses what its parent linked (renderoptions.MACHINE).
+            'OPENGLCONTEXT_PROGRAM_CACHE',
             # How a *test* is given a GL context -- a hidden window or a
             # windowless surface.  It decides nothing about the frame: the same
             # profile, the same size, the same pixels either way.  And a run

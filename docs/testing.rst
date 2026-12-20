@@ -391,7 +391,10 @@ Tiers: how much of the suite a run takes
 ``commit``
    About fifteen minutes across ten workers. Every test that costs half a
    second or less, each file's cheapest test, and a sample of the rest, most
-   of which draw a scene on two graphics APIs or against a baseline.
+   of which draw a scene on two graphics APIs or against a baseline. The
+   sample takes no test whose recorded cost is over a minute (``Tier.dearest``):
+   the views that settle a probe grid take minutes each, and the full run
+   draws them all.
 ``full``
    Every test. The default.
 
@@ -407,6 +410,12 @@ the large parametrised files share the workers. A test marked
 WebGPU and Vulkan parity cases of one scene are a group, and draw the scene's
 desktop GL picture once between them. The ``serial`` tests still run alone,
 after the rest.
+
+A worker that dies, from a crash or from ``pytest-timeout`` ending its process,
+fails the test it was running, and the run goes on: the plugin schedules a
+``loadgroup`` run with :mod:`OpenGLContext.testing.groups`, which gives the
+replacement worker the rest of the dead one's group and does not run the test
+it died in again.
 
 A tier is chosen from what is left once ``-m`` and ``-k`` have deselected
 theirs, and in three steps, as far as its budget reaches: every test at or
@@ -539,7 +548,8 @@ GL and Vulkan drivers keep the shaders they compile under the same
 variables, so before the directory moves the suite names the drivers' own
 caches where they already are: ``MESA_SHADER_CACHE_DIR`` for Mesa's drivers
 (llvmpipe, lavapipe, RADV and the rest) and ``__GL_SHADER_DISK_CACHE_PATH``
-for NVIDIA's (``gl_env.driver_caches()``). The drivers in the suite's
+for NVIDIA's (``gl_env.driver_caches()``), and ``OPENGLCONTEXT_PROGRAM_CACHE``
+for the programs the engine links (:ref:`program-binaries`). The drivers in the suite's
 processes and in their children then reuse what earlier runs compiled,
 which on the CPU rasterisers is most of what drawing a scene costs. A
 suite of an application's own that moves its cache directory does the same.

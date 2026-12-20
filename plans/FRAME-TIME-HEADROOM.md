@@ -2153,7 +2153,7 @@ The merge's `cache_compute` took 4.31 ms against 1.20 ms, with `compact_trace` +
 
 ### Fixes
 
-- Probe captures project through tables made once per cube size (`probegrid._capture_tables`, `cube_directions`).  The projection of a 64-texel capture was a 23.7 ms NumPy product and is 0.76 ms.
+- Probe captures project through tables made once per cube size (`probegrid._capture_tables`, `visibility_weights`, `cube_directions`).  The projection of a 64-texel capture was a 23.7 ms NumPy product and is 0.76 ms.
 - `project_cube` and `project_visibility` use `einsum(optimize=False)`.  A `@` product of that size wakes the OpenBLAS threads, which spin for 0.1 s a capture and burn seven cores while captures keep
   arriving (cpu time 7.15 times wall time); the einsum leaves them asleep.  `test_a_capture_does_not_leave_threads_spinning_after_it`.
 - A settled scene grid in a still world asks for no frame and captures one probe every 8 frames (`ProbeUpdater.observe`, `holding`, `REFRESH_FRAMES`).  A moved shape, a moved light or a changed path

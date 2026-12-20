@@ -145,6 +145,9 @@ def drawn_alley(traced, monkeypatch, swapped=False):
         return settled_image(context, limit=3000).astype(float)
 
 
+#: Three alleys drawn on lavapipe, the two with traced bounce light for the BOUNCE_FRAMES their light takes to gather: about a minute on a
+#: machine to itself, and several times that beside a parallel run's other workers.
+@pytest.mark.timeout(900)
 @pytest.mark.usefixtures('built_at_once')
 def test_the_alley_takes_the_colour_of_its_neon_when_it_is_drawn(monkeypatch):
     """The strips glow into the alley, so the right wall is lit across it by the magenta strip of the left wall: red first, then blue, green least.

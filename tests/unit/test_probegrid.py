@@ -349,6 +349,27 @@ def test_projecting_a_distance_cube_gives_the_distance_to_a_sphere_and_a_nearer_
     assert away[0, 0] > 30.0
 
 
+def test_the_weights_of_a_cube_size_are_made_once_and_cannot_be_written():
+    first = probegrid.visibility_weights(16)
+    assert probegrid.visibility_weights(16) is first
+    assert probegrid.visibility_weights(8) is not first
+    assert first.shape == (36, 6 * 16 * 16)
+    with pytest.raises(ValueError):
+        first[0, 0] = 1.0
+
+
+def test_projecting_with_the_kept_weights_matches_projecting_from_the_directions():
+    rng = np.random.default_rng(3)
+    distances = rng.uniform(0.5, 20.0, size=(6, 16, 16))
+    directions = probegrid.cube_directions(16).reshape(-1, 3)
+    angles = np.broadcast_to(probegrid.texel_solid_angles(16), (6, 16, 16)).reshape(-1)
+    tile = probegrid._tile_directions().reshape(-1, 3)
+    weights = np.maximum(tile @ directions.T, 0.0) ** 50.0 * angles
+    flat = distances.reshape(-1)
+    expected = np.stack([weights @ flat / weights.sum(axis=1), weights @ (flat * flat) / weights.sum(axis=1)], axis=-1)
+    assert probegrid.project_visibility(distances) == pytest.approx(expected.reshape(6, 6, 2), rel=1e-12)
+
+
 # Sampling the whole grid -----------------------------------------------------------------------------
 
 def flat_probes(grid, colour):

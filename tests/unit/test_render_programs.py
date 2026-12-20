@@ -7,6 +7,7 @@ what the driver holds go through ``backend.resource_kit.api``, the binding the b
 import numpy as np
 import pytest
 
+from OpenGLContext import renderoptions
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import blocks, programs
 from OpenGLContext.render.device import BufferUsage, ProgramDescription, ShaderStage, ShaderStageSource
@@ -136,7 +137,10 @@ class TestErrors:
         assert caught.value.stage == 'link'
         assert caught.value.log
 
-    def test_a_stage_the_driver_refuses_leaves_no_error_behind(self, backend, api):
+    def test_a_stage_the_driver_refuses_leaves_no_error_behind(self, backend, api, monkeypatch):
+        # Compiled, not linked from a program binary an earlier test kept.
+        monkeypatch.setenv('OPENGLCONTEXT_PROGRAM_CACHE', '0')
+        renderoptions.reset_env_cache()
         pending = [0x0500, 0x0500, 0]
         real = (api.glCreateShader, api.glGetError)
         api.glCreateShader = lambda kind: 0

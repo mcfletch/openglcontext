@@ -254,6 +254,12 @@ class DiskCache:
         self._trim_once()
         return True
 
+    def discard(self, key: str) -> None:
+        """Remove the entry under ``key``, which its user found unusable; nothing happens where there is none."""
+        path = self.path(key)
+        if path is not None:
+            self._remove(path)
+
     def fetch(self, key: str, make: Callable[[], Entry]) -> Entry:
         """The entry under ``key``; where there is none, what ``make()`` returns, stored under it."""
         found = self.load(key)
