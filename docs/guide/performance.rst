@@ -266,8 +266,10 @@ offscreen, at 1920 by 1080 and 3840 by 2160, with the quality ladder pinned and 
 (``--cameras``). Two machines compare only if they draw the same bytes. The run's header prints the first 12 digits of the SHA-256 of the town's ``tileset.json``, and
 ``frame_bench.py manifest`` compares a whole folder with a manifest.
 
-``scripts/triangle_budget.py --town DIR --camera lane`` reads the town's ``tiles/*.glb`` and prints how many triangles the camera's frustum holds, how many of them face the camera, and how
-many pixels of area they project: the triangles under 1, 4 and 16 square pixels, and the count and median size at 0 to 20, 20 to 40, 40 to 80, 80 to 160 and beyond 160 m. It needs no GL.
+``scripts/triangle_budget.py --town DIR --camera lane`` reads the town's ``tileset.json``, selects the tiles the viewer draws from the camera by screen-space error (a folder with no
+``tileset.json`` is every file in ``tiles/``) and prints how many triangles the camera's frustum holds, how many of them face the camera, and how
+many pixels of area they project: the triangles under 1, 4 and 16 square pixels, and the count and median size at 0 to 20, 20 to 40, 40 to 80, 80 to 160 and beyond 160 m. A node with
+``MSFT_lod`` counts at the level the camera chooses for it, and the last line says how many chains drew each level. It needs no GL.
 ``--fov``, ``--size`` and ``--skip NAME`` (a tile whose file name holds the text is left out) change the view. A mesh whose triangles are mostly under 4 square pixels at the distance it is drawn
 from has more triangles than a level of detail for that distance needs.
 
