@@ -2651,3 +2651,23 @@ BASE has no Vulkan renderer, so the Vulkan rows have no BASE.
 - The GL light walk's 7 dependent fetches a lamp: a record of 4 texels (a point lamp needs none of the cone, direction or ambient texels) would remove 2 or 3 of them from the walk's 30 per cent; not tried.
 - A `PBRMesh` that is not `static` on Vulkan: the per-shape walk (`shape_draws`, `mesh_draw`, `build_instance_groups`, `encode`) is about 8 microseconds a shape with no single term above 10 per cent of it.
 - Nothing of the branch is pushed.
+
+
+## 2026-12-20: pass 13, Intel RPL-P under Mesa
+
+Branch `vk-spike-perf13` from `vk-spike-perf12` 2752ee80. The Intel RPL-P (Mesa 25.2.8, 1080p, pinned ladder, TAAU render scale 0.5, bake-a, engine 8d1bae52) measured GL lane 107.9 ms frame, 34.3 CPU, 81.9 GPU; fields 96.1, 20.6, 80.5;
+Vulkan (ANV) lane 42.3 and fields 23.2.
+
+- Frame time on GL. The GL worker ends every frame in `glFinish`, so its `frame` is `OnDraw` plus the wait for the GPU (107.9 against 20.6 + 81.9 on the lane). `FRAME_BENCH_GL_PIPELINE=N` (ablations `pipeline-2`,
+  `pipeline-3`) leaves N frames in flight behind fences and reads the GPU time from a timestamp pair read when the fence has signalled. Flint: lane frame 12.1 serial, 10.3 pipelined (CPU 11.0); fields 6.9, 4.0. The engine's frame
+  loop has no `glFinish`, readback or fence wait of its own (`resources.finish` is in the upload path of the background upload context). The pipelined row on the Intel is requested.
+- Shadow read order. The Intel baseline was lazy. `eager-shadows` is 30.1 ms on fields against 80.4 and 54.6 on the lane against 81.7; `no-shadow-reads` in the lazy form is 28.8 and 67.1, so the lane is faster with every
+  map read up front than with no map read in the walk. The cost is the form of the walk, not the fetches: the lookup of every light kind written out four times inside the loop over lights. `shadowReads` `auto` is eager on
+  an Intel driver (`shadow_read_order` matches `intel` and `nvidia` in the vendor and renderer strings).
+- Slots read in a loop. With cube-map arrays `resolveShadows` and `shadowOfLight` loop over the slots (`SHADOW_SLOT_LOOP`), so the program holds one spot, one directional and one point lookup in place of twelve, the
+  shape the Vulkan lit path has (`mapped_shadow` loops over the slots; a bitmask of the lights that have a map skips the search). Frames are equal to the written-out form on software GL for both read orders; flint is equal
+  in both (fields 2.5 and 2.5, lane 4.4 and 4.4, lazy; the same eager). `shadow-unrolled` is the old form.
+- Open on the Intel: `shadow-1tap` is 95 ms slower on the lane (176.4 against 81.7) and `lights-1` slower than the baseline on both cameras (+9.9, +20.5) although each removes work. Less code that runs slower points at a
+  compiler cliff, a different SIMD width or spills for one code shape; `FRAME_BENCH_STDERR_DIR` with `INTEL_DEBUG=fs` keeps the compiler's report for each case. Requested with the eager baseline, `shadow-unrolled`, `pipeline-2`, and the
+  `end-` edits for the cost of each stage of the lit shader.
+- The per-fragment cost of 25 to 40 ns on the opaque lit draws, and the draws of the vegetation, are measured with the lazy form of the walk; the eager rows replace them.
