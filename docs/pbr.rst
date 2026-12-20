@@ -812,6 +812,14 @@ shortest reach that looks right.
    lamps = [PointLight(location=(x, 2.5, z), radius=6.0, color=(1.0, 0.8, 0.5))
             for x in range(-40, 41, 8) for z in range(-40, 41, 8)]
 
+The GPU time of the lit pass is the number of lamps that reach each pixel times
+about 50 microseconds a 1920 by 1080 frame (Radeon 8060S). In a field of 400
+shapes 30 m across, 64 point lamps of 22 m reach take 3.4 ms of GPU time, and 64 of
+4 m reach take 0.13 ms; a lamp that reaches no pixel of a shape costs that shape
+nothing. ``scripts/scene_sweep.py run --scenes lights/point64,lights/point64-near``
+measures both. The 8 lamps nearest the camera are read from uniforms and the rest
+from the lists; 16 lamps take 1.46 ms of CPU time a frame where one lamp takes 0.83.
+
 X3D's default ``radius`` is 100, which in a room-sized scene is every lamp
 reaching every pixel. A glTF light with no ``range`` reaches everywhere.
 

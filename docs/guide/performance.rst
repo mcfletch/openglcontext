@@ -424,6 +424,7 @@ setting of that scene. The scene is made from seeded generators and is the same 
 
    $ python scripts/scene_sweep.py list                                              # every scene and what it changes
    $ python scripts/scene_sweep.py run --axes unique,lights --apis gl,vulkan --out run.jsonl
+   $ python scripts/scene_sweep.py run --scenes lights/point64,shadows/spot4 --apis gl --out some.jsonl   # named scenes only
    $ python scripts/scene_sweep.py run --tree base=OLD:PYOPENGL --tree head=NEW:PYOPENGL --repeats 3 --out ab.jsonl
    $ python scripts/scene_sweep.py report ab.jsonl --key cpu                         # a table of one field: trees side by side
 
@@ -436,17 +437,17 @@ setting of that scene. The scene is made from seeded generators and is the same 
    * - ``camera``
      - ``sway`` and ``still``: a camera that moves every frame and one that does not.
    * - ``unique``
-     - 1000 shapes of 96 triangles drawn from 1, 10, 100 and 1000 meshes (``u1`` to ``u1000``). A mesh is a sphere of its own radius profile, so the meshes share no vertex data.
+     - 1000 shapes of 96 triangles drawn from 1, 10, 100 and 1000 meshes (``u1`` to ``u1000``). A mesh is a sphere of its own radius profile, so the meshes share no vertex data. ``u1000-static`` marks the 1000 meshes ``static``, as a loaded document's are.
    * - ``size``
      - 96,000 triangles as 8000 shapes of 12, 1000 of 96, 100 of 960 and 10 of 9600 (``t12`` to ``t9600``).
    * - ``lights``
-     - 0, 1, 4, 16 and 64 point lights, 1, 4, 16 and 64 spot lights, and 1 and 4 directional lights, none casting shadows.
+     - 0, 1, 4, 16 and 64 point lights, 1, 4, 16 and 64 spot lights, and 1 and 4 directional lights, none casting shadows. Their reach is 22 m of a field 30 m across; ``point64-near`` and ``spot64-near`` reach 4 m.
    * - ``shadows``
      - Shadow-casting lights: one directional (``sun1``), one to sixteen point lights, four spot lights, the same with 100 shapes moving (``-moving100``), and ``default-point1``, a point light with the engine's own shadow setting.
    * - ``transparency``
      - 0, 10 and 50 per cent of the shapes alpha-blended (``blend``), and 10 and 50 per cent alpha-masked cut-outs (``mask``).
    * - ``materials``
-     - 1, 10, 100 and 1000 materials (``m``), and the same with a 64 by 64 colour texture each (``tex``).
+     - 1, 10, 100 and 1000 materials (``m``), and the same with a 64 by 64 colour texture each (``tex``; ``tex1000-static`` with ``static`` meshes).
    * - ``moving``
      - 0, 10, 100 and 400 shapes whose ``translation`` is set every frame.
    * - ``figures``
@@ -458,7 +459,7 @@ setting of that scene. The scene is made from seeded generators and is the same 
    * - ``tiny``
      - One cube and one light (``cube``), and the same with the engine's own shadow setting (``cube-shadows``): the cost of a frame with nothing in it.
    * - ``reflections``
-     - One and four planar mirrors, an explicit ``LightProbeGrid`` node, and the engine's scene probe grid (``OPENGLCONTEXT_SCENE_PROBE_GRID``).
+     - One and four planar mirrors, an explicit ``LightProbeGrid`` node, and the engine's scene probe grid (``OPENGLCONTEXT_SCENE_PROBE_GRID``), timed after ``--settle`` seconds: see :ref:`probegrid-scene` for the length of the fill.
    * - ``screen``
      - The tiny scene with no screen-space pass, with each of ``ssr``, ``ao``, ``bloom``, ``taa`` and ``taau`` and with the four together (``all``), and the reference field with all of them (``all-field``).
 
@@ -502,6 +503,21 @@ and the other projects it needs. ``--capture-dir DIR`` writes the last frame of 
      - Present instead of the timings where the process ended without a report: its exit code and the last lines of its output.
 
 ``report FILE`` prints the median of one field (``--key``, ``frame`` by default) of each tree's repeats for every scene and API, and the change of each later tree from the first.
+
+.. _guide-performance-fixed:
+
+The cost of a frame with nothing in it
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A frame of one cube and one light (``tiny/cube``) is about 0.6 ms of CPU time on a GL context, all of it fixed cost that every scene pays. A pass reads each
+``ContextDefinition`` option once a frame and keeps the answer in the frame's state (``FlatPass.frameAnswer``, ``passes/framestate.py``), which is dropped when the frame ends: ``shadows``,
+``maximumLights``, ``instancing``, ``sceneProbeGrid``, whether the scene has a headlight and the lighting rules of the scene are each worked out once. Code that reads an option in a loop
+or in each of several stages of a frame asks ``frameAnswer(key, work)`` instead. ``tests/unit/test_frame_cost_empty.py`` holds a still frame of a cube and a light to 49 reads of
+``renderoptions._value`` and one ask for the headlight, and a scene whose lights fit the slots counts none of them for listing.
+
+A scene of more than 8 lights places the camera and the lights' grid with one matrix inverse each frame (``numpy.linalg.inv``, ``passes/lightclusterpass.py``), and the slots of the lamps nearest the
+camera are written to the light block together (``frameblocks.writing_lights``) and uploaded once. ``tests/unit/test_frame_cost_lights.py`` holds a frame of listed lights to no pseudo-inverse and a frame
+that moves 16 lights to 3 writes of the block.
 
 .. _guide-performance-cpu:
 

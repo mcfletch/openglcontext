@@ -1561,6 +1561,11 @@ paths, found by the path's identity (``StaticStore.find(shape, at)``). A path ma
 entry, and the entry of a path that is collected is let go with it. A shape that comes to a second path, or is left at
 one, is held again as the walk finds it.
 
+A static mesh is on a page of the pool whether or not another shape has the same triangles: shapes of equal triangles draw from one range, and meshes
+that differ from ranges of the same pages, so 1000 distinct static meshes are a few multi-draws. A mesh that is not ``static`` has buffers of its own and
+is drawn by its shape on every frame, at a few microseconds of Python for each shape; a loader marks the meshes of a document, and code that builds
+``PBRMesh`` nodes that never change sets ``static = True`` (``GLTFScene.mark_static()`` does it for a loaded model).
+
 Opaque meshes a loader marks ``static`` are kept as columns (``passes/webgpustore.py``)
 and drawn as multi-draws: one call for each page of the shared mesh pool, set of
 samplers and winding, whose matrices, instance records and indirect records are made

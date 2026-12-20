@@ -211,6 +211,13 @@ bounce of light. It is the GL renderer's counterpart of the traced irradiance ca
   reports. A capture that costs more than the budget is drawn a few faces a frame, in as many frames as the budget asks, so a
   refresh adds a few milliseconds to a run of frames and not a frame of its own; while the grid fills, each capture is drawn whole.
   In the closed room below the longest frame of a held grid is 14.6 ms, against 28.9 ms with each refresh drawn whole.
+- A frame costs more while the grid fills than after it has settled. A field of 400 shapes 30 m across has 1024 probes (the most): in its first seconds, at the 4 ms
+  of captures a frame (``CAPTURE_BUDGET``), a frame takes 11 to 12 ms on a Radeon 8060S at 1920 by 1080 (``reflections/scene-probe-grid`` of ``scripts/scene_sweep.py`` with ``--settle 3``), and 2.3 ms
+  with ``--settle 40``, when the grid has settled and takes one capture in 8 frames. The sweep of 1024 probes takes 1024 captures a few at a time, 3 times over, before it settles. A scene that is
+  cheaper to draw settles sooner, since the pass asks for as many captures a frame as the budget holds.
+- The refresh of a settled grid captures one probe of the 1024 every 8 frames, whether or not anything reported a change, and it is how a change nothing reports (a light's colour, a mesh deformed in place)
+  is found. A longer interval between refreshes would take correspondingly longer to find such a change in the one probe of the grid it looks at; the scene's own reported changes (paths, shapes, lights'
+  places) start the sweeps again at once and are not affected by it.
 - The box is measured again when a node is added to the scene or removed from it, and a grid over another box starts
   empty. A shape that moves within the scene does not move the box.
 
