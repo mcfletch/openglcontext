@@ -769,6 +769,17 @@ layout(location = 6) out vec4 gSpecularWeight;   // rgb: what the specular lobe 
 layout(location = 7) out vec4 gMotion;           // rg: the point's motion since the frame before, in normalised device coordinates
 in vec4 vMotionNow;
 in vec4 vMotionBefore;
+
+// Set where the attachments are written; main() clears them for a fragment that took another path. A clear at the top of
+// shadeFragment() would hold six vec4 in registers through the whole program.
+bool gbufferWritten = false;
+
+vec4 motionOfFragment() {
+    if (vMotionBefore.w > 1e-4 && vMotionNow.w > 1e-4) {
+        return vec4(vMotionNow.xy / vMotionNow.w - vMotionBefore.xy / vMotionBefore.w, 0.0, 1.0);
+    }
+    return vec4(0.0);
+}
 #endif
 
 // The selection id for this fragment: per-instance when instancing, else the
@@ -984,14 +995,6 @@ vec3 debugColor(vec3 lit, vec3 albedo, vec3 Nw, float roughness, float metallic,
 }
 
 void shadeFragment() {
-#if PBR_GBUFFER
-    gNormal = vec4(0.0);
-    gSurface = vec4(0.0);
-    gAmbientDiffuse = vec4(0.0);
-    gAmbientSpecular = vec4(0.0);
-    gSpecularWeight = vec4(0.0);
-    gMotion = vec4(0.0);
-#endif
     if (flatShading) faceNormal = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
     vec4 hatched;
     if (x3dHatch(hatched)) {
@@ -1154,9 +1157,8 @@ void shadeFragment() {
         gAmbientDiffuse = vec4(lightAmbient * cameraExposure, 1.0);
         gAmbientSpecular = vec4(0.0, 0.0, 0.0, 1.0);
         gSpecularWeight = vec4(0.0, 0.0, 0.0, 1.0);
-        if (vMotionBefore.w > 1e-4 && vMotionNow.w > 1e-4) {
-            gMotion = vec4(vMotionNow.xy / vMotionNow.w - vMotionBefore.xy / vMotionBefore.w, 0.0, 1.0);
-        }
+        gMotion = motionOfFragment();
+        gbufferWritten = true;
 #endif
         return;
     }
@@ -1794,13 +1796,22 @@ void shadeFragment() {
     gAmbientDiffuse = vec4(ambDiffuse * cameraExposure, 1.0);
     gAmbientSpecular = vec4(ambSpecular * cameraExposure, 1.0);
     gSpecularWeight = vec4(iblSpecularWeight, 1.0);
-    if (vMotionBefore.w > 1e-4 && vMotionNow.w > 1e-4) {
-        gMotion = vec4(vMotionNow.xy / vMotionNow.w - vMotionBefore.xy / vMotionBefore.w, 0.0, 1.0);
-    }
+    gMotion = motionOfFragment();
+    gbufferWritten = true;
 #endif
 }
 
 void main() {
     shadeFragment();
+#if PBR_GBUFFER
+    if (!gbufferWritten) {
+        gNormal = vec4(0.0);
+        gSurface = vec4(0.0);
+        gAmbientDiffuse = vec4(0.0);
+        gAmbientSpecular = vec4(0.0);
+        gSpecularWeight = vec4(0.0);
+        gMotion = vec4(0.0);
+    }
+#endif
     oitAccumulate();
 }
