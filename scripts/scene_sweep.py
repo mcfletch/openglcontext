@@ -79,6 +79,8 @@ class Params:
     shadows: bool = False
     #: How far a point or spot light reaches, in metres; the field is 30 m across.
     light_radius: float = 22.0
+    #: Whether the meshes are marked static, as a loaded glTF's are: they are kept in the pools of static meshes and drawn in runs.
+    static: bool = False
     #: The share of shapes that blend (``blend``) and that are alpha-masked cut-outs (``mask``).
     blend: float = 0.0
     mask: float = 0.0
@@ -118,7 +120,8 @@ def _each(prefix: str, values: Sequence[Any], field: str, **extra: Any) -> tuple
 AXES: dict[str, tuple[tuple[str, dict[str, Any]], ...]] = {
     'camera': (('sway', {'camera': 'sway'}), ('still', {'camera': 'still'})),
     # The same 1000 shapes of 96 triangles drawn from 1, 10, 100 and 1000 distinct meshes.
-    'unique': _each('u', (1, 10, 100, 1000), 'unique', shapes=1000, triangles=96),
+    'unique': (*_each('u', (1, 10, 100, 1000), 'unique', shapes=1000, triangles=96),
+               ('u1000-static', {'unique': 1000, 'shapes': 1000, 'triangles': 96, 'static': True})),
     # The same 96000 triangles as a few big shapes and as many small ones.
     'size': tuple(('t%d' % tri, {'triangles': tri, 'shapes': 96000 // tri, 'unique': 1}) for tri in (12, 96, 960, 9600)),
     'lights': (
@@ -146,6 +149,7 @@ AXES: dict[str, tuple[tuple[str, dict[str, Any]], ...]] = {
     'materials': (
         *_each('m', (1, 10, 100, 1000), 'materials'),
         *_each('tex', (1, 10, 100, 1000), 'materials', textured=True),
+        ('tex1000-static', {'materials': 1000, 'textured': True, 'static': True}),
     ),
     'moving': _each('n', (0, 10, 100, 400), 'moving'),
     'figures': _each('f', (1, 10, 50, 200), 'figures', shapes=100),
@@ -352,6 +356,8 @@ def build(params: Params) -> Built:
     else:
         meshes = [PBRMesh(**dict(zip(('positions', 'normals', 'indices', 'texcoords'), sphere_arrays(params.triangles, seed), strict=True)))
                   for seed in range(max(1, min(params.unique, params.shapes)))]
+        for mesh in meshes:
+            mesh.static = params.static
         appearances: dict[tuple[int, str], Any] = {}
         textures: dict[tuple[int, bool], Any] = {}
 
