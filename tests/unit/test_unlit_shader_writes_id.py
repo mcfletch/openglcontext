@@ -6,6 +6,7 @@ future edit can't silently reintroduce that without a failing test (the GL
 behaviour itself is covered by test_unlit_pickable_gl.py).
 """
 import os
+import re
 
 from OpenGLContext.testing.paths import tests_root
 SHADERS = os.path.join(str(tests_root(__file__).parent),
@@ -17,8 +18,13 @@ def _read(name):
         return fh.read()
 
 
+def _without_cutout_depth(src):
+    """The source with the USE_CUTOUT_DEPTH blocks removed: a depth-only pass has no id to write."""
+    return re.sub(r'#if USE_CUTOUT_DEPTH\n.*?#endif\n', '', src, flags=re.S)
+
+
 def test_pbr_unlit_branch_writes_object_id():
-    src = _read('pbr.frag')
+    src = _without_cutout_depth(_read('pbr.frag'))
     # The KHR_materials_unlit early-out must encode the id, not zero it. The id is
     # the effective id (per-instance when instancing, else the per-draw uniform).
     assert 'fragObjectId = encodeObjectId(effectiveObjectId());' in src
