@@ -374,7 +374,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     _local_boxes: Optional[dict[int, tuple[Any, Any]]] = None
     #: What :meth:`_castersInReach` last answered, by light: ``(pool, _caster_version, _caster_poses, answers)``.
     #: The last item is the frame it was last read in, in a list so a read can set it.
-    _reach_held: Optional[tuple[list, int, tuple, dict[tuple[bytes, float], Any], list[int]]] = None
+    _reach_held: Optional[tuple[list, int, tuple, dict[tuple[Any, ...], Any], list[int]]] = None
     #: The caster lists :meth:`_casterBoxes` last made arrays for, each with them and the frame it was last read in.
     _caster_boxes: list[tuple[list, _CasterBoxes, list[int]]] = []
     #: Counts the frames whose shadow pass has begun; what a held answer's last read is compared with by :meth:`_ageCasterMemos`.
@@ -736,12 +736,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         if caster_points is None or pool is None:
             return None
         reach = self._lightReach(light_node, pos, tmatrix)
-        view, proj = self._spotViewProjection(pos, direction, cutoff, caster_points)
-        inside = self._castersWithin(pool, view, proj, reach)
-        if inside is not pool and inside:
-            points = self._casterWorldGeometry(inside)[0]
-            if points is not None:
-                view, proj = self._spotViewProjection(pos, direction, cutoff, points)
+        view, proj, inside, state = self._castersInCone(pos, direction, cutoff, reach, pool, caster_points)
         smap = self._shared_map()
         layer = slot * self.shader_program.MAX_CASCADES
         # R2: the spot depth map is camera-independent, so skip the depth pass when
@@ -749,7 +744,6 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         # binding keeps the light's own matrices, and bindShadowUniforms folds in
         # the camera of each view it is drawn for.
         drawn_from = (view.tobytes(), proj.tobytes(), self.shadow_resolution)
-        state = _ReachState(inside, self._reachExtra())
         if not self._depthMapFresh(light_node, drawn_from, (smap.texture, layer), state):
             # What a directional light left in the layer is gone.
             self._directional_memo.pop((smap.texture, layer), None)
@@ -1035,13 +1029,9 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         pool = getattr(self, '_toRender_cache', None)
         if pool is None:
             return None
-        # The answer is the casters', the poses' and the light's alone, so it is kept for as long as they are the same.
-        held = self._reach_held
-        if held is None or held[0] is not pool or held[1] != self._caster_version or held[2] != self._caster_poses:
-            held = self._reach_held = (pool, self._caster_version, self._caster_poses, {}, [0])
-        held[4][0] = self._shadow_frames
+        answers = self._heldReaches(pool)
         key = (np.asarray(reach[0], dtype='d').tobytes(), float(reach[1]))
-        found = held[3].get(key)
+        found: Optional[tuple[Optional[np.ndarray], _ReachState]] = answers.get(key)
         if found is not None:
             return found
         boxes = self._casterBoxes(pool)
@@ -1052,9 +1042,46 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         records = [pool[index] for index in chosen.tolist()]
         self._keepBoxes(records, boxes.subset(chosen, len(pool)))
         found = self._casterWorldGeometry(records)[0], _ReachState(records, self._reachExtra())
-        if len(held[3]) >= _MOST_REACHES:
-            held[3].clear()
-        held[3][key] = found
+        if len(answers) >= _MOST_REACHES:
+            answers.clear()
+        answers[key] = found
+        return found
+
+    def _heldReaches(self, pool: list) -> dict[tuple[Any, ...], Any]:
+        """The answers kept for the caster list ``pool``, by light; dropped when the casters or their poses are not the ones they were made for.
+
+        What a light's volume holds is the casters', the poses' and the light's alone, so an answer stands for as long as they are the same.
+        """
+        held = self._reach_held
+        if held is None or held[0] is not pool or held[1] != self._caster_version or held[2] != self._caster_poses:
+            held = self._reach_held = (pool, self._caster_version, self._caster_poses, {}, [0])
+        held[4][0] = self._shadow_frames
+        return held[3]
+
+    def _castersInCone(self, pos: np.ndarray, direction: np.ndarray, cutoff: float, reach: Optional[tuple[np.ndarray, float]],
+                       pool: list, caster_points: np.ndarray) -> tuple[np.ndarray, np.ndarray, list, _ReachState]:
+        """A spot light's view and projection, the casters inside its cone and radius, and the state a map drawn from them is held against.
+
+        The cone is found with the view fitted to every caster, whose side planes are the same whatever near and far are fitted; the
+        view is then fitted again to the casters inside. The answer depends on the light and the casters alone, so it is kept
+        for as long as both are as they were, and the state it holds is the same object in each frame that finds it again.
+        """
+        answers = self._heldReaches(pool)
+        key = ('spot', pos.tobytes(), np.asarray(direction, dtype='d').tobytes(), cutoff,
+               None if reach is None else (np.asarray(reach[0], dtype='d').tobytes(), float(reach[1])))
+        held: Optional[tuple[np.ndarray, np.ndarray, list, _ReachState]] = answers.get(key)
+        if held is not None:
+            return held
+        view, proj = self._spotViewProjection(pos, direction, cutoff, caster_points)
+        inside = self._castersWithin(pool, view, proj, reach)
+        if inside is not pool and inside:
+            points = self._casterWorldGeometry(inside)[0]
+            if points is not None:
+                view, proj = self._spotViewProjection(pos, direction, cutoff, points)
+        found = (view, proj, inside, _ReachState(inside, self._reachExtra()))
+        if len(answers) >= _MOST_REACHES:
+            answers.clear()
+        answers[key] = found
         return found
 
     def _reachExtra(self) -> Any:

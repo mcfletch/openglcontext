@@ -181,6 +181,14 @@ class TestRunning:
         assert len(todo) == 2 * 2 * (1 + len(sweep.AXES['tiny']))
         assert todo[0] == sweep.Case('reference', 'default', 'gl', '1920x1080')
 
+    def test_scenes_name_single_cases_without_the_reference(self, sweep):
+        todo = sweep.cases([], ['gl'], ['1920x1080'], scenes=['shadows/spot4', 'tiny/cube'])
+        assert todo == [sweep.Case('shadows', 'spot4', 'gl', '1920x1080'), sweep.Case('tiny', 'cube', 'gl', '1920x1080')]
+
+    def test_an_unknown_scene_names_the_ones_there_are(self, sweep):
+        with pytest.raises(ValueError, match='spot4'):
+            sweep.cases([], ['gl'], ['1920x1080'], scenes=['shadows/nonesuch'])
+
     def test_an_unknown_axis_names_the_ones_there_are(self, sweep):
         with pytest.raises(ValueError, match='unique'):
             sweep.cases(['nonesuch'], ['gl'], ['1920x1080'])

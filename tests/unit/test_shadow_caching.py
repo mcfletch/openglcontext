@@ -1779,6 +1779,7 @@ class TestSpotMapOfCastersInItsCone:
         m._toRender_cache = records
         m._caster_points = ShadowMapMixin._worldPointsFromRecords(records)
         m._caster_sig = tuple((id(r[2]), id(r[3])) for r in records)
+        m._caster_poses = m._casterPoses(records)
 
     def _draw(self, m, radius=None):
         path = self.path = getattr(self, 'path', None) or _StableSpotPath(np.eye(4))
@@ -1842,6 +1843,7 @@ class TestSpotMapOfCastersInItsCone:
         self._place(m)
         self._draw(m)
         figure.geometry.skin_version = 2
+        self._place(m)
 
         self._draw(m)
 
@@ -1854,6 +1856,7 @@ class TestSpotMapOfCastersInItsCone:
         self._place(m)
         self._draw(m)
         figure.geometry.skin_version = 2
+        self._place(m)
 
         self._draw(m)
 
