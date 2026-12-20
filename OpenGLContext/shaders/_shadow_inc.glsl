@@ -119,6 +119,11 @@ vec3 shadowSamplePos() {
     return SHADOW_POSITION + (SHADOW_FRONT_FACING ? N : -N) * shadowNormalOffset;
 }
 
+// 1 writes the 3x3 kernel (the hard shadow's) as straight-line fetches; 0 leaves it to the loop.
+#ifndef PCF_UNROLL_3X3
+#define PCF_UNROLL_3X3 1
+#endif
+
 // Variable-radius PCF over one layer of the shared depth array. Both the spot
 // and CSM paths funnel through this one function. The integer tap count
 // follows the requested filter radius: a hard shadow does a 3x3 (9 taps) and
@@ -129,6 +134,18 @@ float pcfArray(vec2 uv, float layer, float ref, float radiusTexels) {
     int r = int(clamp(ceil(radiusTexels * 0.5), 1.0, float(PCF_MAX_RADIUS)));  // 1->3x3, 2->5x5
     float spacing = radiusTexels / float(r);
     float sum = 0.0;
+#if PCF_UNROLL_3X3
+    if (r == 1) {
+        // The kernel of every hard shadow, in loops of constant bounds that the driver unrolls so that its nine
+        // fetches are issued together, not one a trip round a loop whose bounds it does not know.
+        for (int x = -1; x <= 1; x++) {
+            sum += texture(shadowArray, vec4(uv + vec2(x, -1) * spacing * shadowTexel, layer, ref));
+            sum += texture(shadowArray, vec4(uv + vec2(x, 0) * spacing * shadowTexel, layer, ref));
+            sum += texture(shadowArray, vec4(uv + vec2(x, 1) * spacing * shadowTexel, layer, ref));
+        }
+        return sum / 9.0;
+    }
+#endif
     float cnt = 0.0;
     for (int x = -r; x <= r; x++) {
         for (int y = -r; y <= r; y++) {
