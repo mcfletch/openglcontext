@@ -130,7 +130,7 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'hide-sky': {'FRAME_BENCH_HIDE_SKY': '1'},
     'features-all': {'OPENGLCONTEXT_SHADER_FEATURES': 'all'},
     'end-normal': {'FRAME_BENCH_SHADER_EDITS': 'end-normal'},
-    'end-shadows': {'FRAME_BENCH_SHADER_EDITS': 'end-shadows'},
+    'no-shadow-reads': {'FRAME_BENCH_SHADER_EDITS': 'no-shadow-reads'},
     'end-lights': {'FRAME_BENCH_SHADER_EDITS': 'end-lights'},
     'end-ambient': {'FRAME_BENCH_SHADER_EDITS': 'end-ambient'},
     'end-compose': {'FRAME_BENCH_SHADER_EDITS': 'end-compose'},
@@ -1459,11 +1459,8 @@ SHADER_EDITS: dict[str, list[tuple[str, str]]] = {
                     '    float NcdotV = max(dot(Nc, V), 1e-4);\n'
                     '    fragColor = vec4(albedo * NdotV + N * 0.01 + V * 0.001 + vec3(zoneAll * 0.001 + NcdotV * 0.001), alpha);\n'
                     '    fragObjectId = vec4(0.0); return;')],
-    'end-shadows': [('    resolveShadows(lightShadow);',
-                     '    resolveShadows(lightShadow);\n'
-                     '    fragColor = vec4(albedo * (lightShadow[0] + lightShadow[1] + lightShadow[2] + lightShadow[3]\n'
-                     '                               + lightShadow[4] + lightShadow[5] + lightShadow[6] + lightShadow[7]) * 0.1 + N * 0.01 + V * 0.001, alpha);\n'
-                     '    fragObjectId = vec4(0.0); return;')],
+    # No shadow map is read: every light's shadow factor is 1.
+    'no-shadow-reads': [('shade = shadowOfLight(slot);', 'shade = 1.0;')],
     'end-lights': [('    // --- ambient / environment reflection.',
                     '    fragColor = vec4(albedo * 0.001 + LoDiffuse + LoSpecular + LoSheen, alpha);\n'
                     '    fragObjectId = vec4(0.0); return;\n'
