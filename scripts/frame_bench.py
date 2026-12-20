@@ -713,7 +713,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                       for size, api, camera in itertools.product(options.sizes, options.apis, options.cameras) for name in options.ablations]
     if options.command == 'scene':
         cases += matrix('scene', apis=options.apis, sizes=options.sizes, ladders=['pinned'], subjects=options.scenes, passes=options.passes,
-                        variants=options.grids)
+                        variants=options.grids, draws=options.draws)
     if options.command in ('crowd', 'all'):
         cases += matrix('crowd', apis=options.apis, sizes=options.sizes, ladders=options.ladders, subjects=[str(n) for n in options.figures])
     if options.list:

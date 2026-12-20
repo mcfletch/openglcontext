@@ -82,6 +82,11 @@ class TestSceneModels:
         case = bench.Case('scene', 'gl', '1920x1080', 'pinned', '/data/Bistro.glb', variant='off')
         assert case.name == 'Bistro.glb/off'
 
+    def test_the_draws_option_adds_a_timed_draws_case_to_a_gl_model_scene(self, bench, capsys):
+        assert bench.main(['scene', '--model', '/data/Bistro.glb', '--apis', 'gl,vulkan', '--sizes', '1920x1080', '--grids', 'off', '--draws', '--list']) == 0
+        assert capsys.readouterr().out.splitlines() == ['scene gl 1920x1080 pinned /data/Bistro.glb/off', 'scene gl 1920x1080 pinned /data/Bistro.glb/off draws',
+                                                        'scene vulkan 1920x1080 pinned /data/Bistro.glb']
+
     def test_the_worker_is_given_the_view_arguments_as_words(self, bench):
         options = bench.parser().parse_args(['scene', '--model', '/data/Bistro.glb', '--view-args=--eye 1,2,3 --look-at "4, 5, 6"'])
         assert options.scenes == ['/data/Bistro.glb']
