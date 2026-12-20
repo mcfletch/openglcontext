@@ -160,6 +160,12 @@ GL_STAGES = (
     'OpenGLContext.passes._flat:FlatPass.renderReflections', 'OpenGLContext.passes._flat:FlatPass.endTemporalDraw',
     'OpenGLContext.passes._flat:FlatPass.finishViews', 'OpenGLContext.passes._flat:FlatPass._end_bloom',
     'OpenGLContext.passes._flat:FlatPass.applyScreenSpace', 'OpenGLContext.passes._flat:FlatPass.shaderRenderTransmissive',
+    # The calls between the stages above, stamped so that the stretches no stamp covers (``gap`` rows) name less of the frame.
+    'OpenGLContext.passes._flat:FlatPass.prepareViews', 'OpenGLContext.passes._flat:FlatPass.clearUncovered',
+    'OpenGLContext.passes._flat:FlatPass.iblPrepare', 'OpenGLContext.passes._flat:FlatPass.beginTemporalDraw',
+    'OpenGLContext.passes._flat:FlatPass.beginMotion', 'OpenGLContext.passes._flat:FlatPass._drawBackground',
+    'OpenGLContext.passes._flat:FlatPass.renderShared', 'OpenGLContext.passes._flat:FlatPass.selectRenderViews',
+    'OpenGLContext.passes._flat:FlatPass.submitAsyncPicks', 'OpenGLContext.passes._flat:FlatPass.processPickEventsFromBuffer',
 )
 #: The same for the Vulkan device pass.
 VULKAN_STAGES = (
