@@ -611,6 +611,13 @@ comma-separated list compiles just those:
      - A light-probe grid's coefficients and visibility records (:doc:`probegrid`).
    * - ``alpha-test``
      - The ``discard`` of an alpha-masked material and of an unfilled polygon (``USE_ALPHA_TEST``). A fixed program always has it.
+   * - ``extension-lobes``
+     - Iridescence, anisotropy, retroreflection, diffuse transmission and a volume's absorption (``USE_EXTENSION_LOBES``). Without it their
+       factors are the constant 0.
+   * - ``phong``
+     - X3D's Phong equation for a VRML97 or X3D ``Material`` (``USE_PHONG``).
+   * - ``water``
+     - The fine ripple of a wave-style surface in the fragment stage (``USE_WATER``). The vertex stage keeps the waves.
 
 A part that is left out of a fixed program draws as if the material did not ask
 for it: a mirror reflects the environment probe, a transmissive surface is
@@ -668,12 +675,18 @@ material and without GL:
        has no ``discard``, and a driver that does the depth test after a shader that may discard
        shades the fragments a nearer surface covers; the opaque shapes of a scene are drawn by a
        program that has none.
+   * - ``extension-lobes``
+     - the material has ``iridescence``, ``anisotropyStrength``, ``retroreflection`` or ``diffuseTransmission`` above 0, or an
+       ``attenuationDistance`` that absorbs.
+   * - ``phong``
+     - the material is a VRML97 or X3D ``Material`` drawn by Phong's equation (not a ``PhysicalMaterial``).
+   * - ``water``
+     - the geometry has a ``waveStyle``.
 
 A shape whose appearance brings a GLSL program of its own (a ``Shader`` node)
 is not drawn by the lit program and needs none of these parts.
 
-Iridescence, anisotropy, dispersion, diffuse transmission and the maps the
-program always reads are part of every program. ``zone-probes`` is in every
+Dispersion and the maps the program always reads are part of every program. ``zone-probes`` is in every
 program that the driver can have it in, because a program with it reads the
 scene's environment probe as a layer of a cube-map array and one without reads a
 plain cube map, and the pass builds the probe as the first.
