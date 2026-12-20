@@ -1,0 +1,721 @@
+#! /usr/bin/env python
+"""Frame CPU time, GPU time and per-stage costs of a streamed town and of a crowd, on GL and Vulkan, offscreen.
+
+::
+
+    python scripts/frame_bench.py town --town DIR            # every camera, API, size and ladder setting
+    python scripts/frame_bench.py crowd                      # the crowd street at 0, 100, 200 and 400 figures
+    python scripts/frame_bench.py all --town DIR --out run.jsonl
+    python scripts/frame_bench.py town --town DIR --apis vulkan --sizes 3840x2160 --ladders pinned --cameras lane,ring --passes
+
+``--town DIR`` is a baked 3D Tiles town: a folder holding ``tileset.json`` and ``cameras.json``, which maps each camera's name to
+``{"eye": [x, y, z], "target": [x, y, z]}``.  The cameras measured are ``lane``, ``ring``, ``fields``, ``wood`` and ``hearth``
+(``--cameras``).  ``$OPENGLCONTEXT_BENCH_TOWN`` names the folder where ``--town`` is not given.
+
+A measurement is one process: the scene settles for ``--settle`` seconds, then ``--seconds`` of frames are timed, and the process
+exits.  Each case is measured at the sizes ``--sizes`` names (``1920x1080`` and ``3840x2160``), on the APIs ``--apis`` names (``gl``
+and ``vulkan``) and with the quality ladder pinned or free (``--ladders``).  Pinned is ``OPENGLCONTEXT_QUALITY_TARGET_MS=100``: the
+ladder keeps the full render scale and the full options.  Free leaves the target at its default of 15 ms, so the ladder lowers the render
+scale and the options to hold it; the rung and the render scale reached are in the report.  The scene is drawn with the settings of the
+hero town's slice view (volumetric fog, weather, bloom, ray occlusion, screen-space reflections, temporal upscaling from half the size).
+
+What a row reports, milliseconds a frame (the median of the frames timed unless it says otherwise):
+
+``frame``
+    the time between frames.  On Vulkan the device runs frames while the next is recorded, so it is the larger of the CPU and
+    GPU times and what a player sees.  On GL it is ``OnDraw`` plus the wait for the GPU, since an offscreen GL context has no swap to
+    pace it and each frame ends in ``glFinish``.
+``cpu``
+    the CPU time of the process a frame, all threads.
+``draw``
+    the time ``Context.OnDraw`` holds the main thread.
+``gpu``
+    the GPU time of a frame between its first and last command: a timestamp pair across the frame's commands.
+``bound``
+    the larger of ``cpu`` and ``gpu``, the frame time a pipelined run reaches.  60 frames a second needs it under 16.6.
+
+Under the table, each camera lists the main-thread time of the stages of a frame (``stages``), which are inclusive and overlap:
+``prepare`` contains ``prepare_part``.  ``--passes`` repeats each case once more with a GPU timestamp pair around each pass and prints
+the passes by time: on Vulkan every screen-space, compute and encode pass; on GL each stage that the CPU stage list names.  The
+stamps add to the GPU time, so those runs are not the ``gpu`` of the table.
+
+Every timed run holds the lock ``--lock`` names (``/tmp/gpu.lock`` where there is one), so two measurements on a machine never overlap,
+and waits up to ``--busy-wait`` seconds for the GPU to read idle (``gpu_busy_percent`` of a Linux AMD card, ``nvidia-smi``), recording what
+it read.  Nothing here opens a window: Vulkan runs on the offscreen window system and GL on EGL (Linux) or a WGL pbuffer (Windows).
+
+The crowd is ``tests/helpers/_crowd_street_harness.py``: 120 m of lamp-lit street with a population of animated figures.  ``crowd`` runs it
+for each of ``--figures`` on each API, size and ladder setting with the same slice settings, and reports the harness's numbers.
+
+``--out FILE`` appends one JSON object a measurement.  ``--list`` prints the measurements a command would make and exits.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import dataclasses
+import functools
+import itertools
+import json
+import os
+import platform
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from pathlib import Path
+from typing import Any, Optional
+
+#: The marker the worker's report line starts with.
+REPORT = 'FRAMEBENCH '
+CAMERAS = ('lane', 'ring', 'fields', 'wood', 'hearth')
+SIZES = ('1920x1080', '3840x2160')
+APIS = ('gl', 'vulkan')
+FIGURES = (0, 100, 200, 400)
+#: The quality target, in milliseconds, of a pinned ladder: far above any frame time, so the ladder never gives anything up.
+PINNED_TARGET = '100'
+LADDERS = ('pinned', 'free')
+#: The settings of the hero town's slice view that the engine reads; a GL context takes the ones it has.
+SLICE = {
+    'OPENGLCONTEXT_VOLUMETRIC_FOG': '1', 'OPENGLCONTEXT_WEATHER': '1', 'OPENGLCONTEXT_BLOOM': '1', 'OPENGLCONTEXT_RAY_OCCLUSION': '1',
+    'OPENGLCONTEXT_TAA': 'taau', 'OPENGLCONTEXT_RENDER_SCALE': '0.5', 'OPENGLCONTEXT_SSR': '1', 'OPENGLCONTEXT_QUALITY_LADDER': '1',
+}
+#: The methods of the GL pass whose inclusive main-thread time a frame reports.
+GL_STAGES = (
+    'OpenGLContext.passes._flat:FlatPass.renderFrameShadows', 'OpenGLContext.passes._flat:FlatPass.renderViewShader',
+    'OpenGLContext.passes._flat:FlatPass.shaderRenderOpaque', 'OpenGLContext.passes._flat:FlatPass.shaderRenderTransparent',
+    'OpenGLContext.passes._flat:FlatPass.gatherPaths', 'OpenGLContext.passes._flat:FlatPass.setupViewLighting',
+    'OpenGLContext.passes._flat:FlatPass.setupShaderLights',
+)
+#: The same for the Vulkan device pass.
+VULKAN_STAGES = (
+    'OpenGLContext.passes.webgpupass:WebGPUPass.draw_frame', 'OpenGLContext.passes.webgpupass:WebGPUPass.prepare',
+    'OpenGLContext.passes.webgpupass:WebGPUPass.prepare_part', 'OpenGLContext.passes.webgpupass:WebGPUPass.level_walk',
+    'OpenGLContext.passes.webgpupass:WebGPUPass.plan_shadows', 'OpenGLContext.passes.webgpupass:WebGPUPass.shape_draws',
+    'OpenGLContext.passes.webgpupass:WebGPUPass.node_draws', 'OpenGLContext.passes.webgpupass:WebGPUPass.collapse',
+    'OpenGLContext.passes.webgpupass:WebGPUPass.upload_rays', 'OpenGLContext.passes.webgpupass:WebGPUPass.encode_prepass',
+    'OpenGLContext.passes.webgpupass:WebGPUPass.encode_lit_gbuffer', 'OpenGLContext.passes.webgpupass:WebGPUPass.encode_screen_space',
+    'OpenGLContext.passes.webgpupass:WebGPUPass.encode_fog', 'OpenGLContext.passes.webgpupass:WebGPUPass.encode_bloom',
+)
+#: The Vulkan pass's encoders that record whole passes, which ``--passes`` stamps.
+VULKAN_ENCODERS = ('encode_prepass', 'encode_lit_gbuffer', 'encode_gbuffer', 'encode_motion', 'encode_fog', 'encode_water', 'encode_bloom')
+
+
+@dataclasses.dataclass(frozen=True)
+class Case:
+    """One measurement: what is drawn, on which API, at what size, with the ladder pinned or free."""
+
+    kind: str
+    api: str
+    size: str
+    ladder: str
+    #: The camera's name for a town, the figure count for a crowd.
+    subject: str
+    passes: bool = False
+
+    def label(self) -> str:
+        return '%s %s %s %s %s%s' % (self.kind, self.api, self.size, self.ladder, self.subject, ' passes' if self.passes else '')
+
+
+def matrix(kind: str, *, apis: Sequence[str], sizes: Sequence[str], ladders: Sequence[str], subjects: Sequence[str], passes: bool = False) -> list[Case]:
+    """The cases of a run: one for each API, size, ladder setting and subject, and a second with ``passes`` for each where it asks.
+
+    The order keeps what is compared together side by side: the APIs of a size and ladder setting are consecutive, and so are the
+    subjects of an API, so one table of a size and a ladder setting is printed whole before the next.
+    """
+    cases: list[Case] = []
+    for size, ladder, api in itertools.product(sizes, ladders, apis):
+        for subject in subjects:
+            cases.append(Case(kind, api, size, ladder, str(subject)))
+            if passes:
+                cases.append(Case(kind, api, size, ladder, str(subject), passes=True))
+    return cases
+
+
+def parse_size(text: str) -> tuple[int, int]:
+    """``(width, height)`` of a size written ``WIDTHxHEIGHT``."""
+    width, _, height = text.partition('x')
+    if not (width.isdigit() and height.isdigit() and int(width) > 0 and int(height) > 0):
+        raise ValueError('a size is WIDTHxHEIGHT in pixels, not %r' % text)
+    return int(width), int(height)
+
+
+def child_environment(base: Mapping[str, str], api: str, ladder: str, system: str) -> dict[str, str]:
+    """The environment a measuring process runs in.
+
+    The slice settings are defaults a variable already in ``base`` outranks.  A pinned ladder sets the quality target to ``PINNED_TARGET``,
+    a free one removes whatever ``base`` holds, so the target is the default.  Linux gives GL the EGL window system on no display, and
+    Windows the WGL pbuffer; Vulkan draws on its own offscreen window system on both.
+    """
+    if api not in APIS:
+        raise ValueError('the APIs are %s, not %r' % (', '.join(APIS), api))
+    if ladder not in LADDERS:
+        raise ValueError('the ladder settings are %s, not %r' % (', '.join(LADDERS), ladder))
+    environment = {**SLICE, **base}
+    environment['OPENGLCONTEXT_API'] = api
+    if ladder == 'pinned':
+        environment['OPENGLCONTEXT_QUALITY_TARGET_MS'] = PINNED_TARGET
+    else:
+        environment.pop('OPENGLCONTEXT_QUALITY_TARGET_MS', None)
+    environment['OPENGLCONTEXT_TEST_WINDOWING'] = 'offscreen'
+    if api == 'gl' and system == 'linux':
+        environment.update({'EGL_PLATFORM': 'surfaceless', 'PYOPENGL_PLATFORM': 'egl', 'OPENGLCONTEXT_BACKEND': 'egl'})
+    else:
+        environment['OPENGLCONTEXT_BACKEND'] = 'offscreen'
+    if system == 'linux':
+        environment.pop('WAYLAND_DISPLAY', None)
+        environment.pop('DISPLAY', None)
+    return environment
+
+
+def summarise(*, frames: Sequence[float], draws: Sequence[float], cpu_seconds: float, gpu: Sequence[float]) -> dict[str, Any]:
+    """The report's numbers from the timed frames.
+
+    ``frames`` are the intervals between frames and ``draws`` the time each ``OnDraw`` held the main thread, in milliseconds;
+    ``cpu_seconds`` is the process CPU time over all of ``frames``; ``gpu`` are the GPU milliseconds of each frame read.
+    """
+    if not frames:
+        raise ValueError('no frames were timed')
+    ordered = sorted(frames)
+    cpu = cpu_seconds * 1000.0 / len(frames)
+    summary: dict[str, Any] = {
+        'frames': len(frames), 'frame_ms': round(statistics.median(frames), 2), 'frame_p95_ms': round(percentile(ordered, 95), 2),
+        'frame_max_ms': round(ordered[-1], 2), 'draw_ms': round(statistics.median(draws), 2), 'cpu_ms': round(cpu, 2),
+        'slow_frames': sum(1 for each in frames if each > 2.0 * statistics.median(frames)),
+    }
+    if gpu:
+        summary['gpu_ms'] = round(statistics.median(gpu), 2)
+        summary['gpu_p95_ms'] = round(percentile(sorted(gpu), 95), 2)
+        summary['gpu_readings'] = len(gpu)
+        summary['bound_ms'] = round(max(cpu, summary['gpu_ms']), 2)
+    return summary
+
+
+def percentile(ordered: Sequence[float], share: float) -> float:
+    """The value ``share`` per cent of the way through ``ordered``, by linear interpolation."""
+    if not ordered:
+        raise ValueError('no values')
+    position = (len(ordered) - 1) * share / 100.0
+    low = int(position)
+    high = min(low + 1, len(ordered) - 1)
+    return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
+
+
+def stage_medians(rows: Sequence[Mapping[str, tuple[float, int]]]) -> dict[str, tuple[float, float]]:
+    """``{stage: (median milliseconds a frame, median calls a frame)}`` from each frame's ``{stage: (seconds, calls)}``."""
+    names = sorted({name for row in rows for name in row})
+    return {name: (round(statistics.median(row.get(name, (0.0, 0))[0] for row in rows) * 1000.0, 3),
+                   statistics.median(row.get(name, (0.0, 0))[1] for row in rows)) for name in names}
+
+
+def gpu_busy(read: Optional[Any] = None) -> Optional[float]:
+    """How busy the GPU reads in per cent, the highest of the cards that say; None where nothing says.
+
+    ``read`` replaces the readers for a test: a callable returning the list of readings.
+    """
+    readings = read() if read is not None else _busy_readings()
+    return max(readings) if readings else None
+
+
+def _busy_readings() -> list[float]:
+    found: list[float] = []
+    for path in sorted(Path('/sys/class/drm').glob('card*/device/gpu_busy_percent')) if sys.platform.startswith('linux') else []:
+        with contextlib.suppress(OSError, ValueError):
+            found.append(float(path.read_text().strip()))
+    if not found and shutil.which('nvidia-smi'):
+        with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+            text = subprocess.run(['nvidia-smi', '--query-gpu=utilization.gpu', '--format=csv,noheader,nounits'],
+                                  capture_output=True, text=True, timeout=20, check=False).stdout
+            found.extend(float(line) for line in text.split() if line.strip())
+    return found
+
+
+def quiet_gpu(wait: float, limit: float = 5.0, *, read: Optional[Any] = None, sleep: Any = time.sleep, clock: Any = time.monotonic) -> Optional[float]:
+    """Wait up to ``wait`` seconds for :func:`gpu_busy` to read ``limit`` per cent or less; the last reading (None where there is none)."""
+    deadline = clock() + wait
+    busy = gpu_busy(read)
+    while busy is not None and busy > limit and clock() < deadline:
+        sleep(2.0)
+        busy = gpu_busy(read)
+    return busy
+
+
+@contextlib.contextmanager
+def held(path: Optional[str]) -> Iterator[None]:
+    """Hold the advisory lock on the file ``path`` (created if missing) for the block; no lock where ``path`` is None or the platform has none."""
+    if not path:
+        yield
+        return
+    try:
+        import fcntl
+    except ImportError:
+        yield
+        return
+    with open(path, 'a+') as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def table(rows: Iterable[Mapping[str, Any]]) -> str:
+    """The rows of one size and ladder setting as text: a line each, the cameras (or figure counts) by API."""
+    lines = ['%-8s %-7s %7s %7s %7s %7s %7s %7s  %s' % ('subject', 'api', 'frame', 'cpu', 'draw', 'gpu', 'gpu p95', 'bound', 'drawn')]
+    for row in rows:
+        drawn = ', '.join('%s %s' % (name, row[name]) for name in ('shapes', 'draws', 'rung') if row.get(name) is not None)
+        lines.append('%-8s %-7s %s  %s' % (row['subject'], row['api'], ' '.join(cell(row, key) for key in
+                                                                                ('frame_ms', 'cpu_ms', 'draw_ms', 'gpu_ms', 'gpu_p95_ms', 'bound_ms')), drawn))
+    return '\n'.join(lines)
+
+
+def cell(row: Mapping[str, Any], key: str) -> str:
+    """A millisecond figure of ``row`` in seven columns, a dash where the row has none."""
+    return '%7.1f' % row[key] if row.get(key) is not None else '%7s' % '-'
+
+
+def stage_lines(report: Mapping[str, Any], limit: int = 12) -> list[str]:
+    """The ``stages`` of a report, the largest first, one line each."""
+    stages = report.get('stages') or {}
+    ordered = sorted(stages.items(), key=lambda item: -item[1][0])
+    return ['    %-34s %8.2f ms  x %.1f' % (name, milliseconds, calls) for name, (milliseconds, calls) in ordered[:limit]]
+
+
+def pass_lines(report: Mapping[str, Any], limit: int = 14) -> list[str]:
+    """The ``gpu_passes`` of a report, the largest first, one line each.
+
+    An ``encode_`` row on Vulkan and a stage on GL include the passes it records, so the rows do not add up to the frame.
+    """
+    found = report.get('gpu_passes') or {}
+    ordered = sorted(found.items(), key=lambda item: -item[1])
+    return ['    %-90s %7.3f ms' % (name[:90], milliseconds) for name, milliseconds in ordered[:limit]]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# The parent: one process a measurement.
+
+def worker_command(case: Case, options: argparse.Namespace) -> list[str]:
+    """The command line of the process that measures ``case``."""
+    here = os.path.abspath(__file__)
+    if case.kind == 'crowd':
+        harness = os.path.join(os.path.dirname(os.path.dirname(here)), 'tests', 'helpers', '_crowd_street_harness.py')
+        return [sys.executable, harness, case.api, case.subject, str(options.crowd_frames), 'size=' + case.size, 'slice=1', 'ladder=1',
+                'lamps=%d' % options.lamps]
+    spec = {'town': options.town, 'camera': case.subject, 'size': case.size, 'api': case.api, 'settle': options.settle,
+            'seconds': options.seconds, 'minimum': options.min_frames, 'passes': case.passes}
+    return [sys.executable, here, '--worker', json.dumps(spec)]
+
+
+def run_case(case: Case, options: argparse.Namespace) -> dict[str, Any]:
+    """Measure ``case`` in a process of its own, holding the lock; its report, or ``{'error': text}``."""
+    environment = child_environment(os.environ, case.api, case.ladder, 'linux' if sys.platform.startswith('linux') else sys.platform)
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    # The checkout this script is in is the last on the path, so a PYTHONPATH naming another engine checkout measures that one.
+    environment['PYTHONPATH'] = os.pathsep.join(filter(None, [environment.get('PYTHONPATH', ''), here, os.path.join(here, 'tests')]))
+    command = worker_command(case, options)
+    with held(options.lock):
+        busy = quiet_gpu(options.busy_wait)
+        started = time.monotonic()
+        done = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=options.timeout, check=False)
+    report: dict[str, Any] = {}
+    for line in done.stdout.splitlines():
+        text = line[len(REPORT):] if line.startswith(REPORT) else line if line.startswith('{') else ''
+        if text:
+            with contextlib.suppress(ValueError):
+                report = json.loads(text)
+    if not report:
+        tail = (done.stderr or done.stdout).strip().splitlines()[-8:]
+        report = {'error': 'exit %d: %s' % (done.returncode, ' | '.join(tail))}
+    if case.kind == 'crowd' and 'error' not in report:
+        report = crowd_row(report)
+    report.update({'case': dataclasses.asdict(case), 'subject': case.subject, 'api': case.api, 'size': case.size, 'ladder': case.ladder,
+                   'gpu_busy_before': busy, 'seconds_taken': round(time.monotonic() - started, 1)})
+    return report
+
+
+def crowd_row(report: Mapping[str, Any]) -> dict[str, Any]:
+    """A crowd harness's report in the town report's names."""
+    row: dict[str, Any] = {key: report[key] for key in ('gpu', 'shapes', 'draws', 'provenance', 'posed') if key in report}
+    row.update({'frame_ms': report['frame_ms'], 'draw_ms': report['draw_cpu_ms'], 'gpu_ms': report.get('gpu_ms'),
+                'stages': {name: (value, 1.0) for name, value in report.get('stages_ms', {}).items()}, 'update_ms': report.get('update_ms')})
+    cpu = report['draw_cpu_ms'] + (report.get('update_ms') or 0.0)
+    row['cpu_ms'] = round(cpu, 2)
+    row['bound_ms'] = round(max(cpu, row['gpu_ms']), 2) if row['gpu_ms'] is not None else None
+    return row
+
+
+def provenance(report: Mapping[str, Any]) -> str:
+    """The device, the engine checkout and whether PyOpenGL's accelerators were loaded, as the table's title adds them; a warning where they were not."""
+    parts = [str(report[key]) for key in ('gpu', 'engine') if report.get(key)]
+    if 'accelerate' in report:
+        parts.append('accelerate yes' if report['accelerate'] else 'ACCELERATE NOT LOADED: CPU times are 15 to 20 per cent high, put OpenGL_accelerate on PYTHONPATH')
+    return ' (%s)' % '; '.join(parts) if parts else ''
+
+
+def describe_machine() -> str:
+    """The machine: host, operating system and Python."""
+    return '%s, %s %s, Python %s' % (platform.node(), platform.system(), platform.release(), platform.python_version())
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Run the command line; 0 where every measurement produced a report."""
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments[:1] == ['--worker']:
+        return worker(json.loads(arguments[1]))
+    options = parser().parse_args(arguments)
+    options.town = options.town or os.environ.get('OPENGLCONTEXT_BENCH_TOWN')
+    if options.quick:
+        options.settle, options.seconds, options.crowd_frames, options.min_frames = 6.0, 4.0, 20, 10
+    cases: list[Case] = []
+    if options.command in ('town', 'all'):
+        if not options.town:
+            print('a town is needed: --town DIR or $OPENGLCONTEXT_BENCH_TOWN (a folder with tileset.json and cameras.json)', file=sys.stderr)
+            return 2
+        cases += matrix('town', apis=options.apis, sizes=options.sizes, ladders=options.ladders, subjects=options.cameras, passes=options.passes)
+    if options.command in ('crowd', 'all'):
+        cases += matrix('crowd', apis=options.apis, sizes=options.sizes, ladders=options.ladders, subjects=[str(n) for n in options.figures])
+    if options.list:
+        for case in cases:
+            print(case.label())
+        return 0
+    print('frame_bench: %s; %d measurements; settle %.0f s, %.0f s timed' % (describe_machine(), len(cases), options.settle, options.seconds), flush=True)
+    failures = 0
+    groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for case in cases:
+        report = run_case(case, options)
+        if options.out:
+            with open(options.out, 'a', encoding='utf-8') as handle:
+                handle.write(json.dumps(report) + '\n')
+        if 'error' in report:
+            failures += 1
+            print('FAILED %s: %s' % (case.label(), report['error']), flush=True)
+            continue
+        if case.passes:
+            print('\n%s\n%s' % (case.label(), '\n'.join(pass_lines(report) + stage_lines(report))), flush=True)
+            continue
+        groups.setdefault((case.kind, case.size, case.ladder), []).append(report)
+        key = (case.kind, case.size, case.ladder)
+        if sum(1 for each in cases if (each.kind, each.size, each.ladder) == key and not each.passes) == len(groups[key]):
+            print('\n%s at %s, ladder %s%s' % (case.kind, case.size, case.ladder, provenance(groups[key][0])))
+            print(table(groups[key]), flush=True)
+            for each in groups[key]:
+                lines = stage_lines(each)
+                if lines:
+                    print('  %s %s stages:' % (each['api'], each['subject']))
+                    print('\n'.join(lines), flush=True)
+    return 1 if failures else 0
+
+
+def parser() -> argparse.ArgumentParser:
+    """The command line."""
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('command', choices=('town', 'crowd', 'all'), help='the hero town, the crowd street, or both')
+    parser.add_argument('--town', help='a baked town: a folder with tileset.json and cameras.json (default $OPENGLCONTEXT_BENCH_TOWN)')
+    parser.add_argument('--apis', type=csv, default=APIS, help='comma list of gl, vulkan (default both)')
+    parser.add_argument('--sizes', type=csv, default=SIZES, help='comma list of WIDTHxHEIGHT (default %s)' % ','.join(SIZES))
+    parser.add_argument('--ladders', type=csv, default=LADDERS, help='comma list of pinned, free (default both)')
+    parser.add_argument('--cameras', type=csv, default=CAMERAS, help='the town cameras (default %s)' % ','.join(CAMERAS))
+    parser.add_argument('--figures', type=lambda text: [int(v) for v in csv(text)], default=FIGURES, help='the crowd sizes (default 0,100,200,400)')
+    parser.add_argument('--lamps', type=int, default=60, help='the crowd street\'s lamps (default %(default)s)')
+    parser.add_argument('--crowd-frames', type=int, default=60, help='frames the crowd street times (default %(default)s)')
+    parser.add_argument('--settle', type=float, default=30.0, help='seconds of frames before timing starts (default %(default)s)')
+    parser.add_argument('--seconds', type=float, default=10.0, help='seconds of frames timed (default %(default)s)')
+    parser.add_argument('--min-frames', type=int, default=30, help='frames timed at the least, however long they take (default %(default)s)')
+    parser.add_argument('--passes', action='store_true', help='add a run per town case with a GPU timestamp pair around each pass')
+    parser.add_argument('--quick', action='store_true', help='settle 6 s, time 4 s and at least 10 frames: for a trial of the command')
+    parser.add_argument('--lock', default='/tmp/gpu.lock' if os.name == 'posix' else None, help='the file locked while a measurement runs (default %(default)s; "" for none)')
+    parser.add_argument('--busy-wait', type=float, default=60.0, help='seconds to wait for the GPU to read idle (default %(default)s)')
+    parser.add_argument('--timeout', type=float, default=1800.0, help='seconds a measurement may take (default %(default)s)')
+    parser.add_argument('--out', help='append each measurement as a JSON line to this file')
+    parser.add_argument('--list', action='store_true', help='print the measurements and exit')
+    return parser
+
+
+def csv(text: str) -> list[str]:
+    """The items of a comma list."""
+    return [each.strip() for each in text.split(',') if each.strip()]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# The worker: one town camera, in the process that draws it.
+
+def worker(spec: Mapping[str, Any]) -> int:
+    """Draw the town from a camera, time the frames after the settle and print the report line.  Does not return where it succeeds."""
+    import importlib
+
+    import numpy as np
+    folder = str(spec['town'])
+    with open(os.path.join(folder, 'cameras.json'), encoding='utf-8') as handle:
+        cameras = json.load(handle)
+    if spec['camera'] not in cameras:
+        print('no camera %r in %s; it has %s' % (spec['camera'], folder, ', '.join(cameras)), file=sys.stderr)
+        return 2
+    pose = cameras[spec['camera']]
+    api = str(spec['api'])
+    settle, length, stamped = float(spec['settle']), float(spec['seconds']), bool(spec['passes'])
+    minimum = int(spec['minimum'])
+    width, height = parse_size(str(spec['size']))
+
+    import OpenGLContext
+    from OpenGLContext.bin import view
+    from OpenGLContext.context import Context
+    from OpenGLContext.processexit import flush_and_exit
+    from OpenGLContext.viewer.options import ViewerOptions
+    named = ViewerOptions.window
+    ViewerOptions.window = lambda self: {**named(self), 'windowsystem': 'offscreen', 'size': (width, height), 'fullscreen': False}  # type: ignore[method-assign]  # the bench swaps the method on the class
+    # The measurement draws every frame whether or not anything moved.
+    Context.wantsMoreFrames = lambda self, *a: True  # type: ignore[method-assign]  # the bench swaps the method on the class
+
+    totals: dict[str, list[float]] = {}
+
+    def wrap(spec_text: str) -> None:
+        module, rest = spec_text.split(':')
+        owner_name, method = rest.split('.')
+        owner = getattr(importlib.import_module(module), owner_name)
+        inner = getattr(owner, method)
+        key = method
+        totals[key] = [0.0, 0]
+
+        @functools.wraps(inner)
+        def timed(*args: Any, **named_arguments: Any) -> Any:
+            started = time.perf_counter()
+            try:
+                return inner(*args, **named_arguments)
+            finally:
+                totals[key][0] += time.perf_counter() - started
+                totals[key][1] += 1
+        setattr(owner, method, timed)
+
+    for stage in (GL_STAGES if api == 'gl' else VULKAN_STAGES):
+        try:
+            wrap(stage)
+        except (ImportError, AttributeError) as failure:
+            print('stage %s is not measured: %s' % (stage, failure), file=sys.stderr)
+
+    start: list[Optional[float]] = [None]
+    ends: list[float] = []
+    draws: list[float] = []
+    rows: list[dict[str, tuple[float, int]]] = []
+    cpu_marks: list[float] = []
+    gpu: list[float] = []
+    passes: dict[str, list[float]] = {}
+    hooks = _gpu_hooks(api, stamped, gpu, passes)
+    inner_draw = Context.OnDraw
+
+    def on_draw(self: Any, *args: Any, **named_arguments: Any) -> Any:
+        now = time.perf_counter()
+        if start[0] is None:
+            start[0] = now
+        timing = now - start[0] > settle
+        before = {key: tuple(value) for key, value in totals.items()} if timing else {}
+        hooks.before(self, timing)
+        result = inner_draw(self, *args, **named_arguments)
+        end = time.perf_counter()
+        waited = hooks.after(self, timing)
+        if timing:
+            ends.append(end + waited)
+            draws.append((end - now) * 1000.0)
+            cpu_marks.append(time.process_time())
+            rows.append({key: (totals[key][0] - before[key][0], int(totals[key][1] - before[key][1])) for key in totals})
+            if end - start[0] > settle + length and len(ends) > minimum:
+                intervals = [(b - a) * 1000.0 for a, b in zip(ends, ends[1:], strict=False)]
+                summary = summarise(frames=intervals, draws=draws[1:], cpu_seconds=cpu_marks[-1] - cpu_marks[0] if len(cpu_marks) > 1 else 0.0, gpu=gpu)
+                stats = self.renderStats
+                summary.update({'accelerate': _accelerated(), 'engine': os.path.dirname(os.path.dirname(os.path.abspath(OpenGLContext.__file__))),
+                                'gpu': hooks.device_name(self), 'shapes': stats.shapes, 'draws': stats.draws, 'rung': stats.qualityRung, 'stages': stage_medians(rows),
+                                'gpu_passes': {name: round(float(np.median(values)), 3) for name, values in passes.items()}})
+                print(REPORT + json.dumps(summary), flush=True)
+                flush_and_exit(0)
+        return result
+
+    Context.OnDraw = on_draw  # type: ignore[method-assign]  # the bench swaps the method on the class
+    view.main([os.path.join(folder, 'tileset.json'), '--api', api, '--eye=' + ','.join(map(str, pose['eye'])),
+               '--look-at=' + ','.join(map(str, pose['target']))])
+    return 0
+
+
+def _accelerated() -> bool:
+    """Whether PyOpenGL's C accelerators are loaded.  Without them every GL and Vulkan call costs more, and a frame's CPU time is 15 to 20 per cent higher."""
+    from OpenGL import acceleratesupport
+    return bool(acceleratesupport.ACCELERATE_AVAILABLE)
+
+
+@dataclasses.dataclass
+class _Hooks:
+    """What the worker does around a frame to read the GPU: ``before`` and ``after`` a draw, and the device's name."""
+
+    before: Any
+    after: Any
+    device_name: Any
+
+
+def _gpu_hooks(api: str, stamped: bool, gpu: list[float], passes: dict[str, list[float]]) -> _Hooks:
+    """The GPU readings of ``api``.  ``gpu`` collects the frame's milliseconds; with ``stamped``, ``passes`` collects each pass's."""
+    if api == 'vulkan':
+        return _vulkan_hooks(stamped, gpu, passes)
+    return _gl_hooks(stamped, gpu, passes)
+
+
+def _vulkan_hooks(stamped: bool, gpu: list[float], passes: dict[str, list[float]]) -> _Hooks:
+    import inspect
+
+    from OpenGLContext.passes import webgpupass, webgpuquality
+    from OpenGLContext.passes import webgpuscreenpass as screen
+
+    armed = [False]
+    holder: dict[str, Any] = {}
+    timers: dict[str, Any] = {}
+    last: dict[str, Any] = {}
+    reading = webgpuquality.QualityPacer.reading
+
+    def read(self: Any) -> Any:
+        found = reading(self)
+        if found is not None and armed[0]:
+            gpu.append(found.gpu_milliseconds)
+        return found
+    webgpuquality.QualityPacer.reading = read  # type: ignore[method-assign]  # the bench swaps the method on the class
+    begun = webgpupass.WebGPUPass.draw_frame
+
+    def draw_frame(self: Any, context: Any, device: Any) -> Any:
+        holder['device'] = device
+        return begun(self, context, device)
+    webgpupass.WebGPUPass.draw_frame = draw_frame  # type: ignore[method-assign]  # the bench swaps the method on the class
+
+    def stamp_around(label: str, frame: Any, call: Any) -> Any:
+        device = holder.get('device')
+        timer = timers.get(label)
+        if timer is None and device is not None:
+            timer = timers[label] = device.create_timer()
+        wanted = timer is not None and timer.idle and armed[0]
+        if wanted:
+            frame.stamp(timer, 0)
+        try:
+            return call()
+        finally:
+            if wanted:
+                frame.stamp(timer, 1)
+                frame.resolve(timer, label)
+
+    if stamped:
+        for cls in (screen.ScreenPass, screen.ComputeScreenPass):
+            _label_screen_pass(cls, stamp_around)
+        for name in VULKAN_ENCODERS:
+            function = getattr(webgpupass.WebGPUPass, name, None)
+            if function is None:
+                continue
+            signature = inspect.signature(function)
+            if 'frame' not in signature.parameters:
+                continue
+
+            def encoder(self: Any, *args: Any, __name: str = name, __function: Any = function, __signature: Any = signature, **named: Any) -> Any:
+                frame = __signature.bind(self, *args, **named).arguments['frame']
+                return stamp_around('webgpupass.' + __name, frame, lambda: __function(self, *args, **named))
+            setattr(webgpupass.WebGPUPass, name, encoder)
+
+    def before(context: Any, timing: bool) -> None:
+        armed[0] = timing
+
+    def after(context: Any, timing: bool) -> float:
+        if timing:
+            for name, timer in timers.items():
+                timer.poll()
+                if timer.reading != last.get(name) and timer.milliseconds is not None:
+                    last[name] = timer.reading
+                    passes.setdefault(name, []).append(float(timer.milliseconds))
+        return 0.0
+
+    return _Hooks(before, after, lambda context: str(context.windowsystem.device.description))
+
+
+def _label_screen_pass(cls: Any, stamp_around: Any) -> None:
+    """Name each screen pass by its module and entry point, and stamp each ``run``."""
+    init = cls.__init__
+    run = cls.run
+
+    def __init__(self: Any, device: Any, module: Any, entry: Any, *args: Any, **named: Any) -> None:
+        self._bench_label = '%s.%s' % (module, entry)
+        init(self, device, module, entry, *args, **named)
+
+    def stamped_run(self: Any, frame: Any, *args: Any, **named: Any) -> Any:
+        return stamp_around(self._bench_label, frame, lambda: run(self, frame, *args, **named))
+    cls.__init__ = __init__
+    cls.run = stamped_run
+
+
+def _gl_hooks(stamped: bool, gpu: list[float], passes: dict[str, list[float]]) -> _Hooks:
+    import ctypes
+
+    from OpenGL import GL
+    from OpenGL.GL import GL_QUERY_RESULT, GL_TIMESTAMP, glGetQueryObjectui64v, glQueryCounter
+
+    state: dict[str, Any] = {'queries': None, 'stamps': []}
+    if stamped:
+        _stamp_gl_stages(state)
+
+    def before(context: Any, timing: bool) -> None:
+        if state['queries'] is None:
+            state['queries'] = [int(v) for v in GL.glGenQueries(2 + 2 * 256)]
+        state['timing'] = timing
+        state['used'] = 0
+        state['stamps'] = []
+        if timing:
+            glQueryCounter(state['queries'][0], GL_TIMESTAMP)
+
+    def after(context: Any, timing: bool) -> float:
+        """Finish the frame (the GL path is paced by the wait, which is part of its frame time) and read the stamps; the seconds waited."""
+        queries = state['queries']
+        if timing:
+            glQueryCounter(queries[1], GL_TIMESTAMP)
+        started = time.perf_counter()
+        GL.glFinish()
+        waited = time.perf_counter() - started
+        if timing:
+            first, last = ctypes.c_uint64(), ctypes.c_uint64()
+            glGetQueryObjectui64v(queries[0], GL_QUERY_RESULT, first)
+            glGetQueryObjectui64v(queries[1], GL_QUERY_RESULT, last)
+            gpu.append((last.value - first.value) / 1e6)
+            each: dict[str, float] = {}
+            for name, begin, end in state['stamps']:
+                a, b = ctypes.c_uint64(), ctypes.c_uint64()
+                glGetQueryObjectui64v(begin, GL_QUERY_RESULT, a)
+                glGetQueryObjectui64v(end, GL_QUERY_RESULT, b)
+                each[name] = each.get(name, 0.0) + (b.value - a.value) / 1e6
+            for name, value in each.items():
+                passes.setdefault(name, []).append(value)
+        return waited
+
+    def device_name(context: Any) -> str:
+        from OpenGL.GL import GL_RENDERER, glGetString
+        return glGetString(GL_RENDERER).decode()
+
+    return _Hooks(before, after, device_name)
+
+
+def _stamp_gl_stages(state: dict[str, Any]) -> None:
+    """Put a GPU timestamp before and after each stage of the GL pass that the CPU stage list names, in the order they run."""
+    import importlib
+
+    from OpenGL.GL import GL_TIMESTAMP, glQueryCounter
+    for stage in GL_STAGES:
+        module, rest = stage.split(':')
+        owner_name, method = rest.split('.')
+        owner = getattr(importlib.import_module(module), owner_name)
+        inner = getattr(owner, method)
+
+        def stamped(*args: Any, __inner: Any = inner, __name: str = method, **named: Any) -> Any:
+            if not state.get('timing') or state['used'] >= 256 or state['queries'] is None:
+                return __inner(*args, **named)
+            begin, end = state['queries'][2 + 2 * state['used']], state['queries'][3 + 2 * state['used']]
+            state['used'] += 1
+            glQueryCounter(begin, GL_TIMESTAMP)
+            try:
+                return __inner(*args, **named)
+            finally:
+                glQueryCounter(end, GL_TIMESTAMP)
+                state['stamps'].append((__name, begin, end))
+        setattr(owner, method, stamped)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

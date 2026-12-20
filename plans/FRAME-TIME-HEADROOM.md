@@ -2218,3 +2218,39 @@ a reference of 2.59 and a lower bound of 1.70.  It fails the same way at `95c2bb
 Bisected on the quality branch, the arcade read 14.3 up to `40dd59b7` and 1.66 from `e467bf79`, which stops the sky's specular light reaching surfaces the bounce light does not see: the arcade is now
 lit by bounce light alone, at a level where the test's slack is a third of the value.  The default draw (one ray for a quarter of the pixels) reads 1.68, four rays or more 1.92, 16 rays 1.90 and the reference's six hits
 2.19 to 2.45, so the default loses 13% to the ray count and a further 22% to light the cache does not carry.  The test skips without a hardware ray-tracing device, which is why a software run does not meet it.
+
+
+## 2026-12-20: pass 9, the bench command and the work list
+
+Branch `vk-spike-perf9` from `vk-spike-testmerge` 7002e348 (`vk-spike` with the quality branch and its test machinery).  The goal is 60 fps (16.6 ms of CPU and of GPU a frame) in the hero town on
+Vulkan and on GL, on this machine (Radeon 8060S, "flint"), the RTX 3060 Ti (Caramon) and the GTX 1650 Max-Q (Windows worker).
+
+### The bench command
+
+`scripts/frame_bench.py` measures the frame CPU time, GPU time and per-stage costs of the hero town at the named cameras and of the crowd street, on GL and Vulkan, offscreen, at 1920 by 1080 and
+3840 by 2160, with the quality ladder pinned (`OPENGLCONTEXT_QUALITY_TARGET_MS=100`) and free (the 15 ms default).  The page is `docs/guide/performance.rst`, "Timing a town and a crowd".
+
+    python scripts/frame_bench.py town --town DIR                  # lane, ring, fields, wood, hearth: 40 measurements, about 35 minutes
+    python scripts/frame_bench.py crowd                            # 0, 100, 200 and 400 figures: 32 measurements
+    python scripts/frame_bench.py all --town DIR --out run.jsonl   # both, one JSON line a measurement
+    python scripts/frame_bench.py town --town DIR --apis vulkan --sizes 3840x2160 --ladders pinned --cameras lane,ring --passes   # per-pass GPU table
+    python scripts/frame_bench.py all --town DIR --list            # what would run
+
+`DIR` is the baked hero town (`tileset.json` and `cameras.json`).  The flint copy is `/workspaces/OpenGL-dev/.worktrees/hero-views/hero-night` (591 MB, 221 tiles, baked 2026-12-16 from the
+`hero-night` branch of `openglcontext-towns`, not pushed).  Machines compare numbers only if they draw the same folder, so it is copied.  Each run needs `PYTHONPATH` to hold the engine checkout and
+the PyOpenGL floor checkout, and `OPENGLCONTEXT_SLANGC` where the shaders are compiled; the command holds `/tmp/gpu.lock` for each measurement (`--lock ''` on Windows) and waits up to 60 s for the GPU
+to read 5 per cent busy or less.
+
+The per-camera tables list `frame`, `cpu`, `draw`, `gpu`, `gpu p95` and `bound` (the larger of CPU and GPU), then the main-thread stages.  The crowd harness (`tests/helpers/_crowd_street_harness.py`)
+takes `ladder=1`, which leaves the ladder running at the target the environment names; `slice=1` otherwise holds it still.
+
+PyOpenGL's C accelerators change the CPU numbers by 15 to 20 per cent: the Vulkan lane read 17.5 ms of CPU without `OpenGL_accelerate` on the path and 15.0 with it (the engine tree and the PyOpenGL
+tree identical, `perf7` and `perf9` equal within 0.1 ms either way).  Pass 8 ran with `$P/accelerate` on `PYTHONPATH`.  A run is made like this on flint:
+
+    P=/workspaces/OpenGL-dev/pyopengl/.claude/worktrees/vk-spike-floor
+    PYTHONPATH=$PWD:$P:$P/accelerate OPENGLCONTEXT_SLANGC=/home/mcfletch/.local/share/slang-2026.24/bin/slangc python scripts/frame_bench.py ...
+
+The table's title names the device, the engine checkout and whether the accelerators loaded, and a run without them says so.  Another machine installs `PyOpenGL-accelerate` or builds
+`pyopengl/accelerate` and puts it on `PYTHONPATH`.  An A/B of two engine trees puts the other tree first on `PYTHONPATH`; the title shows which was measured.
+
+With the accelerators, the lane at 3840 by 2160, ladder pinned, flint, GPU idle (3 per cent): Vulkan frame 14.8, CPU 15.0, draw 13.4, GPU 11.2; GL frame 24.1 (serial: `OnDraw` 11.3 plus the wait), CPU 14.2, GPU 14.4.

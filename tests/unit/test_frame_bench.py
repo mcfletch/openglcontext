@@ -1,0 +1,195 @@
+"""``scripts/frame_bench.py``: the measurements it makes, the environment each runs in and the numbers it reports.
+
+The processes that draw are not started here; what they are told and how their reports are read is.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import pathlib
+import sys
+from types import ModuleType
+
+import pytest
+
+SCRIPT = pathlib.Path(__file__).resolve().parents[2] / 'scripts' / 'frame_bench.py'
+
+
+@pytest.fixture(scope='module')
+def bench() -> ModuleType:
+    spec = importlib.util.spec_from_file_location('frame_bench_under_test', SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+class TestMatrix:
+    def test_the_apis_of_one_size_and_ladder_are_consecutive(self, bench):
+        cases = bench.matrix('town', apis=['gl', 'vulkan'], sizes=['1920x1080', '3840x2160'], ladders=['pinned', 'free'], subjects=['lane', 'ring'])
+        assert len(cases) == 2 * 2 * 2 * 2
+        assert [(c.api, c.subject) for c in cases[:4]] == [('gl', 'lane'), ('gl', 'ring'), ('vulkan', 'lane'), ('vulkan', 'ring')]
+        assert {(c.size, c.ladder) for c in cases[:4]} == {('1920x1080', 'pinned')}
+
+    def test_passes_add_a_second_case_after_each(self, bench):
+        cases = bench.matrix('town', apis=['vulkan'], sizes=['3840x2160'], ladders=['pinned'], subjects=['lane'], passes=True)
+        assert [c.passes for c in cases] == [False, True]
+
+    def test_the_crowd_street_has_a_case_for_each_figure_count(self, bench):
+        cases = bench.matrix('crowd', apis=['gl'], sizes=['3840x2160'], ladders=['pinned'], subjects=[str(n) for n in bench.FIGURES])
+        assert [c.subject for c in cases] == ['0', '100', '200', '400']
+
+
+class TestEnvironment:
+    def test_a_pinned_ladder_sets_the_target_far_above_the_frame(self, bench):
+        environment = bench.child_environment({}, 'vulkan', 'pinned', 'linux')
+        assert environment['OPENGLCONTEXT_QUALITY_TARGET_MS'] == '100'
+
+    def test_a_free_ladder_leaves_the_default_target_whatever_the_shell_holds(self, bench):
+        environment = bench.child_environment({'OPENGLCONTEXT_QUALITY_TARGET_MS': '100'}, 'vulkan', 'free', 'linux')
+        assert 'OPENGLCONTEXT_QUALITY_TARGET_MS' not in environment
+
+    def test_the_slice_settings_are_defaults_a_variable_already_set_outranks(self, bench):
+        environment = bench.child_environment({'OPENGLCONTEXT_RENDER_SCALE': '1.0'}, 'gl', 'pinned', 'linux')
+        assert environment['OPENGLCONTEXT_RENDER_SCALE'] == '1.0'
+        assert environment['OPENGLCONTEXT_TAA'] == 'taau'
+
+    def test_gl_on_linux_draws_through_egl_with_no_display(self, bench):
+        environment = bench.child_environment({'DISPLAY': ':0', 'WAYLAND_DISPLAY': 'wayland-0'}, 'gl', 'pinned', 'linux')
+        assert environment['OPENGLCONTEXT_BACKEND'] == 'egl' and environment['PYOPENGL_PLATFORM'] == 'egl'
+        assert 'DISPLAY' not in environment and 'WAYLAND_DISPLAY' not in environment
+
+    def test_gl_on_windows_draws_on_the_offscreen_window_system(self, bench):
+        environment = bench.child_environment({}, 'gl', 'pinned', 'win32')
+        assert environment['OPENGLCONTEXT_BACKEND'] == 'offscreen'
+        assert 'PYOPENGL_PLATFORM' not in environment
+
+    @pytest.mark.parametrize(('api', 'ladder'), [('metal', 'pinned'), ('gl', 'fast')])
+    def test_an_unknown_name_is_refused(self, bench, api, ladder):
+        with pytest.raises(ValueError, match='not'):
+            bench.child_environment({}, api, ladder, 'linux')
+
+
+class TestSummary:
+    def test_frame_and_gpu_medians_and_the_bound(self, bench):
+        frames = [16.0, 17.0, 18.0, 16.5, 17.5]
+        summary = bench.summarise(frames=frames, draws=[10.0] * 5, cpu_seconds=0.085, gpu=[12.0, 14.0, 13.0])
+        assert summary['frame_ms'] == 17.0
+        assert summary['cpu_ms'] == 17.0
+        assert summary['gpu_ms'] == 13.0
+        assert summary['bound_ms'] == 17.0
+        assert summary['slow_frames'] == 0
+
+    def test_a_gpu_bound_frame_is_bounded_by_the_gpu(self, bench):
+        summary = bench.summarise(frames=[20.0] * 4, draws=[5.0] * 4, cpu_seconds=0.02, gpu=[19.0, 20.0, 21.0])
+        assert summary['bound_ms'] == 20.0
+
+    def test_frames_over_twice_the_median_are_counted(self, bench):
+        summary = bench.summarise(frames=[10.0, 10.0, 10.0, 10.0, 45.0], draws=[1.0] * 5, cpu_seconds=0.0, gpu=[])
+        assert summary['slow_frames'] == 1 and summary['frame_max_ms'] == 45.0
+        assert 'gpu_ms' not in summary
+
+    def test_no_frames_is_an_error(self, bench):
+        with pytest.raises(ValueError, match='no frames'):
+            bench.summarise(frames=[], draws=[], cpu_seconds=0.0, gpu=[])
+
+    def test_the_percentile_interpolates(self, bench):
+        assert bench.percentile([0.0, 10.0], 50) == 5.0
+        assert bench.percentile([1.0, 2.0, 3.0], 100) == 3.0
+
+    def test_stage_medians_give_each_stage_its_milliseconds_and_calls(self, bench):
+        rows = [{'a': (0.002, 1), 'b': (0.001, 3)}, {'a': (0.004, 1)}, {'a': (0.003, 1), 'b': (0.002, 3)}]
+        found = bench.stage_medians(rows)
+        assert found['a'] == (3.0, 1)
+        assert found['b'] == (1.0, 3)
+
+
+class TestSizes:
+    def test_a_size_is_width_by_height(self, bench):
+        assert bench.parse_size('3840x2160') == (3840, 2160)
+
+    @pytest.mark.parametrize('text', ['4k', '3840', '0x10', '10x-3'])
+    def test_anything_else_is_refused(self, bench, text):
+        with pytest.raises(ValueError, match='WIDTHxHEIGHT'):
+            bench.parse_size(text)
+
+
+class TestQuietGpu:
+    def test_it_waits_until_the_gpu_reads_idle(self, bench):
+        readings = iter([[90.0], [40.0], [2.0]])
+        slept: list[float] = []
+        found = bench.quiet_gpu(60.0, read=lambda: next(readings), sleep=slept.append, clock=lambda: 0.0)
+        assert found == 2.0 and len(slept) == 2
+
+    def test_it_gives_up_at_the_deadline_and_reports_what_it_read(self, bench):
+        ticks = iter(range(0, 100, 10))
+        found = bench.quiet_gpu(25.0, read=lambda: [80.0], sleep=lambda seconds: None, clock=lambda: float(next(ticks)))
+        assert found == 80.0
+
+    def test_a_machine_that_reports_nothing_is_not_waited_for(self, bench):
+        assert bench.quiet_gpu(60.0, read=list, sleep=lambda seconds: pytest.fail('slept')) is None
+
+
+class TestReports:
+    def test_a_crowd_report_takes_the_town_reports_names(self, bench):
+        row = bench.crowd_row({'api': 'gl', 'gpu': 'Radeon', 'figures': 100, 'frame_ms': 12.0, 'draw_cpu_ms': 6.0, 'update_ms': 2.0, 'gpu_ms': 9.0,
+                               'shapes': 5, 'draws': 4, 'stages_ms': {'gatherPaths': 1.5}})
+        assert (row['frame_ms'], row['cpu_ms'], row['draw_ms'], row['gpu_ms'], row['bound_ms']) == (12.0, 8.0, 6.0, 9.0, 9.0)
+        assert row['stages'] == {'gatherPaths': (1.5, 1.0)}
+
+    def test_the_table_has_a_line_for_each_row_and_dashes_where_a_number_is_missing(self, bench):
+        text = bench.table([{'subject': 'lane', 'api': 'gl', 'frame_ms': 14.25, 'cpu_ms': 10.0, 'draw_ms': 9.0, 'shapes': 40, 'draws': 12},
+                            {'subject': 'ring', 'api': 'vulkan', 'frame_ms': 9.0, 'cpu_ms': 8.0, 'draw_ms': 7.0, 'gpu_ms': 6.0, 'bound_ms': 8.0}])
+        lines = text.splitlines()
+        assert len(lines) == 3
+        assert lines[1].split()[:4] == ['lane', 'gl', '14.2', '10.0'] and ' - ' in lines[1]
+        assert lines[1].endswith('shapes 40, draws 12')
+
+    def test_the_title_names_the_device_the_engine_and_the_accelerators(self, bench):
+        text = bench.provenance({'gpu': 'Radeon', 'engine': '/work/ogc', 'accelerate': True})
+        assert text == ' (Radeon; /work/ogc; accelerate yes)'
+
+    def test_a_run_without_the_accelerators_says_so(self, bench):
+        assert 'ACCELERATE NOT LOADED' in bench.provenance({'gpu': 'Radeon', 'accelerate': False})
+
+    def test_a_report_with_no_provenance_adds_nothing_to_the_title(self, bench):
+        assert bench.provenance({}) == ''
+
+    def test_the_largest_stage_comes_first(self, bench):
+        lines = bench.stage_lines({'stages': {'small': (1.0, 1.0), 'large': (9.0, 2.0)}})
+        assert 'large' in lines[0] and 'small' in lines[1]
+
+    def test_the_largest_pass_comes_first_and_the_list_is_cut_at_the_limit(self, bench):
+        lines = bench.pass_lines({'gpu_passes': {'a': 2.0, 'b': 5.0, 'c': 1.0}}, limit=2)
+        assert [line.split()[0] for line in lines] == ['b', 'a']
+
+
+class TestCommands:
+    def options(self, bench, *arguments):
+        options = bench.parser().parse_args(['town', '--town', '/towns/hero', *arguments])
+        options.town = '/towns/hero'
+        return options
+
+    def test_a_town_worker_is_given_its_case_as_one_json_argument(self, bench):
+        case = bench.Case('town', 'vulkan', '3840x2160', 'pinned', 'lane', passes=True)
+        command = bench.worker_command(case, self.options(bench, '--settle', '12', '--seconds', '5'))
+        assert command[1].endswith('frame_bench.py') and command[2] == '--worker'
+        assert json.loads(command[3]) == {'town': '/towns/hero', 'camera': 'lane', 'size': '3840x2160', 'api': 'vulkan', 'settle': 12.0, 'seconds': 5.0,
+                                          'minimum': 30, 'passes': True}
+
+    def test_a_crowd_case_runs_the_street_harness_with_the_ladder_on(self, bench):
+        case = bench.Case('crowd', 'gl', '1920x1080', 'free', '200')
+        command = bench.worker_command(case, self.options(bench))
+        assert command[1].endswith('_crowd_street_harness.py') and command[2:4] == ['gl', '200']
+        assert {'size=1920x1080', 'slice=1', 'ladder=1'} <= set(command)
+
+    def test_the_command_lists_what_it_would_measure(self, bench, capsys):
+        assert bench.main(['town', '--town', '/towns/hero', '--apis', 'gl', '--sizes', '1920x1080', '--cameras', 'lane,ring', '--list']) == 0
+        out = capsys.readouterr().out.splitlines()
+        assert out[0] == 'town gl 1920x1080 pinned lane' and len(out) == 4
+
+    def test_a_town_command_without_a_town_says_what_it_needs(self, bench, capsys, monkeypatch):
+        monkeypatch.delenv('OPENGLCONTEXT_BENCH_TOWN', raising=False)
+        assert bench.main(['town']) == 2
+        assert 'tileset.json' in capsys.readouterr().err

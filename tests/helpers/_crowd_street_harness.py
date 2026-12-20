@@ -1,7 +1,7 @@
 """What a population of animated people costs a frame in a lamp-lit street, on GL and on Vulkan.
 
     python tests/helpers/_crowd_street_harness.py API FIGURES [FRAMES] [lamps=60] [shadow_lamps=2] [size=1280x720]
-                                                  [figures=roster|synthetic] [slice=1] [walkers=0.6] [length=120] [profile=FILE] [capture=FILE.npy]
+                                                  [figures=roster|synthetic] [slice=1] [ladder=0] [walkers=0.6] [length=120] [profile=FILE] [capture=FILE.npy]
                                                   [levels=DIR] [level_distance=15] [without=FOG,BLOOM,...]
 
 ``API`` is ``gl`` or ``vulkan``.  The street is ``length`` metres of lane between two rows of houses, with a lamp every
@@ -15,7 +15,8 @@ skeleton, which the synthetic rig does not have, so its walkers take ``FIXED_STR
 figures were drawn and whether strides were measured.  The camera is at eye height at one end of the street, looking along it.
 
 ``slice=1`` turns on the settings of the hero town's slice view (volumetric fog, weather, bloom, temporal upscaling from half
-the size, screen-space reflections, the quality ladder), which a GL context takes the ones it has of.  ``without`` names settings of
+the size, screen-space reflections, the quality ladder), which a GL context takes the ones it has of.  ``ladder=1`` leaves the quality ladder running, at the target ``OPENGLCONTEXT_QUALITY_TARGET_MS`` names (15 ms by default), where the
+slice holds it still.  ``without`` names settings of
 that list to leave out, by the part of the variable's name after ``OPENGLCONTEXT_`` (``without=BLOOM,SSR``), so the cost of each
 shows as the difference between two runs.  A frame is
 ``Population.update`` (walkers, clips, skeletons, palettes) and ``Context.OnDraw``; ``FRAMES`` of them are timed after the
@@ -60,9 +61,10 @@ STAGES = {
     'gl': ('OpenGLContext.passes._flat:FlatPass.renderFrameShadows', 'OpenGLContext.passes._flat:FlatPass.gatherPaths',
            'OpenGLContext.passes._flat:FlatPass.setupViewLighting', 'OpenGLContext.passes._flat:FlatPass.shaderRenderOpaque',
            'OpenGLContext.passes._flat:FlatPass.shaderRenderTransparent'),
-    'vulkan': ('OpenGLContext.passes._flat:FlatPass.renderFrameShadows', 'OpenGLContext.passes._flat:FlatPass.gatherPaths',
-               'OpenGLContext.passes._flat:FlatPass.setupViewLighting', 'OpenGLContext.passes._flat:FlatPass.shaderRenderOpaque',
-               'OpenGLContext.passes._flat:FlatPass.shaderRenderTransparent'),
+    'vulkan': ('OpenGLContext.passes.webgpupass:WebGPUPass.draw_frame', 'OpenGLContext.passes.webgpupass:WebGPUPass.prepare',
+               'OpenGLContext.passes.webgpupass:WebGPUPass.shape_draws', 'OpenGLContext.passes.webgpupass:WebGPUPass.node_draws',
+               'OpenGLContext.passes.webgpupass:WebGPUPass.plan_shadows', 'OpenGLContext.passes.webgpupass:WebGPUPass.encode_lit_gbuffer',
+               'OpenGLContext.passes.webgpupass:WebGPUPass.encode_screen_space'),
 }
 
 
@@ -298,15 +300,29 @@ def _median(samples: list[float]) -> float:
     return round(float(np.median(samples)), 3)
 
 
+def slice_environment(options: dict[str, str]) -> dict[str, str]:
+    """The environment ``slice=1`` draws with, less the settings ``without`` names; none for ``slice=0``.
+
+    ``ladder=1`` leaves the quality ladder running, at the target ``OPENGLCONTEXT_QUALITY_TARGET_MS`` sets, where the measurement
+    otherwise holds it still.
+    """
+    if options['slice'] != '1':
+        return {}
+    environment = dict(SLICE)
+    if options.get('ladder') == '1':
+        environment['OPENGLCONTEXT_QUALITY_LADDER'] = '1'
+    for name in filter(None, options.get('without', '').split(',')):
+        environment.pop('OPENGLCONTEXT_' + name, None)
+    return environment
+
+
 def measure(api: str, figures: int, frames: int, options: dict[str, str]) -> dict[str, Any]:
     """Time ``frames`` frames of the street with ``figures`` people on ``api``; the report."""
     from OpenGLContext.character.animationlod import ViewCone
     from OpenGLContext.scenegraph.basenodes import Transform
     from OpenGLContext.testing.scenes import scene_context
     width, height = (int(v) for v in options['size'].split('x'))
-    environment = dict(SLICE) if options['slice'] == '1' else {}
-    for name in filter(None, options.get('without', '').split(',')):
-        environment.pop('OPENGLCONTEXT_' + name, None)
+    environment = slice_environment(options)
     population, nodes, provenance = people(figures, options)
     children = street(options) + nodes
     totals = _stage_timers(api)
