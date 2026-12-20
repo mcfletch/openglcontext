@@ -1,13 +1,13 @@
 // The diffuse light of the vertex-lit class (passes/shaderfeatures.py, lighting_class), worked out in the
 // vertex stage: pbr.vert includes this where the program has the vertex-lit part, and pbr.frag reads
-// what it writes (vLitFront and the others) in place of its own light loop.
+// what it writes (vLitOnNormal and the others) in place of its own light loop.
 //
-// Each vertex sums, over the lights that reach it, the radiance each light gives a fragment that faces the
-// vertex normal and one that faces away, the light on the fragment's own side and the light through the
-// surface from behind it, shadow maps read included (at a point nudged to the side being drawn, as
-// the fragment stage does), and the environment's diffuse light from both directions. The fragment stage
-// picks the side it is drawing and multiplies by the base colour. There is no specular lobe, and the light of a point the vertices do not bound is the
-// interpolation of the vertices' (OpenGLContext.passes.shaderfeatures documents what the class is for).
+// Each vertex sums, over the lights that reach it, the radiance each light gives a face on the side of
+// the vertex normal and on the other side, shadow maps read included (once a light, at a point nudged toward
+// the light), and the environment's diffuse light from both directions. The fragment stage picks the side it
+// is drawing, takes the light on that side as direct light and the light on the other as diffuse transmission,
+// and multiplies by the base colour. There is no specular lobe, and the light of a point the vertices do not
+// bound is the interpolation of the vertices' (docs/renderpasses.rst#vertex-lit documents what the class is for).
 //
 // The lights, the shadow maps and the environment are the fragment stage's own declarations, so a
 // uniform is declared here as pbr.frag declares it.
@@ -64,12 +64,12 @@ vec3 environmentIrradiance(vec3 d) {
     return sceneAmbient;
 }
 
-// Each is the sum of radiance over pi, for a fragment on the normal's side (Front) or the other (Back),
-// of the light that arrives on its own side (Direct) and the light that arrives from behind it (Through).
-out vec3 vLitFrontDirect;
-out vec3 vLitFrontThrough;
-out vec3 vLitBackDirect;
-out vec3 vLitBackThrough;
+// The sum of radiance over pi of the lights on the normal's side (vLitOnNormal) and on the other (vLitOnOther). A
+// fragment on the normal's side is lit directly by the first and through the face by the second; a fragment on the
+// other side by the reverse. A light's shadow map is read once, at the vertex offset toward the light, which is the
+// side the light's energy enters the face by whichever side the fragment is on.
+out vec3 vLitOnNormal;
+out vec3 vLitOnOther;
 out vec3 vAmbientFront;  // the environment's irradiance from the normal's side
 out vec3 vAmbientBack;   // and from the other
 
@@ -77,10 +77,8 @@ out vec3 vAmbientBack;   // and from the other
 void vertexLight(vec3 position, vec3 normal) {
     litPosition = position;
     litNormal = normal;
-    vec3 frontDirect = vec3(0.0);
-    vec3 frontThrough = vec3(0.0);
-    vec3 backDirect = vec3(0.0);
-    vec3 backThrough = vec3(0.0);
+    vec3 onNormal = vec3(0.0);
+    vec3 onOther = vec3(0.0);
     LightWalk walk = walkLights(position);
     for (int n = 0; n < walk.count; n++) {
         SceneLight light;
@@ -90,24 +88,17 @@ void vertexLight(vec3 position, vec3 normal) {
         float atten = attenuationAt(light, position, L);
         if (atten <= 0.0) continue;
         float facing = dot(normal, L);
-        float shadeFront = 1.0;
-        float shadeBack = 1.0;
+        float shade = 1.0;
         if (slot >= 0) {
-            litFront = true;
-            shadeFront = shadowOfLight(slot);
-            litFront = false;
-            shadeBack = shadowOfLight(slot);
+            litFront = facing >= 0.0;
+            shade = shadowOfLight(slot);
         }
-        vec3 radiance = light.color * light.intensity * atten;
-        frontDirect += radiance * shadeFront * max(facing, 0.0);
-        frontThrough += radiance * shadeFront * max(-facing, 0.0);
-        backDirect += radiance * shadeBack * max(-facing, 0.0);
-        backThrough += radiance * shadeBack * max(facing, 0.0);
+        vec3 radiance = light.color * light.intensity * atten * shade;
+        onNormal += radiance * max(facing, 0.0);
+        onOther += radiance * max(-facing, 0.0);
     }
-    vLitFrontDirect = frontDirect * INV_PI;
-    vLitFrontThrough = frontThrough * INV_PI;
-    vLitBackDirect = backDirect * INV_PI;
-    vLitBackThrough = backThrough * INV_PI;
+    vLitOnNormal = onNormal * INV_PI;
+    vLitOnOther = onOther * INV_PI;
     vec3 world = mat3(eyeToWorld) * normal;
     vAmbientFront = environmentIrradiance(world);
     vAmbientBack = environmentIrradiance(-world);

@@ -118,10 +118,8 @@
 in vec3 vNormal;
 in vec3 vPosition;
 #if USE_VERTEX_LIT
-in vec3 vLitFrontDirect;     // the diffuse light (radiance / pi) a fragment on the normal's side has from its own side
-in vec3 vLitFrontThrough;    // and from behind it
-in vec3 vLitBackDirect;      // the same for a fragment on the other side
-in vec3 vLitBackThrough;
+in vec3 vLitOnNormal;        // the diffuse light (radiance / pi) arriving on the normal's side
+in vec3 vLitOnOther;         // and on the other side
 in vec3 vAmbientFront;       // the environment's irradiance from the normal's side
 in vec3 vAmbientBack;
 #endif
@@ -1116,9 +1114,9 @@ void shadeFragment() {
         vec3 body = albedo * ((1.0 - metallic) * (1.0 - dielectric));
         // The light on the side being drawn is the sum for the normal's side where the fragment faces it.
         bool facing = flatShading ? true : gl_FrontFacing;
-        vec3 direct = facing ? vLitFrontDirect : vLitBackDirect;
+        vec3 direct = facing ? vLitOnNormal : vLitOnOther;
         vec3 ambient = facing ? vAmbientFront : vAmbientBack;
-        vec3 behind = facing ? vLitFrontThrough : vLitBackThrough;
+        vec3 behind = facing ? vLitOnOther : vLitOnNormal;
         vec3 ambientBehind = facing ? vAmbientBack : vAmbientFront;
         float transmitted = diffuseTransmissionFactor;
         vec3 lit = body * direct * (1.0 - transmitted) + diffuseTransmissionColor * transmitted * behind;

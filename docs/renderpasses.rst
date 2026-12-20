@@ -453,7 +453,7 @@ Two settings choose the draws that take the part, and neither is on by default:
 - ``PhysicalMaterial.lighting``: ``auto`` follows the context, ``vertex`` gives the material the part whatever the context says, and
   ``pixel`` keeps the material per-pixel under every rule.
 
-The part reads the lights of the frame, their shadow maps (twice per shadowed light, once offset to each side of the face, so that a leaf
+The part reads the lights of the frame, their shadow maps (once per shadowed light, at the vertex nudged toward the light, so that a leaf
 lit from behind through ``diffuseTransmission`` is shadowed by what is behind it) and the scene's environment, and nothing that is
 placed by position: it does not read zones, lightmaps, light grids or probe grids. A frame that has environment zones or a probe grid
 leaves the ``cutouts`` and ``all`` rules to the pixel; ``lighting='vertex'`` on a material still applies. The part is for the GL
