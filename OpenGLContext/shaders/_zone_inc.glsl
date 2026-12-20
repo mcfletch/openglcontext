@@ -15,7 +15,15 @@
 #define MAX_ZONE_LAYERS 4
 #endif
 
+// A program compiled without the zone-loops part draws no zone: every draw has zoneLayers of 0.
+#ifndef USE_ZONE_LOOPS
+#define USE_ZONE_LOOPS 1
+#endif
+#if USE_ZONE_LOOPS
 uniform int zoneLayers;                      // how many of the arrays are in use
+#else
+#define zoneLayers 0
+#endif
 uniform int zoneKind[MAX_ZONE_LAYERS];       // 0 whole, 1 box, 2 sphere, 3 ellipsoid,
                                              // 4 capsule, 5 cylinder
 uniform mat4 zoneToLocal[MAX_ZONE_LAYERS];   // world -> the shape's rigid frame
