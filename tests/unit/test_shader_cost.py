@@ -154,6 +154,18 @@ class TestLoopsTakeTheirBoundsFromUniforms:
         assert 'uniform int textureLayerCount;' in cost.lit_source(cost.VARIANTS['layers'])
 
 
+class TestTheGBufferIsClearedAtTheEnd:
+    """A value set at the top and read at the bottom is in registers all the way between."""
+
+    def test_the_attachments_a_path_did_not_write_are_cleared_after_the_body(self, cost):
+        source = cost.lit_source(cost.VARIANTS['plain'])
+        body = source[source.index('void shadeFragment()'):source.index('void main()')]
+        main = source[source.index('void main()'):]
+        assert 'gNormal = vec4(0.0);' not in body
+        assert 'if (!gbufferWritten) {' in main and 'gNormal = vec4(0.0);' in main
+        assert body.count('gbufferWritten = true;') == 2
+
+
 class TestFogIsWorkedOutOnce:
     """The distance's fog equation is one call however many places the fog is laid over the colour."""
 
