@@ -10,7 +10,8 @@ lights than maps.
 The placing of the lights is :func:`~OpenGLContext.passes.webgpuemitters.emitters_of`'s. A light that lights every way is a
 :class:`~OpenGLContext.scenegraph.light.PointLight`. A part of a shape that faces one way is a
 :class:`~OpenGLContext.scenegraph.light.SpotLight` along the way it faces with a cut-off of a right angle and no beam, whose light falls
-off with the angle from that direction as a Lambertian panel's falls off with its cosine. Each node's colour is the emission's colour
+off with the angle from that direction as a Lambertian panel's falls off with its cosine: the node is marked ``_facing``,
+which the lit shader reads in place of the cone's squared ramp. Each node's colour is the emission's colour
 scaled to a brightest channel of 1, and its intensity the brightest channel times the area the light shows a point. Its attenuation is
 the square of the distance less how far the light sits inside its shape, ``(d - near)^2``, never less than the square of twice its
 source's radius, and its radius is how far the light reaches.
@@ -141,6 +142,8 @@ def nodes_of(table: np.ndarray, sources: Sequence[Any] = ()) -> list[Any]:
             node.direction = tuple(float(v) for v in row[4:7])
             node.cutOffAngle = PANEL_CUTOFF
             node.beamWidth = 0.0
+            # Lit by the cosine to the way the panel faces (shaderpass.configure_light_from_node), not the cone's squared ramp.
+            node._facing = True
         else:
             node = light_module.PointLight()
         node.location = tuple(float(v) for v in row[1:4])

@@ -590,11 +590,13 @@ The GL renderer takes the same option (``Context(emissiveLights=True)``, ``OPENG
 Its pass makes the lights of the glowing shapes into light nodes (``OpenGLContext.passes.glowlights``), under a group it walks beside the
 scene, so they take light slots or the clustered lights (:ref:`many-lights`) and zones' masks as the scene's own lights do. A light
 placed by ``webgpuemitters.emitters_of`` that faces one way is a ``SpotLight`` along that way with ``cutOffAngle`` of a right angle and
-``beamWidth`` 0, whose light falls off with the cosine to its direction; one that lights every way is a ``PointLight``. Each has the
+``beamWidth`` 0 that is marked as facing: the lit shader gives it the cosine to its direction in place of a cone's squared ramp, as
+the Vulkan pass gives its facing lights. One that lights every way is a ``PointLight``. Each has the
 emissive colour scaled to a brightest channel of 1, an ``intensity`` of that channel times the light's area, an ``attenuation`` of
 ``(d - near)^2``, the same floor as on Vulkan, and a ``radius`` of the light's reach.
 
-A floor under a glowing panel is lit on GL to within 1 per cent of what the Vulkan pass gives it (``tests/unit/test_glow_lights.py``).
+A floor under a glowing panel, and a wall beside it about 54 degrees off its axis, are lit on GL to within 25 per cent of what the
+Vulkan pass gives them (``tests/unit/test_glow_lights.py``).
 
 The shapes that glow are found again when a path is added or removed or a shape's state changes; between those, only their world
 matrices are read each frame, and the light nodes are made again where one moved. With ``sceneProbeGrid`` on, the grid's captures leave
