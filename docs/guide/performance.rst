@@ -405,6 +405,98 @@ evictions during the timed frames are the difference.
 
    $ python scripts/frame_bench.py town --town DIR --apis gl --sizes 1920x1080 --ladders pinned --cameras fields,lane --draws --top 40
 
+.. _guide-performance-sweep:
+
+Scenes that vary one thing
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``scripts/scene_sweep.py`` draws generated scenes that differ from a reference in one structural property and prints the frame, CPU and GPU time of each. The reference is 400 spheres of
+192 triangles on a ground plane, under one directional light that casts no shadow, seen from one camera that sways by half a metre, with every screen-space pass off. An axis changes one
+setting of that scene. The scene is made from seeded generators and is the same on every machine, so two engine checkouts, two APIs or two machines compare scene for scene.
+
+.. code-block:: console
+
+   $ python scripts/scene_sweep.py list                                              # every scene and what it changes
+   $ python scripts/scene_sweep.py run --axes unique,lights --apis gl,vulkan --out run.jsonl
+   $ python scripts/scene_sweep.py run --tree base=OLD:PYOPENGL --tree head=NEW:PYOPENGL --repeats 3 --out ab.jsonl
+   $ python scripts/scene_sweep.py report ab.jsonl --key cpu                         # a table of one field: trees side by side
+
+.. list-table::
+   :header-rows: 1
+   :widths: 14 86
+
+   * - Axis
+     - Scenes
+   * - ``camera``
+     - ``sway`` and ``still``: a camera that moves every frame and one that does not.
+   * - ``unique``
+     - 1000 shapes of 96 triangles drawn from 1, 10, 100 and 1000 meshes (``u1`` to ``u1000``). A mesh is a sphere of its own radius profile, so the meshes share no vertex data.
+   * - ``size``
+     - 96,000 triangles as 8000 shapes of 12, 1000 of 96, 100 of 960 and 10 of 9600 (``t12`` to ``t9600``).
+   * - ``lights``
+     - 0, 1, 4, 16 and 64 point lights, 1, 4, 16 and 64 spot lights, and 1 and 4 directional lights, none casting shadows.
+   * - ``shadows``
+     - Shadow-casting lights: one directional (``sun1``), one to sixteen point lights, four spot lights, the same with 100 shapes moving (``-moving100``), and ``default-point1``, a point light with the engine's own shadow setting.
+   * - ``transparency``
+     - 0, 10 and 50 per cent of the shapes alpha-blended (``blend``), and 10 and 50 per cent alpha-masked cut-outs (``mask``).
+   * - ``materials``
+     - 1, 10, 100 and 1000 materials (``m``), and the same with a 64 by 64 colour texture each (``tex``).
+   * - ``moving``
+     - 0, 10, 100 and 400 shapes whose ``translation`` is set every frame.
+   * - ``figures``
+     - 1, 10, 50 and 200 skinned figures of four joints, each playing its idle clip, among 100 shapes.
+   * - ``particles``
+     - 1, 10 and 50 fire emitters of 256 particles (``e1``, ``e10``, ``e50``), one of 5000 and ten of 2000.
+   * - ``overdraw``
+     - 4 and 16 opaque and 4, 16 and 64 blended full-screen layers (``opaque4``, ``blend64``), and ``room``: six walls round the field with the camera inside.
+   * - ``tiny``
+     - One cube and one light (``cube``), and the same with the engine's own shadow setting (``cube-shadows``): the cost of a frame with nothing in it.
+   * - ``reflections``
+     - One and four planar mirrors, an explicit ``LightProbeGrid`` node, and the engine's scene probe grid (``OPENGLCONTEXT_SCENE_PROBE_GRID``).
+   * - ``screen``
+     - The tiny scene with no screen-space pass, with each of ``ssr``, ``ao``, ``bloom``, ``taa`` and ``taau`` and with the four together (``all``), and the reference field with all of them (``all-field``).
+
+Everything not named is the engine's default, so a default that differs between two checkouts shows in the table. ``--settle`` seconds (6) of frames are drawn, then ``--seconds`` (5, at
+least ``--min-frames``, 60) are timed in blocks of ten that end in a wait for the GPU. The quality ladder is pinned (``OPENGLCONTEXT_QUALITY_TARGET_MS=100``). A GL measurement draws through
+EGL on Linux and a pbuffer on Windows; Vulkan draws on its own offscreen window system. Each measurement is a process, run in each ``--tree`` in turn for each of ``--repeats``, and holds
+``--lock`` (``/tmp/gpu.lock``) after waiting up to ``--busy-wait`` seconds for the GPU to read idle. ``--tree LABEL=PATH[:PATH...]`` is a ``PYTHONPATH``: the engine checkout first, then PyOpenGL
+and the other projects it needs. ``--capture-dir DIR`` writes the last frame of each case as a PNG, to check what a scene draws.
+
+``--out`` appends one JSON object a measurement. All times are milliseconds a frame.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 80
+
+   * - Field
+     - Meaning
+   * - ``tree``, ``axis``, ``label``, ``api``, ``size``, ``repeat``
+     - What was measured, and which repetition of it.
+   * - ``frame``, ``frame_min``, ``frame_max``, ``frame_p90``
+     - The median, smallest, largest and 90th percentile of the time per frame of the blocks of ten, which end in a wait for the GPU: what the update and the draw sustain.
+   * - ``cpu``
+     - The CPU time of the process in a frame, all threads.
+   * - ``draw``, ``update``
+     - The main thread's time in ``Context.OnDraw`` and in the scene's own per-frame update (moving shapes, figures, the camera), medians.
+   * - ``gpu``, ``gpu_p95``
+     - The median and 95th percentile of the GPU time of the update and the draw. Absent where the device has no timer.
+   * - ``counts``
+     - ``renderStats`` of the last frame: ``shapes``, ``draws``, ``instances``, ``instanceGroups``.
+   * - ``scene``
+     - What was built: ``shapes``, ``triangles``, ``unique``, ``moving``, ``figures``.
+   * - ``startup_s``, ``first_frame_s``
+     - Seconds from the start of the worker to the end of the first frame, and the first frame's own time (compiles, uploads and the first frame's plans).
+   * - ``import_s``, ``build_s``, ``context_s``
+     - The engine's import, the scene's construction and the context's creation, in seconds.
+   * - ``compiled_shaders``, ``linked_programs``
+     - GL calls of ``glCompileShader`` and ``glLinkProgram`` from the context's creation to the end. Vulkan reports 0.
+   * - ``gpu_device``, ``engine``, ``gpu_busy_before``, ``seconds_taken``
+     - The device's name, the engine checkout drawn, the GPU's busy reading before the run (per cent) and the process's wall time.
+   * - ``error``
+     - Present instead of the timings where the process ended without a report: its exit code and the last lines of its output.
+
+``report FILE`` prints the median of one field (``--key``, ``frame`` by default) of each tree's repeats for every scene and API, and the change of each later tree from the first.
+
 .. _guide-performance-cpu:
 
 Recording cost
