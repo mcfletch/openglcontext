@@ -342,11 +342,12 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_RAY_OCCLUSION_SHARE
     rayTracedOcclusionShare = field.newField( "rayTracedOcclusionShare", _UnstoredInt32, 1,
                                               lambda: int(renderoptions.env_number('OPENGLCONTEXT_RAY_OCCLUSION_SHARE', 1)))
-    #: Light the surroundings of the shapes whose material glows, on api='vulkan'
-    #: and api='webgpu': a shape with an emissive colour (the factor times its
-    #: strength, in linear radiance) of at least emissiveLightThreshold in a
-    #: channel is given lights over its bounding box, which cast soft traced
-    #: shadows where rayTracedShadows is on and none otherwise. The shape is
+    #: Light the surroundings of the shapes whose material glows: a shape with
+    #: an emissive colour (the factor times its strength, in linear radiance)
+    #: of at least emissiveLightThreshold in a channel is given lights over its
+    #: bounding box. On api='vulkan' and api='webgpu' they cast soft traced
+    #: shadows where rayTracedShadows is on and none otherwise; on desktop GL
+    #: they are light nodes (passes/glowlights.py) with shadow maps. The shape is
     #: drawn as it is without the option.
     #: env: OPENGLCONTEXT_EMISSIVE_LIGHTS
     emissiveLights = field.newField( "emissiveLights", "SFBool", 1,

@@ -197,6 +197,11 @@ probes, the walls of a room stand between its surfaces and the environment, and 
 bounce of light. It is the GL renderer's counterpart of the traced irradiance cache of ``api='vulkan'``
 (:ref:`vulkan-ray-gi`), at the probes' resolution and with no shadow of the glowing surfaces' own.
 
+With ``emissiveLights`` on, a shape glowing at ``emissiveLightThreshold`` or more has lights of its own that light its surroundings
+directly (:ref:`gl-emissive-lights`), and the captures of a grid kept fresh draw it without its glow, so its surroundings are lit by it
+once. A shape glowing less than the threshold has no lights and is captured with its glow. The frame, mirrors and zone probes show
+every glow. A grid baked with ``bake_probe_grid`` captures every glow.
+
 ``OpenGLContext.passes.scenegrid`` lays it out:
 
 - Probes are 0.5 m apart (``SPACING``), or farther apart by one factor on every axis where the box would take more
@@ -206,7 +211,9 @@ bounce of light. It is the GL renderer's counterpart of the traced irradiance ca
   a spacing has one probe at its middle.
 - Up to 8 probes are captured a frame (``PER_FRAME``), each six draws of the scene into faces of 64 texels. The pass times the
   captures and asks for no more in a frame than 4 ms (``probegridbake.CAPTURE_BUDGET``) holds at what a capture has taken, and
-  for one where a capture takes longer, so a scene that costs more to draw takes more frames to fill and settle its grid. A grid of
+  for one where a capture takes longer, so a scene that costs more to draw takes more frames to fill and settle its grid. While a
+  settled capture waits (``Context.settlingCapture``, which a :ref:`settled still capture <still-capture>`
+  sets), the budget does not apply and every frame captures 8. A grid of
   1024 probes lights nothing until every probe has arrived, which takes 128 frames at 8 a frame, adds a bounce each
   sweep after that, and has settled after 3 sweeps at the least (384 frames).
 - The box is measured again when a node is added to the scene or removed from it, and a grid over another box starts

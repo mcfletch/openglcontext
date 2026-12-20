@@ -43,6 +43,9 @@ uniform vec2  cascadeFade[MAX_SHADOW_LIGHTS];
 uniform vec3  cubeLightPos[MAX_SHADOW_LIGHTS];                  // world-space light position
 uniform float cubeNear[MAX_SHADOW_LIGHTS];
 uniform float cubeFar[MAX_SHADOW_LIGHTS];
+// The radius of a point light's source, world units; 0 reads the cube once, more spreads
+// CUBE_SOURCE_TAPS reads across a disc of that radius about the receiver, facing the light.
+uniform float cubeSource[MAX_SHADOW_LIGHTS];
 
 uniform sampler2DArrayShadow shadowArray;      // spot + directional depth, hardware PCF
 uniform sampler2DArray       shadowArrayRaw;   // same texture, raw depth for PCSS
@@ -231,19 +234,38 @@ float cubeDepthRef(int slot, out vec3 dir) {
     return depth - depthBias(slot * MAX_CASCADES, depth);
 }
 
+// The offsets of the reads across a light's source: a Vogel disc of unit radius.
+const int CUBE_SOURCE_TAPS = 12;
+vec2 cubeSourceTap(int i) {
+    float r = sqrt((float(i) + 0.5) / float(CUBE_SOURCE_TAPS));
+    float a = float(i) * 2.39996323;
+    return r * vec2(cos(a), sin(a));
+}
+
 #ifdef SHADOW_CUBE_ARRAY
+#define CUBE_READ(direction) texture(shadowCubeArray, vec4((direction), float(slot)), ref)
 float cubeFactor(int slot) {
-    vec3 dir; float ref = cubeDepthRef(slot, dir);
-    if (ref < 0.0) return 1.0;
-    return texture(shadowCubeArray, vec4(dir, float(slot)), ref);
-}
 #else
+#define CUBE_READ(direction) texture(smap, vec4((direction), ref))
 float cubeFactor(int slot, samplerCubeShadow smap) {
+#endif
     vec3 dir; float ref = cubeDepthRef(slot, dir);
     if (ref < 0.0) return 1.0;
-    return texture(smap, vec4(dir, ref));
+    float source = cubeSource[slot];
+    if (source <= 0.0) return CUBE_READ(dir);
+    // Each read is toward a point of a disc about the receiver, facing the light, of the source's radius: what
+    // a point of the source would see of the receiver's surroundings, averaged.
+    vec3 axis = normalize(dir);
+    vec3 side = normalize(cross(abs(axis.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), axis));
+    vec3 up = cross(axis, side);
+    float lit = 0.0;
+    for (int i = 0; i < CUBE_SOURCE_TAPS; i++) {
+        vec2 o = cubeSourceTap(i) * source;
+        lit += CUBE_READ(dir + side * o.x + up * o.y);
+    }
+    return lit / float(CUBE_SOURCE_TAPS);
 }
-#endif
+#undef CUBE_READ
 
 // One slot resolved to a shadow factor. The cube sampler is passed by the caller
 // with a literal slot so its sampler index stays a compile-time constant (a hard

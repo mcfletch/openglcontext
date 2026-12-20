@@ -1524,8 +1524,12 @@ GLTF_ATTENUATION_FLOOR = 1e-4
 
 
 def _attenuation_floor(light_node: Any) -> float:
-    """The least `light_node`'s attenuation divides by: X3D's 1, or a glTF light's
-    :data:`GLTF_ATTENUATION_FLOOR`"""
+    """The least `light_node`'s attenuation divides by: X3D's 1, a glTF light's
+    :data:`GLTF_ATTENUATION_FLOOR`, or the floor a node made for a glowing shape
+    carries (:mod:`~OpenGLContext.passes.glowlights`)"""
+    carried = getattr(light_node, '_attenuation_floor', None)
+    if carried is not None:
+        return float(carried)
     return GLTF_ATTENUATION_FLOOR if hasattr(light_node, '_gltf_range') else 1.0
 
 

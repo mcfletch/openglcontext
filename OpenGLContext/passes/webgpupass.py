@@ -72,7 +72,7 @@ import numpy as np
 
 from OpenGLContext import frustum, gcpacing, lighting, renderoptions
 from OpenGLContext.passes import (
-    clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
+    clipscope, glowlights, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
     shadowcascades, webgpucrowd, webgpurays, webgpurayfigures, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpuscreenapply, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightbin, webgpulightstore, webgpuemitters, webgpuweather, webgpucasters)
 from OpenGLContext.passes import webgpuquality
 from OpenGLContext.passes import zonelayers
@@ -6940,9 +6940,7 @@ class WebGPUPass:
     @staticmethod
     def lamp_threshold(context: Any) -> float:
         """The emissive channel from which a shape gives lamps (``emissiveLights``), 0 where the option is off."""
-        if not renderoptions.flag(context, 'emissiveLights', renderoptions.env_flag_once('OPENGLCONTEXT_EMISSIVE_LIGHTS', False)):
-            return 0.0
-        return float(renderoptions.number(context, 'emissiveLightThreshold', renderoptions.env_number_once('OPENGLCONTEXT_EMISSIVE_THRESHOLD', 1.0)))
+        return glowlights.lamp_threshold(context)
 
     def emissive_lights(self, context: Any, draws: list['_Draw'], crowd_draws: list['_Draw']) -> Optional[webgpuemitters.Emitters]:
         """The lights of the shapes that glow (``emissiveLights``): those the static store holds, from its columns, and the frame's other opaque meshes, among them the shapes drawn as instances."""

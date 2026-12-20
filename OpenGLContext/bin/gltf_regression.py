@@ -319,9 +319,11 @@ def render_view(spec: gltf_demos.SceneSpec, camera: int | None, model: str, out:
     # A scene compared with a picture drawn with a known tone curve names it.
     if spec.tone_mapping:
         env['OPENGLCONTEXT_TONE_MAPPING'] = spec.tone_mapping
-    # Desktop GL has no traced bounce light; a scene that asks for it is lit by a probe grid over the scene instead.
+    # Desktop GL has no traced bounce light; a scene that asks for it is lit by a probe grid over the scene instead,
+    # and by the lights of its glowing surfaces as the traced view is.
     if spec.probe_grid and api in (None, 'gl'):
         env['OPENGLCONTEXT_SCENE_PROBE_GRID'] = '1'
+        env['OPENGLCONTEXT_EMISSIVE_LIGHTS'] = '1'
     if api is not None:
         # The graphics API the view is drawn with; Vulkan has a window system of its own, which draws with no window.
         env['OPENGLCONTEXT_API'] = api

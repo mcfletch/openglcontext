@@ -24,7 +24,8 @@ capture.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -63,6 +64,9 @@ class ProbeRequest:
     depth: Optional[Any] = None
     #: Whether drawing it raised, which :func:`serve` logged.
     failed: bool = False
+    #: Where above 0, the emission at which a material is drawn without its glow
+    #: (:meth:`~OpenGLContext.passes.pbrpass.PBRShaderProgram.set_glow_cutoff`).
+    glow_cutoff: float = 0.0
 
     @property
     def settled(self) -> bool:
@@ -79,16 +83,36 @@ def serve(flat: Any, requests: list[ProbeRequest], frames: Sequence[Any], lighti
     way it would be drawn with others, so a probe captured again compares with what it held.
     """
     waiting = [request for request in requests if not request.settled][:max(1, int(limit))]
+    for cutoff in sorted({request.glow_cutoff for request in waiting}):
+        with _glow_cutoff(flat, cutoff):
+            if not _serve_some(flat, [request for request in waiting if request.glow_cutoff == cutoff], frames, lighting):
+                return
+
+
+@contextmanager
+def _glow_cutoff(flat: Any, cutoff: float) -> Iterator[None]:
+    """Have ``flat``'s captures drawn with the glow cut-off ``cutoff`` until the block ends"""
+    held = getattr(flat, 'captureGlowCutoff', 0.0)
+    flat.captureGlowCutoff = cutoff
+    try:
+        yield
+    finally:
+        flat.captureGlowCutoff = held
+
+
+def _serve_some(flat: Any, waiting: list[ProbeRequest], frames: Sequence[Any], lighting: Any) -> bool:
+    """Capture the requests of ``waiting``, together where the pass can; False where the pass had nothing to draw from."""
     if waiting and hasattr(flat, 'drawCubeBatch'):
         _serve_together(flat, waiting, frames, lighting)
     rest = [request for request in waiting if not request.settled]
     if not rest:
-        return
+        return True
     # The cubes share one fit of the directional shadows about all their centres, drawn once for the frame.
     with flat.shadowsAround([request.centre for request in rest], frames):
         for request in rest:
             if not _serve_one(flat, request, frames, lighting):
-                return
+                return False
+    return True
 
 
 def _serve_one(flat: Any, request: ProbeRequest, frames: Sequence[Any], lighting: Any) -> bool:

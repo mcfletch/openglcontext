@@ -217,8 +217,8 @@ A capture (``renderZoneProbes``) runs after ``iblPrepare`` and before the
 mirrors, so everything drawn that frame reads it. For each face it builds a
 ``ViewFrame`` with ``shadowmath.cube_face_view`` and a 90-degree projection,
 culls the frame's walk through it with ``renderSet`` (the directional shadows having been drawn
-again as nested cubes about the capture's point, ``ZonesMixin.shadowsAround``, and the frame's own
-put back after the capture), draws the background
+again as nested cubes about the capture's point, ``ZonesMixin.shadowsAround``, into the captures' own depth
+array, ``captureShadowMaps``, so the frame's maps are untouched), draws the background
 with the face's turn, sets up the lights, shadows and environment for that
 eye space, and draws the opaque records in linear HDR into a 128-pixel
 ``RGBA16F`` cube. Planar reflections are left out of a capture, since no

@@ -287,7 +287,10 @@ material turns one on by setting its properties.
 Emissive glow is part of the basic model. Set ``emissiveColor`` for a surface
 that gives off its own light, and raise ``emissiveStrength`` above 1 to make it
 brighter than white. With bloom on (``OPENGLCONTEXT_BLOOM=1``, off by
-default), those areas spread a glow. Where the driver cannot build or
+default), those areas spread a glow. With ``emissiveLights`` on
+(``OPENGLCONTEXT_EMISSIVE_LIGHTS=1``) a surface glowing at
+``emissiveLightThreshold`` or more also lights what is about it
+(:ref:`gl-emissive-lights`). Where the driver cannot build or
 composite the bloom targets, the failure is logged once and frames are drawn
 without bloom from then on.
 

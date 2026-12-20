@@ -15,7 +15,7 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import probegrid, probegridbake, scenegrid, shapestate
+from OpenGLContext.passes import glowlights, probegrid, probegridbake, scenegrid, shapestate
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.render import resources
 from OpenGLContext.render.capabilities import RenderCapabilities
@@ -282,15 +282,17 @@ class ProbeGridMixin(PassResources):
         lights = self.lightPositions()
         world = self.probeWorld()
         cost, self._probeServeCost = self._probeServeCost, None
+        # A settled capture waits for the grid, and the frame rate it waits at is no one's to keep.
+        settling = bool(getattr(getattr(self, 'context', None), 'settlingCapture', False))
         for path, node in found:
             per_frame = int(node.probesPerFrame)
             positions = world_positions(node, path.transformMatrix())
             held = updaters.get(node)
             if held is None or not held[0].matches(node, per_frame, positions):
                 buried = probegridbake.buried_in(self.scene, positions, probegridbake.capture_distance(node))
-                own = self._sceneGrid is not None and node is self._sceneGrid.node
-                held = updaters[node] = (probegridbake.ProbeUpdater(node, per_frame, positions, buried, budgeted=own), [])
+                held = updaters[node] = (probegridbake.ProbeUpdater(node, per_frame, positions, buried), [])
             updater, waiting = held
+            updater.budgeted = node is self._ownGridNode() and not settling
             updater.observe(world)
             if cost is not None:
                 updater.note_cost(cost)
@@ -306,10 +308,16 @@ class ProbeGridMixin(PassResources):
             if not waiting:
                 for index in updater.wanted(camera, lights):
                     point = positions[index]
-                    waiting.append((index, self.requestMirrorProbe(point, probegridbake.SIZE, depth=True)))
+                    waiting.append((index, self.requestMirrorProbe(point, probegridbake.SIZE, depth=True,
+                                                                   glow_cutoff=self.probeGlowCutoff())))
                 self._probeGridLimit = max(self._probeGridLimit, len(waiting))
             if not updater.holding:
                 self._askForFrame()
+
+    def _ownGridNode(self) -> Any:
+        """The grid the pass lays over the scene itself (``sceneProbeGrid``), whose captures :data:`~OpenGLContext.passes.probegridbake.CAPTURE_BUDGET` limits; None without one"""
+        held = self._sceneGrid
+        return None if held is None else held.node
 
     _probeWorldMoves = 0
     #: The seconds a capture took in the last frame that drew some, until a grid's updater takes it.
@@ -317,12 +325,18 @@ class ProbeGridMixin(PassResources):
 
     def probeWorld(self) -> tuple[Any, ...]:
         """What the probes light, as a value that differs when it may have changed: the paths drawn, the states of the shapes, the lights'
-        places and whether any path moved since the walk of the last frame. A light's colour or a mesh deformed in place is not in it."""
+        places, the glow the captures leave out and whether any path moved since the walk of the last frame. A light's colour or a mesh
+        deformed in place is not in it."""
         walk = getattr(self, '_walk', None)
         if walk is None or walk.moved():
             self._probeWorldMoves += 1
         return (getattr(self, '_pathGeneration', None), shapestate.generation(), self._probeWorldMoves,
-                tuple(tuple(map(float, where)) for where in self.lightPositions()))
+                tuple(tuple(map(float, where)) for where in self.lightPositions()), self.probeGlowCutoff())
+
+    def probeGlowCutoff(self) -> float:
+        """The glow a probe grid's captures leave out: the ``emissiveLights`` threshold, whose shapes have lights of their own that light
+        their surroundings directly; 0 with the option off."""
+        return glowlights.lamp_threshold(getattr(self, 'context', None))
 
     def probeGridFramesToSettle(self) -> int:
         """The most frames any grid kept fresh by captures wants before its light has settled (:meth:`ProbeUpdater.frames_to_settle

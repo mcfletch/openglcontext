@@ -272,6 +272,9 @@ class MultiviewPassMixin( PassResources ):
                 hdr = getattr( shader, 'set_hdr_output', None )
                 if hdr is not None:
                     hdr( True )
+                glow = getattr( self, 'applyCaptureGlow', None )
+                if glow is not None:
+                    glow( shader )
             if mirrored:
                 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
                 self.mirroredDraw = True

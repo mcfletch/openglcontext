@@ -607,7 +607,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 elif b['kind'] == 'point':
                     shader.bind_cube_slot(b['slot'], light_slot, b['texture'],
                                           b['light_pos'], b['near'], b['far'],
-                                          b['bias'])
+                                          b['bias'], b.get('source', 0.0))
             shader.set_shadow_count(len(bindings))
         shader._shadow_program = None
         shader._bind_program(shader.program)
@@ -936,7 +936,9 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         drawn_from = (pos.tobytes(), near, far, self.shadow_cube_resolution)
         state = None if within is None else within[1]
         if not self._depthMapFresh(light_node, drawn_from, (smap.texture, slot), state):
-            if self._renderCubeFaces(smap, pos, proj, slot, cube_array, reach) is None:
+            if self._renderCubeFaces(smap, pos, proj, slot, cube_array, reach,
+                                     getattr(light_node, '_shadow_ignores', frozenset()),
+                                     bool(getattr(light_node, '_shadow_through_glass', False))) is None:
                 return None
             self._markDepthRendered(light_node, drawn_from, (smap.texture, slot), state)
         # Cube-array slots share one texture (bound once in bindShadowUniforms);
@@ -945,6 +947,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 'texture': None if cube_array else smap.texture,
                 'light_pos': tuple(float(x) for x in pos),
                 'near': near, 'far': far,
+                'source': float(getattr(light_node, '_source_radius', 0.0)),
                 'bias': shadowmath.depth_bias_terms(
                     proj, light_depth_bias(light_node), self.shadow_cube_resolution)}
 
@@ -995,11 +998,17 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
 
     def _renderCubeFaces(self, smap: Any, pos: np.ndarray, proj: np.ndarray,
                          slot: int, cube_array: bool,
-                         reach: Optional[tuple[np.ndarray, float]] = None) -> Optional[bool]:
+                         reach: Optional[tuple[np.ndarray, float]] = None,
+                         ignores: frozenset[Any] = frozenset(),
+                         through_glass: bool = False) -> Optional[bool]:
         """Render (and clear) all six faces of a point light's cube depth map.
 
         ``reach`` is the light's position and radius where it has one: a caster wholly past the
-        radius shadows nothing the light reaches and is left out of every face.
+        radius shadows nothing the light reaches and is left out of every face. ``ignores`` are
+        shapes left out of every face: the glowing shape a light of ``emissiveLights`` sits inside
+        (:mod:`~OpenGLContext.passes.glowlights`). With ``through_glass`` a shape that lets light through
+        (:func:`~OpenGLContext.passes.shadowmath.lets_light_through`) is left out too: a window's glass
+        between a glowing panel and the room.
 
         Returns True on success, None if a face bind failed (the caller then skips
         the light this frame).
@@ -1024,6 +1033,9 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                     return None
                 occluders = (self._cullOccluders(self._toRender_cache, view, proj) if reach is None
                              else self._cullOccluders(self._toRender_cache, view, proj, reach=reach))
+                if ignores or through_glass:
+                    occluders = [record for record in occluders if record[5] not in ignores
+                                 and not (through_glass and shadowmath.lets_light_through(record[5]))]
                 if not occluders:
                     continue   # face cleared above; nothing to render into it
                 self._renderDepth(occluders, view, proj)
@@ -1201,7 +1213,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             p[-1] for p in self.layerPaths(nodetypes.Light)
             if getattr(p[-1], 'on', True) and self._castsShadow(p[-1], caps)])
         resolution = per_light_shadow_resolution(casters, self.shadow_resolution)
-        maps_unallocated = (self._shared_array is None
+        maps_unallocated = (self._shared_array is None and self._capture_array is None and self._frame_array is None
                             and self._shared_cube_array is None
                             and not self._maps_cube)
         if casters and maps_unallocated:

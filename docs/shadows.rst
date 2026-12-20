@@ -175,9 +175,10 @@ start at nothing. The field applies to the camera the slices are fitted to;
 in another view of a :doc:`multi-view <multiview>` window the shadows are not faded.
 
 A cube capture (a zone's environment, a probe of a light-probe grid, a mirror probe) looks in all six directions from a point, and a
-camera's slices cover only its own view. Each capture draws the directional shadows again for itself, as cascades that are
-nested cubes about the capture's point, the farthest reaching the farthest caster (or ``shadowDistance``), and the frame's own
-slices are drawn again after it. A capture's shadows are therefore the same whichever way the camera that asked for it faces.
+camera's slices cover only its own view. Each capture draws the directional shadows for itself, as cascades that are
+nested cubes about the capture's point, the farthest reaching the farthest caster (or ``shadowDistance``). A capture's shadows are
+therefore the same whichever way the camera that asked for it faces. Captures draw their spot maps and cascades into a depth array of
+their own, so the frame's slices are left as they were and are not drawn again for it.
 
 .. _shadows-stable-cascades:
 

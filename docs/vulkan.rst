@@ -581,6 +581,41 @@ Limits:
 * A skinned, waved, transparent or crowd shape lights nothing.
 * The lights count with the scene's: a frame with 8 lights and a glowing sign has more than 8, and is tiled.
 
+.. _gl-emissive-lights:
+
+Emissive lights on desktop GL
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The GL renderer takes the same option (``Context(emissiveLights=True)``, ``OPENGLCONTEXT_EMISSIVE_LIGHTS=1``) and the same threshold.
+Its pass makes the lights of the glowing shapes into light nodes (``OpenGLContext.passes.glowlights``), under a group it walks beside the
+scene, so they take light slots or the clustered lights (:ref:`many-lights`) and zones' masks as the scene's own lights do. A light
+placed by ``webgpuemitters.emitters_of`` that faces one way is a ``SpotLight`` along that way with ``cutOffAngle`` of a right angle and
+``beamWidth`` 0, whose light falls off with the cosine to its direction; one that lights every way is a ``PointLight``. Each has the
+emissive colour scaled to a brightest channel of 1, an ``intensity`` of that channel times the light's area, an ``attenuation`` of
+``(d - near)^2``, the same floor as on Vulkan, and a ``radius`` of the light's reach.
+
+A floor under a glowing panel is lit on GL to within 1 per cent of what the Vulkan pass gives it (``tests/unit/test_glow_lights.py``).
+
+The shapes that glow are found again when a path is added or removed or a shape's state changes; between those, only their world
+matrices are read each frame, and the light nodes are made again where one moved. With ``sceneProbeGrid`` on, the grid's captures leave
+out the glow of the shapes that have lights (:ref:`probegrid-scene`).
+
+The lights cast shadows, with the shape a light is made from left out of its shadow map, since the light sits inside it, and so are
+the shapes whose material has a transmission or a transparency above 0: a window's glass lets its light through, as the rays of the
+Vulkan pass pass through it. Every other shape casts, however near the light it is. The Vulkan pass's shadow rays stop short of
+1.75 source radii from a light, so the frame and blinds of a window, within that distance of the glowing panel behind them, shadow its
+light on GL and not on Vulkan. A light's
+shadow map is read at 12 points across a disc of its source's radius about each surface it lights, so a window or a ceiling panel
+casts a soft shadow, as the many rays of the Vulkan pass give it. They are
+listed after the scene's own lights, the most intense first, so where a frame has more lights that cast than shadow maps (at most 4 on
+GL, :ref:`shadows`), the scene's lights and the brightest glowing shapes have them.
+
+Limits on GL:
+
+* A light past the shadow maps casts no shadow, and lights what is behind a wall from it.
+* A shape's material is read for its emissive colour and strength, not its emissive texture.
+* A blended shape, and geometry with no triangles, has no lights.
+
 .. _vulkan-distant-lights:
 
 Distant lamps as one
