@@ -2376,7 +2376,7 @@ Flint does not show a gain; the acceptance is `ablate --ablations baseline,no-di
 
 The GTX 1650's Vulkan lane draws 2.6 million triangles in 49 draws of 599 records: the depth prepass 4.0 ms and the lit pass 7.7 ms.  The prepass reads the lit vertex layout and runs `vertex_main`, the lit pass tests `LESS_EQUAL` against the prepass depth, cutouts are in the prepass (`CUTOUT_ENTRY`), and each pixel is shaded once.  Two passes of 2.6 million triangles at about two clocks a triangle for setup and cull is the 4.0 ms of the prepass, so the frame is bound by the triangle count, not by the pixel count or the fetch (2.6 million triangles of 1.5 million vertices of 48 bytes is 72 MB a pass, 0.6 ms of the card's bandwidth).
 
-What the lane draws, from the baked town's glTF (`tri_budget.py`: every triangle of the 16 tiles with LODs, placed by its node matrices, against the lane camera at 60 degrees vertical, 1920 by 1080):
+What the lane draws, from the baked town's glTF (`scripts/triangle_budget.py --town DIR --camera lane --skip tavern`: every triangle of the 16 tiles with LODs, placed by its node matrices, against the lane camera at 60 degrees vertical, 1920 by 1080):
 
 | | triangles |
 |---|---:|

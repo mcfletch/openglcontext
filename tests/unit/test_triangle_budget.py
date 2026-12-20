@@ -1,0 +1,86 @@
+"""scripts/triangle_budget.py: the triangles a camera sees and how large they project."""
+import importlib.util
+import json
+import os
+import struct
+
+import numpy as np
+import pytest
+
+SCRIPT = os.path.join(os.path.dirname(__file__), '..', '..', 'scripts', 'triangle_budget.py')
+_spec = importlib.util.spec_from_file_location('triangle_budget', SCRIPT)
+assert _spec is not None and _spec.loader is not None
+budget = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(budget)
+
+EYE = np.array([0.0, 0.0, 0.0])
+TARGET = np.array([0.0, 0.0, -1.0])
+FOCAL = 540.0 / np.tan(np.radians(30.0))
+
+
+def _camera():
+    return budget.frustum_normals(EYE, TARGET, 60.0, 16 / 9)
+
+
+def _triangle(z, half=1.0, facing=True):
+    corners = [(-half, -half, z), (half, -half, z), (0.0, half, z)]
+    return np.array([corners if facing else corners[::-1]], 'f8')
+
+
+class TestMeasure:
+    def test_a_triangle_ahead_is_inside_and_its_area_follows_distance(self):
+        forward, normals = _camera()
+        near = budget.measure(_triangle(-10.0), EYE, forward, normals, FOCAL)[0]
+        far = budget.measure(_triangle(-20.0), EYE, forward, normals, FOCAL)[0]
+        assert near[0] > 0 and far[0] > 0
+        assert near[2] == pytest.approx(far[2] * 4, rel=0.05)
+
+    def test_a_triangle_behind_the_camera_is_outside(self):
+        forward, normals = _camera()
+        assert budget.measure(_triangle(10.0), EYE, forward, normals, FOCAL)[0][0] == 0
+
+    def test_the_winding_says_which_way_it_faces(self):
+        forward, normals = _camera()
+        front = budget.measure(_triangle(-10.0), EYE, forward, normals, FOCAL)[0]
+        back = budget.measure(_triangle(-10.0, facing=False), EYE, forward, normals, FOCAL)[0]
+        assert front[1] > 0 and back[1] == 0
+
+
+class TestBoxes:
+    def test_a_box_beside_the_view_is_outside_and_one_across_it_is_not(self):
+        forward, normals = _camera()
+        assert budget.box_outside(np.array([100.0, -1, -11]), np.array([101.0, 1, -9]), EYE, forward, normals)
+        assert not budget.box_outside(np.array([-1.0, -1, -11]), np.array([1.0, 1, -9]), EYE, forward, normals)
+
+
+def _glb(path, positions, indices):
+    blob = positions.astype('<f4').tobytes() + indices.astype('<u2').tobytes()
+    blob += b'\0' * (-len(blob) % 4)
+    document = {
+        'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': [0]}],
+        'nodes': [{'mesh': 0, 'translation': [0, 0, -5]}],
+        'meshes': [{'primitives': [{'attributes': {'POSITION': 0}, 'indices': 1}]}],
+        'accessors': [{'bufferView': 0, 'componentType': 5126, 'count': len(positions), 'type': 'VEC3'},
+                      {'bufferView': 1, 'componentType': 5123, 'count': indices.size, 'type': 'SCALAR'}],
+        'bufferViews': [{'buffer': 0, 'byteOffset': 0, 'byteLength': positions.size * 4},
+                        {'buffer': 0, 'byteOffset': positions.size * 4, 'byteLength': indices.size * 2}],
+        'buffers': [{'byteLength': len(blob)}],
+    }
+    text = json.dumps(document).encode()
+    text += b' ' * (-len(text) % 4)
+    total = 12 + 8 + len(text) + 8 + len(blob)
+    with open(path, 'wb') as handle:
+        handle.write(struct.pack('<4sII', b'glTF', 2, total) + struct.pack('<I4s', len(text), b'JSON') + text
+                     + struct.pack('<I4s', len(blob), b'BIN\0') + blob)
+
+
+class TestReadAndReport:
+    def test_a_glb_is_read_placed_by_its_node_and_reported(self, tmp_path):
+        path = str(tmp_path / 'one.glb')
+        _glb(path, np.array([[-1, -1, 0], [1, -1, 0], [0, 1, 0]], 'f4'), np.array([0, 1, 2]))
+        everything, submitted, rows = budget.budget([path], EYE, TARGET, 60.0, (1920, 1080))
+        assert (everything, submitted) == (1, 1)
+        assert rows[0][0] > 0 and rows[0][3] == pytest.approx(5.0, abs=0.5)
+        lines = budget.report(everything, submitted, rows)
+        assert lines[0] == 'triangles in the tiles: 1'
+        assert any(line.startswith('  inside the frustum at 0 to 20 m: 1') for line in lines)
