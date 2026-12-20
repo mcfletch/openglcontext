@@ -451,7 +451,7 @@ def _material_factors(material: Any) -> dict:
 # Optional PBR lobes that can be compiled out of the uber-shader (the USE_* guards
 # in pbr.frag). Each costs register/uniform footprint on every draw even behind a
 # coherent uniform branch.
-PBR_OPTIONAL_FEATURES = ('CLEARCOAT', 'SHEEN', 'TRANSMISSION')
+PBR_OPTIONAL_FEATURES = ('CLEARCOAT', 'SHEEN', 'TRANSMISSION', 'ALPHA-TEST')
 
 
 def pbr_feature_defines(enabled: Optional[Any] = None) -> list:
@@ -463,7 +463,7 @@ def pbr_feature_defines(enabled: Optional[Any] = None) -> list:
     so the scene still binds a single program and never swaps shaders per material.
     """
     keep = set(PBR_OPTIONAL_FEATURES if enabled is None else enabled)
-    return ['#define USE_%s %d' % (f, 1 if f in keep else 0)
+    return ['#define USE_%s %d' % (f.replace('-', '_'), 1 if f in keep else 0)
             for f in PBR_OPTIONAL_FEATURES]
 
 
@@ -796,6 +796,11 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         return LitParts(ext_channels, planar, zone_probes, layers, scatter, defines, probe_grid)
 
     @staticmethod
+    def _with_alpha_test(wanted: Optional[frozenset[str]]) -> Optional[frozenset[str]]:
+        """``wanted`` with the alpha test: a fixed program is made for the whole scene, which may draw a cutout"""
+        return None if wanted is None else wanted | {'alpha-test'}
+
+    @staticmethod
     def _features_of(wanted: Optional[frozenset[str]], parts: LitParts) -> frozenset[str]:
         """The parts of :data:`SHADER_FEATURES` the program compiled for ``wanted`` holds
 
@@ -1090,7 +1095,8 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             # What the application declared (``shaderFeatures``); None is every
             # feature the driver has units for.
             self.texture_budget = int(RenderCapabilities.detect().limit('max_texture_units', 16) or 16)
-            parts = self._lit_parts(self.features)
+            fixed = self._with_alpha_test(self.features)
+            parts = self._lit_parts(fixed)
             self.ext_channels = parts.ext_channels
             self.planar_reflection_supported = parts.planar_reflection_supported
             self.zone_probes_supported = parts.zone_probes_supported
@@ -1138,7 +1144,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             programs.use_program(0)
             self._compiled = True
             self._ok = True
-            self._base = self._selected = self._current_variant(self._features_of(self.features, parts))
+            self._base = self._selected = self._current_variant(self._features_of(fixed, parts))
             log.info("PBR shader program compiled successfully")
             return True
         except Exception as err:

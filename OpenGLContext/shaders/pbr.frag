@@ -34,6 +34,11 @@
 #ifndef USE_SHEEN
 #define USE_SHEEN 1
 #endif
+// Whether the program has a discard at all: the alpha test of a MASK material and the unfilled polygon of an X3D FillProperties.
+// A program of opaque surfaces has none, so its fragments are tested against the depth buffer before they are shaded.
+#ifndef USE_ALPHA_TEST
+#define USE_ALPHA_TEST 1
+#endif
 #ifndef USE_TRANSMISSION
 #define USE_TRANSMISSION 1
 #endif
@@ -997,7 +1002,9 @@ void shadeFragment() {
                                     mat3(eyeToWorld) * facingNormal());
     if (!phongMode) albedo *= toLinear(projected);
 
+#if USE_ALPHA_TEST
     if (alphaMode == 1 && alpha < alphaCutoff) discard;  // MASK
+#endif
 
     // KHR_materials_unlit: emit base color directly (no lighting)
     if (unlitMode) {

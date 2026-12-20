@@ -2357,3 +2357,17 @@ Equality: `tests/unit/test_layered_cube_shadows_gl.py` reads the cube back both 
 
 Not done. The vertex stage runs every instance for all six faces, so a GPU bound on vertices (the GTX 1650 on GL) may lose what the CPU gains; the option is the switch for the A/B. At 400 figures the 28 ms of shadow work is per-record Python over about 2,000 casters: `_refreshCasterData` 5.1, `_depthGrouping` 4.7, `_visibleCasters` 2.8, the cascade placement and draws 14.9 (4 cascades by about 25 groups). The next lever is the caster table as columns (one array per frame for transform, volume, group and row) so that the grouping, culling and placement of every cascade and cube are array operations, or those loops in the Rust core.
 
+
+### Pass 9: the alpha test as a part of the lit program
+
+The 1650 GL ablations put 49 of 63 ms of the fields frame in tree leaf and card draws, and `no-discard` and `flat-shader` (`frame_bench ablate`) take the discard and the shading out of the lit shader to say which of them the cost follows. On flint they are 3.5 to 2.4 ms and 2.2 ms (fields), 5.6 to 5.0 and 3.0 ms (lane). A shader holding a `discard` writes its depth after the shader runs on most drivers, so the hardware cannot reject a hidden fragment before shading it, and every opaque shape pays that for the cutouts' sake.
+
+What changed:
+
+- `alpha-test` is a part of the lit program (`SHADER_FEATURES`, `USE_ALPHA_TEST`, `PBR_OPTIONAL_FEATURES`). Without it `pbr.frag` has no `discard` for the alpha mask and `_fill_inc.glsl` none for a hatch.
+- A shape needs it when its appearance is alpha-masked (`appearance_alpha` answers `MASK`) or has fill properties. `shaderFeatures=auto` draws every other shape with a variant without it; a fixed program (`all`, `none`, a list) always has it.
+- The needs of an appearance now follow `alphaMode` and `fillProperties` as well as the material and texture.
+
+Tests: `tests/unit/test_shader_feature_needs.py` (the needs and their memo), `tests/unit/test_shader_variants.py` `TestTheAlphaTestIsAPartOfTheVariant` (opaque scene compiles no variant with the part, a cutout does, `auto` and `all` draw the same holes, a fixed program has it). With the need removed from `compute_needs`, the cutout tests and the needs tests fail.
+
+Flint does not show a gain; the acceptance is `ablate --ablations baseline,no-discard` on the 1650 and the 3060 Ti: the opaque draws of the lane (plaster, stone) should move to the `no-discard` time. The foliage draws stay alpha-tested, so their cost is the next measurement (`--draws` fragment counts against flint, and the alpha-tested prepass that `depthPrepass` does not yet draw).

@@ -30,6 +30,13 @@ def _texture():
     return ImageDataTexture(image=Image.fromarray(pixels, 'RGB'))
 
 
+def _holes():
+    """A texture whose left half is transparent"""
+    pixels = np.full((8, 8, 4), 255, np.uint8)
+    pixels[:, :4, 3] = 0
+    return ImageDataTexture(image=Image.fromarray(pixels, 'RGBA'))
+
+
 def _looks():
     return {
         'plain': Appearance(material=PhysicalMaterial(baseColor=(0.7, 0.6, 0.5))),
@@ -40,6 +47,8 @@ def _looks():
             baseColor=(0.2, 0.2, 0.8), clearcoat=0.5, clearcoatTexture=_texture())),
         'layers': Appearance(material=PhysicalMaterial(baseColor=(0.9, 0.9, 0.1)),
                              texture=MultiTexture(texture=[_texture(), _texture()])),
+        'cutout': Appearance(material=PhysicalMaterial(baseColor=(0.9, 0.5, 0.1)),
+                             texture=_holes(), alphaMode='MASK', alphaCutoff=0.5),
         'mirror': Appearance(material=PhysicalMaterial(
             baseColor=(0.1, 0.9, 0.9), metallic=1.0, roughness=0.1, reflector=PlanarReflector())),
     }
@@ -129,6 +138,29 @@ class TestTheVariantKey:
         program = self.program(frozenset(shaderfeatures.SHADER_FEATURES))
         assert program.variant_key(frozenset({'texture-layers'})) == {
             'texture-layers', 'extension-textures', 'zone-probes'}
+
+
+class TestTheAlphaTestIsAPartOfTheVariant:
+    def test_an_opaque_scene_is_drawn_by_a_program_with_no_discard(self, scene_context):
+        _image, program = _frame(scene_context, ['plain', 'clearcoat', 'sheen'], 'auto')
+        assert program.variants
+        assert all('alpha-test' not in key for key in program.variants)
+
+    def test_a_cutout_is_drawn_by_a_program_with_the_alpha_test(self, scene_context):
+        _image, program = _frame(scene_context, ['plain', 'cutout'], 'auto')
+        assert any('alpha-test' in key for key in program.variants)
+        assert any('alpha-test' not in key for key in program.variants)
+
+    def test_a_cutout_has_its_holes_as_the_full_program_draws_it(self, scene_context):
+        names = ['plain', 'cutout', 'cutout', 'plain', 'cutout', 'clearcoat']
+        full, _ = _frame(scene_context, names, 'all')
+        automatic, _program = _frame(scene_context, names, 'auto')
+        identical, worst = _same(full, automatic)
+        assert identical, 'the frames differ by up to %d' % worst
+
+    def test_a_fixed_program_keeps_the_alpha_test(self, scene_context):
+        _image, program = _frame(scene_context, ['plain'], 'none')
+        assert 'alpha-test' in program.base.features
 
 
 class TestAMixedSceneIsTheSceneDrawnWithEveryPart:

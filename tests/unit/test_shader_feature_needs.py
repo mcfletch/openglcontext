@@ -4,6 +4,8 @@ The answer is read without GL and agrees with the program's own conditions: a pa
 needed wherever its code in the fragment shader can change what a fragment looks like.
 A part that is not needed can be compiled out of the program the draw is made with.
 """
+import types
+
 import numpy as np
 import pytest
 from PIL import Image
@@ -104,6 +106,17 @@ class TestWhatAMaterialNeeds:
     def test_a_material_that_scatters_needs_the_scatter_buffer(self):
         assert appearance_needs(_appearance(multiscatterColor=(0.5, 0.2, 0.1))) == {'volume-scatter'}
 
+    def test_an_alpha_masked_appearance_needs_the_alpha_test(self):
+        assert 'alpha-test' in appearance_needs(Appearance(material=PhysicalMaterial(), alphaMode='MASK'))
+
+    @pytest.mark.parametrize('mode', ['OPAQUE', 'BLEND', 'AUTO'])
+    def test_an_appearance_that_is_not_masked_needs_no_alpha_test(self, mode):
+        assert 'alpha-test' not in appearance_needs(Appearance(material=PhysicalMaterial(), alphaMode=mode))
+
+    def test_an_appearance_with_fill_properties_needs_the_alpha_test(self):
+        appearance = types.SimpleNamespace(material=PhysicalMaterial(), fillProperties=object())
+        assert 'alpha-test' in shaderfeatures.compute_needs(appearance)
+
     def test_the_back_faces_material_counts(self):
         both = Appearance(material=PhysicalMaterial(), backMaterial=PhysicalMaterial(sheenColor=(1.0, 1.0, 1.0)))
         assert appearance_needs(both) == {'sheen'}
@@ -183,6 +196,8 @@ class TestTheAnswerFollowsEveryInputItIsMadeFrom:
             ('appearance.texture, cleared', lambda: setattr(appearance, 'texture', None)),
             ('appearance.material', lambda: setattr(appearance, 'material', other)),
             ('appearance.material, put back', lambda: setattr(appearance, 'material', material)),
+            ('appearance.alphaMode', lambda: setattr(appearance, 'alphaMode', 'MASK')),
+            ('appearance.alphaMode, cleared', lambda: setattr(appearance, 'alphaMode', 'OPAQUE')),
             ('appearance.backMaterial', lambda: setattr(appearance, 'backMaterial', other)),
             ('appearance.backMaterial, cleared', lambda: setattr(appearance, 'backMaterial', None)),
         ], fresh=lambda: shaderfeatures.compute_needs(appearance))
