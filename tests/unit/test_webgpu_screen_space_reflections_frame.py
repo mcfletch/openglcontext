@@ -14,7 +14,7 @@ from tests.unit.test_screen_space_reflections_frame import SIZE, redness, room
 
 
 @pytest.fixture(autouse=True)
-def webgpu_is_available():
+def webgpu_is_available(built_at_once):
     reason = api_unavailable('webgpu')
     if reason:
         pytest.skip(reason)

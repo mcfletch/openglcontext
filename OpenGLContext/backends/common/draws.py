@@ -48,6 +48,10 @@ _INDEX_NAMES = {
 }
 
 
+#: The bytes of one indirect command, of arrays and of an indexed draw.
+_COMMAND_BYTES = {False: 16, True: 20}
+
+
 class DrawKit:
     """The draw verbs of one GL-family binding.
 
@@ -198,6 +202,28 @@ class DrawKit:
             self.api.glDrawArraysIndirect(mode, where)
         else:
             self.api.glDrawElementsIndirect(mode, self.index_types[indexed], where)
+
+    def multi_draw_indirect(self, topology: PrimitiveTopology, count: int, offset: int = 0,
+                            indexed: Optional[IndexFormat] = None, buffer: Any = None, stride: int = 0) -> None:
+        """Make ``count`` draws from the commands in the indirect buffer, the first at byte ``offset``"""
+        mode = self._mode(topology)
+        if not self.has('glDrawArraysIndirect'):
+            raise DeviceUnavailable('an indirect draw needs the indirect_draw capability')
+        if count <= 0:
+            return
+        if buffer is not None:
+            buffer.bind()
+        packed = _COMMAND_BYTES[indexed is not None]
+        call = 'glMultiDrawArraysIndirect' if indexed is None else 'glMultiDrawElementsIndirect'
+        if count > 1 and self.has(call):
+            where = ctypes.c_void_p(offset)
+            if indexed is None:
+                self.api.glMultiDrawArraysIndirect(mode, where, count, stride)
+            else:
+                self.api.glMultiDrawElementsIndirect(mode, self.index_types[indexed], where, count, stride)
+            return
+        for number in range(count):
+            self.draw_indirect(topology, offset + number * (stride or packed), indexed)
 
     # -- meshes -------------------------------------------------------------------------------
     def create_mesh(self, topology: PrimitiveTopology, vertex_buffers: Sequence[tuple[Any, VertexLayout]],

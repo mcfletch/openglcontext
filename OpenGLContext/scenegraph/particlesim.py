@@ -33,7 +33,10 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext import entropy
+from OpenGLContext import entropy, nativecore
+
+#: The native step and instance rows (``native/render_core``), None where :func:`~OpenGLContext.nativecore.load` has no core.
+NATIVE: Any = nativecore.load()
 
 __all__ = [
     'MAX_STEP', 'MIN_LIFETIME', 'WIND_PRESSURE', 'ParticlePool', 'ParticleSource',
@@ -41,6 +44,9 @@ __all__ = [
     'VolumeSource', 'launch', 'ParticleModel', 'ConstantForce', 'Wind', 'Bounds',
     'ColorRamp', 'FrameRamp', 'Emission', 'StepClock', 'cone_directions_rows',
 ]
+
+#: The per-particle arrays that move together when particles are adopted, resized or buried.
+_COLUMNS = ('position', 'velocity', 'age', 'lifetime', 'size', 'scale', 'rotation', 'spin', 'random')
 
 #: Anything three numbers long: a tuple, a VRML field, or a numpy row.
 Vector = Sequence[float] | np.ndarray
@@ -85,7 +91,7 @@ SURFACE_OFFSET = 1e-4
 def unit(vector: Vector) -> np.ndarray:
     """``vector`` at unit length; a zero vector comes back unchanged."""
     array = np.asarray(vector, dtype=np.float64)[:3]
-    length = float(np.linalg.norm(array))
+    length = math.sqrt(math.fsum(v * v for v in array.tolist()))
     return array if length == 0.0 else np.asarray(array / length)
 
 
@@ -200,6 +206,8 @@ class ParticlePool:
         self.age = np.zeros(size, dtype=np.float32)
         self.lifetime = np.ones(size, dtype=np.float32)
         self.size = np.ones(size, dtype=np.float32)
+        #: The factor each particle's size was made at, which is also the share of gravity that pulls it.
+        self.scale = np.ones(size, dtype=np.float32)
         self.rotation = np.zeros(size, dtype=np.float32)
         self.spin = np.zeros(size, dtype=np.float32)
         #: One number per particle, so a shader can vary them without the
@@ -207,6 +215,9 @@ class ParticlePool:
         self.random = np.zeros(size, dtype=np.float32)
         self._previous = np.zeros((size, 3), dtype=np.float32)
         self._instances = np.zeros((size, INSTANCE_FLOATS), dtype=np.float32)
+        #: The lowest and highest corner of the particles as the last step left them, and whether nothing has changed them since.
+        self._corners = np.zeros((2, 3), dtype=np.float32)
+        self._cornered = False
 
     def __len__(self) -> int:
         return self.live
@@ -219,15 +230,17 @@ class ParticlePool:
     def clear(self) -> None:
         """Kill every particle at once."""
         self.live = 0
+        self._cornered = False
 
     def adopt(self, other: 'ParticlePool') -> int:
         """Take the living particles of ``other`` into this pool, which leaves ``other`` empty; return how many fit."""
         taken = min(other.live, self.capacity - self.live)
         if taken > 0:
             end = self.live + taken
-            for name in ('position', 'velocity', 'age', 'lifetime', 'size', 'rotation', 'spin', 'random'):
+            for name in _COLUMNS:
                 getattr(self, name)[self.live:end] = getattr(other, name)[:taken]
             self.live = end
+            self._cornered = False
         other.live = 0
         return max(taken, 0)
 
@@ -240,8 +253,7 @@ class ParticlePool:
         other = ParticlePool(capacity, seed=0)
         other._random = self._random
         kept = min(self.live, other.capacity)
-        for name in ('position', 'velocity', 'age', 'lifetime', 'size', 'rotation',
-                     'spin', 'random'):
+        for name in _COLUMNS:
             getattr(other, name)[:kept] = getattr(self, name)[:kept]
         other.live = kept
         return other
@@ -251,7 +263,8 @@ class ParticlePool:
              spread: float = 0.0, speed_variation: float = 0.0,
              lifetime: float = 1.0, lifetime_variation: float = 0.0,
              size: float = 1.0, size_variation: float = 0.0,
-             spin: float = 0.0, spin_variation: float = 0.0, turned: bool = True) -> int:
+             spin: float = 0.0, spin_variation: float = 0.0, turned: bool = True,
+             scale: float = 1.0) -> int:
         """Bring up to ``count`` new particles into being at one point; return how many.
 
         Fewer than asked for means the pool is full.  It is not an error and it
@@ -261,8 +274,8 @@ class ParticlePool:
 
         ``spread`` is the half-angle of a cone about ``velocity``, in radians;
         zero gives a perfectly straight jet.  ``*_variation`` values are
-        fractions -- 0.5 means "plus or minus half".  ``turned`` is as for
-        :meth:`spawn`.
+        fractions -- 0.5 means "plus or minus half".  ``turned`` and ``scale`` are
+        as for :meth:`spawn`.
         """
         count = min(int(count), self.capacity - self.live)
         if count <= 0:
@@ -278,18 +291,20 @@ class ParticlePool:
         return self.spawn(positions, velocities, lifetime=lifetime,
                           lifetime_variation=lifetime_variation, size=size,
                           size_variation=size_variation, spin=spin,
-                          spin_variation=spin_variation, turned=turned)
+                          spin_variation=spin_variation, turned=turned, scale=scale)
 
     def emit_many(self, counts: Any, positions: np.ndarray, velocities: np.ndarray,
                   spread: float = 0.0, speed_variation: float = 0.0,
                   lifetime: float = 1.0, lifetime_variation: float = 0.0,
                   size: float = 1.0, size_variation: float = 0.0,
-                  spin: float = 0.0, spin_variation: float = 0.0, turned: bool = True) -> int:
+                  spin: float = 0.0, spin_variation: float = 0.0, turned: bool = True,
+                  scale: Any = None) -> int:
         """Bring up to ``counts[i]`` particles into being at ``positions[i]``, thrown along ``velocities[i]``, for every ``i``; return how many.
 
         Each row is what one :meth:`emit` call takes as ``position`` and ``velocity``, and the rest is the same for all of
         them: the particles are made in the arrays of the whole, so emitters that share a style cost one call.  A pool
-        that cannot hold them all drops those of the last rows.
+        that cannot hold them all drops those of the last rows.  ``scale`` is one number for every row or one for each
+        row of ``counts`` (see :meth:`spawn`); the default is 1.
         """
         owed = np.asarray(counts, dtype=np.int64)
         room = self.capacity - self.live
@@ -311,18 +326,23 @@ class ParticlePool:
         directions = cone_directions_rows(rng, axes, spread)
         thrown = np.where(moving[:, None], directions * speeds[:, None], 0.0).astype(np.float32)
         starts = np.asarray(positions, dtype=np.float32)[:, :3][rows]
+        scales = 1.0 if scale is None else (float(scale) if np.ndim(scale) == 0 else np.asarray(scale, dtype=np.float64)[rows])
         return self.spawn(starts, thrown, lifetime=lifetime, lifetime_variation=lifetime_variation, size=size,
-                          size_variation=size_variation, spin=spin, spin_variation=spin_variation, turned=turned)
+                          size_variation=size_variation, spin=spin, spin_variation=spin_variation, turned=turned, scale=scales)
 
     def spawn(self, positions: Any, velocities: Any, lifetime: float = 1.0,
               lifetime_variation: float = 0.0, size: float = 1.0,
               size_variation: float = 0.0, spin: float = 0.0,
-              spin_variation: float = 0.0, turned: bool = True) -> int:
+              spin_variation: float = 0.0, turned: bool = True, scale: Any = 1.0) -> int:
         """Bring particles into being, one per row of ``positions``; return how many.
 
         ``velocities`` has a row per particle too. ``turned`` starts each
         particle at a random rotation, which hides the repetition of a round
         sprite; a quad whose texture has an up starts unturned.
+
+        ``scale`` is one number or one for each particle.  A particle is born at its varied ``size`` times its scale, and
+        :meth:`step` pulls it by the gravity times its scale, so particles of different scales that were made from one
+        look keep to the proportions of that look.
         """
         positions = np.asarray(positions, dtype=np.float32).reshape(-1, 3)
         count = min(len(positions), self.capacity - self.live)
@@ -335,12 +355,21 @@ class ParticlePool:
         self.age[start:end] = 0.0
         self.lifetime[start:end] = np.maximum(
             vary(rng, lifetime, lifetime_variation, count), MIN_LIFETIME)
-        self.size[start:end] = vary(rng, size, size_variation, count)
+        sizes = vary(rng, size, size_variation, count)
+        if np.ndim(scale) == 0:
+            factor = float(scale)
+            self.scale[start:end] = factor
+            self.size[start:end] = sizes if factor == 1.0 else sizes * factor
+        else:
+            scales = np.asarray(scale, dtype=np.float64).reshape(-1)[:count]
+            self.scale[start:end] = scales
+            self.size[start:end] = sizes * scales
         self.rotation[start:end] = (rng.uniform(0.0, 2.0 * math.pi, count)
                                     if turned else 0.0)
         self.spin[start:end] = vary(rng, spin, spin_variation, count)
         self.random[start:end] = rng.random(count)
         self.live = end
+        self._cornered = False
         return count
 
     def step(self, dt: float, gravity: Vector = (0.0, 0.0, 0.0),
@@ -360,11 +389,20 @@ class ParticlePool:
         if dt <= 0.0 or self.live == 0:
             return
         live = self.live
+        self._cornered = False
+        if NATIVE is not None:
+            self._step_native(live, dt, gravity, drag, models)
+            return
         velocity = self.velocity[:live]
         if drag > 0.0:
             velocity *= math.exp(-drag * dt)
         if any(gravity):
-            velocity += np.asarray(gravity, dtype=np.float32)[:3] * dt
+            pull = np.asarray(gravity, dtype=np.float32)[:3] * dt
+            scale = self.scale[:live]
+            if (scale != 1.0).any():
+                velocity += pull * scale[:, None]
+            else:
+                velocity += pull
         for model in models:
             model.accelerate(velocity, dt, self._random)
         position = self.position[:live]
@@ -377,6 +415,23 @@ class ParticlePool:
         self.age[:live] += dt
         self._bury()
 
+    def _step_native(self, live: int, dt: float, gravity: Vector, drag: float, models: Sequence['ParticleModel']) -> None:
+        """:meth:`step` in the native loop, which makes the same float32 arithmetic and leaves the corners of what is left in :attr:`_corners`."""
+        pull = tuple(float(value) for value in gravity[:3]) if any(gravity) else None
+        NATIVE.pool_drift(self.velocity, live, dt, math.exp(-drag * dt) if drag > 0.0 else None, pull, self.scale)
+        if models:
+            velocity = self.velocity[:live]
+            for model in models:
+                model.accelerate(velocity, dt, self._random)
+        NATIVE.pool_move(self.position, self._previous, self.velocity, live, dt)
+        if models:
+            position, previous, velocity = self.position[:live], self._previous[:live], self.velocity[:live]
+            for model in models:
+                model.confine(previous, position, velocity)
+        self.live = NATIVE.pool_age(self.position, self.velocity, self.age, self.lifetime, self.size, self.scale, self.rotation, self.spin, self.random,
+                                    self._corners, live, dt)
+        self._cornered = self.live > 0
+
     def _bury(self) -> None:
         """Compact the survivors to the front of the arrays."""
         live = self.live
@@ -388,8 +443,8 @@ class ParticlePool:
             self.live = 0
             return
         index = np.flatnonzero(keep)
-        for array in (self.position, self.velocity, self.age, self.lifetime,
-                      self.size, self.rotation, self.spin, self.random):
+        for name in _COLUMNS:
+            array = getattr(self, name)
             array[:survivors] = array[index]
         self.live = survivors
 
@@ -409,6 +464,14 @@ class ParticlePool:
         """
         live = self.live
         rows = self._instances[:live]
+        if NATIVE is not None:
+            NATIVE.pool_instances(self._instances, self.position, self.velocity, self.size, self.rotation, self.age, self.lifetime,
+                                       self.random, live, colors is None)
+            if colors is not None:
+                rows[:, INSTANCE_COLOR:INSTANCE_COLOR + 4] = colors
+            if frames is not None:
+                rows[:, INSTANCE_FRAME] = frames
+            return np.asarray(rows)
         rows[:, INSTANCE_POSITION:INSTANCE_POSITION + 3] = self.position[:live]
         rows[:, INSTANCE_SIZE] = self.size[:live]
         rows[:, INSTANCE_ROTATION] = self.rotation[:live]
@@ -423,6 +486,8 @@ class ParticlePool:
         """The lowest and highest corner of the living particles; None for none."""
         if not self.live:
             return None
+        if self._cornered:
+            return self._corners[0].copy(), self._corners[1].copy()
         live = self.position[:self.live]
         return live.min(axis=0), live.max(axis=0)
 

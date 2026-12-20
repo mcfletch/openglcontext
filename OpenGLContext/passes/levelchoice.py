@@ -48,6 +48,8 @@ class LevelChoice:
         self.columns = True
         self._columns: Optional[LevelColumns] = None
         self._choice: Optional[tuple[tuple[Hashable, int], list[Any], bytes]] = None
+        #: The motion the last choice was made at, which a call that gives the same one takes the choice to stand for.
+        self._motion: Optional[Hashable] = None
         self._failed: Optional['weakref.WeakSet[Any]'] = None
         #: The level each node is showing in its warm-up, by node, and how many further calls the longest warm-up takes.
         self._warming: 'weakref.WeakKeyDictionary[Any, int]' = weakref.WeakKeyDictionary()
@@ -62,14 +64,20 @@ class LevelChoice:
         """The calls of :meth:`choose` that the levels still to be shown take, 0 once every node has shown each of its levels."""
         return self._rounds
 
-    def choose(self, paths: Sequence[Any], viewers: Sequence['lod.Viewer'], generation: Hashable, ready: bool = True) -> bool:
+    def choose(self, paths: Sequence[Any], viewers: Sequence['lod.Viewer'], generation: Hashable, ready: bool = True,
+               motion: Optional[Hashable] = None) -> bool:
         """Let every LOD node at ``paths`` draw the finest level any of ``viewers`` asks for; whether any node changed level.
 
         ``generation`` changes when ``paths`` are other ones, as a count of changes to the scene's paths does.  Each viewer costs one product of the stacked world matrices and two array
         expressions, as a single camera does.  A frame whose matrices, cameras and level fields are those of the last choice makes none.
         ``ready`` says the pass has made what the last frame drew, which a warming node waits for before it shows its next level.
+        ``motion`` is a value that stays the same while no node above a path moves (a :class:`~OpenGLContext.passes.webgpuwatch.Stamp`'s count): a call
+        that gives the motion of the last choice, with the same paths, cameras and level fields, takes that choice to stand and asks no path for its matrix.
         """
         if not paths or not viewers:
+            return False
+        camera = self._camera_of(viewers)
+        if motion is not None and self._standing(motion, generation, camera):
             return False
         placed = []
         for path in paths:
@@ -84,8 +92,10 @@ class LevelChoice:
         if self.warm and (self._rounds or generation != self._seen_generation):
             warmed = self._warm([node for node, _world in placed], ready)
             self._seen_generation = generation
-        if self._already_chosen(viewers, own, generation) and not warmed:
+        if self._already_chosen(camera, own, generation) and not warmed:
+            self._motion = motion
             return False
+        self._motion = None if warmed else motion
         if warmed:
             # a node showing a level of its warm-up has not chosen: the first call after it does
             self._choice = None
@@ -166,7 +176,22 @@ class LevelChoice:
             pass                    # a node that cannot be referred to weakly
         log.warning('could not place an LOD node: %s', err)
 
-    def _already_chosen(self, viewers: Sequence['lod.Viewer'], own: list[Any], generation: Hashable) -> bool:
+    @staticmethod
+    def _camera_of(viewers: Sequence['lod.Viewer']) -> bytes:
+        """What the cameras of the frame say, as bytes to compare."""
+        return b''.join(
+            np.asarray(viewer.modelview, 'f').tobytes()
+            + np.array((viewer.tangent, float(viewer.orthographic)), 'd').tobytes()
+            for viewer in viewers)
+
+    def _standing(self, motion: Hashable, generation: Hashable, camera: bytes) -> bool:
+        """Whether the last choice was made at this ``motion``, these paths, these cameras and the level fields as they are, with no node warming."""
+        previous = self._choice
+        return (previous is not None and self._motion == motion and not self._rounds
+                and previous[0] == (generation, lod.level_generation()) and previous[2] == camera
+                and (not self.warm or generation == self._seen_generation))
+
+    def _already_chosen(self, camera: bytes, own: list[Any], generation: Hashable) -> bool:
         """Whether this frame's levels are the ones already chosen.
 
         Nothing moved, no camera did either and no field deciding a level was set (:func:`~OpenGLContext.scenegraph.lod.level_generation`), so every
@@ -177,10 +202,6 @@ class LevelChoice:
         """
         previous = self._choice
         generations = (generation, lod.level_generation())
-        camera = b''.join(
-            np.asarray(viewer.modelview, 'f').tobytes()
-            + np.array((viewer.tangent, float(viewer.orthographic)), 'd').tobytes()
-            for viewer in viewers)
         if (previous is not None
                 and previous[0] == generations
                 and previous[2] == camera

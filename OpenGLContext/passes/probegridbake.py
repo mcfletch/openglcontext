@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -168,6 +168,28 @@ def _capture(context: Any, flat: Any, point: Point, size: int, cap: float, frame
 #: with no bounce from the grid, and each sweep after it adds one bounce more.
 SETTLE_SWEEPS = 3
 
+#: The most sweeps a grid is asked to go on for while its probes still move between sweeps, and what moving is: a probe has moved where a coefficient
+#: of its light differs from its last capture's by more than :data:`MOVED_ABSOLUTE` in linear radiance and :data:`MOVED_RELATIVE` of the larger of the two.
+MOST_SWEEPS = 8
+#: The share of a grid's probes that may still be moving between captures when it counts as settled.
+MOVING_ALLOWED = 0.02
+MOVED_ABSOLUTE = 2e-4
+MOVED_RELATIVE = 0.02
+
+#: Once a grid has settled and the world it lights is as it was, one probe is captured every this many frames,
+#: so a change nothing reports (a light's colour, a deforming mesh) is still taken up.
+REFRESH_FRAMES = 8
+
+
+#: The seconds of a frame that the captures of a grid the engine lays out itself (:mod:`~OpenGLContext.passes.scenegrid`) are meant to take:
+#: a frame asks for as many probes as this holds at what a capture has cost, and for one where one costs more.  A grid the scene
+#: declares is captured at the ``probesPerFrame`` the scene names.
+CAPTURE_BUDGET = 0.004
+#: The share of the latest cost a capture's cost moves by.
+COST_BLEND = 0.25
+
+_UNSEEN: Any = object()
+
 
 class ProbeUpdater:
     """The recapture of a grid's probes a few a frame, with no GL.
@@ -181,8 +203,10 @@ class ProbeUpdater:
     """
 
     def __init__(self, grid: LightProbeGrid, per_frame: int, positions: np.ndarray,
-                 buried: Optional[np.ndarray] = None) -> None:
+                 buried: Optional[np.ndarray] = None, budgeted: bool = False) -> None:
         self.grid = grid
+        #: Whether :data:`CAPTURE_BUDGET` limits the probes asked for in a frame.
+        self.budgeted = bool(budgeted)
         self.counts = grid.counts
         self.positions = np.asarray(positions, dtype='d')
         hidden = np.zeros(len(self.positions), dtype=bool) if buried is None else np.asarray(buried, dtype=bool)
@@ -195,12 +219,33 @@ class ProbeUpdater:
         self._tiles = np.zeros((len(self.positions), 8, 8, 2), dtype='f4')
         self._seen = hidden.copy()
         self._arrivals = np.zeros(len(self.positions), dtype=np.int64)
+        #: The probes whose last capture differs from the one before it, or that have been captured once.
+        self._moving = np.ones(len(self.positions), dtype=bool)
         self._arrived: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+        self._world: Hashable = _UNSEEN
+        self._held_frames = 0
+        self._cost: Optional[float] = None
+        #: The probes asked for while holding, which start the sweeps again if they have moved.
+        self._refreshing: set[int] = set()
 
     @property
     def per_frame(self) -> int:
-        """How many probes are asked for in a frame."""
+        """The most probes asked for in a frame."""
         return self.schedule.per_frame
+
+    @property
+    def rate(self) -> int:
+        """How many probes are asked for in a frame: :attr:`per_frame`, or where the updater is :attr:`budgeted` the number :data:`CAPTURE_BUDGET` holds at the cost of a
+        capture, one at least, and :attr:`per_frame` until a cost is known."""
+        if not self.budgeted or self._cost is None:
+            return self.per_frame
+        return max(1, min(self.per_frame, int(CAPTURE_BUDGET / max(self._cost, 1e-6))))
+
+    def note_cost(self, seconds: float) -> None:
+        """Take the seconds one capture took, which sets :attr:`rate`."""
+        seconds = max(float(seconds), 0.0)
+        self._cost = seconds if self._cost is None else self._cost + COST_BLEND * (seconds - self._cost)
+        self.schedule.max_age = max(1, math.ceil(len(self._live) / self.rate))
 
     def matches(self, grid: LightProbeGrid, per_frame: int, positions: np.ndarray) -> bool:
         """Whether this updater still describes ``grid`` as it is: its counts, its rate and where its probes are."""
@@ -208,18 +253,70 @@ class ProbeUpdater:
                 and positions.shape == self.positions.shape
                 and bool(np.allclose(positions, self.positions)))
 
+    @property
+    def holding(self) -> bool:
+        """Whether the probes have settled: every probe captured has arrived :data:`SETTLE_SWEEPS` times and none has moved between its last two captures.
+
+        No frame is asked for, and :meth:`wanted` answers one probe every :data:`REFRESH_FRAMES` frames; a probe of those that has moved
+        has every probe captured once more.
+        """
+        return not self._arrived and self.frames_to_settle() == 0
+
+    def observe(self, world: Hashable) -> bool:
+        """Take ``world``, a value that differs whenever what the probes light may have changed; whether it differs from the last.
+
+        A change starts the sweeps again: every probe is wanted and none counts as settled. The first value
+        taken is not a change.
+        """
+        before, self._world = self._world, world
+        if before is _UNSEEN or before == world:
+            return False
+        self._resettle()
+        return True
+
+    def _resweep(self) -> None:
+        """Capture every probe once more, and count the grid as settled again once none has moved."""
+        self._moving[:] = True
+        self._held_frames = 0
+        self._refreshing.clear()
+        self.schedule.request()
+
+    def _resettle(self) -> None:
+        """Start the sweeps again: every probe is wanted and none counts as settled."""
+        self._arrivals[:] = 0
+        self._moving[:] = True
+        self._held_frames = 0
+        self._refreshing.clear()
+        self.schedule.request()
+
     def wanted(self, camera: Sequence[float], lights: Sequence[Sequence[float]] = ()) -> list[int]:
-        """The probes to capture this frame, nearest to ``camera`` and ``lights`` first."""
-        return [int(self._live[index]) for index in self.schedule.batch(camera, lights)]
+        """The probes to capture this frame, nearest to ``camera`` and ``lights`` first.
+
+        While :attr:`holding`, none but on every :data:`REFRESH_FRAMES`-th frame, and then one.
+        """
+        if not self.holding:
+            return [int(self._live[index]) for index in self.schedule.batch(camera, lights, self.rate)]
+        self._held_frames += 1
+        if self._held_frames % REFRESH_FRAMES or not len(self._live):
+            return []
+        refreshed = self._held_frames // REFRESH_FRAMES % len(self._live)
+        self.schedule.captured([refreshed])
+        self._refreshing.add(int(self._live[refreshed]))
+        return [int(self._live[refreshed])]
 
     def arrived(self, index: int, coefficients: np.ndarray, tile: np.ndarray) -> None:
         """Take the capture of probe ``index``."""
         self._arrived[int(index)] = (np.asarray(coefficients, dtype='f4'), np.asarray(tile, dtype='f4'))
 
     def frames_to_settle(self) -> int:
-        """The frames, at :attr:`per_frame` probes a frame, until every probe captured has arrived :data:`SETTLE_SWEEPS` times."""
-        remaining = int(np.maximum(SETTLE_SWEEPS - self._arrivals[self._live], 0).sum())
-        return -(-remaining // self.per_frame)
+        """The frames, at :attr:`rate` probes a frame, until every probe captured has arrived :data:`SETTLE_SWEEPS` times and none
+        of those has moved between its last two captures; where more than :data:`MOVING_ALLOWED` of the probes have, each of them counts for one more arrival, up to :data:`MOST_SWEEPS`."""
+        arrivals = self._arrivals[self._live]
+        remaining = int(np.maximum(SETTLE_SWEEPS - arrivals, 0).sum())
+        moving = int(np.count_nonzero(self._moving[self._live] & (arrivals >= SETTLE_SWEEPS) & (arrivals < MOST_SWEEPS)))
+        if moving > len(self._live) * MOVING_ALLOWED:
+            remaining += moving
+        return -(-remaining // self.rate)
 
     def commit(self) -> bool:
         """Write the arrivals into the node; whether it changed."""
@@ -227,10 +324,17 @@ class ProbeUpdater:
             return False
         rows = np.array(sorted(self._arrived), dtype=np.intp)
         for index in rows:
+            before = self._coefficients[index].copy()
             self._coefficients[index], self._tiles[index] = self._arrived[int(index)]
+            if self._arrivals[index]:
+                moved = np.abs(self._coefficients[index] - before)
+                self._moving[index] = bool(np.any(moved > MOVED_ABSOLUTE + MOVED_RELATIVE * np.maximum(np.abs(before), np.abs(self._coefficients[index]))))
         self._seen[rows] = True
         self._arrivals[rows] += 1
         self._arrived.clear()
+        if any(self._moving[index] for index in rows if int(index) in self._refreshing):
+            self._resweep()
+        self._refreshing.difference_update(int(index) for index in rows)
         grid = self.grid
         if grid.filled and grid.counts == self.counts:
             grid.update_probes(rows, self._coefficients[rows], self._tiles[rows])

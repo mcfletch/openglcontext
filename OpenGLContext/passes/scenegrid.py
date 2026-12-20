@@ -82,6 +82,11 @@ class SceneGrid:
         self._box: Optional[np.ndarray] = None
         self._node: Optional[LightProbeGrid] = None
 
+    @property
+    def node(self) -> Optional[LightProbeGrid]:
+        """The grid last laid out, or None."""
+        return self._node
+
     def grid_for(self, box: Optional[Box]) -> Optional[LightProbeGrid]:
         """The grid over ``box``, ``(minimum, maximum)`` in world metres, or None where there is no box or no room in it."""
         if box is None:

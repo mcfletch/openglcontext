@@ -218,6 +218,11 @@ When the camera moves over casters that do not, the fit and the cull read the po
 for the pool, which is made again when a caster moves, appears or goes. A spot or point map and a
 directional light that draw into the same layer each drop the other's claim on it.
 
+A view's cull tests the pool's boxes, placed in world space once for each caster list, against its frustum, and the casters
+within a point light's radius are found once for each light while the casters and their poses stand. The palette range of each
+skinned mesh is claimed once a frame for the colour pass and every shadow view, so a crowd of figures costs one claim a mesh and
+not one a view.
+
 The WebGPU pass keeps its maps by what each was drawn from. A map is drawn from its light's view and projection,
 the casters (each one's mesh, world matrix and pose, a layer node's own key) and its size; a map whose key is the one
 it was last drawn from is not drawn again, and the frame encodes no depth pass for it. A frame whose lights, casters,

@@ -23,6 +23,8 @@ APIS = ('webgpu', 'vulkan')
 CASES = {
     'ambient occlusion': (occlusion.room, 2, {'ambientOcclusion': 'gtao', 'ambientOcclusionRadius': 1.0}),
     'reflections': (reflections.room, 5, {'screenSpaceReflections': True}),
+    'reflections and occlusion applied in one draw': (
+        reflections.room, 5, {'screenSpaceReflections': True, 'ambientOcclusion': 'gtao', 'ambientOcclusionRadius': 1.0}),
     'bounce light, reflections and occlusion upscaled': (
         bounce.room, 8, {'screenSpaceGI': True, 'screenSpaceReflections': True, 'ambientOcclusion': 'gtao',
                          'temporalAA': 'taau', 'renderScale': 0.5}),
@@ -31,7 +33,7 @@ CASES = {
 
 
 @pytest.fixture(autouse=True)
-def both_apis_are_available(monkeypatch):
+def both_apis_are_available(monkeypatch, built_at_once):
     for api in APIS:
         reason = api_unavailable(api, software=True)
         if reason:

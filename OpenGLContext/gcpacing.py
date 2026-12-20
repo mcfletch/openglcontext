@@ -19,11 +19,11 @@ from __future__ import annotations
 import contextlib
 import gc
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 from OpenGLContext import renderoptions
 
-__all__ = ['BETWEEN_FRAMES', 'PACED', 'SWITCH_SECONDS', 'Pacing', 'collect_between_frames', 'freeze_loaded', 'frozen', 'pace', 'switch_often']
+__all__ = ['BETWEEN_FRAMES', 'PACED', 'SWITCH_SECONDS', 'Pacing', 'Settling', 'collect_between_frames', 'freeze_loaded', 'frozen', 'pace', 'switch_often']
 
 #: The collector's thresholds once paced: a young collection after 2000 objects more were made than freed, an older generation after
 #: ten young ones, and a full collection after a thousand of those.
@@ -70,6 +70,43 @@ def pace(thresholds: tuple[int, int, int] = PACED) -> tuple[int, int, int]:
     before = gc.get_threshold()
     gc.set_threshold(*thresholds)
     return before
+
+
+class Settling:
+    """The collector across a world that streams in: paced from the first :meth:`update`, and the program's objects frozen once the source has stayed settled.
+
+    A world that arrives over seconds grows the heap while it does, and a full collection with the default thresholds scans all of it each time
+    the older objects have grown by a quarter: a quarter of a second at the end of a town's load, and thirteen of them in its first eleven seconds.
+    The collections are paced from the start, so a full one is not made until :func:`freeze_loaded` makes it, which is after the source has been
+    settled (:meth:`~OpenGLContext.viewer.adapters.SceneAdapter.settled`) for ``frames`` updates in a row.
+    """
+
+    def __init__(self, frames: int = 30) -> None:
+        self.frames = frames
+        self.settled = 0
+        #: How many objects the freeze put out of the collector's reach; None before it.
+        self.frozen: int | None = None
+        self._paced = False
+
+    def update(self, loaded: bool, settled: Callable[[], bool]) -> int | None:
+        """Count a frame of the program's loop: ``loaded`` is whether the first source has arrived and ``settled()`` asks whether it has stopped streaming.
+
+        Returns how many objects the call froze, None for a call that froze none.
+        """
+        if self.frozen is not None:
+            return None
+        if not self._paced:
+            self._paced = True
+            pace()
+        if not loaded:
+            return None
+        self.settled = self.settled + 1 if settled() else 0
+        if self.settled < self.frames:
+            return None
+        self.frozen = freeze_loaded()
+        pace()
+        switch_often()
+        return self.frozen
 
 
 class _FrameCollector:

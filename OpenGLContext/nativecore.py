@@ -19,7 +19,7 @@ __all__ = ['INTERFACE', 'MODULE', 'checked', 'load']
 log = logging.getLogger(__name__)
 
 #: The interface of ``native/render_core`` this engine calls: the ``INTERFACE`` its ``lib.rs`` declares.
-INTERFACE = 1
+INTERFACE = 2
 #: The name the core is imported by.
 MODULE = 'opengl_render_core'
 

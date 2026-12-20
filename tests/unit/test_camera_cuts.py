@@ -123,7 +123,7 @@ class Pass:
         self._cuts_seen = None
         self._gbuffer = object()
         self._water = None
-        self.held = {name: Held() for name in ('_occlusion', '_reflections', '_bounce', '_traced_bounce', '_frame_history')}
+        self.held = {name: Held() for name in ('_occlusion', '_reflections', '_screen_apply', '_bounce', '_traced_bounce', '_frame_history')}
         for name, each in self.held.items():
             setattr(self, name, each)
 

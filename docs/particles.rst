@@ -409,6 +409,21 @@ per-frame hook a scenegraph node has. This has two consequences:
   and ``screen_radius`` the measure; the WebGPU drawer applies the same
   constants.
 
+Where ``opengl_render_core`` is installed, ``ParticlePool.step`` runs in its native loop
+(``native/render_core/src/particles.rs``): drag and gravity, the move, the turn and the
+ageing, the burial of the dead and the extent of the particles left, in float32 arithmetic
+that leaves the arrays the bytes NumPy's step leaves. A model (:class:`~OpenGLContext.scenegraph.particlesim.Wind`,
+:class:`~OpenGLContext.scenegraph.particlesim.Bounds`) runs in Python between the native calls.
+``OPENGLCONTEXT_NATIVE=off`` steps in NumPy. ``ParticlePool.extent()`` answers from the step's own
+result until a particle is spawned, adopted or cleared. ``ParticlePool.instances()`` writes the rows of the instance buffer
+in the same library (``pool_instances``): position, size, rotation, life, random, frame, colour and velocity, with the rows
+being the ones NumPy writes. A library built for another interface of the engine is not used (:mod:`~OpenGLContext.nativecore`), and the step is NumPy's.
+
+Each particle of a pool has a ``scale``, 1 unless ``spawn``, ``emit`` or ``emit_many`` is given another (``scale=``, one number, or for
+``emit_many`` one for each row of ``counts``). A particle is born at its varied ``size`` times its scale, and a step pulls it by the
+gravity times its scale; drag, the models and the lifetime do not read it. A pool whose particles all have a scale of 1 steps by the
+same arithmetic as one that has no scales.
+
 To drive the simulation yourself, from a fixed-tick game loop or a test, call
 ``emitter.simulate(dt, origin=...)``. The draw uses the same method.
 
@@ -434,12 +449,23 @@ emitter's place are its own. An emitter that is not ``enabled``, emits in its ow
 (``worldSpace`` False), takes its positions from a ``source`` or its forces from
 ``physics`` nodes, or colours its particles by a ``colorRamp`` is drawn by itself.
 
+Two emitters whose ``speed``,
+``gravity``, ``size`` and ``endSize`` differ by one factor are of one look too: a flame at three sizes is one swarm. The key
+holds those four fields divided by the emitter's ``size`` and rounded to six places. The swarm is the look at a ``size`` of 1;
+each emitter's particles are born with its ``size`` as their ``scale``, which multiplies the particle's size at birth and the
+gravity that pulls it, and the emitter's own ``speed`` sets how fast they start. The reach of the swarm is that of its largest
+member.
+
 A look gets a swarm once four of its emitters (``SWARM_MINIMUM``) are drawn in one
 frame, and keeps it; a scene with fewer emitters of a look draws each by itself. The
+lit pass of the GL renderer forms the swarm of an additive look from two emitters
+(``ADDITIVE_SWARM_MINIMUM``), since additive particles add the same in any order. The
 swarm is drawn where a pass draws blended shapes, at the mean depth of its emitters. A
 blended look (``blending`` of ``alpha``) is therefore ordered against the blended
 surfaces around it by that depth, not by each emitter's; additive looks add the same in
-any order and are not affected. Particles in the air belong to the swarm and go on moving
+any order and are not affected. Emitters of one look that different ``ClipPlane`` nodes
+reach are in swarms of their own, each drawn under the planes that clip its members, and
+count toward the minimum separately. Particles in the air belong to the swarm and go on moving
 while the emitter that made them is out of view; ``burst_at`` and ``fire`` work as they
 do on an emitter on its own, and the particles join the swarm at the emitter's next draw.
 The step throttle above does not apply to a swarm, which is stepped at every draw in

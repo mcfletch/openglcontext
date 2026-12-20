@@ -113,3 +113,64 @@ def test_runs_do_not_span_the_edge_of_a_zone(core, monkeypatch):
     assert sizes
     assert not np.array_equal(singly, plain), 'the zone changed nothing, so the test shows nothing'
     assert same_picture(runs, singly)
+
+
+def test_a_frame_that_changes_nothing_plans_its_shapes_from_what_it_planned_before(core, monkeypatch):
+    from OpenGLContext.passes import shapedraw
+    states = []
+    real = shapedraw.state_of
+
+    def counting(*args):
+        states.append(args)
+        return real(*args)
+
+    with scene_context(_scene(), size=(96, 96), meshPool=True, materialPool=True, drawRuns=True,
+                       environment=ENVIRONMENT) as context:
+        for _ in range(3):
+            context.OnDraw(force=1)
+        monkeypatch.setattr(shapedraw, 'state_of', counting)
+        for _ in range(3):
+            context.OnDraw(force=1)
+    assert states == []
+
+
+def test_a_frame_that_changes_nothing_forms_its_runs_from_the_keys_it_held(core, monkeypatch):
+    keyed = []
+    real = drawruns.make_run_key
+    with scene_context(_scene(), size=(96, 96), meshPool=True, materialPool=True, drawRuns=True,
+                       environment=ENVIRONMENT) as context:
+        for _ in range(3):
+            context.OnDraw(force=1)
+        monkeypatch.setattr(drawruns, 'make_run_key', lambda row: keyed.append(row) or real(row))
+        context.OnDraw(force=1)
+    assert keyed == []
+
+
+def test_a_frame_with_the_keys_of_the_frame_before_forms_the_runs_it_formed_then(core, monkeypatch):
+    formed = []
+    real = drawruns.runs_of
+    scene = _scene()
+    with scene_context(scene, size=(96, 96), meshPool=True, materialPool=True, drawRuns=True,
+                       environment=ENVIRONMENT) as context:
+        for _ in range(3):
+            context.OnDraw(force=1)
+        monkeypatch.setattr(drawruns, 'runs_of', lambda *args, **named: formed.append(args) or real(*args, **named))
+        context.OnDraw(force=1)
+        assert formed == []
+        scene[1].children[0].geometry = _quad(half=0.4)     # not in a pool: it is drawn alone, between two that were run with it
+        context.OnDraw(force=1)
+        assert len(formed) == 1
+
+
+def test_a_material_changed_between_frames_is_drawn_changed_from_the_plan_held(core):
+    scene = _scene()
+    with scene_context(scene, size=(96, 96), meshPool=True, materialPool=True, drawRuns=True, environment=ENVIRONMENT) as context:
+        for _ in range(3):
+            context.OnDraw(force=1)
+        before = drawn_image(context)
+        shape = scene[0].children[0]
+        shape.appearance.material.baseColor = (0.1, 0.1, 0.1)
+        for _ in range(2):
+            context.OnDraw(force=1)
+        after = drawn_image(context)
+    assert not np.array_equal(before, after)

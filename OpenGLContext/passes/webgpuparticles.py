@@ -15,13 +15,15 @@ negative, as GL's clip distances do.
 from __future__ import annotations
 
 import itertools
+import operator
+from collections.abc import Callable, Hashable
 from types import SimpleNamespace
 from typing import Any, Optional, cast
 
 import numpy as np
 
 from OpenGLContext.backends.webgpu import pipelines
-from OpenGLContext.passes import clipscope, webgpunodes, webgpuscene, webgpustore
+from OpenGLContext.passes import clipscope, webgpunodes, webgpuscene, webgpustore, webgpuwatch
 from OpenGLContext.passes.drawrecords import DrawRecords
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
@@ -35,8 +37,9 @@ from OpenGLContext.scenegraph.instancedgl import rgba_image
 from OpenGLContext.scenegraph.particles import (
     CORNERS, DRAWS, FAR_INTERVAL, FAR_PIXELS, WIDE_LINE, BLENDED_CUTOFF, MAX_FRAMES, OPAQUE_CUTOFF, SHAPES, ParticleLook, blend_factors, screen_radius, sprite_source)
 from OpenGLContext.scenegraph.particlesim import INSTANCE_FLOATS
+from OpenGLContext.scenegraph.particleswarm import Swarms
 
-__all__ = ['ParticleDrawer']
+__all__ = ['EmitterSaid', 'HeldSwarms', 'ParticleDrawer']
 
 #: The bytes of ``Particles`` in ``particles.slang``: three matrices, twelve vectors, the clip planes (a count and eight), the frames and the lights.
 PARTICLE_BYTES = 3 * 64 + 12 * 16 + (1 + clipscope.MAX_PLANES) * 16 + MAX_FRAMES * 4 * 16 + webgpuscene.LAYER_LIGHTS * 96
@@ -52,6 +55,79 @@ _ROW_LAYOUT = VertexLayout(INSTANCE_FLOATS * 4, (
 
 
 _PHASES = itertools.cycle(range(FAR_INTERVAL))
+
+
+class HeldSwarms:
+    """The layer nodes of a frame with the emitters gathered into swarms, kept while the nodes, their paths and the fields of the emitters are as they were.
+
+    :meth:`~OpenGLContext.scenegraph.particleswarm.Swarms.gather_nodes` reads every emitter's look key and every node's place on each call.  The
+    emitters are watched by a :class:`~OpenGLContext.passes.webgpuwatch.Stamp`, so a frame in which none had a field set and the list of
+    ``(shape, path, node)`` entries holds the same objects returns the last answer.
+    """
+
+    def __init__(self, changes: webgpuwatch.Changes) -> None:
+        self._stamp = changes.stamp()
+        self._held: Optional[tuple[list[tuple[Any, Any, Any]], int, list[tuple[Any, Any, Any]]]] = None
+
+    def clear(self) -> None:
+        """Let go of the entries held, for a frame that has no layer nodes."""
+        self._held = None
+        self._stamp.forget()
+
+    def gather(self, swarms: Swarms, entries: list[tuple[Any, Any, Any]],
+               scope: Optional[Callable[[Any], Hashable]] = None) -> list[tuple[Any, Any, Any]]:
+        """``entries`` with the emitters of each swarm of ``swarms`` replaced by the swarm.
+
+        ``scope`` is :meth:`~OpenGLContext.scenegraph.particleswarm.Swarms.form`'s.  The clip planes that reach a path are not watched,
+        so a frame with a scope gathers anew and is not held.
+        """
+        if scope is not None:
+            self._held = None
+            return swarms.gather_nodes(entries, scope)
+        held = self._held
+        chain = itertools.chain.from_iterable
+        if held is not None and held[1] == self._stamp.count and len(held[0]) == len(entries) and all(
+                map(operator.is_, chain(held[0]), chain(entries))):
+            return held[2]
+        self._stamp.forget()
+        self._stamp.watch(entry[2] for entry in entries if hasattr(entry[2], 'swarmKey'))
+        found = swarms.gather_nodes(entries)
+        self._held = (list(entries), self._stamp.count, found)
+        return found
+
+
+class EmitterSaid:
+    """What a ``ParticleEmitter`` says of itself at each step, kept while what it is made from is as it was.
+
+    The pose (where the emitter is, and which way it throws) is made from the world matrix of its path, which is one object while the
+    path stays where it is, and from its ``direction``.  The look (what its particles are drawn as) is made from the emitter's fields:
+    a :class:`~OpenGLContext.passes.webgpuwatch.Stamp` counts the sets of any of them, and a field edited in place without being set
+    is not seen.
+    """
+
+    def __init__(self, emitter: Any, changes: webgpuwatch.Changes) -> None:
+        self._emitter = emitter
+        self._stamp = changes.stamp()
+        self._stamp.watch([emitter])
+        self._posed: Optional[tuple[Any, tuple, tuple[np.ndarray, Optional[np.ndarray]]]] = None
+        self._looked: Optional[tuple[int, ParticleLook]] = None
+
+    def pose(self, path: Any) -> tuple[np.ndarray, Optional[np.ndarray]]:
+        """The emitter's origin and direction in the frame its particles live in, for the system at the end of ``path``."""
+        emitter = self._emitter
+        matrix = path.transformMatrix() if emitter.worldSpace else None
+        direction = () if matrix is None else tuple(emitter.direction)
+        held = self._posed
+        if held is None or held[0] is not matrix or held[1] != direction:
+            held = self._posed = (matrix, direction, emitter._pose(SimpleNamespace(renderPath=path)))
+        return held[2]
+
+    def look(self) -> ParticleLook:
+        """The emitter's :class:`ParticleLook`."""
+        held = self._looked
+        if held is None or held[0] != self._stamp.count:
+            held = self._looked = (self._stamp.count, self._emitter.look())
+        return held[1]
 
 
 class _Picture:
@@ -101,24 +177,29 @@ class ParticleDrawer(NodeDrawer):
         self._picture: Optional[_Picture] = None
         #: The look-bound bytes of the block and what they were made from.
         self._parts: Optional[tuple[tuple, tuple[bytes, bytes, bytes, bytes]]] = None
+        #: The look, the size and the count of lights ``_parts`` was last checked against, which a look that is the same object needs no key for.
+        self._parts_of: Optional[tuple[ParticleLook, tuple[int, int], int]] = None
         self._blank: Optional[_Picture] = None
+        #: What the node says each step, kept; only an emitter's pose and look are made from what can be watched.
+        self._said = EmitterSaid(node, shared.changes) if hasattr(node, '_advance') and shared.changes is not None else None
 
     # -- what the two kinds of node say ------------------------------------------------
     def stepped(self, frame: NodeFrame, path: Any) -> tuple[Optional[np.ndarray], ParticleLook, np.ndarray, Any]:
         """The system's rows, its look, the view its particles are placed by, and the texture node or path (None for none), after a step."""
         node = self.node
         if hasattr(node, '_advance'):
-            mode = SimpleNamespace(renderPath=path)
-            origin, direction = node._pose(mode)
-            world = node._worldMatrix(mode) if node.worldSpace else None
+            said = self._said
+            origin, direction = said.pose(path) if said else node._pose(SimpleNamespace(renderPath=path))
+            world = node._worldMatrix(SimpleNamespace(renderPath=path)) if node.worldSpace else None
             node._advance(origin, direction, world)
             self._steps += 1
+            look = said.look() if said else node.look()
             if not node.pool.live:
-                return None, node.look(), frame.model_view, None
+                return None, look, frame.model_view, None
             ramp = node.colorRampAt()
             rows = node.pool.instances(colors=ramp.at(node.pool.life_fraction()) if ramp else None)
             view = frame.model_view if node.worldSpace else np.asarray(path.transformMatrix(), np.float64) @ frame.model_view
-            return rows, node.look(), view, node.texture or None
+            return rows, look, view, node.texture or None
         from OpenGLContext.events import systemtime
 
         node.advance(systemtime.systemTime())
@@ -207,10 +288,13 @@ class ParticleDrawer(NodeDrawer):
         lights = frame.shared('particle-lights', lambda: b''.join(
             record.pack() for record in list(frame.lights)[:webgpuscene.LAYER_LIGHTS]).ljust(webgpuscene.LAYER_LIGHTS * 96, b'\0'))
         used = min(len(frame.lights), webgpuscene.LAYER_LIGHTS)
-        key = self.look_key(look, frame.size, used)
-        if self._parts is None or self._parts[0] != key:
-            self._parts = (key, self.look_parts(look, frame.size, used))
-        plain, textures, lit, held = self._parts[1]
+        made = self._parts_of
+        if made is None or made[0] is not look or made[1] != frame.size or made[2] != used:
+            key = self.look_key(look, frame.size, used)
+            if self._parts is None or self._parts[0] != key:
+                self._parts = (key, self.look_parts(look, frame.size, used))
+            self._parts_of = (look, frame.size, used)
+        plain, textures, lit, held = cast(tuple, self._parts)[1]
         rows = textures if textured else plain
         clip = frame.shared('particle-clip', lambda: webgpuscene.matrix_bytes(frame.clip))
         if view is frame.model_view:
@@ -221,7 +305,8 @@ class ParticleDrawer(NodeDrawer):
             clips = self.clip_rows(frame, path).tobytes()
         else:
             clips = frame.shared('particle-no-clips', lambda: self.clip_rows(frame, None).tobytes())
-        return matrices[0] + clip + rows + matrices[1] + lit + clips + held + lights
+        block: bytes = matrices[0] + clip + rows + matrices[1] + lit + clips + held + lights
+        return block
 
     @staticmethod
     def normal_bytes(view: np.ndarray) -> bytes:

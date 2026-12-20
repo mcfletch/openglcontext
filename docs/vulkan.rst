@@ -800,9 +800,17 @@ decides, and the log says why once.
   search sees whatever of them is in view.
 * Alpha-masked meshes occlude as their thinned copies do (:ref:`vulkan-foliage-rays`): the share of their cards that the picture's alpha keeps, whole.
 
+``rayTracedOcclusionShare`` 2 (``OPENGLCONTEXT_RAY_OCCLUSION_SHARE=2``) traces half the pixels of the half-size target a frame, in a
+checkerboard that swaps each frame; a thread traces one pixel of a pair side by side in a row. The filter fills a pixel the frame does not
+trace from the pixels about it and the frames before, and holds the frame before to the rays of the 5 by 5 pixels about a pixel rather than
+the 3 by 3. A pixel's rays follow the sequence they follow at 1, one for each frame the pixel traces, and a still view settles to the
+picture of 1 (``tests/unit/test_vulkan_ray_occlusion.py``). A narrow face seen at a slant, a few pixels of the half-size target across,
+keeps more grain. The quality ladder's ``shared`` rung sets it (:ref:`vulkan-quality-ladder`).
+
 On a Radeon 8060S at 1920 by 1080, in a street of the ``opengl_towns`` fantasy
 city, the rays take 2.2 ms of the graphics card's time a frame and their filter
-1.2 ms.
+1.2 ms. In the lane of the hero town at 1920 by 1080, the rays take 0.82 to 0.99 ms at a share of 1 and 0.49 to 0.55 ms at 2,
+and at the hearth 0.55 ms and 0.30 ms.
 
 .. _vulkan-volumetric-fog:
 
@@ -989,8 +997,15 @@ A scene that wants shafts near the ground and a clear distance gives its Fog an 
 Of the 16 lights that scatter, the point and spot lights whose visibility is not read, at most eight, are the halo lights: they are not in the grid, and
 the apply pass integrates their scattering along each view ray at the pixel's own resolution. The integral takes 8 samples
 at equal steps of the angle the light sees along the ray, where the integrand is smoothest, over the part of the ray inside the
-cone of a spot light (ray against cone, solved exactly); the radiance at each is the light's intensity with its distance, range and
-cone attenuation. The glow about a lamp and the wedge of a headlamp are then as sharp as the pixels, with no noise, where a grid cell
+cone of a spot light (ray against cone, solved exactly) and within the light's reach, the smaller of its ``radius`` and its range
+where it has either (ray against sphere); the radiance at each is the light's intensity with its distance, range and
+cone attenuation. A ray that passes a lamp outside its reach takes no samples for it, so a lamp costs only the pixels whose rays
+cross its sphere. The integral is taken for one pixel of each 2 by 2 block (``webgpufog.HALO_SCALE``), with the distance its ray
+ends at, and the composite takes each pixel's halo from the four blocks about it, of those whose rays end within 5% of the pixel's
+own distance, or from the one that ends nearest where none does: a glow across a surface is interpolated, and a glow beside an
+edge is taken from the same side of the edge. In the hero town at 1920 by 1080 on a Radeon 8060S, with eight lamps of 9 metres,
+the halos and the composite take 0.39 ms in the lane and 0.54 ms by the hearth, where the whole ray at every pixel takes 1.16
+and 1.40 ms. The glow about a lamp and the wedge of a headlamp are then as sharp as the pixels, with no noise, where a grid cell
 of 12 pixels at 1080p gives a blocky halo. A light whose visibility is read stays in the grid: a traced ray where the frame traces
 its shadows (the first four lights that cast, and sampled lights), or the shadow map of a lamp that casts where it does not, and a
 directional light, whose shafts through a gap between shapes are the grid's, shadowed.
@@ -1490,7 +1505,10 @@ Streamed worlds
 A tile that a loader thread primes has its pictures decoded and digested and its
 static meshes packed and bounded on that thread
 (``passes/webgpuprepare.py``), so the frame that first draws it makes the
-device's buffers and textures from what is ready. Vulkan fills a texture's mip
+device's buffers and textures from what is ready. The uniform factors of a
+``PhysicalMaterial`` (``webgpuprepare.factors_of``) are made there too, once for
+the material node whichever shapes share it, and kept until a field of the
+material or of a node it holds is set. Vulkan fills a texture's mip
 levels on the device. A mesh a loader marks ``unique`` is not compared with
 others for one to share.
 
@@ -1529,7 +1547,7 @@ long as the rest, up to 250 ms (``LOADING_STRETCH`` times the slice).  A glTF sc
 of its own, is drawn in under half a minute.
 
 In the loading phase, worker threads (``webgpuprepare.Ahead``, up to four) decode and digest the pictures of 128 by 128 texels or more
-(``LARGE_PICTURE``), and pack and bound the static meshes of 4,096 vertices or more (``LARGE_MESH``).  Half of each slice, at most, goes to
+(``LARGE_PICTURE``) and count the alpha values of those with a non-opaque texel (the histogram the ray tracer's alpha test reads), and pack and bound the static meshes of 4,096 vertices or more (``LARGE_MESH``).  Half of each slice, at most, goes to
 asking the shapes what they read.  A frame builds a shape when its pictures and triangles are ready: it waits for the first shape it makes,
 and for the others only while its slice lasts.  Smaller meshes and pictures are read by the frame, which takes it no longer than handing
 them over would.
@@ -1597,6 +1615,7 @@ of one is a single caster of a map, recorded with the other single casters, and 
 the mirrors among the shapes (``scene_mirrors``) are kept while the shapes and paths are the objects of the frame before.
 A kept walk asks the ``Switch`` and ``LOD`` nodes in it what they render only after one of them announced a change of choice
 (``SWITCH_CHANGE_SIGNAL``), and asks any other node that chooses its children each frame; a scene of hundreds of ``LOD`` nodes costs no per-node call on a frame in which none changed.
+The nodes that announced since the walk was last current are the ones asked: the walk remembers the senders of the last 4096 announcements, and asks every node it holds where more than that were made since.
 
 A view's walk of its shapes is kept while nothing the store's shapes are drawn from changes
 (:ref:`vulkan-build-pace`), crowds drawn from their columns among them: a frame asks the shapes that are not in the store or a
@@ -1711,7 +1730,8 @@ A frame starts on the ``full`` rung. Each rung below it changes what the one abo
      - 1.00
    * - ``shared``
      - ``sampleLightsShare`` 2 and ``sampleLightsNearest`` (:ref:`vulkan-light-selection`), ``rayTracedReflectionShare`` 2
-       (:ref:`vulkan-ray-reflections`), ``volumetricFogHaloLights`` 4 (:ref:`vulkan-fog-halos`).
+       (:ref:`vulkan-ray-reflections`), ``rayTracedOcclusionShare`` 2 (:ref:`vulkan-ray-occlusion`), ``volumetricFogHaloLights`` 4
+       (:ref:`vulkan-fog-halos`).
      - 0.82
    * - ``coarse``
      - The above and ``litShadingRate`` ``'2x1'`` (:ref:`vulkan-shading-rate`).
@@ -1727,14 +1747,17 @@ The ladder predicts a climb by the times beside ``full``. They are from ``oglc-s
 at ``full`` differ by 0.9. The ``distant`` rung's time is from the same view at 1920 by 1080 with no ray queries, fog or weather on
 the 8060S, where merging took a frame from 9.8 to 6.9 ms.
 
-The target is 15 ms of GPU time, a 60 Hz frame with 1.7 ms to spare. An application sets another on the pass, and ``dynamicResolution``
-follows it:
+The target is 15 ms of GPU time, a 60 Hz frame with 1.7 ms to spare. ``qualityTarget`` (``OPENGLCONTEXT_QUALITY_TARGET_MS``, milliseconds,
+1 to 1000) sets another, and ``dynamicResolution`` follows it:
 
 .. code-block:: python
 
-   from OpenGLContext.passes.renderpass import webgpu_pass
+   ContextDefinition(api='vulkan', qualityLadder=True, qualityTarget=10.0)
 
-   webgpu_pass(context).quality_ladder.target_milliseconds = 30.0
+A ladder spends the GPU time a change saves: a frame that takes 12 ms under a 15 ms target climbs a rung until it takes 13 to 15. A measurement
+of a change to the GPU cost of a frame therefore pins the rung, with a ``qualityTarget`` that no frame reaches (100), or reports the GPU time
+beside the rung the frame was drawn on. ``webgpu_pass(context).quality_ladder.target_milliseconds`` sets the target on a running pass
+and outranks the field.
 
 * A frame is timed on the GPU from its first command to its last. A time arrives two or three frames after the frame it is of.
 * 6 times in a row over the target move the ladder down, to the first rung whose predicted time fits.
@@ -1989,8 +2012,10 @@ and samplers, a top level structure its bottom levels) and the last submission t
   an acceleration structure's build.
 * A submission holds what its commands name. A command that binds a buffer, image, pipeline or descriptor set that the
   frame's ``kept`` list (or what a kept bind group names) does not hold raises ``LifetimeError`` at the submit.
-  A submission the caller waits for at once (``read_texture``, the tracer's ``render``) holds nothing and is not
-  checked.
+  Each frame is held to its own ``kept`` list, and the uploads that run ahead of it to what they keep and the staging
+  they read: a buffer that the uploads of the same submission keep (a buffer the host writes by a copy, on a device
+  whose memory the host cannot reach) is not held for a frame that names it. A submission the caller waits for at once
+  (``read_texture``, the tracer's ``render``) holds nothing and is not checked.
 
 The commands are seen where they are recorded: the audit wraps ``vkCmdBindPipeline``,
 ``vkCmdBindDescriptorSets``, ``vkCmdBindVertexBuffers``, ``vkCmdBindIndexBuffer``, the indirect draws and
@@ -2151,7 +2176,7 @@ the bus, so its buffers are placed by use (:mod:`~OpenGLContext.backends.vulkan.
      - ``Buffer.write`` is a copy from staging memory that runs ahead of the next submission; ``Buffer.read`` copies the bytes out and waits
    * - uniform buffers, and any buffer made with ``hint=BufferHint.STREAM`` or ``DYNAMIC``
      - device-local and host-visible where the window of the host onto the VRAM is at least 1 GiB (resizable BAR), device-local otherwise
-     - in place while no submission uses it, by a copy otherwise
+     - in place while no submission uses it, by a copy otherwise; by a copy always where the memory is not host-visible
    * - the source of a copy (staging)
      - host-visible, coherent, not device-local
      - in place
@@ -2162,6 +2187,15 @@ the bus, so its buffers are placed by use (:mod:`~OpenGLContext.backends.vulkan.
 ``OPENGLCONTEXT_VULKAN_PLACEMENT`` (or ``VulkanDevice.create(placement=...)``) is ``auto`` (the device's type decides),
 ``discrete`` or ``unified``. ``discrete`` on a device that shares its memory runs the copies a discrete GPU needs, with the
 validation layer to watch them, whatever the memory types are.
+
+``OPENGLCONTEXT_VULKAN_MEMORY`` (or ``VulkanDevice.create(memory=...)``) goes further and gives the device the memory types of
+a discrete card to place its buffers among: ``window`` is a card whose window onto the VRAM is 256 MiB (a stream buffer is in
+VRAM the host cannot reach), ``resizable`` one whose window is the VRAM
+(:data:`~OpenGLContext.backends.vulkan.placement.LAYOUTS`; a ``MemoryLayout`` made by hand is also taken). Each memory type of
+the layout is allocated from a type of the device that the host reaches as the layout's type says it does, and is mapped only
+where the layout's type is host-visible, so a device that shares its memory with the host runs the paths of a card that does
+not, and an ``auto`` placement is ``discrete``. The suite's tests of buffers and of the audit run on the device's own memory and
+on each layout (``glcontext.VULKAN_MEMORY``).
 
 :py:class:`~OpenGLContext.backends.vulkan.raytracing.RayTracer` traces meshes
 of your own into a storage texture:

@@ -655,13 +655,12 @@ thirty frames in a row, and the walk is timed by the wall clock as a player's
 is. The viewer records the marks ``walk-start`` (``length``, ``speed``,
 ``seconds``) and ``walk-end`` in the session telemetry
 (:doc:`telemetry`), which bound the frames a report judges.
-A streamed dataset that has loaded every tile it asked for, for thirty frames, has what the
-program then holds collected once and put out of the garbage collector's reach
-(:mod:`OpenGLContext.gcpacing`; the mark ``gc-frozen``), since a full collection
-of a loaded world is a quarter of a second in a frame; the walk starts after it. The collector's thresholds are raised then too
-(``gcpacing.pace()``: 2000, 10 and 1000 in place of 700, 10 and 10), so a full collection of what streams in afterwards is rare, and
-the interpreter is handed between threads every half millisecond in place of every five (``gcpacing.switch_often()``), so the frame
-loop is not kept waiting by a worker thread that is computing. A program
+The collector's thresholds are raised from the viewer's first frame (``gcpacing.pace()``: 2000, 10 and 1000 in place of 700, 10 and 10),
+so the heap that a world grows while it loads is not scanned in full each time it has grown by a quarter. A streamed dataset that has
+loaded every tile it asked for, for thirty frames, has what the program then holds collected once and put out of the garbage collector's
+reach (:class:`~OpenGLContext.gcpacing.Settling`; the mark ``gc-frozen``), since a full collection of a loaded world is a quarter of a
+second in a frame; the walk starts after it. The interpreter is handed between threads every half millisecond in place of every five
+(``gcpacing.switch_often()``) then too, so the frame loop is not kept waiting by a worker thread that is computing. A program
 that is not the viewer makes its world in a ``with pacing.loading():`` block of a ``gcpacing.Pacing()``, which runs it with the
 collector off and freezes what it holds as it ends, and calls ``pacing.frame(ready)`` once a frame, which freezes the objects the
 first frames make (the device pass's statics and textures) on the 120th frame in a row that was ``ready`` (``not context.wantsMoreFrames()``)

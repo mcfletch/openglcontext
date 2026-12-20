@@ -8,6 +8,7 @@
 mod boxes;
 mod lights;
 mod lod;
+mod particles;
 mod record;
 mod shadow;
 mod walkers;
@@ -25,7 +26,7 @@ const HEAD: usize = 32;
 
 /// The interface the engine calls (`OpenGLContext.nativecore.INTERFACE`): raised, here and there together, whenever a
 /// function of this module changes its arguments or its answer, so the engine refuses a core built from older sources.
-const INTERFACE: u32 = 1;
+const INTERFACE: u32 = 2;
 
 #[pyfunction]
 fn version() -> &'static str {
@@ -281,6 +282,7 @@ fn opengl_render_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     boxes::register(m)?;
     lights::register(m)?;
     lod::register(m)?;
+    particles::register(m)?;
     shadow::register(m)?;
     walkers::register(m)?;
     Ok(())

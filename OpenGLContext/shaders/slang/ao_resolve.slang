@@ -1,6 +1,7 @@
 // The traced occlusion of a frame filtered and accumulated (passes/webgpurayocclusion.py), at the rays' size.  Each pixel
 // takes its neighbours weighted by their distance, depth and normal, which it reads from rt_gi_guide.slang's texture, and the
-// result is blended with the frame before, found where the surface was.
+// result is blended with the frame before, found where the surface was.  A pixel the trace left out this frame (rtao.slang's
+// checkerboard) holds three zeros, which no traced bent normal encodes to, and is filled from the others.
 //
 // Pixels are counted from the bottom as _gbuffer_view.slang says.
 //
@@ -57,26 +58,36 @@ float4 resolve_fragment(Screen input) : SV_Target {
     int2 pixel = int2(int(input.clip.x), limit.y - int(input.clip.y));
     float4 own = traced.Load(int3(pixel.x, limit.y - pixel.y, 0));
     float4 here = guide.Load(int3(pixel.x, limit.y - pixel.y, 0));
-    if (here.w <= 0.0) return own;
+    if (here.w <= 0.0) return all(own.rgb == float3(0.0)) ? float4(0.5, 0.5, 1.0, 1.0) : own;
     float3 n = here.xyz;
     float z = here.w;
     float3 p = eye_point(pixel, z);
 
     float4 sum = float4(0.0);
     float total = 0.0;
+    // The rays of the 3 x 3 pixels about this one, and of the 5 x 5, which the frame before is held to where a checkerboard left half
+    // of them out: the 3 x 3 then holds four or five rays, too few to say how far the frame before may stray.
     float4 mean = float4(0.0);
     float4 moment = float4(0.0);
     float near = 0.0;
+    float4 wider_mean = float4(0.0);
+    float4 wider_moment = float4(0.0);
+    float wider = 0.0;
+    bool left_out = false;
     for (int dy = -REACH; dy <= REACH; dy++) {
         for (int dx = -REACH; dx <= REACH; dx++) {
             int2 at = clamp(pixel + int2(dx, dy), int2(0), limit);
             float4 other = guide.Load(int3(at.x, limit.y - at.y, 0));
             if (other.w <= 0.0) continue;
+            float4 found = traced.Load(int3(at.x, limit.y - at.y, 0));
+            if (all(found.rgb == float3(0.0))) {
+                left_out = true;
+                continue;
+            }
             // The distance of the other surface from this one's plane, so that a floor seen at a slant is one surface.
             float off_plane = abs(dot(eye_point(at, other.w) - p, n));
             float weight = exp(-float(dx * dx + dy * dy) / 8.0) * exp(-off_plane / (0.01 * z + 0.01))
                            * pow(max(dot(n, other.xyz), 0.0), 16.0) + 1e-6;
-            float4 found = traced.Load(int3(at.x, limit.y - at.y, 0));
             sum += weight * found;
             total += weight;
             if (abs(dx) <= 1 && abs(dy) <= 1) {
@@ -84,9 +95,19 @@ float4 resolve_fragment(Screen input) : SV_Target {
                 moment += found * found;
                 near += 1.0;
             }
+            if (abs(dx) <= 2 && abs(dy) <= 2) {
+                wider_mean += found;
+                wider_moment += found * found;
+                wider += 1.0;
+            }
         }
     }
     float4 filtered = sum / max(total, 1e-6);
+    if (left_out) {
+        mean = wider_mean;
+        moment = wider_moment;
+        near = wider;
+    }
     mean = mean / max(near, 1.0);
 
     float4 before = mul(resolve.eye_to_previous, float4(p, 1.0));
@@ -97,7 +118,7 @@ float4 resolve_fragment(Screen input) : SV_Target {
     if (resolve.history.x > 0.5 && before.w > 0.0 && all(previous_uv >= float2(0.0)) && all(previous_uv <= float2(1.0))
         && same_surface(before_uv, before.w)) {
         float4 earlier = previous.SampleLevel(linear_sampler, before_uv, 0.0);
-        // The frame before is held to the mean and spread of the 3 x 3 rays about the pixel: what the surface has changed to is what they say.
+        // The frame before is held to the mean and spread of the rays about the pixel: what the surface has changed to is what they say.
         float4 spread = HISTORY_SIGMAS * sqrt(max(moment / max(near, 1.0) - mean * mean, float4(0.0))) + 0.02;
         earlier = clamp(earlier, mean - spread, mean + spread);
         filtered = rounded_for_half(lerp(earlier, filtered, resolve.history.y), uint2(pixel), uint(resolve.sizes.z));

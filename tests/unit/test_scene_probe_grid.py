@@ -3,10 +3,16 @@ import numpy as np
 import pytest
 
 from OpenGLContext import contextdefinition, renderoptions
-from OpenGLContext.passes import scenegrid
+from OpenGLContext.passes import probegridbake, scenegrid
 from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, Shape, Transform, Viewpoint
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
+
+
+@pytest.fixture(autouse=True)
+def captures_at_the_rate_asked(monkeypatch):
+    """What a capture costs on a software rasteriser does not set how many a frame takes."""
+    monkeypatch.setattr(probegridbake, 'CAPTURE_BUDGET', 1e9)
 
 
 def test_a_room_takes_probes_at_the_spacing_inside_its_walls():

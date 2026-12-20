@@ -25,7 +25,7 @@ from vrml.vrml97 import nodetypes
 
 from OpenGLContext.scenegraph.switch import SWITCH_CHANGE_SIGNAL
 
-__all__ = ['Changes', 'StaticHolder']
+__all__ = ['Changes', 'StaticHolder', 'Stamp']
 
 
 def _sets_a_value(signal: Any) -> bool:
@@ -34,6 +34,32 @@ def _sets_a_value(signal: Any) -> bool:
 
 
 _VALUE_SIGNALS = frozenset({'set', 'del', 'route'})
+
+
+class Stamp:
+    """A count of the signals sent by the nodes of the paths it watches.
+
+    Work that is made from where some nodes stand and what their fields say (the levels of the LOD nodes of a scene, the zones' places) is the same
+    while the count is.  A signal of any kind counts, as a transform's field set and a zone's do, but for a node that chose another child
+    (``SWITCH_CHANGE_SIGNAL``), which changes no place and no field.  A stamp is made by :meth:`Changes.stamp`, which hands every signal to it.
+    """
+
+    def __init__(self) -> None:
+        self.count = 0
+        # Ids, as in Changes: a node that has gone leaves its id, which a node made later may take, and a signal from that one is then counted for nothing.
+        self._ids: set[int] = set()
+
+    def watch_path(self, path: Iterable[Any]) -> None:
+        """Count the signals of the nodes of ``path``, the last among them."""
+        self._ids.update(id(node) for node in path)
+
+    def watch(self, nodes: Iterable[Any]) -> None:
+        """Count the signals of ``nodes``."""
+        self._ids.update(id(node) for node in nodes)
+
+    def forget(self) -> None:
+        """Count the signals of no node; the paths are watched again by :meth:`watch_path`."""
+        self._ids.clear()
 
 
 class Changes:
@@ -49,6 +75,7 @@ class Changes:
         self._ids: set[int] = set()
         self._placing: set[int] = set()
         self._moved: weakref.WeakSet[Any] = weakref.WeakSet()
+        self._stamps: weakref.WeakSet[Stamp] = weakref.WeakSet()
         # A tap is called with the signal and the sender and no argument matching, which a receiver of every signal pays on each one; a
         # pydispatcher without taps connects it.
         tap = getattr(dispatcher, 'tap', None)
@@ -56,6 +83,12 @@ class Changes:
             tap(self._signal)
         else:
             dispatcher.connect(self._signal, signal=dispatcher.Any, sender=dispatcher.Any)
+
+    def stamp(self) -> Stamp:
+        """A new :class:`Stamp`, which counts the signals of the paths it is told to watch for as long as the caller holds it."""
+        made = Stamp()
+        self._stamps.add(made)
+        return made
 
     def watch(self, nodes: Iterable[Any]) -> None:
         """Count the signals ``nodes`` send."""
@@ -80,6 +113,10 @@ class Changes:
 
     def _signal(self, signal: Any = None, sender: Any = None, **_named: Any) -> None:
         ident = id(sender)
+        if self._stamps and signal != SWITCH_CHANGE_SIGNAL:
+            for stamp in self._stamps:
+                if ident in stamp._ids:  # noqa: SLF001 the stamp's own set, read by the tap that feeds it
+                    stamp.count += 1
         if ident not in self._ids or signal == SWITCH_CHANGE_SIGNAL:
             return
         if ident in self._placing and _sets_a_value(signal):

@@ -8,16 +8,15 @@ pytest.importorskip('OpenGL.vk')
 from OpenGLContext.backends.vulkan import submission  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
 from OpenGLContext.render.device import BufferUsage  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
+from OpenGLContext.testing.glcontext import VULKAN_MEMORY, vulkan_memory_id, vulkan_unavailable  # noqa: E402 after the skip
 
 
-@pytest.fixture(scope='module')
-def shared():
+@pytest.fixture(scope='module', params=VULKAN_MEMORY, ids=vulkan_memory_id)
+def shared(request):
     reason = vulkan_unavailable()
     if reason:
         pytest.skip(reason)
-    # Buffers the host reads directly: on a device with memory of its own a read is a copy, and a submission of its own.
-    made = VulkanDevice.create(validation=True, placement='unified')
+    made = VulkanDevice.create(validation=True, memory=request.param)
     yield made
     made.close()
 
@@ -52,10 +51,12 @@ def test_it_is_not_submitted_by_itself_and_runs_between_the_writes_around_it(dev
     copied(device, source, second)
     source.write(word(3))
     assert device.timeline.submitted == before
+    # One submission holds both frames and the writes between them; a read of a buffer the host cannot reach is a submission of its own.
+    device.timeline.wait_all()
+    assert device.timeline.submitted == before + 1
     assert first.read(4) == word(1)
     assert second.read(4) == word(2)
     assert source.read(4) == word(3)
-    assert device.timeline.submitted == before + 1
 
 
 def test_a_frame_submitted_after_it_reads_what_it_wrote(device):

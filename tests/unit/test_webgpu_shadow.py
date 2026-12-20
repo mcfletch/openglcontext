@@ -126,6 +126,26 @@ class TestWhichLightsCast:
         plan, _ = planned(floor_and_sphere(*lights))
         assert len(plan.slots) == webgpushadow.MAX_SHADOW_LIGHTS
 
+    def test_the_lights_named_as_casting_are_the_only_ones_asked(self, monkeypatch):
+        lights = [basenodes.PointLight(location=(1, 1, 1), shadows=False) for _ in range(30)] + [SUN(), SPOT()]
+        scene = floor_and_sphere(*lights)
+        walked = webgpuscene.walk(scene)
+        view = np.identity(4)
+        view[3, 2] = -8.0
+        projection = np.asarray(shadowmath.perspective_matrix(0.8, 1.0, 0.1, 100.0), dtype='d')
+        lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), view)) for node, path in walked.lights]
+        casters = webgpushadow.caster_records(walked.shapes, Mode())
+        asked = []
+        real = webgpushadow._casts
+        monkeypatch.setattr(webgpushadow, '_casts', lambda light: asked.append(light) or real(light))
+        every = webgpushadow.plan_shadows(lamps, casters, view, projection)
+        assert len(asked) == len(lamps)
+        asked.clear()
+        named = webgpushadow.plan_shadows(lamps, casters, view, projection, candidates=(30, 31))
+        assert asked == []
+        assert [(s.light_index, s.kind) for s in named.slots] == [(s.light_index, s.kind) for s in every.slots] == [
+            (30, webgpushadow.KIND_DIRECTIONAL), (31, webgpushadow.KIND_SPOT)]
+
     def test_a_scene_with_nothing_to_cast_has_no_maps(self):
         plan, _ = planned([SUN()])
         assert plan.slots == []

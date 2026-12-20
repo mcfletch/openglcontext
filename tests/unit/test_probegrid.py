@@ -602,6 +602,45 @@ def test_baking_a_capture_refuses_arrays_of_different_sizes():
         probegrid.bake_capture(np.zeros((6, 8, 8, 3)), np.zeros((6, 16, 16)))
 
 
+# What a capture's size fixes -------------------------------------------------------------------------
+
+def reference_projection(radiance, distances):
+    """The coefficients and the visibility record of a cube by their definitions, texel by texel."""
+    size = distances.shape[1]
+    directions = np.stack([imagebasedlight.face_directions(face, size) for face in range(6)])
+    angles = probegrid.texel_solid_angles(size)
+    coefficients = np.zeros((9, 3))
+    for face in range(6):
+        coefficients += np.einsum('rci,rcn->in', probegrid.sh_basis(directions[face]) * angles[..., None], radiance[face])
+    tile = probegrid._tile_directions().reshape(-1, 3)
+    weights = np.maximum(tile @ directions.reshape(-1, 3).T, 0.0) ** 50.0 * np.tile(angles.reshape(-1), 6)
+    flat = distances.reshape(-1)
+    mean = (weights @ flat) / weights.sum(axis=1)
+    second = (weights @ (flat * flat)) / weights.sum(axis=1)
+    return coefficients, np.stack([mean, second], axis=-1).reshape(6, 6, 2)
+
+
+def test_a_capture_projects_to_what_its_definition_gives():
+    rng = np.random.default_rng(5)
+    radiance = rng.uniform(0.0, 4.0, (6, 16, 16, 3))
+    distances = rng.uniform(0.5, 9.0, (6, 16, 16))
+    coefficients, record = reference_projection(radiance, distances)
+    assert probegrid.project_cube(radiance) == pytest.approx(coefficients, rel=1e-9, abs=1e-12)
+    assert probegrid.project_visibility(distances) == pytest.approx(record, rel=1e-9, abs=1e-12)
+
+
+def test_a_second_capture_of_a_size_makes_none_of_what_the_size_fixes(monkeypatch):
+    """The directions, solid angles and weights of a cube depend on its size alone, so a probe after the first of its size only reads them."""
+    radiance, distances = np.ones((6, 16, 16, 3)), np.full((6, 16, 16), 2.0)
+    probegrid.bake_capture(radiance, distances)
+    made = []
+    for owner, name in ((imagebasedlight, 'face_directions'), (probegrid, 'texel_solid_angles'), (probegrid, '_tile_directions')):
+        held = getattr(owner, name)
+        monkeypatch.setattr(owner, name, lambda *args, _held=held, _name=name, **named: made.append(_name) or _held(*args, **named))
+    probegrid.bake_capture(radiance, distances)
+    assert made == []
+
+
 # Probe normalisation ----------------------------------------------------------------------------------
 
 def test_a_grid_as_bright_as_the_probe_or_brighter_leaves_the_reflection_alone():
@@ -670,3 +709,37 @@ def test_a_probe_in_a_closed_room_is_not_buried():
 def test_with_nothing_about_no_probe_is_buried():
     found = probegrid.buried_probes(np.zeros((2, 3)), np.zeros((0, 3, 3)), np.zeros((0, 3)), reach=20.0)
     assert found.tolist() == [False, False]
+
+
+def test_probes_counted_captured_are_not_wanted_until_they_age():
+    grid, plan = schedule(per_frame=3, max_age=4)
+    plan.captured([0, 1, 2])
+    assert plan.batch(camera=(0.1, 0.0, 0.0)) == [3, 4, 5]
+    plan.captured(range(6, 10))
+    assert plan.pending == 0
+
+
+def test_a_capture_does_not_leave_threads_spinning_after_it():
+    """A matrix product of this size wakes the BLAS threads, which then spin and use a core each for as long as captures keep coming."""
+    import time
+    faces = np.random.default_rng(1).random((6, 64, 64, 3), dtype='f4')
+    distances = np.random.default_rng(2).random((6, 64, 64), dtype='f4') * 5.0
+    probegrid.bake_capture(faces, distances)
+    cpu, wall = time.process_time(), time.perf_counter()
+    for _ in range(20):
+        probegrid.bake_capture(faces, distances)
+        time.sleep(0.05)
+    assert (time.process_time() - cpu) / (time.perf_counter() - wall) < 1.5
+
+
+def test_a_batch_may_be_cut_short_of_the_budget_and_never_to_nothing():
+    grid, plan = schedule(per_frame=3)
+    assert plan.batch(camera=(0.1, 0.0, 0.0), limit=1) == [0]
+    assert plan.batch(camera=(0.1, 0.0, 0.0), limit=0) == [1]
+    assert plan.batch(camera=(0.1, 0.0, 0.0), limit=9) == [2, 3, 4]
+
+
+def test_probes_never_captured_come_before_those_that_are_only_due_by_their_age():
+    grid, plan = schedule(per_frame=1, max_age=2)
+    first = [plan.batch(camera=(0.0, 0.0, 0.0))[0] for _ in range(10)]
+    assert first == list(range(10))

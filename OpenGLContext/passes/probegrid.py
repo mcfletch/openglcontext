@@ -28,7 +28,7 @@ from __future__ import annotations
 import functools
 import math
 from collections.abc import Iterable, Sequence
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
@@ -113,9 +113,32 @@ def texel_solid_angles(size: int) -> np.ndarray:
     return angles
 
 
+@functools.lru_cache(maxsize=8)
 def cube_directions(size: int) -> np.ndarray:
-    """The unit direction at the centre of each texel of a cube, ``(6, size, size, 3)``, faces in GL order."""
-    return np.stack([imagebasedlight.face_directions(face, int(size)) for face in range(6)])
+    """The unit direction at the centre of each texel of a cube, ``(6, size, size, 3)``, faces in GL order.
+
+    The array is shared by every call with the size and is read-only.
+    """
+    found = np.stack([imagebasedlight.face_directions(face, int(size)) for face in range(6)])
+    found.setflags(write=False)
+    return found
+
+
+class _CaptureTables(NamedTuple):
+    """What a capture of one size is projected with: nothing in it depends on the capture's texels."""
+
+    #: Each texel's nine spherical-harmonic basis values times its solid angle, ``(6 N N, 9)``.
+    basis: np.ndarray
+
+
+@functools.lru_cache(maxsize=4)
+def _capture_tables(size: int) -> _CaptureTables:
+    """The tables a cube ``size`` texels on a side is projected with, made once for the size."""
+    directions = cube_directions(size).reshape(-1, 3)
+    angles = np.broadcast_to(texel_solid_angles(size), (6, size, size)).reshape(-1)
+    basis = sh_basis(directions) * angles[:, None]
+    basis.setflags(write=False)
+    return _CaptureTables(basis)
 
 
 def project_cube(faces: np.ndarray) -> np.ndarray:
@@ -125,13 +148,9 @@ def project_cube(faces: np.ndarray) -> np.ndarray:
     :func:`irradiance_coefficients` is what a probe stores.
     """
     values = np.asarray(faces, dtype='d')[..., :3]
-    size = values.shape[1]
-    weights = texel_solid_angles(size)
-    found = np.zeros((9, 3))
-    directions = cube_directions(size)
-    for face in range(6):
-        basis = sh_basis(directions[face]) * weights[..., None]
-        found += np.einsum('rci,rcn->in', basis, values[face])
+    # einsum and not a matrix product: a product this large is split across BLAS threads, which then spin for a tenth of a second
+    # after it and keep every core busy for as long as captures keep arriving.
+    found: np.ndarray = np.einsum('ni,nj->ij', _capture_tables(values.shape[1]).basis, values.reshape(-1, 3), optimize=False)
     return found
 
 
@@ -328,7 +347,10 @@ def project_visibility(distances: np.ndarray) -> np.ndarray:
     values = np.asarray(distances, dtype='d')
     flat = values.reshape(-1)
     weights = visibility_weights(values.shape[1])
-    return np.stack([weights @ flat, weights @ (flat * flat)], axis=-1).reshape(TILE_INTERIOR, TILE_INTERIOR, 2)
+    # einsum and not a matrix product, as in project_cube: a product of this size is split across BLAS threads
+    mean = np.einsum('ij,j->i', weights, flat, optimize=False)
+    second = np.einsum('ij,j->i', weights, flat * flat, optimize=False)
+    return np.stack([mean, second], axis=-1).reshape(TILE_INTERIOR, TILE_INTERIOR, 2)
 
 
 def visibility_tile(interior: np.ndarray) -> np.ndarray:
@@ -530,21 +552,32 @@ class ProbeSchedule:
         near = np.linalg.norm(self.positions - np.asarray(point, dtype='d'), axis=1) <= float(radius)
         self._dirty |= near
 
-    def batch(self, camera: Sequence[float], lights: Sequence[Sequence[float]] = ()) -> list[int]:
+    def captured(self, indices: Iterable[int]) -> None:
+        """Count the probes ``indices`` captured, as a batch counts the ones it answers."""
+        for index in indices:
+            self._dirty[int(index)] = False
+            self._age[int(index)] = 0
+
+    def batch(self, camera: Sequence[float], lights: Sequence[Sequence[float]] = (),
+              limit: Optional[int] = None) -> list[int]:
         """The probes to capture this frame, nearest first, and the frame counted.
 
         Nearness is the distance to the camera or to the nearest of ``lights``, whichever is less;
-        equal distances go to the lower index. No more than ``per_frame`` are answered, and each
-        is counted captured.
+        equal distances go to the lower index; probes wanted by :meth:`request` and probes not yet captured
+        come before those only due again by their age. No more than ``per_frame`` are answered, or ``limit``
+        where that is fewer, and each is counted captured.
         """
         self._age += 1
+        count = self.per_frame if limit is None else max(1, min(self.per_frame, int(limit)))
         wanted = np.flatnonzero(self._wanted())
         if not len(wanted):
             return []
         sources = np.atleast_2d(np.asarray([camera, *lights], dtype='d'))
         points = self.positions[wanted]
         nearest = np.min(np.linalg.norm(points[:, None, :] - sources[None, :, :], axis=2), axis=1)
-        chosen = wanted[np.lexsort((wanted, nearest))[:self.per_frame]]
+        # A probe asked for (never captured, or a light moved by it) comes before one that is only due again by its age.
+        asked = ~self._dirty[wanted]
+        chosen = wanted[np.lexsort((wanted, nearest, asked))[:count]]
         self._dirty[chosen] = False
         self._age[chosen] = 0
         return [int(i) for i in chosen]

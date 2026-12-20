@@ -1,18 +1,22 @@
 """What a population of animated people costs a frame in a lamp-lit street, on GL and on Vulkan.
 
     python tests/helpers/_crowd_street_harness.py API FIGURES [FRAMES] [lamps=60] [shadow_lamps=2] [size=1280x720]
-                                                  [figures=roster|synthetic] [slice=1] [walkers=0.6] [length=120] [profile=FILE] [capture=FILE.npy]
+                                                  [figures=roster|synthetic] [slice=1] [ladder=0] [walkers=0.6] [length=120] [profile=FILE] [capture=FILE.npy]
                                                   [levels=DIR] [level_distance=15] [without=FOG,BLOOM,...]
 
 ``API`` is ``gl`` or ``vulkan``.  The street is ``length`` metres of lane between two rows of houses, with a lamp every
 ``length / lamps`` metres on alternate sides, a moon with shadows, and ``shadow_lamps`` lamps near the camera that cast
 shadows as well.  ``FIGURES`` people stand talking or walk the lane (``walkers`` is the share that walk) in a
 :class:`~OpenGLContext.character.population.Population`, drawn from the twelve builds of the showcase's roster where they are
-generated (``figures=roster``) and from a synthetic rig of 57 joints and 4096 vertices where they are not.  The camera is
-at eye height at one end of the street, looking along it.
+generated (``figures=roster``) and from a synthetic rig of 57 joints and 4096 vertices where they are not.  The roster is the
+``.glb`` files in ``<application data>/OpenGLContext/showcase/figures``, which the showcase writes; a machine without that folder
+draws the synthetic rig, and ``figures=synthetic`` asks for it.  A walker's stride is measured from its walk clip on a humanoid
+skeleton, which the synthetic rig does not have, so its walkers take ``FIXED_STRIDE``.  The report's ``provenance`` says which
+figures were drawn and whether strides were measured.  The camera is at eye height at one end of the street, looking along it.
 
 ``slice=1`` turns on the settings of the hero town's slice view (volumetric fog, weather, bloom, temporal upscaling from half
-the size, screen-space reflections, the quality ladder), which a GL context takes the ones it has of.  ``without`` names settings of
+the size, screen-space reflections, the quality ladder), which a GL context takes the ones it has of.  ``ladder=1`` leaves the quality ladder running, at the target ``OPENGLCONTEXT_QUALITY_TARGET_MS`` names (15 ms by default), where the
+slice holds it still.  ``without`` names settings of
 that list to leave out, by the part of the variable's name after ``OPENGLCONTEXT_`` (``without=BLOOM,SSR``), so the cost of each
 shows as the difference between two runs.  A frame is
 ``Population.update`` (walkers, clips, skeletons, palettes) and ``Context.OnDraw``; ``FRAMES`` of them are timed after the
@@ -48,6 +52,8 @@ SLICE = {
     # The slice view runs the quality ladder, which moves the render scale to hold a frame time; a measurement holds it still.
     'OPENGLCONTEXT_QUALITY_LADDER': '0',
 }
+#: The ground speed in metres a second a walking clip is taken to carry a figure at where the figure has no humanoid skeleton to measure it on.
+FIXED_STRIDE = 1.3
 WARMUP = 40
 BLOCK = 10
 #: The passes of a frame whose main-thread time is reported, by API.
@@ -55,9 +61,10 @@ STAGES = {
     'gl': ('OpenGLContext.passes._flat:FlatPass.renderFrameShadows', 'OpenGLContext.passes._flat:FlatPass.gatherPaths',
            'OpenGLContext.passes._flat:FlatPass.setupViewLighting', 'OpenGLContext.passes._flat:FlatPass.shaderRenderOpaque',
            'OpenGLContext.passes._flat:FlatPass.shaderRenderTransparent'),
-    'vulkan': ('OpenGLContext.passes._flat:FlatPass.renderFrameShadows', 'OpenGLContext.passes._flat:FlatPass.gatherPaths',
-               'OpenGLContext.passes._flat:FlatPass.setupViewLighting', 'OpenGLContext.passes._flat:FlatPass.shaderRenderOpaque',
-               'OpenGLContext.passes._flat:FlatPass.shaderRenderTransparent'),
+    'vulkan': ('OpenGLContext.passes.webgpupass:WebGPUPass.draw_frame', 'OpenGLContext.passes.webgpupass:WebGPUPass.prepare',
+               'OpenGLContext.passes.webgpupass:WebGPUPass.shape_draws', 'OpenGLContext.passes.webgpupass:WebGPUPass.node_draws',
+               'OpenGLContext.passes.webgpupass:WebGPUPass.plan_shadows', 'OpenGLContext.passes.webgpupass:WebGPUPass.encode_lit_gbuffer',
+               'OpenGLContext.passes.webgpupass:WebGPUPass.encode_screen_space'),
 }
 
 
@@ -106,9 +113,11 @@ def street(options: dict[str, str]) -> list[Any]:
     return children
 
 
-def roster_documents(options: dict[str, str]) -> list[tuple[Any, Any]]:
-    """Each build's parsed glTF and the parsed glTF of its coarser level (None for no level): the showcase roster's files where
-    they are generated, else a synthetic rig.  ``levels=DIR`` names the folder of the coarser files, which are named as the roster's are."""
+def roster_documents(options: dict[str, str]) -> tuple[list[tuple[Any, Any]], str]:
+    """Each build's parsed glTF and the parsed glTF of its coarser level (None for no level), and where the builds came from.
+
+    The builds are the showcase roster's files where they are generated (``'roster'``), else a synthetic rig (``'synthetic'``).
+    ``levels=DIR`` names the folder of the coarser files, which are named as the roster's are."""
     from OpenGLContext.loaders.gltf import parse_gltf
     wanted = int(options['builds'])
     if options['figures'] == 'roster':
@@ -119,14 +128,26 @@ def roster_documents(options: dict[str, str]) -> list[tuple[Any, Any]]:
             coarse = options.get('levels', '')
             return [(parse_gltf(os.path.join(folder, name)),
                      parse_gltf(os.path.join(coarse, name)) if coarse and os.path.exists(os.path.join(coarse, name)) else None)
-                    for name in names[:wanted]]
+                    for name in names[:wanted]], 'roster'
     from helpers._crowd_asset import crowd_character_glb
-    return [(parse_gltf(crowd_character_glb(joints=57, vertices=4096, seed=11 + n)), None) for n in range(min(wanted, 3))]
+    return [(parse_gltf(crowd_character_glb(joints=57, vertices=4096, seed=11 + n)), None) for n in range(min(wanted, 3))], 'synthetic'
 
 
-def people(count: int, options: dict[str, str]) -> tuple[Any, list[Any]]:
-    """A :class:`~OpenGLContext.character.population.Population` of ``count`` people on the street, and the nodes that place them."""
-    from OpenGLContext.character import gaitmeasure, levels
+def walk_stride(model: Any, walk: str) -> tuple[float, str]:
+    """The ground speed ``walk`` carries ``model`` at, and ``'measured'`` or ``'fixed'`` for how it was found.
+
+    A model with no humanoid hips and feet to sample is given ``FIXED_STRIDE``."""
+    from OpenGLContext.character import gaitmeasure
+    humanoid = model.humanoid
+    if humanoid is None or 'hips' not in humanoid or not all(bone in humanoid for _side, bone in gaitmeasure.FEET):
+        return FIXED_STRIDE, 'fixed'
+    return gaitmeasure.measure_stride(model, walk), 'measured'
+
+
+def people(count: int, options: dict[str, str]) -> tuple[Any, list[Any], dict[str, str]]:
+    """A :class:`~OpenGLContext.character.population.Population` of ``count`` people on the street, the nodes that place them
+    and their provenance: ``figures`` is ``'roster'`` or ``'synthetic'`` and ``stride`` is ``'measured'``, ``'fixed'`` or ``'none'`` (no walkers)."""
+    from OpenGLContext.character import levels
     from OpenGLContext.character.animationlod import AnimationLOD
     from OpenGLContext.character.model import CharacterModel
     from OpenGLContext.character.population import Population
@@ -137,8 +158,9 @@ def people(count: int, options: dict[str, str]) -> tuple[Any, list[Any]]:
     rng = np.random.default_rng(int(options['seed']) + 1)
     routes = [Route([(-3.0, 0.0), (-3.0, -length)], ends='wrap', name='west'), Route([(3.0, 0.0), (3.0, -length)], ends='wrap', name='east')]
     population = Population(routes=routes, lod=AnimationLOD() if options['lod'] == '1' else None, ground=None, elevation=0.0)
-    documents = roster_documents(options)
+    documents, source = roster_documents(options)
     strides: dict[int, float] = {}
+    how: set[str] = set()
     nodes = []
     for number in range(count):
         build = number % len(documents)
@@ -155,14 +177,16 @@ def people(count: int, options: dict[str, str]) -> tuple[Any, list[Any]]:
         offset, rate = float(rng.uniform(0.0, 2.0)), float(rng.uniform(0.92, 1.08))
         if rng.uniform() < float(options['walkers']):
             if build not in strides:
-                strides[build] = gaitmeasure.measure_stride(model, walk)
+                strides[build], found = walk_stride(model, walk)
+                how.add(found)
             west = x < 0.0
             heading = math.pi if west else 0.0
             population.add_walker(model, node, 0 if west else 1, walk=walk, idle=idle, stride=strides[build], pace=float(rng.uniform(1.1, 1.5)),
                                   lane=float(rng.uniform(-0.8, 0.8)), offset=offset, rate=rate, near=(x, z), heading=heading)
         else:
             population.add_idle(model, node, idle, offset=offset, rate=rate)
-    return population, nodes
+    stride = 'none' if not how else how.pop() if len(how) == 1 else 'mixed'
+    return population, nodes, {'figures': source, 'stride': stride}
 
 
 def _synchroniser(api: str, context: Any) -> Any:
@@ -276,16 +300,30 @@ def _median(samples: list[float]) -> float:
     return round(float(np.median(samples)), 3)
 
 
+def slice_environment(options: dict[str, str]) -> dict[str, str]:
+    """The environment ``slice=1`` draws with, less the settings ``without`` names; none for ``slice=0``.
+
+    ``ladder=1`` leaves the quality ladder running, at the target ``OPENGLCONTEXT_QUALITY_TARGET_MS`` sets, where the measurement
+    otherwise holds it still.
+    """
+    if options['slice'] != '1':
+        return {}
+    environment = dict(SLICE)
+    if options.get('ladder') == '1':
+        environment['OPENGLCONTEXT_QUALITY_LADDER'] = '1'
+    for name in filter(None, options.get('without', '').split(',')):
+        environment.pop('OPENGLCONTEXT_' + name, None)
+    return environment
+
+
 def measure(api: str, figures: int, frames: int, options: dict[str, str]) -> dict[str, Any]:
     """Time ``frames`` frames of the street with ``figures`` people on ``api``; the report."""
     from OpenGLContext.character.animationlod import ViewCone
     from OpenGLContext.scenegraph.basenodes import Transform
     from OpenGLContext.testing.scenes import scene_context
     width, height = (int(v) for v in options['size'].split('x'))
-    environment = dict(SLICE) if options['slice'] == '1' else {}
-    for name in filter(None, options.get('without', '').split(',')):
-        environment.pop('OPENGLCONTEXT_' + name, None)
-    population, nodes = people(figures, options)
+    environment = slice_environment(options)
+    population, nodes, provenance = people(figures, options)
     children = street(options) + nodes
     totals = _stage_timers(api)
     update, draw, sustained = [], [], []
@@ -335,7 +373,7 @@ def measure(api: str, figures: int, frames: int, options: dict[str, str]) -> dic
         gpu = _device_name(api, context)
     report = {'api': api, 'gpu': gpu, 'figures': figures, 'lamps': int(options['lamps']), 'size': options['size'], 'frames': frames,
               'gpu_ms': _median(clock.samples) if clock.samples else None, 'update_ms': _median(update), 'draw_cpu_ms': _median(draw), 'frame_ms': _median(sustained),
-              'posed': int(population.posed), 'shapes': shapes, 'draws': draws,
+              'provenance': provenance, 'posed': int(population.posed), 'shapes': shapes, 'draws': draws,
               'stages_ms': {key: _median(values) for key, values in stages.items()}}
     return report
 

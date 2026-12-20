@@ -467,3 +467,21 @@ class TestOwnership:
         assert found['a'][2] is None, 'what was kept is dropped at the next ask'
         assert found['a'][0] is not found['b'][0]
         assert found['a'][0] is not render_state.cache()
+
+
+class TestTheCacheIsFoundWithoutAnImport:
+    def test_finding_the_cache_executes_no_import_statement(self, monkeypatch):
+        """Every draw asks for the cache, and an import statement in a function costs more where an import hook (PySide6's) is installed."""
+        import builtins
+
+        render_state.cache()
+        imports = []
+        real = builtins.__import__
+
+        def counting(name, *args, **kwargs):
+            imports.append(name)
+            return real(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, '__import__', counting)
+        render_state.cache()
+        assert imports == []

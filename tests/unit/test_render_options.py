@@ -426,6 +426,10 @@ class TestACleanRenderingEnvironment:
             # are the same either way, and a child of a run that forced the
             # copies a discrete device makes should make them too.
             'OPENGLCONTEXT_VULKAN_PLACEMENT',
+            # The memory layout of a discrete card the Vulkan device places its
+            # buffers by on any device.  The frames drawn are the same, and a
+            # child of a run made under it should make the same copies.
+            'OPENGLCONTEXT_VULKAN_MEMORY',
             # Which workarounds for a driver's faults the Vulkan device records
             # (forced on or off).  They change the commands a device records and
             # not the frames it draws, and a child process runs on the driver

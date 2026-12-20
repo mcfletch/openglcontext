@@ -4,8 +4,11 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from OpenGLContext.passes import webgpuwatch
+from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.scenegraph.nodepath import NodePath
 from OpenGLContext.scenegraph.particles import ParticleEmitter
-from OpenGLContext.scenegraph.particleswarm import SWARM_MINIMUM, Swarm, Swarms, swarms_of
+from OpenGLContext.scenegraph.particleswarm import ADDITIVE_SWARM_MINIMUM, SWARM_MINIMUM, Swarm, Swarms, swarms_of
 
 
 class Path:
@@ -49,7 +52,7 @@ class TestWhichEmittersGather:
         assert [each for each, _path in swarm._members] == emitters
 
     def test_fewer_than_the_minimum_are_drawn_each_by_itself(self):
-        given = records([flame() for _ in range(SWARM_MINIMUM - 1)])
+        given = records([flame(blending='alpha') for _ in range(SWARM_MINIMUM - 1)])
         assert Swarms().gather(given) == given
 
     def test_looks_that_differ_are_swarms_of_their_own(self):
@@ -84,6 +87,53 @@ class TestWhichEmittersGather:
         found = Swarms().gather([other] + records([flame() for _ in range(SWARM_MINIMUM)]))
         assert found[0] is other
         assert len(found) == 2
+
+    def test_a_pass_may_name_a_lower_minimum_for_additive_looks(self):
+        pair = [flame(blending='additive'), flame(blending='additive')]
+        assert ADDITIVE_SWARM_MINIMUM == len(pair)
+        assert isinstance(Swarms(additive_minimum=ADDITIVE_SWARM_MINIMUM).gather(records(pair))[0][1][5], Swarm)
+        assert len(Swarms().gather(records(pair))) == 2
+
+    def test_a_blended_look_needs_the_full_minimum_whatever_the_additive_one_is(self):
+        pair = [flame(blending='alpha'), flame(blending='alpha')]
+        given = records(pair)
+        assert Swarms(additive_minimum=ADDITIVE_SWARM_MINIMUM).gather(given) == given
+
+    def test_emitters_in_different_scopes_are_swarms_of_their_own(self):
+        emitters = [flame() for _ in range(2 * SWARM_MINIMUM)]
+        given = records(emitters)
+        scope = {pair[1][4]: index % 2 for index, pair in enumerate(given)}
+        found = Swarms().gather(given, scope=lambda path: scope[path])
+        assert len(found) == 2
+        assert sorted(len(pair[1][5]._members) for pair in found) == [SWARM_MINIMUM, SWARM_MINIMUM]
+
+    def test_an_emitter_alone_in_its_scope_is_drawn_by_itself(self):
+        emitters = [flame() for _ in range(SWARM_MINIMUM + 1)]
+        given = records(emitters)
+        scope = {pair[1][4]: int(index == 0) for index, pair in enumerate(given)}
+        found = Swarms().gather(given, scope=lambda path: scope[path])
+        drawn = [pair[1][5] for pair in found]
+        assert emitters[0] in drawn
+        swarms = [each for each in drawn if isinstance(each, Swarm)]
+        assert len(swarms) == 1 and len(swarms[0]._members) == SWARM_MINIMUM
+
+    def test_layer_entries_in_different_scopes_are_swarms_of_their_own(self):
+        emitters = [flame() for _ in range(2 * SWARM_MINIMUM)]
+        paths = [Path(float(index)) for index in range(len(emitters))]
+        entries = [(None, path, each) for path, each in zip(paths, emitters, strict=True)]
+        scope = {path: index % 2 for index, path in enumerate(paths)}
+        found = Swarms().gather_nodes(entries, scope=lambda path: scope[path])
+        assert len(found) == 2 and all(isinstance(entry[2], Swarm) for entry in found)
+
+    def test_emitters_in_one_scope_gather_as_they_do_without_one(self):
+        given = records([flame() for _ in range(SWARM_MINIMUM)])
+        found = Swarms().gather(given, scope=lambda path: ())
+        assert isinstance(found[0][1][5], Swarm)
+
+    def test_a_pass_names_the_minimum_of_the_swarms_it_makes(self):
+        holder = type('Pass', (), {})()
+        assert swarms_of(holder, ADDITIVE_SWARM_MINIMUM).additive_minimum == ADDITIVE_SWARM_MINIMUM
+        assert swarms_of(type('Pass', (), {})()).additive_minimum == SWARM_MINIMUM
 
     def test_a_pass_has_the_swarms_it_made(self):
         holder = type('Pass', (), {})()
@@ -138,8 +188,18 @@ class TestASwarmEmits:
         emitters = [flame(size=0.7, endSize=0.2, blending='alpha') for _ in range(4)]
         swarm, _found = swarm_of(emitters)
         look = swarm.look()
-        assert look.size_range == (pytest.approx(0.7), pytest.approx(0.2))
+        assert look.size_range == (pytest.approx(1.0), pytest.approx(0.2 / 0.7))
         assert look.blending == 'alpha'
+
+    def test_a_particle_is_drawn_at_its_look_times_its_scale(self):
+        emitters = [flame(size=0.7, endSize=0.2, sizeVariation=0.0) for _ in range(4)]
+        swarm, _found = swarm_of(emitters)
+        swarm.advance(0.0)
+        swarm.advance(0.5)
+        live = swarm.pool.live
+        assert live > 0
+        assert swarm.pool.scale[:live] == pytest.approx([0.7] * live)
+        assert swarm.pool.size[:live] == pytest.approx([0.7] * live)
 
 
 class TestASwarmFollowsItsMembers:
@@ -247,3 +307,154 @@ class TestTheKeyFollowsTheFields:
         for name, value in dict(rate=3.0, maxParticles=7, seed=9, direction=(1.0, 0.0, 0.0), burst=4).items():
             setattr(emitter, name, value)
         assert emitter.swarmKey() == held
+
+
+class TestEmittersOfOneLookAtDifferentScales:
+    """Where particles keep a scale of their own, emitters whose speed, gravity and sizes differ by one factor are one swarm."""
+
+    SCALES = (0.5, 0.8, 1.2, 2.0)
+
+    @pytest.fixture(autouse=True)
+    def scaled_pool(self, monkeypatch):
+        """The pool's ``emit_many``, with what each call was given recorded."""
+        from OpenGLContext.scenegraph import particlesim
+        made = []
+        real = particlesim.ParticlePool.emit_many
+
+        def emit_many(pool, counts, positions, velocities, *args, scale=None, **named):
+            made.append((np.array(counts), scale, named))
+            return real(pool, counts, positions, velocities, *args, scale=scale, **named)
+
+        monkeypatch.setattr(particlesim.ParticlePool, 'emit_many', emit_many)
+        self.made = made
+
+    @staticmethod
+    def sized(scale: float, **named) -> ParticleEmitter:
+        fields = dict(size=scale, endSize=0.2 * scale, speed=1.5 * scale, gravity=(0.0, -0.8 * scale, 0.0))
+        fields.update(named)
+        return flame(**fields)
+
+    def test_they_are_one_swarm(self):
+        emitters = [self.sized(scale) for scale in self.SCALES]
+        assert len(Swarms().gather(records(emitters))) == 1
+
+    def test_a_look_whose_fields_differ_by_other_than_one_factor_is_a_swarm_of_its_own(self):
+        emitters = [self.sized(scale) for scale in self.SCALES] + [self.sized(scale, speed=3.0 * scale) for scale in self.SCALES]
+        assert len(Swarms().gather(records(emitters))) == 2
+
+    def test_the_swarm_is_the_look_at_a_scale_of_one(self):
+        swarm, _found = swarm_of([self.sized(scale) for scale in self.SCALES])
+        assert swarm.size == pytest.approx(1.0)
+        assert swarm.endSize == pytest.approx(0.2)
+        assert swarm.speed == pytest.approx(1.5)
+        assert swarm.gravity == pytest.approx([0.0, -0.8, 0.0])
+
+    def test_each_member_emits_at_its_own_scale(self):
+        emitters = [self.sized(scale) for scale in self.SCALES]
+        swarm, _found = swarm_of(emitters)
+        swarm.advance(0.0)
+        swarm.advance(0.5)
+        counts, scale, named = self.made[-1]
+        assert counts.any()
+        assert scale == pytest.approx(self.SCALES)
+        assert named['size'] == 1.0
+
+    def test_a_member_throws_its_particles_at_its_own_speed(self):
+        emitters = [self.sized(scale, direction=(0.0, 1.0, 0.0)) for scale in self.SCALES]
+        swarm, _found = swarm_of(emitters)
+        roster = swarm._rostered()
+        assert roster.velocities[:, 1] == pytest.approx([1.5 * scale for scale in self.SCALES])
+
+    def test_the_swarm_reaches_as_far_as_its_largest_member(self):
+        emitters = [self.sized(scale) for scale in self.SCALES]
+        swarm, _found = swarm_of(emitters)
+        swarm._rostered()
+        assert swarm._reach() == pytest.approx(max(each._reach() for each in emitters))
+
+    def test_the_particles_an_emitter_made_alone_join_at_its_scale(self):
+        emitters = [self.sized(scale) for scale in self.SCALES]
+        emitters[3].pool.spawn(np.zeros((3, 3)), np.zeros((3, 3)), lifetime=5.0, size=2.0)
+        swarm, _found = swarm_of(emitters)
+        swarm._rostered()
+        assert swarm.pool.live == 3
+        assert swarm.pool.scale[:3] == pytest.approx([2.0] * 3)
+        assert swarm.pool.size[:3] == pytest.approx([4.0] * 3)
+
+    def test_without_a_scale_in_the_pool_each_look_is_a_swarm_of_its_own(self, monkeypatch):
+        from OpenGLContext.scenegraph import particles
+        monkeypatch.setattr(particles, 'POOL_SCALES', False)
+        emitters = [self.sized(scale) for scale in self.SCALES for _ in range(SWARM_MINIMUM)]
+        assert len(Swarms().gather(records(emitters))) == len(self.SCALES)
+
+
+class CountingPath(NodePath):
+    """A node path that counts how often its world matrix is asked for."""
+
+    asked = 0
+
+    def transformMatrix(self):
+        self.asked += 1
+        return super().transformMatrix()
+
+
+class TestARosterHeldByAStamp:
+    """Where the swarm is given the changes of the pass, a roster is kept while no signal came from its members and the nodes above them."""
+
+    @staticmethod
+    def formed(count=4, **named):
+        changes = webgpuwatch.Changes()
+        placed = []
+        for index in range(count):
+            emitter = flame(rate=10.0, **named)
+            transform = basenodes.Transform(translation=(float(index), 0.0, -10.0), children=[emitter])
+            placed.append((emitter, CountingPath([transform, emitter]), transform))
+        swarms = Swarms(changes=changes)
+        members = [(emitter, path) for emitter, path, _transform in placed]
+        (swarm, _found), = swarms.form(members)
+        return swarm, swarms, placed, changes
+
+    def test_the_members_are_not_read_while_nothing_changed(self):
+        swarm, swarms, placed, _changes = self.formed()
+        first = swarm._rostered()
+        for _emitter, path, _transform in placed:
+            path.asked = 0
+        swarms.form([(emitter, path) for emitter, path, _transform in placed])
+        assert swarm._rostered() is first
+        assert [path.asked for _emitter, path, _transform in placed] == [0, 0, 0, 0]
+
+    def test_a_member_that_is_moved_is_read_again(self):
+        swarm, _swarms, placed, _changes = self.formed()
+        first = swarm._rostered()
+        placed[2][2].translation = (50.0, 0.0, -10.0)
+        second = swarm._rostered()
+        assert second is not first
+        assert second.origins[2][0] == pytest.approx(50.0)
+
+    def test_a_field_set_on_a_member_is_read_again(self):
+        swarm, _swarms, placed, _changes = self.formed()
+        first = swarm._rostered()
+        placed[1][0].rate = 99.0
+        second = swarm._rostered()
+        assert second is not first
+        assert second.rates[1] == pytest.approx(99.0)
+
+    def test_a_burst_released_on_a_member_is_taken(self):
+        swarm, _swarms, placed, _changes = self.formed(burst=25, burstOnStart=False)
+        first = swarm._rostered()
+        placed[3][0].fire()
+        second = swarm._rostered()
+        assert second is not first
+        assert second.owed[3] == pytest.approx(25.0)
+
+    def test_other_members_are_a_roster_of_their_own(self):
+        swarm, swarms, placed, _changes = self.formed()
+        first = swarm._rostered()
+        extra = flame(rate=10.0)
+        swarm.gather(swarm._members + [(extra, CountingPath([extra]))])
+        assert swarm._rostered() is not first
+
+    def test_a_swarm_with_no_changes_reads_its_members_every_time(self):
+        emitters = [flame() for _ in range(4)]
+        swarm, _found = swarm_of(emitters)
+        first = swarm._rostered()
+        assert swarm._rostered() is first

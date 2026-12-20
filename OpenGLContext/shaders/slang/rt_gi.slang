@@ -453,6 +453,8 @@ float4 cache_at(float2 clip) {
     bool kept = gi_view.window.w > 0.5 && all(inside_before >= float3(0.0)) && all(inside_before < gi_view.dims.xyz);
     float4 old = kept ? cache.Load(int3(texel, 0)) : float4(0.0);
     old = float4(finite(old.rgb), old.a);
+    // A probe in the window keeps what it held in the frames that are not its group's: the groups are eight rows of the atlas, a workgroup.
+    if (kept && gi_view.far.y > 1.5 && (uint(texel.y / 8) + uint(gi_view.far.z)) % uint(gi_view.far.y) != 0u) return old;
 
     float3 axis = face_axis(face);
     float3 centre = (cell_at + 0.5) * gi_view.params.z;

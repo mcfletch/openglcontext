@@ -10,8 +10,8 @@ functions, which take the topology at each draw as the GL family does.
 The verbs are the ones :class:`~OpenGLContext.render.device.RenderPassEncoder` has, in the GL
 family's order of arguments: ``draw_arrays`` is its ``draw``, ``draw_elements`` its ``draw_indexed``
 (``first_index``, ``base_vertex`` and ``first_instance`` have the same meaning) and ``draw_indirect``
-its own.  ``multi_draw_arrays`` and ``multi_draw_elements`` make several draws of one topology in one
-call where the API has such a call and in a loop where it has not.  An argument the API cannot honour
+its own.  ``multi_draw_arrays``, ``multi_draw_elements`` and ``multi_draw_indirect`` make several draws of one
+topology in one call where the API has such a call and in a loop where it has not.  An argument the API cannot honour
 (a base vertex without the ``base_vertex`` capability, an indirect draw without ``indirect_draw``,
 a first instance on ES) raises :class:`~OpenGLContext.render.device.DeviceUnavailable`, except
 where a mesh can do it another way: a mesh re-points its vertex inputs for a base vertex.
@@ -39,6 +39,7 @@ __all__ = [
     'draw_indirect',
     'multi_draw_arrays',
     'multi_draw_elements',
+    'multi_draw_indirect',
 ]
 
 #: The first vertices and the counts of the ranges of a multi-draw: integers in a sequence or an array.
@@ -148,6 +149,16 @@ class DrawBackend(Protocol):
         :class:`~OpenGLContext.render.device.DeviceUnavailable` otherwise.
         """
 
+    def multi_draw_indirect(self, topology: PrimitiveTopology, count: int, offset: int = 0,
+                            indexed: Optional[IndexFormat] = None, buffer: Any = None, stride: int = 0) -> None:
+        """Make ``count`` draws from the commands in an indirect buffer, the first at byte ``offset``, each ``stride`` bytes after the one before.
+
+        A command is the arguments of :meth:`draw_indirect`: 4 words (count, instances, first vertex, first instance) of
+        arrays, 5 (count, instances, first index, base vertex, first instance) of an ``indexed`` draw.  A ``stride`` of 0
+        means the commands are packed.  One call where the API has one; otherwise a draw each.  Needs the ``indirect_draw``
+        capability, and :class:`~OpenGLContext.render.device.DeviceUnavailable` otherwise.
+        """
+
     def create_mesh(self, topology: PrimitiveTopology, vertex_buffers: Sequence[tuple[Any, VertexLayout]],
                     count: int, index_buffer: Any = None, index_format: IndexFormat = IndexFormat.UINT32) -> MeshObject:
         """A mesh feeding the shader inputs of each ``(buffer, layout)`` pair from its buffer, indexed where there is an ``index_buffer``.
@@ -215,6 +226,16 @@ def draw_indirect(topology: PrimitiveTopology, offset: int = 0, indexed: Optiona
     is read.  Needs the ``indirect_draw`` capability.
     """
     _backend().draw_indirect(topology, offset, indexed, buffer)
+
+
+def multi_draw_indirect(topology: PrimitiveTopology, count: int, offset: int = 0, indexed: Optional[IndexFormat] = None,
+                        buffer: Any = None, stride: int = 0) -> None:
+    """Make ``count`` draws from the commands of an indirect buffer, in one call where the API has one.
+
+    The first command is at byte ``offset`` and each is ``stride`` bytes after the one before (0 for commands packed
+    together); ``buffer`` is bound as the indirect buffer first where it is given.  Needs the ``indirect_draw`` capability.
+    """
+    _backend().multi_draw_indirect(topology, count, offset, indexed, buffer, stride)
 
 
 def create_mesh(topology: PrimitiveTopology, vertex_buffers: Sequence[tuple[Any, VertexLayout]], count: int,
