@@ -2504,3 +2504,54 @@ on `frame-perf`) were not back when this was written; the numbers below are flin
 - Whether `gap` rows name the 9.5 ms of unstamped lane GPU time on the 1650 (Run 2).
 - A pixel-changing cheap lit variant for small or distant shapes, and a cheaper shadow filter (edge detection or fewer taps), both off by default.
 - `trialchoice.py` is not in the passes map of `CLAUDE.md` in the main checkout.
+
+
+## 2026-12-20: pass 11, the vertex-lit class, light lists by draw, the plan of a run
+
+Branch `vk-spike-perf11` from `vk-spike-perf10` 4b1ccf3c (which holds `vk-spike-herolod`). Numbers are flint's (Radeon 8060S, GL, 1920x1080, GPU quiet, `flock /tmp/gpu.lock`); the 1650 and 3060 Ti rows are requested
+on `frame-perf` and not back when this was written.
+
+### What landed
+
+- `vertex-lit` part of the lit program (`docs/renderpasses.rst#vertex-lit`): the light walk, one shadow read per shadowed light and the image-based diffuse term evaluated in `pbr.vert`, interpolated, and
+  multiplied by the base colour in `pbr.frag` after the alpha test; the emissive term, baked occlusion and fog stay per fragment. No specular, normal map or metallic-roughness map. Off by default.
+  Chosen by `PhysicalMaterial.lighting` (`auto`, `vertex`, `pixel`) and `ContextDefinition.vertexLighting` (`off`, `cutouts`, `all`; `OPENGLCONTEXT_VERTEX_LIGHTING`). A frame with zones or a probe grid
+  leaves the context rule to the pixel. The shared parts moved into includes: `attenuationAt` and `spotAttenuation` (`_lights_inc.glsl`), `envColor` (`_envsky_inc.glsl`) and the shadow macros of `_shadow_inc.glsl`.
+- Settled software-GL frames, `cutouts` against `off`, 160x120 scene of four cards, a floor and one light: sun mean difference 0.3 of 255, point light 1.6 (1 per cent of pixels differ by more than 48; the pixels
+  are a card turned to catch the lamp at a grazing angle, which loses the specular glare). `tests/unit/test_vertex_lit.py` holds the bounds, the shadow of a wall on a card, diffuse transmission from behind and a scene with listed lights.
+- Bench: `vertex-lit-cutouts` and `vertex-lit-all` ablations; `light_grid` in a report (cell side, buckets, lights per bucket).
+- `plan_run` keeps the plan of a run while the shapes, their facing, their levels, the program variants and the state of the shapes hold (`shapedraw._RunPlan`, `tests/unit/test_plan_run_memo.py`).
+
+### Numbers (flint)
+
+- Fields, per-draw GPU (`--draws`), `off` against `cutouts`: oak_3_leaves 0.191 to 0.136 ms (3.22 M fragments), the second oak_3_leaves draw 0.162 to 0.073, maple_2 leaves 0.126 to 0.048, spruce_3 card
+  0.117 to 0.072, spruce_2 card 0.074 to 0.044, red_maple_3 leaves 0.087 to 0.038. Lit pass 2.3 to 1.9 ms, frame GPU 2.8 to 2.4 (`ablate`: baseline 2.8, `vertex-lit-cutouts` 2.5, 2.4 in another pair).
+  Flint draws these cards at 0.1 ns a fragment, so the saving is 0.4 ms; a GPU whose fragment cost is higher gains in proportion to the fragments.
+- Lane GPU: baseline 4.2 to 4.4, `vertex-lit-cutouts` 4.7 (+0.3 to +0.5): its cutout draws are small (`clump_leaf_light` 10.8 k fragments) and take a vertex cost. `vertex-lit-all` is 8.2 to 8.9 (+3.8 to +4.7): the
+  buildings have 1 to 4 fragments a triangle (oak_dark 197,640 triangles, 466 k fragments), so a vertex is shaded about as often as a fragment, and the vertex stage walks the lights and reads shadow
+  maps. `all` suits draws with many fragments for each vertex; a draw of small triangles is lit by the pixel.
+- Fields with `all`: 2.3 to 2.5 against 2.8 (the ground and crops are large faces with few triangles).
+
+### Light lists by draw
+
+- The lane lists lights in a grid of 2.5 m cells: 9,282 buckets that list a light, 8.15 lights a bucket on average (median 6, p95 25, max 51) and 9 lights every fragment walks. The fields: 5,784 buckets, mean 3.03, max 17.
+- A list by draw (every light whose reach meets the draw's bound) holds the lights of a volume at least the draw's size plus two reaches across; a bucket's holds those of a 2.5 m cell plus two reaches.
+  For a building 12 m across with 5 m reaches the ratio of volumes is ((12 + 10) / (2.5 + 10))^3, 5.4, so a per-draw list holds about 44 lights where a cell lists 8. A conservative list by draw is longer than the cell's for
+  any draw larger than a cell, and the lane's costly draws are the buildings (`plaster_ochre`, `oak_dark`, `plaster_worn`: 1.6 of the 3.3 ms in draws). It is shorter only for a draw of a cell's size or less (a prop, a card), which skips
+  the header fetch and could read its lights from a uniform array.
+- The loop count is per fragment, from the header of the fragment's cell; neighbouring fragments share a cell, so the count is uniform over a warp except at cell edges.
+- `lights-1` on the 1650 saves 19 ms for about 17 iterations a fragment (8 listed, 9 everywhere) against flint's 0.5 ms: 1.1 ms an iteration against 0.03. An ALU cost would not differ by 35 times, so the 1650's cost is the dependent
+  texel fetches of an iteration (entry, then the record) or the registers the loop holds. `lights-4` and `lights-10` on the 1650 give the cost by iteration; `end-lights` against `end-normal` there gives the loop.
+
+### The plan of a run
+
+- `plan_run` was called three times a frame: the opaque run (446 shapes) and two runs of transparent shapes that draw themselves (about 5 shapes each). A profiled lane frame: 0.563 ms in `plan_run` itself, `draw_of` 0.117 (456 calls),
+  `has_state` 0.082 (575 calls); nearly all of it was the opaque run's loop at about 1.2 us a shape under the profiler.
+- With the plan kept: `plan_run` and `draw_of` drop out of the profile's 60 largest. Lane CPU 11.3 to 11.6 ms against 11.7 to 12.2, fields 4.3 to 4.4 against 4.5 to 4.6. The comparison is `O(shapes)` in C
+  (a list of weak references against the run's shapes, the facings and the levels); a heavier scene keeps its per-shape cost out of the plan.
+
+### Open
+
+- A shape's vertex-lit variant is a program of its own; the lane's +0.3 ms for `cutouts` may be that program's switch. A per-draw estimate of fragments a vertex (from the bound and the screen) would let `cutouts` leave the small ones to the pixel.
+- The 1650 and 3060 Ti rows: `vertex-lit-cutouts` and `vertex-lit-all` for fields and lane, `lights-1`, `lights-4`, `lights-10`, and `--draws --top 14` for the fragment cost of the leaf cards.
+- The cutout prepass still draws through `Shape.Render`.
