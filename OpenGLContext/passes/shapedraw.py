@@ -25,6 +25,7 @@ of that for itself.
 from __future__ import annotations
 
 import functools
+import weakref
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
@@ -228,6 +229,19 @@ class ShapeDraw:
             found: Optional[Piece] = made
             return found
 
+    @property
+    def own_unmade(self) -> bool:
+        """Whether the geometry's own draw is still to be made: its maker has not answered"""
+        return self._own is _UNMADE
+
+    def has_piece(self, level: int, pooled: bool = False) -> bool:
+        """Whether the answer for ``level`` is kept, which one a maker that deferred is not"""
+        return (level, pooled) in self._pieces
+
+    def has_fit(self, units: Any) -> bool:
+        """Whether the answer for ``units`` is kept, which one a maker that deferred is not"""
+        return units in self._fits
+
     def own(self, mode: Any, shape: Any) -> Any:
         """The geometry's :class:`~OpenGLContext.passes.selfdraw.OwnDraw` for ``shape``, made the first time it is asked for; None where the geometry draws itself some other way
 
@@ -339,6 +353,23 @@ class Planned(NamedTuple):
     run: Any = drawruns.UNKEYED
 
 
+class _RunPlan(NamedTuple):
+    """What :func:`plan_run` made of a run, and what it was made from, to answer the same run again"""
+
+    #: References to the shapes of the run, in order (a shape removed from the scene is not kept alive by its plan), and the program's side of the frame they were planned for.
+    nodes: list[Any]
+    shader: Any
+    frame: tuple[Any, ...]
+    #: Whether each shape's placement turns triangles inside out, and the level of each of the shapes that have one (by row).
+    negative: list[bool]
+    stepping: list[int]
+    radii: Any
+    levels: list[int]
+    #: The parts the planned draws need, which the selection of variants is told of again.
+    needs: frozenset[frozenset[str]]
+    found: list[Optional[Planned]]
+
+
 def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, records: Any,
              own_only: bool = False, pooled: bool = False) -> list[Optional[Planned]]:
     """For each ``(index, record)`` of ``singles``, what to draw it from, or None for a shape ``Shape.Render`` draws
@@ -349,22 +380,66 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
     A shape that reads a planar reflection (a mirror) is left to ``Shape.Render``, which sets the lookup it reads.
     With ``pooled`` a mesh in a pool is planned too, with where its material is (:mod:`~OpenGLContext.passes.drawruns`);
     without it such a mesh is drawn by ``Shape.Render``, which holds its draw for the one beside it.
+
+    A run of the same shapes in the same order, with the same placements facing, at the same levels, under the same program
+    and state of the shapes, is answered with the plan the run before it was made, which costs a comparison of the
+    shapes and no question of any of them.
+    """
+    from OpenGLContext.scenegraph import tessellationlod  # noqa: PLC0415 kept with its use
+
+    count = len(singles)
+    memos = getattr(owner, '_runPlans', None)
+    if memos is None:
+        memos = owner._runPlans = {}
+    if not count or records is None:
+        memos.pop(own_only, None)
+        return [None] * count
+    negative = (np.linalg.det(records.exact[:, :3, :3]) < 0).tolist()
+    reflecting = owner.mirrorsRead()
+    lod_on = tessellationlod.lod_enabled(owner)
+    uploads = getattr(owner, 'uploads', None)
+    frame = (shapestate.generation(), shapestate.environment_stamp(), materialpool.pooled_now(owner),
+             bool(uploads is not None and uploads.over), selection.order_key() if selection is not None else None,
+             shader.texture_units, bool(getattr(owner, 'viewerEyes', None)), lod_on, own_only, pooled)
+    nodes = [record[5] for _index, record in singles]
+    held = memos.get(own_only)
+    if (held is not None and not reflecting and held.shader is shader and held.frame == frame
+            and [each() for each in held.nodes] == nodes and held.negative == negative):
+        if not held.stepping:
+            levels: list[int] = []
+        elif lod_on:
+            levels = levels_of(records.exact[held.stepping, 3, :3], held.radii, tessellationlod.DEFAULT_THRESHOLDS).tolist()
+        else:
+            levels = [0] * len(held.stepping)
+        if levels == held.levels:
+            if selection is not None:
+                selection.note(held.needs)
+            return list(held.found)
+    found, final, stepping, radii, levels, needs = _plan_each(
+        owner, shader, singles, selection, records, negative, own_only, pooled, reflecting, lod_on)
+    if final and not reflecting:
+        memos[own_only] = _RunPlan([weakref.ref(each) for each in nodes], shader, frame, negative, stepping, radii, levels, needs, found)
+    else:
+        memos.pop(own_only, None)
+    return list(found)
+
+
+def _plan_each(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, records: Any, negative: list[bool],
+               own_only: bool, pooled: bool, reflecting: bool, lod_on: bool) -> tuple[list[Optional[Planned]], bool, list[int], Any, list[int], frozenset[frozenset[str]]]:
+    """The plan of each shape of a run; whether it is final (no shape waits for the draw, the program or the frame's time to make GL objects); and what is kept of it
+
+    The kept parts are the rows of the shapes that have levels of detail, their radii and levels, and the parts the planned draws need.
     """
     from OpenGLContext.scenegraph import tessellationlod  # noqa: PLC0415 kept with its use
 
     count = len(singles)
     found: list[Optional[Planned]] = [None] * count
-    if not count or records is None:
-        return found
-    determinants = records.exact[:, :3, :3]
-    negative = (np.linalg.det(determinants) < 0).tolist() if count else []
-    lod_on = tessellationlod.lod_enabled(owner)
     seen_from_many = bool(getattr(owner, 'viewerEyes', None))
     uploads = getattr(owner, 'uploads', None)
     draws: list[Optional[ShapeDraw]] = [None] * count
     stepping: list[int] = []
     radii_of: list[float] = []
-    reflecting = owner.mirrorsRead()
+    final = True
     for at, (_index, record) in enumerate(singles):
         node = record[5]
         if not shapestate.has_state(node):
@@ -396,6 +471,7 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
     units = shader.texture_units
     generation = shapestate.generation()
     pooled_materials = materialpool.pooled_now(owner)
+    needs: set[frozenset[str]] = set()
     for at, made in enumerate(draws):
         if made is None:
             continue
@@ -406,7 +482,10 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
             own = draw.own(owner, singles[at][1][5])
             if own is not None:
                 variant = selection.variant_for_needs(draw.needs) if selection is not None else None
+                needs.add(draw.needs)
                 found[at] = Planned(draw, look, None, None, None, variant, negative[at], own)
+            elif draw.own_unmade:
+                final = False
             continue
         if draw.radius is not None and lod_on and seen_from_many:
             continue
@@ -420,12 +499,15 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
         memo = draw.plan
         if memo is not None and memo[0] == made_from:
             found[at] = Planned(draw, *memo[1])
+            needs.add(draw.needs)
             continue
         piece = draw.piece(level, functools.partial(shader.make_piece, draw, mode=owner, waiting=waiting, pooled=pooled), pooled)
         if piece is None:
+            final = final and draw.has_piece(level, pooled)
             continue
         fit = draw.fit(fitted_for, functools.partial(shader.make_fit, draw, owner, waiting, variant))
         if fit is None:
+            final = final and draw.has_fit(fitted_for)
             continue
         page, index = None, 0
         if piece.slot is not None:
@@ -433,8 +515,10 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
             page, index = (block.page, block.index) if isinstance(block, materialpool.Slot) else (block, 0)
         planned = Planned(draw, look, fit, piece, state_of(look, fit, piece.vertex_colors), variant, negative[at], None, page, index)
         planned = found[at] = planned._replace(run=drawruns.make_run_key(planned))
+        needs.add(draw.needs)
         draw.plan = (made_from, planned[1:])
-    return found
+    final = final and all(draw is None or draw.settled for draw in draws)
+    return found, final, stepping, np.asarray(radii_of, dtype=np.float64), [levels[at] for at in stepping], frozenset(needs)
 
 
 class ShapeDrawMixin:
