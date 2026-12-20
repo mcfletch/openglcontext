@@ -42,6 +42,7 @@ it; docs/renderpasses.rst describes when it is used.
 from __future__ import annotations
 
 import dataclasses
+import time
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -50,7 +51,9 @@ from vrml import cache
 from OpenGLContext import renderoptions
 from OpenGLContext.render.device import DepthState
 from OpenGLContext.render.state import ColorMask
+from OpenGLContext.passes.gputimer import GpuTimer
 from OpenGLContext.passes.shaderfeatures import depend_on_appearance
+from OpenGLContext.passes.trialchoice import Draw, TrialChoice
 from OpenGLContext.scenegraph import rendermodes
 from OpenGLContext.scenegraph.physicalmaterial import (
     appearance_alpha, pbr_material, two_sided,
@@ -61,7 +64,7 @@ if TYPE_CHECKING:
     from OpenGLContext.passes.shaderpass import VRML97ShaderProgram
 
 __all__ = [
-    'CUTOUT_MINIMUM', 'DepthPrepassMixin', 'PREPASS_MINIMUM', 'cutout_shape', 'depth_geometry', 'writes_cutout_surface',
+    'CUTOUT_MINIMUM', 'DepthPrepassMixin', 'PREPASS_ARMS', 'PREPASS_MINIMUM', 'cutout_shape', 'depth_geometry', 'writes_cutout_surface',
     'writes_whole_surface',
 ]
 
@@ -71,6 +74,9 @@ PREPASS_MINIMUM = 32
 
 #: Fewer alpha-masked shapes than this are left to the lit pass alone.
 CUTOUT_MINIMUM = 4
+
+#: The forms of the pre-pass ``depthPrepassAuto`` chooses among: none, the opaque surfaces, and those and the alpha-masked ones.
+PREPASS_ARMS = ('off', 'opaque', 'cutouts')
 
 #: The polygon offset the depth is written behind its surface by, as ``glPolygonOffset`` takes it. The lit
 #: draw of a surface computes the depth the depth draw did (both vertex stages declare ``invariant
@@ -193,8 +199,58 @@ class DepthPrepassMixin:
         def renderFailed(self, where: str, node: Any, err: BaseException) -> None: ...
         def recoverFromFailedDraw(self, shader: Any) -> None: ...
 
+    #: The form of the pre-pass the opaque draws now under way are given by ``depthPrepassAuto``, or None.
+    _prepass_arm: Optional[str] = None
+    _prepass_choice: Optional[TrialChoice] = None
+    _prepass_timer: Optional[GpuTimer] = None
+    _prepass_readings = 0
+
+    def depthPrepassAutoEnabled(self) -> bool:
+        """Whether the form of the pre-pass is chosen by timing: ``depthPrepassAuto`` (env: ``OPENGLCONTEXT_DEPTH_PREPASS_AUTO``)"""
+        return renderoptions.flag(
+            self, 'depthPrepassAuto', renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS_AUTO', False))
+
+    def beginPrepassTrial(self) -> Optional[tuple[Draw, float, bool]]:
+        """Give the opaque draws of a frame the form of the pre-pass to be timed with, and start timing them
+
+        Only where ``depthPrepassAuto`` is on and the frame can take a pre-pass. The GPU's reading of an earlier stretch
+        is handed to the choice here. Returns what :meth:`endPrepassTrial` is given, or None where nothing is timed.
+        """
+        self._prepass_arm = None
+        if not self.depthPrepassAutoEnabled() or not self.depthPrepassPossible():
+            return None
+        choice = self._prepass_choice
+        if choice is None:
+            choice = self._prepass_choice = TrialChoice(PREPASS_ARMS)
+        draw = choice.next_frame()
+        self._prepass_arm = draw.arm
+        timing = False
+        timer = self._prepass_timer
+        if timer is None:
+            timer = self._prepass_timer = GpuTimer()
+        if timer.timeable() and not GpuTimer.busy():
+            timer.begin(tag=draw)
+            timing = True
+            if timer.reading != self._prepass_readings and timer.milliseconds is not None:
+                self._prepass_readings = timer.reading
+                choice.record_gpu(timer.tag, timer.milliseconds)
+        return draw, time.perf_counter(), timing
+
+    def endPrepassTrial(self, stretch: Optional[tuple[Draw, float, bool]]) -> None:
+        """Stop the timing :meth:`beginPrepassTrial` began, and give the choice the main-thread time of the stretch"""
+        self._prepass_arm = None
+        if stretch is None:
+            return
+        draw, started, timing = stretch
+        if timing and self._prepass_timer is not None:
+            self._prepass_timer.end()
+        if self._prepass_choice is not None:
+            self._prepass_choice.record_cpu(draw, (time.perf_counter() - started) * 1000.0)
+
     def depthPrepassEnabled(self) -> bool:
         """Whether the definition (or ``OPENGLCONTEXT_DEPTH_PREPASS``) allows a pre-pass"""
+        if self._prepass_arm is not None:
+            return self._prepass_arm != 'off'
         return renderoptions.flag(
             self, 'depthPrepass', renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS', False))
 
@@ -214,6 +270,8 @@ class DepthPrepassMixin:
 
     def depthPrepassCutoutsEnabled(self) -> bool:
         """Whether the pre-pass draws the alpha-masked surfaces too"""
+        if self._prepass_arm is not None:
+            return self._prepass_arm == 'cutouts'
         return renderoptions.flag(
             self, 'depthPrepassCutouts', renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS', True))
 

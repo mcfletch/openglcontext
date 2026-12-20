@@ -384,6 +384,11 @@ Lighting and shadows
      - Frames between draws of each cascade beyond the nearest. ``1`` draws every
        cascade in every frame whose camera, casters or light changed; above ``1`` they are drawn in turn and used again while the
        slice each serves stays inside it. See :ref:`drawing the far cascades less often <shadows-far-interval>`.
+   * - ``OPENGLCONTEXT_LAYERED_CUBE_SHADOWS``
+     - yes/no
+     - on
+     - Draw a point light's instanced casters into all six faces of its cube map by one instanced draw. See
+       :doc:`Shadows <shadows>`.
    * - ``OPENGLCONTEXT_MAXIMUM_LIGHTS``
      - integer 0 to 1024
      - ``1024``
@@ -550,6 +555,11 @@ How much work per frame
      - on
      - With the depth pre-pass, write the depth of the alpha-masked surfaces too. See
        :ref:`depth-prepass`.
+   * - ``OPENGLCONTEXT_DEPTH_PREPASS_AUTO``
+     - yes/no
+     - off
+     - Choose among no pre-pass, the opaque pre-pass and the opaque and cutout pre-pass by timing each. See
+       :ref:`depth-prepass-auto`.
    * - ``OPENGLCONTEXT_OPAQUE_DEPTH_BLIT``
      - yes/no
      - on
