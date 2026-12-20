@@ -4,6 +4,7 @@ wgpu's device and its queue refer to each other, so a device left to its finalis
 discrete GPU) until a collection of the oldest generation, and a process that opens and closes devices holds several.
 """
 import gc
+import weakref
 
 import numpy as np
 import pytest
@@ -67,3 +68,44 @@ def test_a_closed_device_refuses_work(collector_off):
     with pytest.raises(DeviceClosed):
         device.create_buffer(BufferUsage.VERTEX, data=np.zeros(4, np.float32))
     device.close()
+
+
+def test_what_a_device_keeps_is_made_once_and_let_go_as_it_closes():
+    device = _device()
+    made = []
+
+    class Pyramids:
+        released = False
+
+        def release(self):
+            self.released = True
+
+    def make():
+        made.append(Pyramids())
+        return made[-1]
+
+    assert not device.has_kept('pyramids')
+    first = device.kept('pyramids', make)
+    assert device.kept('pyramids', make) is first
+    assert device.has_kept('pyramids') and len(made) == 1
+    released = first
+    held = weakref.ref(first)
+    del first, made[:]
+    device.close()
+    assert released.released
+    del released
+    assert held() is None
+    assert not device.has_kept('pyramids')
+
+
+def test_a_device_whose_pyramids_were_made_is_collected_once_closed():
+    """The pyramids hold the device; held for it by a table keyed on the device, they would keep it, and its driver memory, for good."""
+    from OpenGLContext.passes import webgpureflections  # noqa: PLC0415 wgpu is optional
+    device = _device()
+    webgpureflections.hiz_of(device)
+    assert webgpureflections.has_pair(device)
+    device.close()
+    gone = weakref.ref(device)
+    del device
+    gc.collect()
+    assert gone() is None

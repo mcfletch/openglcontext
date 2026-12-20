@@ -571,6 +571,7 @@ class VulkanDevice(Device):
                       self.description, self._lost)
             return
         self._closed = True
+        self.release_kept()
         self.timeline.close()
         for serial in sorted(self._live, reverse=True):
             self._live.pop(serial)()

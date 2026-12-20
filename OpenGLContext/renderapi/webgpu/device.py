@@ -1251,6 +1251,7 @@ class WebGPUDevice(Device):
         self._blocked = True
         with _OPEN_LOCK:
             _OPEN.discard(self)
+        self.release_kept()
         self._modules.clear()
         pool, self._readback_pool = self._readback_pool, []
         for held in pool:
