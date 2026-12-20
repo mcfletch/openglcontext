@@ -140,6 +140,7 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'const-phong': {'FRAME_BENCH_SHADER_EDITS': 'const-phong'},
     'const-modes': {'FRAME_BENCH_SHADER_EDITS': 'const-modes'},
     'const-lightmap': {'FRAME_BENCH_SHADER_EDITS': 'const-lightmap'},
+    'no-zone-probes': {'FRAME_BENCH_SHADER_EDITS': 'no-zone-probes'},
     'const-all': {'FRAME_BENCH_SHADER_EDITS': 'const-lobes,const-phong,const-modes,const-lightmap,no-ripple'},
     'debug-albedo': {'OPENGLCONTEXT_DEBUG_VIEW': 'albedo'},
     'debug-direct': {'OPENGLCONTEXT_DEBUG_VIEW': 'direct-diffuse'},
@@ -1448,6 +1449,8 @@ SHADER_EDITS: dict[str, list[tuple[str, str]]] = {
     # One tap of the shadow map for every shadowed light.
     'shadow-1tap': [('    int r = int(clamp(ceil(radiusTexels * 0.5), 1.0, float(PCF_MAX_RADIUS)));', '    int r = 0;'),
                     ('    float spacing = radiusTexels / float(r);', '    float spacing = 0.0;')],
+    # Every draw is outside every zone: the loops over a draw's zone layers are left out of the environment lookups.
+    'no-zone-probes': [('uniform int zoneLayers;', '#define zoneLayers 0\n//')],
     # The water's ripple, which every lit program holds, left out.
     'no-ripple': [('    if (!waveEnabled || waveSteepness <= 0.0) { return vec2(0.0); }', '    return vec2(0.0);')],
 }
