@@ -270,6 +270,12 @@ class TestAblations:
             assert all(key.startswith(('OPENGLCONTEXT_', 'FRAME_BENCH_')) for key in environment), name
         assert bench.ABLATIONS['baseline'] == {}
 
+    def test_the_vertex_lighting_ablations_set_the_option_the_context_reads(self, bench):
+        from OpenGLContext import renderoptions
+        for name, policy in (('vertex-lit-cutouts', 'cutouts'), ('vertex-lit-all', 'all')):
+            variable, _kind, _default, _extra = renderoptions.LIGHTING_OPTIONS['vertexLighting']
+            assert bench.ABLATIONS[name] == {variable: policy}
+
     def test_the_ablate_command_has_a_case_for_each_variant_of_each_camera_and_api(self, bench, capsys):
         arguments = ['ablate', '--town', '/towns/hero', '--apis', 'gl,vulkan', '--sizes', '1920x1080', '--cameras', 'fields', '--ablations', 'baseline,lights-1', '--list']
         assert bench.main(arguments) == 0
