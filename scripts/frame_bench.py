@@ -152,6 +152,7 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'no-zone-probes': {'FRAME_BENCH_SHADER_EDITS': 'no-zone-probes'},
     'const-all': {'FRAME_BENCH_SHADER_EDITS': 'const-modes,const-lightmap,no-ripple'},
     'pcf-loop': {'FRAME_BENCH_SHADER_EDITS': 'pcf-loop'},
+    'shadow-unrolled': {'FRAME_BENCH_SHADER_EDITS': 'shadow-unrolled'},
     'debug-albedo': {'OPENGLCONTEXT_DEBUG_VIEW': 'albedo'},
     'debug-direct': {'OPENGLCONTEXT_DEBUG_VIEW': 'direct-diffuse'},
     'debug-ambient': {'OPENGLCONTEXT_DEBUG_VIEW': 'ambient-diffuse'},
@@ -1714,6 +1715,7 @@ SHADER_CONSTANTS: dict[str, dict[str, str]] = {
     'const-modes': {'specGlossMode': 'false', 'bakedLightMode': 'false', 'volumeScatterMode': 'false', 'displayedMode': 'false', 'dispersion': '0.0'},
     'const-lightmap': {'hasLightmap': 'false'},
     'pcf-loop': {'PCF_UNROLL_3X3': '0'},
+    'shadow-unrolled': {'SHADOW_SLOT_LOOP': '0'},
 }
 
 

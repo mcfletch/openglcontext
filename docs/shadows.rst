@@ -537,7 +537,8 @@ comparison sampling (``GL_COMPARE_REF_TO_TEXTURE`` / ``GL_LEQUAL``), so the
 sampler does the 2×2 PCF tap and the shader adds only the extra taps. A hard shadow's
 3×3 kernel is written in loops of constant bounds (``PCF_UNROLL_3X3`` in ``_shadow_inc.glsl``), which a driver unrolls so
 that the nine taps are issued together; the wider kernel of a soft shadow loops over a radius known at run time. The two
-draw the same pixels. Cascade
+draw the same pixels. Where the driver has cube-map arrays the slots are read in a loop, so that the lit program holds the lookup of a spot, a directional and a point light once and not
+once for each of the four slots (``SHADOW_SLOT_LOOP``); a driver without them writes each slot out, since its cube samplers need a literal index. Cascade
 fitting (splitting the view frustum and fitting a light-space box to each
 slice) is GL-free math in ``passes/shadowmath.py``. The per-frame work and the
 adaptive cascade controller are in ``passes/shadowmixin.py``. The VRML97 core

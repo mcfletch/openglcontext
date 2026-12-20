@@ -288,6 +288,31 @@ float shadowForSlotK(int slot, samplerCubeShadow scube) {
 }
 #endif
 
+// 1 reads the slots in a loop, so that the program holds the lookup of a spot light, a directional light and a point light once and not once a slot;
+// 0 writes each slot out with its literal index. The per-slot cube samplers of a driver without cube-map arrays need the literal index.
+#ifndef SHADOW_SLOT_LOOP
+#define SHADOW_SLOT_LOOP 1
+#endif
+#if SHADOW_SLOT_LOOP && defined(SHADOW_CUBE_ARRAY)
+// Fill a per-light shadow factor array, a later slot overwriting an earlier one that names the same light.
+void resolveShadows(inout float lightShadow[MAX_LIGHTS]) {
+    for (int i = 0; i < MAX_LIGHTS; i++) lightShadow[i] = 1.0;
+    for (int k = 0; k < MAX_SHADOW_LIGHTS; k++) {
+        if (k >= shadowCount) break;
+        lightShadow[shadowLightIndex[k]] = mix(1.0, shadowForSlotK(k), shadowIntensity[k]);
+    }
+}
+
+// The shadow factor of the light at index `light`: the slot that shadows it, resolved for this
+// fragment alone, or 1.0 where no slot does. Slots are tried from the last, so a light two slots
+// name takes the later one, as resolveShadows() leaves it.
+float shadowOfLight(int light) {
+    for (int k = MAX_SHADOW_LIGHTS - 1; k >= 0; k--) {
+        if (k < shadowCount && shadowLightIndex[k] == light) return mix(1.0, shadowForSlotK(k), shadowIntensity[k]);
+    }
+    return 1.0;
+}
+#else
 // Fill a per-light shadow factor array. Slots are unrolled with literal indices
 // so the fallback cube samplers keep constant indices.
 void resolveShadows(inout float lightShadow[MAX_LIGHTS]) {
@@ -364,3 +389,4 @@ float shadowOfLight(int light) {
 #endif
     return 1.0;
 }
+#endif
