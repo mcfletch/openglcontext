@@ -163,6 +163,7 @@ _NATIVE = re.compile(r'^Native code for (?P<name>.*?) \(src_hash (?P<hash>0x[0-9
 _SIMD = re.compile(r'^SIMD(?P<width>\d+) shader: (?P<instructions>\d+) instructions\. (?P<loops>\d+) loops\. (?P<cycles>\d+) cycles\. '
                    r'(?P<spills>\d+):(?P<fills>\d+) spills:fills, (?P<sends>\d+) sends')
 _FAILED = re.compile(r'^SIMD(?P<width>\d+) FS compile failed')
+_MARKER = re.compile(r'^shader_cost: compiling (?P<name>\S+)')
 
 
 class DriverProgram(NamedTuple):
@@ -178,6 +179,7 @@ class DriverProgram(NamedTuple):
     spills: int
     fills: int
     sends: int
+    label: str = ''                    # the variant ``--compile`` was compiling when the driver listed it
 
 
 def parse_driver_report(text: str) -> list[DriverProgram]:
@@ -196,10 +198,15 @@ def parse_driver_report(text: str) -> list[DriverProgram]:
         if current is not None:
             programs.append(DriverProgram(
                 current['name'], current['hash'], tuple(sorted(current['sizes'])), tuple(sorted(current['failed'])),
-                *current['sizes'][max(current['sizes'])]))
+                *current['sizes'][max(current['sizes'])], label=current['label']))
             current = None
 
+    label = ''
     for line in text.splitlines():
+        marked = _MARKER.match(line)
+        if marked is not None:
+            label = marked.group('name')
+            continue
         miss = _FAILED.match(line)
         if miss is not None:
             failed.append(int(miss.group('width')))
@@ -215,7 +222,7 @@ def parse_driver_report(text: str) -> list[DriverProgram]:
         pending = None
         if current is None or current['hash'] != source_hash:
             close()
-            current = {'name': name, 'hash': source_hash, 'sizes': {}, 'failed': failed}
+            current = {'name': name, 'hash': source_hash, 'sizes': {}, 'failed': failed, 'label': label}
             failed = []
         current['sizes'][int(simd.group('width'))] = tuple(int(simd.group(key)) for key in (
             'instructions', 'loops', 'cycles', 'spills', 'fills', 'sends'))
@@ -229,7 +236,7 @@ def driver_table(programs: Sequence[DriverProgram], minimum: int = 0) -> str:
     lines = ['%-12s %-8s %-10s %7s %6s %6s %6s %7s' % ('src_hash', 'program', 'simd', 'instrs', 'loops', 'spills', 'fills', 'sends')]
     for program in rows:
         simd = ','.join(str(w) for w in program.widths) + (' (%s failed)' % ','.join(str(w) for w in program.failed) if program.failed else '')
-        lines.append('%-12s %-8s %-10s %7d %6d %6d %6d %7d' % (program.source_hash, program.name.rsplit(' ', 1)[-1], simd, program.instructions,
+        lines.append('%-12s %-8s %-10s %7d %6d %6d %6d %7d' % (program.source_hash, program.label or program.name.rsplit(' ', 1)[-1], simd, program.instructions,
                                                               program.loops, program.spills, program.fills, program.sends))
     return '\n'.join(lines)
 
@@ -300,6 +307,7 @@ def _compile_variants(chosen: dict[str, Optional[frozenset[str]]], eager: bool, 
         status = 0
         for name, parts in chosen.items():
             source = edited(lit_source(parts, eager, debug_views, gbuffer=gbuffer, clustered=clustered), edits)
+            print('shader_cost: compiling %s' % (name,), file=sys.stderr, flush=True)
             try:
                 program = compile_on_driver(source, vertex_defines(gbuffer))
             except ValueError as error:

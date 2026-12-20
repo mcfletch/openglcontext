@@ -76,6 +76,28 @@ class TestTheDriversAccount:
         assert len(cost.driver_table(cost.parse_driver_report(DRIVER), minimum=1000).splitlines()) == 2
 
 
+class TestTheMarkersOfACompileRun:
+    """``--compile`` writes a line before each variant, which names the programs the driver lists after it."""
+
+    MARKED = ("shader_cost: compiling plain\n" + DRIVER.split('Native code for unnamed fragment shader GLSL4')[0]
+              + "shader_cost: compiling cutout\n" + 'Native code for unnamed fragment shader GLSL4' + DRIVER.split('GLSL4', 1)[1])
+
+    def test_a_program_is_labelled_with_the_variant_compiled_before_it_was_listed(self, cost):
+        programs = cost.parse_driver_report(self.MARKED)
+        assert [(p.source_hash, p.label) for p in programs] == [('0x00000aaa', 'plain'), ('0x2b5ccdef', 'cutout')]
+
+    def test_a_program_listed_before_any_marker_has_no_label(self, cost):
+        assert [p.label for p in cost.parse_driver_report(DRIVER)] == ['', '']
+
+    def test_the_table_names_the_variant(self, cost):
+        rows = cost.driver_table(cost.parse_driver_report(self.MARKED)).splitlines()
+        assert rows[1].split()[1] == 'cutout' and rows[2].split()[1] == 'plain'
+
+    def test_the_command_writes_its_marker_before_the_variant_is_drawn(self, cost, gl_context, capfd):
+        cost.main(['--compile', 'plain'])
+        assert 'shader_cost: compiling plain' in capfd.readouterr().err
+
+
 class TestTheSizeOfAModule:
     LISTING = """\
                OpEntryPoint Fragment %main "main"
