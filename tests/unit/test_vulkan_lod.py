@@ -81,3 +81,21 @@ def test_a_frame_that_changes_one_level_asks_the_store_about_that_node_and_not_t
         assert is_green(centre(drawn_image(context)))
     assert 0 < len(asked) <= 6, 'one shape of the 25 the scene holds is asked about, not each of them: %d' % len(asked)
 
+
+
+@pytest.mark.parametrize('waited', [0, 1, 2], ids=['at', 'after', 'later'])
+def test_a_chain_that_arrives_after_the_first_frames_draws_the_level_the_camera_reaches_in_the_frame_that_chooses_it(waited):
+    """A streamed tile's chains are mounted while the scene is drawing, after the warm-up of the scene's first nodes has ended."""
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    node = basenodes.LOD(level=pooled_levels(), range=[10.0, 20.0])
+    with scene_context([scenes.seen_from(5.0), scenes.sun(), *still_shapes()], size=SIZE, api='vulkan', software=True, ibl='off',
+                       tessellationLOD=False) as context:
+        settled_image(context)
+        context.getSceneGraph().children.append(node)
+        assert is_red(centre(settled_image(context)))
+        for _ in range(waited):
+            drawn_image(context)
+        context.getViewPlatform().position = (0, 0.5, 14.0)
+        assert is_green(centre(drawn_image(context))), 'the level was made before the frame that draws it'
