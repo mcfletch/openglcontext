@@ -171,29 +171,7 @@ float blockerSearch(vec2 uv, float layer, float receiver, float bias) {
     return count > 0.0 ? sum / count : -1.0;
 }
 
-// --- Spot light: one array layer (cascade 0 of the slot's block) --------------
-float spotFactor(int slot) {
-    int index = slot * MAX_CASCADES;
-    float layer = float(index);
-    vec4 lc = shadowMatrix[slot * MAX_CASCADES] * vec4(shadowSamplePos(), 1.0);
-    if (lc.w <= 0.0) return 1.0;
-    vec3 p = (lc.xyz / lc.w) * 0.5 + 0.5;
-    if (p.z > 1.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;
-    float bias = depthBias(index, p.z);
-    float ref = p.z - bias;
-    if (shadowSoft == 1) {
-        // PCSS: penumbra grows with blocker-to-receiver distance (contact hardening).
-        float blocker = blockerSearch(p.xy, layer, p.z, bias);
-        if (blocker < 0.0) return 1.0;                 // fully lit, no occluder
-        float penumbra = max(p.z - blocker, 0.0);
-        float radius = clamp(3.0 + penumbra * shadowLightSize * PCSS_PENUMBRA_SCALE,
-                             3.0, PCF_MAX_RADIUS_TEXELS);
-        return pcfArray(p.xy, layer, ref, radius);
-    }
-    return pcfArray(p.xy, layer, ref, 2.0);
-}
-
-// --- Directional light: cascaded shadow maps (this slot's layer block) --------
+// --- Spot and directional lights: one layer of the depth array -----------------
 // Whether light-clip position `lc` falls inside its map.
 bool inShadowMap(vec4 lc) {
     if (lc.w <= 0.0) return false;
@@ -201,45 +179,63 @@ bool inShadowMap(vec4 lc) {
     return all(greaterThanEqual(p, vec3(0.0))) && all(lessThanEqual(p, vec3(1.0)));
 }
 
-float csmFactor(int slot) {
-    int n = cascadeCount[slot];
-    int c = n - 1;
-    if (cascadeByFit == 1 || viewCascadesByFit()) {
-        c = -1;
-        for (int i = 0; i < MAX_CASCADES; i++) {
-            if (i >= n) break;
-            if (inShadowMap(shadowMatrix[slot * MAX_CASCADES + i] * vec4(shadowSamplePos(), 1.0))) {
-                c = i;
-                break;
+// The factor of a spot light (one layer, the first of the slot's block) or of a directional light (the slot's
+// cascade for this fragment). Both are read through one filter call, so the program holds that filter once.
+// The loops over the cascades take their bounds from the uniform and not from MAX_CASCADES, which keeps a
+// driver from writing out a copy of the body for each cascade a light may have.
+float mapFactor(int slot, bool directional) {
+    int index = slot * MAX_CASCADES;
+    vec3 position = shadowSamplePos();
+    if (directional) {
+        int n = cascadeCount[slot];
+        int c = n - 1;
+        if (cascadeByFit == 1 || viewCascadesByFit()) {
+            c = -1;
+            for (int i = 0; i < n; i++) {
+                if (inShadowMap(shadowMatrix[index + i] * vec4(position, 1.0))) {
+                    c = i;
+                    break;
+                }
+            }
+            if (c < 0) return 1.0;                         // outside every cascade: lit
+        } else {
+            float depth = -SHADOW_POSITION.z;                    // eye-space distance from camera
+            for (int i = 0; i < n; i++) {
+                if (depth <= cascadeSplit[index + i]) { c = i; break; }
             }
         }
-        if (c < 0) return 1.0;                         // outside every cascade: lit
-    } else {
-        float depth = -SHADOW_POSITION.z;                    // eye-space distance from camera
-        for (int i = 0; i < MAX_CASCADES; i++) {
-            if (i >= n) break;
-            if (depth <= cascadeSplit[slot * MAX_CASCADES + i]) { c = i; break; }
-        }
+        index += c;
     }
-    int index = slot * MAX_CASCADES + c;
     float layer = float(index);
-    vec4 lc = shadowMatrix[index] * vec4(shadowSamplePos(), 1.0);
+    vec4 lc = shadowMatrix[index] * vec4(position, 1.0);
     if (lc.w <= 0.0) return 1.0;
     vec3 p = (lc.xyz / lc.w) * 0.5 + 0.5;
     if (p.z > 1.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;
-    float ref = p.z - depthBias(index, p.z);
-    // Same bounded PCF as the spot path: hard -> 3x3, soft -> 5x5.
-    // Intentionally a fixed-radius soft kernel, not PCSS contact-hardening like the
-    // spot path: a directional light has no finite size / blocker distance to drive
-    // penumbra growth, so a constant softening is the right model here.
-    float radius = shadowSoft == 1 ? 4.0 : 1.0;
+    float bias = depthBias(index, p.z);
+    float ref = p.z - bias;
+    // A directional light has no finite size or blocker distance to drive a penumbra, so its soft kernel is a
+    // fixed radius; a spot light's grows with the blocker's distance (PCSS: contact hardening). A hard shadow of
+    // either is the 3x3 kernel.
+    float radius = directional ? (shadowSoft == 1 ? 4.0 : 1.0) : 2.0;
+    if (!directional && shadowSoft == 1) {
+        float blocker = blockerSearch(p.xy, layer, p.z, bias);
+        if (blocker < 0.0) return 1.0;                 // fully lit, no occluder
+        float penumbra = max(p.z - blocker, 0.0);
+        radius = clamp(3.0 + penumbra * shadowLightSize * PCSS_PENUMBRA_SCALE,
+                       3.0, PCF_MAX_RADIUS_TEXELS);
+    }
     float lit = pcfArray(p.xy, layer, ref, radius);
-    vec2 fade = cascadeFade[slot];
-    if (fade.y > 0.0 && cascadeByFit != 1 && !viewCascadesByFit()) {
-        lit = mix(lit, 1.0, smoothstep(fade.x, fade.y, -SHADOW_POSITION.z));
+    if (directional) {
+        vec2 fade = cascadeFade[slot];
+        if (fade.y > 0.0 && cascadeByFit != 1 && !viewCascadesByFit()) {
+            lit = mix(lit, 1.0, smoothstep(fade.x, fade.y, -SHADOW_POSITION.z));
+        }
     }
     return lit;
 }
+
+float spotFactor(int slot) { return mapFactor(slot, false); }
+float csmFactor(int slot) { return mapFactor(slot, true); }
 
 // --- Point light: omnidirectional cube (array layer, or a per-slot cube) ------
 float cubeDepthRef(int slot, out vec3 dir) {
@@ -275,9 +271,8 @@ float cubeFactor(int slot, samplerCubeShadow smap) {
 #ifdef SHADOW_CUBE_ARRAY
 float shadowForSlotK(int slot) {
     int kind = shadowKind[slot];
-    if (kind == SHADOW_SPOT) return spotFactor(slot);
-    else if (kind == SHADOW_DIR) return csmFactor(slot);
-    else return cubeFactor(slot);
+    if (kind == SHADOW_SPOT || kind == SHADOW_DIR) return mapFactor(slot, kind == SHADOW_DIR);
+    return cubeFactor(slot);
 }
 #else
 float shadowForSlotK(int slot, samplerCubeShadow scube) {
@@ -297,8 +292,7 @@ float shadowForSlotK(int slot, samplerCubeShadow scube) {
 // Fill a per-light shadow factor array, a later slot overwriting an earlier one that names the same light.
 void resolveShadows(inout float lightShadow[MAX_LIGHTS]) {
     for (int i = 0; i < MAX_LIGHTS; i++) lightShadow[i] = 1.0;
-    for (int k = 0; k < MAX_SHADOW_LIGHTS; k++) {
-        if (k >= shadowCount) break;
+    for (int k = 0; k < shadowCount; k++) {
         lightShadow[shadowLightIndex[k]] = mix(1.0, shadowForSlotK(k), shadowIntensity[k]);
     }
 }
@@ -307,8 +301,8 @@ void resolveShadows(inout float lightShadow[MAX_LIGHTS]) {
 // fragment alone, or 1.0 where no slot does. Slots are tried from the last, so a light two slots
 // name takes the later one, as resolveShadows() leaves it.
 float shadowOfLight(int light) {
-    for (int k = MAX_SHADOW_LIGHTS - 1; k >= 0; k--) {
-        if (k < shadowCount && shadowLightIndex[k] == light) return mix(1.0, shadowForSlotK(k), shadowIntensity[k]);
+    for (int k = shadowCount - 1; k >= 0; k--) {
+        if (shadowLightIndex[k] == light) return mix(1.0, shadowForSlotK(k), shadowIntensity[k]);
     }
     return 1.0;
 }

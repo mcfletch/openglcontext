@@ -2671,3 +2671,20 @@ Vulkan (ANV) lane 42.3 and fields 23.2.
   compiler cliff, a different SIMD width or spills for one code shape; `FRAME_BENCH_STDERR_DIR` with `INTEL_DEBUG=fs` keeps the compiler's report for each case. Requested with the eager baseline, `shadow-unrolled`, `pipeline-2`, and the
   `end-` edits for the cost of each stage of the lit shader.
 - The per-fragment cost of 25 to 40 ns on the opaque lit draws, and the draws of the vegetation, are measured with the lazy form of the walk; the eager rows replace them.
+
+### The size of the lit program (Intel INTEL_DEBUG=fs, lane, f8fc0211)
+
+- The driver compiles the lit programs of the lane as SIMD8 only: SIMD16 and SIMD32 fail to allocate registers ("Reduce number of live scalar values"). Four programs are 52 000 to 56 000 instructions with
+  27 or 28 loops and 1 300 to 1 550 spills and about 5 000 fills; the next programs that compile at SIMD16 and SIMD32 have 900 to 1 600 instructions and none. `shadow-unrolled` is 87 000
+  instructions and 3 000 spills, so the slot loop is the smaller form. `lights-1` and `no-shadow-reads` compile the baseline's program (a uniform and an edit of the lazy branch the eager program does not hold).
+- `scripts/shader_cost.py` sizes the lit program of a set of parts without drawing: glslang to SPIR-V, `spirv-opt -O`, a count of values, blocks, loops and fetches; `--edit` replaces a text, so a section's cost is the
+  difference to the variant with its call made a constant; `--intel` tabulates the driver's own report. The ratio of SPIR-V values to Intel instructions is about 7 for the lane's plain program (7 395 values, about
+  52 000 instructions), and constant-bound loops are unrolled by the driver and not by the optimiser, so the count is a lower bound for a program with them.
+- Where the values of a plain opaque program (5 578 before) were: the debug views 2 610 (a branch on a uniform that no frame takes), the texture-layer chain 1 805 (the texture-coordinate generators with value noise, 20
+  colour modes, cube map and 3D layers; a branch on `textureLayerCount`), the shadow lookup 724 with 14 loops (the cascade and slot loops are bounded by constants and so unrolled; spot and directional
+  lights each had a filter call), the tone curve and fog about 380, the lightmap and light grid about 180, the X3D hatch 76.
+- Changed: `PBR_DEBUG_VIEWS` (the debug views are compiled in while the context names one; `set_debug_views` releases the programs on a change), `USE_TEXTURE_LAYERS` (the `texture-layers` part decides
+  the chain; `textureLayerCount` is the constant 0 without it), the chain and the zone loop take their counts from uniforms, `mapFactor` makes the spot and the directional lookup through one `pcfArray` call and
+  its cascade loops and the slot loops are bounded by `cascadeCount` and `shadowCount`. Frames are equal to the previous shaders' on software GL for the sun, spot and point, soft shadows, the shadow and normal
+  debug views and the `all` features. Sizes (values, blocks, loops, fetches): plain 5 578 to 1 893 (16 loops to 9), zones 5 870 to 2 184, extension-lobes 6 118 to 2 433, glass 6 892 to 3 198, phong 8 469 to
+  2 974, layers 7 173 to 5 091, every part 14 881 to 12 602.

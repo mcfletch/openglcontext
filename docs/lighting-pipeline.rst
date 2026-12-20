@@ -462,6 +462,10 @@ Phong surfaces and unlit ones draw as they do with ``off``. Screen-space passes 
 occlusion, reflections, bounce light, temporal resolve) still run over the view, so switch them off to read the
 terms alone.
 
+The code of the views is part of the lit program only while a view other than ``off`` is named. Naming one, or
+returning to ``off``, compiles the lit programs again at the next frame, so a frame drawn as the scene is runs a program
+without it.
+
 .. _lighting-lab:
 
 Demo

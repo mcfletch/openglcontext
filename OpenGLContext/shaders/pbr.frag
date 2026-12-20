@@ -405,7 +405,16 @@ uniform bool hdrOutput;
 // own normal; Gouraud lights a document's Material without its textures and
 // multiplies the result by its main texture (19775-1, 17.2.2.7).
 uniform bool flatShading;
+// The debug views are compiled in while one is asked for (PBR_DEBUG_VIEWS 1): the program of a frame drawn as the scene is has
+// no code for them.
+#ifndef PBR_DEBUG_VIEWS
+#define PBR_DEBUG_VIEWS 1
+#endif
+#if PBR_DEBUG_VIEWS
 uniform int debugView;            // 0 draws the scene; else the index of renderoptions.DEBUG_VIEWS
+#else
+const int debugView = 0;
+#endif
 uniform bool gouraudShading;
 
 // KHR_materials_transmission backdrop. The backdrop is the opaque scene captured

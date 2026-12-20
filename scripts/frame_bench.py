@@ -1703,7 +1703,7 @@ SHADER_EDITS: dict[str, list[tuple[str, str]]] = {
     'shadow-1tap': [('    int r = int(clamp(ceil(radiusTexels * 0.5), 1.0, float(PCF_MAX_RADIUS)));', '    int r = 0;'),
                     ('    float spacing = radiusTexels / float(r);', '    float spacing = 0.0;')],
     # Every directional light reads its finest cascade: the cascade choice and the spread of the reads over four maps are what it leaves out.
-    'shadow-cascade-0': [('    int index = slot * MAX_CASCADES + c;', '    int index = slot * MAX_CASCADES;')],
+    'shadow-cascade-0': [('        index += c;', '        index += 0;')],
     # Every draw is outside every zone: the loops over a draw's zone layers are left out of the environment lookups.
     'no-zone-probes': [('uniform int zoneLayers;', '#define zoneLayers 0\n//')],
     # The water's ripple, which every lit program holds, left out.
