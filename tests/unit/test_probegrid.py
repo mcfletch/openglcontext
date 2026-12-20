@@ -667,6 +667,14 @@ def test_coverage_eases_the_factor_in():
     assert probegrid.specular_normalisation(dark, probe, 0.25) == pytest.approx(0.75)
 
 
+def test_the_light_of_local_lights_counts_with_the_grids():
+    probe, dark = np.ones(3), np.full(3, 0.25)
+    assert probegrid.specular_normalisation(dark, probe, direct=np.full(3, 0.5)) == pytest.approx(0.75)
+    assert probegrid.specular_normalisation(dark, probe, direct=np.full(3, 2.0)) == pytest.approx(1.0)
+    many = probegrid.specular_normalisation(np.zeros((2, 3)), np.ones((2, 3)), direct=np.array([[0.1] * 3, [0.4] * 3]))
+    assert many == pytest.approx([0.1, 0.4])
+
+
 def test_a_probe_with_no_light_of_its_own_is_left_alone_and_many_rows_are_read_at_once():
     assert probegrid.specular_normalisation(np.ones(3), np.zeros(3)) == pytest.approx(1.0)
     many = probegrid.specular_normalisation(np.array([[0.5, 0.5, 0.5], [2.0, 2.0, 2.0]]), np.ones((2, 3)))

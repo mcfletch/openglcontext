@@ -470,14 +470,20 @@ def bake_capture(radiance: np.ndarray, distances: np.ndarray) -> tuple[np.ndarra
             visibility_tile(project_visibility(metres)))
 
 
-def specular_normalisation(grid_diffuse: np.ndarray, probe_diffuse: np.ndarray, coverage: Any = 1.0) -> np.ndarray:
+def specular_normalisation(grid_diffuse: np.ndarray, probe_diffuse: np.ndarray, coverage: Any = 1.0,
+                           direct: Optional[np.ndarray] = None) -> np.ndarray:
     """The factor a probe's reflection is scaled by where a grid knows the diffuse light there.
 
     The ratio of the grid's diffuse light to the probe's own, by luminance, held between 0 and 1, eased in by
     ``coverage``: a dark corner stops reflecting the bright room its probe was captured in. A probe with no
-    diffuse light of its own is left as it is. ``grid_diffuse`` and ``probe_diffuse`` are RGB, ``(..., 3)``.
+    diffuse light of its own is left as it is. ``direct`` is the light the point and spot lights give the
+    point, as E / pi like the grid's: the probes do not see those lights, and a room lit by them (the glowing
+    shapes of ``emissiveLights`` among them) is as bright as the light they give. ``grid_diffuse``,
+    ``probe_diffuse`` and ``direct`` are RGB, ``(..., 3)``.
     """
     grid = np.asarray(grid_diffuse, dtype='d') @ LUMINANCE
+    if direct is not None:
+        grid = grid + np.asarray(direct, dtype='d') @ LUMINANCE
     probe = np.asarray(probe_diffuse, dtype='d') @ LUMINANCE
     with np.errstate(divide='ignore', invalid='ignore'):
         ratio = np.where(probe > _NORMALISATION_FLOOR, np.clip(grid / np.maximum(probe, _NORMALISATION_FLOOR), 0.0, 1.0), 1.0)
