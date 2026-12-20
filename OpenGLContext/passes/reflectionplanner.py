@@ -419,6 +419,7 @@ class ReflectionPlanner:
             corners = np.asarray(reflection.world_corners(local, record[2]), 'd')
         # The entry holds the path, so its ``id`` is not another path's while the entry is kept.
         self._placed[id(record[4])] = (record[4], matrix, local, plane, corners)  # noqa: OGC131 the entry holds the path
+        plane = reflection.facing_eye(local, plane, eye)
         if reflector.range > 0.0 and _distance_to_corners(viewer, corners) > float(reflector.range):
             return None
         return _Surface(record, reflector, rough, plane, corners)
