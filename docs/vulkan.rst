@@ -1163,7 +1163,8 @@ The rays, those of the irradiance cache and the shadow rays of what they hit mee
    * - ``rayTracedGIReference`` (``OPENGLCONTEXT_RAY_GI_REFERENCE``)
      - 0
      - From 1 to 16, the bounce light is a path trace of that many surface hits for each ray, lit by the frame's lights and the surfaces'
-       emission, with no cache and no frame before it, and every pixel is traced every frame. It is what the bounce light as it is drawn is
+       emission, with no cache and no frame before it, and every pixel is traced every frame. Each hit traces a shadow ray toward every
+       light that casts, the lights with a sampled shadow among them, as the cache's hits do. It is what the bounce light as it is drawn is
        measured against (``tests/unit/test_vulkan_ray_gi_sponza.py``); with 16 rays and a range of 1,000 it settles to the light of
        the scene within the noise that remains. 0 draws the bounce light.
 
