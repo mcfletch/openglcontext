@@ -131,6 +131,7 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'features-all': {'OPENGLCONTEXT_SHADER_FEATURES': 'all'},
     'end-normal': {'FRAME_BENCH_SHADER_EDITS': 'end-normal'},
     'no-shadow-reads': {'FRAME_BENCH_SHADER_EDITS': 'no-shadow-reads'},
+    'eager-shadows': {'FRAME_BENCH_SHADER_EDITS': 'eager-shadows'},
     'end-lights': {'FRAME_BENCH_SHADER_EDITS': 'end-lights'},
     'end-ambient': {'FRAME_BENCH_SHADER_EDITS': 'end-ambient'},
     'end-compose': {'FRAME_BENCH_SHADER_EDITS': 'end-compose'},
@@ -1459,6 +1460,11 @@ SHADER_EDITS: dict[str, list[tuple[str, str]]] = {
                     '    float NcdotV = max(dot(Nc, V), 1e-4);\n'
                     '    fragColor = vec4(albedo * NdotV + N * 0.01 + V * 0.001 + vec3(zoneAll * 0.001 + NcdotV * 0.001), alpha);\n'
                     '    fragObjectId = vec4(0.0); return;')],
+    # Every slot's shadow map is read for every fragment before the light loop, as a shadowed light was drawn before the loop read them by light.
+    'eager-shadows': [('    LightWalk walk = walkLights(vPosition);',
+                       '    float lightShadow[MAX_LIGHTS];\n    resolveShadows(lightShadow);\n    LightWalk walk = walkLights(vPosition);'),
+                      ('if (slot >= 0 && (NdotL > 0.0 || diffuseTransFactorEff > 0.0)) shade = shadowOfLight(slot);',
+                       'if (slot >= 0) shade = lightShadow[slot];')],
     # No shadow map is read: every light's shadow factor is 1.
     'no-shadow-reads': [('shade = shadowOfLight(slot);', 'shade = 1.0;')],
     'end-lights': [('    // --- ambient / environment reflection.',
