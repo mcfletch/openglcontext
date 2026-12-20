@@ -6101,6 +6101,9 @@ class WebGPUPass:
                     shared = self._contents.get(key)
                     if shared is None and skin is not None and device.multi_draw:
                         shared = self._contents[key] = _Mesh.in_pool(device, self.mesh_pool(device), arrays, None, skin=skin, estimate=estimate)
+                    elif shared is None and skin is None and device.multi_draw and not estimate and getattr(geometry, 'static', False):
+                        # The shapes of equal triangles draw from the one range of a page, and those that differ from ranges of the same pages.
+                        shared = self._contents[key] = _Mesh.in_pool(device, self.mesh_pool(device), arrays, ready)
                     elif shared is None:
                         shared = self._contents[key] = _Mesh(device, arrays, skin=skin, estimate=estimate)
                     mesh = self._meshes[geometry] = shared

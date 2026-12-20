@@ -27,19 +27,20 @@ def available(monkeypatch):
     monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
 
 
-def triangle(x, y, size=0.8):
-    """A static triangle at ``(x, y)``, as a tile loader leaves a mesh."""
+def triangle(x, y, size=0.8, unique=True):
+    """A static triangle at ``(x, y)``, as a tile loader leaves a mesh; ``unique`` false as a glTF document's is, which a shape of
+    equal triangles shares."""
     positions = np.array([(x, y, 0), (x + size, y, 0), (x, y + size, 0)], np.float32)
     mesh = PBRMesh(positions=positions, normals=np.tile((0.0, 0.0, 1.0), (3, 1)).astype(np.float32),
-                   texcoords=positions[:, :2], indices=np.array((0, 1, 2), np.uint32), unique=True)
+                   texcoords=positions[:, :2], indices=np.array((0, 1, 2), np.uint32), unique=unique)
     mesh.static = True
     return mesh
 
 
-def field(material_of=None):
+def field(material_of=None, unique=True):
     """Nine static triangles, each a mesh of its own, drawn with one material unless ``material_of`` names one each."""
     shared = basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.9, 0.3, 0.2), roughness=0.9, metallic=0.0))
-    shapes = [basenodes.Shape(geometry=triangle(-3.0 + 2.0 * (n % 3), -3.0 + 2.0 * (n // 3)),
+    shapes = [basenodes.Shape(geometry=triangle(-3.0 + 2.0 * (n % 3), -3.0 + 2.0 * (n // 3), unique=unique),
                               appearance=shared if material_of is None else material_of(n))
               for n in range(9)]
     return [scenes.sun(), *shapes]
@@ -73,6 +74,22 @@ def test_meshes_that_bind_the_same_maps_are_one_multi_draw(monkeypatch):
     assert len(runs) == 1 and len(runs[0].parts) == 9
     assert len(passed._pool.pages) == 1
     assert picture[:, :, 0].max() > 40
+
+
+def test_static_meshes_that_a_document_may_share_are_one_multi_draw_where_their_triangles_differ(monkeypatch):
+    picture, draws, passed = drawn(field(unique=False), monkeypatch)
+    runs = [each for each in draws if each.parts is not None]
+    assert len(runs) == 1 and len(runs[0].parts) == 9
+    assert len(passed._pool.pages) == 1
+    assert picture[:, :, 0].max() > 40
+
+
+def test_static_meshes_of_equal_triangles_are_one_pooled_mesh(monkeypatch):
+    children = field(unique=False)
+    children[1:] = [basenodes.Shape(geometry=triangle(-3.0, -3.0, unique=False), appearance=children[1].appearance) for _ in range(4)]
+    _picture, _draws, passed = drawn(children, monkeypatch)
+    shared = list(passed._contents.values())
+    assert len(shared) == 1 and shared[0].pooled is not None
 
 
 def test_a_run_draws_what_the_meshes_draw_one_at_a_time(monkeypatch):

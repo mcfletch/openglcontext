@@ -58,8 +58,17 @@ class TestScenes:
 
     def test_the_unique_axis_keeps_the_shapes_and_the_triangles_and_varies_the_meshes(self, sweep):
         scenes = [sweep.params_for('unique', label) for label, _ in sweep.AXES['unique']]
-        assert [p.unique for p in scenes] == [1, 10, 100, 1000]
+        assert [p.unique for p in scenes] == [1, 10, 100, 1000, 1000]
         assert {(p.shapes, p.triangles) for p in scenes} == {(1000, 96)}
+
+    def test_the_static_scenes_mark_their_meshes_static_as_a_loaded_document_does(self, sweep):
+        assert not sweep.params_for('unique', 'u1000').static
+        assert sweep.params_for('unique', 'u1000-static').static
+        assert sweep.params_for('materials', 'tex1000-static').static
+
+    def test_the_near_light_scenes_reach_a_few_metres(self, sweep):
+        assert sweep.params_for('lights', 'point64').light_radius > 10
+        assert sweep.params_for('lights', 'point64-near').light_radius < 10
 
     def test_the_size_axis_holds_the_total_triangles_within_a_few_per_cent(self, sweep):
         totals = []
