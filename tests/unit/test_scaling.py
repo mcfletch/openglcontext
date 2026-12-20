@@ -17,7 +17,7 @@ from OpenGLContext.passes.reflectionplanner import ReflectionPlanner
 from OpenGLContext.passes.reflectiontiles import Budget
 from OpenGLContext.scenegraph.reflector import PlanarReflector
 from OpenGLContext.scenegraph.zone import Zone, ZoneEnvironment
-from OpenGLContext.testing.scaling import check_scaling, python_calls
+from OpenGLContext.testing.scaling import check_scaling, python_call_sites, python_calls
 from tests.unit.test_ground_cover import _cover, _species
 from tests.unit.test_pbr_zones import Box, ZonedPass, at
 from tests.unit.test_reflection_planner import ATLAS, _behind, _frame, _mirror
@@ -230,7 +230,7 @@ def test_python_calls_leaves_out_an_import_hook_s_calls(monkeypatch):
         import json  # noqa: F401 -- an import statement in the work, as in the engine's functions
         return 1
 
-    assert python_calls(work) == 1
+    assert python_call_sites(work) == {'%s:%s' % (__file__, work.__qualname__): 1}
 
 
 def test_python_calls_leaves_out_the_finalizers_of_earlier_garbage():
@@ -247,6 +247,19 @@ def test_python_calls_leaves_out_the_finalizers_of_earlier_garbage():
     for _ in range(16):
         Cycle()
     assert python_calls(lambda: gc.collect() and 1) == 1
+
+
+def test_python_call_sites_names_each_function_and_how_often_it_was_called():
+    def leaf():
+        return 1
+
+    def work():
+        return leaf() + leaf() + len(())
+
+    sites = python_call_sites(work, c_calls=True)
+    assert sites['%s:%s' % (__file__, leaf.__qualname__)] == 2
+    assert sites['%s:%s' % (__file__, work.__qualname__)] == 1
+    assert sites['len'] == 1
 
 
 def test_python_calls_counts_calls_into_c_where_asked():
