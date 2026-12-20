@@ -69,6 +69,11 @@ class TestLookup:
         definition = ContextDefinition()
         assert renderoptions.flag(FakePass(definition), 'nosuch', True) is True
 
+    def test_an_attribute_that_is_not_a_field_is_not_an_option(self):
+        definition = ContextDefinition()
+        definition.nosuch = False
+        assert renderoptions.flag(FakePass(definition), 'nosuch', True) is True
+
 
 class TestDefaults:
     def test_shadows_are_on_by_default(self):

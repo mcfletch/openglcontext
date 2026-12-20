@@ -63,8 +63,8 @@ class FlatPass(ShadowMapMixin, _flat.FlatPass):
         """Whether this pass renders shadow maps (ContextDefinition.shadows)."""
         if self._use_shadows is not None:
             return self._use_shadows
-        return renderoptions.flag(self, 'shadows', renderoptions.env_flag_once(
-            'OPENGLCONTEXT_SHADOWS', True))
+        return bool(self.frameAnswer('shadows', lambda: renderoptions.flag(self, 'shadows', renderoptions.env_flag_once(
+            'OPENGLCONTEXT_SHADOWS', True))))
 
     @use_shadows.setter
     def use_shadows(self, value: bool) -> None:
@@ -90,10 +90,10 @@ class FlatPass(ShadowMapMixin, _flat.FlatPass):
         field was never set. A scene can carry more lights than a weak GPU
         should shade, and lighting with fewer of them buys back the frame.
         """
-        asked = renderoptions.env_number_once(
-            'OPENGLCONTEXT_MAXIMUM_LIGHTS', MAX_SHADED_LIGHTS, integer=True)
-        return max(0, min(int(ceiling),
-                          int(renderoptions.number(self, 'maximumLights', asked))))
+        def asked() -> int:
+            default = renderoptions.env_number_once('OPENGLCONTEXT_MAXIMUM_LIGHTS', MAX_SHADED_LIGHTS, integer=True)
+            return int(renderoptions.number(self, 'maximumLights', default))
+        return max(0, min(int(ceiling), int(self.frameAnswer('maximumLights', asked))))
 
     def instanceMinimum(self) -> int:
         """Smallest group worth collapsing into one instanced draw.

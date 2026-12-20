@@ -218,7 +218,7 @@ class ProbeGridMixin(PassResources):
         the pass lays over the scene's box (:mod:`~OpenGLContext.passes.scenegrid`), whose box is measured again when a node is
         added or removed."""
         paths = self.paths.get(lightprobegrid.LightProbeGrid)
-        if paths or not renderoptions.option_flag(self, 'sceneProbeGrid'):
+        if paths or not self.frameAnswer('sceneProbeGrid', lambda: renderoptions.option_flag(self, 'sceneProbeGrid')):
             return paths or ()
         generation = getattr(self, '_pathGeneration', None)
         held = self._sceneGridPath

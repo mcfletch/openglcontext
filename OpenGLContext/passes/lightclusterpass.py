@@ -302,8 +302,9 @@ class ClusteredLightsMixin:
         host = cast(Any, self)
         if host.maxLights(MAX_SHADED_LIGHTS) <= blocks.MAX_LIGHTS:
             return
-        count = len(shading_lights(host.paths.get(nodetypes.Light, ())))
-        if count + bool(host.hasHeadlight(count)) <= blocks.MAX_LIGHTS:
+        count = len(self.lightSet().shading)
+        # The headlight is one more light at most, so a scene with a slot to spare is asked nothing else.
+        if count < blocks.MAX_LIGHTS or count + bool(host.hasHeadlight(count)) <= blocks.MAX_LIGHTS:
             return
         if not shader.clusters_supported():
             self._refuseListing('the fragment stage has no texture unit left for them')
