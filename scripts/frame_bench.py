@@ -639,6 +639,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 2
         cases += [Case('ablate', api, size, 'pinned', camera, variant=name)
                   for size, api, camera in itertools.product(options.sizes, options.apis, options.cameras) for name in options.ablations]
+        if options.passes:
+            cases += [Case('ablate', api, size, 'pinned', camera, passes=True, variant=name)
+                      for size, api, camera in itertools.product(options.sizes, options.apis, options.cameras) for name in options.ablations]
     if options.command == 'scene':
         cases += matrix('scene', apis=options.apis, sizes=options.sizes, ladders=['pinned'], subjects=options.scenes, passes=options.passes,
                         variants=options.grids)
@@ -665,6 +668,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             report = {'subject': case.name, 'api': case.api, 'error': report['error']}
             if case.kind != 'ablate':
                 continue
+        if case.kind == 'ablate' and case.passes:
+            print('\n%s\n%s' % (case.label(), '\n'.join(pass_lines(report) + stage_lines(report))), flush=True)
+            continue
         if case.kind == 'ablate':
             group = ablated.setdefault((case.api, case.size, case.subject), [])
             group.append(report)
@@ -716,7 +722,7 @@ def parser() -> argparse.ArgumentParser:
     parser.add_argument('--quiet-frames', type=int, default=120,
                         help='frames the scene must go on drawing with no shape state changed before timing starts, once the settle time is over; 0 times at the settle time (default %(default)s)')
     parser.add_argument('--min-frames', type=int, default=30, help='frames timed at the least, however long they take (default %(default)s)')
-    parser.add_argument('--passes', action='store_true', help='add a run per town case with a GPU timestamp pair around each pass')
+    parser.add_argument('--passes', action='store_true', help='add a run per town case, and per ablation of ablate, with a GPU timestamp pair around each pass')
     parser.add_argument('--draws', action='store_true', help='add a GL run per town case with a GPU timestamp pair around each draw of the lit pass, and print the largest')
     parser.add_argument('--top', type=int, default=15, help='draws: how many of the largest draws to list (default %(default)s)')
     parser.add_argument('--quick', action='store_true', help='settle 6 s, time 4 s and at least 10 frames: for a trial of the command')

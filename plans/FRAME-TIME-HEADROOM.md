@@ -2431,3 +2431,37 @@ What changed:
 Tests (`tests/unit/test_opaque_depth_copy.py`): a ramp of depth values blitted from `DEPTH24` and `DEPTH32_FLOAT` targets equals the copy of it; a capture calls no `glReadPixels`, `glGetTexImage`, `glFinish`, `glGetBufferSubData` or `glCopyTexSubImage2D`; a second capture makes no texture or target; a frame with a volume behind an opaque box draws within one level of 255 of the frame the copy draws. With the blit disabled in `capture` five of them fail.
 
 Not measured: flint's `opaqueDepth` stamp is 0.011 ms (Radeon 8060S), so there is nothing to gain there, and the machine was loaded (load average 11) during the check. Acceptance is on the 1650 and the 3060 Ti: `frame_bench ablate --cameras lane --ablations baseline,opaque-depth-copy`, with `--passes` for the `opaqueDepth` stamp. If the blit does not pay on a card, the ablation shows it and `opaqueDepthBlit` is the switch.
+
+### Pass 9: the 1650 ablations, Vulkan call cost and the field set path
+
+GTX 1650 Max-Q at 1080p, GL, `frame_bench ablate`, GPU ms at the `fields` and `lane` cameras (baseline 71.27 and 65.61):
+
+| variant | fields | lane |
+| --- | --- | --- |
+| prepass | 50.37 | 61.44 |
+| prepass-no-cutouts | 70.64 | 55.30 |
+| no-discard | 30.78 | 64.11 |
+| flat-shader | 12.14 | 37.65 |
+| no-normal-map | 69.20 | 62.32 |
+| no-metal-rough-map | 71.86 | 64.85 |
+| no-occlusion-map | 70.09 | 65.44 |
+| no-emissive-map | 74.44 | 64.47 |
+| no-pbr-maps | 70.31 | 60.72 |
+| no-shadows | 58.26 | 56.91 |
+| no-ibl | 63.64 | 63.17 |
+| lights-1 | 71.18 | 46.55 |
+| features-all | 110.45 | 91.65 |
+
+- The lit fragment cost of the leaf cards bounds `fields` (flat shader 12 ms against 71 ms); the maps are 4 to 5 ms together at the lane, the normal map 3.3 of them.
+- A cutout prepass takes `fields` from 71 to 50 ms and costs the lane 6 ms more than the plain prepass; the NVIDIA default waits on the 3060 Ti.
+- The opaque depth blit saves 6.4 ms of 57.9 (11 per cent) on the lane.
+- A light cap of 1 saves 19 ms at the lane; shadows 12 to 14 ms.
+
+`frame_bench ablate --passes` stamps each variant and prints the passes and stages after the table (it printed none before; `tests/unit/test_frame_bench.py`).
+
+Vulkan call cost. A profiled run on the 1650 had `ctypes_impl.py __call__` as the largest own time: about 20.4k calls for 90 frames, a call 38 us profiled and 1.3 to 3.2 us unprofiled, against 0.35 to 0.6 us through `OpenGL_accelerate.vkdispatch`. The 1650 ran the ctypes binding because its PyOpenGL-accelerate was built for another PyOpenGL version. On flint at ten figures the ctypes binding costs 1.5 ms of CPU and 1.9 ms of frame time over the C one. `OpenGL._vk.unavailable_reason()` says why the C binding was not chosen. The ctypes binding now makes each command's function object once per table and takes plain numbers and handles without conversion (PyOpenGL `vk-callplan`, 06742fb1): SetLineWidth 1.89 to 1.30 us, SetStencilReference 2.35 to 1.42, SetViewport 3.28 to 2.43, SetScissor 2.85 to 1.99, PushConstants 4.48 to 3.19.
+
+Vulkan calls per frame (flint, ten figures, 100 frames): 426.8 in all, of them `vkCmdPipelineBarrier` 104.6, `vkCmdBindDescriptorSets` 38.7, `vkCmdBeginRendering`, `vkCmdSetViewport`, `vkCmdSetScissor`, `vkCmdSetFragmentShadingRateKHR` and `vkCmdEndRendering` 28.6 each, `vkCmdBindPipeline` 26.7, `vkCmdDraw` 17, `vkCmdDispatch` 9.7, `vkCmdCopyBuffer` 6. About 230 a frame remain in steady state. Through the C binding a call is 0.6 us, so the 230 are 0.14 ms; the Python in `device.render_pass` around them costs more than the calls, and batching them in the Rust core is not worth a second recording path.
+
+Field set path (pyvrml97 `fieldset-perf`, d93855b): a flat tuple or list of numbers set on a vector field is read without flattening, and a clear prunes the holder list only when a holder has gone. A field set of 4.1 to 4.3 us is 3.4 to 3.5 us. A first profile put a set at 37 us because cProfile inflates Python-heavy functions about eight times; unprofiled a crowd figure costs 17 us for update and draw together. Vulkan crowd at 1080p, unprofiled draw CPU ms: 10 figures 4.0, 100 figures 5.2, 400 figures 10.9. The `place_moved` path is 4.3 us a figure and stays as it is.
+

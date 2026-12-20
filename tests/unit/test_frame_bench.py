@@ -276,6 +276,26 @@ class TestAblations:
         assert capsys.readouterr().out.splitlines() == [
             'ablate %s 1920x1080 pinned fields/%s' % (api, name) for api in ('gl', 'vulkan') for name in ('baseline', 'lights-1')]
 
+    def test_ablate_with_passes_stamps_each_variant_in_a_second_run(self, bench, capsys):
+        arguments = ['ablate', '--town', '/towns/hero', '--cameras', 'lane', '--ablations', 'baseline,prepass', '--passes', '--list']
+        assert bench.main(arguments) == 0
+        assert capsys.readouterr().out.splitlines() == [
+            'ablate gl 1920x1080 pinned lane/baseline', 'ablate gl 1920x1080 pinned lane/prepass',
+            'ablate gl 1920x1080 pinned lane/baseline passes', 'ablate gl 1920x1080 pinned lane/prepass passes']
+
+    def test_ablate_with_passes_prints_the_stamps_of_each_variant_after_the_table(self, bench, capsys, monkeypatch):
+        def run(case, options):
+            report = {'subject': case.name, 'api': case.api, 'frame_ms': 10.0, 'cpu_ms': 5.0, 'gpu_ms': 8.0, 'stages': {}}
+            if case.passes:
+                report['gpu_passes'] = {'renderViewShader': 4.5 if case.variant == 'baseline' else 3.25}
+            return report
+        monkeypatch.setattr(bench, 'run_case', run)
+        arguments = ['ablate', '--town', '/towns/hero', '--cameras', 'lane', '--ablations', 'baseline,prepass', '--passes']
+        bench.main(arguments)
+        out = capsys.readouterr().out
+        assert out.index('lane/prepass') < out.index('ablate gl 1920x1080 pinned lane/baseline passes')
+        assert 'renderViewShader' in out and '4.500' in out and '3.250' in out
+
     def test_an_ablation_that_is_not_known_is_refused(self, bench, capsys):
         assert bench.main(['ablate', '--town', '/towns/hero', '--ablations', 'no-such']) == 2
         assert 'no-such' in capsys.readouterr().err
