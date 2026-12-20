@@ -369,6 +369,9 @@ and no lighting, and ``no-discard`` leaves every ``discard`` out, so that no dra
 another set. The table gives each variant's GPU time and its difference from ``baseline``, so the largest negative number is
 the cost of the setting it removed. A variant that fails prints ``FAILED`` and a row of dashes.
 With ``--passes`` each variant runs a second time with the GPU timestamps, and the passes and stages of each are listed after the table, so that the cost an ablation removes can be placed in a pass.
+A driver that holds commands until a batch is full executes a stamp when its batch is sent, and a stage that issues no GPU work then reads as the CPU time until the next batch.
+``stamps-flush`` (``FRAME_BENCH_STAMP_SYNC=flush``) sends the commands after each stamp, and ``stamps-finish`` (``finish``) also waits for the GPU at each stage boundary; the spans of a ``--passes`` run with either are each stage's own GPU time, and the frame is longer by the waits.
+``rasterizer-discard`` makes the opaque draws with ``GL_RASTERIZER_DISCARD`` on: a frame that keeps its time is bound by the CPU issuing the draws.
 
 Edits of the lit shader name a part of its work. Each ``end-`` edit ends the shader after a stage and writes a colour that depends on what the stage computed
 (``end-normal``: the material and the normal; ``end-lights``: the light loop; ``end-ambient``: the environment light; ``end-compose``: before the exposure), so the difference
