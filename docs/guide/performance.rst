@@ -366,6 +366,7 @@ draws a black background. Two change the lit shader's source: ``flat-shader`` en
 and no lighting, and ``no-discard`` leaves every ``discard`` out, so that no draw has one (a cutout card then draws as a solid quad; the opaque draws are what it measures). ``no-normal-map``, ``no-metal-rough-map``, ``no-occlusion-map`` and ``no-emissive-map`` have the lit shader read none of that map, and ``no-pbr-maps`` none of the four, so that the difference is the fetch of the maps and what the shader does with them. The patterns (``GROUND`` and ``VEGETATION`` in the script) match the shape names of the hero town's bake; a ``FRAME_BENCH_HIDE`` pattern in the environment hides
 another set. The table gives each variant's GPU time and its difference from ``baseline``, so the largest negative number is
 the cost of the setting it removed. A variant that fails prints ``FAILED`` and a row of dashes.
+With ``--passes`` each variant runs a second time with the GPU timestamps, and the passes and stages of each are listed after the table, so that the cost an ablation removes can be placed in a pass.
 
 .. code-block:: console
 
