@@ -981,6 +981,8 @@ OpenGLContext/
 │   ├── gltfconformance.py  # What each glTF roster view is held to against its baseline:
 │   │                 # waivers and tolerances, read by the suite and by
 │   │                 # oglc-gltf-regression -- no GL -- docs/testing.rst#reference-images
+│   ├── groups.py     # The scheduler of a --dist loadgroup run, which goes on
+│   │                 # past a worker that dies -- docs/testing.rst#testing-tiers
 │   ├── renderregression.py  # The comparison, report and exit status the two
 │   │                 # regression commands share
 │   ├── conformance.py  # The cases a graphics API's backend passes, one class

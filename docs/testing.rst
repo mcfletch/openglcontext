@@ -406,6 +406,12 @@ WebGPU and Vulkan parity cases of one scene are a group, and draw the scene's
 desktop GL picture once between them. The ``serial`` tests still run alone,
 after the rest.
 
+A worker that dies, from a crash or from ``pytest-timeout`` ending its process,
+fails the test it was running, and the run goes on: the plugin schedules a
+``loadgroup`` run with :mod:`OpenGLContext.testing.groups`, which gives the
+replacement worker the rest of the dead one's group and does not run the test
+it died in again.
+
 A tier is chosen from what is left once ``-m`` and ``-k`` have deselected
 theirs, and in three steps, as far as its budget reaches: every test at or
 under its cheap limit; each file's cheapest test not yet chosen, cheapest
