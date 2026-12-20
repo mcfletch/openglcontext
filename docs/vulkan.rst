@@ -924,7 +924,8 @@ Each frame is three passes between the lit colour and the temporal resolve
   the light of what is outside a wall or a ceiling is not scattered into the room.
 * Each cell is blended with the cell the frame before had at the same place in the world, 0.1 of the new frame to
   0.9 of the history, at a point of the cell that moves over a 16-frame sequence. A moving camera reprojects the
-  history. A frame whose ray scene is still being built leaves the history as it was.
+  history. A frame drawn while the ray scene is being built (shapes the frame has not yet made, or structures not yet built from
+  them) lights its cells afresh, and the frame after it does not blend with them.
 * Each column of cells is integrated from the eye, which gives the light scattered toward the eye and the share of
   light that reaches it from behind, at the end of every slice.
 * The lit colour is multiplied by the share at each pixel's depth and the light is added to it. The frame is then drawn as
@@ -1304,7 +1305,7 @@ Limits:
 * A mirror (a planar reflection) takes none of it.
 * The filter spreads the light over surfaces of one plane for up to 12 pixels of the half-size target, so a gradient of
   the light finer than 24 pixels of the frame is smoothed, and a bright small patch of light is lowered by the filter's spread.
-* A frame drawn while the ray scene is being built is left as it was, and its colour is not kept for the rays of the next: a light
+* A frame drawn while the ray scene is being built (shapes the frame has not yet made, or structures not yet built from them) is left as it was, and its colour is not kept for the rays of the next: a light
   whose shadow rays pass through geometry that is not built yet would be gathered as lit.
 * A frame with no frame before it (the first, a resize) traces every ray against the ray scene.
 * Each bounce takes a frame, so a scene whose surfaces reflect much of the light (an albedo of 0.6 or more) takes some tens of frames to
