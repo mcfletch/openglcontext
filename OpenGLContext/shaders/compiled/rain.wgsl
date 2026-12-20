@@ -139,20 +139,25 @@ fn spot_attenuation_0( light_0 : Light_0,  to_light_0 : vec3<f32>) -> f32
     return t_0 * t_0;
 }
 
-fn light_attenuation_0( light_1 : Light_0,  at_1 : vec3<f32>,  l_0 : ptr<function, vec3<f32>>) -> f32
+fn light_flags_0( light_1 : Light_0) -> u32
 {
-    var kind_1 : i32 = i32(light_1.kind_0.x + 0.5f);
+    return u32(max(light_1.position_0.w, 0.0f) + 0.5f);
+}
+
+fn light_attenuation_0( light_2 : Light_0,  at_1 : vec3<f32>,  l_0 : ptr<function, vec3<f32>>) -> f32
+{
+    var kind_1 : i32 = i32(light_2.kind_0.x + 0.5f);
     if(kind_1 == i32(1))
     {
-        (*l_0) = normalize(- light_1.direction_0.xyz);
+        (*l_0) = normalize(- light_2.direction_0.xyz);
         return 1.0f;
     }
-    var to_light_1 : vec3<f32> = light_1.position_0.xyz - at_1;
+    var to_light_1 : vec3<f32> = light_2.position_0.xyz - at_1;
     var dist_0 : f32 = length(to_light_1);
     (*l_0) = to_light_1 / vec3<f32>(max(dist_0, 9.9999997473787516e-05f));
-    var a_0 : vec3<f32> = light_1.attenuation_0.xyz;
-    var attenuation_1 : f32 = 1.0f / max(a_0.x + a_0.y * dist_0 + a_0.z * dist_0 * dist_0, max(light_1.kind_0.w, 9.9999997473787516e-05f));
-    var _S8 : f32 = light_1.attenuation_0.w;
+    var a_0 : vec3<f32> = light_2.attenuation_0.xyz;
+    var attenuation_1 : f32 = 1.0f / max(a_0.x + a_0.y * dist_0 + a_0.z * dist_0 * dist_0, max(light_2.kind_0.w, 9.9999997473787516e-05f));
+    var _S8 : f32 = light_2.attenuation_0.w;
     var attenuation_2 : f32;
     if((_S8 > 0.0f))
     {
@@ -164,7 +169,7 @@ fn light_attenuation_0( light_1 : Light_0,  at_1 : vec3<f32>,  l_0 : ptr<functio
     {
         attenuation_2 = attenuation_1;
     }
-    var _S9 : f32 = light_1.kind_0.z;
+    var _S9 : f32 = light_2.kind_0.z;
     var _S10 : bool;
     if((_S9 > 0.0f))
     {
@@ -180,13 +185,13 @@ fn light_attenuation_0( light_1 : Light_0,  at_1 : vec3<f32>,  l_0 : ptr<functio
     }
     if(kind_1 == i32(3))
     {
-        attenuation_2 = attenuation_2 * spot_attenuation_0(light_1, (*l_0));
+        attenuation_2 = attenuation_2 * spot_attenuation_0(light_2, (*l_0));
     }
     else
     {
-        if(((light_1.position_0.w) > 0.5f))
+        if((((light_flags_0(light_2)) & (u32(1)))) != u32(0))
         {
-            attenuation_2 = attenuation_2 * max(dot(- (*l_0), normalize(light_1.direction_0.xyz)), 0.0f);
+            attenuation_2 = attenuation_2 * max(dot(- (*l_0), normalize(light_2.direction_0.xyz)), 0.0f);
         }
     }
     return attenuation_2;
@@ -209,20 +214,20 @@ fn rain_light_0( eye_0 : vec3<f32>) -> vec3<f32>
         {
             break;
         }
-        var light_2 : Light_0 = view_light_0(walk_index_0(_S12, k_1));
-        if(i32(light_2.kind_0.x + 0.5f) == i32(0))
+        var light_3 : Light_0 = view_light_0(walk_index_0(_S12, k_1));
+        if(i32(light_3.kind_0.x + 0.5f) == i32(0))
         {
             k_1 = k_1 + u32(1);
             continue;
         }
         var l_1 : vec3<f32>;
-        var attenuation_3 : f32 = light_attenuation_0(light_2, eye_0, &(l_1));
+        var attenuation_3 : f32 = light_attenuation_0(light_3, eye_0, &(l_1));
         if((attenuation_3 <= 0.0f))
         {
             k_1 = k_1 + u32(1);
             continue;
         }
-        total_0 = total_0 + light_2.color_0.xyz * vec3<f32>(light_2.kind_0.y) * vec3<f32>(attenuation_3) * vec3<f32>(mix(0.25f, 2.0f, pow(saturate(dot(l_1, _S11) * 0.5f + 0.5f), 8.0f)));
+        total_0 = total_0 + light_3.color_0.xyz * vec3<f32>(light_3.kind_0.y) * vec3<f32>(attenuation_3) * vec3<f32>(mix(0.25f, 2.0f, pow(saturate(dot(l_1, _S11) * 0.5f + 0.5f), 8.0f)));
         k_1 = k_1 + u32(1);
     }
     return total_0 * vec3<f32>(rain_0.colour_0.w);

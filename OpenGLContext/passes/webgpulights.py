@@ -28,7 +28,7 @@ from OpenGLContext.passes.webgpuscene import NO_TILES, LightRecord
 #: The native loop (``native/render_core``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``tile_lists`` has none to list the lights of each tile with.
 NATIVE: Any = nativecore.load()
 
-__all__ = ['CUTOFF', 'DEVICE_FILL', 'DIRECTION', 'FACING', 'REACH', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'SELECT_FROM', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'DeviceTiles', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows', 'device_tiles',
+__all__ = ['CUTOFF', 'DEVICE_FILL', 'DIRECTION', 'FACES', 'FLAGS', 'GLOWS', 'REACH', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'SELECT_FROM', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'DeviceTiles', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows', 'device_tiles',
            'importance', 'importances', 'listed_words', 'nearest_indices', 'reach', 'reaches', 'rows_of', 'strongest', 'strongest_indices', 'strongest_rows', 'view_lights']
 
 #: The side of a tile in pixels; ``TILE_SIZE`` in ``shaders/slang/_lit_frame.slang`` is the same.
@@ -55,9 +55,15 @@ _KIND_DIRECTIONAL = 1
 KIND, INTENSITY, RADIUS, FLOOR = 0, 1, 2, 3
 COLOUR, AMBIENT = slice(4, 7), 7
 POSITION = slice(8, 11)
-#: The fourth float of a light's position: 1 for a light that shines only on the side its direction faces, by the cosine to that direction (a
-#: glowing panel, :mod:`~OpenGLContext.passes.webgpuemitters`), 0 for one that shines every way it is pointed.
-FACING = 11
+#: The fourth float of a light's position: the light's flags, a sum of :data:`FACES` and :data:`GLOWS` (``LIGHT_FACES`` and ``LIGHT_GLOWS`` of
+#: ``shaders/slang/_frame.slang``).
+FLAGS = 11
+#: The flag of a light that shines only on the side its direction faces, by the cosine to that direction (a glowing panel,
+#: :mod:`~OpenGLContext.passes.webgpuemitters`); a light without it shines every way it is pointed.
+FACES = 1
+#: The flag of a light made from a glowing shape (:mod:`~OpenGLContext.passes.webgpuemitters`): its shadow rays meet the casters that do not
+#: glow (:data:`~OpenGLContext.passes.webgpurays.DARK_CASTS`) and go the whole way to the light.
+GLOWS = 2
 #: The direction a spot light points, or a facing light faces, in eye space.
 DIRECTION = slice(12, 15)
 ATTENUATION, RANGE = slice(16, 19), 19

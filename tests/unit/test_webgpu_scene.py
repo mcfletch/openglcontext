@@ -1197,6 +1197,17 @@ class TestLampTable:
         assert np.allclose(np.frombuffer(again.pack(), np.float32), np.frombuffer(record.pack(), np.float32))
         assert again.sampled and again.kind == 3
 
+    @pytest.mark.parametrize('facing', [False, True])
+    @pytest.mark.parametrize('glowing', [False, True])
+    def test_a_records_flags_are_the_fourth_float_of_its_position(self, facing, glowing):
+        from OpenGLContext.passes import webgpulights
+
+        record = scene.LightRecord(kind=2, facing=facing, glowing=glowing)
+        row = np.frombuffer(record.pack(), np.float32)
+        assert row[webgpulights.FLAGS] == webgpulights.FACES * facing + webgpulights.GLOWS * glowing
+        again = scene.LightRecord.from_row(row)
+        assert (again.facing, again.glowing) == (facing, glowing)
+
 
 class TestInverseOf:
     @staticmethod

@@ -7,10 +7,10 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpulights, webgpurayshadows  # noqa: E402 after the skip
+from OpenGLContext.passes import webgpudebug, webgpulights, webgpurayshadows  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
-from OpenGLContext.scenegraph.basenodes import Box, PointLight, Shape, Sphere, Transform  # noqa: E402 after the skip
+from OpenGLContext.scenegraph.basenodes import Box, PointLight, Shape, Sphere, Transform, Viewpoint  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_light_scenes as scenes  # noqa: E402 after the skip
@@ -45,6 +45,25 @@ def mean_of(children, frames, size=SIZE, **definition):
                 pictures.append(picture)
         assert not context.windowsystem.device.messages
     return np.mean(pictures, axis=0)
+
+
+def overhead(children):
+    """``children`` seen from 9 metres straight above the origin in place of their own viewpoint."""
+    return [Viewpoint(position=(0.0, 9.0, 0.01), orientation=(1.0, 0.0, 0.0, -1.5707)), *children[1:]]
+
+
+def reaching_under(children, frames=4):
+    """The mean share of the sampled lights' light that reaches the middle sixth of the view (``sampled-shadows.filtered``), over ``frames`` frames."""
+    shares = []
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', emissiveLights=True, rayTracedShadows=True) as context:
+        for number in range(frames + 2):
+            drawn_image(context)
+            if number >= 2:
+                share = webgpudebug.read(context, 'sampled-shadows.filtered')[..., 0]
+                height, width = share.shape
+                shares.append(share[height * 5 // 12:height * 7 // 12, width * 5 // 12:width * 7 // 12].mean())
+        assert not context.windowsystem.device.messages
+    return float(np.mean(shares))
 
 
 def planned_lights(children, **definition):
@@ -235,7 +254,7 @@ class TestEmissiveLights:
     def test_a_one_sided_panel_is_a_light_that_faces_the_way_its_front_does(self):
         view = planned_lights(scenes.glowing_panel(), emissiveLights=True)
         assert view.count == 1
-        assert view.rows[0, webgpulights.FACING] == 1.0
+        assert view.rows[0, webgpulights.FLAGS] == webgpulights.FACES + webgpulights.GLOWS
         assert view.rows[0, webgpulights.INTENSITY] == pytest.approx(4.0, rel=1e-4)
 
     def test_a_panel_lights_the_floor_it_faces_and_not_the_floor_behind_it(self):
@@ -244,6 +263,16 @@ class TestEmissiveLights:
         up = drawn(scenes.glowing_panel(facing_down=False), size=(128, 96), emissiveLights=True)
         assert down[under].mean() > 20.0
         assert up[under].mean() < 0.1 * down[under].mean()
+
+    def test_a_panel_does_not_shadow_its_own_light(self):
+        """The panel's light is at the middle of the panel, so every ray toward it ends on the panel."""
+        assert reaching_under(overhead(scenes.glowing_panel())) > 0.95
+
+    def test_a_box_near_a_panel_shadows_its_light(self):
+        """A plate 0.9 under the panel, nearer its light than 1.75 times the light's source radius of a metre, shadows the floor under it."""
+        plate = Transform(translation=(0.0, 0.6, 0.0), children=[
+            Shape(geometry=Box(size=(3.0, 0.1, 3.0)), appearance=scenes.stone(), shadowOnly=True)])
+        assert reaching_under([*overhead(scenes.glowing_panel()), plate]) < 0.3
 
     def test_a_glowing_sphere_is_one_light(self):
         children = scenes.neon_street()

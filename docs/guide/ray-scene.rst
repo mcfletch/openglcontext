@@ -399,6 +399,15 @@ The mask says which ray meets which placement. ``webgpurays.py`` names the bits:
    * - ``THINNED_CASTS``
      - 16
      - The same for shadow rays that are samples: the sampled shadows and the shadow rays of a hit and of fog.
+   * - ``DARK_CASTS``
+     - 32
+     - The mesh casts and does not glow. The shadow rays toward a light made from a glowing shape (``emissiveLights``) carry this bit in place of ``CASTS``, so the glowing shapes do not shadow their own lights.
+   * - ``THINNED_DARK_CASTS``
+     - 64
+     - The same in place of ``THINNED_CASTS``.
+
+A caster is glowing where the pass gives it to ``update`` with a fourth item, True (``MovedEntry.glows`` for one that moves): a shape whose emissive colour reaches
+``emissiveLightThreshold``, which the pass makes into lights. A glowing caster has ``CASTS`` and ``THINNED_CASTS`` and not the two bits above. Placements are joined into one structure only where their masks are equal, so a glowing shape is never joined with one that does not glow.
 
 A placement's ``data`` is its hit record's number, the index of the 192-byte ``HitRecord`` that ``shade_hit`` reads (:ref:`below <guide-ray-scene-hits>`).
 

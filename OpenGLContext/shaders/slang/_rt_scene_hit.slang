@@ -168,8 +168,8 @@ float3 light_term(Light light, uint index, LitPoint p) {
     // A sampled light lights a hit whole unless the point asks for its shadow: the shadow is a ray more for each hit, and the shape of a reflected
     // light's shadow does not show.
     if (own_ray || (p.shadow_sampled && light.spot.z > 0.5)) {
-        float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - SOURCE_CLEARANCE * light.spot.w - 2.0 * ray_view.reach.x;
-        if (!lit_from(p.position + (through ? -p.n : p.n) * ray_view.reach.x, l, distance, p.casts)) return float3(0.0);
+        float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - 2.0 * ray_view.reach.x;
+        if (!lit_from(p.position + (through ? -p.n : p.n) * ray_view.reach.x, l, distance, light_casts(light, p.casts))) return float3(0.0);
     }
     if (through) return p.transmit * INV_PI * light.color.rgb * light.kind.y * attenuation * n_dot_l;
     float3 h = normalize(l + p.v);

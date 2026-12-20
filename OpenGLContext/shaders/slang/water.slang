@@ -305,8 +305,8 @@ bool sheet_light_reaches(Light light, uint index, float3 toward_eye, SheetPoint 
     if (!traced) return true;
     int kind = int(light.kind.x + 0.5);
     float3 l = normalize(mul(ray_view.eye_to_world, float4(toward_eye, 0.0)).xyz);
-    float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - point.eye) - SOURCE_CLEARANCE * light.spot.w - 2.0 * ray_view.reach.x;
-    return lit_from(point.world + point.world_normal * ray_view.reach.x, l, distance);
+    float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - point.eye) - 2.0 * ray_view.reach.x;
+    return lit_from(point.world + point.world_normal * ray_view.reach.x, l, distance, light_casts(light, CASTS));
 }
 
 // Every light of the walk, each with its own ray where it has one.

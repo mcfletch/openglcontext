@@ -8,7 +8,7 @@ struct Light {
     float4 kind;
     // rgb: the colour, w: X3D's ambientIntensity
     float4 color;
-    // xyz: where it is; w: 1 for a point light that lights only the side `direction` faces, by the cosine to it (a glowing panel)
+    // xyz: where it is; w: the light's flags, LIGHT_FACES and LIGHT_GLOWS
     float4 position;
     float4 direction;
     // constant, linear, quadratic, range (0 for none)
@@ -17,9 +17,23 @@ struct Light {
     float4 spot;
 };
 
-// How far from a light's position a ray toward it ends, as a multiple of the light's source radius (Light.spot.w): the body of an emissive
-// shape reaches the corners of its box, which are up to the square root of three times that radius from the light.
-static const float SOURCE_CLEARANCE = 1.75;
+// The flags of a light (Light.position.w, webgpulights.FLAGS): LIGHT_FACES for a point light that lights only the side `direction` faces, by
+// the cosine to it (a glowing panel); LIGHT_GLOWS for a light made from a glowing shape (passes/webgpuemitters.py), whose shadow rays meet the
+// shapes that do not glow (light_casts).
+static const uint LIGHT_FACES = 1u;
+static const uint LIGHT_GLOWS = 2u;
+
+uint light_flags(Light light) {
+    return uint(max(light.position.w, 0.0) + 0.5);
+}
+
+// The mask a shadow ray toward `light` is traced with, where `casts` is the mask of a ray toward any light (webgpurays.CASTS, 1, or
+// THINNED_CASTS, 16): toward a light made from a glowing shape, the same placements less the glowing shapes (webgpurays.DARK_CASTS, 32, and
+// THINNED_DARK_CASTS, 64), so that a glowing shape does not shadow its own light.
+uint light_casts(Light light, uint casts) {
+    if ((light_flags(light) & LIGHT_GLOWS) == 0u) return casts;
+    return ((casts & 1u) != 0u ? 32u : 0u) | ((casts & 16u) != 0u ? 64u : 0u);
+}
 
 struct Frame {
     float4x4 projection;
@@ -104,7 +118,7 @@ float light_attenuation(Light light, float3 at, out float3 l) {
     }
     if (light.kind.z > 0.0 && dist > light.kind.z) attenuation = 0.0;
     if (kind == 3) attenuation = attenuation * spot_attenuation(light, l);
-    else if (light.position.w > 0.5) attenuation = attenuation * max(dot(-l, normalize(light.direction.xyz)), 0.0);
+    else if ((light_flags(light) & LIGHT_FACES) != 0u) attenuation = attenuation * max(dot(-l, normalize(light.direction.xyz)), 0.0);
     return attenuation;
 }
 
