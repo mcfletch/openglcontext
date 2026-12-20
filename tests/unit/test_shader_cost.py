@@ -260,3 +260,37 @@ class TestAFrameChangesItsViewWithoutRestarting:
             assert program.debug_views is False
             assert np.array_equal(back, scene)
 
+
+
+class TestCompilingOnTheDriver:
+    """A variant compiled and drawn once on the current context, so a driver's own account of it is written."""
+
+    def test_a_variant_is_compiled_and_drawn_without_an_error(self, cost, gl_context):
+        from OpenGL import GL
+        program = cost.compile_on_driver(cost.lit_source(cost.VARIANTS['plain']), cost.vertex_defines())
+        assert GL.glGetProgramiv(program, GL.GL_LINK_STATUS)
+        assert GL.glGetError() == 0
+        GL.glDeleteProgram(program)
+
+    def test_every_sampler_of_the_program_has_a_unit_of_its_own_where_the_driver_has_the_units(self, cost, gl_context):
+        from OpenGL import GL
+        program = cost.compile_on_driver(cost.lit_source(cost.VARIANTS['layers']), cost.vertex_defines())
+        GL.glUseProgram(program)
+        GL.glValidateProgram(program)
+        assert GL.glGetProgramiv(program, GL.GL_VALIDATE_STATUS), GL.glGetProgramInfoLog(program)
+        GL.glUseProgram(0)
+        GL.glDeleteProgram(program)
+
+    def test_the_command_compiles_each_variant_and_names_its_program(self, cost, gl_context, capsys):
+        assert cost.main(['--compile', 'plain', 'cutout']) == 0
+        out = capsys.readouterr().out.splitlines()
+        assert [line.split()[0] for line in out if line.startswith(('plain', 'cutout'))] == ['plain', 'cutout']
+        assert all('GLSL' in line for line in out if line.startswith(('plain', 'cutout')))
+
+    def test_a_source_that_does_not_compile_is_an_error_with_the_message(self, cost, gl_context):
+        with pytest.raises(ValueError, match='does not compile'):
+            cost.compile_on_driver('#version 330 core\nvoid main() { nonsense }\n', [])
+
+    def test_the_driver_table_names_the_program_each_row_is(self, cost):
+        table = cost.driver_table(cost.parse_driver_report(DRIVER))
+        assert 'GLSL4' in table and 'GLSL3' in table

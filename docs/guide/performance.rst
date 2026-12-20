@@ -395,6 +395,8 @@ A driver that holds commands until a batch is full executes a timestamp when its
 
 A report of a frame with shadow maps carries ``shadows``: each slot's kind and cascade count, the map's side in texels, whether the filter is soft and the order the programs read the maps in (``reads``).
 
+A report carries ``lit_programs``: the parts of each lit program the pass made, in the order it made them, and whether it compiled.
+
 A report of a scene that lists its lights by cell (:ref:`many-lights`) carries ``light_grid``: the cell's side in metres, the lights every fragment walks (``everywhere``), the buckets that list a light, and the lights a bucket lists (mean, median, 95th percentile, maximum).
 
 ``FRAME_BENCH_PROFILE=N`` in the environment runs ``cProfile`` over the timed frames of a GL case and adds ``cpu_profile`` to the report: the ``N`` functions with the most time of their own,
@@ -1323,6 +1325,16 @@ which inlines every function as a driver's front end does. The table counts the 
 a vector operation is several instructions on the GPU, and a driver unrolls a loop whose trip count is constant, so a loop bounded by ``MAX_CASCADES`` is several copies there and one bounded by a uniform is one.
 ``--edit`` replaces a text of the source before measuring, so the cost of a section is the difference between the variant and the variant with the section's call replaced by a constant.
 ``--shaders DIR`` reads the sources from another copy of ``OpenGLContext/shaders``, for before and after.
+
+``--compile`` compiles each variant, with the ``--edit`` texts applied, on the driver of an offscreen context and draws one triangle with it, which is what makes a driver compile its fragment program.
+The line printed for a variant gives the driver's name for its program (``GLSL<n>``), which is the ``program`` column of the ``--intel`` table:
+
+.. code-block:: console
+
+   $ INTEL_DEBUG=fs MESA_SHADER_CACHE_DISABLE=true python scripts/shader_cost.py --compile plain cutout 2> run.stderr
+   $ python scripts/shader_cost.py --intel run.stderr
+
+A change to the shader is measured on the hardware in a second a variant, without a scene.
 
 ``--intel`` reads the standard error of a process run with ``INTEL_DEBUG=fs`` and lists each fragment program the driver compiled: the SIMD widths that compiled and those that failed to allocate registers, the instructions,
 loops, spills, fills and sends of the widest.

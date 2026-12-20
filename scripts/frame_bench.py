@@ -995,6 +995,7 @@ def worker(spec: Mapping[str, Any]) -> int:
                                 'gpu_passes': {name: round(float(np.median(values)), 3) for name, values in passes.items()},
                                 **prepass_report(renderpass.current_pass()),
                                 **light_grid_report(renderpass.current_pass()),
+                                **lit_programs_report(renderpass.current_pass()),
                                 **shadow_report(renderpass.current_pass()),
                                 **({'cpu_profile': profile_lines(profiler, int(os.environ.get('FRAME_BENCH_PROFILE') or 0), len(ends))} if profiler is not None else {}),
                                 **({'gpu_draws': drawn.report(int(spec.get('top') or 15))} if drawn is not None else {}),
@@ -1027,6 +1028,14 @@ def shadow_report(flat: Any) -> dict[str, Any]:
     return {'shadows': {'slots': [{'kind': slot['kind'], 'cascades': len(slot.get('lights') or ()) if slot['kind'] == 'directional' else 1} for slot in bindings],
                         'resolution': getattr(flat, 'shadow_resolution', None), 'soft': bool(getattr(flat, 'shadow_soft', False)),
                         'reads': getattr(program, 'shadow_reads', None)}}
+
+
+def lit_programs_report(flat: Any) -> dict[str, Any]:
+    """The lit programs the pass made, as ``lit_programs``: each one's parts, sorted, and whether it compiled, in the order they were made; empty where the pass has no variants"""
+    variants = getattr(getattr(flat, '_shader_program_instance', None), '_variants', None)
+    if not variants:
+        return {}
+    return {'lit_programs': [{'parts': sorted(key), 'made': program is not None} for key, program in variants.items()]}
 
 
 def light_grid_report(flat: Any) -> dict[str, Any]:
