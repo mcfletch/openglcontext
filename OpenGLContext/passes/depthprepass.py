@@ -208,7 +208,7 @@ class DepthPrepassMixin:
     def depthPrepassAutoEnabled(self) -> bool:
         """Whether the form of the pre-pass is chosen by timing: ``depthPrepassAuto`` (env: ``OPENGLCONTEXT_DEPTH_PREPASS_AUTO``)"""
         return renderoptions.flag(
-            self, 'depthPrepassAuto', renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS_AUTO', False))
+            self, 'depthPrepassAuto', renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS_AUTO', True))
 
     def beginPrepassTrial(self) -> Optional[tuple[Draw, float, bool]]:
         """Give the opaque draws of a frame the form of the pre-pass to be timed with, and start timing them

@@ -22,7 +22,14 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.water.surface import WaterStyle
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.memo import check_memo_inputs
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import drawn_image
+from OpenGLContext.testing.scenes import scene_context as _scene_context
+
+
+def scene_context(children, **definition):
+    """A scene context in which the pre-pass is the one ``depthPrepass`` and ``depthPrepassCutouts`` name, unless the test asks for the choice by timing"""
+    definition.setdefault('depthPrepassAuto', False)
+    return _scene_context(children, **definition)
 
 
 def _quad(x=0.0, y=0.0, z=0.0, half=1.0):

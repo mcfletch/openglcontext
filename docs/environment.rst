@@ -567,7 +567,7 @@ How much work per frame
        :ref:`depth-prepass`.
    * - ``OPENGLCONTEXT_DEPTH_PREPASS_AUTO``
      - yes/no
-     - off
+     - on
      - Choose among no pre-pass, the opaque pre-pass and the opaque and cutout pre-pass by timing each. See
        :ref:`depth-prepass-auto`.
    * - ``OPENGLCONTEXT_OPAQUE_DEPTH_BLIT``
