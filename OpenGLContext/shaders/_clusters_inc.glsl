@@ -29,6 +29,7 @@ struct LightWalk {
     int everywhere;
     int first;        // where the cell's list starts
     int count;
+    vec3 gridPosition; // the fragment in world units from the grid's origin, where the lights are listed
 };
 
 LightWalk walkLights(vec3 position) {
@@ -38,11 +39,13 @@ LightWalk walkLights(vec3 position) {
     walk.everywhere = 0;
     walk.first = 0;
     int inCell = 0;
+    walk.gridPosition = vec3(0.0);
     if (clusterScale.z > 0.0) {
         walk.slots = clusterLow.w;
         walk.headlight = clusterBits.w;
         walk.everywhere = clusterHigh.w;
-        ivec3 cell = ivec3(floor((gridFromEye * vec4(position, 1.0)).xyz * clusterScale.x));
+        walk.gridPosition = (gridFromEye * vec4(position, 1.0)).xyz;
+        ivec3 cell = ivec3(floor(walk.gridPosition * clusterScale.x));
         if (all(greaterThanEqual(cell, clusterLow.xyz)) && all(lessThanEqual(cell, clusterHigh.xyz))) {
             ivec3 wrapped = cell & ((ivec3(1) << clusterBits.xyz) - 1);
             int bucket = wrapped.x | (wrapped.y << clusterBits.x)
@@ -75,10 +78,10 @@ bool walkLight(LightWalk walk, int n, vec3 position, out SceneLight light, out i
     int record = clusterBase.x
                + int(texelFetch(lightClusters, base + (at >> 2))[at & 3]) * LIGHT_RECORD_TEXELS;
     vec4 place = texelFetch(lightClusters, record);        // position, reach (0: none)
+    // The reach is tested where the lights are placed, so a light past it costs the one fetch.
+    vec3 away = place.xyz - walk.gridPosition;
+    if (place.w > 0.0 && dot(away, away) > place.w * place.w) return false;
     vec3 centre = (eyeFromGrid * vec4(place.xyz, 1.0)).xyz;
-    vec3 away = centre - position;
-    float reach = place.w * clusterScale.y;
-    if (place.w > 0.0 && dot(away, away) > reach * reach) return false;
     vec4 aim = texelFetch(lightClusters, record + 3);      // direction, type + 4 * group
     int code = int(aim.w);
     int group = code >> 2;
