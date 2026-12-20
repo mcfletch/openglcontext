@@ -78,9 +78,71 @@ class TestReadAndReport:
     def test_a_glb_is_read_placed_by_its_node_and_reported(self, tmp_path):
         path = str(tmp_path / 'one.glb')
         _glb(path, np.array([[-1, -1, 0], [1, -1, 0], [0, 1, 0]], 'f4'), np.array([0, 1, 2]))
-        everything, submitted, rows = budget.budget([path], EYE, TARGET, 60.0, (1920, 1080))
+        everything, submitted, rows, levels = budget.budget([path], EYE, TARGET, 60.0, (1920, 1080))
         assert (everything, submitted) == (1, 1)
         assert rows[0][0] > 0 and rows[0][3] == pytest.approx(5.0, abs=0.5)
-        lines = budget.report(everything, submitted, rows)
+        assert levels == {}
+        lines = budget.report(everything, submitted, rows, levels)
         assert lines[0] == 'triangles in the tiles: 1'
         assert any(line.startswith('  inside the frustum at 0 to 20 m: 1') for line in lines)
+
+
+def _chain_glb(path, distance, coverage=(0.2, 0.0)):
+    """A chain of two levels placed ``distance`` metres ahead: the finest of two triangles, the coarser of one."""
+    positions = np.array([[-1, -1, 0], [1, -1, 0], [-1, 1, 0], [1, 1, 0], [-1, -1, 0], [1, -1, 0], [0, 1, 0]], 'f4')
+    indices = np.array([0, 1, 2, 1, 3, 2, 0, 1, 2])
+    blob = positions.astype('<f4').tobytes() + indices.astype('<u2').tobytes()
+    blob += b'\0' * (-len(blob) % 4)
+    document = {
+        'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': [0]}],
+        'nodes': [{'mesh': 0, 'translation': [0, 0, -distance], 'extensions': {'MSFT_lod': {'ids': [1]}},
+                   'extras': {'MSFT_screencoverage': list(coverage)}},
+                  {'mesh': 1}],
+        'meshes': [{'primitives': [{'attributes': {'POSITION': 0}, 'indices': 1}]},
+                   {'primitives': [{'attributes': {'POSITION': 2}, 'indices': 3}]}],
+        'accessors': [{'bufferView': 0, 'componentType': 5126, 'count': 4, 'type': 'VEC3'},
+                      {'bufferView': 1, 'componentType': 5123, 'count': 6, 'type': 'SCALAR'},
+                      {'bufferView': 2, 'componentType': 5126, 'count': 3, 'type': 'VEC3'},
+                      {'bufferView': 3, 'componentType': 5123, 'count': 3, 'type': 'SCALAR'}],
+        'bufferViews': [{'buffer': 0, 'byteOffset': 0, 'byteLength': 48}, {'buffer': 0, 'byteOffset': 84, 'byteLength': 12},
+                        {'buffer': 0, 'byteOffset': 48, 'byteLength': 36}, {'buffer': 0, 'byteOffset': 96, 'byteLength': 6}],
+        'buffers': [{'byteLength': len(blob)}],
+        'extensionsUsed': ['MSFT_lod'],
+    }
+    text = json.dumps(document).encode()
+    text += b' ' * (-len(text) % 4)
+    total = 12 + 8 + len(text) + 8 + len(blob)
+    with open(path, 'wb') as handle:
+        handle.write(struct.pack('<4sII', b'glTF', 2, total) + struct.pack('<I4s', len(text), b'JSON') + text
+                     + struct.pack('<I4s', len(blob), b'BIN\0') + blob)
+
+
+class TestChains:
+    """A node with ``MSFT_lod`` is drawn at the level its bounding sphere's coverage of the frame's height falls in."""
+
+    def test_a_chain_near_the_camera_counts_its_finest_level(self, tmp_path):
+        path = str(tmp_path / 'near.glb')
+        _chain_glb(path, 5.0)
+        everything, submitted, rows, levels = budget.budget([path], EYE, TARGET, 60.0, (1920, 1080))
+        assert (everything, submitted, levels) == (2, 2, {0: 1})
+
+    def test_a_chain_far_from_the_camera_counts_the_coarser_level_only(self, tmp_path):
+        path = str(tmp_path / 'far.glb')
+        _chain_glb(path, 50.0)
+        everything, submitted, rows, levels = budget.budget([path], EYE, TARGET, 60.0, (1920, 1080))
+        assert (everything, submitted, levels) == (2, 1, {1: 1})
+
+    def test_the_figures_are_the_engines_radius_over_distance_and_the_lens_tangent(self, tmp_path):
+        radius = float(np.sqrt(8.0)) / 2.0
+        # coverage 0.2 at a distance d where radius / (d tan(30 degrees)) = 0.2
+        edge = radius / (0.2 * np.tan(np.radians(30.0)))
+        for distance, level in ((edge * 0.95, 0), (edge * 1.05, 1)):
+            path = str(tmp_path / ('edge%d.glb' % level))
+            _chain_glb(path, distance)
+            assert budget.budget([path], EYE, TARGET, 60.0, (1920, 1080))[3] == {level: 1}
+
+    def test_the_report_says_how_many_chains_drew_each_level(self, tmp_path):
+        path = str(tmp_path / 'far.glb')
+        _chain_glb(path, 50.0)
+        lines = budget.report(*budget.budget([path], EYE, TARGET, 60.0, (1920, 1080)))
+        assert any('level 1: 1' in line for line in lines)
