@@ -1288,21 +1288,32 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         """
         return 0
 
+    def beginPrepassTrial(self) -> Any:
+        """Start timing the opaque draws of this frame, for a pass that chooses its depth pre-pass by timing; this pass has none"""
+        return None
+
+    def endPrepassTrial(self, stretch: Any) -> None:
+        """Stop what :meth:`beginPrepassTrial` started"""
+
     def shaderRenderOpaque(self, toRender: list, id_map: Optional[dict] = None,
                            skip: Optional[set] = None) -> None:
         """Render opaque geometry using shaders, with the G-buffer attachments writable while they draw.
 
         See :meth:`_shaderRenderOpaque`.
         """
-        if not self._gbuffer_active:
-            self._shaderRenderOpaque(toRender, id_map, skip)
-            return
-        self._gbuffer_writing = self.gbufferWriting()
-        gbuffer.set_writing(self.pipeline, self._gbuffer_writing)
+        stretch = self.beginPrepassTrial()
         try:
-            self._shaderRenderOpaque(toRender, id_map, skip)
+            if not self._gbuffer_active:
+                self._shaderRenderOpaque(toRender, id_map, skip)
+                return
+            self._gbuffer_writing = self.gbufferWriting()
+            gbuffer.set_writing(self.pipeline, self._gbuffer_writing)
+            try:
+                self._shaderRenderOpaque(toRender, id_map, skip)
+            finally:
+                gbuffer.set_writing(self.pipeline, False)
         finally:
-            gbuffer.set_writing(self.pipeline, False)
+            self.endPrepassTrial(stretch)
 
     @staticmethod
     def _arranged(arranging: Optional[tuple[Any, ...]], selection: Any, groups: list, single_recs: list) -> tuple[list, list]:

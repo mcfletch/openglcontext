@@ -320,6 +320,10 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - bool
      - With ``depthPrepass``, write the depth of the alpha-masked surfaces too, by a program that ends after the alpha test. See :ref:`depth-prepass`.
      - ``OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS``
+   * - ``depthPrepassAuto``
+     - bool
+     - Choose among no pre-pass, the opaque pre-pass and the opaque and cutout pre-pass by timing each. See :ref:`depth-prepass-auto`.
+     - ``OPENGLCONTEXT_DEPTH_PREPASS_AUTO``
    * - ``opaqueDepthBlit``
      - bool
      - Copy the opaque depth that volumes and order-independent transparency read by a depth blit. See :ref:`opaque-depth`.

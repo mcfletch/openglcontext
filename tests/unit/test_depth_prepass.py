@@ -4,13 +4,15 @@ What may go into it is decided from the appearance and the geometry: only a
 surface that writes every fragment it covers. What it draws is checked against
 the same scene drawn without it.
 """
+from unittest import mock
+
 import numpy as np
 import pytest
 from PIL import Image
 
 from OpenGLContext.passes import depthprepass, renderpass
 from OpenGLContext.passes.depthprepass import (
-    CUTOUT_MINIMUM, PREPASS_MINIMUM, cutout_shape, depth_geometry, writes_cutout_surface, writes_whole_surface,
+    CUTOUT_MINIMUM, PREPASS_MINIMUM, DepthPrepassMixin, cutout_shape, depth_geometry, writes_cutout_surface, writes_whole_surface,
 )
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
@@ -312,6 +314,47 @@ def test_a_fixed_program_leaves_the_cutouts_to_the_lit_pass():
     _image, drawn, variants = _cutout_frame(True, features='all')
     assert drawn == PREPASS_MINIMUM + 1
     assert not variants
+
+
+# --- the setting chosen by timing -------------------------------------------
+
+def _auto_frames(count, **definition):
+    """The image of the last of ``count`` frames of the cards, the arm each frame's stretch was drawn with and what the pre-pass drew"""
+    arms, drawn = [], []
+    settings = dict({'depthPrepassAuto': True}, **definition)
+    with scene_context(_cards(CUTOUT_MINIMUM), size=(96, 96), shaderFeatures='auto',
+                       environment={'OPENGLCONTEXT_RENDERER': 'pbr'}, **settings) as context:
+        real = DepthPrepassMixin.renderDepthPrepass
+
+        def watching(self, records):
+            arms.append(self._prepass_arm)  # noqa: SLF001 the arm the frame under test was given
+            found = real(self, records)
+            drawn.append(found)
+            return found
+        with mock.patch.object(DepthPrepassMixin, 'renderDepthPrepass', watching):
+            for _ in range(count):
+                context.OnDraw(force=1)
+        return drawn_image(context), arms, drawn
+
+
+def test_the_pre_pass_is_drawn_in_each_of_its_forms_while_the_pass_chooses_among_them():
+    _image, arms, drawn = _auto_frames(60)
+    assert set(arms) == {'off', 'opaque', 'cutouts'}
+    by_arm = {arm: {count for found, count in zip(arms, drawn) if found == arm} for arm in set(arms)}
+    assert by_arm['off'] == {0}
+    assert by_arm['opaque'] == {PREPASS_MINIMUM + 1}
+    assert by_arm['cutouts'] == {PREPASS_MINIMUM + 1 + CUTOUT_MINIMUM}
+
+
+def test_the_frame_is_the_same_in_every_form_of_the_pre_pass():
+    fixed = _cutout_frame(False)[0]
+    chosen, _arms, _drawn = _auto_frames(60)
+    assert np.array_equal(chosen, fixed)
+
+
+def test_a_frame_the_pre_pass_cannot_take_is_drawn_without_one():
+    _image, arms, drawn = _auto_frames(5, depthPrepassAuto=False)
+    assert set(arms) == {None} and set(drawn) == {0}
 
 
 # --- surfaces at one depth ----------------------------------------------------

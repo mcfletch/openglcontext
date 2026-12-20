@@ -392,7 +392,7 @@ instanced group. ``ContextDefinition.depthPrepassCutouts`` (``OPENGLCONTEXT_DEPT
 
 ``ContextDefinition.depthPrepass`` switches it (``OPENGLCONTEXT_DEPTH_PREPASS``
 sets the default, which is off), and the settings screen lists it under
-Rendering. A shape's depth is written by a different program from the one that
+Rendering. :ref:`depth-prepass-auto` below chooses its form by timing. A shape's depth is written by a different program from the one that
 lights it, and where two surfaces share a depth the lit pass with the pre-pass
 on decides differently from the one without; a world with coplanar surfaces
 shows other geometry in places with it on. The debug overlay's frame statistics count the
@@ -410,6 +410,28 @@ shades, where otherwise a pass of its own draws the G-buffer after it. The light
 tile's list (:ref:`vulkan-lights`). On a Radeon 8060S at 1920 by 1080 in ``oglc-showcase``, with no ray queries, fog or weather, the
 hero view takes 10.1 ms of GPU time in place of 20.5 and the garden 5.1 in place of 6.9; a settled frame differs from the one without it
 by under one level of 255 on average. A device with ray queries draws the pre-pass for its shadow mask whatever the option says.
+
+.. _depth-prepass-auto:
+
+Choosing the Pre-pass by Timing
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Whether a pre-pass pays depends on the GPU. A card that shades hidden leaves gains from it; a card limited by the triangles
+of a dense mesh pays for a second pass over every mesh. ``ContextDefinition.depthPrepassAuto``
+(``OPENGLCONTEXT_DEPTH_PREPASS_AUTO``, off) draws the opaque pass in each of three forms in turn (no pre-pass, the opaque
+surfaces, those and the alpha-masked ones) and keeps the one that costs least. It replaces ``depthPrepass`` and
+``depthPrepassCutouts`` while it is on.
+
+The forms are drawn in blocks of 8 frames, two rounds each, and the first two frames of a block are not counted. A form's cost is
+the larger of the median main-thread time and the median GPU time of the opaque pass, the GPU's from a timer query read a frame
+or two later (:class:`~OpenGLContext.passes.gputimer.GpuTimer`). A form replaces the first (none) where it costs 3% less. The
+chosen form is drawn for 900 drawn frames, then the trial runs again, so a scene that changes is followed. A frame drawn
+through clip planes or for several views at once takes no pre-pass and is not timed. Where another GPU timer is running, as
+the one of ``dynamicResolution``, the opaque pass is not timed and the trial waits.
+
+The three forms draw the frame of the pre-pass of :ref:`depth-prepass`, so the limit stated there applies: a world with
+coplanar surfaces shows other geometry with the pre-pass on, and the picture changes at each trial. The choice is
+``passes.trialchoice.TrialChoice``, which takes the arms, the schedule and the readings and names no GL.
 
 .. _opaque-depth:
 

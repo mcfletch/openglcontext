@@ -673,6 +673,12 @@ class ContextDefinition( node.Node ):
     #: where ``depthPrepass`` is on. See docs/renderpasses.rst#depth-prepass
     depthPrepassCutouts = field.newField( "depthPrepassCutouts", "SFBool", 1,
                                           lambda: renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS', True))
+    #: Choose among no pre-pass, the opaque pre-pass and the opaque and cutout pre-pass by drawing the frame
+    #: with each in turn and keeping the one that costs least on this machine, trying them again every
+    #: few hundred frames (env: OPENGLCONTEXT_DEPTH_PREPASS_AUTO). Where on, it takes the place of
+    #: ``depthPrepass`` and ``depthPrepassCutouts``. Off by default. See docs/renderpasses.rst#depth-prepass-auto
+    depthPrepassAuto = field.newField( "depthPrepassAuto", "SFBool", 1,
+                                       lambda: renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS_AUTO', False))
     #: Copy the opaque depth the volumes and the order-independent transparency read by a depth blit
     #: into a texture of the depth's own format, in place of ``glCopyTexSubImage2D``
     #: (env: OPENGLCONTEXT_OPAQUE_DEPTH_BLIT). A depth whose format no texture has is copied.
@@ -926,6 +932,7 @@ class ContextDefinition( node.Node ):
         'instancing': {'label': 'Instanced batching'},
         'depthPrepass': {'label': 'Depth pre-pass'},
         'depthPrepassCutouts': {'label': 'Depth pre-pass of cutouts'},
+        'depthPrepassAuto': {'label': 'Choose the depth pre-pass by timing'},
         'opaqueDepthBlit': {'label': 'Blit the opaque depth'},
         'temporalAA': {'label': 'Temporal anti-aliasing',
                        'options': renderoptions.CHOICES['temporalAA'],
@@ -994,7 +1001,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'depthPrepassCutouts', 'opaqueDepthBlit', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'qualityTarget', 'litShadingRate', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'sceneProbeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'drawRuns', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'depthPrepassCutouts', 'depthPrepassAuto', 'opaqueDepthBlit', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'qualityTarget', 'litShadingRate', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'sceneProbeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'drawRuns', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself
