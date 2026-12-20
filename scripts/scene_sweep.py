@@ -77,6 +77,8 @@ class Params:
     lights: int = 1
     light_kind: str = 'directional'
     shadows: bool = False
+    #: How far a point or spot light reaches, in metres; the field is 30 m across.
+    light_radius: float = 22.0
     #: The share of shapes that blend (``blend``) and that are alpha-masked cut-outs (``mask``).
     blend: float = 0.0
     mask: float = 0.0
@@ -123,6 +125,9 @@ AXES: dict[str, tuple[tuple[str, dict[str, Any]], ...]] = {
         *_each('point', (0, 1, 4, 16, 64), 'lights', light_kind='point'),
         *_each('spot', (1, 4, 16, 64), 'lights', light_kind='spot'),
         *_each('sun', (1, 4), 'lights', light_kind='directional'),
+        # 64 lights that each reach a few metres: a fragment is lit by the few it is near.
+        ('point64-near', {'lights': 64, 'light_kind': 'point', 'light_radius': 4.0}),
+        ('spot64-near', {'lights': 64, 'light_kind': 'spot', 'light_radius': 4.0}),
     ),
     'shadows': (
         ('sun1', {'lights': 1, 'light_kind': 'directional', 'shadows': True}),
@@ -455,9 +460,9 @@ def _lights(params: Params, basenodes: Any) -> list[Any]:
         at = (ring * math.cos(angle), 5.0 + 4.0 * float(rng.uniform()), ring * math.sin(angle))
         colour = (1.0, 0.9 - 0.2 * float(rng.uniform()), 0.7)
         if params.light_kind == 'point':
-            lights.append(basenodes.PointLight(location=at, color=colour, intensity=12.0 * share, radius=22.0, **options))
+            lights.append(basenodes.PointLight(location=at, color=colour, intensity=12.0 * share, radius=params.light_radius, **options))
         else:
-            lights.append(basenodes.SpotLight(location=at, direction=(0.0, -1.0, 0.0), color=colour, intensity=20.0 * share, radius=22.0,
+            lights.append(basenodes.SpotLight(location=at, direction=(0.0, -1.0, 0.0), color=colour, intensity=20.0 * share, radius=params.light_radius,
                                               cutOffAngle=0.9, beamWidth=0.5, **options))
     return lights
 

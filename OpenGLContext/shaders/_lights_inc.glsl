@@ -88,7 +88,9 @@ float attenuationAt(SceneLight light, vec3 position, out vec3 L) {
         // KHR_lights_punctual range window: clamp(1-(d/range)^4,0,1)/d^2, applied
         // ONCE (the reference windows the inverse-square a single time, not w*w).
         if (light.range > 0.0) {
-            atten *= clamp(1.0 - pow(dist / light.range, 4.0), 0.0, 1.0);
+            float ratio = dist / light.range;
+            ratio *= ratio;
+            atten *= clamp(1.0 - ratio * ratio, 0.0, 1.0);
         }
         // VRML97/X3D radius: nothing past it is lit.
         if (light.radius > 0.0 && dist > light.radius) atten = 0.0;
