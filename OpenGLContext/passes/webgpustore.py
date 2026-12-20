@@ -18,18 +18,14 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 from vrml.vrml97 import nodetypes
 
-from OpenGLContext import renderoptions
+from OpenGLContext import nativecore
 from OpenGLContext.passes import webgpuemitters, webgpuscene
 from OpenGLContext.scenegraph.skinstate import SKIN_STATE
 
 __all__ = ['NATIVE', 'POSED_REACH', 'REST_FRAMES', 'Entry', 'Figures', 'Run', 'StaticStore', 'frustum_planes']
 
-try:
-    import opengl_render_core as _native
-except ImportError:
-    _native = None
-#: The native loop (``native/render_core``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``.
-NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
+#: The native loop (``native/render_core``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
+NATIVE: Any = nativecore.load()
 
 #: The floats of the material half of an object block.
 TAIL_FLOATS = (webgpuscene.OBJECT_BYTES - 2 * 64) // 4
