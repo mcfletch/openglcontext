@@ -50,11 +50,13 @@ log = logging.getLogger(__name__)
 #: material and of an unfilled polygon, which a program of opaque surfaces does without so that
 #: the depth test runs before the fragment is shaded; ``extension-lobes`` iridescence, anisotropy,
 #: retroreflection, diffuse transmission and the absorption of a volume; ``phong`` X3D's Phong
-#: equation for a document's Material; ``water`` the ripple of a surface with a wave style.
+#: equation for a document's Material; ``water`` the ripple of a surface with a wave style;
+#: ``zone-loops`` the loops over the zones a draw is inside, which a frame with no environment
+#: zone does without.
 SHADER_FEATURES: tuple[str, ...] = (
     'clearcoat', 'sheen', 'transmission', 'extension-textures', 'texture-layers',
     'planar-reflection', 'zone-probes', 'volume-scatter', 'probe-grid', 'alpha-test',
-    'extension-lobes', 'phong', 'water')
+    'extension-lobes', 'phong', 'water', 'zone-loops')
 
 #: The part of a variant that ends the fragment shader once the alpha test is made, for the depth pass of the alpha-masked
 #: surfaces (:mod:`OpenGLContext.passes.depthprepass`). It is not one of the parts ``shaderFeatures`` names.
@@ -291,7 +293,7 @@ def frame_needs(*, environment_zones: bool = False, projectors: bool = False,
     """
     needed: set[str] = set()
     if environment_zones:
-        needed.add('zone-probes')
+        needed.update(('zone-probes', 'zone-loops'))
     if probe_grid:
         needed.add('probe-grid')
     if projectors:

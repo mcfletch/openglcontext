@@ -219,6 +219,48 @@ class TestTheLobesAndTheEquationsAreParts:
         assert {'extension-lobes', 'phong'} <= held and 'water' not in held
 
 
+def _zoned_scene(zoned):
+    """The scene of two spheres on a floor, the left one inside a zone with an environment of its own where ``zoned``"""
+    from OpenGLContext.scenegraph.basenodes import Zone, ZoneEnvironment
+    spheres = [basenodes.Transform(translation=(-1.2 + 2.4 * index, 0.0, 0.0), children=[basenodes.Shape(
+        geometry=basenodes.Sphere(radius=0.8),
+        appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.8, 0.4, 0.2), metallic=0.6, roughness=0.3)))])
+        for index in range(2)]
+    zone = [basenodes.Transform(translation=(-1.2, 0.0, 0.0), children=[
+        Zone(size=(2.4, 4.0, 4.0), settings=[ZoneEnvironment(intensity=0.2)])])] if zoned else []
+    return [*zone, *spheres]
+
+
+def _zoned_frame(scene_context, zoned, features):
+    settings = dict(ENVIRONMENT, OPENGLCONTEXT_INSTANCING='0')
+    with scene_context(_zoned_scene(zoned), size=(160, 120), shaderFeatures=features, environment=settings) as context:
+        for _ in range(3):
+            context.OnDraw(force=1)
+        image = drawn_image(context)
+        program = renderpass.FLAT.shader_program
+        return image, Compiled(dict(program._variants), program.base_variant)  # noqa: SLF001 what the pass compiled for this scene
+
+
+class TestTheLoopsOverAZonesAreAPartOfTheFrame:
+    def test_a_frame_with_an_environment_zone_draws_as_the_full_program_draws_it(self, scene_context):
+        full, _ = _zoned_frame(scene_context, True, 'all')
+        automatic, program = _zoned_frame(scene_context, True, 'auto')
+        identical, worst = _same(full, automatic)
+        assert identical, 'the frames differ by up to %d' % worst
+        assert 'zone-loops' in set().union(*program.variants)
+
+    def test_a_frame_with_none_is_drawn_by_a_program_without_the_loops(self, scene_context):
+        full, _ = _zoned_frame(scene_context, False, 'all')
+        automatic, program = _zoned_frame(scene_context, False, 'auto')
+        identical, worst = _same(full, automatic)
+        assert identical, 'the frames differ by up to %d' % worst
+        assert 'zone-loops' not in set().union(*program.variants)
+        assert 'zone-loops' in program.base.features
+
+    def test_the_zone_changes_the_picture(self, scene_context):
+        assert not np.array_equal(_zoned_frame(scene_context, True, 'all')[0], _zoned_frame(scene_context, False, 'all')[0])
+
+
 class TestAPlainSceneIsDrawnWithTheLeanProgram:
     @pytest.mark.parametrize('records', [True, False], ids=['from_records', 'through_render'])
     def test_only_the_variant_with_no_optional_part_is_compiled_and_bound(

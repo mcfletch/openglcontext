@@ -194,8 +194,8 @@ class TestWhatAFrameAddsForEveryDraw:
     def test_a_frame_with_nothing_special_adds_nothing(self):
         assert frame_needs() == frozenset()
 
-    def test_environment_zones_need_the_zone_probes(self):
-        assert frame_needs(environment_zones=True) == {'zone-probes'}
+    def test_environment_zones_need_the_zone_probes_and_the_loops_over_a_draws_zones(self):
+        assert frame_needs(environment_zones=True) == {'zone-probes', 'zone-loops'}
 
     def test_texture_projectors_need_the_layer_samplers_and_the_maps_their_slots_use(self):
         assert frame_needs(projectors=True) == {'texture-layers', 'extension-textures'}

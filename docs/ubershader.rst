@@ -618,6 +618,8 @@ comma-separated list compiles just those:
      - X3D's Phong equation for a VRML97 or X3D ``Material`` (``USE_PHONG``).
    * - ``water``
      - The fine ripple of a wave-style surface in the fragment stage (``USE_WATER``). The vertex stage keeps the waves.
+   * - ``zone-loops``
+     - The loops over the zones a draw is inside, in the environment lookups (``USE_ZONE_LOOPS``). Without it every draw is outside every zone.
 
 A part that is left out of a fixed program draws as if the material did not ask
 for it: a mirror reflects the environment probe, a transmissive surface is
@@ -682,6 +684,8 @@ material and without GL:
      - the material is a VRML97 or X3D ``Material`` drawn by Phong's equation (not a ``PhysicalMaterial``).
    * - ``water``
      - the geometry has a ``waveStyle``.
+   * - ``zone-loops``
+     - the frame has a zone with a ``ZoneEnvironment``: every opaque draw of the frame needs it, whatever its material.
 
 A shape whose appearance brings a GLSL program of its own (a ``Shader`` node)
 is not drawn by the lit program and needs none of these parts.
