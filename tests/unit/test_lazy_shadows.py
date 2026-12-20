@@ -74,8 +74,9 @@ class TestTheReadOrderChoice:
     @pytest.mark.parametrize(('choice', 'vendor', 'order'), [
         ('lazy', 'NVIDIA Corporation', 'lazy'), ('eager', 'AMD', 'eager'), ('eager', '', 'eager'),
         ('auto', 'NVIDIA Corporation', 'eager'), ('auto', 'nvidia', 'eager'), ('auto', 'AMD', 'lazy'),
-        ('auto', 'Mesa', 'lazy'), ('auto', '', 'lazy')])
-    def test_auto_is_eager_on_nvidia_and_lazy_elsewhere(self, choice, vendor, order):
+        ('auto', 'Mesa', 'lazy'), ('auto', '', 'lazy'), ('auto', 'Intel', 'eager'), ('auto', 'Intel Open Source Technology Center', 'eager'),
+        ('auto', 'Intel Corporation', 'eager')])
+    def test_auto_is_eager_on_nvidia_and_intel_and_lazy_elsewhere(self, choice, vendor, order):
         assert shadowmixin.shadow_read_order(choice, vendor) == order
 
     def test_the_order_is_changed_by_asking_for_another_and_only_by_that(self):

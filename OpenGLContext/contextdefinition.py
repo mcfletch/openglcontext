@@ -743,7 +743,7 @@ class ContextDefinition( node.Node ):
     vertexLighting = field.newField( "vertexLighting", _UnstoredString, 1,
                                      lambda: renderoptions.option_default('vertexLighting'))
     #: When the lit programs read a light's shadow map (env: OPENGLCONTEXT_SHADOW_READS): ``lazy`` where the light reaches the fragment,
-    #: ``eager`` for every slot before the light walk, ``auto`` by the driver (eager on NVIDIA). The frame is the same.
+    #: ``eager`` for every slot before the light walk, ``auto`` by the driver (eager on NVIDIA and Intel). The frame is the same.
     #: See docs/renderpasses.rst#shadow-reads
     shadowReads = field.newField( "shadowReads", _UnstoredString, 1,
                                   lambda: renderoptions.option_default('shadowReads'))

@@ -478,7 +478,7 @@ with ``eager`` the reads of every slot are in flight together, and with ``lazy``
 test but a fragment that no shadowed light reaches reads none.
 
 ``ContextDefinition.shadowReads`` (``OPENGLCONTEXT_SHADOW_READS``) chooses: ``lazy``, ``eager`` or ``auto``, the default. ``auto`` is ``eager``
-on an NVIDIA driver and ``lazy`` elsewhere. The choice is compiled into the lit programs (``SHADOW_READS_EAGER``), so a change deletes them and they compile
+on an NVIDIA or Intel driver and ``lazy`` elsewhere. The choice is compiled into the lit programs (``SHADOW_READS_EAGER``), so a change deletes them and they compile
 again on first use. A uniform that picks the order in one program doubles the GPU time of the lit pass on a Radeon 8060S, which is why the order is compiled in.
 ``frame_bench.py ablate`` has ``eager-shadows`` and ``lazy-shadows`` (:doc:`guide/performance`).
 
