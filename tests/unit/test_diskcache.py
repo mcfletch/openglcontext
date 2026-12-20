@@ -44,6 +44,14 @@ class TestAnEntry:
         assert cache.load(cache.key('absent')) is None
         assert cache.key('absent') not in cache
 
+    def test_a_discarded_entry_is_gone_and_discarding_nothing_is_harmless(self, cache):
+        key = cache.key('discarded')
+        cache.store(key, Entry({'values': np.arange(3.0)}))
+        cache.discard(key)
+        assert key not in cache and cache.load(key) is None
+        cache.discard(key)
+        DiskCache(None).discard(key)
+
     def test_numpy_numbers_in_meta_are_stored_as_python_numbers(self, cache):
         key = cache.key('numbers')
         cache.store(key, Entry({}, {'width': np.int64(4), 'at': np.array([1.5, 2.5])}))

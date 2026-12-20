@@ -67,12 +67,18 @@ __all__ = ['hidden_window', 'fullscreen_window',
 CONFIGURATION_PREFIXES: tuple[str, ...] = ('OPENGLCONTEXT_', 'PYOPENGL_')
 
 
+#: The engine's variables that say where this machine keeps what it compiled
+#: (:mod:`OpenGLContext.backends.common.programbinaries`). They change nothing a
+#: program draws, so they are the machine's, as the drivers' own cache variables are.
+MACHINE: tuple[str, ...] = ('OPENGLCONTEXT_PROGRAM_CACHE',)
+
+
 def is_render_configuration(name: str) -> bool:
     """Whether ``name`` says what kind of render a program gets.
 
     As against what machine it is running on, which every child needs all of.
     """
-    return name.startswith(CONFIGURATION_PREFIXES)
+    return name.startswith(CONFIGURATION_PREFIXES) and name not in MACHINE
 
 #: Every environment variable that changes what a frame looks like or how it is
 #: produced.  Named here because this module is what reads them, and because

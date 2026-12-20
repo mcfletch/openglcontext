@@ -253,7 +253,8 @@ class TestTheDriversShaderCaches:
 
     def test_the_drivers_keep_their_caches_where_the_machine_s_cache_directory_is(self):
         found = gl_env.driver_caches({'XDG_CACHE_HOME': '/cache', 'HOME': '/home/someone'}, platform='linux')
-        assert found == {'MESA_SHADER_CACHE_DIR': '/cache', '__GL_SHADER_DISK_CACHE_PATH': os.path.join('/cache', 'nvidia')}
+        assert found == {'MESA_SHADER_CACHE_DIR': '/cache', '__GL_SHADER_DISK_CACHE_PATH': os.path.join('/cache', 'nvidia'),
+                         'OPENGLCONTEXT_PROGRAM_CACHE': os.path.join('/cache', 'OpenGLContext', 'programs')}
 
     def test_with_no_cache_directory_named_it_is_the_one_under_home(self):
         found = gl_env.driver_caches({'HOME': '/home/someone'}, platform='linux')
@@ -261,12 +262,16 @@ class TestTheDriversShaderCaches:
 
     def test_a_cache_the_machine_names_already_is_kept(self):
         found = gl_env.driver_caches({'XDG_CACHE_HOME': '/cache', 'MESA_SHADER_CACHE_DIR': '/mesa',
-                                      '__GL_SHADER_DISK_CACHE_PATH': '/nv'}, platform='linux')
-        assert found == {'MESA_SHADER_CACHE_DIR': '/mesa', '__GL_SHADER_DISK_CACHE_PATH': '/nv'}
+                                      '__GL_SHADER_DISK_CACHE_PATH': '/nv', 'OPENGLCONTEXT_PROGRAM_CACHE': '0'},
+                                     platform='linux')
+        assert found == {'MESA_SHADER_CACHE_DIR': '/mesa', '__GL_SHADER_DISK_CACHE_PATH': '/nv',
+                         'OPENGLCONTEXT_PROGRAM_CACHE': '0'}
 
     def test_on_windows_the_nvidia_cache_is_under_local_app_data(self):
         found = gl_env.driver_caches({'LOCALAPPDATA': r'C:\Users\someone\AppData\Local'}, platform='win32')
-        assert found == {'__GL_SHADER_DISK_CACHE_PATH': os.path.join(r'C:\Users\someone\AppData\Local', 'NVIDIA')}
+        local = r'C:\Users\someone\AppData\Local'
+        assert found == {'__GL_SHADER_DISK_CACHE_PATH': os.path.join(local, 'NVIDIA'),
+                         'OPENGLCONTEXT_PROGRAM_CACHE': os.path.join(local, 'OpenGLContext', 'programs')}
 
     def test_a_child_is_told_where_the_nvidia_cache_is(self):
         child = gl_env.gl_subprocess_env({'__GL_SHADER_DISK_CACHE_PATH': '/nv', 'PATH': '/bin'})
@@ -277,3 +282,6 @@ class TestTheDriversShaderCaches:
         base = str(tmp_path_factory.getbasetemp())
         assert not os.environ['MESA_SHADER_CACHE_DIR'].startswith(base)
         assert not os.environ['__GL_SHADER_DISK_CACHE_PATH'].startswith(base)
+        assert not os.environ['OPENGLCONTEXT_PROGRAM_CACHE'].startswith(base)
+        child = gl_env.gl_subprocess_env()
+        assert child['OPENGLCONTEXT_PROGRAM_CACHE'] == os.environ['OPENGLCONTEXT_PROGRAM_CACHE']

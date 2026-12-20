@@ -32,6 +32,7 @@ from types import ModuleType
 from collections.abc import Callable, Mapping
 
 from OpenGLContext import renderoptions
+from OpenGLContext.backends.common import programbinaries
 
 __all__ = [
     'CONFIGURATION_PREFIXES', 'GL_BACKENDS', 'GL_BACKEND_VARIABLE',
@@ -114,8 +115,9 @@ def configuration(environ: Mapping[str, str] | None = None) -> dict[str, str]:
 
 
 def driver_caches(environ: Mapping[str, str] | None = None, platform: str | None = None) -> dict[str, str]:
-    """The variables that name where the GL and Vulkan drivers keep the shaders they compile, set to where they keep them
-    under ``environ``.
+    """The variables that name where the GL and Vulkan drivers keep the shaders they compile, and where the engine keeps
+    the programs it linked (:mod:`~OpenGLContext.backends.common.programbinaries`), set to where they are kept under
+    ``environ``.
 
     Mesa's drivers (``MESA_SHADER_CACHE_DIR``) keep theirs in ``mesa_shader_cache`` under the user's cache directory, and
     NVIDIA's (``__GL_SHADER_DISK_CACHE_PATH``) in ``GLCache`` under ``nvidia`` there, or under ``NVIDIA`` in
@@ -130,11 +132,13 @@ def driver_caches(environ: Mapping[str, str] | None = None, platform: str | None
         local = environ.get('LOCALAPPDATA')
         if local:
             found['__GL_SHADER_DISK_CACHE_PATH'] = os.path.join(local, 'NVIDIA')
+            found[programbinaries.ENVIRONMENT] = os.path.join(local, 'OpenGLContext', 'programs')
     else:
         base = environ.get('XDG_CACHE_HOME') or (os.path.join(environ['HOME'], '.cache') if environ.get('HOME') else None)
         if base:
             found['MESA_SHADER_CACHE_DIR'] = base
             found['__GL_SHADER_DISK_CACHE_PATH'] = os.path.join(base, 'nvidia')
+            found[programbinaries.ENVIRONMENT] = os.path.join(base, 'OpenGLContext', 'programs')
     for name in found:
         if environ.get(name):
             found[name] = environ[name]
@@ -318,8 +322,8 @@ def gl_subprocess_env(environ: Mapping[str, str] | None = None,
     """
     environ = os.environ if environ is None else environ
     child = {name: value for name, value in environ.items()
-             if not is_configuration(name)
-             and (name in _MACHINE_NAMES or name.startswith(_MACHINE_PREFIXES))}
+             if name in renderoptions.MACHINE
+             or (not is_configuration(name) and (name in _MACHINE_NAMES or name.startswith(_MACHINE_PREFIXES)))}
     child.update(run_configuration())
     child.update(asked_configuration())
     child.update({name: str(value) for name, value in overrides.items()})

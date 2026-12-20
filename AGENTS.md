@@ -106,7 +106,9 @@ OpenGLContext/
 │   │                 # arithmetic, the buffer, texture, sampler, vertex array
 │   │                 # and program objects, the draw verbs and meshes, the render
 │   │                 # targets, fences and timer queries, and the pipeline state
-│   │                 # cache, over a binding the backend hands in; and
+│   │                 # cache, over a binding the backend hands in; the programs
+│   │                 # linked, kept as the driver's binaries (programbinaries.py
+│   │                 # -- docs/diskcache.rst#program-binaries); and
 │   │                 # FamilyBackend (family.py), which the gl and gles backend
 │   │                 # objects subclass
 │   ├── gl/           # Desktop OpenGL; imports OpenGL.GL: driver reading, the
