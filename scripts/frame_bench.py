@@ -155,6 +155,8 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'debug-albedo': {'OPENGLCONTEXT_DEBUG_VIEW': 'albedo'},
     'debug-direct': {'OPENGLCONTEXT_DEBUG_VIEW': 'direct-diffuse'},
     'debug-ambient': {'OPENGLCONTEXT_DEBUG_VIEW': 'ambient-diffuse'},
+    'pipeline-2': {'FRAME_BENCH_GL_PIPELINE': '2'},
+    'pipeline-3': {'FRAME_BENCH_GL_PIPELINE': '3'},
     'stamps-flush': {'FRAME_BENCH_STAMP_SYNC': 'flush'},
     'stamps-finish': {'FRAME_BENCH_STAMP_SYNC': 'finish'},
     'rasterizer-discard': {'FRAME_BENCH_RASTERIZER_DISCARD': '1'},
@@ -562,6 +564,7 @@ def run_case(case: Case, options: argparse.Namespace) -> dict[str, Any]:
         busy = quiet_gpu(options.busy_wait)
         started = time.monotonic()
         done = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=options.timeout, check=False)
+    keep_stderr(os.environ.get('FRAME_BENCH_STDERR_DIR', ''), case, done.stderr)
     report: dict[str, Any] = {}
     for line in done.stdout.splitlines():
         text = line[len(REPORT):] if line.startswith(REPORT) else line if line.startswith('{') else ''
@@ -576,6 +579,22 @@ def run_case(case: Case, options: argparse.Namespace) -> dict[str, Any]:
     report.update({'case': dataclasses.asdict(case), 'subject': case.name, 'api': case.api, 'size': case.size, 'ladder': case.ladder,
                    'gpu_busy_before': busy, 'seconds_taken': round(time.monotonic() - started, 1)})
     return report
+
+
+def keep_stderr(folder: str, case: Case, text: str) -> Optional[Path]:
+    """Write the standard error of ``case``'s worker to ``folder`` as ``<name>.stderr`` and answer the path; None where ``folder`` is empty or there is nothing to keep.
+
+    The worker's standard error is otherwise read for its last lines when it fails. A driver's own report (Mesa's ``INTEL_DEBUG=fs`` lists each
+    fragment shader's SIMD width and spills) comes through it.
+    """
+    if not folder or not text:
+        return None
+    where = Path(folder)
+    where.mkdir(parents=True, exist_ok=True)
+    name = '%s-%s-%s-%s%s.stderr' % (case.kind, case.api, case.subject, case.variant or 'base', '-passes' if case.passes else '')
+    path = where / re.sub(r'[^A-Za-z0-9._-]+', '_', name)
+    path.write_text(text)
+    return path
 
 
 def scene_environment(variant: str) -> dict[str, str]:
@@ -1160,8 +1179,111 @@ def stamp_gaps(total: float, stamps: Iterable[tuple[str, float, float]], floor: 
     return gaps
 
 
+def gl_pipeline_depth(environ: Mapping[str, str]) -> int:
+    """The ``FRAME_BENCH_GL_PIPELINE`` of ``environ``: how many GL frames may be in flight, 0 for each frame to be finished before the next is drawn; a negative or non-numeric value raises ``ValueError``."""
+    text = environ.get('FRAME_BENCH_GL_PIPELINE', '').strip()
+    if not text:
+        return 0
+    depth = int(text)
+    if depth < 0:
+        raise ValueError('FRAME_BENCH_GL_PIPELINE is %d; it is 0 or the number of frames in flight' % depth)
+    return depth
+
+
+class FrameFences:
+    """The frames a GL context has submitted and not yet seen finish, oldest first, at most ``depth`` of them.
+
+    ``submit(item)`` records a frame behind its fence; where ``depth`` frames are then in flight, it waits for the oldest and answers
+    ``(item, seconds waited)``, else ``None``.  ``drain()`` waits for each frame left and yields them the same way.  ``fence`` makes a
+    fence for the frame just submitted and ``wait`` blocks until one has signalled; both are the caller's, so that the queue holds no GL.
+    """
+
+    def __init__(self, depth: int, fence: Any, wait: Any) -> None:
+        if depth < 1:
+            raise ValueError('a pipeline holds at least one frame, not %d' % depth)
+        self.depth, self._fence, self._wait = depth, fence, wait
+        self._flying: list[tuple[Any, Any]] = []
+
+    def submit(self, item: Any) -> Optional[tuple[Any, float]]:
+        self._flying.append((item, self._fence()))
+        if len(self._flying) < self.depth:
+            return None
+        return self._oldest()
+
+    def drain(self) -> Iterator[tuple[Any, float]]:
+        while self._flying:
+            yield self._oldest()
+
+    def _oldest(self) -> tuple[Any, float]:
+        item, fence = self._flying.pop(0)
+        started = time.perf_counter()
+        self._wait(fence)
+        return item, time.perf_counter() - started
+
+
+def _pipelined_gl_hooks(depth: int, gpu: list[float]) -> _Hooks:
+    """GL hooks that leave ``depth`` frames in flight, the way a swapping window runs, in place of a ``glFinish`` after each.
+
+    The frame's GPU time is a timestamp pair across it, read when its fence has signalled; the frame time is then the interval between frames
+    finishing, which is the larger of the CPU's and the GPU's time where the two overlap and their sum where something in the frame makes the CPU wait.
+    """
+    import ctypes
+
+    from OpenGL import GL
+    from OpenGL.GL import GL_QUERY_RESULT, GL_TIMESTAMP, glGetQueryObjectui64v, glQueryCounter
+
+    state: dict[str, Any] = {'queries': None, 'count': 0, 'current': None}
+
+    def fence() -> Any:
+        found = GL.glFenceSync(GL.GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
+        GL.glFlush()
+        return found
+
+    def wait(sync: Any) -> None:
+        while GL.glClientWaitSync(sync, GL.GL_SYNC_FLUSH_COMMANDS_BIT, 1_000_000_000) == GL.GL_TIMEOUT_EXPIRED:
+            pass
+        GL.glDeleteSync(sync)
+
+    fences = FrameFences(depth, fence, wait)
+
+    def read(frame: Optional[tuple[Optional[tuple[int, int]], bool]]) -> None:
+        if frame is not None and frame[1] and frame[0] is not None:
+            first, last = ctypes.c_uint64(), ctypes.c_uint64()
+            glGetQueryObjectui64v(frame[0][0], GL_QUERY_RESULT, first)
+            glGetQueryObjectui64v(frame[0][1], GL_QUERY_RESULT, last)
+            gpu.append((last.value - first.value) / 1e6)
+
+    def before(context: Any, timing: bool) -> None:
+        if state['queries'] is None:
+            state['queries'] = [int(v) for v in GL.glGenQueries(2 * (depth + 1))]
+        pair = state['queries'][2 * (state['count'] % (depth + 1)):][:2]
+        state['count'] += 1
+        state['current'] = (pair[0], pair[1])
+        glQueryCounter(pair[0], GL_TIMESTAMP)
+
+    def after(context: Any, timing: bool) -> float:
+        glQueryCounter(state['current'][1], GL_TIMESTAMP)
+        done = fences.submit((state['current'], timing))
+        if done is None:
+            return 0.0
+        read(done[0])
+        return done[1]
+
+    def device_name(context: Any) -> str:
+        from OpenGL.GL import GL_RENDERER, glGetString
+        return glGetString(GL_RENDERER).decode()
+
+    return _Hooks(before, after, device_name)
+
+
 def _gl_hooks(stamped: bool, gpu: list[float], passes: dict[str, list[float]], draws: Optional[DrawStamps] = None) -> _Hooks:
     import ctypes
+
+    depth = gl_pipeline_depth(os.environ)
+    if depth:
+        if stamped or draws is not None:
+            raise ValueError('FRAME_BENCH_GL_PIPELINE reads one GPU time a frame; --passes and --draws read the stages of a frame that has finished')
+        return _pipelined_gl_hooks(depth, gpu)
 
     from OpenGL import GL
     from OpenGL.GL import GL_QUERY_RESULT, GL_TIMESTAMP, glGetQueryObjectui64v, glQueryCounter
@@ -1182,7 +1304,7 @@ def _gl_hooks(stamped: bool, gpu: list[float], passes: dict[str, list[float]], d
             glQueryCounter(state['queries'][0], GL_TIMESTAMP)
 
     def after(context: Any, timing: bool) -> float:
-        """Finish the frame (the GL path is paced by the wait, which is part of its frame time) and read the stamps; the seconds waited."""
+        """Finish the frame (the serial GL path is paced by the wait, which is part of its frame time) and read the stamps; the seconds waited."""
         queries = state['queries']
         if timing:
             glQueryCounter(queries[1], GL_TIMESTAMP)
