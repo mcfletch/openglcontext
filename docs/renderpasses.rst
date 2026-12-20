@@ -418,7 +418,7 @@ Choosing the Pre-pass by Timing
 
 Whether a pre-pass pays depends on the GPU. A card that shades hidden leaves gains from it; a card limited by the triangles
 of a dense mesh pays for a second pass over every mesh. ``ContextDefinition.depthPrepassAuto``
-(``OPENGLCONTEXT_DEPTH_PREPASS_AUTO``, off) draws the opaque pass in each of three forms in turn (no pre-pass, the opaque
+(``OPENGLCONTEXT_DEPTH_PREPASS_AUTO``, on) draws the opaque pass in each of three forms in turn (no pre-pass, the opaque
 surfaces, those and the alpha-masked ones) and keeps the one that costs least. It replaces ``depthPrepass`` and
 ``depthPrepassCutouts`` while it is on.
 

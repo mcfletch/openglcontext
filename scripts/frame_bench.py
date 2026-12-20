@@ -90,8 +90,10 @@ FIGURES = (0, 100, 200, 400)
 #: The quality target, in milliseconds, of a pinned ladder: far above any frame time, so the ladder never gives anything up.
 PINNED_TARGET = '100'
 LADDERS = ('pinned', 'free')
-#: The settings of the hero town's slice view that the engine reads; a GL context takes the ones it has.
+#: The settings of the hero town's slice view that the engine reads; a GL context takes the ones it has.  The pre-pass is chosen by the
+#: ablation (``prepass``, ``prepass-auto``): the baseline draws with none, which is what a frame costs before it is timed to choose one.
 SLICE = {
+    'OPENGLCONTEXT_DEPTH_PREPASS_AUTO': '0',
     'OPENGLCONTEXT_VOLUMETRIC_FOG': '1', 'OPENGLCONTEXT_WEATHER': '1', 'OPENGLCONTEXT_BLOOM': '1', 'OPENGLCONTEXT_RAY_OCCLUSION': '1',
     'OPENGLCONTEXT_TAA': 'taau', 'OPENGLCONTEXT_RENDER_SCALE': '0.5', 'OPENGLCONTEXT_SSR': '1', 'OPENGLCONTEXT_QUALITY_LADDER': '1',
 }

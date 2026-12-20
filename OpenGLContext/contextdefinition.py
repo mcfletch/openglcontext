@@ -676,9 +676,9 @@ class ContextDefinition( node.Node ):
     #: Choose among no pre-pass, the opaque pre-pass and the opaque and cutout pre-pass by drawing the frame
     #: with each in turn and keeping the one that costs least on this machine, trying them again every
     #: few hundred frames (env: OPENGLCONTEXT_DEPTH_PREPASS_AUTO). Where on, it takes the place of
-    #: ``depthPrepass`` and ``depthPrepassCutouts``. Off by default. See docs/renderpasses.rst#depth-prepass-auto
+    #: ``depthPrepass`` and ``depthPrepassCutouts``. On by default. See docs/renderpasses.rst#depth-prepass-auto
     depthPrepassAuto = field.newField( "depthPrepassAuto", "SFBool", 1,
-                                       lambda: renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS_AUTO', False))
+                                       lambda: renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS_AUTO', True))
     #: Copy the opaque depth the volumes and the order-independent transparency read by a depth blit
     #: into a texture of the depth's own format, in place of ``glCopyTexSubImage2D``
     #: (env: OPENGLCONTEXT_OPAQUE_DEPTH_BLIT). A depth whose format no texture has is copied.
