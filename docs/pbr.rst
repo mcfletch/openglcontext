@@ -304,6 +304,43 @@ picture was drawn with are taken out before the glass tints it. A frame drawn
 for bloom or the screen-space lighting copies it in half floats, so a bright
 light behind glass stays brighter than white through it.
 
+.. _pbr-volume-thickness:
+
+Volume thickness
+~~~~~~~~~~~~~~~~
+
+A material with a volume (``KHR_materials_volume``) tints the light through it
+by Beer-Lambert absorption over its ``thickness``, ``attenuationColor`` being
+the colour white light has after ``attenuationDistance`` metres, and bends it
+over the same distance. ``thickness`` is in the shape's own units and is scaled
+by its transform; ``thicknessTexture`` (green channel) scales it across the
+surface, and 0 is a thin-walled surface with no volume.
+
+With ``full`` transmission on OpenGL and OpenGL ES the thickness is also measured. Before the
+glass is lit, the transmissive shapes are drawn with the depth program, front
+faces culled, into a depth texture the size of the backdrop. Each glass fragment
+reads the nearest back face behind it there and is drawn with the smaller of its
+declared thickness and its distance to that face:
+
+- a closed thin shell (a canopy, a bulb, a pane modelled as a slab) is drawn
+  with the thickness of its wall;
+- a solid (a lens, an egg, a block) is drawn with its depth along the view, or
+  the declared thickness where that is less;
+- where nothing behind the fragment was recorded, or the nearest back face is
+  in front of it (another piece of glass nearer the eye), and on a back-facing
+  fragment, the declared thickness is used.
+
+The measured distance is to the nearest back face, so an open mesh (a single
+sheet, a bowl without a closed wall) measures to whatever back face lies behind
+it and keeps its declared thickness wherever that is greater. A file that
+declares the thickness of a thin pane as the size of the pane draws as the
+pane's real thickness. The depth is read through the lightmap's sampler, which
+adds none to the fragment stage; a lightmapped glass draw, or one whose texture
+layers or Phong specular map take that sampler, keeps its declared thickness.
+So does a frame the depth program cannot draw for: one with clip planes, with
+several views drawn at once, or drawn as points or lines. In ``blend`` mode,
+and in the WebGPU and Vulkan passes, glass is drawn with the declared thickness.
+
 Where Materials Come From
 -------------------------
 
@@ -531,7 +568,9 @@ Optional lobes, each off at 0:
      - how see-through the surface is (glass, water)
    * - ``thickness``
      - 0.0
-     - volume thickness, for tinting transmitted light
+     - volume thickness in the shape's own units, for tinting and bending
+       transmitted light; glass may be drawn thinner where it measures less
+       (:ref:`pbr-volume-thickness`)
    * - ``attenuationColor`` / ``attenuationDistance``
      - (1,1,1) / 1000000
      - colour that light picks up passing through the volume, and over what
