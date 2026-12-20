@@ -579,6 +579,18 @@ class TestPrepassReport:
         assert bench.prepass_report(None) == {}
 
 
+class TestTheStagesStamped:
+    def test_each_stage_of_the_gl_pass_is_a_method_of_its_class(self, bench):
+        import importlib
+        for stage in bench.GL_STAGES:
+            module, rest = stage.split(':')
+            owner, method = rest.split('.')
+            assert callable(getattr(getattr(importlib.import_module(module), owner), method)), stage
+
+    def test_no_stage_is_listed_twice(self, bench):
+        assert len(set(bench.GL_STAGES)) == len(bench.GL_STAGES)
+
+
 class TestProfileLines:
     def test_the_functions_with_the_most_own_time_are_listed_a_frame(self, bench):
         import cProfile
