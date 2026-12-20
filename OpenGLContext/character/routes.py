@@ -36,17 +36,13 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext import entropy, renderoptions
+from OpenGLContext import entropy, nativecore
 
-try:
-    import opengl_render_core as _native
-except ImportError:
-    _native = None
 
 __all__ = ['NATIVE', 'Route', 'TURNING', 'WAITING', 'WALKING', 'Walkers']
 
-#: The native step of :class:`Walkers` (``native/render_core``, ``walkers.rs``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``.
-NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else getattr(_native, 'walkers_step', None)
+#: The native step of :class:`Walkers` (``native/render_core``, ``walkers.rs``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
+NATIVE: Any = getattr(nativecore.load(), 'walkers_step', None)
 
 #: Walking along the route.
 WALKING = 0

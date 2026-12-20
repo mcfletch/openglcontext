@@ -41,7 +41,7 @@ import numpy as np
 from OpenGL import vk
 from OpenGL.vk import debug
 
-from OpenGLContext import processexit, renderoptions
+from OpenGLContext import nativecore, processexit, renderoptions
 from OpenGLContext.backends.vulkan import formats, shaders
 from OpenGLContext.backends.vulkan import audit as auditing
 from OpenGLContext.backends.vulkan import pipelinecache
@@ -1741,12 +1741,8 @@ class _Encoder:
         self.unbound.clear()
 
 
-try:
-    import opengl_render_core as _native
-except ImportError:
-    _native = None
-#: The native loop (``native/render_core``) that records runs and meshes, None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``.
-NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
+#: The native loop (``native/render_core``) that records runs and meshes, None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
+NATIVE: Any = nativecore.load()
 
 
 def _release_plan(number: int) -> None:

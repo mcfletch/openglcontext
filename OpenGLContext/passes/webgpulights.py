@@ -22,15 +22,11 @@ from typing import Any, Optional, Union
 
 import numpy as np
 
-from OpenGLContext import renderoptions
+from OpenGLContext import nativecore
 from OpenGLContext.passes.webgpuscene import NO_TILES, LightRecord
 
-try:
-    import opengl_render_core as _native
-except ImportError:
-    _native = None
-#: The native loop (``native/render_core``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``tile_lists`` has none to list the lights of each tile with.
-NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
+#: The native loop (``native/render_core``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``tile_lists`` has none to list the lights of each tile with.
+NATIVE: Any = nativecore.load()
 
 __all__ = ['CUTOFF', 'DEVICE_FILL', 'DIRECTION', 'FACING', 'REACH', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'SELECT_FROM', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'DeviceTiles', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows', 'device_tiles',
            'importance', 'importances', 'listed_words', 'nearest_indices', 'reach', 'reaches', 'rows_of', 'strongest', 'strongest_indices', 'strongest_rows', 'view_lights']

@@ -1067,6 +1067,8 @@ OpenGLContext/
 ├── processexit.py    # Ending the process at once, output and coverage flushed:
 │                     # what a capture or a bounded run exits through
 ├── renderoptions.py  # How a pass reads a rendering feature from the definition
+├── nativecore.py     # native/render_core where it is installed and built for this
+│                     # engine's INTERFACE; None otherwise -- docs/vulkan.rst
 ├── screenshot.py     # The F2 key every context binds -- docs/capturing.rst
 ├── swapcontrol.py    # Waiting for the refresh, for backends that name nothing
 ├── contextresources.py   # Caches let go of a GL context's names as it dies;

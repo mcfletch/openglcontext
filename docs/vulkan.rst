@@ -1547,7 +1547,9 @@ Opaque meshes a loader marks ``static`` are kept as columns (``passes/webgpustor
 and drawn as multi-draws: one call for each page of the shared mesh pool, set of
 samplers and winding, whose matrices, instance records and indirect records are made
 over the whole column at once, in the native loop of ``native/render_core`` where it is
-installed (``OPENGLCONTEXT_NATIVE=off`` uses NumPy).  The native loop also records the
+installed (``OPENGLCONTEXT_NATIVE=off`` uses NumPy).  A core declares the interface it was
+built for (``INTERFACE`` in ``src/lib.rs``), and one built for another, from older or newer sources
+than the engine, is refused with a warning and NumPy used (``OpenGLContext/nativecore.py``).  The native loop also records the
 binds and draws of a pass's runs into the command buffer, fits the cascades of a
 directional light's shadow maps (``native/render_core/src/shadow.rs``, the arithmetic of
 ``passes/shadowmath.py``), which every graphics API's shadow planning calls, and lists the lights
