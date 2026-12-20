@@ -89,6 +89,9 @@ SLICE = {
     'OPENGLCONTEXT_VOLUMETRIC_FOG': '1', 'OPENGLCONTEXT_WEATHER': '1', 'OPENGLCONTEXT_BLOOM': '1', 'OPENGLCONTEXT_RAY_OCCLUSION': '1',
     'OPENGLCONTEXT_TAA': 'taau', 'OPENGLCONTEXT_RENDER_SCALE': '0.5', 'OPENGLCONTEXT_SSR': '1', 'OPENGLCONTEXT_QUALITY_LADDER': '1',
 }
+#: The names, as patterns, of the hero town's ground and vegetation shapes: the lit draws of a shape whose name matches are not made.
+GROUND = r'^joined:(ground_|headland|crop_|forest_floor|yard_mud|dirt|mud|meadow|hero_flank|grass$)'
+VEGETATION = r'^joined:(hero_(oak|spruce|sugar_maple|red_maple|grass)|blade_|hay|clump_|hedge)'
 #: The changes ``ablate`` makes to the slice settings, one a run: the environment variables each sets.  A light cap of ``n`` shades a surface by the
 #: ``n`` lights the engine keeps; a ``debug-`` view stops the lit shader after the term it names.
 ABLATIONS: dict[str, dict[str, str]] = {
@@ -108,6 +111,12 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'no-transmission': {'OPENGLCONTEXT_TRANSMISSION': 'off'},
     'no-multisample': {'OPENGLCONTEXT_MULTISAMPLING': '0'},
     'prepass': {'OPENGLCONTEXT_DEPTH_PREPASS': '1'},
+    'lod-bias+2': {'OPENGLCONTEXT_TEXTURE_LOD_BIAS': '2'},
+    'white-textures': {'FRAME_BENCH_WHITE_TEXTURES': '1'},
+    'hide-ground': {'FRAME_BENCH_HIDE': GROUND},
+    'hide-vegetation': {'FRAME_BENCH_HIDE': VEGETATION},
+    'hide-ground-vegetation': {'FRAME_BENCH_HIDE': GROUND + '|' + VEGETATION},
+    'hide-sky': {'FRAME_BENCH_HIDE_SKY': '1'},
     'features-all': {'OPENGLCONTEXT_SHADER_FEATURES': 'all'},
     'debug-albedo': {'OPENGLCONTEXT_DEBUG_VIEW': 'albedo'},
     'debug-direct': {'OPENGLCONTEXT_DEBUG_VIEW': 'direct-diffuse'},
@@ -133,6 +142,8 @@ VULKAN_STAGES = (
     'OpenGLContext.passes.webgpupass:WebGPUPass.encode_lit_gbuffer', 'OpenGLContext.passes.webgpupass:WebGPUPass.encode_screen_space',
     'OpenGLContext.passes.webgpupass:WebGPUPass.encode_fog', 'OpenGLContext.passes.webgpupass:WebGPUPass.encode_bloom',
 )
+#: The most draws of a frame that ``--draws`` stamps.
+DRAW_STAMPS = 4096
 #: The Vulkan pass's encoders that record whole passes, which ``--passes`` stamps.
 VULKAN_ENCODERS = ('encode_prepass', 'encode_lit_gbuffer', 'encode_gbuffer', 'encode_motion', 'encode_fog', 'encode_water', 'encode_bloom')
 
@@ -148,13 +159,15 @@ class Case:
     #: The camera's name for a town, the figure count for a crowd.
     subject: str
     passes: bool = False
+    #: Whether each draw of the lit pass is timed by a GPU timestamp pair (GL only).
+    draws: bool = False
     #: For a scene, whether the engine's scene probe grid is ``off``, ``on`` or ``tetra`` (on, with four probes a lookup); for an ablation, the
     #: name in :data:`ABLATIONS`; else empty.
     variant: str = ''
 
     def label(self) -> str:
         return '%s %s %s %s %s%s%s' % (self.kind, self.api, self.size, self.ladder, self.subject, '/' + self.variant if self.variant else '',
-                                       ' passes' if self.passes else '')
+                                       (' passes' if self.passes else '') + (' draws' if self.draws else ''))
 
     @property
     def name(self) -> str:
@@ -163,8 +176,10 @@ class Case:
 
 
 def matrix(kind: str, *, apis: Sequence[str], sizes: Sequence[str], ladders: Sequence[str], subjects: Sequence[str], passes: bool = False,
-           variants: Sequence[str] = ('',)) -> list[Case]:
+           variants: Sequence[str] = ('',), draws: bool = False) -> list[Case]:
     """The cases of a run: one for each API, size, ladder setting and subject, and a second with ``passes`` for each where it asks.
+
+    ``draws`` adds one more for each GL case, with a GPU timestamp pair around each draw of the lit pass.
 
     A ``variant`` (the scene probe grid's setting) applies to the GL cases only: the Vulkan device pass has no scene grid, so its cases have none.
     The order keeps what is compared together side by side: the APIs of a size and ladder setting are consecutive, and so are the
@@ -176,6 +191,8 @@ def matrix(kind: str, *, apis: Sequence[str], sizes: Sequence[str], ladders: Seq
             cases.append(Case(kind, api, size, ladder, str(subject), variant=variant))
             if passes:
                 cases.append(Case(kind, api, size, ladder, str(subject), passes=True, variant=variant))
+            if draws and api == 'gl':
+                cases.append(Case(kind, api, size, ladder, str(subject), draws=True, variant=variant))
     return cases
 
 
@@ -370,6 +387,65 @@ def pass_lines(report: Mapping[str, Any], limit: int = 14) -> list[str]:
     return ['    %-90s %7.3f ms' % (name[:90], milliseconds) for name, milliseconds in ordered[:limit]]
 
 
+def screen_share(corners: Any, modelview: Any, projection: Any) -> float:
+    """The share of the screen that the box with ``corners`` (eight points of 3, in the object's space) covers, 0 to 1.
+
+    The matrices are row-vector matrices, as the engine keeps them.  The box is bounded by its projection, clipped to the screen; a box with a
+    corner behind the eye is taken to cover the screen.
+    """
+    import numpy as np
+    points = np.asarray(corners, dtype='d').reshape(-1, 3)
+    homogeneous = np.concatenate([points, np.ones((len(points), 1))], axis=1)
+    clip = homogeneous @ np.asarray(modelview, dtype='d') @ np.asarray(projection, dtype='d')
+    front = clip[:, 3] > 1e-9
+    kept = [clip[i] for i in range(len(clip)) if front[i]]
+    for a, b in itertools.combinations(range(len(clip)), 2):
+        # An edge of the box joins corners that differ in one coordinate only; where one end is in front of the eye and one behind, its end at the eye's plane stays.
+        if front[a] != front[b] and np.count_nonzero(points[a] != points[b]) == 1:
+            t = (1e-9 - clip[a, 3]) / (clip[b, 3] - clip[a, 3])
+            kept.append(clip[a] + t * (clip[b] - clip[a]))
+    if not kept:
+        return 0.0
+    clip = np.array(kept)
+    clip[:, 3] = np.maximum(clip[:, 3], 1e-6)
+    ndc = clip[:, :2] / clip[:, 3:4]
+    low, high = np.clip(ndc.min(axis=0), -1.0, 1.0), np.clip(ndc.max(axis=0), -1.0, 1.0)
+    return float(max(0.0, high[0] - low[0]) * max(0.0, high[1] - low[1]) / 4.0)
+
+
+def texture_mib(sizes: Iterable[Optional[tuple[int, int]]]) -> float:
+    """The memory in MiB of the textures of ``sizes`` (width and height in texels, None for a texture with no image), as four bytes a texel and a chain of mip levels."""
+    return round(sum(w * h for w, h in (each for each in sizes if each)) * 4 * 4 / 3 / 2**20, 1)
+
+
+def rank_draws(samples: Mapping[Any, Sequence[float]], info: Mapping[Any, Mapping[str, Any]], top: int = 15) -> dict[str, Any]:
+    """The draws with the largest median GPU time: ``{'top': [...], 'draws': n, 'total_ms': sum of medians}``.
+
+    ``samples`` has each draw's milliseconds in each frame it was drawn in, ``info`` what is known of the draw (its ``name``, ``material``,
+    ``triangles``, ``share`` of the screen and ``program``); each row of ``top`` is that with ``ms`` and ``frames`` added.
+    """
+    import numpy as np
+    medians = {key: float(np.median(values)) for key, values in samples.items() if len(values)}
+    ordered = sorted(medians, key=lambda key: -medians[key])
+    rows = [{**info.get(key, {}), 'ms': round(medians[key], 3), 'frames': len(samples[key])} for key in ordered[:top]]
+    return {'top': rows, 'draws': len(medians), 'total_ms': round(sum(medians.values()), 3)}
+
+
+def draw_lines(report: Mapping[str, Any]) -> list[str]:
+    """The ``gpu_draws`` of a report as text: the largest draws, one line each, with what the lit pass took in all."""
+    found = report.get('gpu_draws')
+    if not found:
+        return []
+    lines = ['  %d draws, %.1f ms of GPU in them; the lit pass %.1f ms, the frame %.1f ms' % (found['draws'], found['total_ms'], found.get('opaque_ms') or 0.0,
+                                                                                               report.get('gpu_ms') or 0.0),
+             '  %7s %7s %-10s %6s %4s %6s  %-30s %s' % ('ms', 'tris', 'kind', 'screen', 'maps', 'MiB', 'shape', 'program')]
+    for row in found['top']:
+        lines.append('  %7.3f %7s %-10s %5.1f%% %4s %6s  %-30s %s' % (row['ms'], row.get('triangles', '-'), row.get('kind', '-'), 100.0 * row.get('share', 0.0),
+                                                                      row.get('maps', '-'), row.get('map_mib', '-'), str(row.get('name', '-'))[:30],
+                                                                      row.get('program', '-')))
+    return lines
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------
 # The parent: one process a measurement.
 
@@ -381,7 +457,7 @@ def worker_command(case: Case, options: argparse.Namespace) -> list[str]:
         return [sys.executable, harness, case.api, case.subject, str(options.crowd_frames), 'size=' + case.size, 'slice=1', 'ladder=1',
                 'lamps=%d' % options.lamps]
     spec = {'kind': 'town' if case.kind == 'ablate' else case.kind, 'town': options.town, 'camera': case.subject, 'size': case.size, 'api': case.api, 'settle': options.settle,
-            'seconds': options.seconds, 'minimum': options.min_frames, 'passes': case.passes, 'variant': case.variant,
+            'seconds': options.seconds, 'minimum': options.min_frames, 'passes': case.passes, 'draws': case.draws, 'top': options.top, 'variant': case.variant,
             'fill': options.fill if case.kind == 'scene' else 0.0, 'quiet': options.quiet_frames}
     return [sys.executable, here, '--worker', json.dumps(spec)]
 
@@ -524,7 +600,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print('a town is needed: --town DIR or $OPENGLCONTEXT_BENCH_TOWN (a folder with tileset.json and cameras.json)', file=sys.stderr)
             return 2
     if options.command in ('town', 'all'):
-        cases += matrix('town', apis=options.apis, sizes=options.sizes, ladders=options.ladders, subjects=options.cameras, passes=options.passes)
+        cases += matrix('town', apis=options.apis, sizes=options.sizes, ladders=options.ladders, subjects=options.cameras, passes=options.passes, draws=options.draws)
     if ablating:
         unknown = [name for name in options.ablations if name not in ABLATIONS]
         if unknown:
@@ -565,12 +641,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 print('\n%s %s at %s%s' % (case.api, case.subject, case.size, provenance(next((each for each in group if 'error' not in each), {}))))
                 print(ablation_table(group), flush=True)
             continue
+        if case.draws:
+            print('\n%s\n%s' % (case.label(), '\n'.join(draw_lines(report))), flush=True)
+            continue
         if case.passes:
             print('\n%s\n%s' % (case.label(), '\n'.join(pass_lines(report) + stage_lines(report))), flush=True)
             continue
         groups.setdefault((case.kind, case.size, case.ladder), []).append(report)
         key = (case.kind, case.size, case.ladder)
-        if sum(1 for each in cases if (each.kind, each.size, each.ladder) == key and not each.passes) == len(groups[key]):
+        if sum(1 for each in cases if (each.kind, each.size, each.ladder) == key and not each.passes and not each.draws) == len(groups[key]):
             print('\n%s at %s, ladder %s%s' % (case.kind, case.size, case.ladder, provenance(groups[key][0])))
             print(table(groups[key]), flush=True)
             for each in groups[key]:
@@ -607,6 +686,8 @@ def parser() -> argparse.ArgumentParser:
                         help='frames the scene must go on drawing with no shape state changed before timing starts, once the settle time is over; 0 times at the settle time (default %(default)s)')
     parser.add_argument('--min-frames', type=int, default=30, help='frames timed at the least, however long they take (default %(default)s)')
     parser.add_argument('--passes', action='store_true', help='add a run per town case with a GPU timestamp pair around each pass')
+    parser.add_argument('--draws', action='store_true', help='add a GL run per town case with a GPU timestamp pair around each draw of the lit pass, and print the largest')
+    parser.add_argument('--top', type=int, default=15, help='draws: how many of the largest draws to list (default %(default)s)')
     parser.add_argument('--quick', action='store_true', help='settle 6 s, time 4 s and at least 10 frames: for a trial of the command')
     parser.add_argument('--lock', default='/tmp/gpu.lock' if os.name == 'posix' else None, help='the file locked while a measurement runs (default %(default)s; "" for none)')
     parser.add_argument('--busy-wait', type=float, default=60.0, help='seconds to wait for the GPU to read idle (default %(default)s)')
@@ -664,6 +745,9 @@ def worker(spec: Mapping[str, Any]) -> int:
     import numpy as np
     api = str(spec['api'])
     settle, length, stamped = float(spec['settle']), float(spec['seconds']), bool(spec['passes'])
+    drawn = DrawStamps() if spec.get('draws') and api == 'gl' else None
+    if drawn is not None:
+        drawn.install()
     minimum, fill = int(spec['minimum']), float(spec.get('fill') or 0.0)
     width, height = parse_size(str(spec['size']))
     scene = spec.get('kind') == 'scene'
@@ -739,7 +823,7 @@ def worker(spec: Mapping[str, Any]) -> int:
     cpu_marks: list[float] = []
     gpu: list[float] = []
     passes: dict[str, list[float]] = {}
-    hooks = _gpu_hooks(api, stamped, gpu, passes)
+    hooks = _gpu_hooks(api, stamped, gpu, passes, drawn)
     inner_draw = Context.OnDraw
 
     def on_draw(self: Any, *args: Any, **named_arguments: Any) -> Any:
@@ -759,6 +843,8 @@ def worker(spec: Mapping[str, Any]) -> int:
             if quiet[0]:
                 fills['quiet'] = reached
                 fills['settled_s'] = round(now - start[0], 1)
+                if api == 'gl':
+                    fills['memory_start'] = gl_memory()
                 timing_from[0] = now
         timing = timing_from[0] is not None and now >= timing_from[0] and quiet[0]
         before = {key: tuple(value) for key, value in totals.items()} if timing else {}
@@ -777,12 +863,15 @@ def worker(spec: Mapping[str, Any]) -> int:
                 stats = self.renderStats
                 summary.update({'accelerate': _accelerated(), 'engine': os.path.dirname(os.path.dirname(os.path.abspath(OpenGLContext.__file__))),
                                 **fills, 'gpu': hooks.device_name(self), 'shapes': stats.shapes, 'draws': stats.draws, 'rung': stats.qualityRung, 'stages': stage_medians(rows),
-                                'gpu_passes': {name: round(float(np.median(values)), 3) for name, values in passes.items()}})
+                                'gpu_passes': {name: round(float(np.median(values)), 3) for name, values in passes.items()},
+                                **({'gpu_draws': drawn.report(int(spec.get('top') or 15))} if drawn is not None else {}),
+                                **({'gpu_memory': gl_memory()} if api == 'gl' else {})})
                 print(REPORT + json.dumps(summary), flush=True)
                 flush_and_exit(0)
         return result
 
     Context.OnDraw = on_draw  # type: ignore[method-assign]  # the bench swaps the method on the class
+    install_ablations(os.environ)
     view.main([*view_arguments, '--api', api])
     return 0
 
@@ -816,11 +905,11 @@ class _Hooks:
     device_name: Any
 
 
-def _gpu_hooks(api: str, stamped: bool, gpu: list[float], passes: dict[str, list[float]]) -> _Hooks:
-    """The GPU readings of ``api``.  ``gpu`` collects the frame's milliseconds; with ``stamped``, ``passes`` collects each pass's."""
+def _gpu_hooks(api: str, stamped: bool, gpu: list[float], passes: dict[str, list[float]], draws: Optional[DrawStamps] = None) -> _Hooks:
+    """The GPU readings of ``api``.  ``gpu`` collects the frame's milliseconds; with ``stamped``, ``passes`` collects each pass's, and ``draws`` each draw's (GL)."""
     if api == 'vulkan':
         return _vulkan_hooks(stamped, gpu, passes)
-    return _gl_hooks(stamped, gpu, passes)
+    return _gl_hooks(stamped, gpu, passes, draws)
 
 
 def _vulkan_hooks(stamped: bool, gpu: list[float], passes: dict[str, list[float]]) -> _Hooks:
@@ -909,7 +998,7 @@ def _label_screen_pass(cls: Any, stamp_around: Any) -> None:
     cls.run = stamped_run
 
 
-def _gl_hooks(stamped: bool, gpu: list[float], passes: dict[str, list[float]]) -> _Hooks:
+def _gl_hooks(stamped: bool, gpu: list[float], passes: dict[str, list[float]], draws: Optional[DrawStamps] = None) -> _Hooks:
     import ctypes
 
     from OpenGL import GL
@@ -925,6 +1014,8 @@ def _gl_hooks(stamped: bool, gpu: list[float], passes: dict[str, list[float]]) -
         state['timing'] = timing
         state['used'] = 0
         state['stamps'] = []
+        if draws is not None:
+            draws.begin(timing)
         if timing:
             glQueryCounter(state['queries'][0], GL_TIMESTAMP)
 
@@ -949,6 +1040,8 @@ def _gl_hooks(stamped: bool, gpu: list[float], passes: dict[str, list[float]]) -
                 each[name] = each.get(name, 0.0) + (b.value - a.value) / 1e6
             for name, value in each.items():
                 passes.setdefault(name, []).append(value)
+            if draws is not None:
+                draws.read()
         return waited
 
     def device_name(context: Any) -> str:
@@ -956,6 +1049,254 @@ def _gl_hooks(stamped: bool, gpu: list[float], passes: dict[str, list[float]]) -
         return glGetString(GL_RENDERER).decode()
 
     return _Hooks(before, after, device_name)
+
+
+class DrawStamps:
+    """A GPU timestamp pair around each draw of the lit pass of the main view, on GL: what each costs, and what it is.
+
+    The pass is drawn as it is without them, except that the draws of pooled meshes are made as they are asked for and not held to be made
+    together, so that each draw is its own.  A pair around a draw measures from the moment the GPU reaches its first command to the moment
+    it has finished its last, so the sum over the draws is less than the pass where the GPU idles between draws.
+    """
+
+    #: What is wrapped: the module, the class, the method, and what the call says of the draw it makes (``key``, ``kind`` and the lit program's ``variant`` and mesh).
+    DRAWS = (('OpenGLContext.passes.shapedraw', 'ShapeDrawMixin', 'draw_planned'), ('OpenGLContext.passes.shapedraw', 'ShapeDrawMixin', 'draw_run'),
+             ('OpenGLContext.passes.shapedraw', 'ShapeDrawMixin', 'draw_own'), ('OpenGLContext.scenegraph.shape', 'Shape', 'Render'),
+             ('OpenGLContext.passes.pbrpass', 'PBRPass', '_drawInstanceGroup'))
+
+    def __init__(self) -> None:
+        self.samples: dict[Any, list[float]] = {}
+        self.info: dict[Any, dict[str, Any]] = {}
+        self.opaque: list[float] = []
+        self._queries: Optional[list[int]] = None
+        self._stamps: list[tuple[Any, int, int]] = []
+        self._opaque: Optional[tuple[int, int]] = None
+        self._timing = False
+        self._views = 0
+        self._opaque_depth = 0
+        self._inside = False
+        self._boxes: dict[Any, Any] = {}
+
+    def install(self) -> None:
+        """Wrap the draws of the lit pass and the views and the opaque pass that bound them, and stop the held draws of pooled meshes."""
+        import importlib
+        flat = importlib.import_module('OpenGLContext.passes._flat').FlatPass
+        self._wrap(flat, 'renderViewShader', self._view)
+        self._wrap(flat, 'shaderRenderOpaque', self._opaque_pass)
+        shaderpass = importlib.import_module('OpenGLContext.passes.shaderpass')
+        shaderpass.VRML97ShaderProgram.beginDrawQueue = lambda self: None
+        for module, owner, method in self.DRAWS:
+            self._wrap(getattr(importlib.import_module(module), owner), method, functools.partial(self._draw, method))
+
+    @staticmethod
+    def _wrap(owner: Any, method: str, around: Any) -> None:
+        inner = getattr(owner, method)
+
+        @functools.wraps(inner)
+        def wrapped(*args: Any, **named: Any) -> Any:
+            return around(inner, args, named)
+        setattr(owner, method, wrapped)
+
+    def begin(self, timing: bool) -> None:
+        """A frame starts; ``timing`` says whether its draws are stamped."""
+        import OpenGL.GL as gl
+        if self._queries is None:
+            self._queries = [int(v) for v in gl.glGenQueries(2 + 2 * DRAW_STAMPS)]
+        self._timing = timing
+        self._stamps = []
+        self._opaque = None
+
+    def _view(self, inner: Any, args: tuple[Any, ...], named: dict[str, Any]) -> Any:
+        self._views += 1
+        try:
+            return inner(*args, **named)
+        finally:
+            self._views -= 1
+
+    def _opaque_pass(self, inner: Any, args: tuple[Any, ...], named: dict[str, Any]) -> Any:
+        if not self._timing or self._views != 1 or self._opaque_depth or self._opaque is not None:
+            return inner(*args, **named)
+        from OpenGL.GL import GL_TIMESTAMP, glQueryCounter
+        assert self._queries is not None
+        begin, end = self._queries[0], self._queries[1]
+        self._opaque_depth += 1
+        glQueryCounter(begin, GL_TIMESTAMP)
+        try:
+            return inner(*args, **named)
+        finally:
+            glQueryCounter(end, GL_TIMESTAMP)
+            self._opaque = (begin, end)
+            self._opaque_depth -= 1
+
+    def _draw(self, method: str, inner: Any, args: tuple[Any, ...], named: dict[str, Any]) -> Any:
+        if not (self._timing and self._opaque_depth and not self._inside) or len(self._stamps) >= DRAW_STAMPS:
+            return inner(*args, **named)
+        key, label = self.describe(method, args, named)
+        from OpenGL.GL import GL_TIMESTAMP, glQueryCounter
+        assert self._queries is not None
+        at = 2 + 2 * len(self._stamps)
+        begin, end = self._queries[at], self._queries[at + 1]
+        if key not in self.info:
+            self.info[key] = label()
+        self._inside = True
+        glQueryCounter(begin, GL_TIMESTAMP)
+        try:
+            return inner(*args, **named)
+        finally:
+            glQueryCounter(end, GL_TIMESTAMP)
+            self._inside = False
+            self._stamps.append((key, begin, end))
+
+    def describe(self, method: str, args: tuple[Any, ...], named: Mapping[str, Any]) -> tuple[Any, Any]:
+        """The key of the draw a call of ``method`` with ``args`` and ``named`` makes, and a function that says what the draw is."""
+        if method == 'draw_planned':
+            planned, mode = args[1], args[4]
+            return planned.draw, functools.partial(self._planned, [planned], mode, 'draw')
+        if method == 'draw_run':
+            rows, mode = args[1], args[4]
+            return rows[0].draw, functools.partial(self._planned, list(rows), mode, 'run of %d' % len(rows))
+        if method == 'draw_own':
+            return args[1], functools.partial(self._plain, args[3], 'own')
+        if method == 'Render':
+            return args[0], functools.partial(self._plain, named.get('mode', args[1] if len(args) > 1 else None), 'shape', args[0])
+        return args[1], functools.partial(self._plain, None, 'instanced')
+
+    def _plain(self, mode: Any, kind: str, node: Any = None) -> dict[str, Any]:
+        path = getattr(mode, 'renderPath', None)
+        return {'name': shape_name(path) if path else str(getattr(node, 'DEF', None) or type(node).__name__), 'kind': kind}
+
+    def _planned(self, rows: list[Any], mode: Any, kind: str) -> dict[str, Any]:
+        head = rows[0]
+        mesh = head.piece.mesh if head.piece is not None else None
+        triangles = 0
+        for row in rows:
+            made = row.piece.mesh if row.piece is not None else None
+            if made is not None:
+                triangles += (len(made.indices) if made.indices is not None else len(made.positions)) // 3
+        maps = head.look.maps or {}
+        sizes = [holder.imageSize() for holder in maps.values() if hasattr(holder, 'imageSize')]
+        share = 0.0
+        if mesh is not None and mesh.positions is not None and len(mesh.positions):
+            share = screen_share(self._box(mesh), mode.matrix, mode.projection)
+        variant = head.variant
+        return {'name': shape_name(getattr(mode, 'renderPath', None)), 'kind': kind, 'maps': len(maps), 'map_mib': texture_mib(sizes), 'triangles': triangles, 'share': round(share, 4),
+                'program': str(getattr(variant, 'features', None) or getattr(variant, 'name', None) or variant)[:60]}
+
+    def _box(self, mesh: Any) -> Any:
+        import numpy as np
+        found = self._boxes.get(mesh)
+        if found is None:
+            low, high = mesh.positions.min(axis=0), mesh.positions.max(axis=0)
+            found = self._boxes[mesh] = np.array([[x, y, z] for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])])
+        return found
+
+    def read(self) -> None:
+        """Take the frame's stamps, after the GPU has finished it."""
+        import ctypes
+
+        from OpenGL.GL import GL_QUERY_RESULT, glGetQueryObjectui64v
+
+        def milliseconds(begin: int, end: int) -> float:
+            first, last = ctypes.c_uint64(), ctypes.c_uint64()
+            glGetQueryObjectui64v(begin, GL_QUERY_RESULT, first)
+            glGetQueryObjectui64v(end, GL_QUERY_RESULT, last)
+            return (last.value - first.value) / 1e6
+        for key, begin, end in self._stamps:
+            self.samples.setdefault(key, []).append(milliseconds(begin, end))
+        if self._opaque is not None:
+            self.opaque.append(milliseconds(*self._opaque))
+
+    def report(self, top: int = 15) -> dict[str, Any]:
+        """:func:`rank_draws` of the frames read, with the median time of the opaque pass as ``opaque_ms``."""
+        import numpy as np
+        found = rank_draws(self.samples, self.info, top)
+        found['opaque_ms'] = round(float(np.median(self.opaque)), 3) if self.opaque else None
+        return found
+
+
+def install_ablations(environ: Mapping[str, str]) -> None:
+    """Make the changes to the drawing that ``environ``'s ``FRAME_BENCH_`` variables ask for, in the process that draws.
+
+    ``HIDE`` is a pattern: the lit draws of a shape whose name (:func:`shape_name`) matches are not made.  ``HIDE_SKY`` leaves the sky out, as
+    a black background.  ``WHITE_TEXTURES`` has every 2D texture that is given an image hold a white texel in place of it, so that the maps read
+    cost the fetch and not the memory.
+    """
+    import importlib
+    import re
+    pattern = environ.get('FRAME_BENCH_HIDE')
+    if pattern:
+        found = re.compile(pattern)
+        for module, owner, method, mode_at in (('OpenGLContext.passes.shapedraw', 'ShapeDrawMixin', 'draw_planned', 4),
+                                               ('OpenGLContext.passes.shapedraw', 'ShapeDrawMixin', 'draw_run', 4)):
+            klass = getattr(importlib.import_module(module), owner)
+            inner = getattr(klass, method)
+
+            def hidden(*args: Any, __inner: Any = inner, __at: int = mode_at, **named: Any) -> Any:
+                if found.search(shape_name(getattr(args[__at], 'renderPath', None))):
+                    return None
+                return __inner(*args, **named)
+            setattr(klass, method, hidden)
+    if environ.get('FRAME_BENCH_HIDE_SKY'):
+        flat = importlib.import_module('OpenGLContext.passes._flat').FlatPass
+        flat.currentBackground = lambda self, *args, **named: None  # type: ignore[method-assign]  # the bench swaps the method on the class
+    if environ.get('FRAME_BENCH_WHITE_TEXTURES'):
+        import numpy as np
+        resources = importlib.import_module('OpenGLContext.backends.common.resources')
+        texture = resources.Texture
+        specified = texture.specify
+
+        def white(self: Any, width: int, height: int, format: Any, texels: Any = None, *args: Any, **named: Any) -> Any:
+            if texels is None or self.kind.name != 'TEXTURE_2D' or width <= 1 or height <= 1:
+                return specified(self, width, height, format, texels, *args, **named)
+            if named.get('level', 0):
+                return None
+            return specified(self, 1, 1, format, np.full((1, 1, np.asarray(texels).shape[-1]), 255, dtype=np.uint8), *args, **named)
+        texture.specify = white  # type: ignore[method-assign]  # the bench swaps the method on the class
+
+
+#: The ``GL_NVX_gpu_memory_info`` queries, in kilobytes (the count of evictions is a count): the card's own memory, what the driver may use, what is free, and the evictions.
+NVX_MEMORY = {'dedicated': 0x9047, 'total': 0x9048, 'free': 0x9049, 'evictions': 0x904A, 'evicted': 0x904B}
+
+
+def memory_report(read: Any) -> Optional[dict[str, int]]:
+    """The video memory of the card in MiB (``dedicated``, ``total``, ``used``) and the evictions so far (``evictions``, ``evicted``), from ``read(query)`` of :data:`NVX_MEMORY`.
+
+    None where ``read`` raises, for a driver that has no ``GL_NVX_gpu_memory_info``.  A card that evicts textures from its memory while a scene draws is
+    paging them back from the host's, a cost per frame that no setting of the frame changes.
+    """
+    try:
+        found = {name: int(read(token)) for name, token in NVX_MEMORY.items()}
+    except Exception:
+        return None
+    return {'dedicated_mib': found['dedicated'] // 1024, 'total_mib': found['total'] // 1024, 'used_mib': (found['total'] - found['free']) // 1024,
+            'evictions': found['evictions'], 'evicted_mib': found['evicted'] // 1024}
+
+
+def gl_memory() -> Optional[dict[str, int]]:
+    """:func:`memory_report` of the current GL context."""
+    from OpenGL.GL import glGetError, glGetIntegerv
+    from OpenGL.GL.NVX import gpu_memory_info
+
+    def read(token: int) -> int:
+        if not gpu_memory_info.glInitGpuMemoryInfoNVX():
+            raise RuntimeError('no GL_NVX_gpu_memory_info')
+        value = int(glGetIntegerv(token))
+        if glGetError():
+            raise RuntimeError('the driver does not answer %#x' % token)
+        return value
+    return memory_report(read)
+
+
+def shape_name(path: Any) -> str:
+    """What the last two named nodes of a scene ``path`` are called, joined with ``/``."""
+    names = []
+    for node in path or ():
+        for attribute in ('name', 'DEF', 'defName'):
+            value = getattr(node, attribute, None)
+            if isinstance(value, str) and value:
+                names.append(value)
+                break
+    return '/'.join(names[-2:]) or '-'
 
 
 def _stamp_gl_stages(state: dict[str, Any]) -> None:

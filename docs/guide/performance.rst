@@ -354,13 +354,28 @@ streaming in, with its plans being made again, is not timed. A scene that never 
 on GL at 1920x1080 unless ``--apis`` and ``--sizes`` say otherwise, with the ladder pinned. Each change is one or two environment variables: a cap of 1, 4 or 10 lights, no shadows, no
 image-based light, no bloom, fog, weather, screen-space reflections, temporal upscaling (which also draws at the full size), probe grid, order-independent transparency,
 transmission or multisampling, the depth prepass on, every shader feature compiled in, and the debug views that stop the lit shader after the albedo, the direct diffuse term or the
-ambient diffuse term. ``bare`` makes the changes of the options together. The table gives each variant's GPU time and its difference from ``baseline``, so the largest negative number is
+ambient diffuse term. ``bare`` makes the changes of the options together, which includes drawing at the full size, so it is compared with ``no-taau`` and not with ``baseline``.
+Four more change what is read or drawn: ``lod-bias+2`` samples every mipmapped texture two levels coarser, ``white-textures`` gives every 2D texture that receives an image one white texel
+(the maps cost their fetch and not their memory), ``hide-ground`` and ``hide-vegetation`` (and both together) leave out the lit draws of the shapes whose names match a pattern, and ``hide-sky``
+draws a black background. The patterns (``GROUND`` and ``VEGETATION`` in the script) match the shape names of the hero town's bake; a ``FRAME_BENCH_HIDE`` pattern in the environment hides
+another set. The table gives each variant's GPU time and its difference from ``baseline``, so the largest negative number is
 the cost of the setting it removed. A variant that fails prints ``FAILED`` and a row of dashes.
 
 .. code-block:: console
 
    $ python scripts/frame_bench.py ablate --town DIR --cameras fields
    $ python scripts/frame_bench.py ablate --town DIR --apis gl,vulkan --ablations baseline,lights-4,no-shadows,no-taau
+
+``--draws`` runs each GL town case once more with a GPU timestamp pair around each draw of the lit pass of the main view, and lists the largest by the median of their frames (``--top``, 15).
+A row gives the draw's milliseconds, its triangles, the share of the screen its mesh's bounding box covers, the number of maps its material reads and their memory in MiB (four bytes a texel
+and a third again for the mip levels), the shape's name and the lit program's features. The header line gives the sum over the draws against the lit pass and the frame. The sum is below the pass
+where the GPU idles between draws. The pass is drawn as usual except that the draws of pooled meshes are made as they are asked for and not held to be made together. Every GL report also has
+``gpu_memory``, the card's video memory in use and the evictions since it was created, from ``GL_NVX_gpu_memory_info`` where the driver has it; ``memory_start`` is the same when timing began, so
+evictions during the timed frames are the difference.
+
+.. code-block:: console
+
+   $ python scripts/frame_bench.py town --town DIR --apis gl --sizes 1920x1080 --ladders pinned --cameras fields,lane --draws --top 40
 
 .. _guide-performance-cpu:
 

@@ -201,7 +201,7 @@ class TestCommands:
         command = bench.worker_command(case, self.options(bench, '--settle', '12', '--seconds', '5'))
         assert command[1].endswith('frame_bench.py') and command[2] == '--worker'
         assert json.loads(command[3]) == {'kind': 'town', 'town': '/towns/hero', 'camera': 'lane', 'size': '3840x2160', 'api': 'vulkan', 'settle': 12.0, 'seconds': 5.0,
-                                          'minimum': 30, 'passes': True, 'variant': '', 'fill': 0.0, 'quiet': 120}
+                                          'minimum': 30, 'passes': True, 'draws': False, 'top': 15, 'variant': '', 'fill': 0.0, 'quiet': 120}
 
     def test_a_crowd_case_runs_the_street_harness_with_the_ladder_on(self, bench):
         case = bench.Case('crowd', 'gl', '1920x1080', 'free', '200')
@@ -266,7 +266,7 @@ class TestAblations:
     def test_each_ablation_changes_one_setting_by_its_environment_variable(self, bench):
         assert len(bench.ABLATIONS) == len(set(bench.ABLATIONS))
         for name, environment in bench.ABLATIONS.items():
-            assert all(key.startswith('OPENGLCONTEXT_') for key in environment), name
+            assert all(key.startswith(('OPENGLCONTEXT_', 'FRAME_BENCH_')) for key in environment), name
         assert bench.ABLATIONS['baseline'] == {}
 
     def test_the_ablate_command_has_a_case_for_each_variant_of_each_camera_and_api(self, bench, capsys):
@@ -327,3 +327,146 @@ class TestStillness:
         options = bench.parser().parse_args(['town', '--town', '/towns/hero', '--quiet-frames', '30'])
         spec = json.loads(bench.worker_command(bench.Case('town', 'gl', '1920x1080', 'pinned', 'lane'), options)[3])
         assert spec['quiet'] == 30
+
+
+class TestScreenShare:
+    @staticmethod
+    def box(low, high):
+        return [[x, y, z] for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]
+
+    @staticmethod
+    def projection():
+        import numpy as np
+        near, far, scale = 0.1, 100.0, 1.0
+        matrix = np.zeros((4, 4))
+        matrix[0, 0] = matrix[1, 1] = scale
+        matrix[2, 2] = (far + near) / (near - far)
+        matrix[2, 3] = -1.0
+        matrix[3, 2] = 2.0 * far * near / (near - far)
+        return matrix
+
+    def test_a_box_in_front_covers_the_share_of_the_screen_it_projects_to(self, bench):
+        import numpy as np
+        share = bench.screen_share(self.box((-1, -1, -5), (1, 1, -4)), np.eye(4), self.projection())
+        assert share == pytest.approx(0.0625)
+
+    def test_a_box_behind_the_eye_covers_nothing(self, bench):
+        import numpy as np
+        assert bench.screen_share(self.box((-1, -1, 4), (1, 1, 5)), np.eye(4), self.projection()) == 0.0
+
+    def test_a_box_the_eye_is_inside_covers_the_screen(self, bench):
+        import numpy as np
+        assert bench.screen_share(self.box((-50, -50, -50), (50, 50, 50)), np.eye(4), self.projection()) == pytest.approx(1.0)
+
+    def test_a_box_that_reaches_past_the_eye_covers_what_is_in_front(self, bench):
+        import numpy as np
+        share = bench.screen_share(self.box((0, -1, -5), (1, 1, 5)), np.eye(4), self.projection())
+        assert 0.2 < share <= 0.5
+
+
+class TestDrawReports:
+    def test_a_texture_is_four_bytes_a_texel_and_a_third_again_for_its_mip_levels(self, bench):
+        assert bench.texture_mib([(1024, 1024), None, (1024, 1024)]) == pytest.approx(10.7, abs=0.05)
+        assert bench.texture_mib([]) == 0.0
+
+    def test_the_draws_are_ranked_by_the_median_of_their_frames(self, bench):
+        samples = {'a': [1.0, 1.0, 9.0], 'b': [2.0, 3.0, 2.5], 'c': [0.5]}
+        info = {'a': {'name': 'sky'}, 'b': {'name': 'ground'}}
+        found = bench.rank_draws(samples, info, top=2)
+        assert [row.get('name') for row in found['top']] == ['ground', 'sky']
+        assert [row['ms'] for row in found['top']] == [2.5, 1.0]
+        assert found['draws'] == 3 and found['total_ms'] == pytest.approx(4.0)
+
+    def test_a_draw_with_no_frames_is_left_out(self, bench):
+        assert bench.rank_draws({'a': [], 'b': [1.0]}, {})['draws'] == 1
+
+    def test_the_lines_give_each_large_draw_its_time_triangles_and_name(self, bench):
+        report = {'gpu_ms': 5.0, 'gpu_draws': {'draws': 2, 'total_ms': 3.0, 'opaque_ms': 3.5,
+                                               'top': [{'ms': 2.0, 'frames': 9, 'name': 'joined:headland', 'kind': 'draw', 'triangles': 7176, 'share': 0.6, 'maps': 4, 'map_mib': 21.3,
+                                                        'program': 'x'}]}}
+        text = '\n'.join(bench.draw_lines(report))
+        assert '2 draws' in text and 'joined:headland' in text and '7176' in text and '21.3' in text and '60.0%' in text
+
+    def test_a_report_with_no_draws_has_no_lines(self, bench):
+        assert bench.draw_lines({}) == []
+
+    def test_a_shape_is_named_by_the_last_two_named_nodes_of_its_path(self, bench):
+        class Node:
+            def __init__(self, name=None):
+                self.name = name
+        assert bench.shape_name([Node('tile'), Node(), Node('house'), Node('roof')]) == 'house/roof'
+        assert bench.shape_name([Node()]) == '-'
+        assert bench.shape_name(None) == '-'
+
+    def test_the_draws_option_adds_a_gl_case_for_each_town_case(self, bench):
+        cases = bench.matrix('town', apis=['gl', 'vulkan'], sizes=['1920x1080'], ladders=['pinned'], subjects=['lane'], draws=True)
+        assert [(c.api, c.draws) for c in cases] == [('gl', False), ('gl', True), ('vulkan', False)]
+        assert cases[1].label().endswith(' draws')
+
+    def test_a_worker_is_told_to_time_each_draw_and_how_many_to_list(self, bench):
+        options = bench.parser().parse_args(['town', '--town', '/towns/hero', '--draws', '--top', '40'])
+        spec = json.loads(bench.worker_command(bench.Case('town', 'gl', '1920x1080', 'pinned', 'lane', draws=True), options)[3])
+        assert spec['draws'] is True and spec['top'] == 40
+
+
+class TestHidingAndWhiteTextures:
+    def test_a_shape_whose_name_matches_is_not_drawn_in_the_lit_pass(self, bench, monkeypatch):
+        from OpenGLContext.passes import shapedraw
+        drawn = []
+        monkeypatch.setattr(shapedraw.ShapeDrawMixin, 'draw_planned', lambda self, planned, row, mirrored, mode: drawn.append(planned))
+        monkeypatch.setattr(shapedraw.ShapeDrawMixin, 'draw_run', lambda self, rows, row, mirrored, mode: drawn.append(rows))
+        bench.install_ablations({'FRAME_BENCH_HIDE': '^joined:(ground_|crop_)'})
+
+        class Node:
+            def __init__(self, name):
+                self.name = name
+
+        def mode(name):
+            return type('Mode', (), {'renderPath': [Node(name)]})()
+        shapedraw.ShapeDrawMixin.draw_planned(None, 'ground', 0, False, mode('joined:ground_7_1'))
+        shapedraw.ShapeDrawMixin.draw_planned(None, 'house', 1, False, mode('joined:oak_dark'))
+        shapedraw.ShapeDrawMixin.draw_run(None, ['crop'], 2, False, mode('joined:crop_barley'))
+        assert drawn == ['house']
+
+    def test_a_texture_given_an_image_holds_one_white_texel(self, bench, monkeypatch):
+        import numpy as np
+        from OpenGLContext.backends.common import resources
+        from OpenGLContext.render.device import TextureKind
+        seen = []
+        monkeypatch.setattr(resources.Texture, 'specify', lambda self, width, height, format, texels=None, **named: seen.append((width, height, texels, named)))
+        bench.install_ablations({'FRAME_BENCH_WHITE_TEXTURES': '1'})
+        flat = type('Flat', (), {'kind': TextureKind.TEXTURE_2D})()
+        resources.Texture.specify(flat, 64, 64, 'format', np.zeros((64, 64, 3), dtype=np.uint8))
+        resources.Texture.specify(flat, 32, 32, 'format', np.zeros((32, 32, 3), dtype=np.uint8), level=1)
+        resources.Texture.specify(flat, 64, 64, 'format', None)
+        cube = type('Cube', (), {'kind': TextureKind.CUBE})()
+        resources.Texture.specify(cube, 64, 64, 'format', np.zeros((64, 64, 3), dtype=np.uint8))
+        assert seen[0][:2] == (1, 1) and seen[0][2].shape == (1, 1, 3) and int(seen[0][2].min()) == 255
+        assert [entry[:2] for entry in seen[1:]] == [(64, 64), (64, 64)]
+        assert seen[1][2] is None and seen[2][2].shape == (64, 64, 3)
+
+    def test_the_sky_is_left_out_by_a_background_that_is_not_found(self, bench, monkeypatch):
+        from OpenGLContext.passes import _flat
+        monkeypatch.setattr(_flat.FlatPass, 'currentBackground', lambda self: 'sky')
+        bench.install_ablations({'FRAME_BENCH_HIDE_SKY': '1'})
+        assert _flat.FlatPass.currentBackground(object()) is None
+
+    def test_the_ablations_that_hide_name_a_pattern(self, bench):
+        import re
+        for name in ('hide-ground', 'hide-vegetation', 'hide-ground-vegetation'):
+            re.compile(bench.ABLATIONS[name]['FRAME_BENCH_HIDE'])
+        assert re.search(bench.ABLATIONS['hide-ground']['FRAME_BENCH_HIDE'], 'joined:headland')
+        assert not re.search(bench.ABLATIONS['hide-ground']['FRAME_BENCH_HIDE'], 'joined:hero_oak_3_leaves')
+        assert re.search(bench.ABLATIONS['hide-vegetation']['FRAME_BENCH_HIDE'], 'joined:hero_oak_3_leaves')
+
+
+class TestMemoryReport:
+    def test_the_queries_of_the_card_are_reported_in_mib(self, bench):
+        answers = {bench.NVX_MEMORY['dedicated']: 4 * 1024 * 1024, bench.NVX_MEMORY['total']: 4 * 1024 * 1024, bench.NVX_MEMORY['free']: 1024 * 1024,
+                   bench.NVX_MEMORY['evictions']: 7, bench.NVX_MEMORY['evicted']: 512 * 1024}
+        assert bench.memory_report(answers.__getitem__) == {'dedicated_mib': 4096, 'total_mib': 4096, 'used_mib': 3072, 'evictions': 7, 'evicted_mib': 512}
+
+    def test_a_driver_with_no_memory_query_has_no_report(self, bench):
+        def read(token):
+            raise RuntimeError('no extension')
+        assert bench.memory_report(read) is None
