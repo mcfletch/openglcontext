@@ -2555,3 +2555,29 @@ on `frame-perf` and not back when this was written.
 - A shape's vertex-lit variant is a program of its own; the lane's +0.3 ms for `cutouts` may be that program's switch. A per-draw estimate of fragments a vertex (from the bound and the screen) would let `cutouts` leave the small ones to the pixel.
 - The 1650 and 3060 Ti rows: `vertex-lit-cutouts` and `vertex-lit-all` for fields and lane, `lights-1`, `lights-4`, `lights-10`, and `--draws --top 14` for the fragment cost of the leaf cards.
 - The cutout prepass still draws through `Shape.Render`.
+
+
+### Follow-up: the 1650 lane, shadow reads, the stamps
+
+Pass 10 rows from the 1650 (GL 1080p pinned, b7f6874f): fields GPU 23.7 ms, lane 37.6. `eager-shadows` 20.8 on fields and 36.9 on the lane; `no-shadow-reads` 16.0 and 33.8; `shadow-1tap` 21.2 and 36.7;
+`end-normal` 11.6 and 32.1. The flint rows for the same edits: fields baseline 2.6, `eager-shadows` 2.6, `lazy-shadows` 2.7, `shadow-1tap` 2.5, `no-shadow-reads` 2.4; lane 4.5, 4.4, 4.4, 4.4, 4.3.
+
+- Shadow read order: `ContextDefinition.shadowReads` (`OPENGLCONTEXT_SHADOW_READS`: `auto`, `lazy`, `eager`). `auto` is `eager` on an NVIDIA driver (`GL_VENDOR`) and `lazy` elsewhere, from the 1650 fields row (-2.9 ms) and
+  flint's equal rows. The order is a compile-time define, `SHADOW_READS_EAGER`; the 3060 Ti has not been measured. A uniform choosing the order in one program was measured on flint: fields GPU 5.8 ms for
+  the lazy value and 6.2 for the eager one against 2.6, so the arms are two programs and a trial choice between them would recompile every variant per arm. `shadow_read_order` in `passes/shadowmixin.py` is the policy.
+- What a frame reads: the fields frame has one slot, the sun with 4 cascades of 2048 texels, a hard filter (9 taps); the lane has the sun and two point-light cubes (`shadows` in the report). On the 1650 the fields
+  frame spends 7.7 ms of 23.7 on that one slot's reads: 2.5 ms of it is the taps (`shadow-1tap`), 2.9 is the order (`eager-shadows`), and about 5 ms remains after one tap, which is the cascade choice, the matrix,
+  the bias lookup and the first fetch. `pcfArray` now writes the 3x3 kernel (every hard shadow) in constant loops (`PCF_UNROLL_3X3`), pixel-identical to the variable loop; flint fields 2.5 against 2.7 for
+  `pcf-loop`, lane equal. The 1650 rows for `pcf-loop`, `eager-shadows` with it, and `shadow-cascade-0` (the finest cascade for every fragment, which leaves out the cascade choice and spreads the reads over one map) are requested.
+- The stamps. A driver that holds commands until a batch is full (NVIDIA on Windows) executes a timestamp when its batch is sent. `beginMotion` makes no GL call (it stores matrices and the joint palette for later
+  uniforms), so its 10.9 ms span on the lane and 5.5 on fields is the CPU time until the next batch was sent, and `gap frame start > prepareViews` (5.0 and 1.5) is the CPU time of the prelude of `OnDraw`
+  plus the start of `prepareViews` until the first send. Both rise with the CPU work between (`prepass` 18.8 and 9.7 for `beginMotion`) and not with the GPU work, and flint, whose driver sends at flush, reads 0.005 and 0.053.
+  The sum of the lane's stamps (renderViewShader 17.0, `_end_bloom` 3.0, applyScreenSpace 0.6) is 20.6 ms; the other 16 of the 36.2 is the GPU waiting for the CPU. The frame draws 28 ms of main-thread time
+  on that host (`draw` 25.5 to 31.6 across the rows, 2.4 times flint's 11.4), so the lane on the 1650 is CPU-bound if the stamps read as above, its `gpu` column then includes the wait, and `rasterizer-discard` tests it. Fields is GPU-bound: `draw` is 8.4 to 10 ms in every row
+  while its GPU time varies from 11.6 to 85.
+- `frame_bench` has `FRAME_BENCH_STAMP_SYNC` (`flush` sends the commands at each stamp, `finish` also waits for the GPU at each stage boundary; the `stamps-flush` and `stamps-finish` ablations), the
+  `rasterizer-discard` ablation (the opaque draws with `GL_RASTERIZER_DISCARD`: a frame that keeps its length is bound by the CPU), CPU stages for the calls before `prepareViews` and for `frame start > prepareViews`, and
+  `shadows` in the report. Flint under those: lane `rasterizer-discard` GPU 4.1 against 4.5, so on flint the lane's GPU time is the vertex and draw front end and not the fragments. With `flush` or `finish` a stage's span is at
+  least the CPU time that issues it (opaque 7.7 and 8.0 against 3.4 unstamped, the issue time being 4.7 ms), so the spans of a CPU-bound frame are not each stage's GPU work.
+- Open: the 1650 rows for `stamps-flush`, `stamps-finish` and `rasterizer-discard` (requested, patch `stampsync-on-pass11.diff`); if `rasterizer-discard` leaves the lane at 28 to 30 ms the lane's work on that host is the
+  main thread's: `renderViewShader` 20.2 ms of CPU (opaque 14.2, transparent 4.2), `prepareViews` 2.6, `_end_bloom` 2.0, `setupViewLighting` 1.4, `applyScreenSpace` 1.1, `renderFrameShadows` 1.1, `setupShaderLights` 0.8.

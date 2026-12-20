@@ -145,6 +145,7 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'end-compose': {'FRAME_BENCH_SHADER_EDITS': 'end-compose'},
     'lights-walk': {'FRAME_BENCH_SHADER_EDITS': 'lights-walk'},
     'shadow-1tap': {'FRAME_BENCH_SHADER_EDITS': 'shadow-1tap'},
+    'shadow-cascade-0': {'FRAME_BENCH_SHADER_EDITS': 'shadow-cascade-0'},
     'no-ripple': {'FRAME_BENCH_SHADER_EDITS': 'no-ripple'},
     'const-modes': {'FRAME_BENCH_SHADER_EDITS': 'const-modes'},
     'const-lightmap': {'FRAME_BENCH_SHADER_EDITS': 'const-lightmap'},
@@ -970,6 +971,7 @@ def worker(spec: Mapping[str, Any]) -> int:
                                 'gpu_passes': {name: round(float(np.median(values)), 3) for name, values in passes.items()},
                                 **prepass_report(renderpass.current_pass()),
                                 **light_grid_report(renderpass.current_pass()),
+                                **shadow_report(renderpass.current_pass()),
                                 **({'cpu_profile': profile_lines(profiler, int(os.environ.get('FRAME_BENCH_PROFILE') or 0), len(ends))} if profiler is not None else {}),
                                 **({'gpu_draws': drawn.report(int(spec.get('top') or 15))} if drawn is not None else {}),
                                 **({'gpu_memory': gl_memory()} if api == 'gl' else {})})
@@ -990,6 +992,17 @@ def prepass_report(flat: Any) -> dict[str, Any]:
         return {}
     return {'prepass_arm': choice.chosen,
             'prepass_costs': {arm: round(cost, 2) for arm in choice.arms if (cost := choice.cost(arm)) is not None}}
+
+
+def shadow_report(flat: Any) -> dict[str, Any]:
+    """The shadow maps a frame reads, as ``shadows``: each slot's kind and cascades, the map's side in texels, whether the filter is soft and the order the programs read the maps in; empty where the frame has no shadow slot"""
+    bindings = getattr(flat, '_shadow_bindings', None) or []
+    if not bindings:
+        return {}
+    program = getattr(flat, '_shader_program_instance', None)
+    return {'shadows': {'slots': [{'kind': slot['kind'], 'cascades': len(slot.get('lights') or ()) if slot['kind'] == 'directional' else 1} for slot in bindings],
+                        'resolution': getattr(flat, 'shadow_resolution', None), 'soft': bool(getattr(flat, 'shadow_soft', False)),
+                        'reads': getattr(program, 'shadow_reads', None)}}
 
 
 def light_grid_report(flat: Any) -> dict[str, Any]:
@@ -1566,6 +1579,8 @@ SHADER_EDITS: dict[str, list[tuple[str, str]]] = {
     # One tap of the shadow map for every shadowed light.
     'shadow-1tap': [('    int r = int(clamp(ceil(radiusTexels * 0.5), 1.0, float(PCF_MAX_RADIUS)));', '    int r = 0;'),
                     ('    float spacing = radiusTexels / float(r);', '    float spacing = 0.0;')],
+    # Every directional light reads its finest cascade: the cascade choice and the spread of the reads over four maps are what it leaves out.
+    'shadow-cascade-0': [('    int index = slot * MAX_CASCADES + c;', '    int index = slot * MAX_CASCADES;')],
     # Every draw is outside every zone: the loops over a draw's zone layers are left out of the environment lookups.
     'no-zone-probes': [('uniform int zoneLayers;', '#define zoneLayers 0\n//')],
     # The water's ripple, which every lit program holds, left out.
