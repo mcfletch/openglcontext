@@ -57,6 +57,11 @@ changes in :data:`ABLATIONS` (``--ablations`` names some of them), on ``--apis``
 pinned.  Each change is one environment variable or two; the table gives every variant's GPU time and its difference from ``baseline``,
 which says where a frame's time is.
 
+``scene`` measures the glTF research scenes (``--scenes``) with the scene probe grid off and on (``--grids``), or any glTF file: ``--model
+FILE`` draws it with ``--view-args`` as its ``oglc-view`` arguments, such as ``--view-args="--no-cameras --eye 1,2,3 --look-at 4,5,6"``.  A model with
+no camera is recentred on the scene's centre by ``--no-cameras``, and ``--eye`` and ``--look-at`` are then measured from that centre.  A model's
+row is named by its file.
+
 ``--out FILE`` appends one JSON object a measurement.  ``--list`` prints the measurements a command would make and exits.
 """
 from __future__ import annotations
@@ -71,6 +76,7 @@ import itertools
 import json
 import os
 import re
+import shlex
 import platform
 import shutil
 import statistics
@@ -237,7 +243,13 @@ class Case:
     @property
     def name(self) -> str:
         """What a table row calls the case: the subject, and the grid variant of a scene."""
-        return self.subject + ('/' + self.variant if self.variant else '')
+        subject = os.path.basename(self.subject) if is_model_path(self.subject) else self.subject
+        return subject + ('/' + self.variant if self.variant else '')
+
+
+def is_model_path(subject: str) -> bool:
+    """Whether a scene subject names a glTF file, rather than one of the research scenes."""
+    return subject.lower().endswith(('.glb', '.gltf'))
 
 
 def matrix(kind: str, *, apis: Sequence[str], sizes: Sequence[str], ladders: Sequence[str], subjects: Sequence[str], passes: bool = False,
@@ -551,7 +563,8 @@ def worker_command(case: Case, options: argparse.Namespace) -> list[str]:
                 'lamps=%d' % options.lamps]
     spec = {'kind': 'town' if case.kind == 'ablate' else case.kind, 'town': options.town, 'camera': case.subject, 'size': case.size, 'api': case.api, 'settle': options.settle,
             'seconds': options.seconds, 'minimum': options.min_frames, 'passes': case.passes, 'draws': case.draws, 'top': options.top, 'variant': case.variant,
-            'fill': options.fill if case.kind == 'scene' else 0.0, 'quiet': options.quiet_frames}
+            'fill': options.fill if case.kind == 'scene' else 0.0, 'quiet': options.quiet_frames,
+            'view_args': shlex.split(options.view_args)}
     return [sys.executable, here, '--worker', json.dumps(spec)]
 
 
@@ -786,6 +799,9 @@ def parser() -> argparse.ArgumentParser:
     parser.add_argument('--write', help='manifest: write the manifest to this file')
     parser.add_argument('--check', help='manifest: compare the folder with the manifest in this file')
     parser.add_argument('--scenes', type=csv, default=['ResearchKitchen'], help='the glTF research scenes of the scene command (default %(default)s)')
+    parser.add_argument('--model', type=csv, dest='scenes', help='scene command: glTF files to draw in place of the research scenes (the scenes are named by path)')
+    parser.add_argument('--view-args', default='', help='scene command: more oglc-view arguments for a --model scene, as one string, e.g. "--no-cameras --eye 1,2,3 --look-at 4,5,6"; '
+                        'write it as --view-args=... where it starts with a dash')
     parser.add_argument('--grids', type=csv, default=['off', 'on'], help='the scene probe grid of GL scenes: off, on, tetra (default off,on)')
     parser.add_argument('--fill', type=float, default=0.0, help='scene command: seconds to wait at most for the probe grid to settle before timing (default none)')
     parser.add_argument('--town', help='a baked town: a folder with tileset.json and cameras.json (default $OPENGLCONTEXT_BENCH_TOWN)')
@@ -822,8 +838,14 @@ def csv(text: str) -> list[str]:
 # ---------------------------------------------------------------------------------------------------------------------------------
 # The worker: one town camera, in the process that draws it.
 
-def scene_arguments(name: str, size: str) -> list[str]:
-    """The ``oglc-view`` arguments that draw the research scene ``name`` as the glTF regression does, and the environment it sets."""
+def scene_arguments(name: str, size: str, view_arguments: Sequence[str] = ()) -> list[str]:
+    """The ``oglc-view`` arguments that draw the research scene ``name`` as the glTF regression does, and the environment it sets.
+
+    A ``name`` that is a path to a glTF file is drawn as ``view_arguments`` say, with no physics.  Where ``--no-cameras`` recentres the model the
+    viewer measures ``--eye`` and ``--look-at`` from the scene's centre.
+    """
+    if is_model_path(name):
+        return [name, '--no-physics', '--size', size, *view_arguments]
     from OpenGLContext.bin import gltf_regression
     from OpenGLContext.loaders import gltf_demos
     scene = gltf_demos.scene_for(name)
@@ -869,7 +891,7 @@ def worker(spec: Mapping[str, Any]) -> int:
     width, height = parse_size(str(spec['size']))
     scene = spec.get('kind') == 'scene'
     if scene:
-        view_arguments = scene_arguments(str(spec['camera']), str(spec['size']))
+        view_arguments = scene_arguments(str(spec['camera']), str(spec['size']), spec.get('view_args') or ())
     else:
         folder = str(spec['town'])
         with open(os.path.join(folder, 'cameras.json'), encoding='utf-8') as handle:
