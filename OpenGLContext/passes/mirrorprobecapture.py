@@ -74,8 +74,8 @@ def serve(flat: Any, requests: list[ProbeRequest], frames: Sequence[Any], lighti
     """Capture the first ``limit`` requests of ``requests`` that have no answer, with ``flat``'s frame of ``frames`` as their template.
 
     A request is settled either way: its faces, or ``failed`` where drawing raised. Requests of one size
-    that want no depth are drawn together (:meth:`~OpenGLContext.passes.zonepass.ZonesMixin.drawCubeBatch`)
-    where the pass can, and the rest a cube at a time.
+    are drawn together (:meth:`~OpenGLContext.passes.zonepass.ZonesMixin.drawCubeBatch`), their depth read
+    from the same tiles, where the pass can, and the rest a cube at a time.
     """
     waiting = [request for request in requests if not request.settled][:max(1, int(limit))]
     if len(waiting) > 1 and hasattr(flat, 'drawCubeBatch'):
@@ -111,20 +111,22 @@ def _serve_one(flat: Any, request: ProbeRequest, frames: Sequence[Any], lighting
 
 
 def _serve_together(flat: Any, waiting: list[ProbeRequest], frames: Sequence[Any], lighting: Any) -> None:
-    """Draw the requests of ``waiting`` that want no depth together, by size; a request the pass could not draw stays unanswered."""
-    plain = [request for request in waiting if not request.wants_depth]
-    for size in sorted({request.size for request in plain}):
-        same = [request for request in plain if request.size == size]
+    """Draw the requests of ``waiting`` together, by size; a request the pass could not draw stays unanswered."""
+    from OpenGLContext.passes.zoneprobes import DepthCapture
+    for size in sorted({request.size for request in waiting}):
+        same = [request for request in waiting if request.size == size]
+        depths = [DepthCapture() if request.wants_depth else None for request in same]
         try:
-            faces = flat.drawCubeBatch([request.centre for request in same], size, frames, lighting)
+            faces = flat.drawCubeBatch([request.centre for request in same], size, frames, lighting, depths)
         except Exception:
             log.exception('%d mirror probes were not captured together', len(same))
             faces = None
         if faces is None:
             continue
         faces = np.clip(np.nan_to_num(faces, nan=0.0, posinf=BRIGHTEST, neginf=0.0), 0.0, BRIGHTEST) / capture_exposure(flat)
-        for request, cube in zip(same, faces):
+        for request, cube, depth in zip(same, faces, depths):
             request.faces = cube.astype(np.float32)
+            request.depth = depth
 
 
 def capture_exposure(flat: Any) -> float:

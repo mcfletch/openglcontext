@@ -681,6 +681,14 @@ drawn with the program holding every part until the variant is made. A
 variant that fails to compile is logged once and its shapes are drawn with the
 full program.
 
+A draw shared by several views (:doc:`multiview`, and the faces of probe
+captures drawn together) is made with one program for every shape in it, so
+those programs hold every part the driver has samplers for. Where the samplers
+do not reach every part, ``volume-scatter`` and then ``texture-layers`` are left
+out of them before ``probe-grid`` or ``zone-probes``, which every shape of a
+frame reads, and a shape that needs a part left out is drawn a view at a time
+(``PBRShaderProgram.shares_needs``).
+
 The opaque pass draws the shapes of one program together, the programs in the
 order their first shape comes, and groups by material within a program. Moving to
 another program flushes held draws, binds it, and gives it the frame's lights,
