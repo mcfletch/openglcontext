@@ -30,7 +30,7 @@ from OpenGLContext.scenegraph.shape import Shape
 
 __all__ = [
     'AUTOMATIC', 'SHADER_FEATURES', 'appearance_needs', 'compute_needs', 'depend_on_appearance', 'depend_on_nodes',
-    'frame_needs', 'is_automatic', 'shader_features', 'shape_needs',
+    'frame_needs', 'is_automatic', 'lighting_class', 'shader_features', 'shape_needs',
 ]
 
 log = logging.getLogger(__name__)
@@ -52,11 +52,25 @@ log = logging.getLogger(__name__)
 #: retroreflection, diffuse transmission and the absorption of a volume; ``phong`` X3D's Phong
 #: equation for a document's Material; ``water`` the ripple of a surface with a wave style;
 #: ``zone-loops`` the loops over the zones a draw is inside, which a frame with no environment
-#: zone does without.
+#: zone does without; ``vertex-lit`` the diffuse light of the class that works it out at the vertices
+#: (:func:`lighting_class`), which no program holds unless it is named.
 SHADER_FEATURES: tuple[str, ...] = (
     'clearcoat', 'sheen', 'transmission', 'extension-textures', 'texture-layers',
     'planar-reflection', 'zone-probes', 'volume-scatter', 'probe-grid', 'alpha-test',
-    'extension-lobes', 'phong', 'water', 'zone-loops')
+    'extension-lobes', 'phong', 'water', 'zone-loops', 'vertex-lit')
+
+#: The part of the program whose diffuse light is made in the vertex stage.
+VERTEX_LIT = 'vertex-lit'
+
+#: What a material that says its lighting is per pixel adds to its needs; :func:`lighting_class` removes it.
+PIXEL_LIT = 'pixel-lit'
+
+#: What a frame adds to every draw's needs for each value of ``vertexLighting`` but ``off``; :func:`lighting_class` removes it.
+POLICIES: dict[str, str] = {'cutouts': 'vertex-lit-cutouts', 'all': 'vertex-lit-all'}
+
+#: The parts a draw may need and still be given the vertex-lit class by the context's rule: the class has no
+#: clearcoat, sheen, transmission, layers, mirrors, scattering, Phong or water.
+VERTEX_LIT_PARTS = frozenset({'alpha-test', 'extension-lobes', 'extension-textures'})
 
 #: The part of a variant that ends the fragment shader once the alpha test is made, for the depth pass of the alpha-masked
 #: surfaces (:mod:`OpenGLContext.passes.depthprepass`). It is not one of the parts ``shaderFeatures`` names.
@@ -201,6 +215,11 @@ def compute_needs(appearance: Any) -> frozenset[str]:
                     material.iridescence, material.anisotropyStrength, material.retroreflection,
                     material.diffuseTransmission, _absorbing(float(material.attenuationDistance)))):
                 needed.add('extension-lobes')
+            how = str(getattr(material, 'lighting', 'auto')).lower()
+            if how == 'vertex':
+                needed.add(VERTEX_LIT)
+            elif how == 'pixel':
+                needed.add(PIXEL_LIT)
         elif material is not None and hasattr(material, 'diffuseColor'):
             needed.add('phong')
         if isinstance(material, ChannelMaterial):
@@ -285,11 +304,14 @@ def _compute_shape_needs(shape: Any) -> frozenset[str]:
 
 
 def frame_needs(*, environment_zones: bool = False, projectors: bool = False,
-                probe_grid: bool = False) -> frozenset[str]:
+                probe_grid: bool = False, vertex_lighting: str = 'off') -> frozenset[str]:
     """The parts the frame adds to what every draw needs
 
     A zone with an environment of its own is read by the draws inside it, a texture
     projector lights every draw it reaches, and a probe grid lights all that it covers.
+    The context's ``vertexLighting`` adds the mark of its rule, which :func:`lighting_class`
+    reads; a frame whose zones or probe grid light the draws gives the rule no mark, since
+    the class does not read them.
     """
     needed: set[str] = set()
     if environment_zones:
@@ -298,4 +320,28 @@ def frame_needs(*, environment_zones: bool = False, projectors: bool = False,
         needed.add('probe-grid')
     if projectors:
         needed.add('texture-layers')
+    mark = POLICIES.get(str(vertex_lighting).lower())
+    if mark is not None and not environment_zones and not probe_grid:
+        needed.add(mark)
     return _closed(needed)
+
+
+def lighting_class(needs: frozenset[str]) -> frozenset[str]:
+    """``needs`` with the marks of how a draw is lit resolved: the parts of the program, with ``vertex-lit`` where the draw has the class
+
+    A material's ``lighting`` of ``vertex`` has it, and one of ``pixel`` has not. For a material that says ``auto`` the
+    frame's mark (``vertexLighting``) gives it to a cutout (``cutouts``) or to any draw (``all``) whose other parts
+    are ones the class has (:data:`VERTEX_LIT_PARTS`). The depth pass of the cutouts is not lit, so it never has it.
+    """
+    marks = {PIXEL_LIT, *POLICIES.values()}
+    parts = needs - marks
+    if CUTOUT_DEPTH in parts:
+        return parts - {VERTEX_LIT}
+    if PIXEL_LIT in needs:
+        return parts - {VERTEX_LIT}
+    if VERTEX_LIT in parts:
+        return parts
+    if parts <= VERTEX_LIT_PARTS and (
+            POLICIES['all'] in needs or (POLICIES['cutouts'] in needs and 'alpha-test' in parts)):
+        return parts | {VERTEX_LIT}
+    return parts

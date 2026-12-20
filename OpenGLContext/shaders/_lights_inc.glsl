@@ -59,6 +59,44 @@ SceneLight slotLight(int i) {
                       lightIntensity[i], lightAmbientIntensity[i]);
 }
 
+// Spot cone falloff. smoothstep between the outer cutoff and inner beam gives a
+// soft edge (matches most glTF viewers); VRML97 tolerates either shape.
+float spotAttenuation(SceneLight light, vec3 L) {
+    vec3 spotDir = normalize(light.direction);
+    float cosA = dot(-L, spotDir);
+    float cutoff = cos(light.cutOffAngle);   // outer cone (half-angle)
+    float beam = cos(light.beamWidth);       // inner cone (half-angle)
+    // Reference KHR_lights_punctual angular falloff: a clamped linear ramp squared
+    // (t*t), not smoothstep -- a slightly crisper edge that matches the sample viewer.
+    float t = clamp((cosA - cutoff) / max(beam - cutoff, 1e-4), 0.0, 1.0);
+    return t * t;
+}
+
+// How much of a light reaches `position` (eye space): its attenuation, the range and radius windows and
+// a spot's cone, and `L`, the direction from the point to the light. 0 where the light does not reach.
+float attenuationAt(SceneLight light, vec3 position, out vec3 L) {
+    float atten = 1.0;
+    if (light.kind == LIGHT_DIRECTIONAL) {
+        L = normalize(-light.direction);
+    } else {
+        vec3 lv = light.position - position;
+        float dist = length(lv);
+        L = lv / max(dist, 1e-4);
+        vec3 a = light.attenuation;
+        atten = 1.0 / max(a.x + a.y * dist + a.z * dist * dist,
+                          max(light.attenuationFloor, 1e-4));
+        // KHR_lights_punctual range window: clamp(1-(d/range)^4,0,1)/d^2, applied
+        // ONCE (the reference windows the inverse-square a single time, not w*w).
+        if (light.range > 0.0) {
+            atten *= clamp(1.0 - pow(dist / light.range, 4.0), 0.0, 1.0);
+        }
+        // VRML97/X3D radius: nothing past it is lit.
+        if (light.radius > 0.0 && dist > light.radius) atten = 0.0;
+        if (light.kind == LIGHT_SPOT) atten *= spotAttenuation(light, L);
+    }
+    return atten;
+}
+
 // The lights of a fragment, walked one at a time:
 //
 //     LightWalk walk = walkLights(position);

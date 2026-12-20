@@ -18,6 +18,7 @@ from collections.abc import Iterable, Sequence
 from operator import itemgetter
 from typing import Any, Optional
 
+from OpenGLContext import renderoptions
 from OpenGLContext.passes import shaderfeatures, shapestate
 from OpenGLContext.passes.shaderfeatures import CUTOUT_ALPHA_PARTS, CUTOUT_DEPTH
 from OpenGLContext.scenegraph import rendermodes
@@ -48,7 +49,8 @@ class VariantSelection:
         self.shader = shader
         self._frame = shaderfeatures.frame_needs(
             environment_zones=bool(getattr(owner, '_environmentZones', ())),
-            probe_grid=bool(getattr(owner, '_probeGridActive', False)))
+            probe_grid=bool(getattr(owner, '_probeGridActive', False)),
+            vertex_lighting=renderoptions.option_choice(owner, 'vertexLighting'))
         self._by_needs: dict[frozenset[str], Any] = {}
         self._by_node: dict[Any, Any] = {}
         self._baseline: Optional[tuple[Any, ...]] = None

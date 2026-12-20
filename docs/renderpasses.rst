@@ -433,6 +433,40 @@ The three forms draw the frame of the pre-pass of :ref:`depth-prepass`, so the l
 coplanar surfaces shows other geometry with the pre-pass on, and the picture changes at each trial. The choice is
 ``passes.trialchoice.TrialChoice``, which takes the arms, the schedule and the readings and names no GL.
 
+.. _vertex-lit:
+
+Lighting at the Vertices
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+A draw of small faces spends its fragment time in the light loop: a leaf card of four vertices covers hundreds of fragments, and a
+building's distant triangles are each under a pixel. The ``vertex-lit`` part of the lit program evaluates the diffuse term of every
+light, the image-based diffuse term and the shadow-map reads in the vertex stage, and the fragment stage interpolates the result. The base colour
+texture, the alpha test, the emissive term, the baked occlusion and the fog stay per fragment. The program has no specular lobe,
+no normal map and no metallic-roughness map, and a metal (``metallic`` of 1) has no diffuse term, so it draws black.
+
+Two settings choose the draws that take the part, and neither is on by default:
+
+- ``ContextDefinition.vertexLighting`` (``OPENGLCONTEXT_VERTEX_LIGHTING``): ``off``, ``cutouts`` for the shapes whose ``alphaMode`` is ``MASK``
+  (foliage cards, fences, grilles), or ``all`` for every opaque shape the part can draw. A draw that needs a lobe the part
+  does not have (clearcoat, sheen, transmission, texture layers, a planar reflection, a volume scatter or a probe grid) is lit by the pixel under
+  either rule.
+- ``PhysicalMaterial.lighting``: ``auto`` follows the context, ``vertex`` gives the material the part whatever the context says, and
+  ``pixel`` keeps the material per-pixel under every rule.
+
+The part reads the lights of the frame, their shadow maps (twice per shadowed light, once offset to each side of the face, so that a leaf
+lit from behind through ``diffuseTransmission`` is shadowed by what is behind it) and the scene's environment, and nothing that is
+placed by position: it does not read zones, lightmaps, light grids or probe grids. A frame that has environment zones or a probe grid
+leaves the ``cutouts`` and ``all`` rules to the pixel; ``lighting='vertex'`` on a material still applies. The part is for the GL
+passes; a context that draws with another API ignores it.
+
+A face large against the distance of a light or the texel of a shadow map loses its detail, since a light is read once a vertex and the values are
+interpolated: the soft edge of a shadow across a floor, or a point light near a wall, are drawn as a ramp between the vertices. The class is
+meant for faces of a few vertices that are small on the screen. Under multiview the program is the per-pixel one.
+
+``frame_bench.py ablate`` has ``vertex-lit-cutouts`` and ``vertex-lit-all`` (:doc:`guide/performance`) for the change in frame time.
+The forest demo's instanced vegetation layers draw with their own programs and are not part of this; the glTF materials of a tree
+a scene loads are.
+
 .. _opaque-depth:
 
 Opaque Depth Copy

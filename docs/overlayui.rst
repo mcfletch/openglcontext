@@ -324,6 +324,10 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - bool
      - Choose among no pre-pass, the opaque pre-pass and the opaque and cutout pre-pass by timing each. See :ref:`depth-prepass-auto`.
      - ``OPENGLCONTEXT_DEPTH_PREPASS_AUTO``
+   * - ``vertexLighting``
+     - choice
+     - Evaluate the lights and shadow reads of alpha-masked shapes (``cutouts``) or every opaque shape (``all``) at the vertices. See :ref:`vertex-lit`.
+     - ``OPENGLCONTEXT_VERTEX_LIGHTING``
    * - ``opaqueDepthBlit``
      - bool
      - Copy the opaque depth that volumes and order-independent transparency read by a depth blit. See :ref:`opaque-depth`.
