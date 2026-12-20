@@ -377,6 +377,7 @@ between two of them is the cost of the stage between. ``lights-walk`` leaves the
 ``no-zone-probes`` puts every draw outside every zone. ``const-modes`` and ``const-lightmap`` make the macros of the specular-glossiness, baked-light, volume-scatter, displayed and
 lightmap modes constants, and ``const-all`` makes those and ``no-ripple`` together, which is the work a program with none of them leaves out. ``prepass-auto`` runs
 ``depthPrepassAuto`` (:ref:`depth-prepass-auto`), and the report gives the form it chose (``prepass_arm``) and what each form cost in its last trial (``prepass_costs``).
+``vertex-lit-cutouts`` and ``vertex-lit-all`` run ``vertexLighting`` (:ref:`vertex-lit`).
 
 With ``--passes`` on GL, the passes of a report also list the stretches of the frame no stage covers as ``gap A > B`` (the stamp before and the stamp after; ``frame start`` and
 ``frame end`` at the ends) and their sum as ``unstamped``. A stretch is GPU time between two stamped stages: work the stage list does not name, or the GPU waiting for the CPU
