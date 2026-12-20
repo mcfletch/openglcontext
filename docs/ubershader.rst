@@ -600,7 +600,8 @@ comma-separated list compiles just those:
      - The maps of the glTF material extensions: iridescence thickness,
        transmission and the like.
    * - ``texture-layers``
-     - An X3D appearance's texture layers and texture projectors.
+     - An X3D appearance's texture layers and texture projectors (``USE_TEXTURE_LAYERS``). A program without it has no code that reads a chain: its
+       texture-coordinate generators, layer modes and cube map and 3D texture layers are left out.
    * - ``planar-reflection``
      - The reflection atlas that mirrors and water read (:doc:`reflections`).
    * - ``zone-probes``

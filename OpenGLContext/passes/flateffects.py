@@ -309,6 +309,15 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             shader.set_hdr_output(bool(getattr(self, '_bloom_active', False)))
         return mode
 
+    def prepareDebugViews(self, shader: Any) -> None:
+        """Have the lit programs hold the code of the debug views while the context names one
+
+        Called before the frame's programs are compiled.
+        """
+        ask = getattr(shader, 'set_debug_views', None)
+        if ask is not None:
+            ask(renderoptions.option_choice(self, 'debugView') != 'off')
+
     def fogSetup(self) -> None:
         """Hand this frame's fog to the program, whichever pass draws: the bound
         Fog node the pass has already collected. A scene with none is left

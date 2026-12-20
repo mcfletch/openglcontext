@@ -1303,6 +1303,33 @@ Try it
 #. ``OPENGLCONTEXT_VULKAN_AUDIT=log`` on the same scene, then read the log for the first ``LifetimeError``.
 #. In a context with ``rayTracedGI`` on, count the frames ``settled_image`` draws before it returns, and compare the number with ``BOUNCE_FRAMES``.
 
+.. _shader-cost:
+
+The size of the lit program
+---------------------------
+
+The lit program is the largest shader of a frame, and a driver that runs out of registers compiles it narrower: Mesa's Intel driver dispatches eight pixels to a hardware thread
+(SIMD8) where a program of a few thousand instructions gets sixteen or thirty-two, and the instructions it spills to memory and reads back are time. ``scripts/shader_cost.py``
+sizes the program without drawing a frame::
+
+   $ python scripts/shader_cost.py                  # every named variant
+   $ python scripts/shader_cost.py plain zones      # some of them
+   $ python scripts/shader_cost.py --parts clearcoat,sheen --eager
+   $ python scripts/shader_cost.py --edit 'old text=>new text' plain
+   $ python scripts/shader_cost.py --intel run.stderr --minimum 1000
+
+A variant is ``pbr.frag`` as the lit pass assembles it for a set of parts (:ref:`per-material-programs`), compiled by ``glslangValidator`` to SPIR-V and optimised by ``spirv-opt -O``,
+which inlines every function as a driver's front end does. The table counts the instructions that make a value (``ops``), the basic blocks, the loops the optimiser kept and the texture fetches. The count is a relative size:
+a vector operation is several instructions on the GPU, and a driver unrolls a loop whose trip count is constant, so a loop bounded by ``MAX_CASCADES`` is several copies there and one bounded by a uniform is one.
+``--edit`` replaces a text of the source before measuring, so the cost of a section is the difference between the variant and the variant with the section's call replaced by a constant.
+``--shaders DIR`` reads the sources from another copy of ``OpenGLContext/shaders``, for before and after.
+
+``--intel`` reads the standard error of a process run with ``INTEL_DEBUG=fs`` and lists each fragment program the driver compiled: the SIMD widths that compiled and those that failed to allocate registers, the instructions,
+loops, spills, fills and sends of the widest.
+
+Code that a frame does not use is code of every pixel's register allocation, so a part of the program that a draw does not ask for is a part left out of its program, not a branch on a uniform. The debug views
+(:ref:`debug-view`) and the texture layers (``texture-layers``) are compiled in only for the draws that use them, and the loops over a light's shadow cascades and over the shadow slots take their bounds from uniforms.
+
 References
 ----------
 

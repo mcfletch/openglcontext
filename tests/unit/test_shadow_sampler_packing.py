@@ -141,14 +141,19 @@ class TestPCFBounding:
         assert 'x <= 2' not in body and '/ 25.0' not in body
         assert 'clamp(ceil(radiusTexels' in body   # r derived from the radius
 
-    def test_csm_reuses_pcf_array_no_inline_loop(self):
-        body = self._fn_body(self._inc(), 'float csmFactor(')
-        assert 'pcfArray(' in body              # unified onto the shared function
-        assert 'for (int x' not in body         # no longer inlines its own 25-tap loop
+    def test_spot_and_csm_are_read_through_one_filter_call(self):
+        src = self._inc()
+        body = self._fn_body(src, 'float mapFactor(')
+        assert body.count('pcfArray(') == 1     # one filter, so the program holds one copy of its taps
+        assert 'for (int x' not in body         # and no loop of its own over the kernel
+        assert 'mapFactor(slot, false)' in self._fn_body(src, 'float spotFactor(')
+        assert 'mapFactor(slot, true)' in self._fn_body(src, 'float csmFactor(')
 
-    def test_spot_path_uses_pcf_array(self):
-        body = self._fn_body(self._inc(), 'float spotFactor(')
-        assert 'pcfArray(' in body
+    def test_the_loops_over_cascades_and_slots_are_bounded_by_uniforms(self):
+        src = self._inc()
+        assert 'i < n' in self._fn_body(src, 'float mapFactor(')
+        assert 'k < shadowCount' in self._fn_body(src, 'void resolveShadows(')
+        assert 'k = shadowCount - 1' in self._fn_body(src, 'float shadowOfLight(')
 
 
 if __name__ == '__main__':

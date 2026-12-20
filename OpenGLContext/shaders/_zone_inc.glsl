@@ -135,9 +135,9 @@ void zoneShares(vec3 world, bool probes) {
     float left = 1.0;
     float scene = 0.0;
     float own = 0.0;
-    for (int i = MAX_ZONE_LAYERS - 1; i >= 0; --i) {
+    // From the top layer down. Only the layers below zoneLayers are read, so the rest are not cleared.
+    for (int i = zoneLayers - 1; i >= 0; --i) {
         zoneShare[i] = 0.0;
-        if (i >= zoneLayers) continue;
         float share = zoneWeight(i, world) * left;
         left -= share;
         vec4 light = zoneLight[i];
