@@ -39,6 +39,14 @@ DEPTH = 3
 class GpuTimer:
     """Milliseconds of GPU time for a bracketed stretch, a frame or two late."""
 
+    #: How many timers are between their :meth:`begin` and :meth:`end`.
+    _running = 0
+
+    @classmethod
+    def busy(cls) -> bool:
+        """Whether a timer is measuring: a stretch that would begin another asks first, since GL runs one timer query at a time."""
+        return cls._running > 0
+
     def __init__(self, depth: int = DEPTH) -> None:
         self.depth = int(depth)
         self._queries: list[TimerQuery] = []
@@ -82,6 +90,7 @@ class GpuTimer:
         self._queries[self._next].begin()
         self._tags[self._next] = tag
         self._open = True
+        GpuTimer._running += 1
 
     def end(self) -> None:
         """Stop timing what :meth:`begin` started."""
@@ -89,6 +98,7 @@ class GpuTimer:
             return
         self._queries[self._next].end()
         self._open = False
+        GpuTimer._running -= 1
         self._issued[self._next] = True
         self._next = (self._next + 1) % self.depth
 
@@ -112,4 +122,6 @@ class GpuTimer:
             targets.delete_timer_queries(self._queries)
         self._queries = []
         self._issued = [False] * self.depth
+        if self._open:
+            GpuTimer._running -= 1
         self._open = False
