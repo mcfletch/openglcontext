@@ -243,6 +243,66 @@ The lit pass is the largest pass in both reports (7.6 and 6.1 ms, 28 and 22 per 
 lists 31 distinct pass names and 59.5 recorded passes a frame on average, which counts the shadow-map passes of the posed figures and the nine reduce passes of the
 depth pyramid; :doc:`simplifications` weighs a pass's recording cost beside its GPU time for that reason.
 
+.. _guide-performance-bench:
+
+Timing a town and a crowd
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``scripts/frame_bench.py`` prints the CPU time, the GPU time and the cost of each stage of a frame for a streamed town and for a street of animated figures, on GL and on Vulkan,
+offscreen, at 1920 by 1080 and 3840 by 2160, with the quality ladder pinned and free. Each measurement is a process of its own that draws for ``--settle`` seconds (30), times
+``--seconds`` of frames (10, and at least ``--min-frames``, 30) and exits.
+
+.. code-block:: console
+
+   $ python scripts/frame_bench.py town --town DIR                  # 5 cameras x 2 APIs x 2 sizes x 2 ladders = 40 measurements
+   $ python scripts/frame_bench.py crowd                            # 0, 100, 200 and 400 figures, same matrix
+   $ python scripts/frame_bench.py all --town DIR --out run.jsonl   # both, one JSON line a measurement
+   $ python scripts/frame_bench.py town --town DIR --apis vulkan --sizes 3840x2160 --ladders pinned --cameras lane,ring --passes
+   $ python scripts/frame_bench.py all --town DIR --list            # what would run
+   $ python scripts/frame_bench.py all --town DIR --quick           # settle 6 s, a trial of the command
+
+``--town`` names a baked 3D Tiles town: a folder holding ``tileset.json`` and ``cameras.json``, which maps a camera's name to ``{"eye": [x, y, z], "target": [x, y, z]}``.
+``$OPENGLCONTEXT_BENCH_TOWN`` supplies it where the option is absent. The cameras are ``lane``, ``ring``, ``fields``, ``wood`` and ``hearth``
+(``--cameras``). Two machines compare only if they draw the same baked folder, so a folder is copied between them and not baked again.
+
+The scene is drawn with the settings of the hero town's slice view: volumetric fog, weather, bloom, ray occlusion, screen-space reflections, and temporal upscaling from half the size.
+A pinned ladder sets ``OPENGLCONTEXT_QUALITY_TARGET_MS=100``, so the ladder keeps the full render scale and every option. A free ladder leaves the target at 15 ms, and the
+ladder lowers the render scale and the options to hold it; the ``rung`` column names where it settled. A GL context takes the slice settings it implements.
+
+Each table has one line a camera (or figure count) and API, in milliseconds a frame:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 12 88
+
+   * - Column
+     - Meaning
+   * - ``frame``
+     - The median interval between frames. On Vulkan the device runs frames while the next is recorded, so it is the larger of the CPU and GPU times. On GL it is ``OnDraw`` plus the wait for
+       the GPU, since an offscreen context has no swap to pace it and the measurement ends each frame in ``glFinish``.
+   * - ``cpu``
+     - The CPU time of the process in a frame, all threads. In the crowd tables it is the update and the draw on the main thread.
+   * - ``draw``
+     - The time ``Context.OnDraw`` holds the main thread.
+   * - ``gpu``, ``gpu p95``
+     - The median and 95th percentile of the GPU time from a frame's first command to its last. On GL it is a timestamp pair around ``OnDraw``. On Vulkan it is the quality ladder's timer.
+   * - ``bound``
+     - The larger of ``cpu`` and ``gpu``, the frame time a pipelined run reaches. 60 frames a second needs it under 16.6.
+
+Under each table the stages list the main-thread time of the pass's methods, largest first. They are inclusive and overlap: ``prepare`` contains ``prepare_part``. With ``--passes`` each case
+runs a second time with a GPU timestamp pair around every screen-space and compute pass and every encoder that records a whole pass (Vulkan), or around each stage (GL), and the passes
+are listed by time. The stamps add a little to the frame, so the ``gpu`` of the ``--passes`` run is not the one in the table. On Vulkan an ``encode_`` row includes the screen passes it records.
+
+Run it with PyOpenGL's accelerators loaded (``OpenGL_accelerate`` importable). Without them a frame's CPU time is 15 to 20 per cent higher, and the table's title says when they were not loaded.
+The title also names the engine checkout that was drawn, so two trees are compared by putting each first on ``PYTHONPATH``.
+
+A run holds the file named by ``--lock`` (``/tmp/gpu.lock`` where the platform has file locks; ``--lock ''`` for none) so measurements on one machine never overlap, and waits up to ``--busy-wait``
+seconds (60) for the GPU to read 5 per cent busy or less, from ``gpu_busy_percent`` on a Linux AMD card or ``nvidia-smi``. Each JSON line in ``--out`` records the reading before it. Vulkan draws on its
+own offscreen window system. GL draws through EGL on Linux with no display and through a WGL pbuffer on Windows, so nothing opens a window.
+
+The crowd is ``tests/helpers/_crowd_street_harness.py``: 120 m of lamp-lit lane between two rows of houses, 60 lamps, a moon, and a population of walking and standing figures. The harness takes
+``slice=1 ladder=1`` from the command. Its other options (``lamps=``, ``length=``, ``without=``) are in its docstring.
+
 .. _guide-performance-cpu:
 
 Recording cost
