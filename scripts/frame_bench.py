@@ -179,6 +179,23 @@ def matrix(kind: str, *, apis: Sequence[str], sizes: Sequence[str], ladders: Seq
     return cases
 
 
+class Stillness:
+    """Whether a value has stayed the same for ``frames`` frames in a row."""
+
+    def __init__(self, frames: int) -> None:
+        self.frames = frames
+        self._value: Any = object()
+        self._run = 0
+
+    def note(self, value: Any) -> bool:
+        """Take the value of a frame; whether it has now been the same for ``frames`` frames after the first."""
+        if value == self._value:
+            self._run += 1
+        else:
+            self._value, self._run = value, 0
+        return self._run >= self.frames
+
+
 def parse_size(text: str) -> tuple[int, int]:
     """``(width, height)`` of a size written ``WIDTHxHEIGHT``."""
     width, _, height = text.partition('x')
@@ -365,7 +382,7 @@ def worker_command(case: Case, options: argparse.Namespace) -> list[str]:
                 'lamps=%d' % options.lamps]
     spec = {'kind': 'town' if case.kind == 'ablate' else case.kind, 'town': options.town, 'camera': case.subject, 'size': case.size, 'api': case.api, 'settle': options.settle,
             'seconds': options.seconds, 'minimum': options.min_frames, 'passes': case.passes, 'variant': case.variant,
-            'fill': options.fill if case.kind == 'scene' else 0.0}
+            'fill': options.fill if case.kind == 'scene' else 0.0, 'quiet': options.quiet_frames}
     return [sys.executable, here, '--worker', json.dumps(spec)]
 
 
@@ -586,6 +603,8 @@ def parser() -> argparse.ArgumentParser:
     parser.add_argument('--crowd-frames', type=int, default=60, help='frames the crowd street times (default %(default)s)')
     parser.add_argument('--settle', type=float, default=30.0, help='seconds of frames before timing starts (default %(default)s)')
     parser.add_argument('--seconds', type=float, default=10.0, help='seconds of frames timed (default %(default)s)')
+    parser.add_argument('--quiet-frames', type=int, default=120,
+                        help='frames the scene must go on drawing with no shape state changed before timing starts, once the settle time is over; 0 times at the settle time (default %(default)s)')
     parser.add_argument('--min-frames', type=int, default=30, help='frames timed at the least, however long they take (default %(default)s)')
     parser.add_argument('--passes', action='store_true', help='add a run per town case with a GPU timestamp pair around each pass')
     parser.add_argument('--quick', action='store_true', help='settle 6 s, time 4 s and at least 10 frames: for a trial of the command')
@@ -707,6 +726,9 @@ def worker(spec: Mapping[str, Any]) -> int:
         except (ImportError, AttributeError) as failure:
             print('stage %s is not measured: %s' % (stage, failure), file=sys.stderr)
 
+    from OpenGLContext.passes import shapestate
+    still = Stillness(int(spec.get('quiet') or 0))
+    quiet: list[bool] = [False]
     start: list[Optional[float]] = [None]
     #: When timing starts: after ``settle`` seconds, or where the scene probe grid is asked to fill first, once it holds.
     timing_from: list[Optional[float]] = [None]
@@ -730,7 +752,15 @@ def worker(spec: Mapping[str, Any]) -> int:
             elif _grid_held(renderpass.current_pass(), fills) or now - start[0] > fill:
                 fills['fill_s'] = round(now - start[0], 1) if fills.get('held') else None
                 timing_from[0] = now + settle
-        timing = timing_from[0] is not None and now >= timing_from[0]
+        if timing_from[0] is not None and now >= timing_from[0] and not quiet[0]:
+            # Shapes and materials arriving, or a light's field set each frame, move the generation; timing starts once it has held, or after three settle times more.
+            reached = still.note(shapestate.generation())
+            quiet[0] = reached or now >= timing_from[0] + 3 * settle
+            if quiet[0]:
+                fills['quiet'] = reached
+                fills['settled_s'] = round(now - start[0], 1)
+                timing_from[0] = now
+        timing = timing_from[0] is not None and now >= timing_from[0] and quiet[0]
         before = {key: tuple(value) for key, value in totals.items()} if timing else {}
         hooks.before(self, timing)
         result = inner_draw(self, *args, **named_arguments)
