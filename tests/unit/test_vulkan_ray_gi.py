@@ -360,6 +360,43 @@ def test_the_options_are_held_to_their_ranges():
     assert list(block_values[:2]) == [3.0, 1.5]
 
 
+def test_the_cache_is_updated_a_group_at_a_time_only_once_the_light_has_gathered():
+    stride = webgpuraygi.CACHE_STRIDE
+    assert stride > 1
+    assert webgpuraygi.cache_stride(wanted=5, readable=True) == 1
+    assert webgpuraygi.cache_stride(wanted=0, readable=False) == 1
+    assert webgpuraygi.cache_stride(wanted=0, readable=True) == stride
+
+
+def test_the_block_says_which_frames_update_which_probes():
+    values = np.frombuffer(webgpuraygi.gi_block(1, 1.0, far=6.0, stride=4, phase=6), np.float32)
+    assert list(values[16:20]) == [6.0, 4.0, 2.0, 0.0]
+    assert list(np.frombuffer(webgpuraygi.gi_block(1, 1.0), np.float32)[16:20]) == [0.0, 1.0, 0.0, 0.0]
+    assert np.frombuffer(webgpuraygi.gi_block(1, 1.0, stride=0), np.float32)[17] == 1.0
+
+
+def test_a_settled_cache_is_updated_by_one_group_of_probes_in_a_frame():
+    """Frames after the light has gathered write the rows of one group of the atlas and leave the rest as the frame before had them."""
+    from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: PLC0415 only this test reads the atlas
+    with opened(corner()) as context:
+        settled(context)
+        gi = webgpu_pass(context)._traced_bounce
+        device = context.windowsystem.device
+
+        def atlas():
+            drawn_image(context)
+            return device.read_texture(gi.debug_textures()['cache']).astype('d')
+
+        frames = [atlas() for _ in range(webgpuraygi.CACHE_STRIDE * 2 + 1)]
+    groups = []
+    for before, after in zip(frames, frames[1:]):
+        rows = np.flatnonzero((before != after).any(axis=(1, 2)))
+        assert len(rows), 'a frame updated no probe'
+        groups.append({int(row) // 8 % webgpuraygi.CACHE_STRIDE for row in rows})
+    assert all(len(found) == 1 for found in groups), groups
+    assert len({next(iter(found)) for found in groups}) == webgpuraygi.CACHE_STRIDE, groups
+
+
 def test_the_filter_block_says_the_stride_and_whether_to_accumulate():
     from OpenGLContext.passes import webgpurayfilter  # noqa: PLC0415 after the skip
     identity = np.identity(4)

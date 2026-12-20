@@ -219,6 +219,12 @@ def point_row(position, intensity=60.0):
     return webgpulights.rows_of([webgpuscene.LightRecord(kind=2, intensity=intensity, position=position, attenuation=(0.0, 0.0, 1.0))])[0]
 
 
+def reaching_row(position, *, radius=0.0, light_range=0.0, intensity=60.0):
+    """A point light that reaches no farther than ``radius`` (cut off) or ``light_range`` (faded out) metres, where either is above 0."""
+    return webgpulights.rows_of([webgpuscene.LightRecord(kind=2, intensity=intensity, position=position, attenuation=(1.0, 0.0, 0.5),
+                                                         radius=radius, light_range=light_range)])[0]
+
+
 def quadrature(row, direction, end, medium, anisotropy, eye_to_world, steps=40_000):
     """The scattering of the light along the ray by the midpoint rule over equal steps of distance, which the equal-angle estimate is compared with."""
     world = np.asarray(eye_to_world, dtype=np.float64)
@@ -282,6 +288,39 @@ class TestTheScatterOfALight:
         assert atmosphere.cone_interval(away, looking(1.0, 0.0, 0.0), 50.0) == (0.0, 0.0)
         assert atmosphere.cone_interval(away, looking(0.0, 0.0, -1.0), 50.0) == pytest.approx((10.0, 50.0))
         assert atmosphere.cone_interval(point_row((0.0, 0.0, -5.0)), looking(0.0, 0.0, -1.0), 7.0) == (0.0, 7.0)
+
+    @pytest.mark.parametrize('radius, light_range', [(3.0, 0.0), (0.0, 3.0), (5.0, 3.0)], ids=['radius', 'range', 'both'])
+    def test_the_reach_interval_is_the_ray_inside_the_light_s_sphere(self, radius, light_range):
+        row = reaching_row((0.0, 1.0, -10.0), radius=radius, light_range=light_range)
+        near, far = atmosphere.reach_interval(row, looking(0.0, 0.0, -1.0), 50.0)
+        half = math.sqrt(3.0 ** 2 - 1.0)
+        assert (near, far) == pytest.approx((10.0 - half, 10.0 + half))
+        assert atmosphere.reach_interval(row, looking(0.0, 0.0, -1.0), 9.0) == pytest.approx((10.0 - half, 9.0))
+        assert atmosphere.reach_interval(row, looking(1.0, 0.0, 0.0), 50.0) == (0.0, 0.0)
+        assert atmosphere.reach_interval(row, looking(0.0, 0.0, 1.0), 50.0) == (0.0, 0.0)
+        assert atmosphere.reach_interval(point_row((0.0, 0.0, -5.0)), looking(1.0, 0.0, 0.0), 7.0) == (0.0, 7.0)
+
+    def test_a_light_with_a_reach_is_sampled_inside_it_only(self, monkeypatch):
+        row = reaching_row((0.5, 0.2, -30.0), radius=4.0, light_range=4.0)
+        direction = looking(0.0, 0.0, -1.0)
+        seen = []
+        measured = atmosphere.light_attenuation
+
+        def recording(row, point):
+            seen.append(np.linalg.norm(np.asarray(row[8:11], dtype=np.float64) - point))
+            return measured(row, point)
+
+        monkeypatch.setattr(atmosphere, 'light_attenuation', recording)
+        found = atmosphere.light_scatter(row, direction=direction, end=80.0, atmosphere=THIN, anisotropy=0.3, eye_to_world=np.identity(4))
+        assert len(seen) == atmosphere.HALO_SAMPLES and max(seen) <= 4.0
+        monkeypatch.setattr(atmosphere, 'light_attenuation', measured)
+        assert found == pytest.approx(quadrature(row, direction, 80.0, THIN, 0.3, np.identity(4)), rel=0.06)
+
+    def test_a_ray_that_passes_outside_a_light_s_reach_samples_nothing(self, monkeypatch):
+        row = reaching_row((6.0, 0.0, -20.0), radius=4.0)
+        monkeypatch.setattr(atmosphere, 'light_attenuation', lambda *a: pytest.fail('sampled outside the reach'))
+        assert not atmosphere.light_scatter(row, direction=looking(0.0, 0.0, -1.0), end=50.0, atmosphere=THIN, anisotropy=0.0,
+                                            eye_to_world=np.identity(4)).any()
 
     def test_a_light_that_is_off_has_the_ray_to_itself(self):
         assert not atmosphere.light_scatter(point_row((0.0, 0.0, -5.0), intensity=0.0), direction=looking(0.0, 0.0, -1.0), end=20.0, atmosphere=THIN,

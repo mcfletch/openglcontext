@@ -196,6 +196,10 @@ Each option below is a field of the ``ContextDefinition`` with an environment va
      - ``OPENGLCONTEXT_RAY_OCCLUSION``, ``OPENGLCONTEXT_AO``
      - off, off
      - The occlusion trace (rays or the horizon search), the filter and the apply.
+   * - ``rayTracedOcclusionShare``
+     - ``OPENGLCONTEXT_RAY_OCCLUSION_SHARE``
+     - 1
+     - 2 traces half the occlusion's pixels a frame, a thread a pair of pixels.
    * - ``rayTracedGI``, ``screenSpaceGI``
      - ``OPENGLCONTEXT_RAY_GI``, ``OPENGLCONTEXT_SSGI``
      - off, off

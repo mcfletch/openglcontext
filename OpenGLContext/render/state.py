@@ -30,6 +30,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, Optional, Protocol, cast
 
+from OpenGLContext.render.backend import current_state
 from OpenGLContext.render.device import (
     BlendFactor, BlendState, CompareFunction, CullMode, DepthState, FrontFace, PipelineDescription, PrimitiveTopology,
     Program, TextureFormat, VertexLayout, BindingLayout,
@@ -280,9 +281,7 @@ def cache() -> StateCache:
     A thread with no open activation (see :mod:`OpenGLContext.render.backend`) is given a cache that
     keeps nothing, so it issues every call it is asked for.
     """
-    from OpenGLContext.render.backend import current_state
     return cast(StateCache, current_state())
-
 
 
 def set_viewport(x: int, y: int, width: int, height: int) -> None:

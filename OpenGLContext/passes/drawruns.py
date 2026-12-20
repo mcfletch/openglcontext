@@ -25,7 +25,7 @@ from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind
 
 __all__ = ['DRAW_RECORD_UNIT', 'DrawRecordBuffer', 'MOST_DRAWS', 'RECORD_TEXELS', 'draw_runs_supported', 'form_runs',
-           'pack_draw_records', 'run_arguments', 'run_key']
+           'pack_draw_records', 'run_arguments', 'run_key', 'run_keys', 'runs_of', 'make_run_key', 'UNKEYED']
 
 log = logging.getLogger(__name__)
 
@@ -57,12 +57,25 @@ def draw_runs_supported() -> bool:
                 and combined is not None and combined > DRAW_RECORD_UNIT)
 
 
+#: The run key of a row that has not had it worked out.
+UNKEYED = object()
+
+
 def run_key(row: Any) -> Optional[Hashable]:
     """What the neighbours of ``row`` must share to be drawn with it in one call; None for a row that is drawn alone
 
-    A row is a mesh in a pool, planned for the lit program with no draw of its own to make.
+    A row is a mesh in a pool, planned for the lit program with no draw of its own to make. A row planned
+    for the frames to come holds its key (:func:`make_run_key`).
     """
-    if row is None or row.own is not None:
+    if row is None:
+        return None
+    held = getattr(row, 'run', UNKEYED)
+    return make_run_key(row) if held is UNKEYED else held
+
+
+def make_run_key(row: Any) -> Optional[Hashable]:
+    """:func:`run_key` worked out from what ``row`` is made of"""
+    if row.own is not None:
         return None
     piece = row.piece
     slot = getattr(piece, 'slot', None)
@@ -72,21 +85,30 @@ def run_key(row: Any) -> Optional[Hashable]:
     return (id(row.state), binds, id(row.variant), id(slot.pool), bool(piece.solid), bool(row.negative), id(row.page))
 
 
-def form_runs(rows: Sequence[Any], key_of: Callable[[Any], Optional[Hashable]] = run_key, apart: Optional[Sequence[Hashable]] = None,
-              allowed: Optional[Sequence[bool]] = None, most: int = MOST_DRAWS) -> list[tuple[int, int]]:
-    """The ``(start, stop)`` of each run of two or more neighbouring ``rows`` that ``key_of`` gives one key
+def run_keys(rows: Sequence[Any], key_of: Callable[[Any], Optional[Hashable]] = run_key, apart: Optional[Sequence[Hashable]] = None,
+             allowed: Optional[Sequence[bool]] = None) -> list[Optional[Hashable]]:
+    """What each of ``rows`` must share with its neighbours to be drawn in one run; None for a row drawn alone
 
     ``apart`` is a value for each row that must also be equal within a run, the zones that reach the shape;
-    a row ``allowed`` says False is drawn alone. A run is cut at ``most`` draws.
+    a row ``allowed`` says False is drawn alone.
     """
+    if allowed is None:
+        keys = [key_of(row) for row in rows]
+    else:
+        keys = [key_of(row) if ok else None for row, ok in zip(rows, allowed, strict=True)]
+    if apart is not None:
+        keys = [None if key is None else (key, each) for key, each in zip(keys, apart, strict=True)]
+    return keys
+
+
+def runs_of(keys: Sequence[Optional[Hashable]], most: int = MOST_DRAWS) -> list[tuple[int, int]]:
+    """The ``(start, stop)`` of each run of two or more neighbouring ``keys`` that are equal and not None, cut at ``most`` draws"""
     runs: list[tuple[int, int]] = []
     start: Optional[int] = None
     held: Any = None
-    count = len(rows)
+    count = len(keys)
     for at in range(count):
-        key = key_of(rows[at]) if allowed is None or allowed[at] else None
-        if key is not None and apart is not None:
-            key = (key, apart[at])
+        key = keys[at]
         if start is not None and key is not None and key == held and at - start < most:
             continue
         if start is not None and at - start > 1:
@@ -97,10 +119,24 @@ def form_runs(rows: Sequence[Any], key_of: Callable[[Any], Optional[Hashable]] =
     return runs
 
 
+def form_runs(rows: Sequence[Any], key_of: Callable[[Any], Optional[Hashable]] = run_key, apart: Optional[Sequence[Hashable]] = None,
+              allowed: Optional[Sequence[bool]] = None, most: int = MOST_DRAWS) -> list[tuple[int, int]]:
+    """The ``(start, stop)`` of each run of two or more neighbouring ``rows`` that ``key_of`` gives one key
+
+    ``apart`` is a value for each row that must also be equal within a run, the zones that reach the shape;
+    a row ``allowed`` says False is drawn alone. A run is cut at ``most`` draws.
+    """
+    return runs_of(run_keys(rows, key_of, apart, allowed), most)
+
+
+def slot_arguments(slots: Sequence[Any]) -> tuple[list[int], list[int], list[int]]:
+    """The index counts, first indices and base vertices of the multi-draw of ``slots``, each a mesh's place in one pool"""
+    return ([slot.index_count for slot in slots], [slot.first_index for slot in slots], [slot.base_vertex for slot in slots])
+
+
 def run_arguments(rows: Sequence[Any]) -> tuple[list[int], list[int], list[int]]:
     """The index counts, first indices and base vertices of the multi-draw of ``rows``, each a mesh in one pool"""
-    slots = [row.piece.slot for row in rows]
-    return ([slot.index_count for slot in slots], [slot.first_index for slot in slots], [slot.base_vertex for slot in slots])
+    return slot_arguments([row.piece.slot for row in rows])
 
 
 def pack_draw_records(modelview: np.ndarray, previous: Optional[np.ndarray], materials: Sequence[int]) -> np.ndarray:
@@ -121,7 +157,11 @@ def pack_draw_records(modelview: np.ndarray, previous: Optional[np.ndarray], mat
 
 
 class DrawRecordBuffer:
-    """A growable texel buffer of draw records, filled once each frame and left bound to :data:`DRAW_RECORD_UNIT`"""
+    """A growable texel buffer of draw records, bound to :data:`DRAW_RECORD_UNIT`
+
+    The records of every call that reads them in a frame are appended one after another (:meth:`append`), each
+    call answered the place of its first.
+    """
 
     def __init__(self, limit_texels: Optional[int] = None) -> None:
         texels = limit_texels if limit_texels is not None else RenderCapabilities.detect().limit('max_texture_buffer_size', 65536)
@@ -129,34 +169,35 @@ class DrawRecordBuffer:
         self.limit = max(int(texels or 65536) // RECORD_TEXELS, 1)
         self.capacity = min(1024, self.limit)
         self._frame: Any = None
-        self._written: Optional[np.ndarray] = None
+        self._used = 0
         self._buffer = resources.create_buffer(BufferUsage.TEXEL, self.capacity * RECORD_BYTES, hint=BufferHint.DYNAMIC)
         self._texture = resources.new_texture(TextureKind.TEXEL_BUFFER)
         self._texture.bind(DRAW_RECORD_UNIT)
         self._texture.attach_buffer(self._buffer, TextureFormat.RGBA32_FLOAT)
         resources.select_texture_unit(0)
 
-    def write(self, frame: Any, records: np.ndarray) -> bool:
-        """Replace the buffer's records with ``records``; whether they fit
+    def append(self, frame: Any, records: np.ndarray) -> Optional[int]:
+        """Put ``records`` after those of ``frame`` so far and answer the place of the first; None where they do not fit
 
-        The first write of a frame goes to new storage, so a draw of the frame before that has not finished keeps what it reads.
-        A write of the records the buffer already holds writes nothing.
+        The first call of a frame goes to new storage, so a draw of the frame before that has not finished keeps what it reads.
+        Storage that is full is replaced the same way: the draws already made read the storage they were made against.
         """
         count = len(records)
         if count > self.limit:
-            return False
-        held = self._written
-        if frame == self._frame and held is not None and held.shape == records.shape and np.array_equal(held, records):
-            return True
-        grown = count > self.capacity
-        if grown:
-            self.capacity = min(max(self.capacity * 2, count), self.limit)
-        if frame != self._frame or grown:
+            return None
+        if frame != self._frame:
+            self._frame = frame
+            self._used = 0
             self._buffer.replace(size=self.capacity * RECORD_BYTES)
-        self._frame = frame
-        self._buffer.write(np.ascontiguousarray(records, dtype=np.float32), 0)
-        self._written = records
-        return True
+        elif self._used + count > self.capacity:
+            self._used = 0
+            if count > self.capacity:
+                self.capacity = min(max(self.capacity * 2, count), self.limit)
+            self._buffer.replace(size=self.capacity * RECORD_BYTES)
+        first = self._used
+        self._buffer.write(np.ascontiguousarray(records, dtype=np.float32), first * RECORD_BYTES)
+        self._used = first + count
+        return first
 
     def release(self) -> None:
         """Delete the buffer and its texture. Needs the owning context current."""

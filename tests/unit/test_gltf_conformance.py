@@ -65,6 +65,17 @@ def _tolerance_for(spec, camera, api=None):
 _BASELINE_ROOT = R.default_baseline_root()
 _BASELINE_IS_FROM_A_GPU = 'the view drew, and its baseline was drawn on a GPU'
 _HAS_DISPLAY = display_available()
+_TOO_HEAVY_FOR_A_CPU = 'the scene is from the research pack, whose scenes take a CPU rasteriser minutes a frame'
+
+
+def _skip_a_scene_too_heavy_for_a_cpu(spec):
+    """Skip before the render where the run's GL is a CPU rasteriser and the scene is a research scene.
+
+    The result of such a render is skipped afterwards in any case, since the
+    baseline is a GPU's; the render itself exceeds the test timeout.
+    """
+    if spec.pack == gltf_demos.RESEARCH_PACK:
+        skip_without_gpu(_TOO_HEAVY_FOR_A_CPU)
 
 # The baselines live in a sibling repository rather than in this one, so a
 # checkout that does not have it has nothing at all to compare against. That is
@@ -276,6 +287,7 @@ def test_view_matches_baseline(spec, camera, tmp_path):
     url, _is_url = R.resolve_model_url(spec, gltf_demos.find_parthenon())
     if url is None:
         pytest.skip("model unavailable (offline / download failed)")
+    _skip_a_scene_too_heavy_for_a_cpu(spec)
 
     out = str(tmp_path / (slug + '.png'))
     diff = str(tmp_path / (slug + '_diff.png'))
@@ -322,6 +334,7 @@ def test_view_matches_baseline_on_vulkan(spec, camera, tmp_path):
     url, _is_url = R.resolve_model_url(spec, gltf_demos.find_parthenon())
     if url is None:
         pytest.skip("model unavailable (offline / download failed)")
+    _skip_a_scene_too_heavy_for_a_cpu(spec)
 
     out = str(tmp_path / (slug + '.png'))
     diff = str(tmp_path / (slug + '_diff.png'))
@@ -365,6 +378,7 @@ def test_ray_traced_view_matches_baseline(spec, camera, tmp_path):
     url, _is_url = R.resolve_model_url(spec, gltf_demos.find_parthenon())
     if url is None:
         pytest.skip("model unavailable (offline / download failed)")
+    skip_without_gpu(_BASELINE_IS_FROM_A_GPU)
 
     out = str(tmp_path / (slug + '.png'))
     diff = str(tmp_path / (slug + '_diff.png'))

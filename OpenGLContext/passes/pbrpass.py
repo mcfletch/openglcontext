@@ -35,7 +35,7 @@ from OpenGLContext.passes.shaderfeatures import (  # noqa: F401 re-exported: cal
 )
 from OpenGLContext.passes.depthprepass import DepthPrepassMixin
 from OpenGLContext.passes.shapedraw import ShapeDrawMixin
-from OpenGLContext.passes import drawruns
+from OpenGLContext.passes import drawruns, instanceruns
 from OpenGLContext.passes.drawruns import DRAW_RECORD_UNIT
 from OpenGLContext.passes.instancemotion import INSTANCE_MOTION_UNIT, InstanceMotionBuffer, instance_motion_supported
 from OpenGLContext.passes.instancing import instance_collapse_is_enabled
@@ -44,6 +44,7 @@ from OpenGLContext.passes.shaderpass import (
     VRML97ShaderProgram, link_program, load_fragment_source, resolve_shadow_config,
     preprocess_shader, _NOT_SET,
 )
+from OpenGLContext.scenegraph import vertexsemantics
 from OpenGLContext.scenegraph.lightmap import lightmap_strength
 from OpenGLContext.scenegraph.materialextensions import extension_of
 from OpenGLContext.passes.scatter import (
@@ -1138,6 +1139,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             self._init_program_set()
             programs.use_program(self.depth_program)
             self._init_skinning(self.depth_program)
+            self._init_draw_records(self.depth_program)
             programs.use_program(0)
             self._compiled = True
             self._ok = True
@@ -1401,9 +1403,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self._set_uniform1i('hasFogDepths', 0, self.program)
         # A program that has the records' part reads them from a unit of their own; its buffer sampler left at unit 0
         # would share it with a 2D one, which a draw refuses.
-        self._set_uniform1i('drawRecords', DRAW_RECORD_UNIT, self.program)
-        self._set_uniform1i('recordsEnabled', 0, self.program)
-        self._set_uniform1i('recordBase', 0, self.program)
+        self._init_draw_records(self.program)
         if self.gbuffer:
             # A buffer sampler left at unit 0 would share it with the lightmap's 2D one, which a draw refuses.
             self._set_uniform1i('instanceBefore', INSTANCE_MOTION_UNIT, self.program)
@@ -1762,6 +1762,12 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self._texgen = state
 
     # -- skinning ----------------------------------------------------------
+    def _init_draw_records(self, program: Any) -> None:
+        """Point a program's draw records sampler at its unit and have it read its matrices from uniforms, once at compile time"""
+        self._set_uniform1i('drawRecords', DRAW_RECORD_UNIT, program)
+        self._set_uniform1i('recordsEnabled', 0, program)
+        self._set_uniform1i('recordBase', 0, program)
+
     def _init_skinning(self, program: Any) -> None:
         """Point a program's palette sampler at its unit, once at compile time."""
         if not self.skinning_supported or not program:
@@ -2130,6 +2136,18 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
     #: The records of the runs of draws a frame makes, made when the first run is drawn; and the number of the last frame's write.
     _draw_record_buffer: Optional[drawruns.DrawRecordBuffer] = None
     _draw_run_frame = 0
+    #: The groups of the frame and where each one's members stood a frame ago, worked out together (:meth:`prepareGroupMotion`).
+    _group_before: Optional[tuple[Sequence[Any], dict[Any, np.ndarray]]] = None
+    #: The keys of the rows the last frame formed runs from and the runs they made.
+    _run_memo: Optional[tuple[list[Any], dict[int, int]]] = None
+    #: The buffers neighbouring instanced groups are drawn with in one call, made when the first such run is drawn.
+    _group_runs: Optional[instanceruns.RunBuffers] = None
+    #: What the last run of groups packed for its material array, and the packed arrays of the groups it was made from.
+    _run_materials: Optional[tuple[tuple[Any, ...], np.ndarray]] = None
+    #: Set where a run of groups failed to draw: the groups are drawn one at a time from then on.
+    _group_runs_failed = False
+    #: Where in the record buffer the records of the opaque pass's runs begin.
+    recordsBase = 0
 
     def disposeResources(self) -> None:
         """Release the instanced groups' material buffer and motion buffer, then the rest."""
@@ -2145,6 +2163,9 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         records, self._draw_record_buffer = self._draw_record_buffer, None
         if records is not None:
             records.release()
+        runs, self._group_runs = self._group_runs, None
+        if runs is not None:
+            runs.release()
         super().disposeResources()
 
     def drawRunsOn(self, shader: Any, id_map: Optional[dict]) -> bool:
@@ -2164,15 +2185,37 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         if self._zones:
             apart = [self.zoneKey(record[4], record[2], record[3]) if row is not None and row.piece is not None and row.piece.slot is not None
                      else None for row, (_obj_index, record) in zip(planned, singles, strict=True)]
-        runs = drawruns.form_runs(planned, apart=apart)
+        # Which neighbours run together is a function of their keys, which a frame that plans what it planned before has again.
+        keys = drawruns.run_keys(planned, apart=apart)
+        held = self._run_memo
+        if held is not None and held[0] == keys:
+            runs = held[1]
+        else:
+            runs = dict(drawruns.runs_of(keys))
+            self._run_memo = (keys, runs)
         if not runs:
             return {}
+        packed = drawruns.pack_draw_records(records.modelview, records.previous, [row.material_index if row is not None else 0 for row in planned])
+        base = self.appendDrawRecords(packed)
+        if base is None:
+            return {}
+        self.recordsBase = base
+        return dict(runs)
+
+    def appendDrawRecords(self, packed: np.ndarray) -> Optional[int]:
+        """Put the records ``packed`` in the pass's record buffer, as the records of one call: the place of the first, None where they do not fit"""
         buffer = self._draw_record_buffer
         if buffer is None:
             buffer = self._draw_record_buffer = drawruns.DrawRecordBuffer()
         self._draw_run_frame += 1
-        packed = drawruns.pack_draw_records(records.modelview, records.previous, [row.material_index if row is not None else 0 for row in planned])
-        return dict(runs) if buffer.write(self._draw_run_frame, packed) else {}
+        return buffer.append(self._draw_run_frame, packed)
+
+    def depthRunsOn(self, shader: Any, depth_program: Optional[int]) -> bool:
+        """Whether a shadow depth pass draws the casters in a pool with one call each: ``drawRuns``, a driver that can, a depth program that has the records' part, and nothing that is told of each caster"""
+        if (not depth_program or not renderoptions.flag(self, 'drawRuns', renderoptions.env_flag_once('OPENGLCONTEXT_DRAW_RUNS', True))
+                or self.clipPlanes or self.viewCopies or self.viewerEyes is not None):
+            return False
+        return bool(drawruns.draw_runs_supported() and shader._get_location('drawRecords', depth_program) != -1)
 
     def instanceMinimum(self) -> int:
         """Smallest group worth collapsing into one instanced draw.
@@ -2282,6 +2325,22 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         if cm:
             yield cm, cmat, cidx
 
+    def _packed_materials(self, materials: list, group: Any = None) -> np.ndarray:
+        """The std140 array of ``materials``' blocks
+
+        ``group`` is the group whose whole material table ``materials`` is: the packed array is kept on it
+        while the table is (``group.table``).
+        """
+        stamp = group.table[0] if group is not None and group.table is not None else None
+        if stamp is not None and group.packed is not None and group.packed[0] == stamp:
+            data: np.ndarray = group.packed[1]
+            return data
+        blocks = [pack_material_block(m) for m in materials]
+        data = np.ascontiguousarray(np.concatenate(blocks), dtype=np.float32)
+        if stamp is not None:
+            group.packed = (stamp, data)
+        return data
+
     def _bind_material_array(self, materials: list, group: Any = None) -> BufferObject:
         """Pack N materials into one std140 array UBO and bind it at the material
         binding. Reuses one persistent buffer on the pass, filled (orphaning the
@@ -2294,15 +2353,10 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         packed array is kept on it while the table is (``group.table``), and a
         frame that finds the buffer holding that array compares nothing.
         """
-        data = None
-        stamp = group.table[0] if group is not None and group.table is not None else None
-        if stamp is not None and group.packed is not None and group.packed[0] == stamp:
-            data = group.packed[1]
-        if data is None:
-            blocks = [pack_material_block(m) for m in materials]
-            data = np.ascontiguousarray(np.concatenate(blocks), dtype=np.float32)
-            if stamp is not None:
-                group.packed = (stamp, data)
+        return self._bind_packed_materials(self._packed_materials(materials, group))
+
+    def _bind_packed_materials(self, data: np.ndarray) -> BufferObject:
+        """Bind the buffer of the material array ``data`` at the material binding, filled where it holds another"""
         buf = self._instance_material_ubo
         if buf is None:
             buf = resources.create_buffer(BufferUsage.UNIFORM, hint=BufferHint.DYNAMIC)
@@ -2317,27 +2371,72 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         buf.bind_base(MATERIAL_UBO_BINDING)
         return buf
 
-    def _instanceMotionBase(self, members: list, modelviews: np.ndarray, stack: Optional[np.ndarray]) -> Optional[int]:
-        """Where in the instance motion buffer the instances of ``members`` find the modelviews they had a frame ago.
+    def prepareGroupMotion(self, groups: Sequence[Any]) -> None:
+        """Work out together where the members of ``groups`` stood a frame ago; ``()`` lets what was kept go
 
-        None where the frame draws no motion, the instances stand where they stood, the driver has no unit for the
-        buffer or the buffer is full: the group is then drawn without motion of its own. ``modelviews`` is what the
-        instances are drawn with now. The matrices of a frame ago are each member's, placed within as the members'
-        placement sets were then.
+        Each group is then drawn from its share of the answer (:meth:`_instanceMotionBase`), where it asked
+        the history for its own members. A frame with no motion drawn keeps nothing.
+        """
+        self._group_before = None
+        if not groups or self._motion is None or not instance_motion_supported():
+            return
+        members = [record for group in groups for record in group.members]
+        stack = [group.stack if group.stack is not None else np.array([record[1] for record in group.members], dtype=np.float32)
+                 for group in groups]
+        before = self.previousMatrices(members, np.concatenate(stack) if len(stack) > 1 else stack[0])
+        if before is None:
+            return
+        shares: dict[Any, np.ndarray] = {}
+        start = 0
+        for group in groups:
+            shares[group] = before[start:start + len(group.members)]
+            start += len(group.members)
+        self._group_before = (groups, shares)
+
+    def _instancePrevious(self, members: list, stack: Optional[np.ndarray],
+                          before: Optional[np.ndarray] = None) -> Optional[np.ndarray]:
+        """The modelviews the instances of ``members`` had a frame ago; None where the frame draws no motion
+
+        The matrices of a frame ago are each member's, placed within as the members' placement sets were then;
+        ``before`` is the members' own where they have been asked for.
         """
         from OpenGLContext.passes.instancing import instance_matrices, stand_for_sets
         history = self._motion
-        before = self.previousMatrices(members, stack if stack is not None else [record[1] for record in members])
+        if before is None:
+            before = self.previousMatrices(members, stack if stack is not None else [record[1] for record in members])
         if history is None or before is None or not instance_motion_supported():
             return None
         within = self.previousPlacements(members) if stand_for_sets(members) else None
-        previous = instance_matrices(members, visible=self.visiblePlacements, placed=before, within=within)
-        if np.array_equal(previous, modelviews):
-            return None
+        return instance_matrices(members, visible=self.visiblePlacements, placed=before, within=within)
+
+    def _writeInstanceMotion(self, previous: np.ndarray) -> Optional[int]:
+        """Put ``previous``, the modelviews of instances a frame ago, in the instance motion buffer; where it put them, None where it is full"""
+        history = self._motion
+        assert history is not None, 'previous modelviews come from the motion history'
         buffer = self._instance_motion
         if buffer is None:
             buffer = self._instance_motion = InstanceMotionBuffer()
         return buffer.write(history.frame, previous)
+
+    def _instanceMotionBase(self, members: list, modelviews: np.ndarray, stack: Optional[np.ndarray],
+                            before: Optional[np.ndarray] = None) -> Optional[int]:
+        """Where in the instance motion buffer the instances of ``members`` find the modelviews they had a frame ago.
+
+        None where the frame draws no motion, the instances stand where they stood, the driver has no unit for the
+        buffer or the buffer is full: the group is then drawn without motion of its own. ``modelviews`` is what the
+        instances are drawn with now.
+        """
+        previous = self._instancePrevious(members, stack, before)
+        if previous is None or np.array_equal(previous, modelviews):
+            return None
+        return self._writeInstanceMotion(previous)
+
+    def _groupBefore(self, group: Any, members: list) -> Optional[np.ndarray]:
+        """What :meth:`prepareGroupMotion` found for ``group`` where ``members`` are the whole of it"""
+        held = self._group_before
+        if held is None or members is not group.members:
+            return None
+        return held[1].get(group)
 
     def _drawInstanceGroup(self, group: Any, shader: Any, prog: Any,
                            id_map: Optional[dict]) -> None:
@@ -2397,7 +2496,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
                 # of them, since they are one node.
                 stack = group.stack if members is group.members else None
                 modelviews = instance_matrices(members, visible=self.visiblePlacements, stack=stack)
-                shader.set_instance_motion(self._instanceMotionBase(members, modelviews, stack), program=prog)
+                shader.set_instance_motion(self._instanceMotionBase(members, modelviews, stack, self._groupBefore(group, members)), program=prog)
                 counts = instance_counts(members, visible=self.visiblePlacements)
                 if id_map is not None:
                     oids = [self._objectIdFor(rec[4]) if self._shapePickable(rec[5])
@@ -2421,6 +2520,115 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
             shader._pool_page = None
             shader.repeatState = None
             shader.drawState = None
+
+    def instanceRunsOn(self, shader: Any, id_map: Optional[dict]) -> bool:
+        """Whether neighbouring instanced groups are drawn with one call: draw runs are on, the driver has multi-draw indirect, and nothing is told of each group but its zones
+
+        A local fog or a clip plane is applied to a group as it is drawn, and a pass drawing views by copies
+        draws each instance several times; the groups are drawn singly then.
+        """
+        if (self._group_runs_failed or self.localFogs or self.clipPlanes or self.viewCopies
+                or self.viewerEyes is not None or not self.drawRunsOn(shader, id_map)):
+            return False
+        return bool(RenderCapabilities.detect().has('multi_draw_indirect'))
+
+    def _instanceRunKey(self, group: Any, selection: Any, stamp: int) -> Optional[Any]:
+        """What ``group`` must share with its neighbours to be drawn with them in one call; None for a group drawn alone
+
+        The mesh's place in its pool and the state the group's key holds do not change while the shapes' state does not
+        (``stamp``, :func:`~OpenGLContext.passes.shapestate.generation`) and are kept on the group.
+        """
+        held = group.run
+        if held is None or held[0] != stamp:
+            geometry = group.geometry
+            slot = geometry.instance_slot(self) if hasattr(geometry, 'instance_slot') else None
+            held = group.run = (stamp, None if slot is None else (group.key[1:], slot.pool, bool(geometry.solid)), slot)
+        if held[1] is None:
+            return None
+        geometry = group.geometry
+        return (held[1], None if selection is None else selection.variant_of_group(group),
+                geometry._front_face(group.members[0][1], bool(getattr(self, 'mirroredDraw', False))),
+                self.groupZoneKey(group.members, group.key) if self._zones or self.lightScopes else None)
+
+    def instanceRuns(self, groups: list, selection: Any, shader: Any, id_map: Optional[dict]) -> list[list]:
+        """``groups`` in order, cut into the runs that are each drawn with one call; a group that has no neighbour to share state with is a run of itself"""
+        if len(groups) < 2 or not self.instanceRunsOn(shader, id_map):
+            return [[group] for group in groups]
+        from OpenGLContext.passes.instancing import group_material_table
+        stamp = shapestate.generation()
+        keys = [self._instanceRunKey(group, selection, stamp) for group in groups]
+        wants = [len(group_material_table(group)[0]) for group in groups]
+        return [groups[start:stop] for start, stop in instanceruns.run_bounds(keys, wants, self.MAX_INSTANCE_MATERIALS)]
+
+    def _drawInstanceRun(self, groups: list, shader: Any, prog: Any) -> bool:
+        """Draw ``groups``, neighbours of one run (:meth:`instanceRuns`), with one multi-draw; False, with nothing drawn, where a group has no place in the run's mesh pool
+
+        The state of the first group is set once for all. Each group's meshes are drawn for its own instances,
+        which are consecutive in one buffer, with its materials after those of the group before in one array.
+        """
+        shader.flushDraws()
+        from OpenGLContext.passes.instancing import (
+            group_material_table, instance_counts, instance_matrices, pack_instance_buffer,
+        )
+        slots = [group.run[2] if group.run is not None else None for group in groups]
+        pool = slots[0].pool if slots[0] is not None else None
+        if pool is None or any(slot is None or slot.released or slot.pool is not pool for slot in slots):
+            return False
+        first = groups[0]
+        geom = first.geometry
+        shader.configure_appearance(first.appearance, self, geom)
+        self.renderPath = first.members[0][4]
+        self.matrix = first.members[0][1]
+        shader.set_matrices(self.matrix, self.projection, program=prog)
+        geom._apply_draw_state(self)
+        if hasattr(shader, 'set_vertex_color'):
+            shader.set_vertex_color(any(location == vertexsemantics.location('COLOR_0') for _name, location, _size in pool.layout))
+        if hasattr(shader, 'set_texgen'):
+            shader.set_texgen(None)
+        self.applyZonesToGroup(shader, first.members, prog, key=first.key)
+        shader.set_instancing(True, program=prog)
+        if hasattr(shader, 'set_skinning'):
+            shader.set_skinning(None, program=prog, instanced=True)
+        try:
+            visible = self.visiblePlacements
+            tables = [group_material_table(group) for group in groups]
+            modelviews = [instance_matrices(group.members, visible=visible, stack=group.stack) for group in groups]
+            counts = [instance_counts(group.members, visible=visible) for group in groups]
+            every = np.concatenate(modelviews)
+            previous = [self._instancePrevious(group.members, group.stack, self._groupBefore(group, group.members)) for group in groups]
+            motion = None
+            if any(each is not None for each in previous):
+                before = np.concatenate([now if each is None else each for each, now in zip(previous, modelviews, strict=True)])
+                if not np.array_equal(before, every):
+                    motion = self._writeInstanceMotion(before)
+            shader.set_instance_motion(motion, program=prog)
+            found = instanceruns.merge_tables(tables)[1]
+            self._bind_packed_materials(self._run_material_array(tables, groups))
+            indices = np.concatenate([np.repeat(each, many) for each, many in zip(found, counts, strict=True)])
+            packed = pack_instance_buffer(every, np.zeros(len(every), dtype=np.uint32), indices)
+            runs = self._group_runs
+            if runs is None:
+                runs = self._group_runs = instanceruns.RunBuffers()
+            runs.write(packed, instanceruns.commands(slots, [len(each) for each in modelviews]))
+            runs.draw(pool, len(groups))
+        finally:
+            shader.set_instancing(False, program=prog)
+            shader.set_instance_motion(None, program=prog)
+            shader._appearance_material = _APPEARANCE_UNSET
+            shader._pool_page = None
+            shader.repeatState = None
+            shader.drawState = None
+        return True
+
+    def _run_material_array(self, tables: list, groups: list) -> np.ndarray:
+        """The material array of a run: the groups' own arrays one after another; the array of the frame before where each is still the same"""
+        parts = tuple(self._packed_materials(table[0], group) for table, group in zip(tables, groups, strict=True))
+        held = self._run_materials
+        if held is not None and len(held[0]) == len(parts) and all(each is part for each, part in zip(held[0], parts, strict=True)):
+            return held[1]
+        data = np.ascontiguousarray(np.concatenate(parts), dtype=np.float32)
+        self._run_materials = (parts, data)
+        return data
 
 
 _renderer_is_pbr_cache: Optional[bool] = None

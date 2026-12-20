@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 import operator
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from typing import Any, Optional
 import numpy as np
 import ctypes
@@ -667,7 +667,7 @@ class InstanceGroup:
     placement set is among them.
     """
 
-    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'rows', 'stack', 'table', 'master', 'world')
+    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'rows', 'run', 'stack', 'table', 'master', 'world')
 
     def __init__(self, key: Any, geometry: Any, appearance: Any,
                  members: list) -> None:
@@ -684,6 +684,9 @@ class InstanceGroup:
         #: The optional parts of the lit program its members need, and the
         #: :func:`~OpenGLContext.passes.shapestate.generation` they were worked out at.
         self.needs: Optional[tuple[int, frozenset[str]]] = None
+        #: The :func:`~OpenGLContext.passes.shapestate.generation` the rest was worked out at, what of the group decides which
+        #: neighbours it is drawn with in one call (:mod:`~OpenGLContext.passes.instanceruns`), and the mesh's place in its pool.
+        self.run: Optional[tuple[int, Optional[Hashable], Any]] = None
         #: The world matrices of the members stacked, which a shadow pass places them from in each cascade.
         self.world: Optional[np.ndarray] = None
         #: For a group cut from another's (:meth:`subset`), that group and the rows of its members this one holds.
@@ -869,11 +872,14 @@ def instance_joint_bases(mode: Any, group: Any) -> Optional[dict[Any, int]]:
     already there contributes nothing to it.
 
     Both the colour pass and the shadow depth pass draw a batch, so both come
-    through here; whichever runs first in a frame does the writing and the
-    other finds it done.
+    through here; a pass that keeps the frame's claims (``jointClaims``) claims each
+    figure once for them all, and another claims for the group.
     """
     if getattr(group.geometry, 'skin_joints', None) is None:
         return None
+    claims = getattr(mode, 'jointClaims', None)
+    if claims is not None:
+        return claims().bases_of(mode, group)  # type: ignore[no-any-return] # the pass's claims are untyped here
     from OpenGLContext.scenegraph.skinning import palette_for
     bases: dict[Any, int] = {}
     pending: list = []
@@ -960,7 +966,7 @@ class GroupMemo:
     (``apart``) are all as they were.
     """
 
-    __slots__ = ('apart', 'generation', 'groups', 'minimum', 'shapes', 'signs', 'singles', 'states')
+    __slots__ = ('answered', 'apart', 'arrangement', 'generation', 'groups', 'minimum', 'shapes', 'signs', 'singles', 'states')
 
     def __init__(self) -> None:
         self.shapes: Optional[list[Any]] = None
@@ -972,9 +978,14 @@ class GroupMemo:
         self.apart: Any = None
         self.groups: list[tuple[InstanceGroup, list[int]]] = []
         self.singles: list[int] = []
+        #: Whether the held grouping is the one the last :meth:`matches` or :func:`build_instance_groups` answered.
+        self.answered = False
+        #: The order the held groups and singles are drawn in, with what it was made under (:meth:`arrange`).
+        self.arrangement: Optional[tuple[Hashable, Any, list[int], list[int]]] = None
 
     def matches(self, shapes: Sequence[Any], minimum: int, signs: list[int], apart: Any) -> bool:
         """Whether a grouping of ``shapes`` made now is the one held"""
+        self.answered = False
         held = self.shapes
         if not (held is not None and self.minimum == minimum and len(held) == len(shapes)
                 and all(map(operator.is_, held, shapes)) and self.signs == signs and self.apart == apart):
@@ -985,7 +996,24 @@ class GroupMemo:
             if not all(map(operator.is_, self.states, map(_state_or_none, shapes))):
                 return False
             self.generation = generation
+        self.answered = True
         return True
+
+    def arranged(self, key: Hashable) -> Optional[tuple[Any, list[int], list[int]]]:
+        """The ``(seen, group order, single order)`` made under ``key`` for the grouping just answered, or None
+
+        The orders are positions in the groups and singles :meth:`groups_of` answered; ``seen`` is
+        what the order was made under besides ``key``, for the caller to restore.
+        """
+        held = self.arrangement
+        if not self.answered or held is None or held[0] != key:
+            return None
+        return held[1], held[2], held[3]
+
+    def arrange(self, key: Hashable, seen: Any, groups: Sequence[int], singles: Sequence[int]) -> None:
+        """Keep the order the groups and singles were drawn in, for the frames that answer this grouping again"""
+        if self.answered:
+            self.arrangement = (key, seen, list(groups), list(singles))
 
     def groups_of(self, records: list[tuple], stack: Optional[np.ndarray] = None
                   ) -> tuple[list[InstanceGroup], list[tuple]]:
@@ -1099,6 +1127,7 @@ def build_instance_groups(
         memo.states = [_state_or_none(shape) for shape in shapes]
         memo.groups, memo.singles = made, singles
         memo.generation = shapestate.generation()
+        memo.arrangement, memo.answered = None, True
     for group, indices in made:
         group.stack = None if stack is None else stack[indices]
     return [group for group, _indices in made], [records[i] for i in singles]

@@ -374,6 +374,12 @@ OpenGLContext/
 │   ├── drawruns.py   # Neighbouring pooled meshes drawn with one multi-draw call: which
 │   │                 # rows form a run, and the texel buffer of each draw's matrices and
 │   │                 # material index -- docs/renderpasses.rst#draw-runs
+│   ├── instanceruns.py # Neighbouring instanced groups drawn with one multi-draw indirect
+│   │                 # call: which groups are a run, their commands, their buffers
+│   │                 # -- docs/renderpasses.rst#instance-runs
+│   ├── depthruns.py  # Shadow casters in a mesh pool drawn with one multi-draw call a
+│   │                 # pool, their light-space modelviews read from the draw records
+│   │                 # -- docs/renderpasses.rst#depth-runs
 │   ├── pbrpass.py    # Metallic/roughness uber-shader -- docs/ubershader.rst
 │   ├── shaderfeatures.py # Which optional parts of the PBR program a
 │   │                 # material needs, no GL -- docs/ubershader.rst
@@ -646,6 +652,8 @@ OpenGLContext/
 │   │                 # ComputeScreenPass, a compute dispatch (_screen_compute.slang) the ray passes use
 │   ├── webgpuambientocclusion.py  # ambientOcclusion on WebGPU, with shaders/slang/gtao.slang and
 │   │                 # ao_apply.slang -- docs/renderapi.rst#webgpu-screen-space
+│   ├── webgpuscreenapply.py  # The reflections and the occlusion applied in one draw, with
+│   │                 # screen_apply.slang -- docs/renderapi.rst#webgpu-screen-space
 │   ├── webgpurayocclusion.py  # rayTracedOcclusion: the rays of rtao.slang and the filter of
 │   │                 # ao_resolve.slang in place of the search -- docs/vulkan.rst#vulkan-ray-occlusion
 │   ├── webgpuframehistory.py  # The finished colour of the frame before on WebGPU, which the

@@ -1,6 +1,6 @@
 {
  "compiler": "2026.24",
- "digest": "5b85e69b2846886e89bfda83654c04ebc0e5c855b70f05840df45726a67114da",
+ "digest": "4061fb05ab8fef6ddeb6384d7142de71aeeb37dd53ddc64d651f400026726fea",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -886,6 +886,9 @@
    "constants": []
   },
   "rtao": {
+   "constants": []
+  },
+  "screen_apply": {
    "constants": []
   },
   "skeleton_palette": {

@@ -1036,6 +1036,17 @@ def webgpu_unavailable(prefer: str = '') -> str | None:
     return _WEBGPU_REFUSAL[asked]
 
 
+#: The memory layouts a Vulkan test of buffers runs on, as ``VulkanDevice.create(memory=...)`` takes them: None for the device's own memory,
+#: and the discrete cards of :data:`~OpenGLContext.backends.vulkan.placement.LAYOUTS` that a device makes the placements of.  A test with
+#: ``params=VULKAN_MEMORY, ids=vulkan_memory_id`` runs the copies a card with VRAM of its own needs on a machine whose memory is shared with the host.
+VULKAN_MEMORY: tuple[str | None, ...] = (None, 'window', 'resizable')
+
+
+def vulkan_memory_id(memory: str | None) -> str:
+    """The name of ``memory``, a member of :data:`VULKAN_MEMORY`, in a test's id."""
+    return memory or 'native'
+
+
 #: What making a Vulkan device answered, by whether ray tracing was asked for, the adapter asked for and the environment's adapter; ``None`` where one was made.
 _VULKAN_REFUSAL: dict[tuple[bool, str, tuple[str, str]], Optional[str]] = {}
 

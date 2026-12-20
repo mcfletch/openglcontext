@@ -314,7 +314,9 @@ tests the machine can run.
    ``OpenGLContext.testing.plugin.skip_without_gpu(why)`` before the part that
    cannot: the glTF conformance views and the scripts of
    ``tests/test_all_scripts.py`` draw on either, and skip the comparison with a
-   picture drawn on a GPU.
+   picture drawn on a GPU. The ray-traced conformance views and the views of the
+   research-pack scenes skip before they render, since a CPU rasteriser takes
+   longer to draw one than the test timeout allows.
 ``no_desktop_gl``
    The test imports no desktop OpenGL module, for a test of the OpenGL ES
    path. An import of ``OpenGL.GL``, ``OpenGL.GLU`` or ``OpenGL.GLUT`` fails it,
@@ -677,7 +679,10 @@ machine has no such adapter.  A test that asserts something about the software a
 blends by default there, or that a probe is analytic) names it in the definition
 (``webgpuAdapter='software'``), because the default adapter is a GPU where the machine has one.  Outside pytest,
 ``OpenGLContext.testing.glcontext.webgpu_device()`` is the same device as a context
-manager, and ``webgpu_unavailable(prefer)`` answers why there is none.
+manager, and ``webgpu_unavailable(prefer)`` answers why there is none. The probe it makes is
+closed and collected before the call returns: a device left for the garbage collector is released
+later, possibly while another device on the OpenGL backend is current, and wgpu's OpenGL backend
+aborts the process when a release finds the adapter's EGL context in use.
 
 A window system that presents to a real window is tested against GLFW's native
 surface in ``tests/unit/test_webgpu_glfw_real_window.py``, skipped unless
@@ -1196,6 +1201,15 @@ variable and ``LIBGL_ALWAYS_SOFTWARE``, so a test that sets the variable gets th
 CPU device only on an EGL display, so Windows and macOS skip these comparisons when their desktop GL is a GPU,
 with that reason.  ``glcontext.software_settings(api)`` is the definition fields and
 environment the keyword adds, for a test that makes its context another way.
+
+A Vulkan test of buffers, uploads or the audit does not assume that a buffer is host-visible: on a discrete card
+a buffer that is not staging or read-back memory is reached by copies, and a stream buffer is reached in place only
+where the card has resizable BAR.  Such a test takes the memory layout the device places its buffers by from the ``MEMORY``
+parameters of ``glcontext.VULKAN_MEMORY`` (the device's own, ``window`` and ``resizable``, which
+``VulkanDevice.create(memory=...)`` gives any device) so that it runs the same paths on a machine whose memory is shared
+with the host.  A test that writes a buffer in place uses a staging buffer (``BufferUsage.COPY_SRC``), which is
+host memory on every layout; a test that counts submissions waits for the device first, since reading a buffer the host
+cannot reach is a submission of its own.
 
 A picture whose pixels come from a hash (an X3D noise generator, the start of a volume's ray in its
 step) is the same on a GPU and on a CPU rasteriser, because the hash is made of integer arithmetic; a

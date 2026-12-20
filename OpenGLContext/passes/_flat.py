@@ -56,7 +56,7 @@ from OpenGLContext.debug.logs import getTraceback
 from OpenGLContext.passes.renderfailures import describe
 from OpenGLContext.passes.uploadbudget import DEFAULT_MILLISECONDS
 from OpenGLContext.passes.shapedraw import frame_allows, plan_run
-from OpenGLContext.scenegraph.particleswarm import swarms_of
+from OpenGLContext.scenegraph.particleswarm import ADDITIVE_SWARM_MINIMUM, swarms_of
 from OpenGLContext.passes.variantdraw import VariantSelection
 from OpenGLContext.passes.walklooks import WalkLooks
 from OpenGLContext.passes.instancing import winding_signs
@@ -1009,6 +1009,13 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         """Render shadow depth maps before the lit passes (mixin override)."""
         return None   # base pass has no shadows; ShadowMapMixin overrides this
 
+    def prepareGroupMotion(self, groups: Sequence[Any]) -> None:  # noqa: ARG002 passes that draw motion say where groups stood
+        """Work out together where the members of ``groups`` stood a frame ago; the base pass draws none"""
+
+    def _beginDepthFrame(self) -> None:
+        """Forget what the frame before kept of its figures' joint ranges (mixin override)."""
+        return None   # base pass has no joint claims; ShadowMapMixin overrides this
+
     def renderFrameShadows(self, frames: Sequence['ViewFrame'],
                            active: 'ViewFrame') -> None:
         """Render the shadow maps once, for every view of the frame to read.
@@ -1296,6 +1303,35 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         finally:
             gbuffer.set_writing(self.pipeline, False)
 
+    @staticmethod
+    def _arranged(arranging: Optional[tuple[Any, ...]], selection: Any, groups: list, single_recs: list) -> tuple[list, list]:
+        """The instanced ``groups`` and the ``(None, record)`` pairs of ``single_recs`` in the order they are drawn in
+
+        Batching puts what it leaves alone first; a shape with its own blend or depth state is still drawn after
+        the others, and with a selection the draws of one program are together. ``arranging`` is the grouping's memo
+        and the key its order was made under, where the grouping is held: the order is then kept with it and made
+        again only when the shapes, their states or the variants are not what it was made from.
+        """
+        memo, key = arranging if arranging is not None else (None, None)
+        held = None if memo is None else memo.arranged(key)
+        if held is not None:
+            if selection is not None:
+                selection.note(held[0])
+            return [groups[i] for i in held[1]], [(None, single_recs[i]) for i in held[2]]
+        moded = rendermodes.mode_memo()
+        singles = sorted(((None, rec) for rec in single_recs),
+                         key=lambda item: moded(getattr(item[1][5], 'appearance', None)))
+        found = list(groups)
+        if selection is not None:
+            groups = selection.grouped(groups)
+            singles = selection.ordered(singles)
+        if memo is not None:
+            where = {id(group): at for at, group in enumerate(found)}
+            place = {id(record): at for at, record in enumerate(single_recs)}
+            memo.arrange(key, None if selection is None else selection.needs_seen(),
+                         [where[id(group)] for group in groups], [place[id(pair[1])] for pair in singles])
+        return groups, singles
+
     def _shaderRenderOpaque(self, toRender: list, id_map: Optional[dict] = None,
                             skip: Optional[set] = None) -> None:
         """Render opaque geometry using shaders.
@@ -1400,16 +1436,11 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                     prepared=prepared,
                 )
                 backoff.found(bool(groups))
+                arranging: Optional[tuple[Any, ...]] = (memo, () if selection is None else selection.order_key())
             else:
                 groups, single_recs = [], list(opaque_records)
-            # Batching puts what it leaves alone first; a shape with its own
-            # blend or depth state is still drawn after the others.
-            moded = rendermodes.mode_memo()
-            singles = sorted(((None, rec) for rec in single_recs),
-                             key=lambda item: moded(getattr(item[1][5], 'appearance', None)))
-            if selection is not None:
-                groups = selection.grouped(groups)
-                singles = selection.ordered(singles)
+                arranging = None
+            groups, singles = self._arranged(arranging, selection, groups, single_recs)
             if temporal is not None:
                 singles = self._leaveOut(temporal, singles)
             prepassed = self.renderDepthPrepass([rec for _i, rec in singles])
@@ -1417,18 +1448,14 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                 shader.use(lit=True)
             if selection is not None:
                 selection.begin()
-            for group in groups:
-                try:
-                    if selection is not None:
-                        prog = selection.select(selection.variant_of_group(group))
-                    self._drawInstanceGroup(group, shader, prog, id_map)
-                except Exception as err:
-                    self.renderFailed('instanced', group, err)
-                    self.recoverFromFailedDraw(shader)
-                else:
-                    self.stats.instanceGroups += 1
-                    self.stats.instances += len(group)
-                    self.stats.draws += 1
+            self.prepareGroupMotion(groups)
+            try:
+                for run in self.instanceRuns(groups, selection, shader, id_map):
+                    self._drawInstanced(run, selection, shader, prog, id_map)
+                if selection is not None:
+                    prog = shader.program
+            finally:
+                self.prepareGroupMotion(())
 
         if not getattr(self, 'instancing_enabled', False):
             if temporal is not None:
@@ -1510,7 +1537,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                         if stop is None:
                             planner.draw_planned(found, index, mirrored, self)
                         else:
-                            planner.draw_run(planned[index:stop], index, mirrored, self)
+                            planner.draw_run(planned[index:stop], index + self.recordsBase, mirrored, self)
                             covered = stop
                             self.stats.draws -= stop - index - 1
                         replaying = True
@@ -1589,6 +1616,17 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         """The place in ``singles`` where each run of draws begins, and where it ends"""
         return {}
 
+    #: Where in the record buffer the records of the opaque pass's runs begin.
+    recordsBase = 0
+
+    def depthRunsOn(self, shader: Any, depth_program: Optional[int]) -> bool:  # noqa: ARG002 passes that draw runs ask the shader
+        """Whether a shadow depth pass draws the casters in a pool with one call each; this pass does not"""
+        return False
+
+    def appendDrawRecords(self, packed: Any) -> Optional[int]:  # noqa: ARG002 passes that draw runs keep the records
+        """Put draw records where the next call reads them: the place of the first, None where they cannot be kept; this pass keeps none"""
+        return None
+
     def shaderRenderTransparent(self, toRender: list, id_map: Optional[dict] = None) -> None:
         """Render transparent geometry using shaders.
 
@@ -1605,7 +1643,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         if not transparent:
             return
         if id_map is None:
-            transparent = swarms_of(self).gather(transparent)
+            transparent = swarms_of(self, ADDITIVE_SWARM_MINIMUM).gather(
+                transparent, self.clipPlanes.reaching if self.clipPlanes else None)
         self.forgetOpaqueDepth()
         self.stats.transparent += len(transparent)
         self.stats.draws += len(transparent)
@@ -2061,6 +2100,43 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         geometry + texture set (materials vary per instance via a material array)."""
         from OpenGLContext.passes.instancing import geometry_instance_key
         return geometry_instance_key( shape )
+
+    def instanceRuns(self, groups: list, selection: Any, shader: Any, id_map: Optional[dict]) -> list[list]:  # noqa: ARG002 passes that draw runs of groups use the arguments
+        """``groups`` in order, cut into the runs drawn with one call each; here each group is a run of itself"""
+        return [[group] for group in groups]
+
+    def _drawInstanced(self, run: list, selection: Any, shader: Any, prog: Any, id_map: Optional[dict]) -> None:
+        """Draw the groups of ``run`` with one call where the pass can, each by itself otherwise; a draw that fails is reported and the frame goes on"""
+        if selection is not None:
+            prog = selection.select(selection.variant_of_group(run[0]))
+        if len(run) > 1:
+            try:
+                drawn = self._drawInstanceRun(run, shader, prog)
+            except Exception as err:
+                self.renderFailed('instanced run', run[0], err)
+                self.recoverFromFailedDraw(shader)
+                self._group_runs_failed = True
+                drawn = False
+            if drawn:
+                self.stats.instanceGroups += len(run)
+                self.stats.instances += sum(len(group) for group in run)
+                self.stats.draws += 1
+                return
+        for group in run:
+            try:
+                self._drawInstanceGroup(group, shader, prog, id_map)
+            except Exception as err:
+                self.renderFailed('instanced', group, err)
+                self.recoverFromFailedDraw(shader)
+            else:
+                self.stats.instanceGroups += 1
+                self.stats.instances += len(group)
+                self.stats.draws += 1
+
+    def _drawInstanceRun(self, groups: list, shader: Any, prog: Any) -> bool:
+        raise NotImplementedError(
+            "instanceRuns made a run of several groups but _drawInstanceRun is not implemented"
+        )
 
     def _drawInstanceGroup( self, group: Any, shader: Any, prog: Any,
                             id_map: Optional[dict[int, Any]] ) -> None:
@@ -3453,6 +3529,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             self.MAX_LIGHTS = 8 #glGetIntegerv( GL_MAX_LIGHTS )
         self.context = context
         self.cache = context.cache
+        self._beginDepthFrame()
         self.walkPending()
         self.layoutViews( context )
 

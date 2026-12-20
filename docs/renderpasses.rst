@@ -513,7 +513,9 @@ Four things in a frame use it:
   table and the packed array of its material blocks, the optional parts of the lit program its members need),
   and answers the same groups again while the shapes, their states, the instance minimum, the winding of each
   record and the scope of each record are the same. A state that moved for another shape's sake finds the
-  states of this one unchanged and keeps the grouping.
+  states of this one unchanged and keeps the grouping. The order the groups and the shapes batching leaves
+  alone are drawn in (the blend and depth modes of each, then the lit program each needs) is kept with the
+  grouping while the program variants are the same, so a frame of the same shapes orders nothing.
 - The walk of the scene. Each renderable path keeps its entry (matrices, volume, corners, drawing) while its
   matrix is the object the transform cache handed over before, its state is the one it was made from and its
   volume answers the same corners. While ``generation()`` is the value the walk was made at, only a path whose
@@ -795,7 +797,12 @@ same units, the same program variant, the same pool, the same ``solid`` flag and
 same zones and light scope. The modelview matrix, the modelview of the frame before and the material index of every draw
 of the frame are written once into a texel buffer on unit 42 (nine ``RGBA32F`` texels a draw, :mod:`OpenGLContext.passes.drawruns`),
 and the vertex shader reads its draw's record by ``gl_DrawIDARB``. The normal matrix and the eye in model space are derived in
-the vertex shader, as for an instanced group. A run holds at most 2048 draws.
+the vertex shader, as for an instanced group. A run holds at most 2048 draws. What two neighbours must share is worked out
+once for a shape's plan (``Planned.run``), and the runs of a frame are kept while the sequence of those keys, with the zones
+that reach each shape, is the sequence of the frame before.
+
+The groups of a frame that has motion in its G-buffer ask the motion history where their members stood a frame ago together
+(``prepareGroupMotion``), not group by group.
 
 A frame is drawn one shape at a time where it picks, has scoped lights, local fog, clip planes, a baked light grid,
 culled faces or texture projectors, draws several views together or tessellated patches, has spent its upload budget, or
@@ -803,10 +810,50 @@ runs temporal visibility. The mirrors of a frame with planar reflections are dra
 ``drawRuns=False`` draws every frame that way.
 
 A run costs about what one draw costs, so the saving is in the number of groups of draws that share their texture binds and
-program state, not in the number of draws. On a Radeon 8060S at 3840 by 2160, a street scene of 688 shapes went from 486 draws
-to 168 and from 17.5 to 15.7 ms of ``OnDraw``; two scenes of 385 and 502 shapes went from 340 and 362 draws to 128 and 157
-with no change in the frame time. ``meshPool`` and ``materialPool`` are off by default, and an application sets both to have
-runs.
+program state, not in the number of draws. On a Radeon 8060S at 3840 by 2160, three scenes of 385 to 688 shapes went from 486, 340
+and 362 draws to 177, 129 and 158, and from 14.7, 10.2 and 17.3 ms of ``OnDraw`` to 13.7, 9.6 and 15.2; two scenes of 85 and 41 shapes
+read 0.15 ms slower. ``meshPool`` and ``materialPool`` are off by default, and an application sets both to have runs.
+
+.. _instance-runs:
+
+Instance runs
+~~~~~~~~~~~~~
+
+Neighbouring instanced groups are drawn with one ``glMultiDrawElementsIndirect`` call when ``drawRuns`` and ``meshPool`` are on
+and the driver has ``multi_draw_indirect`` (GL 4.3). A group is one mesh drawn once for each of its members, and a scene of many
+props has many groups of a few members each; each group sets its textures, material array, motion and instance buffers however few
+members it has. Groups that set the same state are a run and set it once.
+
+Groups are in one run when their meshes are static ``PBRMesh`` nodes in one mesh pool (:meth:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh.instance_slot`),
+with the same textures and pass state (``InstanceGroup.key``), the same program variant, the same ``solid`` flag and the same
+winding, the same zones reaching them and the same scoped lights off, and the run's materials are no more than 73
+(``MAX_INSTANCE_MATERIALS``), the size of the material-array UBO. A frame with local fog, clip planes, view copies or picking
+draws its groups one at a time, as does a group whose mesh is
+skinned, waved, in no pool or in another one, or one with generated texture coordinates.
+
+The instances of the groups of a run are packed one after another in one buffer and each command of the call names one group's
+mesh in the pool, how many instances it draws and where in the buffer they begin (``baseInstance``). The per-instance
+attributes advance from that base on their own, and the vertex shader adds ``gl_BaseInstanceARB`` to the index it reads the previous
+modelview with (``PBR_DRAW_RECORDS``). The materials of the groups are one array, each group's after those before it. The
+buffers (:class:`~OpenGLContext.passes.instanceruns.RunBuffers`) are written where what they hold differs from the frame before.
+
+The first group of a run sets the state, from its appearance and the first member's modelview. Where a run's draw fails the pass
+reports it, draws the run's groups one at a time and does not draw runs again.
+
+.. _depth-runs:
+
+Shadow depth runs
+~~~~~~~~~~~~~~~~~
+
+The depth pass of a shadow map draws the casters that are in a mesh pool the same way: the casters of one pool are one
+``glMultiDrawElementsBaseVertex`` call, and the position-only depth program reads each draw's light-space modelview from
+the draw records by ``gl_DrawIDARB`` (``shadow_depth.vert``, :mod:`OpenGLContext.passes.depthruns`). The same ``drawRuns``
+switch and driver requirements apply, and at least four casters are in pools before it is used. A caster that is
+skinned, moved as water, in no pool or an instanced group is drawn as before, as is every caster of a pass with clip
+planes, view copies or a stereo pair.
+
+The depth pass of a moving camera draws every caster in view for each cascade it renders, so it is where a walking
+player's frame spends its time in shadows; a still camera reuses its shadow maps.
 
 .. _draw-cost:
 

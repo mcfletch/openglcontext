@@ -22,8 +22,8 @@ from OpenGLContext.scenegraph.fog import Aerial
 
 __all__ = [
     'BLEND_START', 'HALO_MIN_DISTANCE', 'HALO_SAMPLES', 'HAZE_LOD', 'HORIZON', 'NO_SKY', 'Atmosphere', 'Haze', 'SkyLight', 'blend_weight',
-    'composite', 'cone_interval', 'haze_direction', 'henyey_greenstein', 'light_attenuation', 'light_scatter', 'optical_depth', 'sky_of',
-    'sun_of', 'transmittance',
+    'composite', 'cone_interval', 'haze_direction', 'henyey_greenstein', 'light_attenuation', 'light_scatter', 'optical_depth', 'reach_interval',
+    'sky_of', 'sun_of', 'transmittance',
 ]
 
 #: Where the grid hands over to aerial perspective, as a share of the grid's range: the haze's in-scatter is blended in from here
@@ -287,6 +287,26 @@ def cone_interval(row: np.ndarray, direction: np.ndarray, end: float) -> tuple[f
     return (near, far) if near < far else (0.0, 0.0)
 
 
+def reach_interval(row: np.ndarray, direction: np.ndarray, end: float) -> tuple[float, float]:
+    """The part of the ray from the eye along ``direction`` (eye space, unit) to the distance ``end`` that lies within the reach of the light ``row``, as ``(near, far)``.
+
+    A light reaches as far as the smaller of its radius and its range that is above 0, past which :func:`light_attenuation` is 0; ``near`` is
+    ``far`` where the ray passes outside that sphere.  A light with neither has the whole ray.
+    """
+    limits = [float(value) for value in (row[2], row[19]) if value > 0.0]
+    if not limits:
+        return 0.0, end
+    reach = min(limits)
+    position = np.asarray(row[8:11], dtype=np.float64)
+    along = float(np.dot(position, direction))
+    half_squared = reach * reach - (float(np.dot(position, position)) - along * along)
+    if half_squared <= 0.0:
+        return 0.0, 0.0
+    half = math.sqrt(half_squared)
+    near, far = max(along - half, 0.0), min(along + half, end)
+    return (near, far) if near < far else (0.0, 0.0)
+
+
 def light_scatter(row: np.ndarray, *, direction: np.ndarray, end: float, atmosphere: Atmosphere, anisotropy: float, eye_to_world: np.ndarray,
                   samples: int = HALO_SAMPLES) -> np.ndarray:
     """The radiance the point or spot light ``row`` scatters toward the eye along a view ray, as RGB before the exposure: what ``fog_apply.slang`` adds for each halo light.
@@ -294,9 +314,13 @@ def light_scatter(row: np.ndarray, *, direction: np.ndarray, end: float, atmosph
     ``direction`` is the ray's unit vector in eye space and ``end`` how far it goes in metres.  The integral of the medium's extinction,
     the light's radiance at the point, the phase function and the transmittance back to the eye is taken at ``samples`` points spread by
     equal steps of the angle the light sees along the ray, which is where the integrand is smoothest.  ``atmosphere.extinction`` is
-    used as it is, with no distance scale.
+    used as it is, with no distance scale.  The samples are spread over the part of the ray in the light's cone (:func:`cone_interval`)
+    and within its reach (:func:`reach_interval`), outside which it gives no light.
     """
     near, far = cone_interval(row, direction, end)
+    if far > near:
+        low, high = reach_interval(row, direction, end)
+        near, far = max(near, low), min(far, high)
     if far <= near:
         return np.zeros(3)
     position = np.asarray(row[8:11], dtype=np.float64)

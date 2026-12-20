@@ -1049,6 +1049,11 @@ topology (:class:`~OpenGLContext.render.device.PrimitiveTopology`) at each draw:
      - Several ranges of one topology in one call where the API has such a call, and in a loop where it has not.
    * - ``draw_indirect(topology, offset=0, indexed=None, buffer=None)``
      - The arguments held in the indirect buffer at ``offset``; ``indexed`` is the index format of an indexed draw.
+   * - ``multi_draw_indirect(topology, count, offset=0, indexed=None, buffer=None, stride=0)``
+     - ``count`` draws from the commands held in the indirect buffer from ``offset``, ``stride`` bytes apart (0 for commands that
+       follow each other); one ``glMultiDraw*Indirect`` call where the API has it and a ``draw_indirect`` each where it has not.
+       A command of an indexed draw is five 32-bit words (index count, instance count, first index, base vertex, first
+       instance) and of an arrays draw four.
 
 ``PrimitiveTopology.from_mode(n)`` and ``IndexFormat.from_component_type(n)`` read the numbers glTF gives
 primitive modes (0 points to 6 triangle fan, 14 patches) and index types (5123, 5125), which the geometry
@@ -2064,7 +2069,7 @@ a zone is placed again or edited, a probe layer changes or the lights are bound 
 distance its bounding sphere had to the nearest edge of a zone's reach when it was classified, ``zonelayers.ZoneTable.sphere_slack``) or has been scaled up; an
 object that has not moved, has turned in place or has moved within its slack is a dictionary lookup.  The objects of a frame that are stale are measured
 and classified against every zone together (``FrameZones.refresh``, ``zonelayers.measure_objects`` and ``ZoneTable.classify_many``) before the draws ask, as the GL pass's ``refreshZones`` does:
-500 objects moving near the edges of eight zones cost 9.1 ms a frame classified one at a time and 2.7 ms together (CPU, Python).  A scene with no zone pays nothing a frame beyond one test.
+500 objects moving near the edges of eight zones cost 9.1 ms a frame classified one at a time and 2.7 ms together (CPU, Python).  A scene with no zone pays nothing a frame beyond one test.  A frame in which no node on a zone's path and no setting of a zone had a field set places no zone and asks no path for its matrix (``webgpuwatch.Stamp``, ``FrameZones.place(paths, stamp)``).
 
 * The environment layers that reach a draw (at most 4, ``zonelayers.MAX_ZONE_LAYERS``) are a ``ZoneState`` of the table of zone states (a storage
   buffer, binding 32 of group 1, 416 bytes a state, equal states one entry); the draw's state names it in the last float of ``grid_direction``
@@ -2293,7 +2298,7 @@ quad of ``size`` pixels for a point (WebGPU has no point size; the attenuation a
 across a line wider than a pixel.  The particle is its texture, a soft round dot or its flat colour, times its colour between the two ends of its life, with the
 texture's frames and transform, and a fragment at or below the alpha cutoff is discarded.  A system whose Material is lit by X3D's rules is shaded by X3D's Phong equation under the
 frame's lights (``NodeFrame.lights``), a quad along its +z and a sprite facing the viewer.  An additive or alpha-blended system is depth tested and writes no depth and is ordered
-farthest first with the blended shapes; an opaque system writes depth.  A system's rows are written once a frame however many parts the frame draws.  The view's frustum planes, the packed lights, the clip matrix and the camera's matrices are made once for a frame (``NodeFrame.shared``) however many systems it draws, a system's block bytes are kept while its look, the size of the part and the count of lights stay as they were, and a system's sphere is measured when the system is stepped.  A system whose sphere has a radius under ``FAR_PIXELS`` (150) pixels on screen is stepped every ``FAR_INTERVAL``-th (third) frame, as :ref:`stepping` says for GL.  Emitters of one look that the frame draws (four or more) are one ``Swarm`` there: one pool, one step, one upload and one draw, as :ref:`particle-swarms` says.
+farthest first with the blended shapes; an opaque system writes depth.  A system's rows are written once a frame however many parts the frame draws.  The view's frustum planes, the packed lights, the clip matrix and the camera's matrices are made once for a frame (``NodeFrame.shared``) however many systems it draws, a system's block bytes are kept while its look, the size of the part and the count of lights stay as they were, and a system's sphere is measured when the system is stepped.  An emitter's pose (its world matrix and ``direction``) is worked out again when its path's matrix is another object or its ``direction`` differs, and its look when a field of it was set (``webgpuparticles.EmitterSaid``, over a ``webgpuwatch.Stamp``); a field edited in place without being set is not seen.  The frame's layer nodes with the emitters gathered into swarms are kept while the nodes and their paths are the same objects and no emitter had a field set (``webgpuparticles.HeldSwarms``).  A system whose sphere has a radius under ``FAR_PIXELS`` (150) pixels on screen is stepped every ``FAR_INTERVAL``-th (third) frame, as :ref:`stepping` says for GL.  Emitters of one look that the frame draws (four or more) are one ``Swarm`` there: one pool, one step, one upload and one draw, as :ref:`particle-swarms` says. A swarm of this pass is given the pass's changes (``swarms_of(pass, changes=...)``) and counts the signals of its members and of the nodes above them with a stamp: the arrays it emits from (the members' places, rates and velocities) are made again when a signal was counted, or any emitter was restarted, fired or burst, and are otherwise kept without reading the members' matrices or counts.
 
 Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 96 by 96 on llvmpipe and lavapipe): fifteen engine and X3D scenes (additive, alpha-blended and ramped sprites, a
 system in a transform, textured sprites, sprites before a box, quads, translucent sprites, quads under a point light, a texture and a moved texture, points, wide lines) are
@@ -2544,6 +2549,14 @@ Reflections
     the pyramid of the frame before, which the pass keeps beside this frame's. The finished frame's colour is copied to
     :class:`~OpenGLContext.passes.webgpuframehistory.WebGPUFrameHistory` after the resolve, for the rays of the next frame. The first
     frame, a frame after a resize and a frame after the option was off trace nothing.
+
+Reflections and occlusion together
+    A frame with ``screenSpaceReflections`` and ``ambientOcclusion`` on and no bounce light applies both in one draw,
+    ``shaders/slang/screen_apply.slang`` (:mod:`OpenGLContext.passes.webgpuscreenapply`), which weighs the four half-size texels nearest
+    a pixel by how alike their surface is once for the two signals, and passes the colour the reflections leave and the image-based
+    specular light they leave uncovered to the occlusion as values. The picture is the one the two draws make, to the rounding of the
+    half-float texture between them (``tests/unit/test_webgpu_screen_apply.py``). ``webgpuscreenapply.FUSE`` set false draws the two
+    passes. A frame with only one of the options, or with bounce light, uses the passes above.
 
 Bounce light
     :mod:`OpenGLContext.passes.webgpugi` gathers the light of what is on screen: ``ssgi_trace.slang`` searches two slices through each

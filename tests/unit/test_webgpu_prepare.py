@@ -50,6 +50,19 @@ class TestWithNoDevice:
         assert read.texels.shape == (8, 8, 4) and read.digest == webgpuprepare.digest_of(read.texels)
         assert webgpuprepare.take_picture(texture) is None
 
+    def test_the_alpha_of_a_picture_is_counted_when_it_is_made_ready(self):
+        from OpenGLContext.passes import webgpurays
+
+        _group, shape, solid = tile()
+        webgpuprepare.prepare(shape)
+        assert webgpuprepare.take_picture(solid).alpha.counts is None, 'an opaque picture has no counts'
+        cutout = ImageDataTexture(image=Image.new('RGBA', (8, 8), (200, 40, 40, 128)))
+        _group, shape, cutout = tile(texture=cutout)
+        webgpuprepare.prepare(shape)
+        read = webgpuprepare.take_picture(cutout)
+        assert read.alpha.counts[128] == 64 and read.alpha.counts.sum() == 64
+        assert np.array_equal(read.alpha.counts, webgpurays.count_alpha(read.texels).counts)
+
     def test_the_vertices_a_ray_hit_reads_are_made_ready_where_the_pass_traces(self, monkeypatch):
         from OpenGLContext.passes import webgpurays
 
@@ -148,6 +161,19 @@ class TestAhead:
         assert shape.geometry.boundingVolume().getPoints() is not None
         assert webgpuprepare.take_picture(texture).texels.shape == (8, 8, 4)
         assert webgpuprepare.take_triangles(shape.geometry).packed[1] == 4
+
+    def test_the_alpha_of_a_picture_is_counted_on_another_thread(self, ahead, monkeypatch):
+        from OpenGLContext.passes import webgpurays
+
+        threads = []
+        inner = webgpurays.count_alpha
+        monkeypatch.setattr(webgpurays, 'count_alpha', lambda texels: threads.append(threading.current_thread()) or inner(texels))
+        _group, shape, texture = tile()
+        ahead.start([shape])
+        assert ahead.ready(shape, None)
+        assert threads and threading.current_thread() not in threads
+        monkeypatch.setattr(webgpurays, 'count_alpha', None)
+        assert webgpuprepare.take_picture(texture).alpha is not None
 
     def test_a_shape_whose_picture_is_still_being_read_is_not_ready(self, ahead, monkeypatch):
         _group, shape, texture = tile()
@@ -331,3 +357,50 @@ class TestTheDigestOfAPicture:
         monkeypatch.setattr(webgpuprepare.hashlib, 'blake2b', noting)
         webgpuprepare.digest_of(np.ones((1024, 1100, 4), dtype=np.uint8))
         assert any(name.startswith('texel-digest') for name in names)
+
+
+class TestMaterialFactors:
+    """The factors of a PhysicalMaterial are made once for the node and again where a field of it or of an extension it holds is set."""
+
+    @pytest.fixture
+    def counted(self, monkeypatch):
+        from OpenGLContext.passes import pbrpass
+
+        made = []
+        real = pbrpass._material_factors
+        monkeypatch.setattr(pbrpass, '_material_factors', lambda material: made.append(material) or real(material))
+        return made
+
+    def test_the_shapes_of_one_material_share_its_factors(self, counted):
+        material = PhysicalMaterial(metallic=0.25)
+        first = webgpuprepare.factors_of(material)
+        assert webgpuprepare.factors_of(material) is first
+        assert len(counted) == 1 and first['metallic'] == 0.25
+
+    def test_a_field_that_was_set_makes_them_again(self, counted):
+        material = PhysicalMaterial(metallic=0.25)
+        webgpuprepare.factors_of(material)
+        material.metallic = 0.75
+        assert webgpuprepare.factors_of(material)['metallic'] == 0.75
+        assert len(counted) == 2
+
+    def test_a_field_of_an_extension_that_was_set_makes_them_again(self, counted):
+        material = PhysicalMaterial(clearcoat=0.5)
+        webgpuprepare.factors_of(material)
+        material.clearcoatRoughness = 0.6
+        assert webgpuprepare.factors_of(material)['clearcoat_roughness'] == pytest.approx(0.6)
+        assert len(counted) == 2
+
+    def test_a_material_that_is_not_physical_is_made_each_time(self, counted):
+        material = basenodes.Material(diffuseColor=(1.0, 0.0, 0.0))
+        webgpuprepare.factors_of(material)
+        webgpuprepare.factors_of(material)
+        assert len(counted) == 2
+
+    def test_prepare_makes_them_ahead_of_the_frame(self, counted):
+        _transform, shape, _texture = tile()
+        webgpuprepare.prepare(shape)
+        material = shape.appearance.material
+        made = len(counted)
+        assert made and webgpuprepare.factors_of(material) is webgpuprepare.factors_of(material)
+        assert len(counted) == made

@@ -36,6 +36,7 @@ from __future__ import annotations
 
 from OpenGLContext.passes.drawingsize import output_viewport, pixel_scale
 from OpenGLContext.render import immediate
+import inspect
 import io
 import logging
 import math
@@ -294,8 +295,13 @@ SWARM_FIELDS = (
 )
 
 
-#: The values of :data:`SWARM_FIELDS` of an emitter, read together.
-_SWARM_VALUES = operator.attrgetter(*SWARM_FIELDS)
+#: The fields of :data:`SWARM_FIELDS` that two emitters of one look at different scales differ in, each by the same factor: how fast a
+#: particle starts, how hard it is pulled and how large it is at each end of its life.
+SCALED_FIELDS = ('speed', 'gravity', 'size', 'endSize')
+
+#: Whether :class:`~OpenGLContext.scenegraph.particlesim.ParticlePool` keeps a ``scale`` for each particle (``emit_many(scale=...)``),
+#: which lets emitters of one look at different scales be one swarm.
+POOL_SCALES = 'scale' in inspect.signature(ParticlePool.emit_many).parameters
 
 
 class ParticleRenderer:
@@ -633,10 +639,17 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
     #: How many times a field of the emitter was set, or a burst or a restart made it start over; what
     #: :meth:`swarmKey` and a swarm's arrays are kept against.
     _sets = 0
+    #: How many restarts, fires and bursts any emitter made, which change what a swarm emits from without a signal.
+    touched = 0
     _keyed: Optional[tuple[int, Optional[tuple[Any, ...]]]] = None
 
     def _noticeSet(self) -> None:
         self._sets += 1
+
+    def _touch(self) -> None:
+        """Count a change no signal reports."""
+        self._sets += 1
+        ParticleEmitter.touched += 1
 
     def restart(self) -> None:
         """Start the system over from the fields as they are now.
@@ -646,7 +659,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         frame drawn runs the :attr:`prewarm`. A loader that sets fields on a
         new emitter calls this once it has set them.
         """
-        self._sets += 1
+        self._touch()
         self._pool = None
         boundingvolume.dropVolume(self)
         self._emission = Emission()
@@ -680,7 +693,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
 
     def fire(self) -> None:
         """Release another burst on the next step.  An explosion, a muzzle flash."""
-        self._sets += 1
+        self._touch()
         self._emission.burst(self.burst)
 
     def burst_at(self, position: Vector, direction: Optional[Vector] = None,
@@ -708,7 +721,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         wanted = int(self.burst if count is None else count)
         if wanted <= 0:
             return 0
-        self._sets += 1
+        self._touch()
         released = self._emit(wanted, position, direction)
         self._fit_volume()
         return released
@@ -1072,7 +1085,31 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         """:meth:`swarmKey` from the fields as they are now."""
         if not self.enabled or not self.worldSpace or self.source or self.physics or self.colorRamp:
             return None
-        return tuple(value.tobytes() if type(value) is np.ndarray else value for value in _SWARM_VALUES(self))
+        found = self.swarmFields()
+        if POOL_SCALES:
+            # Emitters of one look at two scales have fields that differ by that factor, which the rounding keeps from the
+            # last place of a division.
+            for name in SCALED_FIELDS:
+                found[name] = np.round(found[name], 6)
+        return tuple(value.tobytes() if type(value) is np.ndarray else value for value in found.values())
+
+    def swarmScale(self) -> float:
+        """The factor this emitter's look is of the unit look of its swarm: its ``size`` where particles keep a scale, else 1.
+
+        The scaled fields (:data:`SCALED_FIELDS`) of the swarm are this emitter's divided by it, and each particle it makes is
+        born at that scale.
+        """
+        size = float(self.size)
+        return size if POOL_SCALES and size > 0.0 else 1.0
+
+    def swarmFields(self) -> dict[str, Any]:
+        """The values of :data:`SWARM_FIELDS`, those of :data:`SCALED_FIELDS` as they are at a scale of 1."""
+        found = {name: getattr(self, name) for name in SWARM_FIELDS}
+        scale = self.swarmScale()
+        if scale != 1.0:
+            for name in SCALED_FIELDS:
+                found[name] = found[name] / scale
+        return found
 
     def swarmPose(self, path: Any) -> tuple[np.ndarray, Optional[np.ndarray]]:
         """Where the emitter emits from and the way it throws, in world space; made again only when the path's matrix changes."""

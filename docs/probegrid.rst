@@ -164,17 +164,26 @@ at twice the box's diagonal (sky and anything farther are that distance).
 Keeping a grid fresh
 --------------------
 
-A grid with ``probesPerFrame`` above 0 has that many probes captured each frame by the render pass, the ones nearest
+A grid with ``probesPerFrame`` above 0 has up to that many probes captured each frame by the render pass, the ones nearest
 the camera and the scene's point and spot lights first (``ProbeSchedule``), and each probe again after one sweep of
 the grid. A node with no data is filled once every probe has been captured, so it never lights with a half-made
 grid, and a node with data is updated a few probes at a time; the context uploads only the probes that changed.
-Each capture is six views of the scene, so the rate is a cost the application chooses, and a frame is drawn every
-frame while it is above 0. Where the driver draws one submission into several views (:doc:`multiview`), the faces of
-a frame's captures are drawn together, up to sixteen faces to a walk of the scene, each into a tile of an atlas whose
-colour and depth are read back once. Probes recaptured this way are lit by the grid as it stands, which adds a bounce over
-time. The grid's light has settled once every probe has been captured three times (``probegridbake.SETTLE_SWEEPS``):
-until then the context counts the frames it still wants in ``framesToConverge``, which a settled capture
-(``testing.scenes.settled_image``, ``oglc-view --capture``) draws through.
+Each capture is six views of the scene, so the rate is a cost the application chooses. A frame is drawn every
+frame until the grid holds (below). Where the driver draws one submission into several views (:doc:`multiview`), the
+faces of a frame's captures are drawn together, up to sixteen faces to a walk of the scene, each into a tile of an atlas
+whose colour and depth are read back once. Probes recaptured this way are lit by the grid as it stands, which adds a bounce over
+time. The grid's light has settled once every probe has been captured three times (``probegridbake.SETTLE_SWEEPS``)
+and none has moved between its last two captures (a coefficient differing by more than 0.0002 and 2 per cent,
+``MOVED_ABSOLUTE`` and ``MOVED_RELATIVE``), or after 8 captures of each (``MOST_SWEEPS``). Until then the context
+counts the frames it still wants in ``framesToConverge``, which a settled capture (``testing.scenes.settled_image``,
+``oglc-view --capture``) draws through.
+
+A settled grid in a world that has not changed holds: it captures one probe every 8 frames
+(``probegridbake.REFRESH_FRAMES``), going round the grid, and asks the context for no frame. The world is what
+``probeWorld()`` answers: the paths drawn, the state of every shape, the places of the point and spot lights, and
+whether any path moved. A change in any of them starts the sweeps again at the full rate. A change the world
+does not report (a light's colour or intensity, a mesh deformed in place) shows when the one probe in 8 frames
+differs from what it held, which has every probe captured once more.
 
 .. _probegrid-scene:
 
@@ -195,9 +204,11 @@ bounce of light. It is the GL renderer's counterpart of the traced irradiance ca
 - The probes start half a spacing in from each face of the box, so that none stands in the walls of a room whose
   box it is, and the grid's ``margin`` is that half spacing, so that it lights the walls fully. An axis shorter than
   a spacing has one probe at its middle.
-- 8 probes are captured a frame (``PER_FRAME``), each six draws of the scene into faces of 64 texels. A grid of
-  1024 probes lights nothing for the first 128 frames, until every probe has arrived, adds a bounce each 128
-  frames after that, and has settled after 384.
+- Up to 8 probes are captured a frame (``PER_FRAME``), each six draws of the scene into faces of 64 texels. The pass times the
+  captures and asks for no more in a frame than 4 ms (``probegridbake.CAPTURE_BUDGET``) holds at what a capture has taken, and
+  for one where a capture takes longer, so a scene that costs more to draw takes more frames to fill and settle its grid. A grid of
+  1024 probes lights nothing until every probe has arrived, which takes 128 frames at 8 a frame, adds a bounce each
+  sweep after that, and has settled after 3 sweeps at the least (384 frames).
 - The box is measured again when a node is added to the scene or removed from it, and a grid over another box starts
   empty. A shape that moves within the scene does not move the box.
 
@@ -274,6 +285,10 @@ Cost
 A lookup reads the weights of the cell's probes first (the visibility records, eight probes or four with ``TETRAHEDRAL``) and the nine
 coefficients of the probes that carry weight, the diffuse and the reflection scale of a fragment sharing one lookup. On a 3840 by 2160 walk of a
 streamed town the lookup cost 5.9 ms of a 11.4 ms frame with ``TRILINEAR`` before the sharing and 4.7 ms after, and 3.8 ms with ``TETRAHEDRAL``.
+
+On a 1920 by 1080 frame of a closed room with the engine's own scene grid held, the GPU time is 8.3 ms with ``TRILINEAR`` and 5.8 ms with
+``TETRAHEDRAL``, against 2.1 ms with no grid. The engine's own scene grid is ``TRILINEAR``; a ``LightProbeGrid`` an application places sets
+``interpolation`` itself.
 
 Limits
 ------

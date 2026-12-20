@@ -69,6 +69,13 @@ class PassDraws:
             raise ValueError('a WebGPU indirect draw names its buffer')
         self.encoder.draw_indirect(buffer, offset, indexed is not None)
 
+    def multi_draw_indirect(self, topology: PrimitiveTopology, count: int, offset: int = 0,
+                            indexed: Optional[IndexFormat] = None, buffer: Any = None, stride: int = 0) -> None:
+        """Draw each command of ``buffer``; WebGPU records one command a draw"""
+        packed = 20 if indexed is not None else 16
+        for number in range(count):
+            self.draw_indirect(topology, offset + number * (stride or packed), indexed, buffer)
+
     def create_mesh(self, topology: PrimitiveTopology, vertex_buffers: Sequence[tuple[Any, VertexLayout]],
                     count: int, index_buffer: Any = None, index_format: IndexFormat = IndexFormat.UINT32) -> Mesh:
         """A :class:`Mesh` of the buffers and layouts, drawn into this pass"""

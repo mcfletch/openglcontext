@@ -11,6 +11,7 @@ the shader is ``v @ M`` here.
 """
 from __future__ import annotations
 
+import collections
 import functools
 import itertools
 import operator
@@ -1364,11 +1365,16 @@ def _copy(walked: Walked) -> Walked:
 
 
 class _Choices:
-    """A count of the choices that Switch and LOD nodes announce, which a kept walk compares with the count it was last current at."""
+    """A count of the choices that Switch and LOD nodes announce, which a kept walk compares with the count it was last current at.
 
-    def __init__(self) -> None:
+    The nodes that made the last ``kept`` announcements are remembered, so that a walk asks the nodes that announced since it was current and not all it holds.
+    """
+
+    def __init__(self, kept: int = 4096) -> None:
         self._count = 0
         self._connected = False
+        # Ids, as a node that has gone may leave its id to one made later, which is then asked for nothing.
+        self._senders: collections.deque[int] = collections.deque(maxlen=max(int(kept), 1))
 
     def count(self) -> int:
         """The announcements so far; they are listened for from the first ask."""
@@ -1381,8 +1387,16 @@ class _Choices:
             self._connected = True
         return self._count
 
-    def _announced(self, **_named: Any) -> None:
+    def since(self, count: int) -> Optional[set[int]]:
+        """The ids of the nodes that announced after the announcement ``count``; None where more were announced than are remembered."""
+        made = self._count - count
+        if made > len(self._senders):
+            return None
+        return set(itertools.islice(self._senders, len(self._senders) - made, None))
+
+    def _announced(self, sender: Any = None, **_named: Any) -> None:
         self._count += 1
+        self._senders.append(id(sender))
 
 
 _choices = _Choices()
@@ -1461,7 +1475,7 @@ class _Structure:
     selecting: Optional[tuple[Any, Any]] = None
     #: ``(node, parent)`` this was walked from by :func:`_walk_part`, which walks it again where it cannot be made current in parts.
     origin: Optional[tuple[Any, Any]] = None
-    #: The count of announced choices (:class:`_Choices`) at which the nodes of :attr:`dynamic` were last found to choose what they had; -1 before the first look.
+    #: The count of announced choices (:class:`_Choices`) at which the nodes of :attr:`dynamic` were found to choose what they have: the count before they were asked when the walk was made, and when they were last asked after that.
     checked: int = -1
 
     @functools.cached_property
@@ -1481,13 +1495,25 @@ class _Structure:
         again only where one was announced since they were last found current; any other node is asked each time.
         """
         count = _choices.count()
-        asked = self.dynamic if count != self.checked else self.unannounced
+        asked = self.unannounced
+        if count != self.checked:
+            announced = None if self.checked < 0 else _choices.since(self.checked)
+            if announced is None:
+                asked = self.dynamic
+            else:
+                announcing = self.announcing
+                asked = [*asked, *(announcing[each] for each in announced if each in announcing)]
         for node, held in asked:
             now = node.renderedChildren()
             if len(now) != len(held) or not all(map(operator.is_, now, held)):
                 return False
         self.checked = count
         return True
+
+    @functools.cached_property
+    def announcing(self) -> dict[int, tuple[Any, tuple]]:
+        """The nodes of :attr:`dynamic` that announce their choice, by id."""
+        return {id(node): (node, held) for node, held in self.dynamic if _announces(type(node))}
 
     @functools.cached_property
     def unannounced(self) -> list[tuple[Any, tuple]]:
@@ -1523,6 +1549,8 @@ class _Gathered:
         self.bindable: list[Any] = []
         self.shapes: list[Any] = []
         self.lights: list[Any] = []
+        #: The announcements made before the nodes were asked what they render, which what is made of them is current at.
+        self.started = _choices.count()
 
     def add(self, found: Any, path: Any) -> None:
         """Take in one node of the walk."""
@@ -1549,6 +1577,7 @@ class _Gathered:
 
     def structure(self, dynamic: list[tuple[Any, tuple]]) -> _Structure:
         made = _Structure(self.fixed, self.candidates, dynamic, self.bindable)
+        made.checked = self.started
         made.read(self.shapes, set(map(type, self.shapes)), 'geometry')
         made.read(self.lights, set(map(type, self.lights)), 'on')
         return made
@@ -1707,9 +1736,11 @@ def _merge(parts: Sequence[_Structure]) -> _Structure:
     for each in parts:
         _extend(fixed, each.fixed)
     joined = itertools.chain.from_iterable
-    return _Structure(fixed, list(joined(part.candidates for part in parts)), list(joined(part.dynamic for part in parts)),
+    made = _Structure(fixed, list(joined(part.candidates for part in parts)), list(joined(part.dynamic for part in parts)),
                       list(joined(part.bindable for part in parts)), set().union(*(part.watched for part in parts)),
                       list(joined(part.polled for part in parts)), tuple(parts))
+    made.checked = min((part.checked for part in parts), default=_choices.count())
+    return made
 
 
 def _structure_parts(nodes: Iterable[Any], paths: dict, subtrees: Optional[_Subtrees] = None) -> list[_Structure]:

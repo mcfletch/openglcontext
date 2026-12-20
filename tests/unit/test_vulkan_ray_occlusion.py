@@ -12,6 +12,8 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.contextdefinition import ContextDefinition  # noqa: E402 after the skip
+from OpenGLContext.passes import webgpurayocclusion  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, NavigationInfo, Shape, Transform, Viewpoint,
 )
@@ -103,10 +105,45 @@ def test_nothing_past_the_radius_occludes():
     assert covered > 0.97 * open_floor, (covered, open_floor)
 
 
+def standing_block():
+    """A block standing on the floor right of the middle, its side at column 46 of the picture."""
+    return scene(block((1.0, 0.75, 0.0), (0.6, 1.5, 3.0)))
+
+
 def test_the_floor_darkens_toward_what_stands_on_it():
-    picture = drawn(scene(block((1.0, 0.75, 0.0), (0.6, 1.5, 3.0))), ambientOcclusionRadius=1.5)
+    picture = drawn(standing_block(), ambientOcclusionRadius=1.5)
     beside, away = picture[28:36, 40].mean(), picture[28:36, 8].mean()
     assert beside < 0.85 * away, (beside, away)
+
+
+@pytest.mark.parametrize('share', [1, 2])
+def test_the_rays_of_a_frame_trace_a_pixel_of_the_half_size_target_by_the_share(monkeypatch, share):
+    threads = []
+
+    class Recording(webgpurayocclusion.ComputeScreenPass):
+        def run(self, frame, outputs, *arguments, **keywords):
+            across, down = keywords.get('threads') or (outputs[0].width, outputs[0].height)
+            threads.append(across * down)
+            return super().run(frame, outputs, *arguments, **keywords)
+
+    monkeypatch.setattr(webgpurayocclusion, 'ComputeScreenPass', Recording)
+    drawn(standing_block(), frames=3, rayTracedOcclusionShare=share)
+    assert threads == [SIZE[0] // 2 * SIZE[1] // 2 // share] * 3
+
+
+def test_half_the_pixels_traced_a_frame_settle_to_the_picture_of_all_of_them():
+    every = drawn(standing_block(), frames=40, ambientOcclusionRadius=1.5, rayTracedOcclusionShare=1)
+    half = drawn(standing_block(), frames=40, ambientOcclusionRadius=1.5, rayTracedOcclusionShare=2)
+    assert every[28:36, 44].mean() < 0.85 * every[28:36, 8].mean()
+    assert np.abs(half - every).mean() < 1.0, np.abs(half - every).mean()
+    assert np.percentile(np.abs(half - every), 99) < 8.0, np.percentile(np.abs(half - every), 99)
+
+
+def test_the_environment_sets_the_share_a_definition_starts_with(monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_RAY_OCCLUSION_SHARE', '2')
+    assert ContextDefinition().rayTracedOcclusionShare == 2
+    monkeypatch.delenv('OPENGLCONTEXT_RAY_OCCLUSION_SHARE')
+    assert ContextDefinition().rayTracedOcclusionShare == 1
 
 
 def test_a_settled_picture_has_little_grain():

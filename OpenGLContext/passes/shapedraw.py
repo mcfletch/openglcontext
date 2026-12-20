@@ -184,7 +184,7 @@ class ShapeDraw:
     """
 
     __slots__ = ('__weakref__', '_fit_last', '_fit_units', '_fits', '_own', '_pieces', 'environment', 'look', 'meshes',
-                 'needs', 'own_maker', 'packed', 'radius', 'settled', 'ubo')
+                 'needs', 'own_maker', 'packed', 'plan', 'radius', 'settled', 'ubo')
 
     def __init__(self, look: Optional[Look], needs: frozenset[str], meshes: Optional[Callable[[int], Any]],
                  radius: Optional[float], own_maker: Optional[Callable[[Any, Any, 'ShapeDraw'], Any]] = None) -> None:
@@ -205,6 +205,9 @@ class ShapeDraw:
         self.packed = -1
         #: The material's block: its slot in the pool, or the buffer of its own where materials are not pooled.
         self.ubo: Any = None
+        #: What :func:`plan_run` made of this draw last and what it made it from, to be used again while that is the same:
+        #: the fields of its :class:`Planned` after the draw, which would hold the draw in a cycle.
+        self.plan: Optional[tuple[tuple[Any, ...], tuple[Any, ...]]] = None
         self._pieces: dict[tuple[int, bool], Optional[Piece]] = {}
         self._fits: dict[Any, Optional[Fit]] = {}
         self._fit_units: Any = None
@@ -332,6 +335,8 @@ class Planned(NamedTuple):
     #: Where the material's block is, for a mesh in a pool: the page of the material pool or the buffer of its own, and the index of its record.
     page: Any = None
     material_index: int = 0
+    #: What a neighbour must share to be drawn with it in one call (:func:`~OpenGLContext.passes.drawruns.run_key`), once worked out.
+    run: Any = drawruns.UNKEYED
 
 
 def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, records: Any,
@@ -389,6 +394,8 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
         else:
             levels = dict.fromkeys(stepping, 0)
     units = shader.texture_units
+    generation = shapestate.generation()
+    pooled_materials = materialpool.pooled_now(owner)
     for at, made in enumerate(draws):
         if made is None:
             continue
@@ -403,19 +410,30 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
             continue
         if draw.radius is not None and lod_on and seen_from_many:
             continue
+        level = levels.get(at, 0)
+        # Read for each shape: making the one before may have spent the frame's time for GL objects.
         waiting = uploads is not None and uploads.over
-        piece = draw.piece(levels.get(at, 0), functools.partial(shader.make_piece, draw, mode=owner, waiting=waiting, pooled=pooled), pooled)
+        variant = selection.variant_for_needs(draw.needs) if selection is not None else None
+        fitted_for = variant if variant is not None else units
+        # What a plan was made from: the shapes' states and materials (the generation), the level, the program and the placement.
+        made_from = (generation, level, pooled_materials, waiting, fitted_for, negative[at])
+        memo = draw.plan
+        if memo is not None and memo[0] == made_from:
+            found[at] = Planned(draw, *memo[1])
+            continue
+        piece = draw.piece(level, functools.partial(shader.make_piece, draw, mode=owner, waiting=waiting, pooled=pooled), pooled)
         if piece is None:
             continue
-        variant = selection.variant_for_needs(draw.needs) if selection is not None else None
-        fit = draw.fit(variant if variant is not None else units, functools.partial(shader.make_fit, draw, owner, waiting, variant))
+        fit = draw.fit(fitted_for, functools.partial(shader.make_fit, draw, owner, waiting, variant))
         if fit is None:
             continue
         page, index = None, 0
         if piece.slot is not None:
             block = shader.draw_material(draw, look, owner)
             page, index = (block.page, block.index) if isinstance(block, materialpool.Slot) else (block, 0)
-        found[at] = Planned(draw, look, fit, piece, state_of(look, fit, piece.vertex_colors), variant, negative[at], None, page, index)
+        planned = Planned(draw, look, fit, piece, state_of(look, fit, piece.vertex_colors), variant, negative[at], None, page, index)
+        planned = found[at] = planned._replace(run=drawruns.make_run_key(planned))
+        draw.plan = (made_from, planned[1:])
     return found
 
 

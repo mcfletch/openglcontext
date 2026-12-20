@@ -120,15 +120,33 @@ def test_a_grid_kept_fresh_fills_itself_a_few_probes_a_frame():
     node = grid(probesPerFrame=2)
     with scene_context(room() + [node], size=(48, 48)) as context:
         history = []
-        for _ in range(14):
+        for _ in range(8):
             drawn_image(context)
             history.append(node.filled)
         assert not history[0] and history[-1]
         assert node.coefficients[:, 0].min() > 0.2
         version = node.version
-        for _ in range(4):
-            drawn_image(context)
+        drawn_image(context)
         assert node.version > version
+
+
+def test_a_grid_that_has_settled_in_a_still_room_captures_one_probe_in_a_while_and_a_moved_lamp_starts_it_again():
+    node = grid(probesPerFrame=2)
+    lamp = PointLight(location=(0, 2.0, 0), intensity=2.0, radius=20)
+    with scene_context(room()[:-1] + [lamp, node], size=(48, 48)) as context:
+        for _ in range(40):
+            drawn_image(context)
+        assert context.framesToConverge() == 0
+        version = node.version
+        for _ in range(probegridbake.REFRESH_FRAMES * 2):
+            drawn_image(context)
+        assert node.version - version <= 2
+        lamp.location = (1.0, 2.0, 0.0)
+        version = node.version
+        for _ in range(5):
+            drawn_image(context)
+        assert node.version - version >= 4
+        assert context.framesToConverge() > 0
 
 
 def test_the_probes_of_a_frame_share_one_fit_of_the_suns_shadows(monkeypatch):
