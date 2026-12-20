@@ -638,8 +638,8 @@ def worker(spec: Mapping[str, Any]) -> int:
     updates: list[float] = []
     blocks: list[float] = []
     report: dict[str, Any] = {}
-    with counted_compiles(api) as compiles:
-        with scene_context(built.children, size=(width, height), api=api, environment=built.environment) as context:
+    with scene_context(built.children, size=(width, height), api=api, environment=built.environment) as context:
+        with counted_compiles(api) as compiles:
             made = time.perf_counter()
             if api == 'vulkan':
                 wait = context.windowsystem.device.wait_idle

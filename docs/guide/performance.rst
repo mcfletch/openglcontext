@@ -489,7 +489,7 @@ and the other projects it needs. ``--capture-dir DIR`` writes the last frame of 
    * - ``import_s``, ``build_s``, ``context_s``
      - The engine's import, the scene's construction and the context's creation, in seconds.
    * - ``compiled_shaders``, ``linked_programs``
-     - GL calls of ``glCompileShader`` and ``glLinkProgram`` from the context's creation to the end. Vulkan reports 0.
+     - GL calls of ``glCompileShader`` and ``glLinkProgram`` after the context is made, to the end. A program loaded from the program cache is not linked, so ``--env OPENGLCONTEXT_PROGRAM_CACHE=0`` counts every program. Vulkan reports 0.
    * - ``gpu_device``, ``engine``, ``gpu_busy_before``, ``seconds_taken``
      - The device's name, the engine checkout drawn, the GPU's busy reading before the run (per cent) and the process's wall time.
    * - ``error``
