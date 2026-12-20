@@ -747,8 +747,12 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
     }
     float transmission = omitted(OMIT_TRANSMISSION) ? 0.0 : mapping.glass.x * transmission_texel.r;
     if (transmission > 0.0) {
+        // The declared thickness in world units: the draw's own scale, and the thickness map's share.  Glass that does not
+        // scatter light beneath its surface reads the back faces of the frame's glass where scattering glass reads the scatter buffer.
+        float thickness = mapping.glass.z * thickness_texel.g * mean_scale(surface.model_view);
+        if ((flags & 256u) == 0u && front) thickness = measured_thickness(thickness, input.eye);
         diffuse_term = lerp(diffuse_term, transmitted_light(
-            n, v, input.eye, albedo, roughness, f0, f90, n_dot_v, thickness_texel.g, surface), transmission);
+            n, v, input.eye, albedo, roughness, f0, f90, n_dot_v, thickness), transmission);
     }
     float3 emitted = surface.emissive.rgb * glow;
     // Light worked out when the world was built is added to the surface as emission.

@@ -267,7 +267,8 @@ struct TableMaterial {
 // The pictures of the texture projectors, a layer each.
 [[vk::binding(5, 3)]] Texture2DArray<float4> projector_images;
 // The light the scattering draws took in and their distance (webgpuscatter.py), and the offsets it is read at: for each of 55
-// samples the angle, the radius and 1 over the probability, then the least radius in x.
+// samples the angle, the radius and 1 over the probability, then the least radius in x.  For glass that does not scatter, the
+// eye-space point of the nearest back face of the frame's glass, 1 in w where one was drawn (webgpuglass.BackFaces).
 [[vk::binding(6, 3)]] Texture2D<float4> scatter_buffer;
 struct ScatterSamples {
     float4 taps[56];
