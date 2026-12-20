@@ -560,6 +560,25 @@ class TestMemoryReport:
         assert bench.memory_report(read) is None
 
 
+class TestPrepassReport:
+    def test_the_form_chosen_and_the_cost_of_each_are_reported(self, bench):
+        from OpenGLContext.passes.trialchoice import TrialChoice
+
+        class Pass:
+            _prepass_choice = TrialChoice(('off', 'opaque'), block=2, rounds=1, settle=0, patience=0)
+        choice = Pass._prepass_choice
+        for arm, cost in (('off', 10.0), ('off', 10.0), ('opaque', 6.0), ('opaque', 6.0)):
+            draw = choice.next_frame()
+            assert draw.arm == arm
+            choice.record_cpu(draw, cost)
+        choice.next_frame()
+        assert bench.prepass_report(Pass()) == {'prepass_arm': 'opaque', 'prepass_costs': {'off': 10.0, 'opaque': 6.0}}
+
+    def test_a_pass_that_chooses_nothing_reports_nothing(self, bench):
+        assert bench.prepass_report(object()) == {}
+        assert bench.prepass_report(None) == {}
+
+
 class TestStampGaps:
     def test_the_stretches_between_stamps_are_named_by_the_stamps_around_them(self, bench):
         stamps = [('a', 1.0, 3.0), ('b', 5.0, 6.0)]
