@@ -259,7 +259,7 @@ def test_a_measurement_of_the_tiny_scene_reports_its_timings(tmp_path):
     import subprocess
     out = tmp_path / 'run.jsonl'
     done = subprocess.run([sys.executable, str(SCRIPT), 'run', '--axes', 'tiny', '--apis', 'gl', '--settle', '0.5', '--seconds', '0.5', '--min-frames', '10',
-                           '--lock', '', '--busy-wait', '0', '--out', str(out), '--capture-dir', str(tmp_path / 'pictures')],
+                           '--lock', '', '--busy-wait', '0', '--env', 'OPENGLCONTEXT_PROGRAM_CACHE=0', '--out', str(out), '--capture-dir', str(tmp_path / 'pictures')],
                           capture_output=True, text=True, timeout=300, check=False)
     assert done.returncode == 0, done.stderr
     rows = [json.loads(line) for line in out.read_text().splitlines()]
@@ -267,4 +267,5 @@ def test_a_measurement_of_the_tiny_scene_reports_its_timings(tmp_path):
     for row in rows:
         assert 'error' not in row, row
         assert row['frame'] > 0.0 and row['cpu'] > 0.0 and row['counts']['shapes'] >= 1
+        assert row['linked_programs'] >= 1 and row['compiled_shaders'] >= row['linked_programs'], row
     assert len(list((tmp_path / 'pictures').glob('*.png'))) == 3
