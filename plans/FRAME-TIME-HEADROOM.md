@@ -2236,10 +2236,13 @@ Vulkan and on GL, on this machine (Radeon 8060S, "flint"), the RTX 3060 Ti (Cara
     python scripts/frame_bench.py town --town DIR --apis vulkan --sizes 3840x2160 --ladders pinned --cameras lane,ring --passes   # per-pass GPU table
     python scripts/frame_bench.py all --town DIR --list            # what would run
 
-`DIR` is the baked hero town (`tileset.json` and `cameras.json`).  The flint copy is `/workspaces/OpenGL-dev/.worktrees/hero-views/hero-night` (591 MB, 221 tiles, baked 2026-12-16 from the
-`hero-night` branch of `openglcontext-towns`, not pushed).  Machines compare numbers only if they draw the same folder, so it is copied.  Each run needs `PYTHONPATH` to hold the engine checkout and
-the PyOpenGL floor checkout, and `OPENGLCONTEXT_SLANGC` where the shaders are compiled; the command holds `/tmp/gpu.lock` for each measurement (`--lock ''` on Windows) and waits up to 60 s for the GPU
-to read 5 per cent busy or less.
+`DIR` is the baked hero town (`tileset.json` and `cameras.json`).  The folder is baked from `openglcontext-towns` `hero-night` at 6b63a0a with
+`python -m openglcontext_towns.herotown.cli slice DIR` and the textures archive `towns-textures-hero.tar` (the recipe, the manifests and the expected hashes are in `docs/guide/performance.rst`,
+"Baking the hero town").  Four bakes on flint (32 logical CPUs, 81 to 102 s each) gave identical bytes: 208 files, 615,539,904 bytes, `tileset.json` sha256 `ed9769594ca3e462...`.  The flint
+copy is `/workspaces/OpenGL-dev/.worktrees/hero-views/bake-a`; the manifests `slice-6b63a0a.manifest` and `towns-textures-hero.manifest` and the archive are beside it, and
+`python scripts/frame_bench.py manifest DIR --check FILE` compares a folder with one.  The older `hero-night` folder there (baked before 6b63a0a) is not used.  Each run needs `PYTHONPATH` to hold the
+engine checkout and the PyOpenGL floor checkout, and `OPENGLCONTEXT_SLANGC` where the shaders are compiled; the command holds `/tmp/gpu.lock` for each measurement (`--lock ''` on Windows) and waits up
+to 60 s for the GPU to read 5 per cent busy or less.  `scene` times a research scene on GL with the scene probe grid off, on and tetrahedral, and waits `--fill` seconds for the grid to fill.
 
 The per-camera tables list `frame`, `cpu`, `draw`, `gpu`, `gpu p95` and `bound` (the larger of CPU and GPU), then the main-thread stages.  The crowd harness (`tests/helpers/_crowd_street_harness.py`)
 takes `ladder=1`, which leaves the ladder running at the target the environment names; `slice=1` otherwise holds it still.
