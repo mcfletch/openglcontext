@@ -13,7 +13,7 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.passes import webgpuraygi  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
-    Appearance, Box, DirectionalLight, NavigationInfo, Shape, Transform, Viewpoint,
+    Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, Viewpoint,
 )
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
@@ -211,6 +211,35 @@ def closed_room(translucent):
         wall((0, 0, -side - thick / 2), (2 * side, 2 * side, thick)), wall((0, 0, side + thick / 2), (2 * side, 2 * side, thick)),
         leaf((0.0, 0.0, 0.0), (1.0, 1.0, 0.02), translucent),
     ]
+
+
+def lamps_outside_a_closed_room(count):
+    """A closed box of white walls seen from inside, with ``count`` point lights that cast shadows outside its left wall.
+
+    The first :data:`~OpenGLContext.passes.webgpurayshadows.OWN_RAYS` of them trace a ray each and the rest have a sampled shadow; the inside
+    of the box faces them, and the wall between keeps their light out.
+    """
+    side, thick = 2.0, 0.2
+    lamps = [PointLight(location=(-side - 1.0, -1.5 + 0.375 * number, 0.0), intensity=4.0, attenuation=(0.0, 0.0, 1.0), radius=20.0,
+                        shadows=True) for number in range(count)]
+    return [
+        Viewpoint(position=(0.0, 0.0, 1.5), fieldOfView=1.2), NavigationInfo(headlight=False), *lamps,
+        block((0, -side - thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        block((0, side + thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        block((-side - thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
+        block((side + thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
+        block((0, 0, -side - thick / 2), (2 * side, 2 * side, thick)), block((0, 0, side + thick / 2), (2 * side, 2 * side, thick)),
+    ]
+
+
+def test_the_reference_trace_keeps_out_the_light_of_lamps_with_sampled_shadows_behind_a_wall():
+    """Nine lamps that cast stand outside a closed room: eight trace rays of their own and the ninth has a sampled shadow.  The paths of the
+    reference trace shadow every lamp that casts, so the room is as dark with the lamps as without them, as the cache finds it."""
+    dark = linear(drawn(lamps_outside_a_closed_room(0), ibl='flat', rayTracedGIReference=4)).mean()
+    reference = linear(drawn(lamps_outside_a_closed_room(9), ibl='flat', rayTracedGIReference=4)).mean()
+    cached = linear(drawn(lamps_outside_a_closed_room(9), ibl='flat')).mean()
+    assert reference < dark + 0.01, (reference, dark)
+    assert cached < dark + 0.01, (cached, dark)
 
 
 def test_what_covers_both_sides_of_a_surface_that_lets_light_through_takes_the_environment_from_both():

@@ -328,6 +328,8 @@ float3 path_radiance(uint2 pixel, float3 origin, float3 direction, int bounces, 
         HitContext context = hit_context(pixel);
         context.ambient_share = 0.0;
         context.emitted_share = counted ? 1.0 : 0.0;
+        // The cache shadows the lights with a sampled shadow (gi_light_term), and the reference it is measured against does too.
+        context.shadow_sampled = true;
         float3 diffuse;
         sum += weight * shade_hit(hit, position, direction, width_base + travelled * width_slope, context, diffuse);
         if (bounce == bounces) break;
