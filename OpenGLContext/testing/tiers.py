@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -51,17 +52,20 @@ UNKNOWN_COST = 0.05
 
 @dataclass(frozen=True)
 class Tier:
-    """A budget in seconds of recorded cost, and the cost at or under which every test is kept."""
+    """A budget in seconds of recorded cost, the cost at or under which every test is kept, and the most a test of the sample
+    beyond those may cost."""
 
     budget: float
     cheap: float = 0.0
+    dearest: float = math.inf
 
 
 #: ``canary`` is about a minute run in one process: each file's cheapest test and a sample.  ``commit`` is about fifteen
-#: minutes across ten workers: every test under half a second and a sample of the rest.  ``full`` is every test.
+#: minutes across ten workers: every test under half a second and a sample of the rest of a minute or less, the cost recorded
+#: under a parallel run's load.  ``full`` is every test.
 TIERS: dict[str, Optional[Tier]] = {
     'canary': Tier(budget=45.0),
-    'commit': Tier(budget=8000.0, cheap=0.5),
+    'commit': Tier(budget=8000.0, cheap=0.5, dearest=60.0),
     'full': None,
 }
 
@@ -131,8 +135,10 @@ class CostTable:
         return CostTable(tests, files, kept)
 
 
-def choose(collected: Iterable[str], table: CostTable, *, budget: float, cheap: float = 0.0, seed: int = 0) -> list[str]:
-    """The ids of ``collected`` a tier of ``budget`` seconds and ``cheap`` limit keeps, in the order they were collected."""
+def choose(collected: Iterable[str], table: CostTable, *, budget: float, cheap: float = 0.0, dearest: float = math.inf,
+           seed: int = 0) -> list[str]:
+    """The ids of ``collected`` a tier of ``budget`` seconds keeps, in the order they were collected: every test at or under
+    ``cheap``, each file's cheapest test, and a sample of the rest at or under ``dearest``."""
     names = list(collected)
     price = {name: table.cost(name) for name in names}
     kept: set[str] = set()
@@ -161,7 +167,7 @@ def choose(collected: Iterable[str], table: CostTable, *, budget: float, cheap: 
         if _file(name) not in represented and spent + costs(name) <= budget:
             keep(name)
     for name in sorted(names, key=lambda name: _order(name, seed)):
-        if name not in kept and spent + costs(name) <= budget:
+        if name not in kept and price[name] <= dearest and spent + costs(name) <= budget:
             keep(name)
     return [name for name in names if name in kept]
 

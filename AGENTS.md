@@ -2000,7 +2000,7 @@ hundred cases that draw a scene on two graphics APIs on the CPU rasterisers.
 ```bash
 # about a minute: each file's cheapest test and a sample -- while working
 /workspaces/OpenGL-dev/.venv/bin/python -m pytest tests/unit -m "not serial" --tier canary
-# about fifteen minutes: every test under half a second and a sample of the rest -- before a commit
+# about fifteen minutes: every test under half a second and a sample of the rest of a minute or less -- before a commit
 /workspaces/OpenGL-dev/.venv/bin/python -m pytest tests/unit -m "not serial" --tier commit -n 10 --dist loadgroup
 # everything -- after a merge, and in preflight
 /workspaces/OpenGL-dev/.venv/bin/python -m pytest tests/unit -m "not serial" -n 10 --dist loadgroup
