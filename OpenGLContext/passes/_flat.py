@@ -1688,6 +1688,13 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         prog = shader.program
 
         self.refreshZones([record for _obj_index, record in transparent])
+        # Each blended shape is drawn by the lit program holding the parts it needs, in the order the sort gave: a switch of
+        # program keeps the order and a shape's parts are the ones its material asks for.
+        selection = VariantSelection.for_pass(self, shader, id_map is not None)
+        if selection is not None:
+            for _obj_index, record in transparent:
+                selection.variant_of(record[5])
+            selection.begin()
 
         def draw_all(records: list, ids: Optional[dict]) -> None:
             # The run's matrices are worked out together and each draw reads its row.
@@ -1702,8 +1709,9 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
 
         def draw_each(records: list, ids: Optional[dict]) -> None:
             # Shapes whose geometry draws itself are drawn from their records where the frame allows it.
+            nonlocal prog
             drawn = getattr(shader, '_draw_records', None)
-            planned = (plan_run(self, shader, records, None, drawn, own_only=True)
+            planned = (plan_run(self, shader, records, selection, drawn, own_only=True)
                        if drawn is not None and frame_allows(self, shader, ids) else None)
             replaying = False
             planner: Any = shader      # a program with records to draw from has the ShapeDrawMixin
@@ -1714,6 +1722,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                     self.renderPath = path
                     if planned is not None and (found := planned[index]) is not None:
                         try:
+                            if selection is not None:
+                                prog = selection.select(found.variant)
                             if self._zones:
                                 self.applyZones(shader, path, tmatrix, bvolume, prog)
                             planner.draw_planned(found, index, bool(getattr(self, 'mirroredDraw', False)), self)
@@ -1733,7 +1743,10 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                     planner.end_planned()
 
         def draw_one(record: Any, ids: Optional[dict]) -> None:
+            nonlocal prog
             _key, mvmatrix, tmatrix, bvolume, path, node = record
+            if selection is not None:
+                prog = selection.select(selection.variant_of(node))
 
             # Set matrices for this object (pass program to avoid a
             # per-draw glGetIntegerv round-trip).
@@ -1786,6 +1799,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                     pipeline.set_depth_write(False)
         finally:
             self.transparent = False
+            if selection is not None:
+                selection.finish()
             shader.unuse()
             pipeline.set_blend(None)
             pipeline.set_depth(OPAQUE_DEPTH)

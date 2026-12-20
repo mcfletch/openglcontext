@@ -718,6 +718,10 @@ and copied. A shape drawn at the same depth as another may therefore come out
 differently from one drawn with ``all`` where the two overlap exactly, because
 their draw order is not the same.
 
+The blended pass draws each shape with the program for its own too. The shapes keep the
+back-to-front order the sort gave them, so a change of program between neighbours is a
+switch with no regrouping, and the picture is the one the full program draws.
+
 The full program draws everything else: the depth pre-pass, shadow depth, the
-transmissive and blended passes, picking, a frame with texture projectors and a
+transmissive pass, picking, a frame with texture projectors and a
 frame drawn for several views at once.
