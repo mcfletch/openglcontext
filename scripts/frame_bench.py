@@ -8,6 +8,8 @@
     python scripts/frame_bench.py all --town DIR --out run.jsonl
     python scripts/frame_bench.py town --town DIR --apis vulkan --sizes 3840x2160 --ladders pinned --cameras lane,ring --passes
 
+    python scripts/frame_bench.py ablate --town DIR          # GL, 1080p, the fields camera, one setting changed a run
+
 ``--town DIR`` is a baked 3D Tiles town: a folder holding ``tileset.json`` and ``cameras.json``, which maps each camera's name to
 ``{"eye": [x, y, z], "target": [x, y, z]}``.  The cameras measured are ``lane``, ``ring``, ``fields``, ``wood`` and ``hearth``
 (``--cameras``).  ``$OPENGLCONTEXT_BENCH_TOWN`` names the folder where ``--town`` is not given.
@@ -46,6 +48,11 @@ it read.  Nothing here opens a window: Vulkan runs on the offscreen window syste
 The crowd is ``tests/helpers/_crowd_street_harness.py``: 120 m of lamp-lit street with a population of animated figures.  ``crowd`` runs it
 for each of ``--figures`` on each API, size and ladder setting with the same slice settings, and reports the harness's numbers.
 
+``ablate`` measures one camera (``--cameras``, ``fields`` by default) with the slice settings and then once more for each of the
+changes in :data:`ABLATIONS` (``--ablations`` names some of them), on ``--apis`` (``gl``) at ``--sizes`` (``1920x1080``) with the ladder
+pinned.  Each change is one environment variable or two; the table gives every variant's GPU time and its difference from ``baseline``,
+which says where a frame's time is.
+
 ``--out FILE`` appends one JSON object a measurement.  ``--list`` prints the measurements a command would make and exits.
 """
 from __future__ import annotations
@@ -82,6 +89,33 @@ SLICE = {
     'OPENGLCONTEXT_VOLUMETRIC_FOG': '1', 'OPENGLCONTEXT_WEATHER': '1', 'OPENGLCONTEXT_BLOOM': '1', 'OPENGLCONTEXT_RAY_OCCLUSION': '1',
     'OPENGLCONTEXT_TAA': 'taau', 'OPENGLCONTEXT_RENDER_SCALE': '0.5', 'OPENGLCONTEXT_SSR': '1', 'OPENGLCONTEXT_QUALITY_LADDER': '1',
 }
+#: The changes ``ablate`` makes to the slice settings, one a run: the environment variables each sets.  A light cap of ``n`` shades a surface by the
+#: ``n`` lights the engine keeps; a ``debug-`` view stops the lit shader after the term it names.
+ABLATIONS: dict[str, dict[str, str]] = {
+    'baseline': {},
+    'lights-1': {'OPENGLCONTEXT_MAXIMUM_LIGHTS': '1'},
+    'lights-4': {'OPENGLCONTEXT_MAXIMUM_LIGHTS': '4'},
+    'lights-10': {'OPENGLCONTEXT_MAXIMUM_LIGHTS': '10'},
+    'no-shadows': {'OPENGLCONTEXT_SHADOWS': '0'},
+    'no-ibl': {'OPENGLCONTEXT_IBL': 'off'},
+    'no-bloom': {'OPENGLCONTEXT_BLOOM': '0'},
+    'no-fog': {'OPENGLCONTEXT_VOLUMETRIC_FOG': '0'},
+    'no-weather': {'OPENGLCONTEXT_WEATHER': '0'},
+    'no-ssr': {'OPENGLCONTEXT_SSR': '0'},
+    'no-taau': {'OPENGLCONTEXT_TAA': 'off', 'OPENGLCONTEXT_RENDER_SCALE': '1'},
+    'no-probe-grid': {'OPENGLCONTEXT_PROBE_GRID': '0', 'OPENGLCONTEXT_SCENE_PROBE_GRID': '0'},
+    'no-oit': {'OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY': '0'},
+    'no-transmission': {'OPENGLCONTEXT_TRANSMISSION': 'off'},
+    'no-multisample': {'OPENGLCONTEXT_MULTISAMPLING': '0'},
+    'prepass': {'OPENGLCONTEXT_DEPTH_PREPASS': '1'},
+    'features-all': {'OPENGLCONTEXT_SHADER_FEATURES': 'all'},
+    'debug-albedo': {'OPENGLCONTEXT_DEBUG_VIEW': 'albedo'},
+    'debug-direct': {'OPENGLCONTEXT_DEBUG_VIEW': 'direct-diffuse'},
+    'debug-ambient': {'OPENGLCONTEXT_DEBUG_VIEW': 'ambient-diffuse'},
+    'bare': {'OPENGLCONTEXT_MAXIMUM_LIGHTS': '1', 'OPENGLCONTEXT_SHADOWS': '0', 'OPENGLCONTEXT_IBL': 'off', 'OPENGLCONTEXT_BLOOM': '0',
+             'OPENGLCONTEXT_VOLUMETRIC_FOG': '0', 'OPENGLCONTEXT_WEATHER': '0', 'OPENGLCONTEXT_SSR': '0', 'OPENGLCONTEXT_TAA': 'off',
+             'OPENGLCONTEXT_RENDER_SCALE': '1', 'OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY': '0'},
+}
 #: The methods of the GL pass whose inclusive main-thread time a frame reports.
 GL_STAGES = (
     'OpenGLContext.passes._flat:FlatPass.renderFrameShadows', 'OpenGLContext.passes._flat:FlatPass.renderViewShader',
@@ -114,7 +148,8 @@ class Case:
     #: The camera's name for a town, the figure count for a crowd.
     subject: str
     passes: bool = False
-    #: For a scene, whether the engine's scene probe grid is ``off``, ``on`` or ``tetra`` (on, with four probes a lookup); else empty.
+    #: For a scene, whether the engine's scene probe grid is ``off``, ``on`` or ``tetra`` (on, with four probes a lookup); for an ablation, the
+    #: name in :data:`ABLATIONS`; else empty.
     variant: str = ''
 
     def label(self) -> str:
@@ -281,6 +316,21 @@ def table(rows: Iterable[Mapping[str, Any]]) -> str:
     return '\n'.join(lines)
 
 
+def ablation_table(rows: Iterable[Mapping[str, Any]]) -> str:
+    """The rows of one camera on one API as text: a line for each change, its GPU time and the difference from the first row, the baseline."""
+    ordered = list(rows)
+    base = next((row['gpu_ms'] for row in ordered if row.get('gpu_ms') is not None), None)
+    lines = ['%-24s %7s %7s %7s %7s %9s %6s' % ('variant', 'frame', 'cpu', 'gpu', 'gpu p95', 'gpu diff', '')]
+    for row in ordered:
+        gpu = row.get('gpu_ms')
+        if gpu is None or base is None:
+            difference, share = '%9s' % '-', '-'
+        else:
+            difference, share = '%+9.1f' % (gpu - base), '%+.0f%%' % (100.0 * (gpu - base) / base) if base else '-'
+        lines.append('%-24s %s %s %s %s %s %6s' % (row['subject'], *(cell(row, key) for key in ('frame_ms', 'cpu_ms', 'gpu_ms', 'gpu_p95_ms')), difference, share))
+    return '\n'.join(lines)
+
+
 def cell(row: Mapping[str, Any], key: str) -> str:
     """A millisecond figure of ``row`` in seven columns, a dash where the row has none."""
     return '%7.1f' % row[key] if row.get(key) is not None else '%7s' % '-'
@@ -313,7 +363,7 @@ def worker_command(case: Case, options: argparse.Namespace) -> list[str]:
         harness = os.path.join(os.path.dirname(os.path.dirname(here)), 'tests', 'helpers', '_crowd_street_harness.py')
         return [sys.executable, harness, case.api, case.subject, str(options.crowd_frames), 'size=' + case.size, 'slice=1', 'ladder=1',
                 'lamps=%d' % options.lamps]
-    spec = {'kind': case.kind, 'town': options.town, 'camera': case.subject, 'size': case.size, 'api': case.api, 'settle': options.settle,
+    spec = {'kind': 'town' if case.kind == 'ablate' else case.kind, 'town': options.town, 'camera': case.subject, 'size': case.size, 'api': case.api, 'settle': options.settle,
             'seconds': options.seconds, 'minimum': options.min_frames, 'passes': case.passes, 'variant': case.variant,
             'fill': options.fill if case.kind == 'scene' else 0.0}
     return [sys.executable, here, '--worker', json.dumps(spec)]
@@ -327,6 +377,8 @@ def run_case(case: Case, options: argparse.Namespace) -> dict[str, Any]:
     environment['PYTHONPATH'] = os.pathsep.join(filter(None, [environment.get('PYTHONPATH', ''), here, os.path.join(here, 'tests')]))
     if case.kind == 'scene':
         environment.update(scene_environment(case.variant))
+    elif case.kind == 'ablate':
+        environment.update(ABLATIONS[case.variant])
     command = worker_command(case, options)
     with held(options.lock):
         busy = quiet_gpu(options.busy_wait)
@@ -443,14 +495,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if options.command == 'manifest':
         return manifest_command(options)
     options.town = options.town or os.environ.get('OPENGLCONTEXT_BENCH_TOWN')
+    ablating = options.command == 'ablate'
+    options.apis = options.apis or (['gl'] if ablating else list(APIS))
+    options.sizes = options.sizes or (['1920x1080'] if ablating else list(SIZES))
+    options.cameras = options.cameras or (['fields'] if ablating else list(CAMERAS))
     if options.quick:
         options.settle, options.seconds, options.crowd_frames, options.min_frames = 6.0, 4.0, 20, 10
     cases: list[Case] = []
-    if options.command in ('town', 'all'):
+    if options.command in ('town', 'all', 'ablate'):
         if not options.town:
             print('a town is needed: --town DIR or $OPENGLCONTEXT_BENCH_TOWN (a folder with tileset.json and cameras.json)', file=sys.stderr)
             return 2
+    if options.command in ('town', 'all'):
         cases += matrix('town', apis=options.apis, sizes=options.sizes, ladders=options.ladders, subjects=options.cameras, passes=options.passes)
+    if ablating:
+        unknown = [name for name in options.ablations if name not in ABLATIONS]
+        if unknown:
+            print('no such ablation: %s; the ablations are %s' % (', '.join(unknown), ', '.join(ABLATIONS)), file=sys.stderr)
+            return 2
+        cases += [Case('ablate', api, size, 'pinned', camera, variant=name)
+                  for size, api, camera in itertools.product(options.sizes, options.apis, options.cameras) for name in options.ablations]
     if options.command == 'scene':
         cases += matrix('scene', apis=options.apis, sizes=options.sizes, ladders=['pinned'], subjects=options.scenes, passes=options.passes,
                         variants=options.grids)
@@ -465,6 +529,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print('town %s, tileset.json sha256 %s' % (options.town, town_digest(options.town) or 'missing'), flush=True)
     failures = 0
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    ablated: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for case in cases:
         report = run_case(case, options)
         if options.out:
@@ -473,6 +538,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if 'error' in report:
             failures += 1
             print('FAILED %s: %s' % (case.label(), report['error']), flush=True)
+            report = {'subject': case.name, 'api': case.api, 'error': report['error']}
+            if case.kind != 'ablate':
+                continue
+        if case.kind == 'ablate':
+            group = ablated.setdefault((case.api, case.size, case.subject), [])
+            group.append(report)
+            if len(group) == len(options.ablations):
+                print('\n%s %s at %s%s' % (case.api, case.subject, case.size, provenance(next((each for each in group if 'error' not in each), {}))))
+                print(ablation_table(group), flush=True)
             continue
         if case.passes:
             print('\n%s\n%s' % (case.label(), '\n'.join(pass_lines(report) + stage_lines(report))), flush=True)
@@ -493,8 +567,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 def parser() -> argparse.ArgumentParser:
     """The command line."""
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=('town', 'crowd', 'scene', 'all', 'manifest'),
-                        help='the hero town, the crowd street, research scenes, the town and the crowd, or the manifest of a baked folder')
+    parser.add_argument('command', choices=('town', 'crowd', 'scene', 'ablate', 'all', 'manifest'),
+                        help='the hero town, the crowd street, research scenes, one camera with a setting changed a run, the town and the crowd, or the manifest of a baked folder')
     parser.add_argument('folder', nargs='?', help='manifest: the folder to describe')
     parser.add_argument('--write', help='manifest: write the manifest to this file')
     parser.add_argument('--check', help='manifest: compare the folder with the manifest in this file')
@@ -502,10 +576,11 @@ def parser() -> argparse.ArgumentParser:
     parser.add_argument('--grids', type=csv, default=['off', 'on'], help='the scene probe grid of GL scenes: off, on, tetra (default off,on)')
     parser.add_argument('--fill', type=float, default=0.0, help='scene command: seconds to wait at most for the probe grid to settle before timing (default none)')
     parser.add_argument('--town', help='a baked town: a folder with tileset.json and cameras.json (default $OPENGLCONTEXT_BENCH_TOWN)')
-    parser.add_argument('--apis', type=csv, default=APIS, help='comma list of gl, vulkan (default both)')
-    parser.add_argument('--sizes', type=csv, default=SIZES, help='comma list of WIDTHxHEIGHT (default %s)' % ','.join(SIZES))
+    parser.add_argument('--ablations', type=csv, default=list(ABLATIONS), help='ablate: the changes to measure (default all: %s)' % ', '.join(ABLATIONS))
+    parser.add_argument('--apis', type=csv, default=None, help='comma list of gl, vulkan (default both; ablate: gl)')
+    parser.add_argument('--sizes', type=csv, default=None, help='comma list of WIDTHxHEIGHT (default %s; ablate: 1920x1080)' % ','.join(SIZES))
     parser.add_argument('--ladders', type=csv, default=LADDERS, help='comma list of pinned, free (default both)')
-    parser.add_argument('--cameras', type=csv, default=CAMERAS, help='the town cameras (default %s)' % ','.join(CAMERAS))
+    parser.add_argument('--cameras', type=csv, default=None, help='the town cameras (default %s; ablate: fields)' % ','.join(CAMERAS))
     parser.add_argument('--figures', type=lambda text: [int(v) for v in csv(text)], default=FIGURES, help='the crowd sizes (default 0,100,200,400)')
     parser.add_argument('--lamps', type=int, default=60, help='the crowd street\'s lamps (default %(default)s)')
     parser.add_argument('--crowd-frames', type=int, default=60, help='frames the crowd street times (default %(default)s)')

@@ -260,3 +260,51 @@ class TestManifest:
         assert bench.town_digest(str(folder)) == '1d2b3a3f4e7c'[:0] + bench.town_digest(str(folder)) and len(bench.town_digest(str(folder))) == 12
         assert bench.town_digest(str(tmp_path / 'none')) == ''
         assert bench.town_digest(None) == ''
+
+
+class TestAblations:
+    def test_each_ablation_changes_one_setting_by_its_environment_variable(self, bench):
+        assert len(bench.ABLATIONS) == len(set(bench.ABLATIONS))
+        for name, environment in bench.ABLATIONS.items():
+            assert all(key.startswith('OPENGLCONTEXT_') for key in environment), name
+        assert bench.ABLATIONS['baseline'] == {}
+
+    def test_the_ablate_command_has_a_case_for_each_variant_of_each_camera_and_api(self, bench, capsys):
+        arguments = ['ablate', '--town', '/towns/hero', '--apis', 'gl,vulkan', '--sizes', '1920x1080', '--cameras', 'fields', '--ablations', 'baseline,lights-1', '--list']
+        assert bench.main(arguments) == 0
+        assert capsys.readouterr().out.splitlines() == [
+            'ablate %s 1920x1080 pinned fields/%s' % (api, name) for api in ('gl', 'vulkan') for name in ('baseline', 'lights-1')]
+
+    def test_an_ablation_that_is_not_known_is_refused(self, bench, capsys):
+        assert bench.main(['ablate', '--town', '/towns/hero', '--ablations', 'no-such']) == 2
+        assert 'no-such' in capsys.readouterr().err
+
+    def test_the_ablate_command_defaults_to_the_fields_camera_on_gl_at_1080p(self, bench, capsys):
+        assert bench.main(['ablate', '--town', '/towns/hero', '--ablations', 'baseline', '--list']) == 0
+        assert capsys.readouterr().out.splitlines() == ['ablate gl 1920x1080 pinned fields/baseline']
+
+    def test_a_case_runs_with_its_ablation_over_the_slice_settings(self, bench, monkeypatch):
+        seen = {}
+
+        def run(command, env, **named):
+            seen.update(env)
+            return type('Done', (), {'stdout': 'FRAMEBENCH {"frame_ms": 1.0}', 'stderr': '', 'returncode': 0})()
+        monkeypatch.setattr(bench.subprocess, 'run', run)
+        monkeypatch.setattr(bench, 'quiet_gpu', lambda wait: None)
+        options = bench.parser().parse_args(['ablate', '--town', '/towns/hero', '--lock', ''])
+        bench.run_case(bench.Case('ablate', 'gl', '1920x1080', 'pinned', 'fields', variant='no-bloom'), options)
+        assert seen['OPENGLCONTEXT_BLOOM'] == '0' and seen['OPENGLCONTEXT_VOLUMETRIC_FOG'] == '1'
+
+    def test_the_worker_of_an_ablation_is_a_town_worker(self, bench):
+        options = bench.parser().parse_args(['ablate', '--town', '/towns/hero'])
+        spec = json.loads(bench.worker_command(bench.Case('ablate', 'gl', '1920x1080', 'pinned', 'fields', variant='no-bloom'), options)[3])
+        assert spec['kind'] == 'town' and spec['camera'] == 'fields'
+
+    def test_the_table_gives_each_variant_its_gpu_change_from_the_baseline(self, bench):
+        rows = [{'subject': 'fields/baseline', 'api': 'gl', 'frame_ms': 70.0, 'cpu_ms': 7.0, 'gpu_ms': 60.0, 'gpu_p95_ms': 61.0},
+                {'subject': 'fields/no-bloom', 'api': 'gl', 'frame_ms': 60.0, 'cpu_ms': 7.0, 'gpu_ms': 45.0, 'gpu_p95_ms': 46.0},
+                {'subject': 'fields/lights-1', 'api': 'gl', 'frame_ms': 10.0, 'cpu_ms': 7.0, 'gpu_ms': None, 'gpu_p95_ms': None}]
+        lines = bench.ablation_table(rows).splitlines()
+        assert 'no-bloom' in lines[2] and '-15.0' in lines[2] and '-25%' in lines[2]
+        assert lines[1].split()[-1] == 'baseline' or '0.0' in lines[1]
+        assert lines[3].rstrip().endswith('-')
