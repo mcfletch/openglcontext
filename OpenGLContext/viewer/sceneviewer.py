@@ -643,6 +643,7 @@ class SceneViewerMixin( CaptionMixin,
         self.declareMovementModes()
         self.scaleMovementSpeeds()
         self._applyExposure(scene)
+        self._applyMirrors(scene)
         self._cameraNames = [(camera.get('name') or 'camera')
                              for camera in scene.cameras]
         use_cameras = (not self.options.no_cameras) and bool(scene.viewpoints)
@@ -713,6 +714,14 @@ class SceneViewerMixin( CaptionMixin,
                 "Framed on the model: %d part(s) of this file sit up to %.0f times "
                 "its size away and start out of view.\n"
                 % (strays, getattr(scene, 'stray_reach', 0.0)))
+
+    def _applyMirrors(self, scene: Any) -> None:
+        """Make the materials :attr:`ViewerOptions.mirrors` names mirrors, and report the names the scene has no material of."""
+        if not self.options.mirrors:
+            return
+        from OpenGLContext.scenegraph.mirrorhooks import mark_mirrors  # noqa: PLC0415 only where mirrors are named
+        for name in mark_mirrors(getattr(scene, 'materials', None) or {}, self.options.mirrors):
+            commentary.warn('--mirror %s: the scene has no material of that name\n' % (name,))
 
     def _applyExposure(self, scene: Any) -> None:
         """Publish the exposure and ambient the PBR pass reads off this context.

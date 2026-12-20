@@ -171,6 +171,18 @@ class TestTheReferenceLighting:
         assert recorded['cmd'][at + 1] == 'off'
         assert '--sun-light' in recorded['cmd']
 
+    def test_the_runner_names_the_scenes_mirrors(self, monkeypatch):
+        recorded = {}
+
+        def fake_run(cmd, **kw):
+            recorded['cmd'] = cmd
+            return types.SimpleNamespace(stdout='', returncode=0, stderr='')
+        monkeypatch.setattr(R.subprocess, 'run', fake_run)
+        monkeypatch.setattr(R.os.path, 'exists', lambda _p: True)
+        R.render_view(SceneSpec('Duck', mirrors=('Mirror', 'Glass')), None, 'm.glb', 'o.png', (80, 60), 8, 0.5, 'gl', 'gl')
+        cmd = recorded['cmd']
+        assert [cmd[at + 1] for at, word in enumerate(cmd) if word == '--mirror'] == ['Mirror', 'Glass']
+
     def test_an_environment_of_the_pack_is_lit_at_the_scenes_strength(self, monkeypatch):
         monkeypatch.setattr(viewer_source, 'open_pack', lambda key: '/store/' + key.split('#')[1])
         spec = SceneSpec('X', pack=PACK, background='cube', environment='e.hdr', environment_intensity=8.0)

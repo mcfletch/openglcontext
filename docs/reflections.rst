@@ -237,6 +237,11 @@ Tagged on a material, every surface drawn with that material is a mirror, and
 the material shades the reflection: its colour tints it, its metalness and
 roughness weight it, its normal map breaks it up.
 
+A document with no tags has its mirrors named from outside it:
+:func:`~OpenGLContext.scenegraph.mirrorhooks.mark_mirrors` gives each material
+it names in a loaded scene's ``materials`` the reflector the tag would, and
+``oglc-view --mirror MATERIAL`` calls it (:ref:`viewer-lighting`).
+
 Tagged on an object (a glTF node), every surface of that object shows only its
 reflection, with the sky where it reflects nothing. The object's own
 materials are set aside for it alone: another object built from the same mesh
