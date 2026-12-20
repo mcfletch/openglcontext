@@ -587,6 +587,8 @@ Limits
 
 - Flat surfaces only. A curved mirror, a chrome sphere or a car body reflects
   the probe.
+- On Vulkan with ``rayTracedReflections`` on, a mirror is reflected by the
+  trace and draws no view (:ref:`vulkan-ray-reflections`).
 - A mirror seen in a mirror shows its reflection a frame late. Chains of
   mirrors are followed ``reflectionBounces`` deep; past that a mirror
   reflects the probe.

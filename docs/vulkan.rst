@@ -700,6 +700,12 @@ The rays, the roughness limit (``ssrMaxRoughness``) and the filter are those of
 the screen-space reflections: one ray a pixel at half resolution. What differs
 is what a ray finds.
 
+A planar mirror (:doc:`reflections`) is reflected by the trace as well, and is
+drawn no mirror view: the trace's hits have the frame's bounce light, which a
+mirror view drawn with the raster pass has not. Water keeps its mirror view
+unless it is traced itself (:ref:`water-traced`). A mirror rougher than
+``ssrMaxRoughness`` shows the environment probe.
+
 * A hit that was on the screen a frame ago takes the colour it had there.
 * Any other hit is shaded where the ray meets it: the material's base colour,
   metalness, roughness and emission with their maps and texture transforms,
