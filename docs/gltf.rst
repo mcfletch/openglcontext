@@ -997,7 +997,7 @@ wheels and lamps) costs no per-frame preparation while its nodes stand still or
 move as rigid bodies. A wheel turning or a door swinging moves the node and not
 the mesh. Meshes with skin joints or morph targets are left as they are. Call it
 on a model whose meshes the application does not edit, before the model is
-first drawn.
+first drawn. ``oglc-view`` calls it for every glTF it opens.
 
 .. _gltf-variants:
 

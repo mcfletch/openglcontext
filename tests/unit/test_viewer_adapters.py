@@ -112,6 +112,15 @@ class TestTheGLTFAdapter:
         assert scene.radius > 0
         assert scene.group is not None
 
+    def test_its_meshes_are_marked_static_for_the_shared_pool(self):
+        from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+        from OpenGLContext.scenegraph.walk import reachable
+        scene = GLTFAdapter().load(GLTF_MODEL)
+        meshes = [node.geometry for node in reachable(scene.group) if isinstance(getattr(node, 'geometry', None), PBRMesh)]
+        assert meshes
+        assert all(mesh.static or mesh.is_deformable for mesh in meshes)
+        assert any(mesh.static for mesh in meshes)
+
     def test_a_model_may_be_moved_to_the_origin_to_be_framed(self):
         """An asset's coordinates are arbitrary, so centring it is free."""
         assert GLTFAdapter.recentres is True
