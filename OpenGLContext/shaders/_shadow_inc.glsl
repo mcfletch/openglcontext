@@ -301,3 +301,42 @@ void resolveShadows(inout float lightShadow[MAX_LIGHTS]) {
 #endif
 #endif
 }
+
+// The shadow factor of the light at index `light`: the slot that shadows it, resolved for this
+// fragment alone, or 1.0 where no slot does. Slots are tried from the last, so a light two slots
+// name takes the later one, as resolveShadows() leaves it.
+float shadowOfLight(int light) {
+#if MAX_SHADOW_LIGHTS > 3
+    if (3 < shadowCount && shadowLightIndex[3] == light)
+#ifdef SHADOW_CUBE_ARRAY
+        return mix(1.0, shadowForSlotK(3), shadowIntensity[3]);
+#else
+        return mix(1.0, shadowForSlotK(3, shadowCube_3), shadowIntensity[3]);
+#endif
+#endif
+#if MAX_SHADOW_LIGHTS > 2
+    if (2 < shadowCount && shadowLightIndex[2] == light)
+#ifdef SHADOW_CUBE_ARRAY
+        return mix(1.0, shadowForSlotK(2), shadowIntensity[2]);
+#else
+        return mix(1.0, shadowForSlotK(2, shadowCube_2), shadowIntensity[2]);
+#endif
+#endif
+#if MAX_SHADOW_LIGHTS > 1
+    if (1 < shadowCount && shadowLightIndex[1] == light)
+#ifdef SHADOW_CUBE_ARRAY
+        return mix(1.0, shadowForSlotK(1), shadowIntensity[1]);
+#else
+        return mix(1.0, shadowForSlotK(1, shadowCube_1), shadowIntensity[1]);
+#endif
+#endif
+#if MAX_SHADOW_LIGHTS > 0
+    if (0 < shadowCount && shadowLightIndex[0] == light)
+#ifdef SHADOW_CUBE_ARRAY
+        return mix(1.0, shadowForSlotK(0), shadowIntensity[0]);
+#else
+        return mix(1.0, shadowForSlotK(0, shadowCube_0), shadowIntensity[0]);
+#endif
+#endif
+    return 1.0;
+}

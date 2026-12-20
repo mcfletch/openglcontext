@@ -945,7 +945,7 @@ float occlusionShare() {
 #include "_fill_inc.glsl"
 
 // The face's own normal, from the eye-space position's derivatives; set at
-// the top of main(), where the control flow is uniform.
+// the top of main(), where the control flow is uniform, for a flat-shaded draw.
 vec3 faceNormal = vec3(0.0, 0.0, 1.0);
 
 // The surface normal on the side being drawn: the interpolated normal, or
@@ -988,7 +988,7 @@ void shadeFragment() {
     gSpecularWeight = vec4(0.0);
     gMotion = vec4(0.0);
 #endif
-    faceNormal = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
+    if (flatShading) faceNormal = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
     vec4 hatched;
     if (x3dHatch(hatched)) {
         fragColor = hatched;
@@ -1342,10 +1342,6 @@ void shadeFragment() {
     vec3 backShare = volumeScatterMode ? vec3(1.0) - singleScatter : vec3(1.0);
     vec3 scatterLight = vec3(0.0);
 
-    // --- per-light shadow factors (shaders/_shadow_inc.glsl) ---
-    float lightShadow[MAX_LIGHTS];
-    resolveShadows(lightShadow);
-
     // --- direct lighting (diffuse and specular kept separate so a transmissive
     //     surface can replace its diffuse term with the refracted backdrop) ---
     vec3 LoDiffuse = vec3(0.0);
@@ -1380,7 +1376,10 @@ void shadeFragment() {
         }
         float NdotL = max(dot(N, L), 0.0);
         if (atten <= 0.0) continue;
-        float shade = slot < 0 ? 1.0 : lightShadow[slot];
+        // A light's shadow map is read only where the light reaches the fragment, and only for a
+        // fragment it lights from the front or through a diffuse transmission (shaders/_shadow_inc.glsl).
+        float shade = 1.0;
+        if (slot >= 0 && (NdotL > 0.0 || diffuseTransFactorEff > 0.0)) shade = shadowOfLight(slot);
         vec3 radianceBase = light.color * light.intensity * atten * shade;
         if (debugView == 6) {
             float facing = dot(light.color * light.intensity * atten, vec3(0.2126, 0.7152, 0.0722)) * NdotL;
