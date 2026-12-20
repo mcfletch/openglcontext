@@ -316,9 +316,10 @@ over the same distance. ``thickness`` is in the shape's own units and is scaled
 by its transform; ``thicknessTexture`` (green channel) scales it across the
 surface, and 0 is a thin-walled surface with no volume.
 
-With ``full`` transmission on OpenGL and OpenGL ES the thickness is also measured. Before the
-glass is lit, the transmissive shapes are drawn with the depth program, front
-faces culled, into a depth texture the size of the backdrop. Each glass fragment
+With ``full`` transmission the thickness is also measured, on OpenGL, OpenGL ES,
+WebGPU and Vulkan. Before the glass is lit, the transmissive shapes are drawn
+again, front faces culled, into a target the size of the backdrop that keeps the
+nearest back face at each pixel. Each glass fragment
 reads the nearest back face behind it there and is drawn with the smaller of its
 declared thickness and its distance to that face:
 
@@ -334,12 +335,20 @@ The measured distance is to the nearest back face, so an open mesh (a single
 sheet, a bowl without a closed wall) measures to whatever back face lies behind
 it and keeps its declared thickness wherever that is greater. A file that
 declares the thickness of a thin pane as the size of the pane draws as the
-pane's real thickness. The depth is read through the lightmap's sampler, which
-adds none to the fragment stage; a lightmapped glass draw, or one whose texture
-layers or Phong specular map take that sampler, keeps its declared thickness.
-So does a frame the depth program cannot draw for: one with clip planes, with
-several views drawn at once, or drawn as points or lines. In ``blend`` mode,
-and in the WebGPU and Vulkan passes, glass is drawn with the declared thickness.
+pane's real thickness. In ``blend`` mode glass is drawn with the declared
+thickness.
+
+The back faces are read through a binding the glass shares with another map, so
+that they add no texture to the fragment stage, and a glass draw that uses that
+map keeps its declared thickness. On OpenGL and OpenGL ES they are a depth
+texture read through the lightmap's sampler: a lightmapped glass draw, or one
+whose texture layers or Phong specular map take that sampler, keeps its declared
+thickness, and so does a frame the depth program cannot draw for (one with clip
+planes, with several views drawn at once, or drawn as points or lines). On
+WebGPU and Vulkan they are read in the binding of the scatter buffer: glass
+whose material scatters light beneath its surface keeps its declared thickness,
+and glass that ``ClipPlanes`` clip is not drawn as back faces
+(:ref:`webgpu-transmission`).
 
 Where Materials Come From
 -------------------------

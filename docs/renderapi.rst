@@ -2825,7 +2825,7 @@ answer is kept for the life of the device.
 
 A fragment of glass reads the backdrop where the refracted ray leaves a volume of the
 material's ``thickness`` (in the draw's own units, times the mean scale of its model-view
-matrix), at the mip level ``roughness * clamp(2 ior - 2, 0, 1) * (levels - 1)`` between levels.
+matrix), or of its measured thickness where that is less, at the mip level ``roughness * clamp(2 ior - 2, 0, 1) * (levels - 1)`` between levels.
 The texel is read back as the light it shows before the exposure, which the surface's colour is
 multiplied by: a linear HDR frame holds the exposed light, and a frame drawn for the display has
 its tone curve and sRGB encoding undone first, as ``untoned()`` undoes them.  That light is
@@ -2835,11 +2835,24 @@ diffuse term in proportion to ``transmission``; the specular term stays.  A ``di
 above 0 reads the three channels at three indices of refraction.  A draw of any material has
 its dielectric F0 from ``ior``.
 
+In ``full``, the thickness is measured as on GL (:ref:`pbr-volume-thickness`).  After the backdrop
+is copied, the glass draws are drawn once more, front faces culled, into a 32-bit float target of
+the frame's size with a depth buffer of its own (``webgpuglass.BackFaces``, the ``fragment_back_face``
+entry point): the eye-space point of the nearest back face at each pixel, 1 in its alpha.  A
+front-facing glass fragment reads its pixel there and is drawn with the smaller of its declared
+thickness and its distance to that point; a pixel with no back face, or one whose face is nearer
+the eye than the fragment, keeps the declared thickness (``webgpuglass.measured_thickness``).  The
+target is read in the scatter buffer's binding, which adds no texture to the fragment stage, so
+glass whose material scatters light beneath its surface reads the scatter buffer there and keeps
+its declared thickness.  Lines, points, the edges of the ``wireframe`` shading and draws that
+``ClipPlanes`` clip are not drawn as back faces (``webgpuglass.back_face_draws``).  A frame with no
+glass in ``full`` draws no back faces, and a device that cannot render to ``rgba32float`` draws
+none and keeps the declared thickness.
+
 The glass lives in the ``Mapping`` block of a draw, so a glass draw is never part of an
 instanced group.  A draw whose appearance blends (``alphaMode`` ``BLEND``, a ``transparency``)
 is drawn with the blended draws and transmits nothing, in every mode.  The transmission
-and thickness maps scale the factors (:ref:`webgpu-material-extensions`); volume scatter is
-not read.  A level of the
+and thickness maps scale the factors (:ref:`webgpu-material-extensions`).  A level of the
 backdrop under an odd side is a bilinear read, which is what GL's drivers do for
 ``glGenerateMipmap``, and a driver that weights those texels differently draws the
 roughest glass slightly differently.

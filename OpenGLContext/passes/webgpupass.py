@@ -20,8 +20,9 @@ The environment is the analytic sky or, with ``ibl`` of ``full``, a prefiltered 
 scene's image-based light, a panorama, a face set or the studio (:mod:`~OpenGLContext.passes.webgpuibl`).
 
 Transmissive materials (``transmission`` and the volume's thickness, attenuation and dispersion)
-refract a copy of the opaque picture, as the GL pass's ``transmission`` mode ``full`` does, or blend
-in ``blend`` (:mod:`~OpenGLContext.passes.webgpuglass`).
+refract a copy of the opaque picture, as the GL pass's ``transmission`` mode ``full`` does, through a thickness
+measured against the back faces of the glass where that is less than the declared one, or blend in ``blend``
+(:mod:`~OpenGLContext.passes.webgpuglass`).
 
 Transparent surfaces are drawn as the GL pass draws them: order-independently where the definition's
 ``orderIndependentTransparency`` is on (:mod:`~OpenGLContext.passes.webgpuoit`), else blended back to front.
@@ -1961,6 +1962,11 @@ class WebGPUPass:
         self._transmission_mode: Optional[str] = None
         self._backdrop: Optional[webgpuglass.Backdrop] = None
         self._reading_backdrop: Optional[webgpuglass.Backdrop] = None
+        #: The back faces of the glass for a target of its size, the ones the glass of the colour pass being encoded measures its thickness
+        #: against, and whether the pass being encoded draws them.
+        self._back_faces: Optional[webgpuglass.BackFaces] = None
+        self._reading_back_faces: Optional[webgpuglass.BackFaces] = None
+        self._back_facing = False
         #: The bitmap font's glyph quads of the frame, and the size of the part being planned.
         self._bitmap_text: Optional[webgputext.BitmapText] = None
         self._part_size = (1, 1)
@@ -2302,13 +2308,14 @@ class WebGPUPass:
         """Put the flags that say what the pass being encoded is where a frame starts, whatever the frame before did."""
         self._hdr = self._scattering = self._gbuffering = self._weighing = self._moving = False
         self._prepassing = self._masking = self._selecting = self._over_prepass = False
-        self._depth_only = self._lit_gbuffer = self._writing_normals = False
+        self._depth_only = self._lit_gbuffer = self._writing_normals = self._back_facing = False
         self._primed = 0
         #: The shadow mask the colour passes being encoded read, None while none are.
         self._mask_read: Optional[Texture] = None
         #: The filtered sampled shadows the surfaces of the prepass read, None where the frame has none.
         self._sampled_read: Optional[Texture] = None
         self._reading_depth = self._reading_backdrop = self._reading_scatter = self._reading_atlas = None
+        self._reading_back_faces = None
         self._shadow_slot = self._shadow_off_slot
 
     def draw_frame(self, context: Any, device: Device) -> bool:
@@ -2417,7 +2424,7 @@ class WebGPUPass:
         mask = self.encode_prepass(device, frame, stack[0], depth, maps, cubes) if prepassed else None
         first = True
         for plan in stack:
-            self._reading_backdrop = None
+            self._reading_backdrop = self._reading_back_faces = None
             self._reading_scatter = None
             self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
             rect = self.part_rect(plan, target)
@@ -2438,11 +2445,13 @@ class WebGPUPass:
                 finally:
                     self._scattering = False
                 self._reading_scatter = scattered
-            for step in plan.steps:
+            for index, step in enumerate(plan.steps):
                 if step.kind == 'backdrop':
                     backdrop = self.backdrop_for(device, target.width, target.height, webgpuglass.backdrop_format(target.format))
                     backdrop.record(frame, target)
                     self._reading_backdrop = backdrop
+                    glass = plan.steps[index + 1].draws if index + 1 < len(plan.steps) else []
+                    self._reading_back_faces = self.encode_back_faces(device, frame, plan, glass, target, rect, maps, cubes)
                     continue
                 if step.kind == 'weighted':
                     targets = self.oit_targets(device, target.width, target.height)
@@ -2480,7 +2489,7 @@ class WebGPUPass:
                         self._masking, self._mask_read, self._sampled_read = False, None, None
                         self._selecting = self._over_prepass = False
                 first = False
-        self._reading_backdrop = None
+        self._reading_backdrop = self._reading_back_faces = None
         self._reading_scatter = None
         self.encode_sight(device, frame, stack, target, depth, maps, cubes)
         self._shadow_slot = self._shadow_off_slot
@@ -2716,14 +2725,42 @@ class WebGPUPass:
         """The scatter buffer ``draw`` reads: the frame's for an opaque or glass draw of a colour pass, an empty one for the rest.
 
         The blended draws, the pick draws and the scatter pass itself read none, as the GL pass binds the buffer only
-        while it draws the opaque and transmissive shapes.
+        while it draws the opaque and transmissive shapes.  Glass that measures its thickness (:func:`~OpenGLContext.passes.webgpuglass.measures`)
+        reads the back faces of the frame's glass in its place.
         """
-        if self._reading_scatter is not None and not draw.blended and not draw.pick and not self._scattering:
+        if self._scattering or self._back_facing:
+            pass
+        elif webgpuglass.measures(draw):
+            # The binding holds back faces for such a draw, the empty buffer where there are none to read.
+            if self._reading_back_faces is not None:
+                return self._reading_back_faces.color
+        elif self._reading_scatter is not None and not draw.blended and not draw.pick:
             return self._reading_scatter.color
         if self._no_scatter is None:
             self._no_scatter = webgpuscatter.empty_buffer(device)
             self._groups.clear()
         return self._no_scatter
+
+    def encode_back_faces(self, device: Device, frame: Frame, plan: '_Planned', glass: Sequence[_Draw], target: Texture,
+                          rect: Optional[tuple[int, int, int, int]], maps: Texture, cubes: Texture) -> Optional[webgpuglass.BackFaces]:
+        """Draw the back faces of the draws of ``glass`` into the back faces of ``target``'s size, within ``rect``; the back faces drawn into, or None.
+
+        None where none of the draws has back faces to measure (:func:`~OpenGLContext.passes.webgpuglass.back_face_draws`) or the device cannot
+        render to the target's format, and the glass then keeps its declared thickness.
+        """
+        drawn = webgpuglass.back_face_draws(glass)
+        if not drawn or not self._scatter_fits:
+            return None
+        if self._back_faces is None or self._back_faces.size != (target.width, target.height):
+            self._back_faces = webgpuglass.BackFaces(device, target.width, target.height)
+            self._groups.clear()
+        self._back_facing = True
+        try:
+            with begin_pass(frame, self._back_faces.color, self._back_faces.depth, clear=webgpuglass.BackFaces.CLEAR, rect=rect) as encoder:
+                self.encode(device, encoder, drawn, plan.frame_slot, maps, cubes)
+        finally:
+            self._back_facing = False
+        return self._back_faces
 
     def pick_targets(self, device: Device, width: int, height: int) -> webgpupick.Targets:
         """The pick target for a frame of this size, made again when it changes."""
@@ -6765,7 +6802,7 @@ class WebGPUPass:
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
                self._traced, self._weighing, self._prepassing, self._over_prepass and draw.prepassed and (1 + (self._masking and self.traced_past_mask)), self._sighting, draw.tabled,
                (self._depth_only or self._moving) and draw.discards, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer,
-               self._weathered, self._selecting and draw.prepassed and (1 + self._select_nearest), omitted, self._mapped)
+               self._weathered, self._selecting and draw.prepassed and (1 + self._select_nearest), omitted, self._mapped, self._back_facing)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -6946,6 +6983,13 @@ class WebGPUPass:
                     topology=topology, cull=state.cull, front_face=state.front_face,
                     depth=DepthState(write=self._primed == 1, compare=CompareFunction.LESS_EQUAL),
                     blend=state.blend)
+            if self._back_facing and lit:
+                # The eye-space point of the nearest back face, front faces culled, into the glass's back faces (webgpuglass.BackFaces).
+                entries, constants = (entries[0], 'fragment_back_face'), {}
+                color, extra, depth_format = webgpuscatter.COLOR_FORMAT, (), webgpuscatter.DEPTH_FORMAT
+                state = PipelineState(
+                    topology=topology, cull=CullMode.FRONT, front_face=state.front_face,
+                    depth=DepthState(write=True, compare=CompareFunction.LESS))
             self._pipelines[key] = device.create_pipeline(pipelines.description(
                 state, program=self.lit_program(device, entries[0], entries[1], draw.tabled),
                 vertex_layouts=layouts, bind_groups=tuple(lit_groups(group, self._layers_bound) for group in groups), color_format=color, depth_format=depth_format,
@@ -7953,17 +7997,21 @@ class WebGPUPass:
 
 
     def draw_kind(self, draw: _Draw) -> tuple:
-        """What the bind groups of ``draw`` are keyed by besides what they show: the state of the pass and of the draw that makes its pipeline."""
+        """What the bind groups of ``draw`` are keyed by besides what they show: the state of the pass and of the draw that makes its pipeline.
+
+        Last is whether the draw reads the back faces of the glass where others read the scatter buffer (:func:`~OpenGLContext.passes.webgpuglass.measures`).
+        """
         return (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
                 draw.pick, draw.wire, self._scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow', self._gbuffering,
                 self._prepassing, self._over_prepass and draw.prepassed, self._sighting,
-                self._moving, draw.tabled, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer)
+                self._moving, draw.tabled, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer,
+                self._back_facing, webgpuglass.measures(draw))
 
     def run_flags(self) -> tuple:
         """What a pipeline of the static store's runs depends on that the pass changes from one of its passes to the next."""
         return (self._hdr, self._scattering, self._gbuffering, self._moving, self._traced, self._weighing,
                 self._prepassing, self._masking, self._over_prepass, self._masking and self.traced_past_mask, self._selecting, self._sighting, self._depth_only,
-                self._writing_normals, self._primed, self._lit_gbuffer, self._mapped)
+                self._writing_normals, self._primed, self._lit_gbuffer, self._mapped, self._back_facing)
 
     def run_plan(self, device: Device, system: Any, draw: _Draw) -> RunPlan:
         """The plan of the run ``draw``, made for the pass being encoded and kept with the bind groups."""
