@@ -994,6 +994,9 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
     # first-frame block sets _gl_renderer, which those phases read.
     _gl_renderer: str = ''
 
+    def prepareShadowReads(self, shader: Any) -> None:  # noqa: ARG002 the shadow mixin says how the program reads shadow maps
+        """Have the lit program read shadow maps in the order the context names (mixin override); the base pass has no shadows"""
+
     def renderShadowMaps(self, toRender: list[Any]) -> None:
         """Render shadow depth maps before the lit passes (mixin override)."""
         return None   # base pass has no shadows; ShadowMapMixin overrides this

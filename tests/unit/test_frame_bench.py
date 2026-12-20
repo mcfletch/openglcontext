@@ -782,3 +782,32 @@ class TestStampSync:
             Flat()._shaderRenderOpaque('fails')
         discard = '%#x' % GL.GL_RASTERIZER_DISCARD
         assert calls == ['enable ' + discard, 'draw rows', 'disable ' + discard, 'enable ' + discard, 'draw fails', 'disable ' + discard]
+
+
+class TestGLStages:
+    def test_every_stage_the_cpu_list_wraps_is_a_method_of_its_owner(self, bench):
+        import importlib
+        for spec in bench.GL_STAGES + bench.GL_PRELUDE_STAGES:
+            module, rest = spec.split(':')
+            owner_name, method = rest.split('.')
+            owner = getattr(importlib.import_module(module), owner_name)
+            assert callable(getattr(owner, method)), spec
+
+    def test_the_prelude_stages_are_timed_and_not_stamped_on_the_gpu(self, bench):
+        assert not set(bench.GL_PRELUDE_STAGES) & set(bench.GL_STAGES)
+
+
+class TestShadowReport:
+    def test_a_frame_names_each_slot_with_its_cascades_the_filter_and_the_read_order(self, bench):
+        import types
+        flat = types.SimpleNamespace(
+            _shadow_bindings=[{'kind': 'directional', 'lights': [1, 2, 3]}, {'kind': 'spot', 'light': 1}, {'kind': 'point'}],
+            shadow_resolution=2048, shadow_soft=False, _shader_program_instance=types.SimpleNamespace(shadow_reads='eager'))
+        assert bench.shadow_report(flat) == {'shadows': {
+            'slots': [{'kind': 'directional', 'cascades': 3}, {'kind': 'spot', 'cascades': 1}, {'kind': 'point', 'cascades': 1}],
+            'resolution': 2048, 'soft': False, 'reads': 'eager'}}
+
+    def test_a_frame_with_no_slot_reports_nothing(self, bench):
+        import types
+        assert bench.shadow_report(types.SimpleNamespace(_shadow_bindings=[])) == {}
+        assert bench.shadow_report(types.SimpleNamespace()) == {}

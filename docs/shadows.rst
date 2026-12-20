@@ -534,7 +534,10 @@ contents kept. On a Radeon 8060S that took the two depth passes of a moving came
 GPU time. A scene with two casting lights, kept far cascades (``shadowFarInterval`` above 1) or an OpenGL ES
 3.0 or 3.1 context (no ``glFramebufferTexture``) clears each layer as it is drawn. The depth textures use hardware
 comparison sampling (``GL_COMPARE_REF_TO_TEXTURE`` / ``GL_LEQUAL``), so the
-sampler does the 2×2 PCF tap and the shader adds only the extra taps. Cascade
+sampler does the 2×2 PCF tap and the shader adds only the extra taps. A hard shadow's
+3×3 kernel is written in loops of constant bounds (``PCF_UNROLL_3X3`` in ``_shadow_inc.glsl``), which a driver unrolls so
+that the nine taps are issued together; the wider kernel of a soft shadow loops over a radius known at run time. The two
+draw the same pixels. Cascade
 fitting (splitting the view frustum and fitting a light-space box to each
 slice) is GL-free math in ``passes/shadowmath.py``. The per-frame work and the
 adaptive cascade controller are in ``passes/shadowmixin.py``. The VRML97 core
