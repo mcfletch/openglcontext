@@ -248,6 +248,7 @@ class TestTheLimit:
 class TestTheSharedCache:
     def test_a_namespace_is_the_same_cache_each_time(self, tmp_path, monkeypatch):
         monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path))
+        monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))  # where Windows keeps cached files
         monkeypatch.setattr(diskcache, '_DEFAULTS', {})
         first = diskcache.default('probe')
         assert first is diskcache.default('probe')
@@ -256,6 +257,7 @@ class TestTheSharedCache:
 
     def test_disable_makes_every_cache_keep_nothing(self, tmp_path, monkeypatch):
         monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path))
+        monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))  # where Windows keeps cached files
         monkeypatch.setattr(diskcache, '_DEFAULTS', {})
         diskcache.disable()
         try:
@@ -291,6 +293,7 @@ class TestAFunctionsArray:
     @pytest.fixture(autouse=True)
     def private_cache(self, tmp_path, monkeypatch):
         monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path))
+        monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))  # where Windows keeps cached files
         monkeypatch.setattr(diskcache, '_DEFAULTS', {})
         CALLS.clear()
 
