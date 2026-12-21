@@ -105,3 +105,16 @@ def test_a_timer_is_busy_between_its_begin_and_end_so_another_stays_out_of_it(mo
     inner.begin()
     inner.release()
     assert not GpuTimer.busy()
+
+
+def test_a_query_an_application_runs_of_its_own_is_reserved_so_the_engine_stays_out_of_it():
+    """A frame bracketed by the application's own ``GL_TIME_ELAPSED`` query says so, and no stretch of the frame begins one"""
+    assert not GpuTimer.busy()
+    GpuTimer.reserve()
+    try:
+        assert GpuTimer.busy()
+    finally:
+        GpuTimer.unreserve()
+    assert not GpuTimer.busy()
+    GpuTimer.unreserve()
+    assert not GpuTimer.busy()

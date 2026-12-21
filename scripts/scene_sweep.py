@@ -598,6 +598,7 @@ class GpuClock:
         slot = self._turn % self.RING
         if self._pending[slot]:
             self.samples.append(float(self._gl.glGetQueryObjectuiv(self._queries[slot], self._gl.GL_QUERY_RESULT)) / 1e6)
+        self._reserve('reserve')
         self._gl.glBeginQuery(self._gl.GL_TIME_ELAPSED, self._queries[slot])
         self._pending[slot] = True
 
@@ -611,7 +612,17 @@ class GpuClock:
                     self.samples.append(float(timer.milliseconds))
             return
         self._gl.glEndQuery(self._gl.GL_TIME_ELAPSED)
+        self._reserve('unreserve')
         self._turn += 1
+
+    @staticmethod
+    def _reserve(call: str) -> None:
+        """Tell the engine's own timers a query is running, in the trees whose GpuTimer takes the call."""
+        try:
+            from OpenGLContext.passes.gputimer import GpuTimer
+        except ImportError:
+            return
+        getattr(GpuTimer, call, lambda: None)()
 
 
 @contextlib.contextmanager

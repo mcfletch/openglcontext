@@ -427,7 +427,9 @@ the larger of the median main-thread time and the median GPU time of the opaque 
 or two later (:class:`~OpenGLContext.passes.gputimer.GpuTimer`). A form replaces the first (none) where it costs 3% less. The
 chosen form is drawn for 900 drawn frames, then the trial runs again, so a scene that changes is followed. A frame drawn
 through clip planes or for several views at once takes no pre-pass and is not timed. Where another GPU timer is running, as
-the one of ``dynamicResolution``, the opaque pass is not timed and the trial waits.
+the one of ``dynamicResolution``, the opaque pass is not timed and the trial waits. An application that brackets frames
+with a ``GL_TIME_ELAPSED`` query of its own calls ``GpuTimer.reserve()`` before ``glBeginQuery`` and ``GpuTimer.unreserve()``
+after ``glEndQuery``, since GL runs one timer query at a time.
 
 The three forms draw the frame of the pre-pass of :ref:`depth-prepass`, so the limit stated there applies: a world with
 coplanar surfaces shows other geometry with the pre-pass on, and the picture changes at each trial. The choice is
