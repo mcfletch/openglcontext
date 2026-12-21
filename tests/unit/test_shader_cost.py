@@ -200,16 +200,27 @@ class TestTheGBufferIsClearedAtTheEnd:
         assert body.count('gbufferWritten = true;') == 2
 
 
-class TestEagerShadowsAreReadBeforeTheMaterial:
-    """A shadow depends on the position and the geometric normal; read first, its lookup is made while few values are live."""
+class TestEagerShadowsAreReadBeforeTheWalk:
+    """The slots are resolved after the material is worked out and just before the lights are walked."""
 
-    def test_the_slots_are_resolved_before_the_maps_and_the_lobes(self, cost):
+    def test_the_slots_are_resolved_once_between_the_material_and_the_walk(self, cost):
         source = cost.lit_source(cost.VARIANTS['plain'], eager=True)
         body = source[source.index('void shadeFragment()'):source.index('void main()')]
         assert body.count('resolveShadows(lightShadow);') == 1
-        assert body.index('resolveShadows(lightShadow);') < body.index('float roughness = roughnessFactor;\n    if (specGlossMode) {')
+        assert body.index('float roughness = roughnessFactor;\n    if (specGlossMode) {') < body.index('resolveShadows(lightShadow);')
         assert body.index('resolveShadows(lightShadow);') < body.index('LightWalk walk')
-        assert body.index('if (alphaMode == 1 && alpha < alphaCutoff) discard;') < body.index('resolveShadows(lightShadow);')
+
+    def test_the_ablation_that_resolves_them_early_moves_the_call(self, cost):
+        source = cost.lit_source(cost.VARIANTS['plain'], eager=True)
+        spec = importlib.util.spec_from_file_location('frame_bench_under_test', SCRIPT.with_name('frame_bench.py'))
+        assert spec is not None and spec.loader is not None
+        bench = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = bench
+        spec.loader.exec_module(bench)
+        moved = cost.edited(source, bench.SHADER_EDITS['early-shadows'])
+        body = moved[moved.index('void shadeFragment()'):moved.index('void main()')]
+        assert body.count('resolveShadows(lightShadow);') == 1
+        assert body.index('resolveShadows(lightShadow);') < body.index('float roughness = roughnessFactor;\n    if (specGlossMode) {')
 
 
 class TestFogIsWorkedOutOnce:
