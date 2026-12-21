@@ -518,6 +518,9 @@ channels are refracted with slightly different indices and sampled at their
 own exit points, which gives a coloured fringe. The transmitted colour is
 tinted by ``albedo`` and, when the material has a volume
 (``attenuationDistance > 0``), by Beer-Lambert absorption over the thickness.
+The thickness is the material's, or the distance to the nearest back face of
+the glass behind the fragment where that is less (``measuredThickness``,
+:ref:`pbr-volume-thickness`).
 It is weighted by the light the specular reflection did not take, then mixed
 into the diffuse term by the transmission factor. The specular reflection
 stays on top, so glass still shows a highlight. The backdrop is the opaque

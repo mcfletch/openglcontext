@@ -25,7 +25,8 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -73,6 +74,9 @@ class ProbeRequest:
     drawn: int = field(default=0, repr=False)
     _radiance: list[np.ndarray] = field(default_factory=list, repr=False)
     _depth: Optional[Any] = field(default=None, repr=False)
+    #: Where above 0, the emission at which a material is drawn without its glow
+    #: (:meth:`~OpenGLContext.passes.pbrpass.PBRShaderProgram.set_glow_cutoff`).
+    glow_cutoff: float = 0.0
 
     @property
     def settled(self) -> bool:
@@ -92,6 +96,33 @@ def serve(flat: Any, requests: list[ProbeRequest], frames: Sequence[Any], lighti
     """
     started = time.perf_counter()
     waiting = [request for request in requests if not request.settled][:max(1, int(limit))]
+    drawn: list[ProbeRequest] = []
+    for cutoff in sorted({request.glow_cutoff for request in waiting}):
+        with _glow_cutoff(flat, cutoff):
+            served, complete = _serve_some(flat, [request for request in waiting if request.glow_cutoff == cutoff], frames, lighting)
+        drawn.extend(served)
+        if not complete:
+            break
+    if drawn:
+        share = (time.perf_counter() - started) / len(drawn)
+        for request in drawn:
+            request.seconds += share
+    return drawn
+
+
+@contextmanager
+def _glow_cutoff(flat: Any, cutoff: float) -> Iterator[None]:
+    """Have ``flat``'s captures drawn with the glow cut-off ``cutoff`` until the block ends"""
+    held = getattr(flat, 'captureGlowCutoff', 0.0)
+    flat.captureGlowCutoff = cutoff
+    try:
+        yield
+    finally:
+        flat.captureGlowCutoff = held
+
+
+def _serve_some(flat: Any, waiting: list[ProbeRequest], frames: Sequence[Any], lighting: Any) -> tuple[list[ProbeRequest], bool]:
+    """Capture the requests of ``waiting``, together where the pass can; the requests drawn, and False where the pass had nothing to draw from."""
     together = _serve_together(flat, waiting, frames, lighting) if waiting and hasattr(flat, 'drawCubeBatch') else set()
     drawn = [request for place, request in enumerate(waiting) if place in together]
     rest = [request for place, request in enumerate(waiting) if place not in together]
@@ -100,13 +131,9 @@ def serve(flat: Any, requests: list[ProbeRequest], frames: Sequence[Any], lighti
         with flat.shadowsAround([request.centre for request in rest], frames):
             for request in rest:
                 if not _serve_one(flat, request, frames, lighting):
-                    break
+                    return drawn, False
                 drawn.append(request)
-    if drawn:
-        share = (time.perf_counter() - started) / len(drawn)
-        for request in drawn:
-            request.seconds += share
-    return drawn
+    return drawn, True
 
 
 def _serve_one(flat: Any, request: ProbeRequest, frames: Sequence[Any], lighting: Any) -> bool:

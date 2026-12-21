@@ -32,6 +32,7 @@ layout(std140) uniform LightBlock {
     float lightCutOffAngle[MAX_LIGHTS];   // spot outer cone (radians)
     float lightIntensity[MAX_LIGHTS];
     float lightAmbientIntensity[MAX_LIGHTS]; // X3D's ambientIntensity; 0 for glTF's and the headlight
+    float lightFacing[MAX_LIGHTS];        // 1: a spot lit by the cosine to its direction, a glowing panel
     vec3  sceneAmbient;
     int   lightsOff;   // one bit for each slot (and each projector and environment scope) the draw is outside of
 };
@@ -50,13 +51,14 @@ struct SceneLight {
     float cutOffAngle;
     float intensity;
     float ambientIntensity;
+    float facing;
 };
 
 SceneLight slotLight(int i) {
     return SceneLight(lightType[i], lightColor[i], lightPosition[i].xyz, lightDirection[i],
                       lightAttenuation[i], lightAttenuationFloor[i], lightRange[i],
                       lightRadius[i], lightBeamWidth[i], lightCutOffAngle[i],
-                      lightIntensity[i], lightAmbientIntensity[i]);
+                      lightIntensity[i], lightAmbientIntensity[i], lightFacing[i]);
 }
 
 // What walkLight leaves in `light` when it answers false. An out parameter a path
@@ -64,14 +66,16 @@ SceneLight slotLight(int i) {
 // light's members live across the whole walk; writing it first lets them die at
 // the end of each iteration.
 SceneLight noLight() {
-    return SceneLight(0, vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    return SceneLight(0, vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 }
 
-// Spot cone falloff. smoothstep between the outer cutoff and inner beam gives a
-// soft edge (matches most glTF viewers); VRML97 tolerates either shape.
+// Spot cone falloff: KHR_lights_punctual's ramp between the outer cutoff and the
+// inner beam, or a facing light's cosine.
 float spotAttenuation(SceneLight light, vec3 L) {
     vec3 spotDir = normalize(light.direction);
     float cosA = dot(-L, spotDir);
+    // A glowing panel's light: Lambertian, the cosine to the way it faces.
+    if (light.facing > 0.5) return max(cosA, 0.0);
     float cutoff = cos(light.cutOffAngle);   // outer cone (half-angle)
     float beam = cos(light.beamWidth);       // inner cone (half-angle)
     // Reference KHR_lights_punctual angular falloff: a clamped linear ramp squared

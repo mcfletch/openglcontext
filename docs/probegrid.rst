@@ -104,7 +104,9 @@ The grid lights the diffuse term. Where it covers a fragment it takes the place 
 
 The probes' reflection is scaled by the ratio of the grid's diffuse light to the probe's own, by luminance, held
 between 0 and 1 and eased in by the coverage. A dark corner stops reflecting a bright room, and a probe with no
-diffuse light of its own is left as it is. With the environment light off (``ibl`` off) there is no probe to reflect,
+diffuse light of its own is left as it is. The light the point and spot lights give the surface is counted with the
+grid's, since the captures do not see those lights: a room lit by lamps, or by the lights of its glowing shapes with
+``emissiveLights`` on, reflects as brightly as they light it. With the environment light off (``ibl`` off) there is no probe to reflect,
 and a surface reflects the grid's light from the reflected direction, through the same split-sum reflectance as the
 environment: the light is as blurred as the probes' cosine lobe, so a mirror shows the colours of the room and not its
 shapes. A clear coat (``KHR_materials_clearcoat``) is treated as the base layer: its reflection of the
@@ -197,6 +199,11 @@ probes, the walls of a room stand between its surfaces and the environment, and 
 bounce of light. It is the GL renderer's counterpart of the traced irradiance cache of ``api='vulkan'``
 (:ref:`vulkan-ray-gi`), at the probes' resolution and with no shadow of the glowing surfaces' own.
 
+With ``emissiveLights`` on, a shape glowing at ``emissiveLightThreshold`` or more has lights of its own that light its surroundings
+directly (:ref:`gl-emissive-lights`), and the captures of a grid kept fresh draw it without its glow, so its surroundings are lit by it
+once. A shape glowing less than the threshold has no lights and is captured with its glow. The frame, mirrors and zone probes show
+every glow. A grid baked with ``bake_probe_grid`` captures every glow.
+
 ``OpenGLContext.passes.scenegrid`` lays it out:
 
 - Probes are 0.5 m apart (``SPACING``), or farther apart by one factor on every axis where the box would take more
@@ -204,9 +211,14 @@ bounce of light. It is the GL renderer's counterpart of the traced irradiance ca
 - The probes start half a spacing in from each face of the box, so that none stands in the walls of a room whose
   box it is, and the grid's ``margin`` is that half spacing, so that it lights the walls fully. An axis shorter than
   a spacing has one probe at its middle.
+- The grid's ``bias`` is 0.2 m at a spacing of 0.5 m and the same share of the spacing where the probes are farther
+  apart (``scenegrid.bias_for``). A surface near a wall is otherwise lit by the probes on the wall's far side, which
+  shows as a light and dark pattern of the grid's cells across the wall.
 - Up to 8 probes are captured a frame (``PER_FRAME``), each six draws of the scene into faces of 64 texels. The pass times the
   captures and asks for no more in a frame than 4 ms (``probegridbake.CAPTURE_BUDGET``) holds at what a capture has taken, and
-  for one where a capture takes longer, so a scene that costs more to draw takes more frames to fill and settle its grid. A grid of
+  for one where a capture takes longer, so a scene that costs more to draw takes more frames to fill and settle its grid. While a
+  settled capture waits (``Context.settlingCapture``, which a :ref:`settled still capture <still-capture>`
+  sets), the budget does not apply and every frame captures 8. A grid of
   1024 probes lights nothing until every probe has arrived, which takes 128 frames at 8 a frame, adds a bounce each
   sweep after that, and has settled after 3 sweeps at the least (384 frames).
 - Once the grid has settled, one probe is captured every 8 frames (``probegridbake.REFRESH_FRAMES``) to take up a change nothing

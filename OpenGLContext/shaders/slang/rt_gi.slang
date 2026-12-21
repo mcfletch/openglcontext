@@ -103,8 +103,8 @@ float3 gi_light_term(Light light, uint index, GiPoint p) {
     if (attenuation <= 0.0 || n_dot_l <= 0.0) return float3(0.0);
     bool own_ray = index < 32u && (ray_view.casting.x & (1u << index)) != 0u;
     if (own_ray || light.spot.z > 0.5) {
-        float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - SOURCE_CLEARANCE * light.spot.w - 2.0 * ray_view.reach.x;
-        if (!lit_from(p.position + (through ? -p.n : p.n) * ray_view.reach.x, l, distance, p.casts)) return float3(0.0);
+        float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - 2.0 * ray_view.reach.x;
+        if (!lit_from(p.position + (through ? -p.n : p.n) * ray_view.reach.x, l, distance, light_casts(light, p.casts))) return float3(0.0);
     }
     return (through ? p.transmit : p.diffuse) * INV_PI * light.color.rgb * light.kind.y * attenuation * n_dot_l;
 }
@@ -328,6 +328,8 @@ float3 path_radiance(uint2 pixel, float3 origin, float3 direction, int bounces, 
         HitContext context = hit_context(pixel);
         context.ambient_share = 0.0;
         context.emitted_share = counted ? 1.0 : 0.0;
+        // The cache shadows the lights with a sampled shadow (gi_light_term), and the reference it is measured against does too.
+        context.shadow_sampled = true;
         float3 diffuse;
         sum += weight * shade_hit(hit, position, direction, width_base + travelled * width_slope, context, diffuse);
         if (bounce == bounces) break;

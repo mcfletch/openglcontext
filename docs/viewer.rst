@@ -270,6 +270,13 @@ lit through its windows needs it, since the environment's own light is not
 occluded and its sun casts no shadow. A panorama with no sun lights as it is
 (:ref:`pbr-panorama-sun`).
 
+``--mirror MATERIAL`` makes the flat surfaces drawn with the glTF material of
+that name planar mirrors of the scene, as a ``mirror`` tag on the material
+would (:mod:`~OpenGLContext.scenegraph.mirrorhooks`). glTF has no way to say
+that a surface mirrors the room rather than the sky, so a document with no
+tags has its mirrors named here. The option repeats; a name the scene has no
+material of is reported.
+
 .. _viewer-window:
 
 The window
@@ -753,7 +760,7 @@ so each flag and its field share one default. The fields, by group:
   ``look_at``;
 - lighting and environment: ``lights``, ``point_lights`` (a tuple of
   ``PlacedLight``), ``shadows``, ``ibl_intensity``, ``environment``,
-  ``sun_light``, ``background``, ``exposure``;
+  ``sun_light``, ``mirrors``, ``background``, ``exposure``;
 - animation: ``animate``, ``animation``, ``anim_time``, ``turntable``,
   ``no_rotate``;
 - ``physics``;

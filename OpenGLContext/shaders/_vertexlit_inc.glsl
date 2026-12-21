@@ -38,6 +38,7 @@ bool litFront = true;
 #define SHADOW_FRONT_FACING litFront
 #define SHADOW_POSITION litPosition
 #define SHADOW_NORMAL litNormal
+#define SHADOW_NOISE_COORD (litPosition.xy * 64.0)
 bool viewCascadesByFit() { return false; }
 #include "_shadow_inc.glsl"
 

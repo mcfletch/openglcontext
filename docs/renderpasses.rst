@@ -69,7 +69,8 @@ number of views; the steps after them run once for each view.
     (:ref:`per-material-programs`).
   - Transmissive - glass-like surfaces (:doc:`PBR <pbr>` only). The pass
     captures the opaque backdrop first, so the shader can sample it through the
-    surface.
+    surface, then draws the glass's back faces into a depth texture beside it,
+    which the glass measures its thickness against (:ref:`pbr-volume-thickness`).
   - Transparent - draw blended geometry back to front for this view's camera,
     with depth writes off. A node drawn here that needs the opaque scene's
     depth asks ``mode.opaqueDepth()`` for it: a depth texture the view's
@@ -1193,7 +1194,8 @@ divide the work:
   <zones>`.
 - ``bloom.py`` -- the HDR target and the glow composited from it.
 - ``transmission.py`` -- the backdrop capture for glass
-  (``KHR_materials_transmission``).
+  (``KHR_materials_transmission``), and the depth of the glass's back faces
+  its volume thickness is measured against.
 - ``volumepass.py`` -- the opaque depth copy, the X3D volume programs and
   their draw. See :ref:`x3d-volume-rendering`. ``volumemath.py`` holds what
   the GL and WebGPU passes share of the march (the box, the constants and the

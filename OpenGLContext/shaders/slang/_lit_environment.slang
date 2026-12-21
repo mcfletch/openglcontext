@@ -5,6 +5,7 @@
 #include "_lit_frame.slang"
 #include "_lit_colour.slang"
 #include "_environment.slang"
+#include "_lit_scatter.slang"
 
 // --- Planar reflections: pbr.frag's planarSample and planarReflected ----------------------------------
 
@@ -39,6 +40,15 @@ float3 planar_reflected(float3 eye, float3 probe, float3 n, float rough) {
     return mirror_states[mirror_slot].flags.y * lerp(probe, mirrored.rgb / max(frame.display.x, 1e-6), mirrored.a);
 }
 
+// The specular light a surface reflects, where `surroundings` is what it reflects of the environment, a lightmap and the light grid, and
+// `weight` its split-sum reflectance: a mirror's picture of the scene, and `surroundings` where the picture has nothing; any other surface,
+// `surroundings`.  The atlas holds colour already multiplied by the exposure.
+float3 mirror_reflected(float3 eye, float3 surroundings, float3 weight, float3 n, float rough) {
+    if (mirror_slot == 0u) return surroundings;
+    float4 mirrored = planar_sample(eye, n, rough);
+    return mirror_states[mirror_slot].flags.y * lerp(surroundings, mirrored.rgb / max(frame.display.x, 1e-6) * weight, mirrored.a);
+}
+
 // --- KHR_materials_transmission ---
 
 // The backdrop at the screen position of the eye-space point `at`, as light before the exposure, which the lit surface
@@ -54,14 +64,23 @@ float3 backdrop_at(float3 at, float mip) {
     return light / max(frame.display.x, 1e-6);
 }
 
-// What a ray through the surface brings, the backdrop read where the refracted ray leaves a volume of the draw's
-// thickness (in world units: the draw's own scale, and the thickness map's share), blurred by roughness and the index of
-// refraction, tinted by the albedo and the volume's Beer-Lambert absorption, and weighted by the light the surface did
-// not reflect.
+// KHR_materials_volume thickness as drawn by a front-facing glass fragment at `eye`: the declared thickness, or the distance to the
+// nearest back face of the frame's glass behind the fragment where that is less (webgpuglass.measured_thickness).  The back faces
+// are in the scatter buffer's binding; a pixel where none was drawn, and one whose recorded face is nearer than the fragment, keep
+// the declared thickness.
+float measured_thickness(float declared, float3 eye) {
+    float4 clip = mul(frame.projection, float4(eye, 1.0));
+    float4 back = scatter_load(clip.xy / clip.w * 0.5 + float2(0.5));
+    if (back.w <= 0.0 || back.z >= eye.z) return declared;
+    return min(declared, distance(back.xyz, eye));
+}
+
+// What a ray through the surface brings, the backdrop read where the refracted ray leaves a volume `thickness` deep (in world
+// units), blurred by roughness and the index of refraction, tinted by the albedo and the volume's Beer-Lambert absorption, and
+// weighted by the light the surface did not reflect.
 float3 transmitted_light(float3 n, float3 v, float3 eye, float3 albedo, float roughness,
-                         float3 f0, float f90, float n_dot_v, float thickness_share, Object surface) {
+                         float3 f0, float f90, float n_dot_v, float thickness) {
     float ior = mapping.glass.y;
-    float thickness = mapping.glass.z * thickness_share * mean_scale(surface.model_view);
     float3 absorption = float3(1.0);
     if (mapping.attenuation.w > 0.0) {
         float3 sigma = -log(clamp(mapping.attenuation.rgb, float3(1e-4), float3(1.0))) / mapping.attenuation.w;

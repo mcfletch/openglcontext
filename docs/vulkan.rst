@@ -534,8 +534,7 @@ they are shaded, as one choice made light by light for each pixel, with the nois
 The filtered shadows ignore a draw's light scope.
 
 A light with a source radius (``LightRecord.source_radius``, which :ref:`emissive lights <vulkan-emissive-lights>` set) has its ray aimed
-at a random point of a disc of that radius facing the surface, so its shadow is soft, and what lies within 1.75 radii of the light does not
-shadow it, so that a glowing shape does not shadow its own light. A device with no ray queries has no sampled shadows, and the lights past the first 4 that cast are unshadowed. Sampled shadows
+at a random point of a disc of that radius facing the surface, so its shadow is soft. A device with no ray queries has no sampled shadows, and the lights past the first 4 that cast are unshadowed. Sampled shadows
 darken the diffuse and specular light of a surface's base layer: the sheen, clearcoat and transmission terms, and the lights of a document's
 Phong materials, are not shadowed by them. The rays of the sampled shadows meet the thinned copies of alpha-masked meshes (:ref:`vulkan-foliage-rays`).
 
@@ -560,15 +559,20 @@ its longest side into one light for each width of it, at most 16, which share th
 larger of a part's length and the shape's greatest width. The light's attenuation floor is the square of twice the radius: a point nearer
 the light than that is lit as if it were that far off, so the lights of a strip do not show as spots on a surface beside it. A point is
 lit from the distance ``d`` less three quarters of the shape's smallest extent, its attenuation ``1 / (d - r)^2``, since a body is nearer a point
-that faces it than its centre is. A block 0.4 by 1 by 0.4 m, a metre from a white wall, lights the wall with its lamps to 0.89 of what the
-traced bounce light of the block gives it (``rayTracedGI`` with ``emissiveLights`` off), and the rule that the wall is lit once, not
-twice, holds to 15 per cent; a thin tube is shifted by a few centimetres at most. The soft shadow rays of the lamps take about 8 per
-cent of that light from the wall beside the block, so the same lamps with ``rayTracedShadows`` off give 0.96 of it.
+that faces it than its centre is. A block 0.4 by 1 by 0.4 m over a white floor, a metre from a white wall, lights the wall with its lamps
+directly to 0.8 of what the traced bounce light of the block gives it (``rayTracedGI`` with ``emissiveLights`` off), and to 1.2 of it with
+the bounce light the lamps make, where lit twice it would be 1.8; a thin tube is shifted by a few centimetres at most. The block does not
+shadow its own lamps, so ``rayTracedShadows`` takes none of that light.
 A light's reach for the tile lists is its ``range``: where that is set from the inverse-square distance at which the light falls to a
 cutoff, it needs ``NEAR`` of the smallest extent (``webgpuemitters.Emitters.near``) added, since the attenuation is ``1 / (d - r)^2``.
 
 Where ``rayTracedShadows`` is on, the lights are sampled lights (:ref:`vulkan-sampled-shadows`) with soft traced shadows, each ray aimed at
-a point of its light's source. Without it the lights cast no shadow. A shape held by the static store lights from the store's columns of
+a point of its light's source. Without it the lights cast no shadow. A glowing shape is placed in the ray scene without the instance-mask bits
+of the casters that do not glow (``webgpurays.DARK_CASTS`` and ``THINNED_DARK_CASTS``), and its lights are marked in the light buffer
+(``LightRecord.glowing``, the ``webgpulights.GLOWS`` flag of the fourth float of the position). The shadow rays toward such a light are
+traced with those bits alone and go the whole way to it, so the shape does not shadow its own light, and every other caster shadows it
+however near the light it is: the can around a small glowing quad keeps the quad's light inside it. A glowing shape does not shadow the
+lights of other glowing shapes either; it shadows the scene's own lights. A shape held by the static store lights from the store's columns of
 places, boxes and materials, which are made into lights again only when a shape is held, moved or changed; the other opaque meshes of the
 frame, the moving ones, are looked at once a frame. A frame with the option off does neither.
 
@@ -580,6 +584,44 @@ Limits:
   its intensity.
 * A skinned, waved, transparent or crowd shape lights nothing.
 * The lights count with the scene's: a frame with 8 lights and a glowing sign has more than 8, and is tiled.
+
+.. _gl-emissive-lights:
+
+Emissive lights on desktop GL
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The GL renderer takes the same option (``Context(emissiveLights=True)``, ``OPENGLCONTEXT_EMISSIVE_LIGHTS=1``) and the same threshold.
+Its pass makes the lights of the glowing shapes into light nodes (``OpenGLContext.passes.glowlights``), under a group it walks beside the
+scene, so they take light slots or the clustered lights (:ref:`many-lights`) and zones' masks as the scene's own lights do. A light
+placed by ``webgpuemitters.emitters_of`` that faces one way is a ``SpotLight`` along that way with ``cutOffAngle`` of a right angle and
+``beamWidth`` 0 that is marked as facing: the lit shader gives it the cosine to its direction in place of a cone's squared ramp, as
+the Vulkan pass gives its facing lights. One that lights every way is a ``PointLight``. Each has the
+emissive colour scaled to a brightest channel of 1, an ``intensity`` of that channel times the light's area, an ``attenuation`` of
+``(d - near)^2``, the same floor as on Vulkan, and a ``radius`` of the light's reach.
+
+A floor under a glowing panel, and a wall beside it about 54 degrees off its axis, are lit on GL to within 25 per cent of what the
+Vulkan pass gives them (``tests/unit/test_glow_lights.py``).
+
+The shapes that glow are found again when a path is added or removed or a shape's state changes; between those, only their world
+matrices are read each frame, and the light nodes are made again where one moved. With ``sceneProbeGrid`` on, the grid's captures leave
+out the glow of the shapes that have lights (:ref:`probegrid-scene`).
+
+The lights cast shadows, with the shape a light is made from left out of its shadow map, since the light sits inside it, and so are
+the shapes whose material has a transmission or a transparency above 0: a window's glass lets its light through, as the rays of the
+Vulkan pass pass through it. Every other shape casts, however near the light it is, as on Vulkan. The Vulkan pass leaves every glowing
+shape out of the shadows of the glowing shapes' lights, where GL leaves out only the shape a light is made from, so on Vulkan one glowing
+shape does not shadow another's light. A light's
+shadow map is read at ``shadowSourceReads`` points (32 by default, :ref:`shadows`) across a disc of its source's radius about each surface it lights, so a window or a ceiling panel
+casts a soft shadow, as the many rays of the Vulkan pass give it. The disc is turned by a different angle at each pixel, so an
+occluder finer than the gap between the reads, such as a blind's slats, shows as fine grain in the light and not as stripes. They are
+listed after the scene's own lights, the most intense first, so where a frame has more lights that cast than shadow maps (at most 4 on
+GL, :ref:`shadows`), the scene's lights and the brightest glowing shapes have them.
+
+Limits on GL:
+
+* A light past the shadow maps casts no shadow, and lights what is behind a wall from it.
+* A shape's material is read for its emissive colour and strength, not its emissive texture.
+* A blended shape, and geometry with no triangles, has no lights.
 
 .. _vulkan-distant-lights:
 
@@ -658,6 +700,12 @@ the log says why once.
 The rays, the roughness limit (``ssrMaxRoughness``) and the filter are those of
 the screen-space reflections: one ray a pixel at half resolution. What differs
 is what a ray finds.
+
+A planar mirror (:doc:`reflections`) is reflected by the trace as well, and is
+drawn no mirror view: the trace's hits have the frame's bounce light, which a
+mirror view drawn with the raster pass has not. Water keeps its mirror view
+unless it is traced itself (:ref:`water-traced`). A mirror rougher than
+``ssrMaxRoughness`` shows the environment probe.
 
 * A hit that was on the screen a frame ago takes the colour it had there.
 * Any other hit is shaded where the ray meets it: the material's base colour,
@@ -1163,7 +1211,8 @@ The rays, those of the irradiance cache and the shadow rays of what they hit mee
    * - ``rayTracedGIReference`` (``OPENGLCONTEXT_RAY_GI_REFERENCE``)
      - 0
      - From 1 to 16, the bounce light is a path trace of that many surface hits for each ray, lit by the frame's lights and the surfaces'
-       emission, with no cache and no frame before it, and every pixel is traced every frame. It is what the bounce light as it is drawn is
+       emission, with no cache and no frame before it, and every pixel is traced every frame. Each hit traces a shadow ray toward every
+       light that casts, the lights with a sampled shadow among them, as the cache's hits do. It is what the bounce light as it is drawn is
        measured against (``tests/unit/test_vulkan_ray_gi_sponza.py``); with 16 rays and a range of 1,000 it settles to the light of
        the scene within the noise that remains. 0 draws the bounce light.
 

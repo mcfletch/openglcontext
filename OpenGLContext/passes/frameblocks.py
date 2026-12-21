@@ -99,11 +99,13 @@ def set_light(
     attenuation: Sequence[float] = (1.0, 0.0, 0.0), intensity: float = 1.0,
     beam_width: float = 1.57, cutoff_angle: float = 0.785, light_range: float = 0.0,
     light_radius: float = 0.0, attenuation_floor: float = 1.0, ambient_intensity: float = 0.0,
-    before: Before = None,
+    facing: bool = False, before: Before = None,
 ) -> None:
     """Write light slot ``index`` into the ``LightBlock`` and commit it.
 
-    ``light_type`` is ``'off'``, ``'directional'``, ``'point'`` or ``'spot'``.  A slot past
+    ``light_type`` is ``'off'``, ``'directional'``, ``'point'`` or ``'spot'``.  A ``facing``
+    spot light falls off with the cosine of the angle from its direction, as a glowing panel's
+    light does, in place of the cone's ramp.  A slot past
     :data:`~OpenGLContext.render.blocks.MAX_LIGHTS` is left alone.  Inside :func:`writing_lights`
     the slot is written to the values and not committed.
     """
@@ -122,6 +124,7 @@ def set_light(
     state.set('lightCutOffAngle[%d]' % index, float(cutoff_angle))
     state.set('lightIntensity[%d]' % index, float(intensity))
     state.set('lightAmbientIntensity[%d]' % index, float(ambient_intensity))
+    state.set('lightFacing[%d]' % index, 1.0 if facing else 0.0)
     if not _lights_held:
         state.commit(before)
 
@@ -243,6 +246,6 @@ class SharedLights:
                   attenuation: Sequence[float] = (1.0, 0.0, 0.0), intensity: float = 1.0,
                   beam_width: float = 1.57, cutoff_angle: float = 0.785, light_range: float = 0.0,
                   light_radius: float = 0.0, attenuation_floor: float = 1.0,
-                  ambient_intensity: float = 0.0, program: Optional[int] = None) -> None:
+                  ambient_intensity: float = 0.0, facing: bool = False, program: Optional[int] = None) -> None:
         set_light(index, light_type, color, position, direction, attenuation, intensity, beam_width,
-                  cutoff_angle, light_range, light_radius, attenuation_floor, ambient_intensity)
+                  cutoff_angle, light_range, light_radius, attenuation_floor, ambient_intensity, facing)

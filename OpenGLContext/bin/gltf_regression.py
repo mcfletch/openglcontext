@@ -101,6 +101,10 @@ RAY_OPTIONS: dict[str, str] = {
     'OPENGLCONTEXT_RAY_SHADOWS': '1', 'OPENGLCONTEXT_RAY_REFLECTIONS': '1',
     'OPENGLCONTEXT_RAY_GI': '1', 'OPENGLCONTEXT_EMISSIVE_LIGHTS': '1',
 }
+#: The frames the ray-traced view is drawn before it is captured, at least.  Its rays are chosen by frame number and its bounce
+#: light takes 400 frames to settle after the ray scene is built, so the count is above both together: every run then reads the
+#: same frame, however many the build took.
+RAY_FRAMES = 600
 
 
 def baseline_root_for(root: str, api: str | None, rays: bool = False) -> str:
@@ -275,6 +279,8 @@ def render_view(spec: gltf_demos.SceneSpec, camera: int | None, model: str, out:
     an ``error`` where it failed (:func:`renderregression.render_failure`).
     `rays` draws the ray-traced view, with ``RAY_OPTIONS``."""
     w, h = size
+    if rays:
+        frames, delay = max(frames, RAY_FRAMES), 0.0
     common = ['--no-physics', '--capture', out,
               '--frames', str(frames), '--capture-delay', repr(delay),
               '--size', '%dx%d' % (w, h), '--background', spec.capture_background]
@@ -308,6 +314,8 @@ def render_view(spec: gltf_demos.SceneSpec, camera: int | None, model: str, out:
         args += ['--lights', spec.lights]
     if spec.sun_light:
         args.append('--sun-light')
+    for material in spec.mirrors:
+        args += ['--mirror', material]
 
     # Started from a *clean* rendering environment rather than from whatever
     # this process happens to be carrying: a baseline comparison whose result
@@ -319,9 +327,11 @@ def render_view(spec: gltf_demos.SceneSpec, camera: int | None, model: str, out:
     # A scene compared with a picture drawn with a known tone curve names it.
     if spec.tone_mapping:
         env['OPENGLCONTEXT_TONE_MAPPING'] = spec.tone_mapping
-    # Desktop GL has no traced bounce light; a scene that asks for it is lit by a probe grid over the scene instead.
+    # Desktop GL has no traced bounce light; a scene that asks for it is lit by a probe grid over the scene instead,
+    # and by the lights of its glowing surfaces as the traced view is.
     if spec.probe_grid and api in (None, 'gl'):
         env['OPENGLCONTEXT_SCENE_PROBE_GRID'] = '1'
+        env['OPENGLCONTEXT_EMISSIVE_LIGHTS'] = '1'
     if api is not None:
         # The graphics API the view is drawn with; Vulkan has a window system of its own, which draws with no window.
         env['OPENGLCONTEXT_API'] = api

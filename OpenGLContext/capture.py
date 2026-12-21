@@ -102,7 +102,8 @@ class SettleCapture:
     minimum frame count are satisfied, ``tick`` captures to ``path`` and returns True
     so the caller can quit. ``delay`` is a floor on time, ``min_frames`` a floor on
     frames -- whichever is longer wins. A context drawing with ``temporalAA`` is also waited on until
-    :meth:`~OpenGLContext.context.Context.framesToConverge` is 0.
+    :meth:`~OpenGLContext.context.Context.framesToConverge` is 0. Until the frame is taken the context's
+    :attr:`~OpenGLContext.context.Context.settlingCapture` is True.
     """
 
     def __init__(self, path: str, delay: float = 0.0, min_frames: int = 1,
@@ -121,6 +122,15 @@ class SettleCapture:
         self.ready: Optional[Callable[[], bool]] = None
         self.quiet_frames = 0
         self._quiet = 0
+        self._mark(True)
+
+    def _mark(self, waiting: bool) -> None:
+        """Set the context's :attr:`~OpenGLContext.context.Context.settlingCapture`, where it has a context that takes attributes"""
+        if self.context is not None:
+            try:
+                self.context.settlingCapture = waiting
+            except AttributeError:
+                pass
 
     def frames_still_wanted(self) -> int:
         """The frames the context says its resolve over time (``temporalAA``) still wants, and the shapes its pass has still to prepare, or 0.
@@ -156,4 +166,5 @@ class SettleCapture:
                  else read_back_buffer(self.hud_height, self.context))
         save_png(self.path, taken[0])
         self.done = True
+        self._mark(False)
         return True

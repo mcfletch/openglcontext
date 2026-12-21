@@ -237,6 +237,11 @@ Tagged on a material, every surface drawn with that material is a mirror, and
 the material shades the reflection: its colour tints it, its metalness and
 roughness weight it, its normal map breaks it up.
 
+A document with no tags has its mirrors named from outside it:
+:func:`~OpenGLContext.scenegraph.mirrorhooks.mark_mirrors` gives each material
+it names in a loaded scene's ``materials`` the reflector the tag would, and
+``oglc-view --mirror MATERIAL`` calls it (:ref:`viewer-lighting`).
+
 Tagged on an object (a glTF node), every surface of that object shows only its
 reflection, with the sky where it reflects nothing. The object's own
 materials are set aside for it alone: another object built from the same mesh
@@ -582,6 +587,8 @@ Limits
 
 - Flat surfaces only. A curved mirror, a chrome sphere or a car body reflects
   the probe.
+- On Vulkan with ``rayTracedReflections`` on, a mirror is reflected by the
+  trace and draws no view (:ref:`vulkan-ray-reflections`).
 - A mirror seen in a mirror shows its reflection a frame late. Chains of
   mirrors are followed ``reflectionBounces`` deep; past that a mirror
   reflects the probe.
@@ -593,9 +600,12 @@ Limits
 - Transparent shapes are not drawn into any reflection.
 - A ``Billboard`` faces the main camera in a reflection too, as it is turned
   once a frame, toward the first view.
-- Where a mirror reflects nothing, it shows the environment probe. The probe is
-  the scene's HDR or cubemap sky where it has one, and a procedural one
-  otherwise, which a VRML97 ``Background``'s colours do not change.
+- Where a mirror reflects nothing, it shows what any other surface would reflect
+  there: the environment probe, and the light of a lightmap or a probe grid
+  where the scene has one. The probe is the scene's HDR or cubemap sky where it
+  has one, and a procedural one otherwise, which a VRML97 ``Background``'s
+  colours do not change. A mirror shows its reflection with image-based light
+  switched off (``OPENGLCONTEXT_IBL=off``) as with it on.
 - Sixteen mirror views per submission; more cost another submission.
 - On WebGPU each mirror view is a pass of its own, as under ``sequential``: ``reflectionViews`` of 0 means 2. Water is drawn and
   is a mirror (:ref:`webgpu-mirrors`, :ref:`webgpu-water`).

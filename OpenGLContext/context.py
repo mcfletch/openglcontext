@@ -1079,6 +1079,10 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
 
     #: Frames a resolve over time still wants with the camera where it is; see :meth:`noteConvergence`.
     _framesToConverge = 0
+    #: True while a settled capture (:class:`~OpenGLContext.capture.SettleCapture`) waits for the frame to stop
+    #: changing: work spread over frames to hold the frame rate, a probe grid's captures among them, is then done at
+    #: its full rate, since the frames until the capture are drawn only to settle it.
+    settlingCapture: bool = False
 
     #: How many shapes the render pass left for a later frame to prepare; see :meth:`notePreparing`.
     _shapesPreparing = 0

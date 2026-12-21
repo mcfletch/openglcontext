@@ -295,6 +295,9 @@ def build_parser(prog: str = 'oglc-view') -> argparse.ArgumentParser:
     parser.add_argument('--sun-light', action='store_true',
                         help="light with the --environment panorama's sun as a directional light "
                              "that casts shadows, and the sky without it as the image-based light")
+    parser.add_argument('--mirror', dest='mirrors', action=_Accumulate, metavar='MATERIAL',
+                        help='make the flat surfaces of the glTF material named MATERIAL mirrors '
+                             'of the scene, as a "mirror" OGLC_hook on it would. Repeat for more')
     parser.add_argument('--exposure', type=float, metavar='SCALE',
                         help='draw a glTF scene at this camera exposure (a multiplier on its '
                              'light) in place of the one its light meter sets')

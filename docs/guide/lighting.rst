@@ -208,7 +208,8 @@ The rows set the attenuation to :math:`(r^2, -2r, 1)`, so the light falls as :ma
 nearer a point that faces it than its centre is. The floor is the square of twice the source radius, which keeps the lights of a strip from showing as spots on
 a nearby surface. The range is 1.25 times the distance at which the radiance falls to 1/128, which is the number the tile lists use for the
 light's reach. With ``rayTracedShadows`` on, each light is marked sampled and given a source radius, so a shadow ray goes to a random point of the
-source and the shadow is soft.
+source and the shadow is soft. Each row is marked as a glowing shape's light (``webgpulights.GLOWS`` in the fourth float of the position), whose shadow rays
+meet every caster but the glowing shapes.
 
 Limits: a shape is lit as its box, a flat shape emits a quarter of its area, and skinned, waved, transparent and crowd shapes light nothing. These lights count with
 the scene's own, so a scene of 8 lights and a glowing sign has more than 8 and is tiled. Tests: ``tests/unit/test_webgpu_emitters.py``, ``tests/unit/test_vulkan_lights.py``.
@@ -520,9 +521,10 @@ The ray itself is ``ray_to_light``:
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/_ray_shadow.slang, ray_to_light
 
-A shadow ray needs whether anything is in the way, and not what. ``RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH`` ends the traversal at the first hit. The instance mask ``1u`` selects the shapes that cast. A surface that
-faces away from the light is in its own shadow, so the ray is not traced unless the surface is translucent. A directional light's ray is ``REACH`` = 10,000 world units long. A point light's ray stops
-``SOURCE_CLEARANCE`` = 1.75 source radii short of the light, so that a glowing shape does not shadow its own light. A directional light has no angular size here, so its shadow has a hard edge.
+A shadow ray needs whether anything is in the way, and not what. ``RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH`` ends the traversal at the first hit. The instance mask ``1u`` selects the shapes that cast;
+toward a light made from a glowing shape, ``light_casts`` (``_frame.slang``) gives ``32u`` instead, the casters that do not glow (``webgpurays.DARK_CASTS``), so that the shape does not shadow its own light. A surface that
+faces away from the light is in its own shadow, so the ray is not traced unless the surface is translucent. A directional light's ray is ``REACH`` = 10,000 world units long. A point light's ray goes
+the whole way to the light, less twice the lift off the surface. A directional light has no angular size here, so its shadow has a hard edge.
 
 Which lights have rays
 ~~~~~~~~~~~~~~~~~~~~~~

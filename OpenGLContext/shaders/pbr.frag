@@ -401,6 +401,10 @@ uniform float alphaCutoff;         // the appearance's, for MASK
 // When true (bloom pass), emit LINEAR HDR: the tone map + sRGB encode move to the
 // bloom composite, so >1 emissive survives to bloom. Default false = tone-map here.
 uniform bool hdrOutput;
+// Where above 0, a material whose emissive colour times its strength reaches this in a channel shows no
+// glow: a probe grid's capture with emissiveLights on, whose lights (passes/glowlights.py) light the
+// surroundings of that shape directly. 0 draws every glow.
+uniform float glowCutoff;
 // A VRML97 or X3D document (OpenGLContext.passes.tonemapping): a Material and
 // an unlit appearance take the exposure and the tone curve, as X_ITE draws
 // them, and are lit in sRGB unless colorSpace is linear (DisplayBlock).
@@ -428,6 +432,9 @@ uniform float transmissionFactor;
 uniform bool  hasTransmissionBackdrop;
 uniform sampler2D transmissionTexture; // opaque backdrop (mipmapped)
 uniform float transmissionMaxLod;      // highest mip level of the backdrop
+// The depth of the transmissive shapes' back faces (passes/transmission.py), read
+// through the lightmap's sampler by a glass draw that samples no lightmap.
+uniform bool  hasTransmissionDepth;
 
 #if PBR_PLANAR_REFLECTION
 // The scene mirrored in this surface's plane: a tile of the reflection atlas,
@@ -599,6 +606,35 @@ uniform sampler2D emissiveTexture;
 // dynamic lights still apply on top of it.
 uniform sampler2D lightmapTexture;
 uniform float lightmapStrength;              // exposure of the baked levels
+
+#if USE_TRANSMISSION
+// The eye-space point at view position uv (0 to 1) whose window depth is depth,
+// through the projection the frame is drawn with (transmission.eye_point_from_depth).
+vec3 eyePointAtDepth(vec2 uv, float depth) {
+    vec2 ndc = uv * 2.0 - 1.0;
+    float zn = depth * 2.0 - 1.0;
+    float z = (projectionMatrix[3][2] - zn * projectionMatrix[3][3])
+            / (zn * projectionMatrix[2][3] - projectionMatrix[2][2]);
+    float w = projectionMatrix[2][3] * z + projectionMatrix[3][3];
+    return vec3((ndc.x * w - projectionMatrix[2][0] * z - projectionMatrix[3][0]) / projectionMatrix[0][0],
+                (ndc.y * w - projectionMatrix[2][1] * z - projectionMatrix[3][1]) / projectionMatrix[1][1],
+                z);
+}
+// KHR_materials_volume thickness as drawn: the declared thickness, or the distance
+// to the nearest back face behind this fragment where that is less
+// (transmission.measured_thickness). A pixel where no back face was recorded, a
+// recorded face nearer than the fragment and a back-facing fragment keep it.
+float measuredThickness(float declared) {
+    if (!gl_FrontFacing) return declared;
+    vec4 clip = projectionMatrix * vec4(vPosition, 1.0);
+    vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    float depth = textureLod(lightmapTexture, uv, 0.0).r;
+    if (depth >= 1.0) return declared;
+    vec3 back = eyePointAtDepth(uv, depth);
+    if (back.z >= vPosition.z) return declared;
+    return min(declared, distance(back, vPosition));
+}
+#endif
 #include "_lightmap_directional_inc.glsl"
 
 // The same baked solution, sampled for an object that has no lightmap because
@@ -752,6 +788,22 @@ vec3 planarReflected(vec3 probe, vec3 N, float rough) {
     return planarReflectance * mix(probe, mirrored.rgb / max(cameraExposure, 1e-6), mirrored.a);
 #else
     return probe;
+#endif
+}
+
+// The specular light a surface reflects, where ``surroundings`` is what it reflects of the environment,
+// a lightmap and the grids, and ``weight`` its split-sum reflectance. A mirror drawn with a probe reflects
+// the probe; one with a picture of the scene reflects the picture, and ``surroundings`` where the picture
+// has nothing; any other surface, ``surroundings``.
+vec3 mirrorReflected(vec3 surroundings, vec3 weight, vec3 N, float rough) {
+#if PBR_PLANAR_REFLECTION
+    if (hasMirrorProbe) { return mirrorProbeReflectance * mirrorProbeRadiance(N, rough) * weight; }
+    if (!hasPlanarReflection) { return surroundings; }
+    vec4 mirrored = planarSample(N, rough);
+    // The atlas holds colour already multiplied by the camera's exposure, which this term has yet to be.
+    return planarReflectance * mix(surroundings, mirrored.rgb / max(cameraExposure, 1e-6) * weight, mirrored.a);
+#else
+    return surroundings;
 #endif
 }
 
@@ -1203,6 +1255,7 @@ void shadeFragment() {
     if (hasVertexColor && bakedLightMode) ao *= vColor.a;
 
     vec3 emissive = emissiveFactor * emissiveStrength;   // KHR_materials_emissive_strength
+    if (glowCutoff > 0.0 && max(emissive.r, max(emissive.g, emissive.b)) >= glowCutoff) emissive = vec3(0.0);
     if (hasEmissive) emissive *= toLinear(texture(emissiveTexture, uvFor(CH_EMISSIVE)).rgb);
     // Light worked out when the world was built: added rather than
     // multiplied, so it is on the surface whatever the scene is doing, and
@@ -1369,6 +1422,9 @@ void shadeFragment() {
     if (hasThicknessMap) volumeThickness *= texture(thicknessMap, uvFor(CH_THICKNESS)).g;
 #endif
     volumeThickness *= vModelScale;               // local -> world units (model scale)
+#if USE_TRANSMISSION
+    if (hasTransmissionDepth && hasTransmissionBackdrop) volumeThickness = measuredThickness(volumeThickness);
+#endif
     vec3 volumeAttenuation = vec3(1.0);
     if (attenuationDistance > 0.0) {
         vec3 sigma = -log(clamp(attenuationColor, 1e-4, 1.0)) / attenuationDistance;
@@ -1411,6 +1467,7 @@ void shadeFragment() {
     vec3 LoDiffuse = vec3(0.0);
     vec3 LoSpecular = vec3(0.0);
     vec3 LoSheen = vec3(0.0);          // KHR_materials_sheen, accumulated separately
+    vec3 localLight = vec3(0.0);       // E / pi from the point and spot lights, which a probe grid's captures do not see
     float shadowWeight = 0.0;          // for debugView: the light facing the surface, and the part of it unshadowed
     float shadowSeen = 0.0;
 #if SHADOW_READS_EAGER
@@ -1437,6 +1494,7 @@ void shadeFragment() {
         if (slot >= 0 && (NdotL > 0.0 || diffuseTransFactorEff > 0.0)) shade = shadowOfLight(slot);
 #endif
         vec3 radianceBase = light.color * light.intensity * atten * shade;
+        if (light.kind != LIGHT_DIRECTIONAL) localLight += radianceBase * NdotL * INV_PI;
         if (debugView == 6) {
             float facing = dot(light.color * light.intensity * atten, vec3(0.2126, 0.7152, 0.0722)) * NdotL;
             shadowWeight += facing;
@@ -1587,11 +1645,10 @@ void shadeFragment() {
     ambDiffuse = envIrradiance(Nw) * albedo * (1.0 - metallic) * ao;
     // Only a surface that transmits diffuse light reads what arrives behind it.
     if (diffuseTransFactorEff > 0.0) irrBack = envIrradiance(-Nw);
+    vec2 ab = iblMode == 2 ? texture(brdfLUT, vec2(NdotV, roughness)).rg
+                           : envBRDFApprox(NdotV, roughness);
     if (iblMode != 0) {                // a probe (split-sum LUT) or the analytic sky
-        vec3 pre = planarReflected(
-            envRadiance(Rw, roughness) * mix(iblFill, 1.0, metallic), N, roughness);
-        vec2 ab = iblMode == 2 ? texture(brdfLUT, vec2(NdotV, roughness)).rg
-                               : envBRDFApprox(NdotV, roughness);
+        vec3 pre = envRadiance(Rw, roughness) * mix(iblFill, 1.0, metallic);
         iblSpecularWeight = F0 * ab.x + specF90 * ab.y;
         ambSpecular = pre * iblSpecularWeight * ao;
         if (retroEff > 0.0) {
@@ -1644,7 +1701,7 @@ void shadeFragment() {
     float gridSpecular = 1.0;
     if (gridLights) {
         vec3 gridDiffuse = probeGridCoverage(gridWorld) > 0.0 ? probeGridDiffuse(gridWorld, Nw) : vec3(0.0);
-        gridSpecular = probeGridNormalisationWith(gridWorld, gridDiffuse, envIrradiance(Nw));
+        gridSpecular = probeGridNormalisationWith(gridWorld, gridDiffuse, envIrradiance(Nw), localLight);
         ambSpecular *= gridSpecular;
         ambDiffuse = probeGridBlendWith(ambDiffuse, gridWorld, gridDiffuse, albedo * (1.0 - metallic) * ao);
         if (iblMode == 0) {
@@ -1652,6 +1709,10 @@ void shadeFragment() {
             ambSpecular += probeGridReflected(gridWorld, Rw) * (F0 * pgAB.x + specF90 * pgAB.y) * ao;
         }
     }
+    // A mirror reflects its picture of the scene in place of the reflection worked out above, whatever
+    // the environment is, and that reflection where the picture has nothing; the picture is radiance
+    // the scene was drawn with, which no grid's normalisation scales.
+    ambSpecular = mirrorReflected(ambSpecular, (F0 * ab.x + specF90 * ab.y) * ao, N, roughness);
     // Diffuse transmission gives up some reflected-diffuse energy to a back-lit lobe
     // fed by the environment behind the surface (the punctual back lobe is added in
     // the light loop above; this is its image-based counterpart).

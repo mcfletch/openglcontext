@@ -627,14 +627,14 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
     float reflection_roughness = roughness;
     float3 reflection_normal = n;
     float fill = frame.ibl.z;
+    float2 ab_table;
+    if (ibl_mode() > 1.5) {
+        ab_table = brdf_table.SampleLevel(environment_sampler, float2(n_dot_v, roughness), 0.0).rg;
+    } else {
+        ab_table = env_brdf_approx(n_dot_v, roughness);
+    }
     if (ibl_mode() > 0.5) {
-        float2 ab_table;
-        if (ibl_mode() > 1.5) {
-            ab_table = brdf_table.SampleLevel(environment_sampler, float2(n_dot_v, roughness), 0.0).rg;
-        } else {
-            ab_table = env_brdf_approx(n_dot_v, roughness);
-        }
-        float3 radiance = planar_reflected(input.eye, env_radiance(r_world, roughness) * lerp(fill, 1.0, metallic), n, roughness);
+        float3 radiance = env_radiance(r_world, roughness) * lerp(fill, 1.0, metallic);
         ibl_weight = f0 * ab_table.x + f90 * ab_table.y;
         reflection = radiance * ibl_weight * occlusion;
         if (retro > 0.0) {
@@ -662,6 +662,9 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
         reflection = reflection + grid_light * (f0 * grid_ab.x + f90 * grid_ab.y) * occlusion;
         irradiance_back = irradiance_back + grid_light;
     }
+    // A mirror reflects its picture of the scene in place of the reflection worked out above, whatever the environment is, and that
+    // reflection where the picture has nothing.
+    reflection = mirror_reflected(input.eye, reflection, (f0 * ab_table.x + f90 * ab_table.y) * occlusion, n, roughness);
     // The ambient light that the irradiance in front of the surface gives, and the share of it that the surface's layers pass: they are what
     // the bounce light replaces and multiplies.
     float3 ambient_front = ambient;
@@ -744,8 +747,12 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
     }
     float transmission = omitted(OMIT_TRANSMISSION) ? 0.0 : mapping.glass.x * transmission_texel.r;
     if (transmission > 0.0) {
+        // The declared thickness in world units: the draw's own scale, and the thickness map's share.  Glass that does not
+        // scatter light beneath its surface reads the back faces of the frame's glass where scattering glass reads the scatter buffer.
+        float thickness = mapping.glass.z * thickness_texel.g * mean_scale(surface.model_view);
+        if ((flags & 256u) == 0u && front) thickness = measured_thickness(thickness, input.eye);
         diffuse_term = lerp(diffuse_term, transmitted_light(
-            n, v, input.eye, albedo, roughness, f0, f90, n_dot_v, thickness_texel.g, surface), transmission);
+            n, v, input.eye, albedo, roughness, f0, f90, n_dot_v, thickness), transmission);
     }
     float3 emitted = surface.emissive.rgb * glow;
     // Light worked out when the world was built is added to the surface as emission.

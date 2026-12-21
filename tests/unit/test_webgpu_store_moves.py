@@ -346,10 +346,13 @@ def test_the_ray_parts_of_a_frame_are_the_entries_that_stand_still_by_their_coun
     stand_in = SimpleNamespace(mesh=Mesh(3, 0, 0), casts=True, tail=b'', mapping=None, resources=None)
     others = webgpupass._OthersKey()
     parts = webgpupass._ray_parts(entries, [], [(stand_in, place(2.0))], True, others)
-    assert parts.keys == [(entries[0], entries[0].serial), (entries[1], entries[1].serial), others]
+    assert parts.keys == [(entries[0], entries[0].serial, 0.0), (entries[1], entries[1].serial, 0.0), others]
+    # Which casters glow is read at the frame's lamp threshold, so another threshold is another part.
+    brighter = webgpupass._ray_parts(entries, [], [(stand_in, place(2.0))], True, others, threshold=0.5)
+    assert brighter.keys[:2] == [(entries[0], entries[0].serial, 0.5), (entries[1], entries[1].serial, 0.5)]
     assert [mesh for mesh, _world, *_rest in parts.casters(parts.keys[0])] == [entries[0].static.mesh]
     assert list(parts.casters(parts.keys[1])) == []
     [(mesh, world, seen)] = parts.seen(parts.keys[1])
     assert mesh is entries[1].static.mesh and world is entries[1].world and seen is entries[1].seen
-    assert [mesh for mesh, _world, _material in parts.casters(others)] == [stand_in.mesh]
+    assert [mesh for mesh, _world, *_rest in parts.casters(others)] == [stand_in.mesh]
     assert [material.tail for _mesh, _world, material in parts.seen(others)] == [b'']

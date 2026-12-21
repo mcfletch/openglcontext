@@ -521,8 +521,16 @@ class TestPrepareAndLoadSource:
         inst = _loading_inst()
         inst.source = '/models/Duck.glb'
         inst.adapter = gltf.GLTFAdapter()
-        monkeypatch.setattr(gltf, 'load_gltf_source', lambda src: 'SCENE:%s' % src)
-        assert inst.loadScene() == 'SCENE:/models/Duck.glb'
+        class Scene:
+            static = False
+
+            def mark_static(self):
+                self.static = True
+
+        loaded = Scene()
+        monkeypatch.setattr(gltf, 'load_gltf_source', lambda src: loaded)
+        assert inst.loadScene() is loaded
+        assert loaded.static
 
 
 def _settle(inst, timeout=5.0):

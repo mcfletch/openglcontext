@@ -141,6 +141,7 @@ class _Recapturing(_Pass):
         super().__init__(nodes)
         self.scene = None
         self.requested = []
+        self.cutoffs = []
         self.frames_asked = 0
         self.world = 0
         self._pathGeneration = 1
@@ -148,8 +149,9 @@ class _Recapturing(_Pass):
     def _frameCamera(self, frames):
         return np.zeros(3)
 
-    def requestMirrorProbe(self, point, size, depth=False, faces_per_serve=6):
+    def requestMirrorProbe(self, point, size, depth=False, faces_per_serve=6, glow_cutoff=0.0):
         self.requested.append(tuple(point))
+        self.cutoffs.append(glow_cutoff)
         return _Request()
 
     def _askForFrame(self):
@@ -215,3 +217,23 @@ def test_the_seconds_a_capture_took_set_how_many_the_next_frame_asks_for_of_the_
         flat.updateProbeGrids([])
         asked[laid] = len(flat.requested)
     assert asked == {True: 1, False: 4}
+
+
+def test_a_context_waiting_on_a_settled_capture_has_the_grid_the_pass_lays_out_captured_at_its_full_rate(units, served):
+    class Laid:
+        node = None
+
+    class Waiting:
+        settlingCapture = True
+
+    asked = {}
+    for settling in (True, False):
+        Waiting.settlingCapture = settling
+        grid = Laid.node = node(probesPerFrame=8)
+        flat = _Recapturing([grid])
+        flat._sceneGrid = Laid()
+        flat.context = Waiting()
+        flat._probeServeCost = probegridpass.probegridbake.CAPTURE_BUDGET * 4
+        flat.updateProbeGrids([])
+        asked[settling] = len(flat.requested)
+    assert asked == {True: 8, False: 1}

@@ -41,8 +41,8 @@ uint mask_channel(uint casting, uint index) {
 }
 
 // 1 where nothing that casts (webgpurays.CASTS) and passes its alpha test is between `light` and the point `eye` (eye space) lifted `lift` along
-// `normal`, 0 where something is.  What is within SOURCE_CLEARANCE source radii of the light does not shadow it, so that
-// an emissive shape does not shadow its own light.
+// `normal`, 0 where something is.  A ray toward the light of a glowing shape meets what casts and does not glow (light_casts), so that the
+// shape does not shadow its own light.
 // A surface facing away from the light is in the shadow of itself, unless `through` says the light reaches the far side of such a surface (it is
 // translucent): the ray then starts on that side.
 float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal, float lift, float reach, bool through = false, uint casts = 1u) {
@@ -55,7 +55,6 @@ float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal
         float3 away = light.position.xyz - eye;
         distance = length(away);
         toward = away / max(distance, 1e-4);
-        distance = max(distance - SOURCE_CLEARANCE * light.spot.w, 0.0);
     }
     // A surface facing away from the light is in the shadow of itself: the ray would meet the surface it starts on.
     if (dot(normal, toward) < -0.05) {
@@ -69,9 +68,9 @@ float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal
     ray.TMax = max(distance - 2.0 * lift, 0.0);
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | ALPHA_RAY_FLAGS> query;
 #ifdef THINNED_SHADOWS
-    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, THINNED_CASTS, ray);
+    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, light_casts(light, THINNED_CASTS), ray);
 #else
-    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, casts, ray);
+    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, light_casts(light, casts), ray);
 #endif
     proceed_masked(query);
     return query.CommittedStatus() == COMMITTED_NOTHING ? 1.0 : 0.0;

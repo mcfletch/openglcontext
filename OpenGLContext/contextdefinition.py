@@ -342,11 +342,12 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_RAY_OCCLUSION_SHARE
     rayTracedOcclusionShare = field.newField( "rayTracedOcclusionShare", _UnstoredInt32, 1,
                                               lambda: int(renderoptions.env_number('OPENGLCONTEXT_RAY_OCCLUSION_SHARE', 1)))
-    #: Light the surroundings of the shapes whose material glows, on api='vulkan'
-    #: and api='webgpu': a shape with an emissive colour (the factor times its
-    #: strength, in linear radiance) of at least emissiveLightThreshold in a
-    #: channel is given lights over its bounding box, which cast soft traced
-    #: shadows where rayTracedShadows is on and none otherwise. The shape is
+    #: Light the surroundings of the shapes whose material glows: a shape with
+    #: an emissive colour (the factor times its strength, in linear radiance)
+    #: of at least emissiveLightThreshold in a channel is given lights over its
+    #: bounding box. On api='vulkan' and api='webgpu' they cast soft traced
+    #: shadows where rayTracedShadows is on and none otherwise; on desktop GL
+    #: they are light nodes (passes/glowlights.py) with shadow maps. The shape is
     #: drawn as it is without the option.
     #: env: OPENGLCONTEXT_EMISSIVE_LIGHTS
     emissiveLights = field.newField( "emissiveLights", "SFBool", 1,
@@ -470,6 +471,12 @@ class ContextDefinition( node.Node ):
     layeredCubeShadows = field.newField(
         "layeredCubeShadows", "SFBool", 1,
         lambda: renderoptions.env_flag('OPENGLCONTEXT_LAYERED_CUBE_SHADOWS', True))
+    #: How many times a point light's shadow map is read, per surface point, across the
+    #: source of a light that has a size (the lights made from glowing surfaces,
+    #: ``emissiveLights``): 4 to 32, in fours. Fewer is faster and grainier
+    #: (env: OPENGLCONTEXT_SHADOW_SOURCE_READS).
+    shadowSourceReads = field.newField( "shadowSourceReads", "SFInt32", 1,
+                                        lambda: int(renderoptions.env_number('OPENGLCONTEXT_SHADOW_SOURCE_READS', 32, integer=True)))
     #: The headlight, a white directional light along the view, where the scene
     #: binds no NavigationInfo: ``auto`` gives a VRML97 or X3D document one (X3D's
     #: default NavigationInfo) and a scene built in code one where it has no
@@ -897,6 +904,8 @@ class ContextDefinition( node.Node ):
         'shadowFarInterval': {'label': 'Far shadow interval', 'minimum': 1,
                               'maximum': 4, 'step': 1},
         'layeredCubeShadows': {'label': 'Point shadows in one pass'},
+        'shadowSourceReads': {'label': 'Area light shadow reads', 'minimum': 4,
+                              'maximum': 32, 'step': 4},
         'maximumLights': {'label': 'Lights', 'minimum': 0, 'maximum': MAX_SHADED_LIGHTS,
                           'step': 4},
         'bloom': {'label': 'Bloom'},
@@ -1015,7 +1024,7 @@ class ContextDefinition( node.Node ):
     #: should read: the expensive things first, the diagnostics last.
     RENDERING_FIELDS = (
         'shadows', 'shadowsSoft', 'shadowCascades', 'shadowDistance', 'shadowFarInterval', 'layeredCubeShadows',
-        'maximumLights',
+        'shadowSourceReads', 'maximumLights',
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
