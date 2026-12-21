@@ -3450,7 +3450,7 @@ class WebGPUPass:
         planned.steps = self.plan_steps(solid, glass, blended)
         planned.part = part
         planned.fill = fill is not None
-        planned.clear = self.solid_background(walked, planned.clear)
+        planned.clear = self.solid_background(walked, planned.clear, shown, bloom)
         planned.model_view = model_view
         planned.projection = projection
         planned.draws_of_shapes = [each for each in draws if not each.shadow_only]
@@ -4593,13 +4593,19 @@ class WebGPUPass:
         return draws
 
     @staticmethod
-    def solid_background(walked: Any, default: tuple[float, ...]) -> tuple[float, ...]:
-        """The colour the frame is cleared to: a bound SimpleBackground's ``color``, else ``default``."""
+    def solid_background(walked: Any, default: tuple[float, ...], shown: Optional[tonemapping.Display] = None,
+                         hdr: bool = False) -> tuple[float, ...]:
+        """The colour the frame is cleared to: a bound SimpleBackground's ``color``, else ``default``.
+
+        A frame drawn as linear HDR (``hdr``) is cleared to the linear colour that ``shown``'s curve and encoding turn into ``color``.
+        """
         path = binding.current_path([p for _n, p in walked.backgrounds])
         node = None if path is None else path[-1]
         colour = getattr(node, 'color', None)
         if colour is None or hasattr(node, 'buildSphere') or hasattr(node, 'hasImages') or hasattr(node, '_equirect'):
             return default
+        if hdr and shown is not None:
+            colour = tonemapping.displayed_to_hdr(colour, shown)
         return (float(colour[0]), float(colour[1]), float(colour[2]), 1.0)
 
     @staticmethod
