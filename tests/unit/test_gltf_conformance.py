@@ -267,7 +267,7 @@ def test_a_view_is_given_longer_than_its_render(request):
 def _viewer_backend():
     """The window system the viewer draws a desktop GL view with: the offscreen one where the suite runs with no window
     (``OPENGLCONTEXT_TEST_WINDOWING=offscreen``), GLFW otherwise"""
-    return 'egl' if glcontext.windowing() == 'offscreen' else 'glfw'
+    return glcontext.offscreen_backend() if glcontext.windowing() == 'offscreen' else 'glfw'
 
 
 @pytest.mark.parametrize("spec,camera", _GL_VIEWS)
