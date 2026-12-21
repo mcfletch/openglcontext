@@ -79,7 +79,10 @@ Sampled sample_at(float2 clip) {
     // The lights that are traced, from the block's record (light_select.slang): the two strongest and one chosen among the others.
     uint at = (uint(clip.y) * uint(sample_view.sizes.z) + uint(clip.x)) * RECORD_WORDS + AT_SAMPLED;
     float weights = asfloat(selection_records[at + 6u]);
-    if (weights <= 0.0) return result;
+    if (weights <= 0.0) {
+        result.visibility.a = 0.0;
+        return result;
+    }
     float3 total = float3(asfloat(selection_records[at + 8u]), asfloat(selection_records[at + 9u]), asfloat(selection_records[at + 10u]));
     float rest = asfloat(selection_records[at + 7u]);
     float top_weight[SAMPLED_TOP] = { asfloat(selection_records[at + 2u]), asfloat(selection_records[at + 3u]) };
@@ -105,6 +108,7 @@ Sampled sample_at(float2 clip) {
         if (top_index[t] != NONE && view_light(top_index[t]).spot.w > 0.0) amplitude += (top_weight[t] / weights) * (top_weight[t] / weights);
     }
     result.normal.a = 0.5 * sqrt(amplitude);
+    if (!any(total > float3(1e-6))) result.visibility.a = 0.0;
     result.visibility.rgb = select(total > float3(1e-6), clamp(float3(1.0) - blocked / max(total, float3(1e-6)), 0.0, 1.0), float3(1.0));
     return result;
 }
