@@ -99,6 +99,7 @@ class TestTheReadOrderChoice:
     def test_the_pass_gives_its_program_the_order_the_definition_names(self, choice, order):
         class Host:
             contextDefinition = ContextDefinition(shadowReads=choice)
+            shadow_soft = False
         program = pbrpass.PBRShaderProgram()
         shadowmixin.ShadowMapMixin.prepareShadowReads(Host(), program)
         assert program.shadow_reads == order

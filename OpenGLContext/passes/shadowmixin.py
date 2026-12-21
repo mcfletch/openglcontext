@@ -287,10 +287,13 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         pipeline: Any
 
     def prepareShadowReads(self, shader: Any) -> None:
-        """Have the lit programs read shadow maps in the order the context's ``shadowReads`` names, where that changes how they are compiled
+        """Have the lit programs read shadow maps in the order the context's ``shadowReads`` names, and hold the code of soft shadows while the context asks for them
 
-        Called before the frame's programs are compiled.
+        Both change how the programs are compiled. Called before the frame's programs are compiled.
         """
+        soft = getattr(shader, 'set_soft_shadows', None)
+        if soft is not None:
+            soft(self.shadow_soft)
         ask = getattr(shader, 'set_shadow_reads', None)
         if ask is None:
             return

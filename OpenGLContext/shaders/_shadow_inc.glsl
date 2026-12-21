@@ -119,6 +119,12 @@ vec3 shadowSamplePos() {
     return SHADOW_POSITION + (SHADOW_FRONT_FACING ? N : -N) * shadowNormalOffset;
 }
 
+// 1 holds the code of soft shadows: the blocker search over the raw depth and the filter that widens with the penumbra. The including
+// shader names 0 where the frame has none, which leaves one 3x3 kernel; the lit program of the engine does.
+#ifndef SHADOW_SOFT_CODE
+#define SHADOW_SOFT_CODE 1
+#endif
+
 // 1 writes the 3x3 kernel (the hard shadow's) as straight-line fetches; 0 leaves it to the loop.
 #ifndef PCF_UNROLL_3X3
 #define PCF_UNROLL_3X3 1
@@ -130,6 +136,7 @@ vec3 shadowSamplePos() {
 // only a soft (PCSS) shadow widens to 5x5 (25). The sample spacing is set
 // so the kernel still spans +/- radiusTexels either way, so a wider penumbra
 // stays soft without paying for taps a hard edge doesn't need.
+#if SHADOW_SOFT_CODE
 float pcfArray(vec2 uv, float layer, float ref, float radiusTexels) {
     int r = int(clamp(ceil(radiusTexels * 0.5), 1.0, float(PCF_MAX_RADIUS)));  // 1->3x3, 2->5x5
     float spacing = radiusTexels / float(r);
@@ -156,7 +163,20 @@ float pcfArray(vec2 uv, float layer, float ref, float radiusTexels) {
     }
     return sum / cnt;
 }
+#else
+// Without the code of soft shadows every kernel is 3x3.
+float pcfArray(vec2 uv, float layer, float ref, float radiusTexels) {
+    float sum = 0.0;
+    for (int x = -1; x <= 1; x++) {
+        sum += texture(shadowArray, vec4(uv + vec2(x, -1) * radiusTexels * shadowTexel, layer, ref));
+        sum += texture(shadowArray, vec4(uv + vec2(x, 0) * radiusTexels * shadowTexel, layer, ref));
+        sum += texture(shadowArray, vec4(uv + vec2(x, 1) * radiusTexels * shadowTexel, layer, ref));
+    }
+    return sum / 9.0;
+}
+#endif
 
+#if SHADOW_SOFT_CODE
 // PCSS blocker search on the raw (non-comparison) view. Returns -1 if no blockers.
 float blockerSearch(vec2 uv, float layer, float receiver, float bias) {
     float searchTexels = max(2.0, shadowLightSize * PCSS_SEARCH_SCALE);
@@ -170,6 +190,7 @@ float blockerSearch(vec2 uv, float layer, float receiver, float bias) {
     }
     return count > 0.0 ? sum / count : -1.0;
 }
+#endif
 
 // --- Spot and directional lights: one layer of the depth array -----------------
 // Whether light-clip position `lc` falls inside its map.
@@ -216,6 +237,7 @@ float mapFactor(int slot, bool directional) {
     // A directional light has no finite size or blocker distance to drive a penumbra, so its soft kernel is a
     // fixed radius; a spot light's grows with the blocker's distance (PCSS: contact hardening). A hard shadow of
     // either is the 3x3 kernel.
+#if SHADOW_SOFT_CODE
     float radius = directional ? (shadowSoft == 1 ? 4.0 : 1.0) : 2.0;
     if (!directional && shadowSoft == 1) {
         float blocker = blockerSearch(p.xy, layer, p.z, bias);
@@ -224,6 +246,9 @@ float mapFactor(int slot, bool directional) {
         radius = clamp(3.0 + penumbra * shadowLightSize * PCSS_PENUMBRA_SCALE,
                        3.0, PCF_MAX_RADIUS_TEXELS);
     }
+#else
+    float radius = directional ? 1.0 : 2.0;
+#endif
     float lit = pcfArray(p.xy, layer, ref, radius);
     if (directional) {
         vec2 fade = cascadeFade[slot];

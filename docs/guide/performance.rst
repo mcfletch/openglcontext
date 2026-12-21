@@ -1342,6 +1342,7 @@ loops, spills, fills and sends of the widest.
 
 Code that a frame does not use is code of every pixel's register allocation, so a part of the program that a draw does not ask for is a part left out of its program, not a branch on a uniform. The debug views
 (:ref:`debug-view`) and the texture layers (``texture-layers``) are compiled in only for the draws that use them, and the loops over a light's shadow cascades and over the shadow slots take their bounds from uniforms.
+The blocker search and the wide filter of soft shadows are compiled in only while ``shadowsSoft`` is on; the programs of a frame with hard shadows read one 3 by 3 kernel, and changing the option compiles the programs again. ``scripts/shader_cost.py --soft`` sizes the program with them.
 
 References
 ----------

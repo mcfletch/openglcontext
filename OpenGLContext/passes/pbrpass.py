@@ -791,6 +791,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
                    '#define CLUSTERED_LIGHTS %d' % (1 if self.clustered else 0),
                    '#define SHADOW_READS_EAGER %d' % (1 if self.shadow_reads == 'eager' else 0),
                    '#define PBR_DEBUG_VIEWS %d' % (1 if self.debug_views else 0),
+                   '#define SHADOW_SOFT_CODE %d' % (1 if self.soft_shadows else 0),
                    '#define USE_TEXTURE_LAYERS %d' % (1 if wants('texture-layers') else 0),
                    '#define MAX_ZONE_LAYERS %d' % (MAX_ZONE_LAYERS,)]
         if wanted is not None:
@@ -920,6 +921,24 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         if order == self.shadow_reads:
             return False
         self.shadow_reads = order
+        if self._compiled:
+            self.release()
+        self.variants_version += 1
+        return True
+
+    #: Whether the lit programs hold the code of soft shadows: the blocker search and the filter that widens with the penumbra. A program
+    #: is compiled one way or the other; a hard shadow is the same frame either way.
+    soft_shadows: bool = False
+
+    def set_soft_shadows(self, wanted: bool) -> bool:
+        """Have the lit programs hold the code of soft shadows, or not, from the next draw; True where that changed them.
+
+        The programs are deleted and compile again on first use.
+        """
+        wanted = bool(wanted)
+        if wanted == self.soft_shadows:
+            return False
+        self.soft_shadows = wanted
         if self._compiled:
             self.release()
         self.variants_version += 1
