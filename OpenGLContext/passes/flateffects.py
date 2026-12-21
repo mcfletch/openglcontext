@@ -867,6 +867,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         screen_space = False
         if self.supports_bloom:
             driver = self.temporalDriver()
+            driver.govern_by_ladder(self, bool(getattr(self.context, 'renderingForCapture', False) or getattr(self.context, 'recording', False)))
             driver.configure(self)
             temporal = driver.wanted
             screen_space = self.screenSpaceWanted()

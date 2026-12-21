@@ -188,6 +188,9 @@ On an ``api='vulkan'`` context with ``qualityLadder`` on, the ladder's controlle
 lowers other settings before the scale (:ref:`vulkan-quality-ladder`). The scale follows the frame time there without
 ``dynamicResolution`` being on, unless it is assigned or named in the environment.
 
+An OpenGL context with ``qualityLadder`` on moves the scale the same way, from the world's GPU time, aimed at ``qualityTarget`` where
+that is set and at 15 milliseconds otherwise. A frame read back for a capture or a recording is drawn at ``renderScale``.
+
 Drawing on demand
 ~~~~~~~~~~~~~~~~~
 
