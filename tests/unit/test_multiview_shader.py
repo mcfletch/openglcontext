@@ -33,8 +33,16 @@ class TestWhatTheVertexStageHandsOn:
         assert found['vObjectId'].flat and not found['vNormal'].flat
 
     def test_the_pbr_outputs_include_the_eye_position(self):
-        names = [v.name for v in shadersource.vertex_outputs(PBR_VERTEX)]
+        names = [v.name for v in shadersource.vertex_outputs(PBR_VERTEX, shadersource.SHARED_DRAW_DEFINES)]
         assert 'vPosition' in names and 'vMaterialIndex' in names
+        assert 'vLitOnNormal' not in names
+
+    def test_a_branch_the_defines_decide_against_declares_nothing(self):
+        source = ('#version 330 core\nout vec3 vPosition;\n#ifndef LIT\n#define LIT 0\n#endif\n'
+                  '#ifdef SHARED\n#undef LIT\n#define LIT 0\n#endif\n#if LIT\nout vec3 vLit;\n#else\nout vec3 vPlain;\n#endif\n')
+        assert [v.name for v in shadersource.vertex_outputs(source, ['SHARED'])] == ['vPosition', 'vPlain']
+        with pytest.raises(ValueError, match='vLit'):
+            shadersource.vertex_outputs(source)
 
     def test_several_outputs_declared_on_one_line_are_each_found(self):
         source = ('#version 330 core\n'
