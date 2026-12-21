@@ -39,15 +39,14 @@ def _prog(monkeypatch):
     sp.SHADOW_ARRAY_RAW_UNIT = 5
     sp.SHADOW_CUBE_BASE = 6
     counts = {'use': 0, 'sampler': 0, 'getint': 0}
-    monkeypatch.setattr(shaderpass, 'glUseProgram',
-                        lambda _p: counts.__setitem__('use', counts['use'] + 1),
-                        raising=False)
     monkeypatch.setattr(shaderpass, 'glGetIntegerv',
                         lambda *_a: counts.__setitem__('getint', counts['getint'] + 1) or 999,
                         raising=False)
     sp._set_uniform1i = lambda *_a, **_k: counts.__setitem__('sampler', counts['sampler'] + 1)
     if hasattr(sp, 'begin_frame'):
         sp.begin_frame()
+    # begin_frame gives the program the backend's own bind; the count stands in for it.
+    sp.__dict__['_use_program'] = lambda _p: counts.__setitem__('use', counts['use'] + 1)
     return sp, counts
 
 
