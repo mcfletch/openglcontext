@@ -1172,6 +1172,13 @@ void shadeFragment() {
     }
 #endif
 
+#if SHADOW_READS_EAGER
+    // Every slot's shadow map is read here, before the material's maps and the lobes are worked out: a shadow depends on the position
+    // and the geometric normal alone, the reads are in flight while the rest of the fragment is shaded, and the lookup is made while few
+    // other values are live.
+    float lightShadow[MAX_LIGHTS];
+    resolveShadows(lightShadow);
+#endif
     float metallic = metallicFactor;
     float roughness = roughnessFactor;
     if (specGlossMode) {
@@ -1412,11 +1419,6 @@ void shadeFragment() {
     vec3 LoSheen = vec3(0.0);          // KHR_materials_sheen, accumulated separately
     float shadowWeight = 0.0;          // for debugView: the light facing the surface, and the part of it unshadowed
     float shadowSeen = 0.0;
-#if SHADOW_READS_EAGER
-    // Every slot's shadow map is read before the walk, so the reads are in flight while the lights are summed.
-    float lightShadow[MAX_LIGHTS];
-    resolveShadows(lightShadow);
-#endif
     LightWalk walk = walkLights(vPosition);
     for (int n = 0; n < walk.count; n++) {
         SceneLight light;

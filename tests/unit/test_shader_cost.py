@@ -188,6 +188,18 @@ class TestTheGBufferIsClearedAtTheEnd:
         assert body.count('gbufferWritten = true;') == 2
 
 
+class TestEagerShadowsAreReadBeforeTheMaterial:
+    """A shadow depends on the position and the geometric normal; read first, its lookup is made while few values are live."""
+
+    def test_the_slots_are_resolved_before_the_maps_and_the_lobes(self, cost):
+        source = cost.lit_source(cost.VARIANTS['plain'], eager=True)
+        body = source[source.index('void shadeFragment()'):source.index('void main()')]
+        assert body.count('resolveShadows(lightShadow);') == 1
+        assert body.index('resolveShadows(lightShadow);') < body.index('float roughness = roughnessFactor;\n    if (specGlossMode) {')
+        assert body.index('resolveShadows(lightShadow);') < body.index('LightWalk walk')
+        assert body.index('if (alphaMode == 1 && alpha < alphaCutoff) discard;') < body.index('resolveShadows(lightShadow);')
+
+
 class TestFogIsWorkedOutOnce:
     """The distance's fog equation is one call however many places the fog is laid over the colour."""
 
