@@ -3450,6 +3450,7 @@ class WebGPUPass:
         planned.steps = self.plan_steps(solid, glass, blended)
         planned.part = part
         planned.fill = fill is not None
+        planned.clear = self.solid_background(walked, planned.clear)
         planned.model_view = model_view
         planned.projection = projection
         planned.draws_of_shapes = [each for each in draws if not each.shadow_only]
@@ -4590,6 +4591,16 @@ class WebGPUPass:
                 and not hasattr(node, '_equirect'):
             self.note('background:%s' % type(node).__name__, '%s is not drawn on WebGPU' % type(node).__name__)
         return draws
+
+    @staticmethod
+    def solid_background(walked: Any, default: tuple[float, ...]) -> tuple[float, ...]:
+        """The colour the frame is cleared to: a bound SimpleBackground's ``color``, else ``default``."""
+        path = binding.current_path([p for _n, p in walked.backgrounds])
+        node = None if path is None else path[-1]
+        colour = getattr(node, 'color', None)
+        if colour is None or hasattr(node, 'buildSphere') or hasattr(node, 'hasImages') or hasattr(node, '_equirect'):
+            return default
+        return (float(colour[0]), float(colour[1]), float(colour[2]), 1.0)
 
     @staticmethod
     def background_opacity(node: Any) -> float:
