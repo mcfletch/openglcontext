@@ -110,6 +110,13 @@ def required():
         pytest.skip(reason)
 
 
+def required_software():
+    """Skip where there is no software Vulkan device, for a test that creates one by name."""
+    reason = software_unavailable('vulkan')
+    if reason:
+        pytest.skip(reason)
+
+
 @pytest.fixture(scope='module', params=VULKAN_MEMORY, ids=vulkan_memory_id)
 def shared(request):
     if not (shutil.which('glslangValidator') or shutil.which('glslang')):
@@ -364,7 +371,7 @@ class TestRefusals:
     def test_a_device_without_ray_tracing_makes_valid_descriptor_pools(self):
         if not (shutil.which('glslangValidator') or shutil.which('glslang')):
             pytest.skip('no GLSL to SPIR-V compiler')
-        required()
+        required_software()
         made = VulkanDevice.create(prefer='software', validation=True, ray_tracing=False)
         try:
             assert not made.ray_tracing and not made.ray_queries
@@ -376,7 +383,7 @@ class TestRefusals:
 
     @pytest.mark.parametrize('held', ['buffer', 'readback', 'timer', 'occlusion'])
     def test_what_is_held_across_a_close_raises_instead_of_reading_freed_memory(self, held):
-        required()
+        required_software()
         made = VulkanDevice.create(prefer='software')
         buffer = made.create_buffer(BufferUsage.COPY_SRC, 16, data=np.arange(4, dtype=np.uint32))
         color = made.create_texture(4, 4, TextureFormat.R32_UINT, TextureUsage.RENDER | TextureUsage.COPY_SRC)
@@ -399,7 +406,7 @@ class TestRefusals:
             calls[held]()
 
     def test_a_destruction_that_fails_leaves_the_others_of_its_submission_to_run(self):
-        required()
+        required_software()
         made = VulkanDevice.create(prefer='software')
         try:
             ran = []
@@ -421,7 +428,7 @@ class TestRefusals:
     def test_a_frame_that_is_not_submitted_frees_its_timer_and_its_commands(self, how):
         if not (shutil.which('glslangValidator') or shutil.which('glslang')):
             pytest.skip('no GLSL to SPIR-V compiler')
-        required()
+        required_software()
         made = VulkanDevice.create(prefer='software', validation=True, audit='on')
         try:
             timer = made.create_timer()
@@ -564,7 +571,7 @@ class TestClosingADeviceNotedLost:
 
     @staticmethod
     def made_with_a_submission_pending():
-        required()
+        required_software()
         made = VulkanDevice.create('software', ray_tracing=False)
         color = made.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
         frame = made.begin_frame()
