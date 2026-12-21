@@ -329,7 +329,7 @@ def render_view(spec: gltf_demos.SceneSpec, camera: int | None, model: str, out:
         env['OPENGLCONTEXT_TONE_MAPPING'] = spec.tone_mapping
     # Desktop GL has no traced bounce light; a scene that asks for it is lit by a probe grid over the scene instead,
     # and by the lights of its glowing surfaces as the traced view is.
-    if spec.probe_grid and api in (None, 'gl'):
+    if spec.probe_grid and (api in (None, 'gl') or not rays):
         env['OPENGLCONTEXT_SCENE_PROBE_GRID'] = '1'
         env['OPENGLCONTEXT_EMISSIVE_LIGHTS'] = '1'
     if api is not None:

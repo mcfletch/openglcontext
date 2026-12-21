@@ -869,6 +869,15 @@ command that makes it. The suite compares every view drawn on Vulkan with its
 Vulkan baseline in ``test_view_matches_baseline_on_vulkan``, and fails a view
 that has none.
 
+A view drawn on Vulkan without rays has no bounce light. The scenes that ask for a probe grid on desktop GL
+(``SceneSpec.probe_grid``) are drawn with ``OPENGLCONTEXT_EMISSIVE_LIGHTS`` on, so the glowing shapes that light them light
+the raster picture too, unshadowed. ``test_gltf_baselines_not_blank`` fails any baseline that is mostly black or mostly white;
+a light test dark by design, or a view with a known defect, is listed in the test with its reason.
+
+``scripts/quality_cycle.py TAG [VIEW ...]`` draws a set of views on Vulkan raster, Vulkan rays and desktop GL (``MODES=vk``
+for one), prints each picture's mean luma and its share of black and white pixels with ``BLACK`` or ``WHITE`` where it is mostly one,
+and writes a contact sheet. A raster view takes about two seconds, so it serves as the loop for a change to how a scene is lit.
+
 The ray-traced view has baselines of its own in ``gltf_baseline/vulkan_rays/``.
 ``oglc-gltf-regression --rays`` draws, on Vulkan, the scenes whose ``SceneSpec``
 sets ``rays``, with the raster pass's traced shadows, reflections and bounce
