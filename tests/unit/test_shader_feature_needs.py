@@ -220,6 +220,10 @@ class TestWhatAFrameAddsForEveryDraw:
     def test_environment_zones_need_the_zone_probes_and_the_loops_over_a_draws_zones(self):
         assert frame_needs(environment_zones=True) == {'zone-probes', 'zone-loops'}
 
+    def test_a_zone_with_a_probe_of_its_own_adds_the_reads_of_it(self):
+        assert frame_needs(environment_zones=True, own_zone_probes=True) == {'zone-probes', 'zone-loops', 'zone-own-probes'}
+        assert frame_needs(own_zone_probes=True) == frozenset()
+
     def test_texture_projectors_need_the_layer_samplers_and_the_maps_their_slots_use(self):
         assert frame_needs(projectors=True) == {'texture-layers', 'extension-textures'}
 

@@ -451,7 +451,7 @@ def _material_factors(material: Any) -> dict:
 # Optional PBR lobes that can be compiled out of the uber-shader (the USE_* guards
 # in pbr.frag). Each costs register/uniform footprint on every draw even behind a
 # coherent uniform branch.
-PBR_OPTIONAL_FEATURES = ('CLEARCOAT', 'SHEEN', 'TRANSMISSION', 'ALPHA-TEST', 'EXTENSION-LOBES', 'PHONG', 'WATER', 'ZONE-LOOPS', 'VERTEX-LIT', 'LIGHTMAP')
+PBR_OPTIONAL_FEATURES = ('CLEARCOAT', 'SHEEN', 'TRANSMISSION', 'ALPHA-TEST', 'EXTENSION-LOBES', 'PHONG', 'WATER', 'ZONE-LOOPS', 'ZONE-OWN-PROBES', 'VERTEX-LIT', 'LIGHTMAP')
 
 
 def pbr_feature_defines(enabled: Optional[Any] = None) -> list:

@@ -62,6 +62,7 @@ from typing import NamedTuple, Optional
 VARIANTS: dict[str, Optional[frozenset[str]]] = {
     'plain': frozenset(),
     'zones': frozenset({'zone-probes', 'zone-loops'}),
+    'zone-probes-own': frozenset({'zone-probes', 'zone-loops', 'zone-own-probes'}),
     'cutout': frozenset({'alpha-test'}),
     'extension-lobes': frozenset({'extension-lobes'}),
     'clearcoat': frozenset({'clearcoat'}),
