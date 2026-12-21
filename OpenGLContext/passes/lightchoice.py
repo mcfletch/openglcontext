@@ -183,6 +183,8 @@ class LightValues:
     beam_width: float
     cutoff_angle: float
     ambient_intensity: float
+    #: A spot light that falls off with the cosine of the angle from its direction, as a glowing panel does.
+    facing: bool = False
 
     def reach(self, view_scale: float) -> float:
         """The distance in world units past which this light lights nothing
@@ -203,7 +205,7 @@ def _record(light: LightValues, group: int) -> tuple[tuple[float, ...], ...]:
             (*light.attenuation, light.attenuation_floor),
             (*light.direction, light.kind + 4 * group),
             (light.light_range, light.radius, light.beam_width, light.cutoff_angle),
-            (light.ambient_intensity, 0.0, 0.0, 0.0))
+            (light.ambient_intensity, 1.0 if light.facing else 0.0, 0.0, 0.0))
 
 
 def records(lights: Sequence[LightValues], groups: Sequence[int]) -> np.ndarray:

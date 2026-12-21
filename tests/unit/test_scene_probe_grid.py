@@ -41,6 +41,19 @@ def test_a_large_scene_spreads_its_probes_out_to_the_budget():
     assert spacing.max() / spacing.min() < 1.5, spacing
 
 
+def test_a_grid_spread_past_the_spacing_moves_its_receivers_out_as_far_in_spacings():
+    """A probe behind a wall lights through it when the receiver sits close to the wall against the probes' spacing, so the
+    bias keeps its share of a spacing: the default at the default spacing, and more as the budget spreads the probes."""
+    from OpenGLContext.passes import probegrid  # noqa: PLC0415 the default the scene grid scales
+    room = scenegrid.SceneGrid().grid_for(((-1.0, 0.0, -1.0), (1.0, 2.0, 1.0)))
+    assert room is not None and float(room.bias) == pytest.approx(probegrid.DEFAULT_BIAS)
+    spread = scenegrid.SceneGrid().grid_for(((-9.6, 0.0, -7.6), (7.4, 3.8, 0.6)))
+    assert spread is not None
+    spacing = 2.0 * float(spread.margin)
+    assert spacing > 1.5 * scenegrid.SPACING
+    assert float(spread.bias) == pytest.approx(probegrid.DEFAULT_BIAS * spacing / scenegrid.SPACING)
+
+
 def test_a_flat_scene_has_one_layer_of_probes_above_it():
     layout = scenegrid.grid_layout((-4.0, 0.0, -4.0), (4.0, 0.0, 4.0), spacing=1.0)
     assert layout is not None

@@ -37,12 +37,12 @@ import numpy as np
 
 from OpenGLContext import nativecore
 from OpenGLContext.passes.webgpulights import (
-    AMBIENT, ATTENUATION, COLOUR, DIRECTION, FACING, FLOOR, INTENSITY, KIND, POSITION, RADIUS, RANGE, ROW_FLOATS)
+    AMBIENT, ATTENUATION, COLOUR, DIRECTION, FACES, FLAGS, FLOOR, GLOWS, INTENSITY, KIND, POSITION, RADIUS, RANGE, ROW_FLOATS)
 
 #: The native loop (``native/render_core``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``emitter_lights`` places no lights.
 NATIVE: Any = nativecore.load()
 
-__all__ = ['CUTOFF', 'LEAST_SHARE', 'MAX_PARTS', 'MERGE_CELL', 'NEAR', 'RANGE_RATIO', 'THRESHOLD', 'Emitters', 'emitters_of', 'joined',
+__all__ = ['CUTOFF', 'LEAST_SHARE', 'MAX_PARTS', 'MERGE_CELL', 'NEAR', 'RANGE_RATIO', 'THRESHOLD', 'Emitters', 'emitters_of', 'glowing', 'joined',
            'surface_of']
 
 #: The emissive channel, in linear radiance, at which a shape lights its surroundings unless the definition's ``emissiveLightThreshold`` says otherwise.
@@ -159,7 +159,10 @@ class Emitters:
         return merged
 
     def rows(self, model_view: np.ndarray, sampled: bool = True) -> np.ndarray:
-        """The lights as rows of the light buffer in the eye space of the row-vector ``model_view``; ``sampled`` says they cast traced shadows."""
+        """The lights as rows of the light buffer in the eye space of the row-vector ``model_view``; ``sampled`` says they cast traced shadows.
+
+        Each row has the :data:`~OpenGLContext.passes.webgpulights.GLOWS` flag, and :data:`~OpenGLContext.passes.webgpulights.FACES` where the light faces one way.
+        """
         rows = np.zeros((len(self), ROW_FLOATS), dtype=np.float32)
         if not len(self):
             return rows
@@ -174,7 +177,7 @@ class Emitters:
         rows[:, POSITION] = (np.concatenate([self.position, np.ones((len(self), 1))], axis=1) @ view)[:, :3]
         facing = self.facings()
         faces = np.any(facing != 0.0, axis=1)
-        rows[:, FACING] = faces
+        rows[:, FLAGS] = GLOWS + FACES * faces
         rows[:, DIRECTION] = (0.0, 0.0, -1.0)
         if faces.any():
             turned = facing[faces] @ view[:3, :3]
@@ -223,6 +226,18 @@ def surface_of(positions: Any, indices: Any) -> np.ndarray:
     return found if np.isfinite(found).all() else np.zeros(4)
 
 
+def glowing(emissive: Any, threshold: float) -> np.ndarray:
+    """Which of the ``(n, 3)`` emissive colours ``emissive`` (linear radiance) glow at ``threshold``: those that are finite and have a channel of at least it.
+
+    None glows where ``threshold`` is not a positive finite number, which is how ``emissiveLights`` off is given.
+    """
+    colours = np.asarray(emissive, dtype=np.float64).reshape(-1, 3)
+    if threshold <= 0.0 or not math.isfinite(threshold):
+        return np.zeros(len(colours), dtype=bool)
+    found: np.ndarray = np.isfinite(colours).all(axis=1) & (colours.max(axis=1, initial=-np.inf) >= threshold)
+    return found
+
+
 def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emissive: np.ndarray,
                 threshold: float = THRESHOLD, surfaces: Optional[np.ndarray] = None) -> Optional[Emitters]:
     """The lights of the shapes among ``worlds`` that glow, or None where none does.
@@ -232,17 +247,17 @@ def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emi
     ``threshold``.  ``surfaces`` are each shape's :func:`surface_of` in its own space; a shape without one, or with an area of 0, lights as
     its box does.  Each part of a shape gives its facing light, then its every-way light, where it has each.
     """
-    if not len(worlds) or threshold <= 0.0 or not math.isfinite(threshold):
+    if not len(worlds):
         return None
-    glowing = np.nonzero(np.isfinite(emissive).all(axis=1) & (emissive.max(axis=1) >= threshold))[0]
-    if not len(glowing):
+    lit = np.flatnonzero(glowing(emissive, threshold))
+    if not len(lit):
         return None
-    worlds = np.ascontiguousarray(np.asarray(worlds, dtype=np.float64)[glowing])
-    colour = np.ascontiguousarray(np.asarray(emissive, dtype=np.float64)[glowing])
-    centres = np.ascontiguousarray(np.asarray(centres, dtype=np.float64)[glowing])
-    halves = np.ascontiguousarray(np.asarray(halves, dtype=np.float64)[glowing])
-    measured = (np.zeros((len(glowing), 4)) if surfaces is None
-                else np.ascontiguousarray(np.asarray(surfaces, dtype=np.float64).reshape(-1, 4)[glowing]))
+    worlds = np.ascontiguousarray(np.asarray(worlds, dtype=np.float64)[lit])
+    colour = np.ascontiguousarray(np.asarray(emissive, dtype=np.float64)[lit])
+    centres = np.ascontiguousarray(np.asarray(centres, dtype=np.float64)[lit])
+    halves = np.ascontiguousarray(np.asarray(halves, dtype=np.float64)[lit])
+    measured = (np.zeros((len(lit), 4)) if surfaces is None
+                else np.ascontiguousarray(np.asarray(surfaces, dtype=np.float64).reshape(-1, 4)[lit]))
     placed = getattr(NATIVE, 'emitter_lights', None)
     if placed is not None:
         position, colours, intensity, source, near, facing = placed(worlds, centres, halves, colour, measured, MAX_PARTS, NEAR, LEAST_SHARE)
@@ -250,10 +265,10 @@ def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emi
     scale = np.linalg.norm(worlds[:, :3, :3], axis=2)
     axes = worlds[:, :3, :3] / np.maximum(scale[:, :, None], 1e-12)
     full = 2.0 * halves * scale
-    place = np.einsum('ni,nij->nj', np.concatenate([centres, np.ones((len(glowing), 1))], axis=1), worlds)[:, :3]
+    place = np.einsum('ni,nij->nj', np.concatenate([centres, np.ones((len(lit), 1))], axis=1), worlds)[:, :3]
     order = np.argsort(full, axis=1)
     longest, middle = order[:, 2], order[:, 1]
-    rows = np.arange(len(glowing))
+    rows = np.arange(len(lit))
     length = full[rows, longest]
     cross = full[rows, middle]
     # What faces one way and what every way, in world units: the box's surface where the mesh gave none.  An area vector goes as a

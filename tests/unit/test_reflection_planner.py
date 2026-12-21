@@ -109,6 +109,31 @@ def test_a_mirror_seen_from_behind_is_not_a_candidate():
     assert plan.draws == []
 
 
+def _slab_mirror(x=0.0):
+    """A mirror modelled as a closed slab 5 mm thick: a front face, a back face and the edges, as a modelled one is."""
+    half = 0.0025
+    front, back = QUAD.copy(), QUAD.copy()
+    front[:, 2], back[:, 2] = half, -half
+    points = np.concatenate([front, back]).astype('f')
+    quads = [(0, 1, 2, 3), (5, 4, 7, 6), (4, 5, 1, 0), (6, 7, 3, 2), (7, 4, 0, 3), (5, 6, 2, 1)]
+    indices = np.array([corner for a, b, c, d in quads for corner in (a, b, c, a, c, d)], np.uint32)
+    record = _mirror(x)
+    record[5].geometry = PBRMesh(positions=points, indices=indices)
+    return record
+
+
+def test_a_closed_slab_is_a_mirror_seen_from_either_side():
+    """A slab's faces point both ways, so it reflects toward whichever side the viewer stands on."""
+    fitted = reflection.fit_plane(_slab_mirror()[5].geometry.positions, _slab_mirror()[5].geometry.indices)
+    assert fitted is not None and fitted.flat and fitted.two_sided
+    assert not reflection.fit_plane(QUAD, QUAD_INDICES).two_sided
+    for eye in ((0.0, 1.6, 3.0), (0.0, 1.5, -9.0)):
+        record = _slab_mirror()
+        plan = ReflectionPlanner().plan([_frame([record], eye=eye)], ATLAS, BIG)
+        (draw,) = plan.draws
+        assert float(np.dot(np.asarray(eye) - draw.mirror.point, draw.mirror.normal)) > 0.0, eye
+
+
 def test_a_transparent_reflector_is_a_mirror_too():
     """Water is blended, and reads its reflection all the same."""
     record = _mirror(transparent=True)

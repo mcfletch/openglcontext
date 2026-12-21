@@ -116,6 +116,9 @@ class ViewerOptions:
     #: Light with the environment panorama's sun as a directional light that casts shadows, and the sky without it as the
     #: image-based light (:mod:`OpenGLContext.loaders.panoramasun`).
     sun_light: bool = False
+    #: The document's materials, by name, whose flat surfaces mirror the scene
+    #: (:func:`~OpenGLContext.scenegraph.mirrorhooks.mark_mirrors`).
+    mirrors: tuple[str, ...] = ()
     #: Image-based environment: a cubemap face prefix, an equirectangular
     #: Radiance ``.hdr``, or a bundled HDRI name.  Reflected by metals and
     #: drawn as the skybox.

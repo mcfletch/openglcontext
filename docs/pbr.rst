@@ -287,7 +287,10 @@ material turns one on by setting its properties.
 Emissive glow is part of the basic model. Set ``emissiveColor`` for a surface
 that gives off its own light, and raise ``emissiveStrength`` above 1 to make it
 brighter than white. With bloom on (``OPENGLCONTEXT_BLOOM=1``, off by
-default), those areas spread a glow. Where the driver cannot build or
+default), those areas spread a glow. With ``emissiveLights`` on
+(``OPENGLCONTEXT_EMISSIVE_LIGHTS=1``) a surface glowing at
+``emissiveLightThreshold`` or more also lights what is about it
+(:ref:`gl-emissive-lights`). Where the driver cannot build or
 composite the bloom targets, the failure is logged once and frames are drawn
 without bloom from then on.
 
@@ -300,6 +303,52 @@ the opaque picture, read back as light: the tone curve and the exposure the
 picture was drawn with are taken out before the glass tints it. A frame drawn
 for bloom or the screen-space lighting copies it in half floats, so a bright
 light behind glass stays brighter than white through it.
+
+.. _pbr-volume-thickness:
+
+Volume thickness
+~~~~~~~~~~~~~~~~
+
+A material with a volume (``KHR_materials_volume``) tints the light through it
+by Beer-Lambert absorption over its ``thickness``, ``attenuationColor`` being
+the colour white light has after ``attenuationDistance`` metres, and bends it
+over the same distance. ``thickness`` is in the shape's own units and is scaled
+by its transform; ``thicknessTexture`` (green channel) scales it across the
+surface, and 0 is a thin-walled surface with no volume.
+
+With ``full`` transmission the thickness is also measured, on OpenGL, OpenGL ES,
+WebGPU and Vulkan. Before the glass is lit, the transmissive shapes are drawn
+again, front faces culled, into a target the size of the backdrop that keeps the
+nearest back face at each pixel. Each glass fragment
+reads the nearest back face behind it there and is drawn with the smaller of its
+declared thickness and its distance to that face:
+
+- a closed thin shell (a canopy, a bulb, a pane modelled as a slab) is drawn
+  with the thickness of its wall;
+- a solid (a lens, an egg, a block) is drawn with its depth along the view, or
+  the declared thickness where that is less;
+- where nothing behind the fragment was recorded, or the nearest back face is
+  in front of it (another piece of glass nearer the eye), and on a back-facing
+  fragment, the declared thickness is used.
+
+The measured distance is to the nearest back face, so an open mesh (a single
+sheet, a bowl without a closed wall) measures to whatever back face lies behind
+it and keeps its declared thickness wherever that is greater. A file that
+declares the thickness of a thin pane as the size of the pane draws as the
+pane's real thickness. In ``blend`` mode glass is drawn with the declared
+thickness.
+
+The back faces are read through a binding the glass shares with another map, so
+that they add no texture to the fragment stage, and a glass draw that uses that
+map keeps its declared thickness. On OpenGL and OpenGL ES they are a depth
+texture read through the lightmap's sampler: a lightmapped glass draw, or one
+whose texture layers or Phong specular map take that sampler, keeps its declared
+thickness, and so does a frame the depth program cannot draw for (one with clip
+planes, with several views drawn at once, or drawn as points or lines). On
+WebGPU and Vulkan they are read in the binding of the scatter buffer: glass
+whose material scatters light beneath its surface keeps its declared thickness,
+and glass that ``ClipPlanes`` clip is not drawn as back faces
+(:ref:`webgpu-transmission`).
 
 Where Materials Come From
 -------------------------
@@ -528,7 +577,9 @@ Optional lobes, each off at 0:
      - how see-through the surface is (glass, water)
    * - ``thickness``
      - 0.0
-     - volume thickness, for tinting transmitted light
+     - volume thickness in the shape's own units, for tinting and bending
+       transmitted light; glass may be drawn thinner where it measures less
+       (:ref:`pbr-volume-thickness`)
    * - ``attenuationColor`` / ``attenuationDistance``
      - (1,1,1) / 1000000
      - colour that light picks up passing through the volume, and over what

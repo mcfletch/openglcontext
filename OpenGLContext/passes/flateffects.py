@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from OpenGLContext.passes.ibl import IBLController, IBLProbe
     from OpenGLContext.passes.scatter import ScatterBuffer
     from OpenGLContext.passes.transmission import TransmissionBackdrops
+    from OpenGLContext.render.device import CullMode
 
 log = logging.getLogger(__name__)
 
@@ -76,6 +77,11 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         renderPath: Any
         transparent: bool
         boundLights: Sequence[Any]
+        #: The faces a shape's draw culls, which the shape sets for its draw (``Shape``); None for none.
+        culledFaces: Optional["CullMode"]
+
+        def renderFailed(self, where: str, node: Any, err: BaseException) -> None: ...
+        def recoverFromFailedDraw(self, shader: Any) -> None: ...
 
         def _writeShapeId(self, shader: Any, path: Any, node: Any, prog: Any,
                           id_map: Optional[dict]) -> Any: ...
@@ -443,15 +449,6 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         records.sort(key=lambda ir: ir[1][1][3][2])
 
         shader = self.shader_program
-        shader._pick_active = id_map is not None
-        shader.transmission_mode = mode
-        shader.use(lit=True)
-        # Transmissive shapes reconfigure under the new transmission mode.
-        reset = getattr(shader, 'reset_appearance_cache', None)
-        if reset is not None:
-            reset()
-        prog = shader.program
-
         buffer = None
         if mode == 'full':
             from OpenGLContext.passes.transmission import TransmissionBackdrops
@@ -466,6 +463,18 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                 [(frame.rect[2], frame.rect[3]) for frame in self.viewFrames],
                 hdr=bool(self._bloom_active))
             buffer.capture(x, y)             # copies the just-drawn opaque scene
+            self.renderTransmissionBackFaces([record for _i, record in records], buffer)
+
+        shader._pick_active = id_map is not None
+        shader.transmission_mode = mode
+        shader.use(lit=True)
+        # Transmissive shapes reconfigure under the new transmission mode.
+        reset = getattr(shader, 'reset_appearance_cache', None)
+        if reset is not None:
+            reset()
+        prog = shader.program
+
+        if buffer is not None:
             shader.bind_transmission_backdrop(buffer)
         else:  # blend fallback
             self.pipeline.set_blend(BLEND_ALPHA)
@@ -508,6 +517,63 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                 self.pipeline.set_blend(None)
                 self.pipeline.set_depth_write(True)
             shader.unuse()
+
+    def renderTransmissionBackFaces(self, records: Sequence[Any], buffer: Any) -> int:
+        """Draw the back faces of the glass ``records`` into ``buffer``'s depth; the count drawn
+
+        Each shape's positions are drawn with the depth program, front faces
+        culled, into the buffer's depth cleared to the far plane, which leaves the
+        nearest back face at each texel for the glass draws to measure their
+        thickness against (:mod:`~OpenGLContext.passes.transmission`). A frame
+        the depth program cannot stand in for the lit one in (clip planes, several
+        views in one draw, points or lines) draws nothing, and its glass keeps
+        the declared thickness.
+        """
+        possible = getattr(self, 'depthPrepassPossible', None)
+        if possible is None or not possible() or buffer.depth_target is None:
+            return 0
+        from OpenGLContext.passes.transmission import back_face_geometry  # noqa: PLC0415 beside its use
+        from OpenGLContext.render.device import CompareFunction, CullMode, DepthState  # noqa: PLC0415 beside its use
+        from OpenGLContext.render.state import ColorMask  # noqa: PLC0415 beside its use
+        from OpenGLContext.scenegraph.shape import Shape  # noqa: PLC0415 the scenegraph imports the passes
+        chosen = [(record, geometry) for record in records
+                  if (geometry := back_face_geometry(record[5], Shape)) is not None]
+        if not chosen:
+            return 0
+        shader = self.shader_program
+        assert shader is not None, 'glass is drawn with the pass program'
+        depth_program = shader.use_depth()
+        pipeline = self.pipeline
+        writing = pipeline.snapshot().but(color_mask=ColorMask.NONE, blend=None,
+                                          depth=DepthState(write=True, compare=CompareFunction.LESS))
+        culled, self.culledFaces = getattr(self, 'culledFaces', None), CullMode.FRONT
+        begin = getattr(shader, 'beginDrawQueue', None)
+        if begin is not None:
+            begin()
+        try:
+            with contextlib.ExitStack() as scope:
+                scope.enter_context(buffer.begin_back_faces())
+                scope.enter_context(pipeline.scoped(writing))
+                if render_state.cache().scissor_test():
+                    # A view of several in a window is scissored to its own rectangle of the window
+                    scope.enter_context(render_state.scissor(0, 0, buffer.w, buffer.h))
+                try:
+                    for record, geometry in chosen:
+                        self.matrix = record[1]
+                        shader.set_matrices(record[1], self.projection, program=depth_program)
+                        try:
+                            geometry.depthDraw(self)
+                        except Exception as err:
+                            self.renderFailed('transmission back faces', geometry, err)
+                            self.recoverFromFailedDraw(shader)
+                            shader.use_depth()
+                finally:
+                    end_queue = getattr(shader, 'endDrawQueue', None)
+                    if end_queue is not None:
+                        end_queue()
+        finally:
+            self.culledFaces = culled
+        return len(chosen)
 
     # -- volume scatter (KHR_materials_volume_scatter) ---------------------
     def scatterRecords(self, toRender: list) -> list:

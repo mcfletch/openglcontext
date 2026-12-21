@@ -39,8 +39,8 @@ try:
     ShadowMapMixin._renderDepth = counted
 
     _faces = ShadowMapMixin._renderCubeFaces
-    def read(self, smap, *args):
-        done = _faces(self, smap, *args)
+    def read(self, smap, *args, **named):
+        done = _faces(self, smap, *args, **named)
         if isinstance(smap, shadowmap.ShadowMapCubeArray):
             gl.glBindTexture(gl.GL_TEXTURE_CUBE_MAP_ARRAY, smap.texture)
             depth = gl.glGetTexImage(gl.GL_TEXTURE_CUBE_MAP_ARRAY, 0, gl.GL_DEPTH_COMPONENT, gl.GL_FLOAT)

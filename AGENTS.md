@@ -432,6 +432,9 @@ OpenGLContext/
 │   │                 # with each light's values, rewritten by row where a value
 │   │                 # field is set or a light moves -- no GL
 │   │                 # -- docs/renderpasses.rst#light-cost
+│   ├── glowlights.py # emissiveLights on desktop GL: the lights of the glowing shapes as light
+│   │                 # nodes under a group the pass walks beside the scene -- no GL
+│   │                 # -- docs/vulkan.rst#gl-emissive-lights
 │   ├── lightclusterpass.py # The pass's side: reading the lights, the texel buffer
 │   │                 # they are uploaded in, the ClusterBlock
 │   ├── reflection.py # Planar reflections' arithmetic: which surfaces are

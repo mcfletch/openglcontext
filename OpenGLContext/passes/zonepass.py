@@ -137,9 +137,7 @@ class ZonesMixin(PassResources):
         matrix: Any
         _reflection_lookups: Mapping[Any, Any]
         _shadow_fit: Optional[tuple[np.ndarray, float]]
-        @property
-        def _directional_memo(self) -> dict[Any, Any]: ...
-
+        def captureShadowMaps(self) -> contextlib.AbstractContextManager[None]: ...
         def renderFrameShadows(self, frames: Sequence[Any], active: Any) -> None: ...
         def shadowFrames(self, frames: Sequence[Any]) -> list[Any]: ...
         def applyViewFrame(self, frame: Any, gl: bool = True) -> None: ...
@@ -201,6 +199,17 @@ class ZonesMixin(PassResources):
     #: True while a capture draws the scene's background: what a capture holds is the light surfaces are lit and reflected by, so a
     #: sky is drawn in linear radiance, and without the sun the scene is lit by as a directional light.
     capturingLight: bool = False
+    #: Whether the frame's own shadow maps are drawn after the captures being drawn now (:meth:`shadowsAround`).
+    _frameShadowsPending: bool = False
+    #: The glow cut-off of the captures being drawn (:meth:`~OpenGLContext.passes.pbrpass.PBRShaderProgram.set_glow_cutoff`): a probe
+    #: grid's with ``emissiveLights`` on, 0 for every other.
+    captureGlowCutoff: float = 0.0
+
+    def applyCaptureGlow(self, shader: Any, capturing: bool = True) -> None:
+        """Tell ``shader`` the glow cut-off of the capture being drawn, or 0 where ``capturing`` is False and the frame is drawn"""
+        setter = getattr(shader, 'set_glow_cutoff', None)
+        if setter is not None:
+            setter(self.captureGlowCutoff if capturing else 0.0)
     _zoneLighting: Any = None
     _probeLost = 0
     #: Image-based lights given a layer and not yet uploaded into it.
@@ -902,7 +911,8 @@ class ZonesMixin(PassResources):
             renderoptions.env_number_once('OPENGLCONTEXT_ZONE_CAPTURE_FACES',
                                           FACES_PER_FRAME, integer=True)))))
 
-    def requestMirrorProbe(self, centre: Sequence[float], size: int = 256, depth: bool = False, faces_per_serve: int = 6) -> Any:
+    def requestMirrorProbe(self, centre: Sequence[float], size: int = 256, depth: bool = False, faces_per_serve: int = 6,
+                           glow_cutoff: float = 0.0) -> Any:
         """Ask for a capture of the scene from ``centre``, in the world, as the six faces of a probe.
 
         Returns a :class:`~OpenGLContext.passes.mirrorprobecapture.ProbeRequest`, answered by the
@@ -910,11 +920,13 @@ class ZonesMixin(PassResources):
         of linear radiance, or None while it is waiting; ``failed`` is True where drawing raised. With
         ``depth`` the request's ``depth`` is each face's depth as well
         (:class:`~OpenGLContext.passes.zoneprobes.DepthCapture`). A request with ``depth`` is drawn ``faces_per_serve`` faces
-        to a frame, so a capture is spread over the frames the budget of a frame holds.
+        to a frame, so a capture is spread over the frames the budget of a frame holds. Where ``glow_cutoff`` is above 0, a material
+        whose emissive colour times its strength reaches it in a channel is drawn without its glow (a probe grid's capture with
+        ``emissiveLights`` on).
         """
         from OpenGLContext.passes.mirrorprobecapture import ProbeRequest
         request = ProbeRequest((float(centre[0]), float(centre[1]), float(centre[2])), int(size), wants_depth=bool(depth),
-                                faces_per_serve=int(faces_per_serve))
+                               faces_per_serve=int(faces_per_serve), glow_cutoff=float(glow_cutoff))
         if self._probeRequests is None:
             self._probeRequests = []
         self._probeRequests.append(request)
@@ -1074,7 +1086,10 @@ class ZonesMixin(PassResources):
 
         A frame's cascades are fitted to one camera's view, and a cube capture looks every way from a point the
         camera was moved to, so a surface behind the camera or beside it would take the sun with no shadow. Inside the
-        block the cascades are nested cubes about the mean of ``centres``, out to the farthest caster.
+        block the cascades are nested cubes about the mean of ``centres``, out to the farthest caster, drawn into the
+        captures' own depth array (:meth:`~OpenGLContext.passes.shadowmixin.ShadowMapMixin.captureShadowMaps`), so the
+        frame's maps are left as they are. Where the frame's own maps are still to be drawn (``_frameShadowsPending``),
+        they are not drawn here as the block ends.
         """
         if not getattr(self, 'use_shadows', False):
             yield
@@ -1082,14 +1097,14 @@ class ZonesMixin(PassResources):
         points = np.asarray(centres, dtype='d').reshape(-1, 3)
         middle = points.mean(axis=0)
         self._shadow_fit = (middle, float(np.linalg.norm(points - middle, axis=1).max()))
-        self._directional_memo.clear()
         try:
-            self.renderFrameShadows(self.shadowFrames(frames), self.activeFrame)
-            yield
+            with self.captureShadowMaps():
+                self.renderFrameShadows(self.shadowFrames(frames), self.activeFrame)
+                yield
         finally:
             self._shadow_fit = None
-            self._directional_memo.clear()
-            self.renderFrameShadows(self.shadowFrames(frames), self.activeFrame)
+            if not self._frameShadowsPending:
+                self.renderFrameShadows(self.shadowFrames(frames), self.activeFrame)
 
     def drawCubeFaces(self, target: CaptureTarget, centre: Any, faces: Sequence[int],
                       frames: Sequence[Any], lighting: Any, whole: bool,
@@ -1153,6 +1168,7 @@ class ZonesMixin(PassResources):
                 self.setupViewLighting(view, lighting, fitted=False)
                 shader.use(lit=True)
                 shader.set_hdr_output(True)
+                self.applyCaptureGlow(shader)
                 PBRMesh.reset_draw_state(self)
                 self.shaderRenderOpaque(records, None)
                 if depth is not None:
@@ -1163,6 +1179,7 @@ class ZonesMixin(PassResources):
             PBRMesh.reset_draw_state(self)
             shader.use(lit=True)
             shader.set_hdr_output(bool(getattr(self, '_bloom_active', False)))
+            self.applyCaptureGlow(shader, False)
             self._zoneCapturing = None
             self._probeVersion += 1
             self._reflection_lookups = lookups if lookups is not None else {}
@@ -1173,6 +1190,7 @@ class ZonesMixin(PassResources):
 
     def drawCubeBatch(self, centres: Sequence[Any], size: int, frames: Sequence[Any],
                       lighting: Any, depths: Optional[Sequence[Any]] = None, faces: Sequence[int] = range(6)) -> Optional[np.ndarray]:
+        """:meth:`_drawCubeBatch` with the directional shadows fitted about ``centres`` (:meth:`shadowsAround`)"""
         with self.shadowsAround(centres, frames):
             return self._drawCubeBatch(centres, size, frames, lighting, depths, faces)
 
@@ -1254,6 +1272,7 @@ class ZonesMixin(PassResources):
             PBRMesh.reset_draw_state(self)
             shader.use(lit=True)
             shader.set_hdr_output(bool(getattr(self, '_bloom_active', False)))
+            self.applyCaptureGlow(shader, False)
             self._probeVersion += 1
             self._reflection_lookups = lookups if lookups is not None else {}
             self.clearPlanarReflection()
@@ -1331,6 +1350,7 @@ class ZonesMixin(PassResources):
                 self.setupViewLighting(frame.modelView, lighting, fitted=False)
                 shader.use(lit=True)
                 shader.set_hdr_output(True)
+                self.applyCaptureGlow(shader)
                 PBRMesh.reset_draw_state(self)
                 self.shaderRenderOpaque(records, None)
             completed = True

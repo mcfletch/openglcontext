@@ -47,6 +47,23 @@ class TestWhichShapesGlow:
     def test_a_colour_that_is_not_finite_lights_nothing(self):
         assert found(colour=np.array([[np.inf, 1.0, 1.0]])) is None
 
+    def test_glowing_says_which_colours_reach_the_threshold(self):
+        colours = np.array([[0.5, 0.2, 0.1], [1.0, 0.0, 0.0], [0.0, 3.0, 0.0], [np.nan, 4.0, 4.0], [np.inf, 1.0, 1.0], [-2.0, -1.0, -1.0]])
+        assert emitters.glowing(colours, 1.0).tolist() == [False, True, True, False, False, False]
+
+    @pytest.mark.parametrize('threshold', [0.0, -1.0, np.inf, np.nan])
+    def test_glowing_finds_none_where_the_threshold_is_not_a_positive_number(self, threshold):
+        assert not emitters.glowing(np.array([[1e30, 1e30, 1e30]]), threshold).any()
+
+    def test_glowing_takes_one_colour_or_none(self):
+        assert emitters.glowing(np.array([2.0, 0.0, 0.0]), 1.0).tolist() == [True]
+        assert emitters.glowing(np.zeros((0, 3)), 1.0).shape == (0,)
+
+    def test_the_shapes_that_glow_are_those_made_into_lights(self):
+        colours = np.array([[0.5, 0.2, 0.1], [2.0, 0.0, 0.0], [np.inf, 1.0, 1.0], [0.0, 0.0, 1.0]])
+        made = emitters.emitters_of(np.tile(IDENTITY, (4, 1, 1)), np.zeros((4, 3)), np.full((4, 3), 0.5), colours, 1.0)
+        assert made.colour.tolist() == colours[emitters.glowing(colours, 1.0)].tolist()
+
 
 class TestWhereAndHowBright:
     def test_a_cube_is_one_light_at_its_centre(self):
@@ -110,6 +127,10 @@ class TestRows:
         assert rows[0, lights.ATTENUATION].tolist() == pytest.approx([near * near, -2.0 * near, 1.0], abs=1e-6) or near == 0.0
         assert rows[0, 22] == 1.0
         assert rows[0, 23] == pytest.approx(made.source[0])
+
+    def test_the_rows_are_marked_as_the_lights_of_glowing_shapes(self):
+        rows = found().rows(np.eye(4))
+        assert rows[0, lights.FLAGS] == lights.GLOWS
 
     def test_a_light_reaches_as_far_as_it_leaves_the_cutoff_of_radiance(self):
         made = found()
@@ -365,12 +386,12 @@ class TestPanelsAndBodies:
         view = np.eye(4)
         view[:3, :3] = [[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]  # a turn about y: +z goes to +x
         row = made.rows(view)[0]
-        assert row[lights.FACING] == 1.0
+        assert row[lights.FLAGS] == lights.FACES + lights.GLOWS
         assert row[lights.DIRECTION].tolist() == pytest.approx([1.0, 0.0, 0.0])
 
     def test_a_bodys_row_lights_every_way(self):
         made = surfaced((np.pi, 0.0, 0.0, 0.0), extents=(1.0, 1.0, 1.0))
-        assert made.rows(np.eye(4))[0, lights.FACING] == 0.0
+        assert made.rows(np.eye(4))[0, lights.FLAGS] == lights.GLOWS
 
     def test_far_panels_merged_send_out_the_light_they_sent_every_way(self):
         """A panel of intensity ``f`` along its face sends ``pi f`` in all, which a light of ``f / 4`` every way does too."""

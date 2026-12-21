@@ -66,14 +66,15 @@ class _Recorder:
                   beam_width: float = 1.57, cutoff_angle: float = 0.785,
                   light_range: float = 0.0, light_radius: float = 0.0,
                   attenuation_floor: float = 1.0, ambient_intensity: float = 0.0,
-                  program: Optional[int] = None) -> None:
+                  facing: bool = False, program: Optional[int] = None) -> None:
         self.values = LightValues(
             kind=frameblocks.LIGHT_TYPES.get(light_type, lightchoice.OFF),
             position=_three(position), direction=_three(direction), color=_three(color),
             intensity=float(intensity), attenuation=_three(attenuation),
             attenuation_floor=float(attenuation_floor), light_range=float(light_range),
             radius=float(light_radius), beam_width=float(beam_width),
-            cutoff_angle=float(cutoff_angle), ambient_intensity=float(ambient_intensity))
+            cutoff_angle=float(cutoff_angle), ambient_intensity=float(ambient_intensity),
+            facing=bool(facing))
 
 
 def _three(value: Sequence[float]) -> tuple[float, float, float]:

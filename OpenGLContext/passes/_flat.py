@@ -36,7 +36,7 @@ from OpenGLContext.scenegraph import nodepath,switch,boundingvolume,lod,lightgri
 from OpenGLContext.scenegraph import rendermodes
 from OpenGLContext.scenegraph import zone as zonenodes
 from OpenGLContext.scenegraph import bindable
-from OpenGLContext.passes import frameblocks, gbuffer, glstate, shapestate
+from OpenGLContext.passes import frameblocks, gbuffer, glowlights, glstate, shapestate
 from OpenGLContext.render import targets as render_targets
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGLContext.arrays import (
@@ -645,13 +645,41 @@ class SGObserver( object ):
             pending = list( self._pendingWalks )
             self._pendingWalks.clear()
         for sender in pending:
-            for path in list( self.nodePaths.get( sender, () ) ):
-                for childPath in path.iterchildren():
-                    childPath.invalidate()
-                for child in sender.renderedChildren():
-                    self.integrate( child, path )
+            self._walkAgain( sender )
         if pending:
             self.purge()
+    #: The lights of the scene's glowing shapes (``emissiveLights``), under a group walked beside the scene; None until the option is on.
+    _glowLights: Optional[glowlights.GlowLights] = None
+
+    def placeGlowLights( self, context: Any ) -> None:
+        """Have the lights of the scene's glowing shapes walked with its own lights, where ``emissiveLights`` is on; once a frame
+
+        The lights are made again where a path was added or removed, or a shape's state or volume was cleared, since the frame
+        before; the walk of their own group counts as neither.
+        """
+        threshold = glowlights.lamp_threshold( context )
+        held = self._glowLights
+        if threshold <= 0.0:
+            if held is not None and held.clear():
+                self._walkAgain( held.group )
+                self.purge()
+            return
+        if held is None:
+            held = self._glowLights = glowlights.GlowLights()
+            self.integrate( held.group )
+        if held.update( self.paths.get( nodetypes.Rendering, () ), threshold, (self._pathGeneration, shapestate.generation()) ):
+            self._walkAgain( held.group )
+            self.purge()
+            held.keep( (self._pathGeneration, shapestate.generation()), threshold )
+
+    def _walkAgain( self, node: Any ) -> None:
+        """Walk the children of ``node``, which were replaced, again under each of its paths; the caller purges the old paths"""
+        for path in list( self.nodePaths.get( node, () ) ):
+            for childPath in path.iterchildren():
+                childPath.invalidate()
+            for child in node.renderedChildren():
+                self.integrate( child, path )
+
     def onChildAdd( self, sender: Any, value: Any ) -> None:
         """Sender has a new child named value
 
@@ -3090,6 +3118,18 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                 shader_program = self.shader_program
                 assert shader_program is not None, (
                     'the frame set one where it settled use_shaders')
+                # Asked once, before any view confines drawing to its rectangle:
+                # building the environment probe renders offscreen.
+                lighting = self.iblPrepare()
+                # The zone probes this frame's share of captures is for, drawn
+                # before anything is drawn that reads them, and before the frame's
+                # own shadow maps: a capture draws the maps fitted about it, and the
+                # frame's are drawn once, after it, rather than drawn and put back.
+                self._frameShadowsPending = True
+                try:
+                    self.renderZoneProbes(frames, lighting)
+                finally:
+                    self._frameShadowsPending = False
                 # Render shadow maps before binding the MRT selection FBO; the
                 # shadow pass binds/unbinds its own depth FBOs and restores state.
                 if self.use_shadows:
@@ -3113,12 +3153,6 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                     else:
                         selection_buffer = None
 
-                # Asked once, before any view confines drawing to its rectangle:
-                # building the environment probe renders offscreen.
-                lighting = self.iblPrepare()
-                # The zone probes this frame's share of captures is for, drawn
-                # before anything is drawn that reads them.
-                self.renderZoneProbes(frames, lighting)
                 # The generated cube maps and rendered textures the last
                 # frame's shapes wore, before anything reads them.
                 self.renderGeneratedTextures(frames, lighting)
@@ -3589,6 +3623,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         self.cache = context.cache
         self._beginDepthFrame()
         self.walkPending()
+        self.placeGlowLights( context )
         self.layoutViews( context )
 
         # Anything the application pins to the camera -- a first-person weapon,

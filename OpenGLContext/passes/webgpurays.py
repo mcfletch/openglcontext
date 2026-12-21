@@ -4,7 +4,9 @@
 frame's meshes, which traced shadows (:mod:`~OpenGLContext.passes.webgpurayshadows`)
 and traced reflections (:mod:`~OpenGLContext.passes.webgpurayreflections`) share.
 Each placement's mask says which rays meet it: :data:`CASTS` a mesh that casts a
-shadow, :data:`SEEN` one that reflections show and that occludes ambient light.  A placement that is seen carries
+shadow, :data:`DARK_CASTS` one that casts a shadow of the light of a glowing shape
+(every caster but the glowing shapes themselves), :data:`SEEN` one that reflections
+show and that occludes ambient light.  A placement that is seen carries
 the number of its hit record: the material factors, the places of its maps in a
 table of textures, and where its vertices and indices start in two buffers
 (``shaders/slang/_rt_scene_hit.slang``'s ``HitRecord``).
@@ -37,7 +39,7 @@ from OpenGLContext.scenegraph.meshpool import RangeAllocator
 log = logging.getLogger(__name__)
 
 __all__ = [
-    'CASTS', 'HIT_TEXTURES', 'INDEX_ROOM', 'RECORD_BYTES', 'RECORD_ROOM', 'RECORD_SPARE', 'SEEN', 'TESTED', 'THINNED_CASTS', 'THINNED_SEEN', 'VERTEX_FLOATS', 'VERTEX_ROOM',
+    'CASTS', 'DARK_CASTS', 'HIT_TEXTURES', 'INDEX_ROOM', 'RECORD_BYTES', 'RECORD_ROOM', 'RECORD_SPARE', 'SEEN', 'TESTED', 'THINNED_CASTS', 'THINNED_DARK_CASTS', 'THINNED_SEEN', 'VERTEX_FLOATS', 'VERTEX_ROOM',
     'AlphaCounts', 'Fixed', 'FixedParts', 'FrameRays', 'HitMaterial', 'Moved', 'MovedEntry', 'alpha_layout', 'coverage_of', 'cutoff_of', 'count_alpha', 'hit_record', 'hit_vertices', 'maps_of', 'note_alpha', 'thinned',
     'transmission_word',
 ]
@@ -54,6 +56,11 @@ TESTED = 4
 #: placed beside a thinned copy of itself (:func:`thinned`), whose copy alone has them.
 THINNED_SEEN = 8
 THINNED_CASTS = 16
+#: The bits of a caster that does not glow, which the shadow rays toward the lights made from glowing shapes (``emissiveLights``) are traced with in place of
+#: :data:`CASTS` and :data:`THINNED_CASTS` (``light_casts`` of ``shaders/slang/_frame.slang``): a glowing shape does not shadow its own light, and every other
+#: caster shadows it however near the light it is.  A caster is given to :meth:`FrameRays.update` as glowing by a fourth item, True.
+DARK_CASTS = 32
+THINNED_DARK_CASTS = 64
 #: The share of its triangles a thinned copy keeps from, to and under which a mesh is placed whole and opaque, and is left out.
 _WHOLE_ABOVE, _GONE_BELOW = 0.97, 0.02
 #: The texels of a picture a coverage is counted over at most, along each side.
@@ -579,8 +586,9 @@ def alpha_layout(first: int, stage: ShaderStages = ShaderStages.FRAGMENT) -> tup
     )
 
 
-#: A caster as :meth:`FrameRays.update` takes it: ``(mesh, world)`` or ``(mesh, world, material)``.
-Caster = tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]]
+#: A caster as :meth:`FrameRays.update` takes it: ``(mesh, world)``, ``(mesh, world, material)`` or ``(mesh, world, material, glows)``, where
+#: ``glows`` says that the shape is made into lights (``emissiveLights``) and leaves :data:`DARK_CASTS` off it.
+Caster = tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]] | tuple[Any, np.ndarray, Optional[HitMaterial], bool]
 #: A placement reflections show, ``(mesh, world, material)``.
 Shown = tuple[Any, np.ndarray, Optional[HitMaterial]]
 
@@ -630,7 +638,8 @@ class Fixed:
 
 class MovedEntry(NamedTuple):
     """A mesh whose place changes from frame to frame: whether it is a caster, the material of its alpha test where it is a caster that has one,
-    and the material reflections show it with (None where only occlusion meets it).
+    and the material reflections show it with (None where only occlusion meets it); ``glows`` says that the caster is made into lights, as the
+    fourth item of a :data:`Caster` does.
 
     ``posed`` is the geometry of a mesh the device poses (a skinned figure's :class:`~OpenGLContext.render.device.PosedRayGeometry`), placed
     in place of the mesh's own triangles: a caster that reflections do not show, its record where it is masked naming the mesh's triangles.
@@ -641,6 +650,7 @@ class MovedEntry(NamedTuple):
     cast_material: Optional['HitMaterial']
     seen_material: Optional['HitMaterial']
     posed: Optional[PosedRayGeometry] = None
+    glows: bool = False
 
 
 class Moved:
@@ -986,7 +996,7 @@ class FrameRays:
         """Give the scene the time to make structures of a loading phase (:data:`LOADING_BUILD_SECONDS`) where ``loading`` or until every structure has been made once (:attr:`drained`), and of a frame otherwise (:data:`BUILD_SECONDS`)."""
         self.scene.build_seconds = LOADING_BUILD_SECONDS if loading or not self.drained else BUILD_SECONDS
 
-    def update(self, casters: Iterable[tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]]],
+    def update(self, casters: Iterable[Caster],
                seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]] = None,
                fixed: Optional[Fixed] = None, moving: Optional[Moved] = None,
                refit: tuple[Sequence[PosedRayGeometry], Sequence[PosedRayGeometry]] = ((), ())) -> None:
@@ -1101,7 +1111,7 @@ class FrameRays:
             placed = dict(fixed_placed)
             for key, (mask, entry) in own_placed.items():
                 if mask & CASTS:
-                    placed.setdefault(key, (mask & (CASTS | TESTED), entry if mask & TESTED else None))
+                    placed.setdefault(key, (mask & (CASTS | DARK_CASTS | TESTED), entry if mask & TESTED else None))
                 if mask & SEEN:
                     held_mask = placed.get(key, (0, None))[0]
                     if not held_mask & SEEN:
@@ -1158,7 +1168,7 @@ class FrameRays:
                 asked = (self.waiting, self._coverage_unknown)
                 placed.clear()
                 needs: dict[tuple[Any, ...], None] = {}
-                casters = [(entry.mesh, _UNPLACED, entry.cast_material)] if entry.cast else []
+                casters: list[Caster] = [(entry.mesh, _UNPLACED, entry.cast_material, entry.glows)] if entry.cast else []
                 shown = [(entry.mesh, _UNPLACED, entry.seen_material)] if seen else None
                 self._gather(casters, shown, placed, needs)
                 gathered = (tuple((geometry, mask, record) for (geometry, _world), (mask, record) in placed.items()), tuple(needs))
@@ -1182,8 +1192,8 @@ class FrameRays:
         if self.alpha_tests and material is not None and cutoff_of(material) > 0.0 and self._admitted(entry.mesh, posed):
             record = (entry.mesh, *material)
             wanted[record] = None
-            return CASTS | TESTED, record
-        return CASTS, None
+            return CASTS | DARK_CASTS | TESTED, record
+        return CASTS | DARK_CASTS, None
 
     def _moved_columns(self, moving: Optional[Moved], made: Optional[_MovedSet]) -> tuple[Optional[RayColumns], bool]:
         """The columns of the moving placements with their places of this frame written, and whether the scene was last set with other columns or other places."""
@@ -1298,11 +1308,12 @@ class FrameRays:
 
         ``entry`` is the record of the material the placement is shaded with, ``(mesh, *material)``, whose share of the picture the copy keeps.
 
-        The rays that are samples of an estimate meet what has :data:`THINNED_SEEN` and :data:`THINNED_CASTS`: what has :data:`SEEN` and :data:`CASTS`, but a masked
-        mesh that has a copy, which has them alone, and is opaque.
+        The rays that are samples of an estimate meet what has :data:`THINNED_SEEN`, :data:`THINNED_CASTS` and :data:`THINNED_DARK_CASTS`: what has
+        :data:`SEEN`, :data:`CASTS` and :data:`DARK_CASTS`, but a masked mesh that has a copy, which has them alone, and is opaque.
         """
         matrix = np.frombuffer(world, np.float32).reshape(4, 4)
-        estimate = (THINNED_SEEN if mask & SEEN else 0) | (THINNED_CASTS if mask & CASTS else 0)
+        estimate = ((THINNED_SEEN if mask & SEEN else 0) | (THINNED_CASTS if mask & CASTS else 0)
+                    | (THINNED_DARK_CASTS if mask & DARK_CASTS else 0))
         # A posed geometry has no thinned copy: a copy is triangles at rest.
         if mask & TESTED and self.alpha_thinned and not isinstance(geometry, PosedRayGeometry):
             share = self._coverage_of(geometry, entry)
@@ -1541,7 +1552,7 @@ class FrameRays:
         """What counts the changes of the records, of the meshes in the buffers and of the structures of joined geometry, which a frame's placements are made from."""
         return (0 if self._held is None else self._held.version, self._meshes.version, 0 if self._joins is None else self._joins.version)
 
-    def _gather(self, casters: Iterable[tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]]],
+    def _gather(self, casters: Iterable[Caster],
                 seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]],
                 placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]],
                 wanted: dict[tuple[Any, ...], None]) -> None:
@@ -1555,12 +1566,13 @@ class FrameRays:
                 continue
             key = (geometry, np.asarray(world, np.float32).tobytes())
             material = caster[2] if len(caster) > 2 else None
+            casts = CASTS if len(caster) > 3 and caster[3] else CASTS | DARK_CASTS
             if self.alpha_tests and material is not None and cutoff_of(material) > 0.0 and self._admitted(mesh, geometry):
                 tested[key] = entry = (mesh, *material)
                 self._note_coverage(geometry, material)
-                placed.setdefault(key, (CASTS | TESTED, entry))
+                placed.setdefault(key, (casts | TESTED, entry))
             else:
-                placed.setdefault(key, (CASTS, None))
+                placed.setdefault(key, (casts, None))
         for mesh, world, material in seen or ():
             geometry = self.geometry(mesh)
             if geometry is None:

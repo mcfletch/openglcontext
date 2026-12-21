@@ -20,8 +20,9 @@ The environment is the analytic sky or, with ``ibl`` of ``full``, a prefiltered 
 scene's image-based light, a panorama, a face set or the studio (:mod:`~OpenGLContext.passes.webgpuibl`).
 
 Transmissive materials (``transmission`` and the volume's thickness, attenuation and dispersion)
-refract a copy of the opaque picture, as the GL pass's ``transmission`` mode ``full`` does, or blend
-in ``blend`` (:mod:`~OpenGLContext.passes.webgpuglass`).
+refract a copy of the opaque picture, as the GL pass's ``transmission`` mode ``full`` does, through a thickness
+measured against the back faces of the glass where that is less than the declared one, or blend in ``blend``
+(:mod:`~OpenGLContext.passes.webgpuglass`).
 
 Transparent surfaces are drawn as the GL pass draws them: order-independently where the definition's
 ``orderIndependentTransparency`` is on (:mod:`~OpenGLContext.passes.webgpuoit`), else blended back to front.
@@ -72,7 +73,7 @@ import numpy as np
 
 from OpenGLContext import frustum, gcpacing, lighting, renderoptions
 from OpenGLContext.passes import (
-    clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
+    clipscope, glowlights, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
     shadowcascades, webgpucrowd, webgpurays, webgpurayfigures, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpuscreenapply, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightbin, webgpulightstore, webgpuemitters, webgpuweather, webgpucasters)
 from OpenGLContext.passes import webgpuquality
 from OpenGLContext.passes import zonelayers
@@ -1229,11 +1230,12 @@ class _OthersKey:
 
 
 def _ray_parts(stored: Sequence[webgpustore.Entry], proxies: Sequence[Any], stand_ins: Sequence[tuple['_Static', np.ndarray]], materials: bool,
-               others: _OthersKey) -> webgpurays.FixedParts:
-    """The fixed placements of a frame's ray scene as parts: each shape of the store that stands still, keyed by its entry and the entry's
-    :attr:`~OpenGLContext.passes.webgpustore.Entry.serial`, and the ray proxies of layer nodes (``proxies``) and of ``RayProxy`` nodes
-    (``stand_ins``) as one part keyed by ``others``.  Reflections show the stand-ins with their materials where ``materials``."""
-    keys: list[Hashable] = [(entry, entry.serial) for entry in stored if entry.static.rays and not entry.dynamic]
+               others: _OthersKey, threshold: float = 0.0) -> webgpurays.FixedParts:
+    """The fixed placements of a frame's ray scene as parts: each shape of the store that stands still, keyed by its entry, the entry's
+    :attr:`~OpenGLContext.passes.webgpustore.Entry.serial` and ``threshold``, and the ray proxies of layer nodes (``proxies``) and of ``RayProxy`` nodes
+    (``stand_ins``) as one part keyed by ``others``.  Reflections show the stand-ins with their materials where ``materials``.  A shape of the store
+    that glows at ``threshold`` (``emissiveLights``) is a caster that does not shadow the lights of glowing shapes."""
+    keys: list[Hashable] = [(entry, entry.serial, threshold) for entry in stored if entry.static.rays and not entry.dynamic]
     keys.append(others)
 
     def casters(key: Hashable) -> Iterable[webgpurays.Caster]:
@@ -1241,7 +1243,7 @@ def _ray_parts(stored: Sequence[webgpustore.Entry], proxies: Sequence[Any], stan
             return itertools.chain((item for found in proxies for item in found.items()),
                                    ((static.mesh, world, None) for static, world in stand_ins if static.casts))
         entry = cast(tuple, key)[0]
-        return (_stored_caster(entry),) if entry.static.casts else ()
+        return (_stored_caster(entry, threshold),) if entry.static.casts else ()
 
     def seen(key: Hashable) -> Iterable[webgpurays.Shown]:
         if key is others:
@@ -1267,13 +1269,26 @@ def _caster_material(draw: _Draw) -> Optional[webgpurays.HitMaterial]:
     return webgpurays.HitMaterial(draw.tail, draw.mapping, draw.resources)
 
 
-def _stored_caster(entry: webgpustore.Entry) -> tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]:
-    """``(mesh, world, material)`` of a shape of the static store that casts, the material where it is alpha-masked."""
+def _stored_caster(entry: webgpustore.Entry, threshold: float = 0.0) -> tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial], bool]:
+    """``(mesh, world, material, glows)`` of a shape of the static store that casts, the material where it is alpha-masked, and whether it glows at
+    ``threshold`` (:func:`_tail_glows`)."""
+    glows = _tail_glows(entry.static.tail, threshold)
     if not entry.static.cutout:
-        return entry.static.mesh, entry.world, None
+        return entry.static.mesh, entry.world, None, glows
     if entry.seen is None:
         entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
-    return entry.static.mesh, entry.world, entry.seen
+    return entry.static.mesh, entry.world, entry.seen, glows
+
+
+def _tail_glows(tail: bytes, threshold: float) -> bool:
+    """Whether the material block ``tail`` glows at ``threshold`` (:func:`~OpenGLContext.passes.webgpuemitters.glowing`): its emissive colour, the
+    second vector of the block."""
+    return len(tail) >= 28 and bool(webgpuemitters.glowing(np.frombuffer(tail, np.float32, 3, 16), threshold)[0])
+
+
+def _emits(draw: '_Draw') -> bool:
+    """Whether ``draw`` is one ``emissiveLights`` makes lights of where its material glows: an opaque triangle mesh, drawn, not posed or waved."""
+    return draw.kind == 'mesh' and not (draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None or draw.shadow_only)
 
 
 def _traced_figure(entry: webgpustore.Entry) -> bool:
@@ -1321,8 +1336,7 @@ def _glowing(draws: Iterable['_Draw'], threshold: float) -> Optional[webgpuemitt
 
     The emissive colours of the draws are read from their tails together, so that a frame of ten thousand draws makes a light only for the few that glow.
     """
-    eligible = [draw for draw in draws
-                if draw.kind == 'mesh' and not (draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None or draw.shadow_only)]
+    eligible = [draw for draw in draws if _emits(draw)]
     if not eligible:
         return None
     tails = [draw.tail for draw in eligible]
@@ -1405,6 +1419,14 @@ class _CasterBatch(NamedTuple):
     skin: Any
     #: The ``skin_version`` of each figure's pose, which a shadow map drawn from the poses is kept while it is the same; None for figures that are not posed.
     poses: Optional[tuple[int, ...]] = None
+    #: Each figure's emissive colour, ``(n, 3)``, which says the figures that glow (``emissiveLights``); None for figures none of which glows.
+    emissive: Optional[np.ndarray] = None
+
+    def glows(self, threshold: float) -> np.ndarray:
+        """Which figures glow at ``threshold`` (:func:`~OpenGLContext.passes.webgpuemitters.glowing`)."""
+        if self.emissive is None:
+            return np.zeros(len(self.worlds), dtype=bool)
+        return webgpuemitters.glowing(self.emissive, threshold)
 
 
 def _box_of(centre: np.ndarray, half: np.ndarray) -> tuple[float, float, float, float, float, float]:
@@ -1866,7 +1888,7 @@ class WebGPUPass:
         self._store_frame = -1
         self._stored_snapshot: Optional[_Settled] = None
         #: The mirror cache and water state the last frame's mirrors were found under, its shapes and paths end to end, and the mirrors.
-        self._mirrors_found: Optional[tuple[Any, bool, list[Any], tuple[Any, ...], tuple[Any, ...]]] = None
+        self._mirrors_found: Optional[tuple[Any, tuple[bool, bool], list[Any], tuple[Any, ...], tuple[Any, ...]]] = None
         #: The meshes, worlds and columns of the shadow casters that stand still, what the columns were made under, and for each caster how many frames it has stood
         #: still (up to :data:`STILL_FRAMES`) and whether it is in the columns.
         self._steady_casters: Optional[tuple[tuple[bool, int], list[Any], list[Any], webgpucasters.CasterColumns, np.ndarray, np.ndarray]] = None
@@ -1912,6 +1934,8 @@ class WebGPUPass:
         #: Water shaded by ray query (``rayTracedWater``), made when a frame first has some, and whether the frame being planned shades its water so.
         self._water: Optional[webgpuwater.TracedWater] = None
         self._water_traced = False
+        #: Whether the frame traces its reflections, so that a mirror is reflected by the trace (whose hits have the frame's bounce light) and is no mirror view.
+        self._mirrors_traced = False
         #: Why this device writes no G-buffer, or None where it can.
         self._screen_space_reason: Optional[str] = None
         self._post_buffer: Optional[Buffer] = None
@@ -1942,6 +1966,11 @@ class WebGPUPass:
         self._transmission_mode: Optional[str] = None
         self._backdrop: Optional[webgpuglass.Backdrop] = None
         self._reading_backdrop: Optional[webgpuglass.Backdrop] = None
+        #: The back faces of the glass for a target of its size, the ones the glass of the colour pass being encoded measures its thickness
+        #: against, and whether the pass being encoded draws them.
+        self._back_faces: Optional[webgpuglass.BackFaces] = None
+        self._reading_back_faces: Optional[webgpuglass.BackFaces] = None
+        self._back_facing = False
         #: The bitmap font's glyph quads of the frame, and the size of the part being planned.
         self._bitmap_text: Optional[webgputext.BitmapText] = None
         self._part_size = (1, 1)
@@ -2124,8 +2153,11 @@ class WebGPUPass:
         """
         main = (planned.stack or [planned])[0]
         rays = self.scene_rays(device)
-        single: Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]] = (
-            (draw.mesh, world, _caster_material(draw)) for draw in main.loose_casters if _rays_meet(draw) for world in _placed_worlds(draw))
+        # The shapes made into lights (emissiveLights) cast no shadow of those lights.
+        threshold = self.lamp_threshold(self.context)
+        single: Iterable[webgpurays.Caster] = (
+            (draw.mesh, world, _caster_material(draw), _emits(draw) and _tail_glows(draw.tail, threshold))
+            for draw in main.loose_casters if _rays_meet(draw) for world in _placed_worlds(draw))
         stored = main.stored
         materials = bool(main.traced_reflections or main.traced_gi or main.water_draws)
         # The shapes that moved lately are placed from columns whose places the frame writes, the others by the token's frames: a move changes no token.
@@ -2138,10 +2170,11 @@ class WebGPUPass:
         if self._ray_others is None or self._ray_others[0] != others:
             self._ray_others = (others, _OthersKey())
         fixed = webgpurays.Fixed.in_parts(
-            (self._store.generation, self.stored_token(main, 'rays', _IN_RAYS), *others),
-            functools.partial(_ray_parts, stored, proxies, stand_ins, materials, self._ray_others[1]))
+            (self._store.generation, self.stored_token(main, 'rays', _IN_RAYS), threshold, *others),
+            functools.partial(_ray_parts, stored, proxies, stand_ins, materials, self._ray_others[1], threshold))
         # Shapes drawn as one instanced batch are held apart, as columns of their places.
-        batched = ((batch.mesh, world) for batch in main.crowd_casters if batch.skin is None for world in batch.worlds)
+        batched = ((batch.mesh, world, None, bool(glows)) for batch in main.crowd_casters if batch.skin is None
+                   for world, glows in zip(batch.worlds, batch.glows(threshold), strict=True))
         seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]] = None
         if materials:
             seen = _reflected(main, self._states, stored=False)
@@ -2150,7 +2183,7 @@ class WebGPUPass:
         figures, posed = self.posed_rays(device, main, rays)
         refit = ((), ()) if posed is None else (posed.refitted, posed.rebuilt)
         rays.loading(self._loading)
-        rays.update(itertools.chain(single, batched), seen, fixed, self.moved_rays(main, materials, seen is not None, figures, posed), refit)
+        rays.update(itertools.chain(single, batched), seen, fixed, self.moved_rays(main, materials, seen is not None, figures, posed, threshold), refit)
         if rays.scene.pending or rays.waiting:
             self._rays_behind = self._frames
             self.request_redraw()
@@ -2182,18 +2215,19 @@ class WebGPUPass:
         return figures, posed
 
     def moved_rays(self, main: '_Planned', materials: bool, shown: bool, figures: Sequence[webgpustore.Entry] = (),
-                   posed: Optional[webgpurayfigures.Posed] = None) -> Optional[webgpurays.Moved]:
+                   posed: Optional[webgpurayfigures.Posed] = None, threshold: float = 0.0) -> Optional[webgpurays.Moved]:
         """The shapes of the static store that moved lately, as the ray scene places them: each one's mesh and material are the same while the set of them is, and its place is a row of the store's column.
 
         ``materials`` says that reflections show each with its material, ``shown`` that rays that are not shadows meet them at all.  The
-        ``figures`` follow them, each a caster of its geometry of ``posed``.
+        ``figures`` follow them, each a caster of its geometry of ``posed``.  A shape that glows at ``threshold`` casts no shadow of the lights of
+        glowing shapes.
         """
         moving = [entry for entry in self.moving_entries(main) if entry.static.rays]
         if not moving and posed is None:
             return None
         store = self._store
         geometries = () if posed is None else tuple(posed.geometries)
-        token = (store.generation, tuple(map(id, moving)), tuple(map(id, figures)), geometries, materials, shown)  # noqa: OGC131 the plan holds the entries
+        token = (store.generation, tuple(map(id, moving)), tuple(map(id, figures)), geometries, materials, shown, threshold)  # noqa: OGC131 the plan holds the entries
         held = self._moving_slots
         if held is None or held[0] != token:
             held = self._moving_slots = (token, np.fromiter((entry.slot for entry in itertools.chain(moving, figures)), np.int64, len(moving) + len(figures)))
@@ -2205,7 +2239,8 @@ class WebGPUPass:
                 static = entry.static
                 if entry.seen is None and (static.cutout or (shown and materials)):
                     entry.seen = webgpurays.HitMaterial(static.tail, static.mapping, static.resources)
-                found.append(webgpurays.MovedEntry(static.mesh, bool(static.casts), entry.seen if static.cutout else None, entry.seen if materials else None))
+                found.append(webgpurays.MovedEntry(static.mesh, bool(static.casts), entry.seen if static.cutout else None, entry.seen if materials else None,
+                                                   glows=_tail_glows(static.tail, threshold)))
             for entry, geometry in zip(figures, geometries, strict=True):
                 static = entry.static
                 if entry.seen is None and static.cutout:
@@ -2277,13 +2312,14 @@ class WebGPUPass:
         """Put the flags that say what the pass being encoded is where a frame starts, whatever the frame before did."""
         self._hdr = self._scattering = self._gbuffering = self._weighing = self._moving = False
         self._prepassing = self._masking = self._selecting = self._over_prepass = False
-        self._depth_only = self._lit_gbuffer = self._writing_normals = False
+        self._depth_only = self._lit_gbuffer = self._writing_normals = self._back_facing = False
         self._primed = 0
         #: The shadow mask the colour passes being encoded read, None while none are.
         self._mask_read: Optional[Texture] = None
         #: The filtered sampled shadows the surfaces of the prepass read, None where the frame has none.
         self._sampled_read: Optional[Texture] = None
         self._reading_depth = self._reading_backdrop = self._reading_scatter = self._reading_atlas = None
+        self._reading_back_faces = None
         self._shadow_slot = self._shadow_off_slot
 
     def draw_frame(self, context: Any, device: Device) -> bool:
@@ -2393,7 +2429,7 @@ class WebGPUPass:
         mask = self.encode_prepass(device, frame, stack[0], depth, maps, cubes) if prepassed else None
         first = True
         for plan in stack:
-            self._reading_backdrop = None
+            self._reading_backdrop = self._reading_back_faces = None
             self._reading_scatter = None
             self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
             rect = self.part_rect(plan, target)
@@ -2414,11 +2450,13 @@ class WebGPUPass:
                 finally:
                     self._scattering = False
                 self._reading_scatter = scattered
-            for step in plan.steps:
+            for index, step in enumerate(plan.steps):
                 if step.kind == 'backdrop':
                     backdrop = self.backdrop_for(device, target.width, target.height, webgpuglass.backdrop_format(target.format))
                     backdrop.record(frame, target)
                     self._reading_backdrop = backdrop
+                    glass = plan.steps[index + 1].draws if index + 1 < len(plan.steps) else []
+                    self._reading_back_faces = self.encode_back_faces(device, frame, plan, glass, target, rect, maps, cubes)
                     continue
                 if step.kind == 'weighted':
                     targets = self.oit_targets(device, target.width, target.height)
@@ -2456,7 +2494,7 @@ class WebGPUPass:
                         self._masking, self._mask_read, self._sampled_read = False, None, None
                         self._selecting = self._over_prepass = False
                 first = False
-        self._reading_backdrop = None
+        self._reading_backdrop = self._reading_back_faces = None
         self._reading_scatter = None
         self.encode_sight(device, frame, stack, target, depth, maps, cubes)
         self._shadow_slot = self._shadow_off_slot
@@ -2692,14 +2730,42 @@ class WebGPUPass:
         """The scatter buffer ``draw`` reads: the frame's for an opaque or glass draw of a colour pass, an empty one for the rest.
 
         The blended draws, the pick draws and the scatter pass itself read none, as the GL pass binds the buffer only
-        while it draws the opaque and transmissive shapes.
+        while it draws the opaque and transmissive shapes.  Glass that measures its thickness (:func:`~OpenGLContext.passes.webgpuglass.measures`)
+        reads the back faces of the frame's glass in its place.
         """
-        if self._reading_scatter is not None and not draw.blended and not draw.pick and not self._scattering:
+        if self._scattering or self._back_facing:
+            pass
+        elif webgpuglass.measures(draw):
+            # The binding holds back faces for such a draw, the empty buffer where there are none to read.
+            if self._reading_back_faces is not None:
+                return self._reading_back_faces.color
+        elif self._reading_scatter is not None and not draw.blended and not draw.pick:
             return self._reading_scatter.color
         if self._no_scatter is None:
             self._no_scatter = webgpuscatter.empty_buffer(device)
             self._groups.clear()
         return self._no_scatter
+
+    def encode_back_faces(self, device: Device, frame: Frame, plan: '_Planned', glass: Sequence[_Draw], target: Texture,
+                          rect: Optional[tuple[int, int, int, int]], maps: Texture, cubes: Texture) -> Optional[webgpuglass.BackFaces]:
+        """Draw the back faces of the draws of ``glass`` into the back faces of ``target``'s size, within ``rect``; the back faces drawn into, or None.
+
+        None where none of the draws has back faces to measure (:func:`~OpenGLContext.passes.webgpuglass.back_face_draws`) or the device cannot
+        render to the target's format, and the glass then keeps its declared thickness.
+        """
+        drawn = webgpuglass.back_face_draws(glass)
+        if not drawn or not self._scatter_fits:
+            return None
+        if self._back_faces is None or self._back_faces.size != (target.width, target.height):
+            self._back_faces = webgpuglass.BackFaces(device, target.width, target.height)
+            self._groups.clear()
+        self._back_facing = True
+        try:
+            with begin_pass(frame, self._back_faces.color, self._back_faces.depth, clear=webgpuglass.BackFaces.CLEAR, rect=rect) as encoder:
+                self.encode(device, encoder, drawn, plan.frame_slot, maps, cubes)
+        finally:
+            self._back_facing = False
+        return self._back_faces
 
     def pick_targets(self, device: Device, width: int, height: int) -> webgpupick.Targets:
         """The pick target for a frame of this size, made again when it changes."""
@@ -2886,6 +2952,8 @@ class WebGPUPass:
         window = context.windowsystem.drawableSize()
         parts = webgpuparts.frame_parts(context, walked, self._part_state, window)
         self._water_traced = parts is None and self.traced_water(context, device)
+        self._mirrors_traced = (parts is None and self.traced_reflections(context, device)
+                                and self._screen_space_reason is None and self._reflections_reason is None)
         if not webgpuwater.supported(device) and renderoptions.flag(
                 context, 'rayTracedWater', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_WATER', False)):
             self.note('ray-water', 'rayTracedWater is off: %s traces no rays over a table of textures' % (device.description,))
@@ -5102,7 +5170,10 @@ class WebGPUPass:
         self.stats.instances += len(group)
         if group.casts:
             worlds, joints = group.casters()
-            self._crowd_casters.append(_CasterBatch(first.mesh, worlds, joints, group.boxes, first.skin, group.poses()))
+            emissive = np.ascontiguousarray(group.tails[:, 16:28]).view(np.float32) if group.tails.shape[1] >= 28 else None
+            if emissive is not None and not group.all_cast:
+                emissive = emissive[group.casting]
+            self._crowd_casters.append(_CasterBatch(first.mesh, worlds, joints, group.boxes, first.skin, group.poses(), emissive))
 
     def record_crowds(self, device: Device, shapes: list) -> None:
         """Keep the crowds :meth:`crowd_batches` just drew as columns, where every figure of them is one a frame need ask nothing of again.
@@ -5177,7 +5248,8 @@ class WebGPUPass:
             self._crowd_casters.append(_CasterBatch(
                 first.mesh, np.asarray([matrix for _shape, _static, matrix, _path in members], dtype=np.float64),
                 np.asarray(joints, dtype=np.float32) if first.skin is not None else None, local, first.skin,
-                tuple(static.skin.skin_version for static in statics) if first.skin is not None else None))
+                tuple(static.skin.skin_version for static in statics) if first.skin is not None else None,
+                np.array([np.frombuffer(static.tail, np.float32, 3, 16) for static in statics]) if len(first.tail) >= 28 else None))
 
     @staticmethod
     def draws_nothing(shape: Any) -> bool:
@@ -5296,7 +5368,8 @@ class WebGPUPass:
             held = self._mirror_cache = (generation, weakref.WeakKeyDictionary())
         # The shapes and paths of a frame that are the objects of the frame before it, and the water's state, have its mirrors.
         asked = self._mirrors_found
-        if (asked is not None and asked[0] is held and asked[1] == self._water_traced and len(asked[2]) == len(shapes)
+        traced = (self._water_traced, self._mirrors_traced)
+        if (asked is not None and asked[0] is held and asked[1] == traced and len(asked[2]) == len(shapes)
                 and same_pairs(shapes, asked[2], asked[4])):
             return list(asked[3])
         known = held[1]
@@ -5310,7 +5383,10 @@ class WebGPUPass:
         if self._water_traced:
             # Water shaded by ray query reflects the ray scene: it is no mirror view.
             mirrors = [pair for pair in mirrors if not getattr(getattr(pair[0], 'geometry', None), 'waveStyle', None)]
-        self._mirrors_found = (held, self._water_traced, list(shapes), tuple(mirrors), tuple(itertools.chain.from_iterable(shapes)))
+        if self._mirrors_traced:
+            # A frame that traces its reflections reflects its mirrors with the trace; water is reflected by the trace only where it is traced itself.
+            mirrors = [pair for pair in mirrors if getattr(getattr(pair[0], 'geometry', None), 'waveStyle', None)]
+        self._mirrors_found = (held, traced, list(shapes), tuple(mirrors), tuple(itertools.chain.from_iterable(shapes)))
         return mirrors
 
     def plan_mirror_views(self, context: Any, scene: Any, walked: Any, parts: Optional[list[webgpuparts.Part]],
@@ -6743,7 +6819,7 @@ class WebGPUPass:
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
                self._traced, self._weighing, self._prepassing, self._over_prepass and draw.prepassed and (1 + (self._masking and self.traced_past_mask)), self._sighting, draw.tabled,
                (self._depth_only or self._moving) and draw.discards, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer,
-               self._weathered, self._selecting and draw.prepassed and (1 + self._select_nearest), omitted, self._mapped)
+               self._weathered, self._selecting and draw.prepassed and (1 + self._select_nearest), omitted, self._mapped, self._back_facing)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -6924,6 +7000,13 @@ class WebGPUPass:
                     topology=topology, cull=state.cull, front_face=state.front_face,
                     depth=DepthState(write=self._primed == 1, compare=CompareFunction.LESS_EQUAL),
                     blend=state.blend)
+            if self._back_facing and lit:
+                # The eye-space point of the nearest back face, front faces culled, into the glass's back faces (webgpuglass.BackFaces).
+                entries, constants = (entries[0], 'fragment_back_face'), {}
+                color, extra, depth_format = webgpuscatter.COLOR_FORMAT, (), webgpuscatter.DEPTH_FORMAT
+                state = PipelineState(
+                    topology=topology, cull=CullMode.FRONT, front_face=state.front_face,
+                    depth=DepthState(write=True, compare=CompareFunction.LESS))
             self._pipelines[key] = device.create_pipeline(pipelines.description(
                 state, program=self.lit_program(device, entries[0], entries[1], draw.tabled),
                 vertex_layouts=layouts, bind_groups=tuple(lit_groups(group, self._layers_bound) for group in groups), color_format=color, depth_format=depth_format,
@@ -6949,9 +7032,7 @@ class WebGPUPass:
     @staticmethod
     def lamp_threshold(context: Any) -> float:
         """The emissive channel from which a shape gives lamps (``emissiveLights``), 0 where the option is off."""
-        if not renderoptions.flag(context, 'emissiveLights', renderoptions.env_flag_once('OPENGLCONTEXT_EMISSIVE_LIGHTS', False)):
-            return 0.0
-        return float(renderoptions.number(context, 'emissiveLightThreshold', renderoptions.env_number_once('OPENGLCONTEXT_EMISSIVE_THRESHOLD', 1.0)))
+        return glowlights.lamp_threshold(context)
 
     def emissive_lights(self, context: Any, draws: list['_Draw'], crowd_draws: list['_Draw']) -> Optional[webgpuemitters.Emitters]:
         """The lights of the shapes that glow (``emissiveLights``): those the static store holds, from its columns, and the frame's other opaque meshes, among them the shapes drawn as instances."""
@@ -7933,17 +8014,21 @@ class WebGPUPass:
 
 
     def draw_kind(self, draw: _Draw) -> tuple:
-        """What the bind groups of ``draw`` are keyed by besides what they show: the state of the pass and of the draw that makes its pipeline."""
+        """What the bind groups of ``draw`` are keyed by besides what they show: the state of the pass and of the draw that makes its pipeline.
+
+        Last is whether the draw reads the back faces of the glass where others read the scatter buffer (:func:`~OpenGLContext.passes.webgpuglass.measures`).
+        """
         return (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
                 draw.pick, draw.wire, self._scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow', self._gbuffering,
                 self._prepassing, self._over_prepass and draw.prepassed, self._sighting,
-                self._moving, draw.tabled, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer)
+                self._moving, draw.tabled, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer,
+                self._back_facing, webgpuglass.measures(draw))
 
     def run_flags(self) -> tuple:
         """What a pipeline of the static store's runs depends on that the pass changes from one of its passes to the next."""
         return (self._hdr, self._scattering, self._gbuffering, self._moving, self._traced, self._weighing,
                 self._prepassing, self._masking, self._over_prepass, self._masking and self.traced_past_mask, self._selecting, self._sighting, self._depth_only,
-                self._writing_normals, self._primed, self._lit_gbuffer, self._mapped)
+                self._writing_normals, self._primed, self._lit_gbuffer, self._mapped, self._back_facing)
 
     def run_plan(self, device: Device, system: Any, draw: _Draw) -> RunPlan:
         """The plan of the run ``draw``, made for the pass being encoded and kept with the bind groups."""

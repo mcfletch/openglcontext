@@ -1153,6 +1153,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         light_radius: float = 0.0,
         attenuation_floor: float = 1.0,
         ambient_intensity: float = 0.0,
+        facing: bool = False,
         program: Optional[int] = None
     ) -> None:
         """Set the parameters of a single light.
@@ -1175,12 +1176,14 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
                 and near 0 for glTF's, which fall off inverse-square
             ambient_intensity: X3D's ambientIntensity, the light's ambient
                 term in the Phong equation; 0 for a glTF light
+            facing: a spot light that falls off with the cosine of the angle
+                from its direction, as a glowing panel does, in place of its cone
             program: accepted and ignored: every program reads the same lights
         """
         frameblocks.set_light(
             index, light_type, color, position, direction, attenuation, intensity, beam_width,
             cutoff_angle, light_range, light_radius, attenuation_floor, ambient_intensity,
-            before=self.flushDraws)
+            facing, before=self.flushDraws)
 
     def set_texture_enabled(self, enabled: bool, texture_unit: int = 0) -> None:
         """Enable or disable diffuse texture."""
@@ -1562,8 +1565,12 @@ GLTF_ATTENUATION_FLOOR = 1e-4
 
 
 def _attenuation_floor(light_node: Any) -> float:
-    """The least `light_node`'s attenuation divides by: X3D's 1, or a glTF light's
-    :data:`GLTF_ATTENUATION_FLOOR`"""
+    """The least `light_node`'s attenuation divides by: X3D's 1, a glTF light's
+    :data:`GLTF_ATTENUATION_FLOOR`, or the floor a node made for a glowing shape
+    carries (:mod:`~OpenGLContext.passes.glowlights`)"""
+    carried = getattr(light_node, '_attenuation_floor', None)
+    if carried is not None:
+        return float(carried)
     return GLTF_ATTENUATION_FLOOR if hasattr(light_node, '_gltf_range') else 1.0
 
 
@@ -1679,6 +1686,7 @@ def configure_light_from_node(
             light_radius=_eye_radius(light_node, modelview_matrix),
             attenuation_floor=_attenuation_floor(light_node),
             ambient_intensity=_ambient_intensity(light_node),
+            facing=bool(getattr(light_node, '_facing', False)),
             program=program,
         )
 

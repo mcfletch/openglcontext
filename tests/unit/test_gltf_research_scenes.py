@@ -171,6 +171,18 @@ class TestTheReferenceLighting:
         assert recorded['cmd'][at + 1] == 'off'
         assert '--sun-light' in recorded['cmd']
 
+    def test_the_runner_names_the_scenes_mirrors(self, monkeypatch):
+        recorded = {}
+
+        def fake_run(cmd, **kw):
+            recorded['cmd'] = cmd
+            return types.SimpleNamespace(stdout='', returncode=0, stderr='')
+        monkeypatch.setattr(R.subprocess, 'run', fake_run)
+        monkeypatch.setattr(R.os.path, 'exists', lambda _p: True)
+        R.render_view(SceneSpec('Duck', mirrors=('Mirror', 'Glass')), None, 'm.glb', 'o.png', (80, 60), 8, 0.5, 'gl', 'gl')
+        cmd = recorded['cmd']
+        assert [cmd[at + 1] for at, word in enumerate(cmd) if word == '--mirror'] == ['Mirror', 'Glass']
+
     def test_an_environment_of_the_pack_is_lit_at_the_scenes_strength(self, monkeypatch):
         monkeypatch.setattr(viewer_source, 'open_pack', lambda key: '/store/' + key.split('#')[1])
         spec = SceneSpec('X', pack=PACK, background='cube', environment='e.hdr', environment_intensity=8.0)
@@ -247,6 +259,21 @@ class TestTheRayTracedView:
                      'OPENGLCONTEXT_RAY_GI', 'OPENGLCONTEXT_EMISSIVE_LIGHTS'):
             assert rec['env'][name] == '1', name
         assert rec['env']['OPENGLCONTEXT_API'] == 'vulkan'
+
+    def test_it_is_drawn_a_counted_number_of_frames_and_never_waits_on_the_clock(self, monkeypatch):
+        """The traced view chooses its rays by frame number, so a picture taken after a time rather than a count of frames is
+        a different picture on a busier machine."""
+        rec = {}
+
+        def fake_run(cmd, **kw):
+            rec['cmd'] = cmd
+            return types.SimpleNamespace(stdout='', returncode=0, stderr='')
+        monkeypatch.setattr(R.subprocess, 'run', fake_run)
+        monkeypatch.setattr(R.os.path, 'exists', lambda _p: True)
+        R.render_view(SceneSpec('Duck'), None, 'm.glb', 'o.png', (80, 60), 8, 0.5, 'vulkan', 'vulkan', rays=True)
+        cmd = rec['cmd']
+        assert cmd[cmd.index('--frames') + 1] == str(R.RAY_FRAMES)
+        assert float(cmd[cmd.index('--capture-delay') + 1]) == 0.0
 
     def test_a_raster_view_traces_nothing_whatever_the_shell_says(self, monkeypatch):
         rec = {}

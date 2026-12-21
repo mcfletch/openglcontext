@@ -180,8 +180,8 @@ Choosing the renderer
    * - ``OPENGLCONTEXT_EMISSIVE_LIGHTS``
      - ``1`` or ``0``
      - ``0``
-     - The default of the definition's ``emissiveLights``: an ``api='vulkan'`` or ``api='webgpu'`` context lights the surroundings of
-       the shapes whose material glows. See :ref:`vulkan-emissive-lights`.
+     - The default of the definition's ``emissiveLights``: a context lights the surroundings of the shapes whose material glows. See
+       :ref:`vulkan-emissive-lights` and, for desktop GL, :ref:`gl-emissive-lights`.
    * - ``OPENGLCONTEXT_EMISSIVE_THRESHOLD``
      - a number
      - ``1``
@@ -399,6 +399,11 @@ Lighting and shadows
      - on
      - Draw a point light's instanced casters into all six faces of its cube map by one instanced draw. See
        :doc:`Shadows <shadows>`.
+   * - ``OPENGLCONTEXT_SHADOW_SOURCE_READS``
+     - 4 to 32 in fours
+     - ``32``
+     - Reads of a point light's shadow map across the source of a light that has a size, per surface point, on desktop GL.
+       Fewer is faster and grainier. See :ref:`shadows`.
    * - ``OPENGLCONTEXT_MAXIMUM_LIGHTS``
      - integer 0 to 1024
      - ``1024``

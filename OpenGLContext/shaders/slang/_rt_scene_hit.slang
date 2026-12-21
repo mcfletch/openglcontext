@@ -44,14 +44,16 @@ static const uint SEEN = 2u;
 
 // What the shading of a hit depends on besides the hit: the pixel whose ray this is, which the choice among the hit's lights is made for, the masks
 // the shadow rays of the hit and the rays that find it are traced with, how much of the environment's light reaches the surface, which a caller
-// that knows the surface to be enclosed lowers, and the share of its emission that is counted as the light it gives (0 where lamps give it, since
-// they light what is near it directly).
+// that knows the surface to be enclosed lowers, the share of its emission that is counted as the light it gives (0 where lamps give it, since
+// they light what is near it directly), and whether the lights with a sampled shadow (Light.spot.z) trace a shadow ray at the hit, as the
+// reference trace's do; elsewhere they light it whole.
 struct HitContext {
     uint2 pixel;
     uint casts;
     uint seen;
     float ambient_share;
     float emitted_share;
+    bool shadow_sampled;
 };
 
 // The context of a ray of `pixel` that meets the placements every ray meets, with the whole environment and emission counted.
@@ -62,6 +64,7 @@ HitContext hit_context(uint2 pixel) {
     context.seen = SEEN;
     context.ambient_share = 1.0;
     context.emitted_share = 1.0;
+    context.shadow_sampled = false;
     return context;
 }
 
@@ -132,9 +135,10 @@ struct LitPoint {
     uint scope;
     // the share of the light on the far side of the surface that passes through it, in each colour channel (diffuse transmission)
     float3 transmit;
-    // the pixel whose ray this is and the mask the shadow rays of the point are traced with (HitContext)
+    // the pixel whose ray this is, the mask the shadow rays of the point are traced with, and whether a light with a sampled shadow traces one (HitContext)
     uint2 pixel;
     uint casts;
+    bool shadow_sampled;
 };
 
 // A hit with at most this many lights is lit by all of them; one with more by a selection of them (sampled_light_terms).
@@ -161,10 +165,11 @@ float3 light_term(Light light, uint index, LitPoint p) {
     if (through) n_dot_l = -n_dot_l;
     if (attenuation <= 0.0 || n_dot_l <= 0.0) return float3(0.0);
     bool own_ray = index < 32u && (ray_view.casting.x & (1u << index)) != 0u;
-    // A sampled light lights a hit whole: its shadow is a ray more for each hit, and the shape of a reflected or bounced light's shadow does not show.
-    if (own_ray) {
-        float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - SOURCE_CLEARANCE * light.spot.w - 2.0 * ray_view.reach.x;
-        if (!lit_from(p.position + (through ? -p.n : p.n) * ray_view.reach.x, l, distance, p.casts)) return float3(0.0);
+    // A sampled light lights a hit whole unless the point asks for its shadow: the shadow is a ray more for each hit, and the shape of a reflected
+    // light's shadow does not show.
+    if (own_ray || (p.shadow_sampled && light.spot.z > 0.5)) {
+        float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - 2.0 * ray_view.reach.x;
+        if (!lit_from(p.position + (through ? -p.n : p.n) * ray_view.reach.x, l, distance, light_casts(light, p.casts))) return float3(0.0);
     }
     if (through) return p.transmit * INV_PI * light.color.rgb * light.kind.y * attenuation * n_dot_l;
     float3 h = normalize(l + p.v);
@@ -314,7 +319,7 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width, HitCon
 
     // The frame's lights are in eye space, so the surface is taken there to be lit.
     float3 eye = mul(ray_view.world_to_eye, float4(position, 1.0)).xyz;
-    LitPoint lit = { position, eye, n, v, albedo, f0, metallic, roughness, n_dot_v, record.geometry.w, hit_transmission(record), context.pixel, context.casts };
+    LitPoint lit = { position, eye, n, v, albedo, f0, metallic, roughness, n_dot_v, record.geometry.w, hit_transmission(record), context.pixel, context.casts, context.shadow_sampled };
     uint count = uint(frame.display.w + 0.5);
     if (count <= EXACT_LIGHTS) {
         for (uint i = 0u; i < count; i++) colour = colour + light_term(light_list[frame.light_info.x + i], i, lit);

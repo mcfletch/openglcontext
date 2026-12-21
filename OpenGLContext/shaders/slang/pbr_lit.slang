@@ -51,6 +51,13 @@ float4 fragment_instanced(VertexOutput input, bool front : SV_IsFrontFace) : SV_
     return shade(input, front, instances[input.instance], false);
 }
 
+// The eye-space point of a back face of glass, 1 in w, into the back faces the glass measures its thickness against
+// (webgpuglass.BackFaces); the pipeline culls the front faces.
+[shader("fragment")]
+float4 fragment_back_face(VertexOutput input) : SV_Target {
+    return float4(input.eye, 1.0);
+}
+
 [shader("fragment")]
 float4 fragment_scatter(VertexOutput input, bool front : SV_IsFrontFace) : SV_Target {
     return shade(input, front, object, true);

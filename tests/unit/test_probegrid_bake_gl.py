@@ -169,6 +169,29 @@ def test_the_probes_of_a_frame_share_one_fit_of_the_suns_shadows(monkeypatch):
     assert drawn.count('fitted') == 1, drawn
 
 
+def test_frames_capturing_a_grids_probes_leave_the_frames_own_shadow_maps_as_they_are():
+    """The captures' cascades are drawn into a depth array of their own, so the frame's hold while the camera and the casters do."""
+    from OpenGLContext.passes import renderpass  # noqa: PLC0415 GL
+    from OpenGLContext.scenegraph.basenodes import DirectionalLight  # noqa: PLC0415 GL
+    node = grid(probesPerFrame=2)
+    sun = DirectionalLight(direction=(0.3, -1.0, 0.2), shadows=True)
+    with scene_context(room() + [sun, node], size=(48, 48), shadows=True) as context:
+        for _ in range(6):
+            context.OnDraw(force=1)
+        assert node.filled
+        flat = renderpass.current_pass()
+        drawn = []
+        real = flat._renderDepth
+        flat._renderDepth = lambda *args, **named: drawn.append(flat._shadow_fit is None) or real(*args, **named)
+        version = node.version
+        for _ in range(3):
+            context.OnDraw(force=1)
+        del flat._renderDepth
+    assert node.version > version
+    assert drawn.count(False) >= 3
+    assert drawn.count(True) == 0
+
+
 def test_a_grid_with_no_rate_is_not_captured():
     node = grid()
     with scene_context(room() + [node], size=(48, 48)) as context:
@@ -296,3 +319,24 @@ def test_probes_drawn_together_take_the_light_of_the_grid_they_are_in():
     for single, shared in zip(alone, together):
         assert shared.faces.mean() == pytest.approx(single.faces.mean(), rel=0.02)
         assert np.median(np.abs(shared.faces - single.faces)) < 1e-3
+
+
+def test_a_frame_that_captures_a_probe_draws_the_shadow_maps_once_for_the_capture_and_once_for_itself():
+    """The capture's maps are drawn about the probe before the frame's own, which are then drawn once."""
+    from OpenGLContext.passes import renderpass
+    from OpenGLContext.scenegraph.basenodes import DirectionalLight
+    with scene_context(room() + [DirectionalLight(direction=(0.3, -1.0, 0.2), shadows=True)], size=(48, 48), shadows=True) as context:
+        context.OnDraw(force=1)
+        flat = renderpass.current_pass()
+        drawn = []
+        real = flat.renderFrameShadows
+        flat.renderFrameShadows = lambda *args, **named: drawn.append(1) or real(*args, **named)
+        context.OnDraw(force=1)
+        alone = len(drawn)
+        drawn.clear()
+        request = flat.requestMirrorProbe((0.0, 0.0, 0.0), SIZE)
+        context.OnDraw(force=1)
+        del flat.renderFrameShadows
+    assert request.settled
+    assert alone == 1
+    assert len(drawn) == 2

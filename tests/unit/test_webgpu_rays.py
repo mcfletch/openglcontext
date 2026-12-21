@@ -11,6 +11,9 @@ from OpenGLContext.testing.glcontext import vulkan_unavailable
 
 #: The six vectors of a record's factors and integers, then its six rows.
 FACTORS, WORDS = 3, 3
+#: The mask of a caster that does not glow, which the shadow rays toward every light meet, and the bits of its copy for the estimate rays.
+CAST = webgpurays.CASTS | webgpurays.DARK_CASTS
+THIN_CAST = webgpurays.THINNED_CASTS | webgpurays.THINNED_DARK_CASTS
 
 
 def parts(record):
@@ -143,9 +146,19 @@ def texture(device):
     return device.create_texture(1, 1, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
 
 
+def frame_rays(device, **options):
+    """Rays that make every structure in the frame that asks for it: these tests count frames, and the build budget counts milliseconds.
+
+    The tests of the budget set :attr:`~OpenGLContext.render.device.RayScene.build_seconds` themselves, or have :meth:`loading` set it.
+    """
+    made = webgpurays.FrameRays(device, **options)
+    made.scene.build_seconds = None
+    return made
+
+
 @pytest.fixture
 def rays(device):
-    return webgpurays.FrameRays(device, white=texture(device))
+    return frame_rays(device, white=texture(device))
 
 
 def place(x):
@@ -192,7 +205,7 @@ def test_fixed_placements_are_placed_with_what_a_frame_adds_to_them(rays):
     other = Mesh(triangles=2)
     rays.update([(other, place(5))], [(other, place(5), shown)], fixed_of(1, mesh, shown, (0,), calls))
     both = rays._placed
-    assert sorted(mask for mask, _data in both.values()) == [3, 3]
+    assert sorted(mask for mask, _data in both.values()) == [CAST | webgpurays.SEEN] * 2
     rays.update([], [], fixed_of(1, mesh, shown, (0,), calls))
     assert len(rays._placed) == 1
 
@@ -580,21 +593,46 @@ def test_a_map_the_table_has_no_room_for_leaves_the_material_opaque():
 def test_a_caster_that_is_masked_is_placed_with_a_record_and_tested(rays, device):
     mesh = Mesh()
     rays.update([(mesh, place(0), masked(0.5, textures=(texture(device),) + (None,) * 5)), (mesh, place(1))])
-    assert sorted(mask for mask, _data in rays._placed.values()) == [webgpurays.CASTS, webgpurays.CASTS | webgpurays.TESTED]
+    assert sorted(mask for mask, _data in rays._placed.values()) == [CAST, CAST | webgpurays.TESTED]
     assert rays.records is not None and rays.textures[1:] and [each.masked for each in rays._placements.values() if each.mask & webgpurays.TESTED] == [True]
 
 
 def test_a_caster_that_is_opaque_to_rays_has_no_record(rays):
     mesh = Mesh()
     rays.update([(mesh, place(0), material())])
-    assert [mask for mask, _data in rays._placed.values()] == [webgpurays.CASTS] and rays.records is None
+    assert [mask for mask, _data in rays._placed.values()] == [CAST] and rays.records is None
+
+
+def test_a_glowing_caster_is_met_by_the_rays_toward_every_light_but_those_of_glowing_shapes(rays):
+    glowing, plain = Mesh(), Mesh(triangles=2)
+    rays.update([(glowing, place(0), None, True), (plain, place(1), None, False)])
+    assert masks_of(rays) == sorted([(webgpurays.CASTS | webgpurays.THINNED_CASTS, False, 1), (CAST | THIN_CAST, False, 2)])
+
+
+def test_a_glowing_caster_that_moves_is_met_by_the_rays_toward_every_light_but_those_of_glowing_shapes(rays):
+    glowing, plain = Mesh(), Mesh(triangles=2)
+    entries = [webgpurays.MovedEntry(glowing, True, None, None, glows=True), webgpurays.MovedEntry(plain, True, None, None)]
+    rays.update([], None, moving=webgpurays.Moved(1, lambda: entries, lambda: np.stack([place(0), place(1)])))
+    columns = rays._moved.columns
+    found = sorted(zip((int(mask) for mask in columns.masks), (len(each.indices) for each in columns.geometries), strict=True))
+    assert found == [(webgpurays.CASTS | webgpurays.THINNED_CASTS, 1), (CAST | THIN_CAST, 2)]
+
+
+def test_a_glowing_caster_is_not_joined_with_those_that_do_not_glow(rays):
+    meshes = [Mesh(triangles=number + 1) for number in range(3)]
+    fixed = webgpurays.Fixed(1, lambda: [(mesh, place(0), None, number == 0) for number, mesh in enumerate(meshes)], lambda: [])
+    for _ in range(4):
+        rays.update([], [], fixed)
+    found = sorted((int(each['index_mask']) >> 24, len(getattr(placement.geometry, 'parts', ())))
+                   for each, placement in zip(instances(rays), rays._placed_block.placements, strict=True))
+    assert found == [(webgpurays.CASTS | webgpurays.THINNED_CASTS, 0), (CAST | THIN_CAST, 2)]
 
 
 def test_a_masked_caster_that_reflections_show_is_placed_once_with_the_record_of_what_is_seen(rays, device):
     mesh = Mesh()
     shown = masked(0.5, textures=(texture(device),) + (None,) * 5)
     rays.update([(mesh, place(0), shown)], [(mesh, place(0), shown)])
-    assert [mask for mask, _data in rays._placed.values()] == [webgpurays.CASTS | webgpurays.TESTED | webgpurays.SEEN]
+    assert [mask for mask, _data in rays._placed.values()] == [CAST | webgpurays.TESTED | webgpurays.SEEN]
     assert len(rays._held._slots) == 1
 
 
@@ -612,11 +650,11 @@ def test_an_instance_of_a_layer_is_placed_as_its_shader_places_it():
 
 
 def test_a_masked_caster_is_placed_as_opaque_where_the_alpha_test_is_off(device):
-    rays = webgpurays.FrameRays(device, white=texture(device), alpha_tests=False)
+    rays = frame_rays(device, white=texture(device), alpha_tests=False)
     mesh = Mesh()
     shown = masked(0.5, textures=(texture(device),) + (None,) * 5)
     rays.update([(mesh, place(0), shown)], [(mesh, place(1), shown)])
-    assert sorted(mask for mask, _data in rays._placed.values()) == [webgpurays.CASTS, webgpurays.SEEN]
+    assert sorted(mask for mask, _data in rays._placed.values()) == sorted([CAST, webgpurays.SEEN])
     assert not any(each.masked for each in rays._placements.values())
 
 
@@ -677,7 +715,7 @@ def test_the_coverage_of_a_picture_that_is_opaque_everywhere_is_not_counted(devi
 
 @pytest.fixture
 def thinning(device):
-    return webgpurays.FrameRays(device, white=texture(device), alpha_thinned=True)
+    return frame_rays(device, white=texture(device), alpha_thinned=True)
 
 
 def masks_of(rays):
@@ -695,8 +733,8 @@ def test_a_masked_caster_is_placed_beside_a_thinned_copy_that_the_estimate_rays_
     thinning.update([(mesh, place(0), masked(0.5, textures=(leaf,) + (None,) * 5)), (Mesh(), place(1))])
     found = masks_of(thinning)
     assert found == sorted([
-        (webgpurays.CASTS | webgpurays.TESTED, True, 80), (webgpurays.THINNED_CASTS, False, 80),
-        (webgpurays.CASTS | webgpurays.THINNED_CASTS, False, 1)]), found
+        (CAST | webgpurays.TESTED, True, 80), (THIN_CAST, False, 80),
+        (CAST | THIN_CAST, False, 1)]), found
 
 
 def test_a_masked_caster_whose_picture_is_nearly_all_opaque_is_placed_again_whole_and_opaque(thinning, device):
@@ -705,7 +743,7 @@ def test_a_masked_caster_whose_picture_is_nearly_all_opaque_is_placed_again_whol
     leaf = picture_texture(device, [alpha_picture(63 / 64, size=64)], False)
     thinning.update([(Mesh(), place(0), masked(0.5, textures=(leaf,) + (None,) * 5))])
     again = sorted((each.mask, each.masked) for each in thinning._placements.values())
-    assert again == sorted([(webgpurays.CASTS | webgpurays.TESTED, True), (webgpurays.THINNED_CASTS, False)])
+    assert again == sorted([(CAST | webgpurays.TESTED, True), (THIN_CAST, False)])
     assert len({id(each.geometry) for each in thinning._placements.values()}) == 1
 
 
@@ -714,7 +752,7 @@ def test_a_masked_caster_whose_picture_is_nearly_all_clear_has_no_copy_for_the_e
 
     leaf = picture_texture(device, [alpha_picture(0.0)], False)
     thinning.update([(Mesh(), place(0), masked(0.5, textures=(leaf,) + (None,) * 5))])
-    assert masks_of(thinning) == [(webgpurays.CASTS | webgpurays.TESTED, True, 1)]
+    assert masks_of(thinning) == [(CAST | webgpurays.TESTED, True, 1)]
 
 
 def test_masked_placements_are_not_thinned_where_the_mode_is_exact(rays, device):
@@ -722,12 +760,12 @@ def test_masked_placements_are_not_thinned_where_the_mode_is_exact(rays, device)
 
     leaf = picture_texture(device, [alpha_picture(0.5)], False)
     rays.update([(Mesh(), place(0), masked(0.5, textures=(leaf,) + (None,) * 5))])
-    assert masks_of(rays) == [(webgpurays.CASTS | webgpurays.TESTED | webgpurays.THINNED_CASTS, True, 1)]
+    assert masks_of(rays) == [(CAST | webgpurays.TESTED | THIN_CAST, True, 1)]
 
 
 def kept_cards(rays):
     """The triangles of the thinned copy the scene places that still have area, in ``rays``'s placements."""
-    copies = [each for each in rays._placements.values() if not each.masked and each.mask == webgpurays.THINNED_CASTS]
+    copies = [each for each in rays._placements.values() if not each.masked and each.mask == THIN_CAST]
     assert len(copies) == 1
     indices = copies[0].geometry.indices
     return int((indices[:, 0] != indices[:, 1]).sum())
@@ -783,7 +821,7 @@ def test_placements_that_move_are_placed_from_columns_and_make_the_scene_the_pla
     columns = instances(rays)
     assert len(columns) == 3
     assert [float(each[3]) for each in columns['transform'][:, 0]] == spots
-    alone = webgpurays.FrameRays(rays.device, white=texture(rays.device))
+    alone = frame_rays(rays.device, white=texture(rays.device))
     alone.scene.build_seconds = 1e9
     wanted = [(mesh, place(1.0)), (other, place(2.0))]
     seen = [(mesh, place(1.0), shown), (other, place(2.0), shown), (mesh, place(3.0), shown)]
@@ -854,7 +892,7 @@ def test_one_mesh_with_two_masked_materials_has_a_thinned_copy_for_each(thinning
     half = picture_texture(device, [alpha_picture(0.5)], False)
     quarter = picture_texture(device, [alpha_picture(0.25)], False)
     thinning.update([(mesh, place(0), masked(0.5, textures=(half,) + (None,) * 5)), (mesh, place(1), masked(0.5, textures=(quarter,) + (None,) * 5))])
-    copies = [each for each in thinning._placements.values() if not each.masked and each.mask == webgpurays.THINNED_CASTS]
+    copies = [each for each in thinning._placements.values() if not each.masked and each.mask == THIN_CAST]
     kept = sorted(int((each.geometry.indices[:, 0] != each.geometry.indices[:, 1]).sum()) for each in copies)
     assert len(copies) == 2
     assert kept == [pytest.approx(0.25 * 800, abs=60), pytest.approx(0.5 * 800, abs=60)]
@@ -865,7 +903,7 @@ def test_the_vertices_a_ray_hit_reads_are_made_ready_once_a_frame_wants_records(
     from OpenGLContext.passes import webgpuprepare
 
     monkeypatch.setattr(webgpuprepare, 'hit_rows_wanted', False)
-    alone = webgpurays.FrameRays(device, white=texture(device))
+    alone = frame_rays(device, white=texture(device))
     alone.update([(Mesh(), place(0))])
     assert webgpuprepare.hit_rows_wanted is False
     alone.update([], [(Mesh(), place(1), material())])
@@ -890,7 +928,7 @@ def test_a_posed_figure_is_placed_as_a_caster_of_its_posed_geometry_that_reflect
     found = instances(rays)
     assert len(found) == 2
     masks = (found['index_mask'] >> 24).tolist()
-    assert masks[1] == webgpurays.CASTS | webgpurays.THINNED_CASTS
+    assert masks[1] == CAST | THIN_CAST
     assert masks[0] & webgpurays.SEEN
     assert posed in rays.scene._below and rays.geometry(figure) not in rays.scene._below, 'the posed triangles are placed in place of those at rest'
 
@@ -1027,7 +1065,7 @@ def test_a_frame_after_the_join_builds_nothing(rays):
 
 
 def test_rays_told_not_to_join_trace_each_placement(device):
-    rays = webgpurays.FrameRays(device, white=texture(device), joined=False)
+    rays = frame_rays(device, white=texture(device), joined=False)
     meshes, shown = meshes_at_one_place()
     for _ in range(4):
         rays.update([], [], still(1, meshes, shown))
@@ -1144,7 +1182,7 @@ def test_a_moving_set_made_again_places_what_a_set_made_at_once_places(rays):
     meshes, shown = meshes_at_one_place()
     settled_places(rays, moving_pairs(meshes, shown, [1, 1, 1, 5, 5, 5], token=1))
     again = settled_places(rays, moving_pairs(meshes, shown, [2, 2, 2, 6, 6, 6, 7, 7, 7], token=2))
-    alone = webgpurays.FrameRays(rays.device, white=texture(rays.device))
+    alone = frame_rays(rays.device, white=texture(rays.device))
     alone.scene.build_seconds = 1e9
     assert again == settled_places(alone, moving_pairs(meshes, shown, [2, 2, 2, 6, 6, 6, 7, 7, 7], token=2))
     assert again == [2.0, 6.0, 7.0]
@@ -1166,7 +1204,7 @@ def test_a_moving_set_made_again_makes_the_placements_of_the_entries_it_has_made
 
 
 def test_a_moving_set_made_again_thins_a_masked_mesh_once_its_picture_is_counted(device):
-    rays = webgpurays.FrameRays(device, white=texture(device), alpha_thinned=True)
+    rays = frame_rays(device, white=texture(device), alpha_thinned=True)
     rays.scene.build_seconds = 1e9
     maps = (texture(device),) + (None,) * 5
     shown = masked(0.5, textures=maps)
@@ -1187,7 +1225,7 @@ def test_a_moving_set_made_again_thins_a_masked_mesh_once_its_picture_is_counted
 
 
 def test_masked_meshes_are_joined_apart_from_their_thinned_copies(device):
-    rays = webgpurays.FrameRays(device, white=texture(device), alpha_thinned=True)
+    rays = frame_rays(device, white=texture(device), alpha_thinned=True)
     maps = (texture(device),) + (None,) * 5
     picture = np.full((2, 2, 4), 255, np.uint8)
     picture[0, 0, 3] = 0
@@ -1260,7 +1298,7 @@ def hits(rays, meshes):
 
 def settled_alone(device, layout, meshes):
     """What a scene made at once of the parts of ``layout`` meets."""
-    alone = webgpurays.FrameRays(device, white=texture(device))
+    alone = frame_rays(device, white=texture(device))
     alone.scene.build_seconds = 1e9
     settle(alone, parted(1, layout))
     return hits(alone, meshes)
@@ -1268,7 +1306,7 @@ def settled_alone(device, layout, meshes):
 
 def arrival_counts(device, monkeypatch, count):
     """What an arrival of three parts and a departure of two among ``count`` parts asks for and makes."""
-    rays = webgpurays.FrameRays(device, white=texture(device))
+    rays = frame_rays(device, white=texture(device))
     rays.scene.build_seconds = 1e9
     mesh, shown = Mesh(), material()
     layout = {number: [(mesh, number, shown)] for number in range(count)}
@@ -1412,7 +1450,7 @@ def test_parts_that_all_leave_take_the_joins_of_their_batch_with_them(rays):
 
 
 def test_parts_are_placed_one_by_one_where_rays_are_told_not_to_join(device):
-    rays = webgpurays.FrameRays(device, white=texture(device), joined=False)
+    rays = frame_rays(device, white=texture(device), joined=False)
     meshes, shown = meshes_at_one_place(3)
     layout = {'a': [(mesh, 0, each) for mesh, each in zip(meshes, shown)]}
     settle(rays, parted(1, layout))
