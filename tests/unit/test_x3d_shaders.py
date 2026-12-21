@@ -164,6 +164,30 @@ void main() {
             scene='<DirectionalLight color="0 1 0" intensity="1" direction="0 0 -1"/>'))
         assert greenish(centre(scene, renderer))
 
+    @pytest.mark.parametrize('member', ['color', 'ambientIntensity * 0.0 + light.color'])
+    def test_a_light_is_offered_to_a_program_that_reads_only_some_of_it(self, renderer, member):
+        """The driver drops the members a program does not read, `type` among them"""
+        fragment = """<![CDATA[#version 330 core
+uniform x3d_LightSourceParameters x3d_LightSource[x3d_MaxLights];
+out vec4 c;
+void main() {
+    x3d_LightSourceParameters light = x3d_LightSource[0];
+    c = vec4(light.%s, 1.0);
+}
+]]>""" % member
+        scene = load(document(
+            composed(fragment),
+            scene='<DirectionalLight color="0 1 0" intensity="1" direction="0 0 -1"/>'))
+        assert greenish(centre(scene, renderer))
+
+    def test_a_glsl_1_shader_reading_only_a_lights_colour_is_given_it(self, renderer):
+        vertex = '<![CDATA[void main() { gl_Position = ftransform(); }]]>'
+        fragment = '<![CDATA[void main() { gl_FragColor = gl_LightSource[0].diffuse; }]]>'
+        scene = load(document(
+            composed(fragment, vertex=vertex),
+            scene='<DirectionalLight color="0 1 0" intensity="1" direction="0 0 -1"/>'))
+        assert greenish(centre(scene, renderer))
+
     def test_an_unset_light_slot_is_none(self, renderer):
         fragment = """<![CDATA[#version 330 core
 uniform x3d_LightSourceParameters x3d_LightSource[x3d_MaxLights];
