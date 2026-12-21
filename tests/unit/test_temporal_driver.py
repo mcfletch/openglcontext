@@ -230,30 +230,26 @@ class TestDynamicResolution:
     def test_the_quality_ladder_moves_the_scale_where_the_pass_has_no_ladder_of_settings(self, definition):
         driver = TemporalDriver(make_resolve=Resolver)
         definition.temporalAA, definition.renderScale, definition.qualityLadder = 'taau', 0.8, True
-        driver.govern_by_ladder(definition)
-        driver.configure(definition)
+        driver.configure(definition, read_back=False)
         assert driver.dynamic is not None and driver.dynamic.scale == 0.8
 
     def test_a_frame_read_back_is_drawn_at_the_scale_named(self, definition):
         driver = TemporalDriver(make_resolve=Resolver)
         definition.temporalAA, definition.renderScale, definition.qualityLadder = 'taau', 0.8, True
-        driver.govern_by_ladder(definition, read_back=True)
-        driver.configure(definition)
+        driver.configure(definition, read_back=True)
         assert driver.dynamic is None
 
     def test_a_dynamic_resolution_the_application_assigned_outranks_the_ladder(self, definition):
         driver = TemporalDriver(make_resolve=Resolver)
         definition.temporalAA, definition.renderScale, definition.qualityLadder = 'taau', 0.8, True
         definition.dynamicResolution = False
-        driver.govern_by_ladder(definition)
-        driver.configure(definition)
+        driver.configure(definition, read_back=False)
         assert driver.dynamic is None
 
     def test_the_target_the_application_named_is_the_time_aimed_at(self, definition):
         driver = TemporalDriver(make_resolve=Resolver)
         definition.temporalAA, definition.qualityLadder, definition.qualityTarget = 'taau', True, 9.0
-        driver.govern_by_ladder(definition)
-        driver.configure(definition)
+        driver.configure(definition, read_back=False)
         assert driver.dynamic.target == 9.0
 
     def test_a_render_scale_below_half_is_held(self, definition):

@@ -66,11 +66,18 @@ class TemporalDriver:
         self._scenes = 0
 
     # -- configuration -----------------------------------------------------
-    def configure(self, source: Any) -> None:
-        """Read the options from the context definition ``source`` finds."""
+    def configure(self, source: Any, read_back: Optional[bool] = None) -> None:
+        """Read the options from the context definition ``source`` finds.
+
+        A pass whose ladder of settings is the quality ladder's own (the Vulkan pass) sets :attr:`governed` itself. Where ``read_back`` is given,
+        a ``taau`` frame is governed by ``qualityLadder`` as :meth:`govern_by_ladder` says, ``read_back`` being whether the frame is a capture or
+        a recording.
+        """
         mode = renderoptions.option_choice(source, 'temporalAA')
         if mode not in temporalaa.MODES:
             mode = 'off'
+        if mode == 'taau' and read_back is not None:
+            self.govern_by_ladder(source, read_back)
         scale = min(1.0, max(temporalaa.MIN_SCALE, float(renderoptions.option_number(source, 'renderScale'))))
         if mode == 'taau' and self._follows_frame_time(source):
             if self.dynamic is None or self.dynamic.steps[-1] != scale:
