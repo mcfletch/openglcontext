@@ -454,6 +454,8 @@ def profile_lines(profiler: Any, limit: int, frames: int) -> list[str]:
     """
     import pstats
     stats = pstats.Stats(profiler)
+    if dump := os.environ.get('FRAME_BENCH_PROFILE_DUMP'):
+        stats.dump_stats(dump)  # the whole table, for pstats' callers and cumulative views
     rows = sorted(stats.stats.items(), key=lambda item: -item[1][2])[:limit]  # type: ignore[attr-defined]  # pstats' table is not in its stubs
     count = max(frames, 1)
     return ['%8.3f ms %7.1f calls  %s:%d %s' % (values[2] * 1000.0 / count, values[0] / count, os.path.basename(key[0]), key[1], key[2])

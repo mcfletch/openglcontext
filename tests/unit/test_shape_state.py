@@ -7,10 +7,12 @@ test here edits one input in turn and holds the answer to the one worked out
 afresh (:func:`OpenGLContext.testing.memo.check_memo_inputs`), or counts what a
 frame made. None of it needs GL.
 """
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from PIL import Image
-from vrml import protofunctions
+from vrml import cache, protofunctions
 
 from OpenGLContext import frustum, lighting
 from OpenGLContext.loaders.loader import Loader
@@ -272,6 +274,42 @@ def test_a_state_made_for_the_first_time_does_not_move_the_generation_and_one_ma
     assert shapestate.generation() == before
     shapes[0].appearance.material.transmission = 0.5
     shapestate.state_of(shapes[0])
+    assert shapestate.generation() > before
+
+
+#: What a node's bounding volume is asked through: the cache its local matrices are held in.
+MODE = SimpleNamespace(cache=cache.CACHE)
+
+
+def _scene_with_a_moving_transform():
+    """A Transform that holds a shape and one that holds none, each with the bounding volume read from it"""
+    shape = _sphere()
+    moving = basenodes.Transform(children=[shape])
+    camera = basenodes.Transform()
+    root = basenodes.Group(children=[moving, camera])
+    shapestate.state_of(shape)
+    shape.boundingVolume(MODE).getPoints()
+    root.boundingVolume(MODE)
+    return shape, moving, camera, root
+
+
+@pytest.mark.parametrize('which', ['moving', 'camera'])
+def test_a_transform_that_moves_leaves_the_generation_where_it_was(which):
+    """What a frame holds is made from shapes and their volumes, which a parent's matrix is not part of: the walks and
+    tables of a scene with an animated node in it are kept while it animates"""
+    shape, moving, camera, root = _scene_with_a_moving_transform()
+    before = shapestate.generation()
+    {'moving': moving, 'camera': camera}[which].translation = (1.0, 2.0, 3.0)
+    root.boundingVolume(MODE)
+    assert shapestate.generation() == before
+    assert shapestate.changed_since(before) == set()
+
+
+def test_a_shape_whose_geometry_changes_moves_the_generation():
+    shape, moving, camera, root = _scene_with_a_moving_transform()
+    before = shapestate.generation()
+    shape.geometry.radius = 2.0
+    shape.boundingVolume(MODE)
     assert shapestate.generation() > before
 
 

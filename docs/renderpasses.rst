@@ -618,9 +618,11 @@ Four things in a frame use it:
   shape, a geometry drawn from an origin of its own), is asked again, and the paths are compared by identity of
   two lists. A shape's state that is cleared moves ``generation()`` and is named by
   ``shapestate.changed_since()``, so the next walk asks the paths of the shapes named, as well as the paths
-  that moved. Any other change to ``generation()`` (a bounding volume that is cleared, any field set on a box
-  volume, a material changed in place (``factorsChanged()``), a material block invalidated, the environment)
-  names no shape, and the next walk asks every path once. A scene where one shape moved makes one entry
+  that moved. Any other change to ``generation()`` (the bounding volume of a shape or a geometry that is cleared, any field set on a box
+  volume of one, a material changed in place (``factorsChanged()``), a material block invalidated, the environment)
+  names no shape, and the next walk asks every path once. The bounding volume of a grouping node (a Transform, a Group) is not
+  one of these: nothing a frame holds is read from it, so an animated Transform, and the camera node of an animated glTF among them, moves the paths under it
+  through their matrices and leaves ``generation()`` where it was. A scene where one shape moved makes one entry
   again, a scene where one shape's texture transform is set every frame asks that shape's path and the paths
   that move, and a scene where nothing moved answers the table of the frame before.
 - What the table holds of its nodes. Whether every node is a shape or a neutral node, and which are neutral,

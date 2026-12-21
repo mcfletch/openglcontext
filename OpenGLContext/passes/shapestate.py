@@ -28,13 +28,17 @@ from typing import Any, Optional
 
 from pydispatch import dispatcher
 from vrml import cache, protofunctions
+from vrml.vrml97 import nodetypes
 from vrml.weaklist import WeakRefs
 
 __all__ = ('BY_VIEW', 'depend_on_field', 'ShapeState', 'STATE_KEY', 'all_columnar', 'all_shapes', 'changed_since', 'neutral', 'derived', 'walk_effects', 'environment_changed', 'environment_stamp', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
-           'touched', 'watch', 'watch_signal', 'NodeWatch', 'node_watch', 'WATCH_KEY', 'Look', 'LOOK_KEY', 'look_of', 'PLAIN_SORT_KEY')
+           'touched', 'volume_is_read', 'watch', 'watch_signal', 'NodeWatch', 'node_watch', 'WATCH_KEY', 'Look', 'LOOK_KEY', 'look_of', 'PLAIN_SORT_KEY')
 
 #: The key a shape's state is held under in vrml's cache.
 STATE_KEY = 'shape.state'
+
+#: The key a node's bounding volume is held under in vrml's cache (:mod:`OpenGLContext.scenegraph.boundingvolume`).
+VOLUME_KEY = 'boundingVolume'
 
 #: Moved by :func:`environment_changed`; a state made under another value is made again.
 _environment = 0
@@ -123,6 +127,13 @@ class _Holder(cache.CacheHolder):
     def _named(self) -> Optional[weakref.ref[Any]]:
         return self.client if self.key == STATE_KEY else None
 
+    def _counts(self) -> bool:
+        """Whether clearing this holder is a change to what a table is made from; a node's volume is that where :func:`volume_is_read` says so"""
+        if self.key != VOLUME_KEY:
+            return True
+        node = self.client()
+        return node is None or volume_is_read(node)
+
     def depend(self, node: Any, field: Any = None) -> None:
         """Depend on ``field`` of ``node`` through the node's one connection (:class:`NodeWatch`), in place of three of its own"""
         if field is None:
@@ -132,12 +143,24 @@ class _Holder(cache.CacheHolder):
 
     def clear(self, signal: Any = None, sender: Any = None) -> None:
         super().clear(signal, sender)
-        _moved(self._named())
+        if self._counts():
+            _moved(self._named())
 
     def __call__(self, signal: Any = None, sender: Any = None) -> Optional[int]:
         dropped = super().__call__(signal, sender)
-        _moved(self._named())
+        if self._counts():
+            _moved(self._named())
         return dropped
+
+
+def volume_is_read(node: Any) -> bool:
+    """Whether a table of a frame is made from the bounding volume of ``node``
+
+    The walk and the batches are made from the volumes of the shapes. The volume of a grouping node follows the matrices and children below
+    it, and nothing a frame holds is read from it, so an animated Transform leaves every table as it was: the walk finds the shapes under it
+    moved through their own matrices.
+    """
+    return not isinstance(node, nodetypes.Grouping) or isinstance(node, nodetypes.Rendering)
 
 
 def depend_on_field(holder: Any, node: Any, field: Any) -> None:

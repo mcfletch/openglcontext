@@ -471,7 +471,7 @@ def holdVolume(node: Any, volume: BoundingVolume) -> Any:
     with it.
     """
     holder = shapestate.holder(node, volume, "boundingVolume")
-    if isinstance(volume, BoundingBox):
+    if isinstance(volume, BoundingBox) and shapestate.volume_is_read(node):
         # A box's corners are worked out from its center and size, so setting either is a change to
         # whatever a table was made from the corners.
         dispatcher.connect(shapestate.touched, signal=dispatcher.Any, sender=volume)
