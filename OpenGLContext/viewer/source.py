@@ -187,7 +187,7 @@ def _member_in(where: str, member: Optional[str], named: str) -> str:
     raise UnknownMember(
         '%s holds more than one scene; name one with #, as in "%s#%s". It '
         'holds: %s'
-        % (named, named, os.path.relpath(scenes[0], where), _listing(where)))
+        % (named, named, os.path.relpath(scenes[0], where).replace(os.sep, '/'), _listing(where)))
 
 
 def _scenes(where: str) -> list[str]:
@@ -203,7 +203,8 @@ def _scenes(where: str) -> list[str]:
 
 
 def _listing(where: str, most: int = 12) -> str:
-    names = sorted(os.path.relpath(os.path.join(root, leaf), where)
+    # Named as a member is asked for, with slashes, whatever separator the platform's paths use.
+    names = sorted(os.path.relpath(os.path.join(root, leaf), where).replace(os.sep, '/')
                    for root, _directories, files in os.walk(where)
                    for leaf in files if leaf != UNPACKED or root != where)
     shown = ', '.join(names[:most])
