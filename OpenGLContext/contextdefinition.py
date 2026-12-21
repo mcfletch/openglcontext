@@ -708,8 +708,9 @@ class ContextDefinition( node.Node ):
     temporalAA = field.newField( "temporalAA", "SFString", 1,
                                  lambda: renderoptions.option_default('temporalAA'))
     #: The fraction of the window's width and height the scene is rendered at before a "taau" resolve
-    #: brings it to the window's size, from 0.5 to 1.0 (env: OPENGLCONTEXT_RENDER_SCALE). 0.667,
-    #: 0.588 and 0.5 are the quality, balanced and performance presets.
+    #: brings it to the window's size, from 0.25 to 1.0 (env: OPENGLCONTEXT_RENDER_SCALE). 0.667,
+    #: 0.588 and 0.5 are the quality, balanced and performance presets; 0.35 and 0.25 are the steps below them that
+    #: a frame time that cannot be held at 0.5 moves to.
     renderScale = field.newField( "renderScale", "SFFloat", 1,
                                   lambda: renderoptions.option_default('renderScale'))
     #: Move ``renderScale`` among its presets by the GPU's frame time, so a ``taau`` frame is drawn as large
@@ -948,7 +949,7 @@ class ContextDefinition( node.Node ):
         'temporalAA': {'label': 'Temporal anti-aliasing',
                        'options': renderoptions.CHOICES['temporalAA'],
                        'optionLabels': renderoptions.LABELS['temporalAA']},
-        'renderScale': {'label': 'Render scale', 'minimum': 0.5, 'maximum': 1.0, 'step': 0.05},
+        'renderScale': {'label': 'Render scale', 'minimum': 0.25, 'maximum': 1.0, 'step': 0.05},
         'dynamicResolution': {'label': 'Render scale follows the frame time'},
         'qualityLadder': {'label': 'Quality follows the frame time'},
         'shadowReads': {'label': 'Shadow map reads',

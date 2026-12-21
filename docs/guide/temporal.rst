@@ -7,7 +7,7 @@ Temporal anti-aliasing and upscaling
 
 A frame is a grid of point samples, so every edge is a staircase. The resolve at the end of the frame draws each frame with its projection moved by a
 fraction of a pixel and blends it into the frames before it. The staircase converges on the coverage each pixel has. With ``temporalAA='taau'`` the
-same resolve also builds a larger picture: the scene is drawn at 0.5 to 1.0 of the window's width and height and the history is the window's size.
+same resolve also builds a larger picture: the scene is drawn at 0.25 to 1.0 of the window's width and height and the history is the window's size.
 
 .. figure:: ../images/frame/hero.jpg
    :alt: The finished frame of the showcase hero view.
@@ -389,7 +389,7 @@ because it has seen many jittered samples of each pixel's neighbourhood and can 
 Two sizes
 ~~~~~~~~~
 
-``temporalAA='taau'`` with ``renderScale`` (0.5 to 1.0, default 1.0) draws the scene at ``renderScale`` of the window's width and height, rounded to whole pixels (``scaled_size``), and resolves to the window's size.
+``temporalAA='taau'`` with ``renderScale`` (0.25 to 1.0, default 1.0) draws the scene at ``renderScale`` of the window's width and height, rounded to whole pixels (``scaled_size``), and resolves to the window's size.
 The two sizes are:
 
 .. list-table::
@@ -717,7 +717,7 @@ Alternatives
      - TAA at a smaller scene size, resolved to a larger history.
      - TAA's, and a jitter cycle that grows with the ratio.
      - TAA's, and the sample count: the scale is held at 0.5 or above (``MIN_SCALE``) and the cycle at 32 offsets or fewer.
-     - Yes, ``temporalAA='taau'``, 0.5 to 1.0.
+     - Yes, ``temporalAA='taau'``, 0.25 to 1.0.
    * - FSR 2, XeSS, DLSS
      - A temporal upscaler as a library, with a fixed set of inputs, trained (XeSS, DLSS) or hand-built (FSR 2).
      - The colour at the scene's size, depth, motion vectors, the jitter offset, usually an exposure and optional masks for what has no motion (reactive masks).
@@ -792,7 +792,7 @@ Source, tests, debugging
      - ``temporal.history`` is the resolved frame. ``scene`` and ``scene-depth`` need ``OPENGLCONTEXT_DEBUG_TARGETS=1``. ``motion`` is the motion pass's texture. See :ref:`frame-debug-targets`.
        The notes ``temporal-views``, ``temporal-picks``, ``temporal-device`` and ``dynamic-resolution`` say why a frame was not resolved.
    * - Switches
-     - ``temporalAA`` (``off``, ``taa``, ``taau``; ``OPENGLCONTEXT_TAA``), ``renderScale`` (0.5 to 1.0; ``OPENGLCONTEXT_RENDER_SCALE``), ``dynamicResolution``
+     - ``temporalAA`` (``off``, ``taa``, ``taau``; ``OPENGLCONTEXT_TAA``), ``renderScale`` (0.25 to 1.0; ``OPENGLCONTEXT_RENDER_SCALE``), ``dynamicResolution``
        (``OPENGLCONTEXT_DYNAMIC_RESOLUTION``), ``textureLodBias`` (``OPENGLCONTEXT_TEXTURE_LOD_BIAS``). ``temporalAA`` is ``off``, ``renderScale`` 1.0, ``dynamicResolution`` off and ``textureLodBias`` 0 by default.
 
 The ray passes' own filter is described with the passes that use it: :doc:`global-illumination` and :doc:`reflections`. The user pages are :ref:`temporal-aa` and :ref:`temporal-upscaling`, and

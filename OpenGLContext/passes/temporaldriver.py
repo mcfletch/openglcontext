@@ -74,7 +74,7 @@ class TemporalDriver:
         scale = min(1.0, max(temporalaa.MIN_SCALE, float(renderoptions.option_number(source, 'renderScale'))))
         if mode == 'taau' and self._follows_frame_time(source):
             if self.dynamic is None or self.dynamic.steps[-1] != scale:
-                self.dynamic = DynamicResolution(self.target_milliseconds, ceiling=scale)
+                self.dynamic = DynamicResolution(self.target_milliseconds, ceiling=scale, floor=min(scale, temporalaa.MIN_SCALE))
             self.dynamic.target = self.target_milliseconds
             scale = self.dynamic.scale
         else:

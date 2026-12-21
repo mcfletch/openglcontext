@@ -21,8 +21,14 @@ def quadratic(fixed, variable):
 
 
 class TestThePresets:
-    def test_they_are_the_documented_steps_from_half_size_to_full(self):
-        assert PRESETS == (0.5, 0.588, 0.667, 0.8, 1.0)
+    def test_they_are_the_documented_steps_from_a_quarter_size_to_full(self):
+        assert PRESETS == (0.25, 0.35, 0.5, 0.588, 0.667, 0.8, 1.0)
+
+    def test_the_floor_is_half_size_unless_one_is_given(self):
+        assert DynamicResolution(TARGET).steps == (0.5, 0.588, 0.667, 0.8, 1.0)
+
+    def test_a_floor_of_a_quarter_adds_the_two_steps_below_half_size(self):
+        assert DynamicResolution(TARGET, floor=0.25).steps == PRESETS
 
     def test_it_starts_at_the_largest(self):
         assert DynamicResolution(TARGET).scale == 1.0

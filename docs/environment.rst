@@ -581,14 +581,14 @@ How much work per frame
      - Temporal anti-aliasing, and with ``taau`` a resolve from ``OPENGLCONTEXT_RENDER_SCALE`` to the window's size.
        See :doc:`lighting-pipeline`.
    * - ``OPENGLCONTEXT_RENDER_SCALE``
-     - 0.5 to 1.0
+     - 0.25 to 1.0
      - 1.0
      - The fraction of the window's width and height the scene is rendered at before a ``taau`` resolve.
        0.667, 0.588 and 0.5 are the quality, balanced and performance presets.
    * - ``OPENGLCONTEXT_DYNAMIC_RESOLUTION``
      - yes/no
      - off
-     - Move the render scale among 0.5, 0.588, 0.667, 0.8 and 1.0 by the GPU's frame time, with
+     - Move the render scale among 0.25, 0.35, 0.5, 0.588, 0.667, 0.8 and 1.0 by the GPU's frame time, with
        ``OPENGLCONTEXT_RENDER_SCALE`` as the largest. It acts on ``taau`` frames. With ``OPENGLCONTEXT_QUALITY_LADDER`` on and this unset, the
        scale is the ladder's last step; setting it to no holds the scale.
    * - ``OPENGLCONTEXT_TEXTURE_LOD_BIAS``
