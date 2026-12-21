@@ -6,6 +6,7 @@ there is no ``slangc``.
 """
 import json
 import re
+import sys
 
 import numpy as np
 import pytest
@@ -247,6 +248,8 @@ def test_every_built_wgsl_module_is_one_webgpu_accepts(monkeypatch):
 class TestAnotherCompiler:
     @pytest.fixture
     def other(self, tmp_path, monkeypatch):
+        if sys.platform == 'win32':
+            pytest.skip('the stand-in compiler is a shell script, which Windows does not run')
         compiler = tmp_path / 'slangc'
         compiler.write_text('#!/bin/sh\necho 2001.1.1\n', encoding='utf-8')
         compiler.chmod(0o755)
