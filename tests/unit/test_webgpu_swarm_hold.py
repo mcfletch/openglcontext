@@ -62,9 +62,9 @@ class TestAHeldGather:
         _changes, hold, swarms = held
         emitters = [flame() for _ in range(SWARM_MINIMUM)]
         paths = [Path(float(i)) for i in range(SWARM_MINIMUM)]
-        halves = {id(path): int(i >= SWARM_MINIMUM // 2) for i, path in enumerate(paths)}
-        first = hold.gather(swarms, entries_of(emitters, paths), lambda path: halves[id(path)])
-        second = hold.gather(swarms, entries_of(emitters, paths), lambda path: halves[id(path)])
+        halves = {path: int(i >= SWARM_MINIMUM // 2) for i, path in enumerate(paths)}
+        first = hold.gather(swarms, entries_of(emitters, paths), lambda path: halves[path])
+        second = hold.gather(swarms, entries_of(emitters, paths), lambda path: halves[path])
         assert swarms.formed == 2, 'the planes that reach a path are not watched, so a scope is asked each frame'
         assert len(first) == len(second) == len(emitters), 'emitters under different planes are not one swarm'
         hold.gather(swarms, entries_of(emitters, paths))

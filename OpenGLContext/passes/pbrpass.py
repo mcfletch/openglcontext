@@ -24,7 +24,7 @@ from vrml import cache
 from vrml.x3d import xite
 
 from OpenGLContext import contextresources, renderoptions
-from OpenGLContext.passes import flatcore, frameblocks, materialpool, shapestate, tonemapping
+from OpenGLContext.passes import flatcore, frameblocks, materialpool, shaderfeatures, shapestate, tonemapping
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import programs, resources, uniforms
 from OpenGLContext.render.capabilities import RenderCapabilities
@@ -1015,6 +1015,10 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
     _base: Optional[LitVariant] = None
     #: The variant whose program and capabilities are in this object's attributes.
     _selected: Optional[LitVariant] = None
+    #: The parts of the programs compiled for shared views (:meth:`_shared_parts`), once worked out for this compile.
+    _shared: Optional[LitParts] = None
+    #: The parts of :data:`SHAPE_PARTS` those programs give up for :data:`FRAME_PARTS`.
+    _given_up: frozenset[str] = frozenset()
 
     @property
     def variant(self) -> Optional[LitVariant]:
@@ -1208,6 +1212,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
                             '#define PBR_GBUFFER %d' % (1 if self.gbuffer else 0),
                             '#define PBR_DRAW_RECORDS %d' % (1 if drawruns.draw_runs_supported() else 0)]
             self._defines = (ext_defines, skin_defines)
+            self._shared = None
             # validate=False: PBR + shadow samplers of several targets default to
             # unit 0 at link time; real units are assigned before drawing.
             self.program = _compile_shadow_frag(
@@ -1359,10 +1364,76 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
     #: set compiled for several views is compiled the same way.
     _defines: tuple[list, list] = ([], [])
 
+    #: The parts only the shapes that have one draw with, given up in this order where a program for shared views
+    #: has too few samplers for :data:`FRAME_PARTS` as well (:meth:`_shared_parts`).
+    SHAPE_PARTS: tuple[str, ...] = ('volume-scatter', 'texture-layers')
+    #: The parts that light every shape of a frame that has them.
+    FRAME_PARTS: tuple[str, ...] = ('probe-grid', 'zone-probes')
+
+    def _shared_parts(self) -> LitParts:
+        """The parts of the programs compiled for shared views: every part the driver has where the pass is automatic.
+
+        A shared draw is made with one program for every shape in it, with no variant chosen for each
+        (:meth:`variant_for`), so the program holds what any shape or the frame can need. Where the driver's
+        samplers do not reach every part, the parts of :data:`SHAPE_PARTS` are given up, in turn, for those of
+        :data:`FRAME_PARTS`, which light every shape rather than the few that have one; a shape needing a part
+        given up is drawn a view at a time (:meth:`shares_needs`).
+        """
+        if self._shared is None:
+            self._shared, self._given_up = self._lit_parts(None if self.automatic else self.features), frozenset()
+            if self.automatic:
+                every = frozenset(shaderfeatures.SHADER_FEATURES)
+                for count in range(1, len(self.SHAPE_PARTS) + 1):
+                    if self._holds_frame_parts(self._shared):
+                        break
+                    given_up = frozenset(self.SHAPE_PARTS[:count])
+                    parts = self._lit_parts(every - given_up)
+                    if self._holds_frame_parts(parts):
+                        self._shared, self._given_up = parts, given_up
+        return self._shared
+
+    def shares_needs(self, needs: frozenset[str]) -> bool:
+        """Whether a shape needing the parts ``needs`` is drawn by the programs for shared views as it is by its own"""
+        self._shared_parts()
+        return not needs & self._given_up
+
+    def _holds_frame_parts(self, parts: LitParts) -> bool:
+        """Whether ``parts`` has every part of :data:`FRAME_PARTS` the driver could hold alone"""
+        alone = self._lit_parts(frozenset(self.FRAME_PARTS))
+        return ((parts.probe_grid_supported or not alone.probe_grid_supported)
+                and (parts.zone_probes_supported or not alone.zone_probes_supported))
+
+    def _use_capabilities(self, parts: Any) -> None:
+        """Put the capability flags of ``parts``, a :class:`LitParts` or :class:`LitVariant`, in this object's attributes"""
+        self.ext_channels = parts.ext_channels
+        self.planar_reflection_supported = parts.planar_reflection_supported
+        self.zone_probes_supported = parts.zone_probes_supported
+        self.layer_samplers_supported = parts.layer_samplers_supported
+        self.volume_scatter_supported = parts.volume_scatter_supported
+        self.probe_grid_supported = parts.probe_grid_supported
+
+    def select_program_set(self, views: int, strategy: str = 'geometry') -> bool:
+        """:meth:`~OpenGLContext.passes.shaderpass.VRML97ShaderProgram.select_program_set`, with the capabilities of the programs in place.
+
+        A set for shared views has the flags of :meth:`_shared_parts`; 0 views puts back those of the variant selected.
+        """
+        if self._selected is None:
+            return super().select_program_set(views, strategy)
+        before = self._shared_parts() if self.program_set else self._selected
+        self._use_capabilities(self._shared_parts() if int(views) > 0 else self._selected)
+        try:
+            chosen = super().select_program_set(views, strategy)
+        except BaseException:
+            self._use_capabilities(before)
+            raise
+        if not chosen:
+            self._use_capabilities(before)
+        return chosen
+
     def _compile_program_set(self, views: int,
                              strategy: str = 'geometry') -> dict[str, Optional[int]]:
-        """The PBR and vertex-colour programs compiled for ``views`` shared views."""
-        ext_defines, skin_defines = self._defines
+        """The PBR and vertex-colour programs compiled for ``views`` shared views, holding :meth:`_shared_parts`."""
+        ext_defines, skin_defines = self._shared_parts().defines, self._defines[1]
         try:
             return {
                 'program': _compile_shadow_frag(
@@ -2180,7 +2251,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
     _draw_record_buffer: Optional[drawruns.DrawRecordBuffer] = None
     _draw_run_frame = 0
     #: The groups of the frame and where each one's members stood a frame ago, worked out together (:meth:`prepareGroupMotion`).
-    _group_before: Optional[tuple[Sequence[Any], dict[int, np.ndarray]]] = None
+    _group_before: Optional[tuple[Sequence[Any], dict[Any, np.ndarray]]] = None
     #: The keys of the rows the last frame formed runs from and the runs they made.
     _run_memo: Optional[tuple[list[Any], dict[int, int]]] = None
     #: The buffers neighbouring instanced groups are drawn with in one call, made when the first such run is drawn.
@@ -2429,10 +2500,10 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         before = self.previousMatrices(members, np.concatenate(stack) if len(stack) > 1 else stack[0])
         if before is None:
             return
-        shares: dict[int, np.ndarray] = {}
+        shares: dict[Any, np.ndarray] = {}
         start = 0
         for group in groups:
-            shares[id(group)] = before[start:start + len(group.members)]
+            shares[group] = before[start:start + len(group.members)]
             start += len(group.members)
         self._group_before = (groups, shares)
 
@@ -2479,7 +2550,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         held = self._group_before
         if held is None or members is not group.members:
             return None
-        return held[1].get(id(group))
+        return held[1].get(group)
 
     def _drawInstanceGroup(self, group: Any, shader: Any, prog: Any,
                            id_map: Optional[dict]) -> None:

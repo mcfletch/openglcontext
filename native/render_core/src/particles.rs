@@ -205,8 +205,6 @@ fn pool_instances(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    // The step takes the scale of each particle; a library built without it steps in NumPy.
-    m.add("POOL_SCALES", true)?;
     m.add_function(wrap_pyfunction!(pool_drift, m)?)?;
     m.add_function(wrap_pyfunction!(pool_move, m)?)?;
     m.add_function(wrap_pyfunction!(pool_age, m)?)?;

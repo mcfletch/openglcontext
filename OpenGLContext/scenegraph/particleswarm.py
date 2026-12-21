@@ -37,7 +37,7 @@ import numpy as np
 
 from OpenGLContext.events import systemtime
 from OpenGLContext.scenegraph import particles
-from OpenGLContext.scenegraph.particles import ParticleEmitter
+from OpenGLContext.scenegraph.particles import ParticleEmitter, ParticlePool
 from OpenGLContext.scenegraph.particlesim import MAX_STEP, StepClock
 
 __all__ = ['ADDITIVE_SWARM_MINIMUM', 'SWARM_MINIMUM', 'Swarm', 'Swarms', 'swarms_of']
@@ -139,7 +139,7 @@ class Swarm(ParticleEmitter):
             origin, direction = emitter.swarmPose(path)
             emitter._run_prewarm(origin, direction)
             if emitter._pool is not None and emitter._pool.live:
-                self._adopt(emitter)
+                self._adopt(emitter, emitter._pool)
             emission = emitter._emission
             carried[emitter] = carried.get(emitter, 0.0) + emission._owed
             emission._owed = 0.0
@@ -147,11 +147,11 @@ class Swarm(ParticleEmitter):
         self._fit_volume()
         return roster
 
-    def _adopt(self, emitter: ParticleEmitter) -> None:
-        """Take the particles ``emitter`` has made on its own into the swarm's pool, at the member's scale where particles keep one."""
+    def _adopt(self, emitter: ParticleEmitter, own: ParticlePool) -> None:
+        """Take the particles ``emitter`` has made on its own, in ``own``, into the swarm's pool, at the member's scale where particles keep one."""
         pool = self.pool
         before = pool.live
-        pool.adopt(emitter._pool)
+        pool.adopt(own)
         scale = emitter.swarmScale()
         if scale != 1.0 and pool.live > before:
             pool.scale[before:pool.live] = scale

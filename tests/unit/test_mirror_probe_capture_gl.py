@@ -153,3 +153,27 @@ def test_a_capture_drawn_over_several_frames_sums_the_time_it_took(render_scene,
     assert not request.settled and after_one > 0.0
     context.OnDraw(force=1)
     assert request.settled and request.seconds > after_one
+
+
+def test_a_capture_drawn_in_slices_through_the_shared_draw_is_the_one_drawn_whole(render_scene, monkeypatch):
+    from OpenGLContext.passes import renderpass
+    base_env(monkeypatch, OPENGLCONTEXT_SHADOWS='0', OPENGLCONTEXT_SHADER_FEATURES='planar-reflection')
+    context = render_scene(_scene(), frames=2, size=(64, 64)).context
+    flat = renderpass.current_pass()
+    asked = []
+    drawn = flat.drawCubeBatch
+
+    def spy(centres, size, frames, lighting, depths=None, faces=range(6)):
+        found = drawn(centres, size, frames, lighting, depths, faces)
+        asked.append((list(faces), found is not None))
+        return found
+
+    monkeypatch.setattr(flat, 'drawCubeBatch', spy)
+    whole, _ = _served(context, flat)
+    sliced, sliced_frames = _served(context, flat, faces_per_serve=4)
+    if not all(answered for _faces, answered in asked):
+        pytest.skip('the driver does not share a submission across views')
+    assert [faces for faces, _answered in asked] == [[0, 1, 2, 3, 4, 5], [0, 1, 2, 3], [4, 5]]
+    assert sliced_frames == 2
+    assert sliced.faces == pytest.approx(whole.faces, abs=1e-4)
+    assert sliced.depth.stacked() == pytest.approx(whole.depth.stacked(), abs=1e-5)

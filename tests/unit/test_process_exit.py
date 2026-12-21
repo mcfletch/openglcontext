@@ -200,7 +200,8 @@ class TestExitHooks:
 
     def test_a_hook_that_is_forgotten_is_not_called(self, exited):
         ran = []
-        hook = lambda: ran.append(1)  # noqa: E731
+        def hook():
+            ran.append(1)
         processexit.at_exit(hook)
         processexit.forget(hook)
         flush_and_exit(0)

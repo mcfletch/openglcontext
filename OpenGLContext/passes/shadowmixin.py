@@ -175,19 +175,20 @@ class _JointClaims:
 
     def __init__(self) -> None:
         self._bases: dict[Any, Optional[int]] = {}
-        #: Each group's joint base for every one of its members in an array, by the group's ``id``, held with the group.
-        self._members: dict[int, tuple[Any, Optional[np.ndarray]]] = {}
-        #: The groups claimed from, held so that an ``id`` is never another group's.
-        self._claimed: dict[int, tuple[Any, Optional[dict[Any, int]]]] = {}
+        #: Each group's joint base for every one of its members in an array, by group; the key holds the group.
+        self._members: dict[Any, Optional[np.ndarray]] = {}
+        #: The bases of each group claimed from, by group; the key holds the group.
+        self._claimed: dict[Any, Optional[dict[Any, int]]] = {}
 
     def bases_of(self, mode: Any, group: Any) -> Optional[dict[Any, int]]:
         """The joint base of each figure of ``group`` by geometry, or None if one of them has none."""
         owner = group.master if group.master is not None else group
-        held = self._claimed.get(id(owner))
-        if held is None:
-            held = self._claimed[id(owner)] = (owner, self._claim(mode, owner))
-        if held[1] is not None or owner is group:
-            return held[1]
+        if owner in self._claimed:
+            claimed = self._claimed[owner]
+        else:
+            claimed = self._claimed[owner] = self._claim(mode, owner)
+        if claimed is not None or owner is group:
+            return claimed
         bases: dict[Any, int] = {}
         for record in group.members:
             geometry = record[5].geometry
@@ -205,14 +206,13 @@ class _JointClaims:
         from OpenGLContext.passes.instancing import group_has_sets, instance_counts, member_joint_bases
         master = group.master
         if master is not None and group.rows is not None and not group_has_sets(master):
-            held = self._members.get(id(master))
-            if held is None:
-                claimed = self._claimed.get(id(master))
-                owner_bases = None if claimed is None else claimed[1]
-                held = self._members[id(master)] = (master, None if owner_bases is None else np.fromiter(
-                    (owner_bases[record[5].geometry] for record in master.members), dtype=np.int64, count=len(master.members)))
-            if held[1] is not None:
-                return held[1][group.rows]
+            if master not in self._members:
+                owner_bases = self._claimed.get(master)
+                self._members[master] = None if owner_bases is None else np.fromiter(
+                    (owner_bases[record[5].geometry] for record in master.members), dtype=np.int64, count=len(master.members))
+            held = self._members[master]
+            if held is not None:
+                return held[group.rows]
         return np.asarray(member_joint_bases(bases, group.members, instance_counts(group.members)), dtype=np.int64)
 
     def _claim(self, mode: Any, owner: Any) -> Optional[dict[Any, int]]:
@@ -1918,15 +1918,15 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             places: dict[int, tuple[int, int]] = {}
             for number, group in enumerate(groups):
                 for row, record in enumerate(group.members):
-                    places[id(record)] = (number, row)
+                    places[id(record)] = (number, row)  # noqa: OGC131 the pool held beside it holds every record
             for record in singles:
-                places[id(record)] = (-1, 0)
+                places[id(record)] = (-1, 0)  # noqa: OGC131 the pool held beside it holds every record
             held = self._depth_pool_index = (pool, stamp, groups, places)
         groups, places = held[2], held[3]
         rows: dict[int, list[int]] = {}
         loose = []
         for record in toRender:
-            place = places.get(id(record))
+            place = places.get(id(record))  # noqa: OGC131 the pool held beside it holds every record
             if place is None:
                 return None
             if place[0] < 0:

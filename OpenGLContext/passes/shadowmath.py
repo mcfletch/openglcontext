@@ -18,15 +18,11 @@ from typing import Any, Optional, Union
 import numpy as np
 from vrml.vrml97 import transformmatrix
 
-from OpenGLContext import renderoptions
+from OpenGLContext import nativecore
 from OpenGLContext.passes import shapestate
 
-try:
-    import opengl_render_core as _native
-except ImportError:
-    _native = None
-#: The native fit of cascades (``native/render_core``, ``shadow.rs``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``.
-NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
+#: The native fit of cascades (``native/render_core``, ``shadow.rs``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
+NATIVE: Any = nativecore.load()
 
 Vec3 = Sequence[float] | np.ndarray
 Matrix4 = np.ndarray

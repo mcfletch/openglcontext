@@ -42,13 +42,15 @@ should have and the next one up, with room for the noise a clock has.
 """
 from __future__ import annotations
 
+import gc
 import sys
 import time
 from dataclasses import dataclass
+import collections
 from collections.abc import Callable
 from typing import Any, Literal
 
-__all__ = ['Scaling', 'ScalingExceeded', 'check_scaling', 'measure_scaling', 'python_calls', 'IMPORT_SYSTEM']
+__all__ = ['Scaling', 'ScalingExceeded', 'check_scaling', 'measure_scaling', 'python_call_sites', 'python_calls', 'IMPORT_SYSTEM']
 
 Measure = Literal['time', 'count']
 
@@ -92,23 +94,43 @@ IMPORT_SYSTEM = ('<frozen importlib', 'shibokensupport')
 def python_calls(work: Callable[[], Any], *, c_calls: bool = False) -> int:
     """How many functions ``work`` calls: Python functions, and functions written in C where ``c_calls`` asks.
 
-    The import machinery's calls (:data:`IMPORT_SYSTEM`) are not counted, so the count is the same whatever the process
-    imported before.
+    The total of :func:`python_call_sites`, with the same calls left out.
     """
-    calls = 0
+    return sum(python_call_sites(work, c_calls=c_calls).values())
+
+
+def python_call_sites(work: Callable[[], Any], *, c_calls: bool = False) -> collections.Counter[str]:
+    """How many times ``work`` calls each function, by ``file:name`` (a function written in C by its name, where ``c_calls`` asks).
+
+    The import machinery's calls (:data:`IMPORT_SYSTEM`) are not counted, so the count is the same whatever the process
+    imported before.  Nor are the calls a garbage collection makes while the work runs: the finalizers of objects that
+    anything before the work left in a cycle.
+    """
+    sites: collections.Counter[str] = collections.Counter()
+    collecting = False
     events = ('call', 'c_call') if c_calls else ('call',)
 
-    def counting(frame: Any, event: str, _argument: Any) -> None:
-        nonlocal calls
-        if event in events and not frame.f_code.co_filename.startswith(IMPORT_SYSTEM):
-            calls += 1
+    def counting(frame: Any, event: str, argument: Any) -> None:
+        code = frame.f_code
+        if event not in events or collecting or code is collection.__code__ or code.co_filename.startswith(IMPORT_SYSTEM):
+            return
+        if event == 'call':
+            sites['%s:%s' % (code.co_filename, code.co_qualname)] += 1
+        else:
+            sites[getattr(argument, '__qualname__', repr(argument))] += 1
 
+    def collection(phase: str, _info: dict[str, int]) -> None:
+        nonlocal collecting
+        collecting = phase == 'start'
+
+    gc.callbacks.append(collection)
     sys.setprofile(counting)
     try:
         work()
     finally:
         sys.setprofile(None)
-    return calls
+        gc.callbacks.remove(collection)
+    return sites
 
 
 def _counts(works: list[Callable[[], Any]]) -> list[float]:

@@ -168,8 +168,10 @@ A grid with ``probesPerFrame`` above 0 has up to that many probes captured each 
 the camera and the scene's point and spot lights first (``ProbeSchedule``), and each probe again after one sweep of
 the grid. A node with no data is filled once every probe has been captured, so it never lights with a half-made
 grid, and a node with data is updated a few probes at a time; the context uploads only the probes that changed.
-Each capture is six draws of the scene, so the rate is a cost the application chooses. A frame is drawn every
-frame until the grid holds (below). Probes recaptured this way are lit by the grid as it stands, which adds a bounce over
+Each capture is six views of the scene, so the rate is a cost the application chooses. A frame is drawn every
+frame until the grid holds (below). Where the driver draws one submission into several views (:doc:`multiview`), the
+faces of a frame's captures are drawn together, up to sixteen faces to a walk of the scene, each into a tile of an atlas
+whose colour and depth are read back once. Probes recaptured this way are lit by the grid as it stands, which adds a bounce over
 time. The grid's light has settled once every probe has been captured three times (``probegridbake.SETTLE_SWEEPS``)
 and none has moved between its last two captures (a coefficient differing by more than 0.0002 and 2 per cent,
 ``MOVED_ABSOLUTE`` and ``MOVED_RELATIVE``), or after 8 captures of each (``MOST_SWEEPS``). Until then the context

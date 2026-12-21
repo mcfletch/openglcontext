@@ -233,3 +233,66 @@ def test_a_world_that_streams_in_is_brought_to_the_grid_before_probes_are_judged
     assert not result.buried.any()
     assert node.coefficients[:, 0].min() > 0.2
     assert seen[0] == pytest.approx((0.0, 0.0, 0.0))
+
+
+def _captured(context, flat, centres, batch):
+    """The requests for ``centres``, each wanting depth, served ``batch`` to a frame."""
+    flat.captureBatch = batch
+    requests = [flat.requestMirrorProbe(centre, SIZE, depth=True) for centre in centres]
+    for _ in range(2 * len(centres)):
+        context.OnDraw(force=1)
+        if all(request.settled for request in requests):
+            break
+    flat.captureBatch = 1
+    return requests
+
+
+def test_probes_that_want_depth_are_drawn_together_and_agree_with_one_at_a_time(monkeypatch):
+    """A frame's probe captures are drawn many faces to a walk of the scene, their depth read from the same tiles."""
+    from OpenGLContext.passes import renderpass  # noqa: PLC0415 GL
+    from OpenGLContext.passes._flat import FlatPass  # noqa: PLC0415 GL
+    centres = [(-1.0, -1.0, -1.0), (1.0, 0.5, 1.0), (0.0, 1.0, -2.0)]
+    with scene_context(room(), size=(48, 48)) as context:
+        context.OnDraw(force=1)
+        flat = renderpass.current_pass()
+        if flat.settleMultiview() not in ('geometry', 'vertex') or flat.layered:
+            pytest.skip('this driver draws no shared submission across views')
+        alone = _captured(context, flat, centres, batch=1)
+        walks = []
+        one_at_a_time = FlatPass._drawCubeFaces
+
+        def counted(self, *args, **named):
+            walks.append(args[1])
+            return one_at_a_time(self, *args, **named)
+
+        monkeypatch.setattr(FlatPass, '_drawCubeFaces', counted)
+        together = _captured(context, flat, centres, batch=len(centres))
+    assert walks == []
+    for single, shared in zip(alone, together):
+        assert shared.faces is not None and shared.depth is not None and not shared.failed
+        assert (shared.depth.near, shared.depth.far) == (single.depth.near, single.depth.far)
+        assert shared.depth.stacked().shape == (6, SIZE, SIZE)
+        np.testing.assert_allclose(shared.depth.stacked(), single.depth.stacked(), atol=1e-3)
+        # The walls meet along lines where two surfaces are at one depth, and which of them a texel there
+        # shows follows the order of the draws, which a shared submission changes: a line of a face at most.
+        apart = np.abs(shared.faces - single.faces).max(axis=-1) > 0.02 * float(single.faces.max())
+        assert apart.sum(axis=(1, 2)).max() <= SIZE, apart.sum(axis=(1, 2))
+        assert np.median(np.abs(shared.faces - single.faces)) < 1e-3
+
+
+def test_probes_drawn_together_take_the_light_of_the_grid_they_are_in():
+    """A shared draw is made with programs holding every part, so a filled grid lights it as it lights a draw alone."""
+    from OpenGLContext.passes import renderpass  # noqa: PLC0415 GL
+    centres = [(-1.0, -1.0, -1.0), (1.0, 0.5, 1.0), (0.0, 1.0, -2.0)]
+    node = grid()
+    with scene_context(room() + [node], size=(48, 48)) as context:
+        probegridbake.bake_probe_grid(context, node, size=SIZE, bounces=1, frames_before=0)
+        context.OnDraw(force=1)
+        flat = renderpass.current_pass()
+        if flat.settleMultiview() not in ('geometry', 'vertex') or flat.layered:
+            pytest.skip('this driver draws no shared submission across views')
+        alone = _captured(context, flat, centres, batch=1)
+        together = _captured(context, flat, centres, batch=len(centres))
+    for single, shared in zip(alone, together):
+        assert shared.faces.mean() == pytest.approx(single.faces.mean(), rel=0.02)
+        assert np.median(np.abs(shared.faces - single.faces)) < 1e-3

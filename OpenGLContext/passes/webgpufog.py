@@ -302,7 +302,7 @@ class WebGPUFog:
             frame.stamp(timer, 1)
             frame.resolve(timer)
         self._previous = camera
-        self._kept = self._kept or not source.settling
+        self._kept = not source.settling
         self._frames += 1
         self._ping = 1 - self._ping
         return corrected

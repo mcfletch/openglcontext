@@ -417,7 +417,7 @@ that leaves the arrays the bytes NumPy's step leaves. A model (:class:`~OpenGLCo
 ``OPENGLCONTEXT_NATIVE=off`` steps in NumPy. ``ParticlePool.extent()`` answers from the step's own
 result until a particle is spawned, adopted or cleared. ``ParticlePool.instances()`` writes the rows of the instance buffer
 in the same library (``pool_instances``): position, size, rotation, life, random, frame, colour and velocity, with the rows
-being the ones NumPy writes. The native step needs a library that reports ``POOL_SCALES``; a library without it is not used, and the step is NumPy's.
+being the ones NumPy writes. A library built for another interface of the engine is not used (:mod:`~OpenGLContext.nativecore`), and the step is NumPy's.
 
 Each particle of a pool has a ``scale``, 1 unless ``spawn``, ``emit`` or ``emit_many`` is given another (``scale=``, one number, or for
 ``emit_many`` one for each row of ``counts``). A particle is born at its varied ``size`` times its scale, and a step pulls it by the
