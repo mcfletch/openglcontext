@@ -22,8 +22,10 @@ import pytest
 
 try:
     # wgpu makes its logger of its own class and asserts that it did, so a test that names the 'wgpu' logger first (caplog, getLogger)
-    # makes every later import of wgpu in that process fail.
+    # makes every later import of wgpu in that process fail.  Its native backend is imported here as well: pytester restores
+    # sys.modules as a test ends, and a backend first imported inside such a test would be imported again with a second ffi.
     import wgpu  # noqa: F401 -- imported for the logger it makes
+    import wgpu.backends.wgpu_native  # noqa: F401 -- imported once, for the process
 except ImportError:
     pass
 
