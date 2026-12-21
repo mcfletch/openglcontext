@@ -2337,7 +2337,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         ``hidden``, the nodes a zone hides from every view, keeps the level it has.
         """
         paths = self.zoneShownLevels( self.paths.get( lod.Levelled, () ), hidden, self._pathGeneration )
-        self.levels.choose( paths, viewers, (self._pathGeneration, hidden) )
+        scale = self.levelScale()
+        self.levels.choose( paths, [ lod.at_scale( viewer, scale ) for viewer in viewers ], (self._pathGeneration, hidden) )
 
     def faceBillboards( self, modelview: Any ) -> None:
         """Turn every Billboard toward the camera whose modelview is ``modelview``

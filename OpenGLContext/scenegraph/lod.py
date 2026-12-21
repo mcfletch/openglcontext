@@ -111,6 +111,18 @@ def viewer_for(camera: Any, modelview: Any, projection: Any) -> Viewer:
     return Viewer(modelview, 1.0 / scale)
 
 
+def at_scale(viewer: Viewer, scale: float) -> Viewer:
+    """``viewer`` as a frame drawn at ``scale`` of the window's size sees it, for choosing levels of detail.
+
+    A level is chosen by the share of the window an object covers, and a frame drawn at ``scale`` has ``scale`` times as many pixels across
+    that share, so an object covers fewer pixels and a coarser level shows the same error. The view's tangent grows by ``1 / scale``,
+    which divides every coverage by it.
+    """
+    if scale >= 1.0 or scale <= 0.0:
+        return viewer
+    return viewer._replace(tangent=viewer.tangent / scale)
+
+
 def finest(levels: Sequence[int]) -> int:
     """The most detailed of ``levels``: the lowest index, and :data:`CULLED` last."""
     drawn = [level for level in levels if level != CULLED]

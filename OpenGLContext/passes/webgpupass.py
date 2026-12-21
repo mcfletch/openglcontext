@@ -2307,6 +2307,7 @@ class WebGPUPass:
         # Read by the developer overlay.
         context.renderStats = self.stats
         self.stats.qualityRung = self._quality.rung
+        self.stats.renderScale = 1.0 if self._temporal is None else float(self._temporal.driver.plan.effective_scale)
         self.upload(device, planned)
         if self._traced or (planned.stack or [planned])[0].traces_surfaces:
             self.upload_rays(device, planned)
@@ -3109,6 +3110,8 @@ class WebGPUPass:
             for path in self._levelled:
                 self._level_stamp.watch_path(path)
         self._levels.warm = self._loading
+        scale = 1.0 if self._temporal is None else float(self._temporal.driver.plan.effective_scale)
+        viewers = [lod.at_scale(viewer, scale) for viewer in viewers]
         if not self._levels.choose(walked.levelled, viewers, self._level_generation, ready=not self._unbuilt, motion=self._level_stamp.count):
             return walked
         return self._scene_walk.walked(self._nodes)

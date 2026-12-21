@@ -981,6 +981,11 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         if self._frame_history is not None and len(frames) == 1 and shown is not None:
             self._frame_history.remember(shown, frames[0].modelproj)
 
+    def levelScale(self) -> float:
+        """The fraction of the window's size the frame about to be drawn is drawn at, which the levels of detail are chosen for: 1 unless ``taau`` resolves it."""
+        driver = self._temporal
+        return 1.0 if driver is None or not driver.wanted else float(driver.plan.effective_scale)
+
     def temporalDriver(self) -> TemporalDriver:
         """The pass's temporal anti-aliasing, made on first use."""
         if self._temporal is None:
@@ -999,6 +1004,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         if driver is None or not self._bloom_active:
             return
         if driver.begin_draw(frames, self.windowSize(), getattr(self, 'scene', None)):
+            self.stats.renderScale = float(driver.plan.effective_scale)
             self.projectionJitter = driver.jitter
             self.ditherShift = driver.dither_shift
             self._beginTemporalTimer(driver)
