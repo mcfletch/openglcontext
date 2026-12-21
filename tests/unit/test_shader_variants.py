@@ -220,14 +220,18 @@ class TestTheLobesAndTheEquationsAreParts:
 
 
 def _zoned_scene(zoned):
-    """The scene of two spheres on a floor, the left one inside a zone with an environment of its own where ``zoned``"""
+    """The scene of two spheres on a floor, the left one inside a zone with an environment where ``zoned``: one that scales the scene's, or, for ``'probe'``, an image-based light of its own"""
     from OpenGLContext.scenegraph.basenodes import Zone, ZoneEnvironment
+    from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
+    setting = ZoneEnvironment(intensity=0.2) if zoned != 'probe' else ZoneEnvironment(light=ImageBasedLight(
+        specular=[[np.full((8, 8, 3), (0.3, 1.2, 0.3), 'f4')] * 6],
+        irradianceCoefficients=[(0.9, 3.6, 0.9)] + [(0.0, 0.0, 0.0)] * 8))
     spheres = [basenodes.Transform(translation=(-1.2 + 2.4 * index, 0.0, 0.0), children=[basenodes.Shape(
         geometry=basenodes.Sphere(radius=0.8),
         appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.8, 0.4, 0.2), metallic=0.6, roughness=0.3)))])
         for index in range(2)]
     zone = [basenodes.Transform(translation=(-1.2, 0.0, 0.0), children=[
-        Zone(size=(2.4, 4.0, 4.0), settings=[ZoneEnvironment(intensity=0.2)])])] if zoned else []
+        Zone(size=(2.4, 4.0, 4.0), settings=[setting])])] if zoned else []
     return [*zone, *spheres]
 
 
@@ -259,6 +263,19 @@ class TestTheLoopsOverAZonesAreAPartOfTheFrame:
 
     def test_the_zone_changes_the_picture(self, scene_context):
         assert not np.array_equal(_zoned_frame(scene_context, True, 'all')[0], _zoned_frame(scene_context, False, 'all')[0])
+
+    def test_a_zone_that_scales_the_scenes_environment_draws_with_no_read_of_a_probe_of_its_own(self, scene_context):
+        _image, program = _zoned_frame(scene_context, True, 'auto')
+        assert 'zone-own-probes' not in set().union(*program.variants)
+        assert 'zone-own-probes' in program.base.features
+
+    def test_a_zone_with_a_probe_of_its_own_draws_as_the_full_program_draws_it(self, scene_context):
+        full, _ = _zoned_frame(scene_context, 'probe', 'all')
+        automatic, program = _zoned_frame(scene_context, 'probe', 'auto')
+        identical, worst = _same(full, automatic)
+        assert identical, 'the frames differ by up to %d' % worst
+        assert 'zone-own-probes' in set().union(*program.variants)
+        assert not np.array_equal(full, _zoned_frame(scene_context, True, 'all')[0])
 
 
 class TestAPlainSceneIsDrawnWithTheLeanProgram:

@@ -621,6 +621,9 @@ comma-separated list compiles just those:
      - The fine ripple of a wave-style surface in the fragment stage (``USE_WATER``). The vertex stage keeps the waves.
    * - ``zone-loops``
      - The loops over the zones a draw is inside, in the environment lookups (``USE_ZONE_LOOPS``). Without it every draw is outside every zone.
+   * - ``zone-own-probes``
+     - The reads of the probes that zones carry of their own, an image-based light or a capture, in the environment lookups (``USE_ZONE_OWN_PROBES``).
+       Without it a zone scales the scene's environment and no layer is read from another probe.
    * - ``vertex-lit``
      - The lights, shadow reads and image-based diffuse term evaluated in the vertex stage (``USE_VERTEX_LIT``). No specular, normal map or metallic-roughness map. :ref:`vertex-lit`.
    * - ``lightmap``
@@ -691,6 +694,8 @@ material and without GL:
      - the geometry has a ``waveStyle``.
    * - ``zone-loops``
      - the frame has a zone with a ``ZoneEnvironment``: every opaque draw of the frame needs it, whatever its material.
+   * - ``zone-own-probes``
+     - a zone of the frame has a ``ZoneEnvironment`` with a ``light`` or a ``capture``: every opaque draw of the frame needs it.
    * - ``lightmap``
      - the material has a ``lightmap`` node or a lightmap texture.
    * - ``vertex-lit``

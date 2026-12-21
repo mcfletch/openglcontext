@@ -823,9 +823,11 @@ vec3 toLinear(vec3 c) { return drawLinear ? sRGBToLinear(c) : c; }
 vec3 envIrradiance(vec3 d) {
     if (iblMode == 2) {
         vec3 c = probeIrradiance(d, 0.0) * zoneScene * iblFill;
-#if PBR_ZONE_PROBES
-        for (int i = 0; i < zoneLayers; ++i) {
-            if (zoneShare[i] > 0.0) c += probeIrradiance(d, zoneLight[i].z) * zoneShare[i];
+#if PBR_ZONE_PROBES && USE_ZONE_OWN_PROBES
+        if (zoneOwnBits != 0) {
+            for (int i = 0; i < MAX_ZONE_LAYERS; ++i) {
+                if ((zoneOwnBits & (1 << i)) != 0) c += probeIrradiance(d, zoneLight[i].z) * zoneShare[i];
+            }
         }
 #endif
         return c * iblIntensity;
@@ -847,10 +849,12 @@ vec3 envRadiance(vec3 d, float rough) {
     if (iblMode == 2) {
         float lod = rough * prefilterMaxLod;
         vec3 c = probeRadiance(d, lod, 0.0) * zoneScene;
-#if PBR_ZONE_PROBES
+#if PBR_ZONE_PROBES && USE_ZONE_OWN_PROBES
         vec3 here = (eyeToWorld * vec4(vPosition, 1.0)).xyz;
-        for (int i = 0; i < zoneLayers; ++i) {
-            if (zoneShare[i] > 0.0) c += probeRadiance(zoneParallax(i, here, d), lod, zoneLight[i].z) * zoneShare[i];
+        if (zoneOwnBits != 0) {
+            for (int i = 0; i < MAX_ZONE_LAYERS; ++i) {
+                if ((zoneOwnBits & (1 << i)) != 0) c += probeRadiance(zoneParallax(i, here, d), lod, zoneLight[i].z) * zoneShare[i];
+            }
         }
 #endif
         return c * iblIntensity;
@@ -1250,7 +1254,7 @@ void shadeFragment() {
     // Which zones this fragment is in, and how far: every environment term
     // below reads the shares this leaves.
     zoneShares((eyeToWorld * vec4(vPosition, 1.0)).xyz,
-               PBR_ZONE_PROBES != 0 && iblMode == 2);
+               PBR_ZONE_PROBES != 0 && USE_ZONE_OWN_PROBES != 0 && iblMode == 2);
     vec3 V = normalize(toViewer(vPosition));
     float NdotV = max(dot(N, V), 1e-4);
     float NcdotV = max(dot(Nc, V), 1e-4);   // clearcoat normal · view
