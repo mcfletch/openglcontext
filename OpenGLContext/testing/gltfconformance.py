@@ -69,7 +69,13 @@ TOLERANCES: dict[str, tuple[float, str]] = {
 #: desktop GL drivers. Keyed by scene name, or by a view's slug (``Parthenon__cam06``) for one camera of a scene, valued by
 #: (percent, reason): a difference between Vulkan devices, measured, that is more than the general tolerance. Empty: a Vulkan
 #: view drawn twice on a Radeon 8060S differs from itself by no more than the general tolerance allows.
-VULKAN_TOLERANCES: dict[str, tuple[float, str]] = {}
+VULKAN_TOLERANCES: dict[str, tuple[float, str]] = {
+    'ResearchHouse__cam00': (
+        2.5,
+        'the ray-traced view, whose baseline an NVIDIA RTX 3060 Ti drew: a Radeon 8060S differs from it by 2.03% of the frame, '
+        'by up to 229 of 255 in a pixel, and the same on every run.'
+    ),
+}
 
 
 def waiver(scene: str, api: Optional[str] = None) -> Optional[str]:
