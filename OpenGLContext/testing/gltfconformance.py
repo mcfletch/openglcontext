@@ -63,6 +63,11 @@ TOLERANCES: dict[str, tuple[float, str]] = {
         'roughness is highest and the shader reaches furthest up the chain. '
         'The durable fix is the one named above, and settles both.'
     ),
+    'ResearchLamp': (
+        2.5,
+        'the bulb\'s glass and the light of the probe grid, whose baseline an NVIDIA RTX 3060 Ti drew: a Radeon 8060S differs from it by 2.10% '
+        'of the frame, by up to 239 of 255 in a pixel, and the same on every run.'
+    ),
 }
 
 #: What a view drawn on Vulkan is held to against its Vulkan baseline, in place of ``TOLERANCES``, which are differences between
@@ -74,6 +79,11 @@ VULKAN_TOLERANCES: dict[str, tuple[float, str]] = {
         2.5,
         'the ray-traced view, whose baseline an NVIDIA RTX 3060 Ti drew: a Radeon 8060S differs from it by 2.03% of the frame, '
         'by up to 229 of 255 in a pixel, and the same on every run.'
+    ),
+    'ResearchBathroom__cam00': (
+        6.0,
+        'the ray-traced view, whose baseline an NVIDIA RTX 3060 Ti drew: a Radeon 8060S differs from it by 5.0% of the frame, '
+        'by up to 160 of 255 in a pixel, and the same on every run.'
     ),
 }
 
