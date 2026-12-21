@@ -4,6 +4,7 @@ No GL. Analytic radiance functions have a known irradiance (Ramamoorthi and Hanr
 and the cube projection is held to them.
 """
 import math
+import os
 
 import numpy as np
 import pytest
@@ -719,17 +720,34 @@ def test_probes_counted_captured_are_not_wanted_until_they_age():
     assert plan.pending == 0
 
 
-def test_a_capture_does_not_leave_threads_spinning_after_it():
-    """A matrix product of this size wakes the BLAS threads, which then spin and use a core each for as long as captures keep coming."""
-    import time
-    faces = np.random.default_rng(1).random((6, 64, 64, 3), dtype='f4')
-    distances = np.random.default_rng(2).random((6, 64, 64), dtype='f4') * 5.0
+SPINNING_CHECK = """
+import time
+
+import numpy as np
+
+from OpenGLContext.passes import probegrid
+
+faces = np.random.default_rng(1).random((6, 64, 64, 3), dtype='f4')
+distances = np.random.default_rng(2).random((6, 64, 64), dtype='f4') * 5.0
+probegrid.bake_capture(faces, distances)
+cpu, wall = time.process_time(), time.perf_counter()
+for _ in range(20):
     probegrid.bake_capture(faces, distances)
-    cpu, wall = time.process_time(), time.perf_counter()
-    for _ in range(20):
-        probegrid.bake_capture(faces, distances)
-        time.sleep(0.05)
-    assert (time.process_time() - cpu) / (time.perf_counter() - wall) < 1.5
+    time.sleep(0.05)
+print((time.process_time() - cpu) / (time.perf_counter() - wall))
+"""
+
+
+def test_a_capture_does_not_leave_threads_spinning_after_it():
+    """A matrix product of this size wakes the BLAS threads, which then spin and use a core each for as long as captures keep coming.
+
+    The process's CPU time is the measure, so it is taken in a process of its own: threads that earlier tests left running would count.
+    """
+    import subprocess
+    import sys
+    environment = dict(os.environ, PYTHONPATH=os.pathsep.join(entry for entry in sys.path if entry))
+    answer = subprocess.run([sys.executable, '-c', SPINNING_CHECK], capture_output=True, text=True, env=environment, check=True, timeout=120)
+    assert float(answer.stdout.split()[-1]) < 1.5
 
 
 def test_a_batch_may_be_cut_short_of_the_budget_and_never_to_nothing():
