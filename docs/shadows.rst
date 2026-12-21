@@ -70,9 +70,13 @@ control them:
    * - ``OPENGLCONTEXT_SHADOW_FAR_INTERVAL=n``
      - frames between draws of each cascade beyond the nearest (default 1: every
        frame the shadows' inputs change); see :ref:`drawing the far cascades less often <shadows-far-interval>`
+   * - ``OPENGLCONTEXT_SHADOW_SOURCE_READS=n``
+     - reads of the shadow map across the source of an area light (a glowing surface's, with ``emissiveLights``), 4 to 32 in fours
+       (default 32). On a 1920x1080 frame filled by one such light, an RTX 3060 Ti takes 4.6 ms at 32 and 3.5 ms at 12; fewer
+       reads leave more grain where a shadow is soft
 
 Each variable sets the default of a ``ContextDefinition`` field
-(``shadows``, ``shadowsSoft``, ``shadowCascades``, ``shadowDistance``, ``shadowFarInterval``), which a settings screen
+(``shadows``, ``shadowsSoft``, ``shadowCascades``, ``shadowDistance``, ``shadowFarInterval``, ``shadowSourceReads``), which a settings screen
 can change while the program runs. See :doc:`environment` and
 :ref:`overlayui-settings`.
 

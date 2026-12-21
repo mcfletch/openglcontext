@@ -44,8 +44,10 @@ uniform vec3  cubeLightPos[MAX_SHADOW_LIGHTS];                  // world-space l
 uniform float cubeNear[MAX_SHADOW_LIGHTS];
 uniform float cubeFar[MAX_SHADOW_LIGHTS];
 // The radius of a point light's source, world units; 0 reads the cube once, more spreads
-// CUBE_SOURCE_TAPS reads across a disc of that radius about the receiver, facing the light.
+// cubeSourceReads reads across a disc of that radius about the receiver, facing the light.
 uniform float cubeSource[MAX_SHADOW_LIGHTS];
+// How many reads are spread across a source: 4 to CUBE_SOURCE_TAPS_MAX, taken in fours.
+uniform int   cubeSourceReads;
 
 uniform sampler2DArrayShadow shadowArray;      // spot + directional depth, hardware PCF
 uniform sampler2DArray       shadowArrayRaw;   // same texture, raw depth for PCSS
@@ -234,12 +236,15 @@ float cubeDepthRef(int slot, out vec3 dir) {
     return depth - depthBias(slot * MAX_CASCADES, depth);
 }
 
-// The offsets of the reads across a light's source: a Vogel disc of unit radius.
-const int CUBE_SOURCE_TAPS = 12;
-vec2 cubeSourceTap(int i) {
-    float r = sqrt((float(i) + 0.5) / float(CUBE_SOURCE_TAPS));
-    float a = float(i) * 2.39996323;
-    return r * vec2(cos(a), sin(a));
+// The reads across a light's source are on a Vogel disc: each a golden angle round from the one before it, which this
+// matrix turns a direction by, at a radius that shares the disc's area equally among them.
+const int CUBE_SOURCE_TAPS_MAX = 32;
+const mat2 GOLDEN_TURN = mat2(-0.73736888, 0.67549029, -0.67549029, -0.73736888);
+
+// The disc's turn at this pixel, by interleaved gradient noise. One turn for every pixel draws an occluder finer than the
+// gap between the reads as stripes, a copy of it for each read; a turn for each pixel spreads the difference as fine grain.
+float cubeSourceTurn() {
+    return 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
 }
 
 #ifdef SHADOW_CUBE_ARRAY
@@ -259,11 +264,22 @@ float cubeFactor(int slot, samplerCubeShadow smap) {
     vec3 side = normalize(cross(abs(axis.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), axis));
     vec3 up = cross(axis, side);
     float lit = 0.0;
-    for (int i = 0; i < CUBE_SOURCE_TAPS; i++) {
-        vec2 o = cubeSourceTap(i) * source;
-        lit += CUBE_READ(dir + side * o.x + up * o.y);
+    float turn = cubeSourceTurn();
+    int taps = clamp((cubeSourceReads + 3) / 4 * 4, 4, CUBE_SOURCE_TAPS_MAX);
+    float area = source * source / float(taps);                        // of the disc, per read
+    vec2 way = vec2(cos(turn), sin(turn));
+    // Four to a turn of the loop: a loop of one read a turn costs a quarter more for the same reads.
+    for (int i = 0; i < taps; i += 4) {
+        lit += CUBE_READ(dir + side * way.x * sqrt((float(i) + 0.5) * area) + up * way.y * sqrt((float(i) + 0.5) * area));
+        way = GOLDEN_TURN * way;
+        lit += CUBE_READ(dir + side * way.x * sqrt((float(i) + 1.5) * area) + up * way.y * sqrt((float(i) + 1.5) * area));
+        way = GOLDEN_TURN * way;
+        lit += CUBE_READ(dir + side * way.x * sqrt((float(i) + 2.5) * area) + up * way.y * sqrt((float(i) + 2.5) * area));
+        way = GOLDEN_TURN * way;
+        lit += CUBE_READ(dir + side * way.x * sqrt((float(i) + 3.5) * area) + up * way.y * sqrt((float(i) + 3.5) * area));
+        way = GOLDEN_TURN * way;
     }
-    return lit / float(CUBE_SOURCE_TAPS);
+    return lit / float(taps);
 }
 #undef CUBE_READ
 

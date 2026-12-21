@@ -611,8 +611,9 @@ the shapes whose material has a transmission or a transparency above 0: a window
 Vulkan pass pass through it. Every other shape casts, however near the light it is, as on Vulkan. The Vulkan pass leaves every glowing
 shape out of the shadows of the glowing shapes' lights, where GL leaves out only the shape a light is made from, so on Vulkan one glowing
 shape does not shadow another's light. A light's
-shadow map is read at 12 points across a disc of its source's radius about each surface it lights, so a window or a ceiling panel
-casts a soft shadow, as the many rays of the Vulkan pass give it. They are
+shadow map is read at ``shadowSourceReads`` points (32 by default, :ref:`shadows`) across a disc of its source's radius about each surface it lights, so a window or a ceiling panel
+casts a soft shadow, as the many rays of the Vulkan pass give it. The disc is turned by a different angle at each pixel, so an
+occluder finer than the gap between the reads, such as a blind's slats, shows as fine grain in the light and not as stripes. They are
 listed after the scene's own lights, the most intense first, so where a frame has more lights that cast than shadow maps (at most 4 on
 GL, :ref:`shadows`), the scene's lights and the brightest glowing shapes have them.
 
