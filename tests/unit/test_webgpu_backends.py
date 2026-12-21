@@ -72,9 +72,13 @@ OPENGL_GAPS = {
     'volume behind an opaque box': 'the march stops at an opaque surface by reading the depth texture texel by texel',
 }
 GAPS = {(spec, name): reason for spec in ('hardware:opengl', 'software:opengl') for name, reason in OPENGL_GAPS.items()}
-#: Pairings and scenes that differ with the driver and not with wgpu: llvmpipe's OpenGL has no 32-bit float colour target, which the
-#: scatter buffer is, and a newer Mesa may have one, so the case does not insist on the difference.
-DRIVER_GAPS = {('software:opengl', 'two spheres that scatter'): 'the scatter buffer is rgba32float and this driver cannot render to it'}
+#: Pairings and scenes that differ with the driver and not with wgpu: llvmpipe's OpenGL and some hardware Mesa drivers (Intel
+#: iris) have no 32-bit float colour target, which the scatter buffer is, and a newer Mesa may have one, so the case does not
+#: insist on the difference.
+DRIVER_GAPS = {
+    (spec, 'two spheres that scatter'): 'the scatter buffer is rgba32float and this driver cannot render to it'
+    for spec in ('software:opengl', 'hardware:opengl')
+}
 
 SUITES = {
     'parity': (parity.CASES, scenes.DEFINITIONS, scenes.SIZES, scenes.CONTEXTS),
