@@ -260,6 +260,21 @@ class TestTheRayTracedView:
             assert rec['env'][name] == '1', name
         assert rec['env']['OPENGLCONTEXT_API'] == 'vulkan'
 
+    def test_it_is_drawn_a_counted_number_of_frames_and_never_waits_on_the_clock(self, monkeypatch):
+        """The traced view chooses its rays by frame number, so a picture taken after a time rather than a count of frames is
+        a different picture on a busier machine."""
+        rec = {}
+
+        def fake_run(cmd, **kw):
+            rec['cmd'] = cmd
+            return types.SimpleNamespace(stdout='', returncode=0, stderr='')
+        monkeypatch.setattr(R.subprocess, 'run', fake_run)
+        monkeypatch.setattr(R.os.path, 'exists', lambda _p: True)
+        R.render_view(SceneSpec('Duck'), None, 'm.glb', 'o.png', (80, 60), 8, 0.5, 'vulkan', 'vulkan', rays=True)
+        cmd = rec['cmd']
+        assert cmd[cmd.index('--frames') + 1] == str(R.RAY_FRAMES)
+        assert float(cmd[cmd.index('--capture-delay') + 1]) == 0.0
+
     def test_a_raster_view_traces_nothing_whatever_the_shell_says(self, monkeypatch):
         rec = {}
         self._patch(monkeypatch, rec)
