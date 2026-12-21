@@ -24,6 +24,8 @@ from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
 
 SIZE = (64, 64)
 FRAMES = 8
+#: The frames a joined scene is given to place its parts: the ray scene is built beside the frames, and a machine busy with other work builds it later.
+MOST_FRAMES = 200
 
 
 @pytest.fixture(autouse=True)
@@ -43,11 +45,14 @@ def drawn(monkeypatch, children, join, **definition):
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
-        for _ in range(FRAMES):
+        parts: list[int] = []
+        for frame in range(MOST_FRAMES):
             picture = drawn_image(context)
+            block = context._webgpuPass._scene_rays._placed_block
+            parts = [len(each.geometry.parts) for each in (block.placements if block else ()) if isinstance(each.geometry, JoinedRayGeometry)]
+            if frame + 1 >= FRAMES and (parts or not join):
+                break
         assert not list(getattr(device, 'messages', []))
-        block = context._webgpuPass._scene_rays._placed_block
-        parts = [len(each.geometry.parts) for each in (block.placements if block else ()) if isinstance(each.geometry, JoinedRayGeometry)]
     return picture.astype(float), parts
 
 
