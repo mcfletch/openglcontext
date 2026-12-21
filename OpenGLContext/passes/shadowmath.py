@@ -570,6 +570,18 @@ def casts_shadow_afresh(node: Any) -> bool:
     return not getattr(material, 'octahedralViews', 0)
 
 
+def cube_near(position: np.ndarray, low: np.ndarray, high: np.ndarray) -> float:
+    """The near plane of a point light's cube at ``position`` over casters whose boxes run from ``low`` to ``high``, ``(N, 3)`` each:
+    half the distance to the nearest box, and at least 0.05.
+
+    The distance is to the box and not to its corners: a wide face can pass close to a light whose corners are all far from it.
+    """
+    gap = np.maximum(np.maximum(np.asarray(low, dtype='d') - position, position - np.asarray(high, dtype='d')), 0.0)
+    if not len(gap):
+        return 0.05
+    return max(0.05, math.sqrt(float(np.einsum('ni,ni->n', gap, gap).min())) * 0.5)
+
+
 def lets_light_through(node: Any) -> bool:
     """Whether a shape's material lets light through it: a transmission or a transparency above 0."""
     material = getattr(getattr(node, 'appearance', None), 'material', None)

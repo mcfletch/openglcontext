@@ -13,12 +13,16 @@
 // samplerCubeShadow per slot. That holds the lit program to a handful of
 // fragment texture image units, where a map per slot would need twenty.
 
-// resolveShadows() below hand-unrolls slots 0..3 with literal indices, because the
-// per-slot cube-sampler fallback needs compile-time-constant sampler indices. That
-// unroll and this ceiling must move together: if HARD_MAX_SHADOW_LIGHTS (Python)
-// is ever raised past 4, slots >=4 would silently never get a shadow factor. Trip
-// the compile instead of shipping missing shadows.
-#if MAX_SHADOW_LIGHTS > 4
+// Where point shadows are not a cube-map array, resolveShadows() below hand-unrolls slots 0..3 with literal indices,
+// because the per-slot cube samplers need compile-time-constant indices; a program of more slots there fails to compile
+// rather than ship slots with no shadow factor. With a cube-map array the slots are read in a loop, to
+// CUBE_ARRAY_MAX_SHADOW_LIGHTS (Python).
+// 1 reads the slots in a loop, so that the program holds the lookup of a spot light, a directional light and a point light once and not once a slot;
+// 0 writes each slot out with its literal index. The per-slot cube samplers of a driver without cube-map arrays need the literal index.
+#ifndef SHADOW_SLOT_LOOP
+#define SHADOW_SLOT_LOOP 1
+#endif
+#if MAX_SHADOW_LIGHTS > 4 && !(SHADOW_SLOT_LOOP && defined(SHADOW_CUBE_ARRAY))
 #error "_shadow_inc.glsl unrolls 4 shadow slots; extend resolveShadows() and the per-slot cube-sampler fallback before raising MAX_SHADOW_LIGHTS."
 #endif
 
@@ -352,11 +356,6 @@ float shadowForSlotK(int slot, samplerCubeShadow scube) {
 }
 #endif
 
-// 1 reads the slots in a loop, so that the program holds the lookup of a spot light, a directional light and a point light once and not once a slot;
-// 0 writes each slot out with its literal index. The per-slot cube samplers of a driver without cube-map arrays need the literal index.
-#ifndef SHADOW_SLOT_LOOP
-#define SHADOW_SLOT_LOOP 1
-#endif
 #if SHADOW_SLOT_LOOP && defined(SHADOW_CUBE_ARRAY)
 // Fill a per-light shadow factor array, a later slot overwriting an earlier one that names the same light.
 void resolveShadows(inout float lightShadow[MAX_LIGHTS]) {

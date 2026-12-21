@@ -442,10 +442,10 @@ texture, and point-light cubes into a cube-map array where available.
 
 The limit is ``MAX_SHADOW_LIGHTS``, computed by
 ``ShadowCapabilities.max_shadow_lights()`` (``passes/shadowcaps.py``) and
-capped at 4. It is injected into the shader as a ``#define``, together with a
+capped at 8 where the driver has cube-map arrays and at 4 where it has not. It is injected into the shader as a ``#define``, together with a
 ``SHADOW_CUBE_ARRAY`` flag (see :ref:`shader assembly <shader-assembly>`). The
 GLSL is in ``shaders/_shadow_inc.glsl``, shared by ``vrml97_lighting.frag`` and
-``pbr.frag``; its ``resolveShadows()`` loop is unrolled to the compiled limit.
+``pbr.frag``; its ``resolveShadows()`` reads the slots in a loop with cube-map arrays and is unrolled to the four slots without them.
 If a scene has more shadow-casting lights than the limit, only the first ones
 cast shadows.
 
@@ -543,7 +543,7 @@ sampler does the 2×2 PCF tap and the shader adds only the extra taps. A hard sh
 3×3 kernel is written in loops of constant bounds (``PCF_UNROLL_3X3`` in ``_shadow_inc.glsl``), which a driver unrolls so
 that the nine taps are issued together; the wider kernel of a soft shadow loops over a radius known at run time. The two
 draw the same pixels. Where the driver has cube-map arrays the slots are read in a loop, so that the lit program holds the lookup of a spot, a directional and a point light once and not
-once for each of the four slots (``SHADOW_SLOT_LOOP``); a driver without them writes each slot out, since its cube samplers need a literal index. Cascade
+once for each of the slots (``SHADOW_SLOT_LOOP``); a driver without them writes each slot out, since its cube samplers need a literal index. Cascade
 fitting (splitting the view frustum and fitting a light-space box to each
 slice) is GL-free math in ``passes/shadowmath.py``. The per-frame work and the
 adaptive cascade controller are in ``passes/shadowmixin.py``. The VRML97 core
