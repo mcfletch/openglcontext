@@ -1789,6 +1789,9 @@ def edited_fragment(names: Sequence[str]) -> Any:
             if filename != 'pbr.frag':
                 return source
             for name in names:
+                if name == 'shadow-unrolled':
+                    # The slots written out are four; a program of more slots has them read in the loop.
+                    source = re.sub(r'^#define MAX_SHADOW_LIGHTS \d+$', '#define MAX_SHADOW_LIGHTS 4', source, flags=re.MULTILINE)
                 for old, new in SHADER_EDITS.get(name, ()):
                     if source.count(old) != 1:
                         raise ValueError('pbr.frag has %d of the text %r that %s replaces' % (source.count(old), old, name))

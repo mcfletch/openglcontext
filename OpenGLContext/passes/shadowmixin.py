@@ -984,6 +984,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         # to only the visible subset made its shadow pop as the camera moved.
         reach = self._lightReach(light_node, pos, tmatrix)
         within = self._castersInReach(reach) if reach is not None else None
+        pos = self._shadowOrigin(light_node, pos, tmatrix)
         points = self._caster_points if within is None else within[0]
         if points is None or not len(points):
             if within is None or reach is None:
@@ -991,7 +992,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             near, far = 0.05, max(0.15, float(reach[1]) * 1.1)
         else:
             d = np.linalg.norm(points - pos, axis=1)
-            near = max(0.05, float(d.min()) * 0.5)
+            near = min(max(0.05, float(d.min()) * 0.5), self._cubeNear(pos, self._toRender_cache if within is None else within[1].records))
             far = max(near + 0.1, float(d.max()) * 1.1)
         cube_array = bool(self.shader_program.shadow_cube_array)
         smap = self._cube_array_map() if cube_array else self._map_cube(slot)
@@ -1019,6 +1020,24 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 'source': float(getattr(light_node, '_source_radius', 0.0)),
                 'bias': shadowmath.depth_bias_terms(
                     proj, light_depth_bias(light_node), self.shadow_cube_resolution)}
+
+    def _shadowOrigin(self, light_node: Any, pos: np.ndarray, tmatrix: np.ndarray) -> np.ndarray:
+        """Where the cube of the point-kind light at ``pos`` is drawn from: ``pos``, or for a light with a ``_shadow_standoff`` that far
+        along the way it faces (:func:`~OpenGLContext.passes.glowlights.nodes_of`)."""
+        standoff = float(getattr(light_node, '_shadow_standoff', 0.0))
+        direction = self._world_dir(light_node.direction, tmatrix) if standoff > 0.0 else None
+        if direction is None:
+            return pos
+        return np.asarray(pos + standoff * direction)
+
+    def _cubeNear(self, pos: np.ndarray, casters: Optional[list]) -> float:
+        """The near plane of a cube at ``pos`` over the boxed ``casters`` (:func:`~OpenGLContext.passes.shadowmath.cube_near`); 1 where none is boxed"""
+        boxes = self._casterBoxes(casters) if casters else None
+        if boxes is None or not boxes.boxed:
+            return 1.0
+        centres, axes = boxes.placed
+        half = np.abs(axes).sum(axis=1)
+        return shadowmath.cube_near(pos, centres - half, centres + half)
 
     @staticmethod
     def _lightReach(light_node: Any, pos: np.ndarray, tmatrix: np.ndarray) -> Optional[tuple[np.ndarray, float]]:

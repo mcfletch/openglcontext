@@ -243,14 +243,15 @@ class TestRenderView:
                       None, 'm.glb', 'o.png', (800, 600), 8, 0.5)
         assert '--environment' in rec['cmd'] and '--ibl-intensity' in rec['cmd']
 
-    @pytest.mark.parametrize('api, lit', [(None, True), ('gl', True), ('vulkan', False)])
-    def test_a_scene_with_a_probe_grid_is_lit_by_one_on_desktop_gl(self, monkeypatch, api, lit):
-        """Desktop GL has no traced bounce light: a scene that asks for a probe grid is drawn there with sceneProbeGrid."""
+    @pytest.mark.parametrize('api, rays, lit', [(None, False, True), ('gl', False, True), ('vulkan', False, True), ('vulkan', True, False)])
+    def test_a_scene_with_a_probe_grid_is_lit_by_one_unless_its_bounce_light_is_traced(self, monkeypatch, api, rays, lit):
+        """Desktop GL and the raster views of Vulkan have no traced bounce light: a scene that asks for a probe grid is drawn there with
+        sceneProbeGrid."""
         rec = {}
         self._patch(monkeypatch, rec)
-        R.render_view(self._spec(probe_grid=True), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, api=api)
+        R.render_view(self._spec(probe_grid=True), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, api=api, rays=rays)
         assert (rec['env'].get('OPENGLCONTEXT_SCENE_PROBE_GRID') == '1') is lit
-        R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, api=api)
+        R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, api=api, rays=rays)
         assert 'OPENGLCONTEXT_SCENE_PROBE_GRID' not in rec['env']
 
     @pytest.mark.parametrize('probe_grid, seconds', [(False, R.RENDER_TIMEOUT), (True, R.PROBE_GRID_TIMEOUT)])

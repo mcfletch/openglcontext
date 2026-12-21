@@ -33,6 +33,10 @@ _INCLUDE_RE = re.compile(r'^[ \t]*#include[ \t]+"([^"]+)"[ \t]*(?://.*)?$')
 # driver from GL_MAX_TEXTURE_IMAGE_UNITS but never exceeds this.
 HARD_MAX_SHADOW_LIGHTS: int = 4
 
+# The ceiling where the point shadows are one cube-map array: the shader reads the slots in a loop and not with an
+# unrolled slot each, so the count costs uniforms and not samplers.
+CUBE_ARRAY_MAX_SHADOW_LIGHTS: int = 8
+
 #: A vertex input declaration and the word its own trailing comment leads with:
 #: ``layout(location = 3) in vec4 aTangent;   // optional: zero disables ...``
 _INPUT_RE = re.compile(
@@ -224,7 +228,7 @@ def resolve_shadow_config() -> tuple[int, bool]:
     try:
         from OpenGLContext.passes.shadowcaps import ShadowCapabilities
         caps = ShadowCapabilities.detect(None)
-        n = max(1, min(HARD_MAX_SHADOW_LIGHTS, caps.max_shadow_lights()))
+        n = max(1, min(CUBE_ARRAY_MAX_SHADOW_LIGHTS if caps.has_cube_array else HARD_MAX_SHADOW_LIGHTS, caps.max_shadow_lights()))
         config = (n, bool(caps.has_cube_array))
         if caps.detected:
             _SHADOW_CONFIG = config

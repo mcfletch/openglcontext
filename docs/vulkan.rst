@@ -617,7 +617,14 @@ shadow map is read at ``shadowSourceReads`` points (32 by default, :ref:`shadows
 casts a soft shadow, as the many rays of the Vulkan pass give it. The disc is turned by a different angle at each pixel, so an
 occluder finer than the gap between the reads, such as a blind's slats, shows as fine grain in the light and not as stripes. They are
 listed after the scene's own lights, the most intense first, so where a frame has more lights that cast than shadow maps (at most 4 on
-GL, :ref:`shadows`), the scene's lights and the brightest glowing shapes have them.
+GL, 8 where the driver has cube-map arrays, :ref:`shadows`), the scene's lights and the brightest glowing shapes have them.
+
+A long shape is lit by several lights along its length. Where shadows are drawn, a shape is split only as far as leaves every glowing
+light a shadow map beside the scene's own casting lights, so two strip lights with four maps free are two lights each. Where even
+whole shapes are more than the maps free, the shapes are split as they are with shadows off.
+
+A panel stands behind the frame and glazing bars of its window, so the shadow of a light that faces one way is drawn from a point
+moved along that way by 0.35 of the source's radius. What stands nearer the panel than that casts no shadow from it.
 
 Limits on GL:
 
