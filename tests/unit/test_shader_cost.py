@@ -217,6 +217,12 @@ class TestTheSizeOfEachVariant:
         layered = cost.measure(cost.lit_source(cost.VARIANTS['layers']))
         assert layered.ops > plain.ops + 1000
 
+    def test_the_soft_shadow_code_is_code_only_where_it_is_asked_for(self, cost):
+        hard = cost.measure(cost.lit_source(frozenset()))
+        soft = cost.measure(cost.lit_source(frozenset(), soft_shadows=True))
+        assert soft.ops > hard.ops + 50
+        assert soft.loops >= hard.loops + 3
+
     def test_the_slots_of_a_plain_program_are_read_by_one_loop_body(self, cost):
         plain = cost.measure(cost.lit_source(frozenset()))
         assert plain.loops <= 10
