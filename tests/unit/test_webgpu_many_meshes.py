@@ -119,7 +119,9 @@ def test_the_frames_before_the_scene_is_prepared_draw_what_is_ready(monkeypatch,
         assert 0 < len(early) < SIDE * SIDE
         assert context.shapesPreparing() > 0
         assert missing(settled_image(context)) == []
-        assert len(webgpu_pass(context).prepare(context).draws_of_shapes) == SIDE * SIDE
+        planned = webgpu_pass(context).prepare(context)
+        # A static shape is drawn from the pass's stored records, a moving one from a draw of the frame.
+        assert len(planned.draws_of_shapes) + len(planned.stored_by_shape) == SIDE * SIDE
 
 
 def test_a_settled_image_that_the_context_never_finishes_wanting_is_an_error(monkeypatch):

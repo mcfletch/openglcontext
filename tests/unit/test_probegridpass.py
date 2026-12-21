@@ -58,6 +58,9 @@ class _Pass(ProbeGridMixin):
         self.shader_program = shader if shader is not None else _Shader()
         self.contextDefinition = None
 
+    def frameAnswer(self, key, work):  # noqa: ARG002 a pass keeps the answer for the frame under this key; a double asks every time
+        return work()
+
 
 @pytest.fixture
 def units(monkeypatch):
