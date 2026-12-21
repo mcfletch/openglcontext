@@ -36,7 +36,7 @@ from OpenGLContext.scenegraph import nodepath,switch,boundingvolume,lod,lightgri
 from OpenGLContext.scenegraph import rendermodes
 from OpenGLContext.scenegraph import zone as zonenodes
 from OpenGLContext.scenegraph import bindable
-from OpenGLContext.passes import frameblocks, gbuffer, glowlights, glstate, shapestate
+from OpenGLContext.passes import frameblocks, gbuffer, glowlights, glstate, shadersource, shapestate
 from OpenGLContext.render import targets as render_targets
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGLContext.arrays import (
@@ -667,10 +667,20 @@ class SGObserver( object ):
         if held is None:
             held = self._glowLights = glowlights.GlowLights()
             self.integrate( held.group )
-        if held.update( self.paths.get( nodetypes.Rendering, () ), threshold, (self._pathGeneration, shapestate.generation()) ):
+        budget = self.glowShadowBudget()
+        if held.update( self.paths.get( nodetypes.Rendering, () ), threshold, (self._pathGeneration, shapestate.generation()), budget ):
             self._walkAgain( held.group )
             self.purge()
             held.keep( (self._pathGeneration, shapestate.generation()), threshold )
+
+    def glowShadowBudget( self ) -> int:
+        """The shadow maps left for the lights of glowing shapes once the scene's own casting lights have theirs; 0 for no limit,
+        where no shadows are drawn or none is left"""
+        if not getattr( self, 'use_shadows', False ):
+            return 0
+        own = sum( 1 for path in self.paths.get( nodetypes.Light, () )
+                   if not hasattr( path[-1], '_shadow_ignores' ) and getattr( path[-1], 'shadows', True ) )
+        return max( 0, shadersource.resolve_shadow_config()[0] - own )
 
     def _walkAgain( self, node: Any ) -> None:
         """Walk the children of ``node``, which were replaced, again under each of its paths; the caller purges the old paths"""

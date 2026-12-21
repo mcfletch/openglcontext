@@ -18,6 +18,8 @@ from typing import Any, Optional
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render.capabilities import RenderCapabilities, reset_detected as _reset_device
 
+from OpenGLContext.passes.shadersource import CUBE_ARRAY_MAX_SHADOW_LIGHTS, HARD_MAX_SHADOW_LIGHTS
+
 log = logging.getLogger(__name__)
 
 
@@ -105,7 +107,7 @@ class ShadowCapabilities:
 
         reserved_units -- fragment texture units kept for material maps.
         """
-        HARD_MAX = 4
+        HARD_MAX = CUBE_ARRAY_MAX_SHADOW_LIGHTS if self.has_cube_array else HARD_MAX_SHADOW_LIGHTS
         avail = self.max_texture_units - reserved_units
         if self.has_cube_array:
             capacity = HARD_MAX if avail >= 3 else 1

@@ -38,6 +38,10 @@ __all__ = ['GlowLights', 'Glowing', 'emission_of', 'glowing_emitters', 'glowing_
 #: The cut-off of a spot light that stands for a panel: the half of the world in front of it.
 PANEL_CUTOFF = math.pi / 2
 
+#: How far before a panel its light's shadow is drawn from, as a share of the source's radius. A panel stands behind the frame and
+#: glazing bars of its window, which cover little of it and all of what a point on it sees.
+SHADOW_STANDOFF = 0.35
+
 
 def lamp_threshold(context: Any) -> float:
     """The emissive channel from which a shape gives lights (``emissiveLights``), 0 where the option is off."""
@@ -94,13 +98,14 @@ def worlds_of(parts: Sequence[Glowing]) -> np.ndarray:
     return np.stack([np.asarray(part.path.transformMatrix(), dtype=np.float64) for part in parts])
 
 
-def parts_emitters(parts: Sequence[Glowing], worlds: np.ndarray, threshold: float) -> Optional[webgpuemitters.Emitters]:
+def parts_emitters(parts: Sequence[Glowing], worlds: np.ndarray, threshold: float,
+                   max_parts: int = webgpuemitters.MAX_PARTS) -> Optional[webgpuemitters.Emitters]:
     """The lights of `parts` placed by `worlds`; None where there are no parts."""
     if not parts:
         return None
     return webgpuemitters.emitters_of(worlds, np.stack([part.centre for part in parts]), np.stack([part.half for part in parts]),
                                       np.stack([part.emission for part in parts]), threshold,
-                                      surfaces=np.stack([part.surface for part in parts]))
+                                      surfaces=np.stack([part.surface for part in parts]), max_parts=max_parts)
 
 
 def glowing_emitters(paths: Iterable[Any], threshold: float) -> Optional[webgpuemitters.Emitters]:
@@ -159,21 +164,31 @@ def nodes_of(table: np.ndarray, sources: Sequence[Any] = ()) -> list[Any]:
         node._attenuation_floor = float(row[15])
         # The source's radius, which softens the light's shadow (shaderpass_shadow.bind_cube_slot).
         node._source_radius = 0.5 * math.sqrt(max(float(row[15]), 0.0))
+        node._shadow_standoff = SHADOW_STANDOFF * node._source_radius if row[0] else 0.0
         nodes.append(node)
     return nodes
 
 
-def sourced_table(parts: Sequence[Glowing], worlds: np.ndarray, threshold: float) -> tuple[np.ndarray, list[Any]]:
+def sourced_table(parts: Sequence[Glowing], worlds: np.ndarray, threshold: float, budget: int = 0) -> tuple[np.ndarray, list[Any]]:
     """The :func:`light_table` of `parts` placed by `worlds`, the most intense light first, and the shape each row is the light of.
 
     The most intense lights come first in the scene's list of lights, so they are the ones the shadow maps go to where there are
     more lights than maps.
+
+    A long shape is lit by several lights along it. With a ``budget`` of shadow maps, it is split only as far as leaves every light a
+    map; where even whole shapes are more than the maps, the splitting is as with no budget.
     """
-    tables, sources = [], []
-    for at, part in enumerate(parts):
-        rows = light_table(parts_emitters([part], worlds[at:at + 1], threshold))
-        tables.append(rows)
-        sources.extend([part.path[-1]] * len(rows))
+    def split(max_parts: int) -> list[np.ndarray]:
+        return [light_table(parts_emitters([part], worlds[at:at + 1], threshold, max_parts)) for at, part in enumerate(parts)]
+
+    tables = split(webgpuemitters.MAX_PARTS)
+    if budget > 0 and sum(map(len, tables)) > budget:
+        for max_parts in range(webgpuemitters.MAX_PARTS - 1, 0, -1):
+            coarser = split(max_parts)
+            if sum(map(len, coarser)) <= budget:
+                tables = coarser
+                break
+    sources = [part.path[-1] for part, rows in zip(parts, tables, strict=True) for _ in range(len(rows))]
     if not tables:
         return np.zeros((0, len(COLUMNS))), []
     table = np.concatenate(tables)
@@ -197,9 +212,11 @@ class GlowLights:
         self._parts: list[Glowing] = []
         self._worlds = np.zeros((0, 4, 4))
         self._table = np.zeros((0, len(COLUMNS)))
+        self._budget = 0
 
-    def update(self, paths: Sequence[Any], threshold: float, key: Hashable) -> bool:
-        """Have :attr:`group` hold the lights of the shapes at the ends of `paths` at `threshold`; whether they changed.
+    def update(self, paths: Sequence[Any], threshold: float, key: Hashable, budget: int = 0) -> bool:
+        """Have :attr:`group` hold the lights of the shapes at the ends of `paths` at `threshold`, within a `budget` of shadow maps
+        (:func:`sourced_table`); whether they changed.
 
         `key` changes whenever a shape's geometry or material, or the set of paths, may have changed; while it and the threshold are as
         they were, the shapes that glow are kept and only their world matrices are read again, so a frame's cost grows with the shapes
@@ -212,10 +229,11 @@ class GlowLights:
             self._worlds = worlds_of(self._parts)
         else:
             worlds = worlds_of(self._parts)
-            if np.array_equal(worlds, self._worlds):
+            if np.array_equal(worlds, self._worlds) and budget == self._budget:
                 return False
             self._worlds = worlds
-        table, sources = sourced_table(self._parts, self._worlds, threshold)
+        self._budget = budget
+        table, sources = sourced_table(self._parts, self._worlds, threshold, budget)
         if np.array_equal(table, self._table):
             return False
         self._table = table

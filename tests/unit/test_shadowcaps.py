@@ -61,11 +61,12 @@ class TestUnitBudget:
 
     def test_cube_array_independent_of_light_count(self):
         # With a cube-array all point shadows cost one unit, so a tight budget
-        # still allows the full four lights.
+        # still allows the most lights a cube-array driver has: eight, where
+        # the written-out slots of the fallback hold four.
         caps = ShadowCapabilities.from_features(
             {'ARB_texture_cube_map_array'}, (3, 3), max_texture_units=8)
         assert caps.has_cube_array is True
-        assert caps.max_shadow_lights(reserved_units=4) == 4
+        assert caps.max_shadow_lights(reserved_units=4) == 8
 
     def test_max_shadow_lights_never_zero(self):
         caps = ShadowCapabilities.from_features(set(), (3, 3), max_texture_units=4)
