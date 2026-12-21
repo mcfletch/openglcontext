@@ -13,18 +13,14 @@ from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
-from OpenGLContext import renderoptions
+from OpenGLContext import nativecore
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, ComputePipelineDescription, Device, Frame, Pipeline, ShaderStages,
 )
 
-try:
-    import opengl_render_core as _native
-except ImportError:
-    _native = None
-#: The native loop (``native/render_core``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``light_grid_shape`` sizes no grid.
-NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
+#: The native loop (``native/render_core``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``light_grid_shape`` sizes no grid.
+NATIVE: Any = nativecore.load()
 
 __all__ = ['CELLS', 'GRID_FROM', 'HEADER_WORDS', 'GridShape', 'LightGrid', 'header_of', 'shape_of']
 

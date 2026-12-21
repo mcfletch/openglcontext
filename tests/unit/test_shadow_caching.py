@@ -645,7 +645,7 @@ class TestDepthGroupsSetTheProgramOnce:
     def _mixin(self, bases):
         m = ShadowMapMixin()
         m.projection = np.eye(4, dtype='f')
-        m._jointBases = lambda group: bases.get(id(group))
+        m._jointBases = lambda group: bases.get(group)
         m.instancing_enabled = True
         return m
 
@@ -665,7 +665,7 @@ class TestDepthGroupsSetTheProgramOnce:
     def test_skinning_is_set_where_it_changes_between_groups(self, drawn):
         shader = _RecordingShader()
         groups = [self._group(skinned) for skinned in (False, True, True, False, True)]
-        bases = {id(group): {'g': 0} for group in groups if hasattr(group.geometry, 'skin_joints')}
+        bases = {group: {'g': 0} for group in groups if hasattr(group.geometry, 'skin_joints')}
         m = self._mixin(bases)
         real = inst.member_joint_bases
         inst.member_joint_bases = lambda bases, members, counts: [0]
@@ -681,7 +681,7 @@ class TestDepthGroupsSetTheProgramOnce:
     def test_the_program_is_left_with_instancing_and_skinning_off(self, drawn):
         shader = _RecordingShader()
         groups = [self._group(True)]
-        m = self._mixin({id(groups[0]): {'g': 0}})
+        m = self._mixin({groups[0]: {'g': 0}})
         real = inst.member_joint_bases
         inst.member_joint_bases = lambda bases, members, counts: [0]
         try:
@@ -1054,7 +1054,7 @@ class _PointReachRig:
     def _place(self, m):
         m._toRender_cache = [self.near, self.far]
         m._caster_points = np.array([[0, 0, -60.0], [0, 0, -3.0]], dtype='d')
-        m._caster_sig = (id(self.near[2]), id(self.far[2]))
+        m._caster_sig = (id(self.near[2]), id(self.far[2]))  # noqa: OGC131 the pass's own signature, of nodes the test holds
 
     def _draw(self, m):
         path = self.path = getattr(self, 'path', None) or _StablePointPath(np.eye(4))

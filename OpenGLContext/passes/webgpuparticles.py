@@ -305,7 +305,8 @@ class ParticleDrawer(NodeDrawer):
             clips = self.clip_rows(frame, path).tobytes()
         else:
             clips = frame.shared('particle-no-clips', lambda: self.clip_rows(frame, None).tobytes())
-        return matrices[0] + clip + rows + matrices[1] + lit + clips + held + lights
+        block: bytes = matrices[0] + clip + rows + matrices[1] + lit + clips + held + lights
+        return block
 
     @staticmethod
     def normal_bytes(view: np.ndarray) -> bytes:

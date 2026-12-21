@@ -571,6 +571,24 @@ class TestCrowdsOfOneLayoutPosedTogether:
             assert checked >= 57 * 6
             assert worst < 1e-4
 
+    def test_a_device_whose_crowds_were_joined_is_collected_once_closed(self, tmp_path):
+        """The joined skeleton holds the device; kept by a table keyed on the device, it would keep it, and its driver memory, for good."""
+        import gc
+        import weakref
+
+        from OpenGLContext.character import webgpuskeleton
+
+        crowds, models = self.crowds(tmp_path)
+        with scene_context(scene_of(models), size=SIZE, api='webgpu', ibl='off') as context:
+            with webgpuskeleton.dispatch_batch(context):
+                for crowd in crowds:
+                    crowd.update(0.0, mode=context, bounds=False)
+            assert webgpuskeleton.joined_skeletons(context.windowsystem.device)
+            gone = weakref.ref(context.windowsystem.device)
+        del crowds, crowd, models, context
+        gc.collect()
+        assert gone() is None
+
     def test_the_joined_tables_are_kept_while_the_skeletons_and_their_descriptions_are(self, tmp_path):
         from OpenGLContext.character import webgpuskeleton
 
@@ -581,7 +599,7 @@ class TestCrowdsOfOneLayoutPosedTogether:
                     for crowd in crowds:
                         crowd.update(0.0, mode=context, bounds=False)
             skeletons = [crowd._skeleton for crowd in crowds]  # noqa: SLF001 Crowd offers no public view of its compute skeleton
-            merged = next(iter(webgpuskeleton._MERGED[context.windowsystem.device].values()))  # noqa: SLF001 the batch's joined skeleton
+            merged = next(iter(webgpuskeleton.joined_skeletons(context.windowsystem.device).values()))
             uploads = []
             real = merged.skeleton._upload
             merged.skeleton._upload = lambda name, data: uploads.append(name) or real(name, data)

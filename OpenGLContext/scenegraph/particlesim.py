@@ -33,18 +33,10 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext import entropy, renderoptions
+from OpenGLContext import entropy, nativecore
 
-try:
-    import opengl_render_core as _native
-except ImportError:
-    _native = None
-#: The native step (``native/render_core``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before the pool kept a scale for each particle steps in NumPy.
-NATIVE: Any = (None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off'
-               else (_native if getattr(_native, 'POOL_SCALES', False) else None))
-
-#: The native rows of :meth:`ParticlePool.instances`; None where the native loop in use has no ``pool_instances``.
-NATIVE_ROWS: Any = NATIVE if hasattr(NATIVE, 'pool_instances') else None
+#: The native step and instance rows (``native/render_core``), None where :func:`~OpenGLContext.nativecore.load` has no core.
+NATIVE: Any = nativecore.load()
 
 __all__ = [
     'MAX_STEP', 'MIN_LIFETIME', 'WIND_PRESSURE', 'ParticlePool', 'ParticleSource',
@@ -472,8 +464,8 @@ class ParticlePool:
         """
         live = self.live
         rows = self._instances[:live]
-        if NATIVE_ROWS is not None:
-            NATIVE_ROWS.pool_instances(self._instances, self.position, self.velocity, self.size, self.rotation, self.age, self.lifetime,
+        if NATIVE is not None:
+            NATIVE.pool_instances(self._instances, self.position, self.velocity, self.size, self.rotation, self.age, self.lifetime,
                                        self.random, live, colors is None)
             if colors is not None:
                 rows[:, INSTANCE_COLOR:INSTANCE_COLOR + 4] = colors

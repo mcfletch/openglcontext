@@ -217,18 +217,30 @@ def test_a_light_shows_in_the_air_it_reaches_and_not_in_the_air_it_does_not(trac
     assert right > 4.0 * left + 0.01, (left, right)
 
 
-def test_the_light_of_frames_drawn_before_the_ray_scene_is_built_is_not_kept():
+@pytest.mark.parametrize('slices', ['as-timed', 'one-a-frame'])
+def test_the_light_of_frames_drawn_before_the_ray_scene_is_built_is_not_kept(slices, monkeypatch):
     """The hall's meshes take frames to build into the ray scene, and the air they shade is lit meanwhile as if they were not there."""
     from OpenGLContext.bin.fog_demo import FogHall  # noqa: PLC0415 kept with its use
+    from OpenGLContext.passes import webgpupass, webgpurays
+    if slices == 'one-a-frame':
+        # Slices of no time make one shape and one structure a frame, as a loaded machine does.
+        for module, name in ((webgpupass, 'LOADING_SECONDS'), (webgpupass, 'STATIC_SECONDS'), (webgpupass, 'STATIC_FREE_SECONDS'),
+                             (webgpurays, 'LOADING_BUILD_SECONDS'), (webgpurays, 'BUILD_SECONDS')):
+            monkeypatch.setattr(module, name, 0.0)
     hall = FogHall()
     for lamp in hall.lamps:
         lamp.intensity = 0.0
     with opened(hall.children, rayTracedShadows=True, volumetricFogGrid=[40, 22, 32]) as context:
-        pictures = []
-        for _ in range(40):
+        pictures, built = [], None
+        # The structures are built in slices of wall-clock time, so the frame that finishes them depends on the machine's load.
+        while built is None or len(pictures) < built + 30:
             pictures.append(linear(drawn_image(context)).mean(axis=2)[2:10, 30:60].mean())
+            if built is None and not context.shapesPreparing():
+                built = len(pictures) - 1
+            assert len(pictures) < 400, 'the ray scene was never built'
         assert not list(getattr(context.windowsystem.device, 'messages', []))
-    assert pictures[10] < 1.5 * pictures[-1] + 0.01, (pictures[10], pictures[-1])
+    early = pictures[built + 9]
+    assert early < 1.5 * pictures[-1] + 0.01, (built, early, pictures[-1])
 
 
 def test_a_view_that_stays_as_it_is_settles():

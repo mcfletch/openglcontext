@@ -36,7 +36,7 @@ from OpenGLContext.render.device import (
 
 log = logging.getLogger(__name__)
 
-__all__ = ['WebGPUSkeleton', 'dispatch_batch']
+__all__ = ['WebGPUSkeleton', 'dispatch_batch', 'joined_skeletons']
 
 #: Bytes of the ``Skeleton`` record of ``_skeleton.slang``: eight 32-bit integers.
 RECORD_BYTES = 32
@@ -170,10 +170,6 @@ class _Batch:
         self._skeletons = []
 
 
-#: The skeleton that runs the crowds of a batch together, for each device and rig layout.
-_MERGED: 'weakref.WeakKeyDictionary[Any, dict[bytes, Optional[_Merged]]]' = weakref.WeakKeyDictionary()
-
-
 class _Merged:
     """One skeleton holding the clips, rests and skins of several crowds' skeletons of one rig layout, end to end, which runs their poses in one set of dispatches.
 
@@ -287,9 +283,18 @@ def _padded(rows: np.ndarray, width: int, dtype: Any) -> np.ndarray:
     return found
 
 
+def joined_skeletons(device: Any) -> dict[bytes, Optional[_Merged]]:
+    """The joined skeleton of each rig layout ``device`` has posed crowds of, by the layout's parent table; None for one it could not build.
+
+    The skeletons that run the crowds of a batch together, kept by the device until it closes (:meth:`~OpenGLContext.render.device.Device.kept`).
+    """
+    joined: dict[bytes, Optional[_Merged]] = device.kept(_Merged, dict)
+    return joined
+
+
 def _merged_for(skeleton: 'WebGPUSkeleton') -> Optional[_Merged]:
     """The joined skeleton of the device and rig layout of ``skeleton``, or None where the device could not build it, which is not tried again."""
-    held = _MERGED.setdefault(skeleton.device, {})
+    held = joined_skeletons(skeleton.device)
     layout = skeleton.parents.tobytes()
     if layout not in held:
         made = WebGPUSkeleton(skeleton.device, skeleton.parents, skeleton.joints_per_figure)

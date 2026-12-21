@@ -103,7 +103,68 @@ class TestTheSharedRecords:
         solid.toRender = wire.toRender = [_record(shape)]
         assert list(passing.sharedRecords([solid, wire], solid)) == [0b01]
 
+    def test_whether_a_shape_shares_is_asked_once_however_many_views_see_it(self, passing, monkeypatch):
+        shared, alone = _shape(), _shape()
+        frames = [_frame(float(x)) for x in range(16)]
+        for frame in frames:
+            frame.toRender = [_record(shared), _record(alone, transparent=True)]
+        asked = []
+        answer = passing.sharesDraw
+        monkeypatch.setattr(passing, 'sharesDraw', lambda record: asked.append(record[5]) or answer(record))
+        groups = passing.sharedRecords(frames, frames[0])
+        assert [record[5] for record in groups[(1 << 16) - 1]] == [shared]
+        assert sorted(map(id, asked)) == sorted([id(shared), id(alone)])
+
     def test_nothing_that_shares_is_no_group(self, passing):
         frame = _frame(0.0)
         frame.toRender = [_record(_shape(), transparent=True)]
         assert passing.sharedRecords([frame], frame) == {}
+
+
+class _GivenUp:
+    """A program whose programs for shared views give up ``parts``"""
+
+    def __init__(self, *parts):
+        self.parts = frozenset(parts)
+
+    def shares_needs(self, needs):
+        return not needs & self.parts
+
+
+def _layered_shape():
+    texture = basenodes.MultiTexture(texture=[basenodes.ImageTexture(), basenodes.ImageTexture()])
+    return _shape(basenodes.Appearance(material=PhysicalMaterial(), texture=texture))
+
+
+class TestThePartsOfTheSharedPrograms:
+    def test_a_shape_needing_a_part_they_give_up_is_drawn_per_view(self, passing):
+        from OpenGLContext.passes import shaderfeatures  # noqa: PLC0415 beside its use
+        shape = _layered_shape()
+        assert 'texture-layers' in shaderfeatures.shape_needs(shape)
+        passing.shader_program = _GivenUp('texture-layers')
+        assert not passing.sharesDraw(_record(shape))
+        assert passing.sharesDraw(_record(_shape()))
+
+    def test_a_shape_needing_only_what_they_hold_shares(self, passing):
+        passing.shader_program = _GivenUp('volume-scatter')
+        assert passing.sharesDraw(_record(_layered_shape()))
+
+
+@pytest.mark.parametrize('budget', [32, 64])
+def test_the_programs_for_shared_views_hold_the_frames_parts_before_a_shapes(gl_context, budget):
+    """The grid and the zones' probes light every shape of a frame; texture layers and volume scatter only those that have them."""
+    from OpenGLContext.passes import probegridpass  # noqa: PLC0415 GL
+    from OpenGLContext.passes.pbrpass import PBRShaderProgram  # noqa: PLC0415 GL
+    program = PBRShaderProgram.__new__(PBRShaderProgram)
+    program.automatic, program.texture_budget = True, budget
+    program.shadow_cube_array, program._shared = True, None
+    every = program._lit_parts(None)
+    parts = program._shared_parts()
+    if probegridpass.units_available():
+        assert parts.probe_grid_supported and parts.zone_probes_supported
+    if every.probe_grid_supported:
+        assert parts == every and program._given_up == frozenset()
+    else:
+        assert program._given_up and program._given_up <= frozenset(PBRShaderProgram.SHAPE_PARTS)
+        assert program.shares_needs(frozenset({'clearcoat'}))
+        assert not program.shares_needs(program._given_up)

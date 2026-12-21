@@ -932,7 +932,8 @@ Each frame is three passes between the lit colour and the temporal resolve
   the light of what is outside a wall or a ceiling is not scattered into the room.
 * Each cell is blended with the cell the frame before had at the same place in the world, 0.1 of the new frame to
   0.9 of the history, at a point of the cell that moves over a 16-frame sequence. A moving camera reprojects the
-  history. A frame whose ray scene is still being built leaves the history as it was.
+  history. A frame drawn while the ray scene is being built (shapes the frame has not yet made, or structures not yet built from
+  them) lights its cells afresh, and the frame after it does not blend with them.
 * Each column of cells is integrated from the eye, which gives the light scattered toward the eye and the share of
   light that reaches it from behind, at the end of every slice.
 * The lit colour is multiplied by the share at each pixel's depth and the light is added to it. The frame is then drawn as
@@ -1319,7 +1320,7 @@ Limits:
 * A mirror (a planar reflection) takes none of it.
 * The filter spreads the light over surfaces of one plane for up to 12 pixels of the half-size target, so a gradient of
   the light finer than 24 pixels of the frame is smoothed, and a bright small patch of light is lowered by the filter's spread.
-* A frame drawn while the ray scene is being built is left as it was, and its colour is not kept for the rays of the next: a light
+* A frame drawn while the ray scene is being built (shapes the frame has not yet made, or structures not yet built from them) is left as it was, and its colour is not kept for the rays of the next: a light
   whose shadow rays pass through geometry that is not built yet would be gathered as lit.
 * A frame with no frame before it (the first, a resize) traces every ray against the ray scene.
 * Each bounce takes a frame, so a scene whose surfaces reflect much of the light (an albedo of 0.6 or more) takes some tens of frames to
@@ -1570,7 +1571,9 @@ Opaque meshes a loader marks ``static`` are kept as columns (``passes/webgpustor
 and drawn as multi-draws: one call for each page of the shared mesh pool, set of
 samplers and winding, whose matrices, instance records and indirect records are made
 over the whole column at once, in the native loop of ``native/render_core`` where it is
-installed (``OPENGLCONTEXT_NATIVE=off`` uses NumPy).  The native loop also records the
+installed (``OPENGLCONTEXT_NATIVE=off`` uses NumPy).  A core declares the interface it was
+built for (``INTERFACE`` in ``src/lib.rs``), and one built for another, from older or newer sources
+than the engine, is refused with a warning and NumPy used (``OpenGLContext/nativecore.py``).  The native loop also records the
 binds and draws of a pass's runs into the command buffer, fits the cascades of a
 directional light's shadow maps (``native/render_core/src/shadow.rs``, the arithmetic of
 ``passes/shadowmath.py``), which every graphics API's shadow planning calls, and lists the lights
@@ -2198,6 +2201,11 @@ the layout is allocated from a type of the device that the host reaches as the l
 where the layout's type is host-visible, so a device that shares its memory with the host runs the paths of a card that does
 not, and an ``auto`` placement is ``discrete``. The suite's tests of buffers and of the audit run on the device's own memory and
 on each layout (``glcontext.VULKAN_MEMORY``).
+
+Buffers and images are ranges of shared blocks of device memory (``backends/vulkan/memory.py``), kept apart by memory type,
+by buffer or image and by device address.  The first block of each kind is 4 MiB and each after it twice the one before, up
+to 64 MiB (``BLOCK_SIZE``); a resource larger than half of that has a block of its own.  A device with a few small resources
+of a kind holds a few megabytes for them.
 
 :py:class:`~OpenGLContext.backends.vulkan.raytracing.RayTracer` traces meshes
 of your own into a storage texture:

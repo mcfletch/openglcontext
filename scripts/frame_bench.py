@@ -81,6 +81,8 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
+from OpenGLContext import atomicfiles
+
 #: The marker the worker's report line starts with.
 REPORT = 'FRAMEBENCH '
 CAMERAS = ('lane', 'ring', 'fields', 'wood', 'hearth')
@@ -661,7 +663,8 @@ def manifest_command(options: argparse.Namespace) -> int:
         return 1 if problems else 0
     text = manifest_text(digests)
     if options.write:
-        Path(options.write).write_text(text, encoding='utf-8')
+        with atomicfiles.staged_file(options.write, 'w', encoding='utf-8') as out:
+            out.write(text)
         print('%d files, %d bytes written to %s' % (len(digests), total, options.write))
     else:
         print(text, end='')

@@ -55,7 +55,23 @@ def driver():
 
 @pytest.fixture
 def pool(driver):
-    return MemoryPool(driver.allocate, driver.free, block_size=1000)
+    return MemoryPool(driver.allocate, driver.free, block_size=1000, first_block_size=1000)
+
+
+def test_a_kinds_first_block_is_a_sixteenth_of_the_size_and_each_after_it_twice_the_one_before(driver):
+    """A program that makes a few small buffers of a kind holds a few megabytes for them, not a block of 64."""
+    pool = MemoryPool(driver.allocate, driver.free, block_size=1600)
+    for _ in range(50):
+        pool.allocate('host', 60, 1)
+    assert [size for _key, size in driver.made] == [100, 200, 400, 800, 1600, 1600]
+
+
+def test_a_request_beyond_the_next_block_has_a_block_that_holds_it(driver):
+    pool = MemoryPool(driver.allocate, driver.free, block_size=1600)
+    pool.allocate('host', 300, 1)
+    pool.allocate('host', 300, 1)
+    pool.allocate('host', 60, 1)
+    assert [size for _key, size in driver.made] == [400, 800]
 
 
 def test_small_allocations_share_a_block(pool, driver):

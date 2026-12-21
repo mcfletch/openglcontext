@@ -35,16 +35,12 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext import renderoptions
+from OpenGLContext import nativecore
 from OpenGLContext.passes.webgpulights import (
     AMBIENT, ATTENUATION, COLOUR, DIRECTION, FACING, FLOOR, INTENSITY, KIND, POSITION, RADIUS, RANGE, ROW_FLOATS)
 
-try:
-    import opengl_render_core as _native
-except ImportError:
-    _native = None
-#: The native loop (``native/render_core``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``emitter_lights`` places no lights.
-NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
+#: The native loop (``native/render_core``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``emitter_lights`` places no lights.
+NATIVE: Any = nativecore.load()
 
 __all__ = ['CUTOFF', 'LEAST_SHARE', 'MAX_PARTS', 'MERGE_CELL', 'NEAR', 'RANGE_RATIO', 'THRESHOLD', 'Emitters', 'emitters_of', 'joined',
            'surface_of']

@@ -21,15 +21,11 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext import renderoptions
+from OpenGLContext import nativecore
 from OpenGLContext.scenegraph import lod
 
-try:
-    import opengl_render_core as _native
-except ImportError:
-    _native = None
-#: The native loop (``native/render_core``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``lod_levels`` chooses no levels.
-NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
+#: The native loop (``native/render_core``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``lod_levels`` chooses no levels.
+NATIVE: Any = nativecore.load()
 
 __all__ = ['WARM_PATIENCE', 'LevelChoice']
 

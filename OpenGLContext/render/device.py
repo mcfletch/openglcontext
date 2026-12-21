@@ -28,10 +28,10 @@ import abc
 import enum
 import re
 import weakref
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple, Optional, Protocol, Union
+from typing import Any, NamedTuple, Optional, Protocol, TypeVar, Union
 
 import numpy as np
 
@@ -1987,6 +1987,9 @@ class Surface(abc.ABC):
         """Let the surface go."""
 
 
+_Kept = TypeVar('_Kept')
+
+
 class Device(abc.ABC):
     """A graphics device: makes resources, records frames, submits them."""
 
@@ -2018,6 +2021,36 @@ class Device(abc.ABC):
     multi_draw: bool = False
     #: Whether :meth:`RenderPassEncoder.set_shading_rate` takes a rate other than 1 by 1.
     coarse_shading: bool = False
+
+    #: What :meth:`kept` holds, by key; None until something is kept.
+    _kept: Optional[dict[Hashable, Any]] = None
+
+    def kept(self, key: Hashable, make: Callable[[], _Kept]) -> _Kept:
+        """What ``make()`` made for ``key`` on this device: made at the first ask, and let go of by :meth:`close`.
+
+        For an object of the device's own resources that every pass drawing on the device shares.  The device holds it,
+        rather than a table keyed on the device, since such an object holds the device and would keep a table's key alive.
+        """
+        kept = self._kept
+        if kept is None:
+            kept = self._kept = {}
+        try:
+            found: _Kept = kept[key]
+        except KeyError:
+            found = kept[key] = make()
+        return found
+
+    def has_kept(self, key: Hashable) -> bool:
+        """Whether :meth:`kept` holds something for ``key``."""
+        return self._kept is not None and key in self._kept
+
+    def release_kept(self) -> None:
+        """Let go of what :meth:`kept` holds, calling the ``release`` of each object that has one; :meth:`close` calls it."""
+        kept, self._kept = self._kept, None
+        for held in (kept or {}).values():
+            release = getattr(held, 'release', None)
+            if release is not None:
+                release()
 
     @property
     def lost(self) -> Optional[str]:
@@ -2144,4 +2177,4 @@ class Device(abc.ABC):
 
     @abc.abstractmethod
     def close(self) -> None:
-        """Release the device; later use raises :class:`DeviceClosed`."""
+        """Release the device and what :meth:`kept` holds (:meth:`release_kept`); later use raises :class:`DeviceClosed`."""

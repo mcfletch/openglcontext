@@ -120,7 +120,7 @@ def factors_of(material: Any) -> dict:
     source = pbrpass.source_of(material)
     if not isinstance(source, PhysicalMaterial):
         return pbrpass._material_factors(material)
-    found = cache.CACHE.getData(source, _FACTORS)
+    found: Optional[dict[Any, Any]] = cache.CACHE.getData(source, _FACTORS)
     if found is None:
         found = pbrpass._material_factors(material)
         shapestate.watch(cache.CACHE.holder(source, found, _FACTORS), source)

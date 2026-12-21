@@ -24,6 +24,10 @@ const SINGULAR: f64 = 1e-12;
 /// The floats of a model-view, its normal matrix and the material half of an object block.
 const HEAD: usize = 32;
 
+/// The interface the engine calls (`OpenGLContext.nativecore.INTERFACE`): raised, here and there together, whenever a
+/// function of this module changes its arguments or its answer, so the engine refuses a core built from older sources.
+const INTERFACE: u32 = 2;
+
 #[pyfunction]
 fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
@@ -262,6 +266,7 @@ fn view_runs<'py>(
 #[pymodule]
 fn opengl_render_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(version, m)?)?;
+    m.add("INTERFACE", INTERFACE)?;
     m.add_function(wrap_pyfunction!(view_runs, m)?)?;
     m.add_function(wrap_pyfunction!(record::record_runs, m)?)?;
     m.add("RUN_BUFFERS", record::RUN_BUFFERS)?;
