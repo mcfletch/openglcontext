@@ -522,7 +522,9 @@ which weigh a neighbour by its distance from the pixel's plane, by how alike its
 how far the two can be by chance, so that it averages pixels of one surface and none across an edge, and keeps an edge that the traced rays
 found with no chance in it. How far a share can be by chance is half the share of the light that is in the lights traced by one ray for all of them
 and in those with an area, which the pass writes with the normal. The lit surface then takes from the light its sampled lights give it the share the filtered pixel says is blocked, in each
-colour channel. A share is a ratio, so the filter does not blur the surface's texture. The expected value is the sum with a ray for each
+colour channel. A share is a ratio, so the filter does not blur the surface's texture. A block whose normal no sampled light faces has no
+share and is left out. On a surface narrower than a block (a rail, the ledge of a moulding, a crack), where all four blocks about a pixel may be
+of that kind, the pixel takes the shares of the blocks around those four, and is shadowed as they are. The expected value is the sum with a ray for each
 light; one frame of the filtered shares differs from the mean of many frames by 0.3 levels of 255, where one frame of the unfiltered ones differs
 by 13 (40 bulbs and a neon strip over a column and a rough floor, ``tests/unit/test_vulkan_light_noise.py``), and the mean of the frames
 is within 2 levels of a ray for each of 28 lights. The mean of the frames is within 3.5 levels of 255 of a ray for each of 12 lights over a 192 by 144 picture, which the filter
