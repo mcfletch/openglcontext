@@ -21,7 +21,7 @@ class Shape:
 def held(monkeypatch):
     monkeypatch.setattr(reflection, 'shape_reflector', lambda shape: object() if shape.mirror else None)
     monkeypatch.setattr(reflection, 'mirror_generation', lambda: 1)
-    return SimpleNamespace(_mirror_cache=None, _mirrors_found=None, _water_traced=False)
+    return SimpleNamespace(_mirror_cache=None, _mirrors_found=None, _water_traced=False, _mirrors_traced=False)
 
 
 def frame(shapes):
@@ -55,4 +55,12 @@ def test_a_mirror_generation_that_moved_has_the_mirrors_found_again(monkeypatch)
     assert len(WebGPUPass.scene_mirrors(pass_, walk)) == 1
     monkeypatch.setattr(reflection, 'shape_reflector', lambda shape: None)
     monkeypatch.setattr(reflection, 'mirror_generation', lambda: 2)
+    assert WebGPUPass.scene_mirrors(pass_, SimpleNamespace(shapes=list(walk.shapes))) == []
+
+
+def test_a_frame_that_traces_its_reflections_has_no_mirror_views_of_the_frame_before(monkeypatch):
+    walk = frame([Shape(mirror=True), Shape()])
+    pass_ = held(monkeypatch)
+    assert len(WebGPUPass.scene_mirrors(pass_, walk)) == 1
+    pass_._mirrors_traced = True
     assert WebGPUPass.scene_mirrors(pass_, SimpleNamespace(shapes=list(walk.shapes))) == []
