@@ -473,7 +473,7 @@ Shadow Read Order
 ~~~~~~~~~~~~~~~~~
 
 The lit program reads a light's shadow map in the light walk, for the fragments the light reaches and faces (``lazy``), or it reads every
-shadow slot's map before the walk (``eager``). The frames are identical. The order changes how the driver schedules the fetches:
+shadow slot's map before the material's maps and lobes are worked out (``eager``): a shadow depends on the position and the geometric normal alone. The frames are identical. The order changes how the driver schedules the fetches:
 with ``eager`` the reads of every slot are in flight together, and with ``lazy`` each light's reads wait for that light's attenuation and facing
 test but a fragment that no shadowed light reaches reads none.
 
