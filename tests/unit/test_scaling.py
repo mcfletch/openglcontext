@@ -221,6 +221,7 @@ def test_python_calls_counts_each_function_the_work_calls():
 def test_python_calls_leaves_out_an_import_hook_s_calls(monkeypatch):
     """PySide6 puts a Python function on every import statement; a program that holds it counts it on each one."""
     import builtins
+    import json  # noqa: F401 -- the work's import finds it loaded, so no file is opened and no audit hook runs inside the count
     namespace = {'original': builtins.__import__}
     exec(compile('def hooked(*args, **named):\n    return original(*args, **named)\n',
                  'shibokensupport/signature/loader.py', 'exec'), namespace)
@@ -230,7 +231,8 @@ def test_python_calls_leaves_out_an_import_hook_s_calls(monkeypatch):
         import json  # noqa: F401 -- an import statement in the work, as in the engine's functions
         return 1
 
-    assert python_call_sites(work) == {'%s:%s' % (__file__, work.__qualname__): 1}
+    sites = python_call_sites(work)
+    assert sites == {'%s:%s' % (__file__, work.__qualname__): 1}, dict(sites)
 
 
 def test_python_calls_leaves_out_the_finalizers_of_earlier_garbage():
