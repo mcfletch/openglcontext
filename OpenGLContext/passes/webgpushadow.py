@@ -743,7 +743,8 @@ def _cube(plan: ShadowPlan, node: Any, index: int, position: np.ndarray, intensi
     """
     between = occluders - position
     squared = np.einsum('ij,ij->i', between, between)
-    near = max(0.05, math.sqrt(float(squared.min())) * 0.5)
+    boxes = occluders.reshape(-1, 8, 3)      # the casters' boxes, a corner a row
+    near = shadowmath.cube_near(position, boxes.min(axis=1), boxes.max(axis=1))
     far = max(near + 0.1, math.sqrt(float(squared.max())) * 1.1)
     if snap:
         near, far = snap_planes(near, far, held)

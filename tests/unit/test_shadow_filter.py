@@ -45,6 +45,8 @@ def _slot_frame(monkeypatch, looped, lights, order):
         assert text.count(SLOT_LOOP) == 1
         return text if looped else text.replace(SLOT_LOOP, '#define SHADOW_SLOT_LOOP 0')
     monkeypatch.setattr(pbrpass, 'load_fragment_source', edited)
+    # The slots written out are four; a program of more reads them in the loop.
+    monkeypatch.setattr(pbrpass, 'resolve_shadow_config', lambda: (4, True))
     with scene_context(_scene(lights), size=(160, 120), shaderFeatures='all', shadowReads=order) as context:
         for _ in range(3):
             context.OnDraw(force=1)

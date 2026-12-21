@@ -903,7 +903,7 @@ different ways; lamps past that are switched as the 128th combination is.
 The limits:
 
 * Directional lights and lights with a shadow map are not listed. There are 8
-  places for them, the headlight's among them, and 4 shadow maps
+  places for them, the headlight's among them, and 4 shadow maps (8 with cube-map arrays)
   (:doc:`shadows`), given to the directional lights first and then in scene
   order.
 * Particles, volume rendering and the X3D shader nodes are lit by 8 lights:

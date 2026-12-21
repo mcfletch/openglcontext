@@ -239,13 +239,14 @@ def glowing(emissive: Any, threshold: float) -> np.ndarray:
 
 
 def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emissive: np.ndarray,
-                threshold: float = THRESHOLD, surfaces: Optional[np.ndarray] = None) -> Optional[Emitters]:
+                threshold: float = THRESHOLD, surfaces: Optional[np.ndarray] = None,
+                max_parts: int = MAX_PARTS) -> Optional[Emitters]:
     """The lights of the shapes among ``worlds`` that glow, or None where none does.
 
     ``worlds`` are ``(n, 4, 4)`` row-vector places, ``centres`` and ``halves`` the centre and half-extents of each shape's box in its own
     space, and ``emissive`` the ``(n, 3)`` emissive colours in linear radiance.  A shape glows where its brightest channel is at least
     ``threshold``.  ``surfaces`` are each shape's :func:`surface_of` in its own space; a shape without one, or with an area of 0, lights as
-    its box does.  Each part of a shape gives its facing light, then its every-way light, where it has each.
+    its box does.  A shape is at most ``max_parts`` parts along its length.  Each part of a shape gives its facing light, then its every-way light, where it has each.
     """
     if not len(worlds):
         return None
@@ -260,7 +261,7 @@ def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emi
                 else np.ascontiguousarray(np.asarray(surfaces, dtype=np.float64).reshape(-1, 4)[lit]))
     placed = getattr(NATIVE, 'emitter_lights', None)
     if placed is not None:
-        position, colours, intensity, source, near, facing = placed(worlds, centres, halves, colour, measured, MAX_PARTS, NEAR, LEAST_SHARE)
+        position, colours, intensity, source, near, facing = placed(worlds, centres, halves, colour, measured, max_parts, NEAR, LEAST_SHARE)
         return Emitters(position, colours, intensity, source, near, None, facing)
     scale = np.linalg.norm(worlds[:, :3, :3], axis=2)
     axes = worlds[:, :3, :3] / np.maximum(scale[:, :, None], 1e-12)
@@ -285,7 +286,7 @@ def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emi
     total = facing_area + every_way
     faces = facing_area > LEAST_SHARE * total
     spreads = (every_way > LEAST_SHARE * total) | ~faces
-    parts = np.clip(np.ceil(length / np.maximum(cross, 1e-3)), 1, MAX_PARTS).astype(np.int64)
+    parts = np.clip(np.ceil(length / np.maximum(cross, 1e-3)), 1, max_parts).astype(np.int64)
     shape_of = np.repeat(rows, parts)
     first = np.cumsum(parts) - parts
     which = np.arange(parts.sum()) - np.repeat(first, parts)

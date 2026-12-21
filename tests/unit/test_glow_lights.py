@@ -8,7 +8,7 @@ import pytest
 from OpenGLContext.passes import glowlights
 from OpenGLContext.scenegraph import light as light_module
 from OpenGLContext.scenegraph import surfaces
-from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, Shape, Transform, Viewpoint
+from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, PointLight, Shape, Transform, Viewpoint
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 
@@ -332,3 +332,73 @@ def test_glass_between_a_glowing_panel_and_the_floor_lets_its_light_through_on_d
     bare = floor_light('gl', lit_room(), emissiveLights=True, shadows=True)
     glazed = floor_light('gl', room + [glass], emissiveLights=True, shadows=True)
     assert glazed > 0.7 * bare, (glazed, bare)
+
+
+def strip(strength, at):
+    """A 3 m by 0.3 m glowing strip facing down, as a path."""
+    turned = np.identity(4)
+    turned[1, 1], turned[1, 2], turned[2, 1], turned[2, 2] = 0.0, 1.0, -1.0, 0.0
+    turned[3, :3] = (at, 2.9, 0.0)
+    flat = surfaces.panel(3.0, 0.3)
+    mesh = PBRMesh(positions=flat.positions, normals=flat.normals, texcoords=flat.texcoords, tangents=flat.tangents, indices=flat.indices)
+    return Placed(glowing(mesh, strength), turned)
+
+
+def test_long_shapes_are_split_only_as_far_as_the_shadow_maps_go():
+    """A long shape is lit by several lights; with a budget of shadow maps, by no more than leaves each light a map."""
+    strips = [strip(10.0, -1.0), strip(10.0, 1.0)]
+    free = glowlights.GlowLights()
+    free.update(strips, 1.0, 0)
+    assert len(free.group.children) > 4
+    held = glowlights.GlowLights()
+    held.update(strips, 1.0, 0, budget=4)
+    assert len(held.group.children) == 4
+    assert sum(lamp.intensity for lamp in held.group.children) == pytest.approx(sum(lamp.intensity for lamp in free.group.children))
+    assert held.update(strips, 1.0, 0, budget=0), 'a new budget makes the lights again'
+    assert len(held.group.children) == len(free.group.children)
+
+
+def test_shapes_that_cannot_all_have_a_map_are_split_as_with_no_budget():
+    strips = [strip(10.0, float(at)) for at in range(3)]
+    free, held = glowlights.GlowLights(), glowlights.GlowLights()
+    free.update(strips, 1.0, 0)
+    held.update(strips, 1.0, 0, budget=2)
+    assert len(held.group.children) == len(free.group.children)
+
+
+def test_every_light_of_two_glowing_strips_has_a_shadow_map():
+    from OpenGLContext.passes import renderpass  # noqa: PLC0415 skipped where none
+    from OpenGLContext.testing.scenes import scene_context  # noqa: PLC0415 skipped where none
+    room = lit_room()[:-1]
+    for at in (-1.0, 1.0):
+        room.append(Transform(translation=(at, 2.9, 0.0), rotation=(1.0, 0.0, 0.0, math.pi / 2), children=[
+            glowing(strip(10.0, 0.0).shape.geometry, 10.0)]))
+    with scene_context(room, size=(48, 48), api='gl', ibl='off', emissiveLights=True, shadows=True) as context:
+        context.OnDraw(force=1)
+        context.OnDraw(force=1)
+        flat = renderpass.current_pass()
+        lamps = list(flat._glowLights.group.children)
+        assert len(flat._shadow_bindings) == len(lamps), (len(flat._shadow_bindings), len(lamps))
+
+
+def test_a_glazing_bar_just_before_a_glowing_panel_does_not_black_out_the_floor():
+    """A bar 8 cm before the middle of a window's light covers little of it, and the floor keeps most of its light."""
+    bar = Transform(translation=(0.0, 2.87, 0.0), children=[Shape(geometry=Box(size=(1.2, 0.005, 0.06)), appearance=Appearance(
+        material=PhysicalMaterial(baseColor=WHITE, roughness=0.9)))])
+    bare = floor_light('gl', lit_room(), emissiveLights=True, shadows=True)
+    barred = floor_light('gl', lit_room() + [bar], emissiveLights=True, shadows=True)
+    assert barred > 0.8 * bare, (barred, bare)
+
+
+@pytest.mark.parametrize('api', ['gl', 'vulkan'])
+def test_a_wide_face_close_to_a_point_light_shadows_what_is_under_it(api):
+    """The bar passes 8 cm under the light while its corners are 60 cm from it: the shadow map's near plane is fitted to the
+    nearest of the bar, not of its corners."""
+    room = lit_room()
+    room[-1] = PointLight(location=(0.0, 2.95, 0.0), color=(1.0, 1.0, 1.0), intensity=4.0, attenuation=(0.0, 0.0, 1.0), radius=20.0)
+    bar = Transform(translation=(0.0, 2.87, 0.0), children=[Shape(geometry=Box(size=(1.2, 0.02, 0.6)), appearance=Appearance(
+        material=PhysicalMaterial(baseColor=WHITE, roughness=0.9)))])
+    bare = floor_light(api, room, shadows=True)
+    barred = floor_light(api, room + [bar], shadows=True)
+    assert bare > 0.02, bare
+    assert barred < 0.2 * bare, (barred, bare)
