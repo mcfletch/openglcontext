@@ -2721,8 +2721,8 @@ Vulkan (ANV) lane 42.3 and fields 23.2.
 - `depthPrepassAuto` on by default (de8e9060, its own commit). Intel lane: +18 ms (13d) and +29 ms (13e, 13i); fields -1.2 ms. RTX 3060 Ti: neutral automatic, forced +2 ms on fields and +7 ms on the lane. The change
   alters coplanar pixels. The default stays the coordinator's decision; the commit reverts alone.
 - Parts that left the program: soft-shadow code (`SHADOW_SOFT_CODE`, on while `shadowsSoft` is on; about 85 values and 4 loops), the lightmap (`lightmap` part, about 142 values), every tone curve but the display's
-  (`TONE_CURVE`; 1 658 values to about 1 400 in the plain clustered program). The shadow slots are resolved before the material is worked out (`resolveShadows` ahead of the metallic and roughness; 229 values fewer
-  in the program, and the lookup is made while few values are live). Frames are equal to the earlier shaders' on software GL for each (hard and soft shadows, point, debug views, `all` features, every tone operator with and
+  (`TONE_CURVE`; 1 658 values to about 1 400 in the plain clustered program). The shadow slots were resolved before the material was worked out for a stretch of the pass (0a73dc09, reverted in 6d9e4775): the SPIR-V proxy is equal for both positions, and the Intel lane's gpu
+  ms medians favour the resolve just before the walk (13i 59.5 against 13e 38.9 and 13i with it moved 35.4; 13k 49.9 against 36.3; the resolve before the walk is lower in 6 of 7 pairs, lane ms bimodal, n small). Frames are equal to the earlier shaders' on software GL for each (hard and soft shadows, point, debug views, `all` features, every tone operator with and
   without bloom).
 - Live scalars, by the SPIR-V of the plain program with the shadow reads before the walk, the G-buffer and clustered lights (`scripts/shader_cost.py --source`, then glslang, `spirv-opt -O`, a liveness count that
   ignores uniform loads and treats vector extracts and constructs as aliases): peak 86 at the fetch of a cluster light record inside the light loop; the program holds 15 to 30 values through the material. The loop
@@ -2731,3 +2731,10 @@ Vulkan (ANV) lane 42.3 and fields 23.2.
   the loop's counter and sums (7) over the 25 to 30 of the surface.
 - Open: SIMD16 on the Intel is not reached by any lane variant before e18c3f4f; a run of the lights-in-uniforms form (58) and the clustered form (72) is requested. The base program compiles three times at start-up and is
   never drawn; a lazy compile removes about 100 000 driver instructions of start-up work. The fog part (-425 instructions and -18 spills on the Intel) needs the frame to say whether any draw has fog.
+- The programs of every part (31 000 to 38 000 instructions on the Intel, 760 to 1 000 spills) are the base program, the one the frame's uniforms are set on and the pass binds at the end of each frame. In an
+  automatic pass no draw is made with it on the lane (software GL: bound about 4 500 times, no draw). It was compiled up to three times in the first frame: the listing of lights compiled it to check it, then the shadow
+  read order and the tone curve released and compiled it again (bf69dd36: the settings are applied first, the listing last). Open: the base program as a lean state holder with the every-part program compiled only for
+  a refused variant, a multi-view draw or a draw needing every part. The multi-view programs and the capabilities `_apply_variant` copies (ext_channels, planar reflection, zone probes, layer samplers, volume scatter, probe grid)
+  are read from the base, so that change reaches `select_program_set`, `variant_key` (which caps the parts by `base.features`) and `_refused`.
+- Sizes on the Intel after e18c3f4f: plain 2 089 instructions, 0 spills, SIMD8 only; with lights in uniforms and the shadow reads before the walk 4 055 and 46 spills; lazy reads and no G-buffer 1 955 and 16 spills.
+  No variant compiles at SIMD16, also with the walk's shadow reads removed (1 727, 1 loop).
