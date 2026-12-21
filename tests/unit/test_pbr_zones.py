@@ -973,6 +973,12 @@ class CapturingPass(ZonedPass):
 
 
 class TestCaptures:
+    @pytest.fixture(autouse=True)
+    def _draw_state_of_no_context(self, monkeypatch):
+        """The capture draws nothing, so there is no context for the cull and blend state it restores."""
+        from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+        monkeypatch.setattr(PBRMesh, 'reset_draw_state', lambda _pass: None)
+
     def test_a_cube_is_mip_mapped_only_when_its_last_face_is_drawn(self, monkeypatch):
         monkeypatch.setenv('OPENGLCONTEXT_ZONE_CAPTURE_FACES', '2')
         zoned = CapturingPass(CaptureProbe())
