@@ -224,8 +224,19 @@ class TestDynamicResolution:
     def test_render_scale_is_the_largest_scale_it_uses(self, definition):
         driver = driver_for(definition, temporalAA='taau', renderScale=0.8, dynamicResolution=True)
         assert driver.dynamic.scale == 0.8
-        assert driver.dynamic.steps == (0.5, 0.588, 0.667, 0.8)
+        assert driver.dynamic.steps == (0.25, 0.35, 0.5, 0.588, 0.667, 0.8)
         assert driver.plan.scale == 0.8
+
+    def test_a_render_scale_below_half_is_held(self, definition):
+        driver = driver_for(definition, temporalAA='taau', renderScale=0.25, dynamicResolution=True)
+        assert driver.dynamic.steps == (0.25,)
+        assert driver.plan.scale == 0.25
+
+    def test_a_frame_far_over_the_target_goes_below_half_size(self, definition):
+        driver = driver_for(definition, temporalAA='taau', dynamicResolution=True)
+        for _ in range(3):
+            driver.observe_gpu(driver.target_milliseconds * 12.0, driver.dynamic.scale)
+        assert driver.dynamic.scale == 0.25
 
     def test_a_reading_over_the_target_lowers_the_scale_the_next_frame_is_drawn_at(self, definition):
         driver = driver_for(definition, temporalAA='taau', dynamicResolution=True)

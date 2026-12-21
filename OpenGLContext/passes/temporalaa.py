@@ -34,7 +34,7 @@ MODES: tuple[str, ...] = ('off', 'taa', 'taau')
 HISTORY_LENGTH = 16
 
 #: The smallest fraction of the window's width and height a ``taau`` frame is drawn at.
-MIN_SCALE = 0.5
+MIN_SCALE = 0.25
 
 #: The jitter cycle's length at full size, and the longest it grows to.
 _MIN_PHASES = 8

@@ -66,9 +66,9 @@ Temporal upscaling
 
 ``taau`` draws the scene at ``renderScale`` of the window's width and height, rounded to whole pixels
 and never less than one, and the resolve brings the picture to the window's size. ``renderScale`` runs
-from 0.5 to 1.0. 0.667, 0.588 and 0.5 are the quality, balanced and performance presets, which draw
+from 0.25 to 1.0. 0.667, 0.588 and 0.5 are the quality, balanced and performance presets, which draw
 44, 35 and 25 per cent of the window's pixels. The jitter cycle grows with the square of the ratio, from 8 offsets
-at 1.0 to 32 at 0.5, and each offset is in pixels of the scene.
+at 1.0 to 32 at 0.5 and below, and each offset is in pixels of the scene.
 
 Each pixel of the window gathers the scene's samples around it, weighted by a Gaussian of the distance
 from the pixel's centre to the sample's centre where the jitter put it. The Gaussian's standard
@@ -167,8 +167,9 @@ Dynamic resolution
 
    ContextDefinition(temporalAA='taau', renderScale=1.0, dynamicResolution=True)
 
-``dynamicResolution`` (environment ``OPENGLCONTEXT_DYNAMIC_RESOLUTION``) moves the scale among 0.5, 0.588,
-0.667, 0.8 and 1.0 by the GPU's frame time, and ``renderScale`` is the largest it uses. It acts on ``taau``
+``dynamicResolution`` (environment ``OPENGLCONTEXT_DYNAMIC_RESOLUTION``) moves the scale among 0.25, 0.35, 0.5, 0.588,
+0.667, 0.8 and 1.0 by the GPU's frame time, and ``renderScale`` is the largest it uses. The two steps
+below 0.5 are for a GPU that cannot hold the target at half size; a frame at 0.25 is drawn on a sixteenth of the window's pixels. It acts on ``taau``
 frames. The pass times the world's draw and the resolve with a ``GpuTimer``, which reads each answer a frame or
 two late, and gives the controller (``OpenGLContext.passes.dynamicresolution.DynamicResolution``) the milliseconds
 with the scale they were drawn at:
@@ -497,11 +498,11 @@ The environment variables and their defaults are in :doc:`environment`.
      - ``off``, ``taa`` or ``taau``.
    * - ``renderScale``
      - 1.0
-     - The fraction of the window's width and height a ``taau`` scene is drawn at, 0.5 to 1.0; the largest
+     - The fraction of the window's width and height a ``taau`` scene is drawn at, 0.25 to 1.0; the largest
        scale ``dynamicResolution`` uses.
    * - ``dynamicResolution``
      - off
-     - Move the scale among 0.5, 0.588, 0.667, 0.8 and 1.0 by the GPU's frame time.
+     - Move the scale among 0.25, 0.35, 0.5, 0.588, 0.667, 0.8 and 1.0 by the GPU's frame time.
    * - ``textureLodBias``
      - 0
      - Added to ``log2(renderScale)``, the bias material textures are sampled with; in ``taa`` it is the

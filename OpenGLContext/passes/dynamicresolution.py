@@ -26,9 +26,10 @@ from collections.abc import Sequence
 
 __all__ = ['PRESETS', 'DynamicResolution', 'FrameTimeSteps']
 
-#: The scales it steps among: the performance, balanced and quality presets of ``renderScale``, and
-#: two steps between quality and the window's size.
-PRESETS: tuple[float, ...] = (0.5, 0.588, 0.667, 0.8, 1.0)
+#: The scales it steps among: the performance, balanced and quality presets of ``renderScale``, two
+#: steps between quality and the window's size, and two below the performance preset for a GPU that
+#: cannot hold the target at half size.
+PRESETS: tuple[float, ...] = (0.25, 0.35, 0.5, 0.588, 0.667, 0.8, 1.0)
 
 
 class FrameTimeSteps:

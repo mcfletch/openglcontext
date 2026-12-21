@@ -12,7 +12,7 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext import renderoptions  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
-from OpenGLContext.passes import fogvolume, qualityladder, webgpuquality  # noqa: E402 after the skip
+from OpenGLContext.passes import fogvolume, qualityladder, temporalaa, webgpuquality  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
@@ -128,7 +128,7 @@ class TestTheScaleJoinsTheLadder:
             assert self.scale(context) == pytest.approx(1.0)
             draw(context, 4 * ENOUGH)
             assert context.renderStats.qualityRung == 'shared'
-            assert self.scale(context) == pytest.approx(0.5)
+            assert self.scale(context) == pytest.approx(temporalaa.MIN_SCALE)
 
     def test_a_dynamic_resolution_the_application_turned_off_holds_the_scale(self, readings):
         with lit(qualityLadder=True, temporalAA='taau', dynamicResolution=False) as context:

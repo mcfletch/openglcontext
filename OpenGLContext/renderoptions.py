@@ -575,7 +575,7 @@ def env_flag(name: str, default: bool) -> bool:
 #: asks for the option (:func:`option_flag`, :func:`option_choice`, :func:`option_number`).
 LIGHTING_OPTIONS: dict[str, tuple[str, str, Any, Optional[tuple[float, float]]]] = {
     'temporalAA': ('OPENGLCONTEXT_TAA', 'choice', 'off', None),
-    'renderScale': ('OPENGLCONTEXT_RENDER_SCALE', 'number', 1.0, (0.5, 1.0)),
+    'renderScale': ('OPENGLCONTEXT_RENDER_SCALE', 'number', 1.0, (0.25, 1.0)),
     'dynamicResolution': ('OPENGLCONTEXT_DYNAMIC_RESOLUTION', 'flag', False, None),
     'textureLodBias': ('OPENGLCONTEXT_TEXTURE_LOD_BIAS', 'number', 0.0, None),
     'ambientOcclusion': ('OPENGLCONTEXT_AO', 'choice', 'off', None),

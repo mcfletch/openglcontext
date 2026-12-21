@@ -250,7 +250,7 @@ Reach
 .. _guide-glossary-render-scale:
 
 Render scale
-   The fraction of the window's width and height at which the scene is drawn under ``temporalAA='taau'``: ``renderScale``, 0.5 to 1.0, default 1.0
+   The fraction of the window's width and height at which the scene is drawn under ``temporalAA='taau'``: ``renderScale``, 0.25 to 1.0, default 1.0
    (``OPENGLCONTEXT_RENDER_SCALE``). The resolve produces the window's size. The code is ``scaled_size`` in ``passes/temporalaa.py`` and ``passes/temporaldriver.py``.
    See :doc:`temporal` (:ref:`guide-temporal-upscaling`).
 
