@@ -824,10 +824,9 @@ vec3 envIrradiance(vec3 d) {
     if (iblMode == 2) {
         vec3 c = probeIrradiance(d, 0.0) * zoneScene * iblFill;
 #if PBR_ZONE_PROBES && USE_ZONE_OWN_PROBES
-        if (zoneOwnBits != 0) {
-            for (int i = 0; i < MAX_ZONE_LAYERS; ++i) {
-                if ((zoneOwnBits & (1 << i)) != 0) c += probeIrradiance(d, zoneLight[i].z) * zoneShare[i];
-            }
+        // The loop ends on the bits that are left, which the compiler cannot count, so it is one copy of the read and not one for each layer.
+        for (int bits = zoneOwnBits, i = 0; bits != 0; bits >>= 1, ++i) {
+            if ((bits & 1) != 0) c += probeIrradiance(d, zoneLight[i].z) * zoneShare[i];
         }
 #endif
         return c * iblIntensity;
@@ -851,10 +850,8 @@ vec3 envRadiance(vec3 d, float rough) {
         vec3 c = probeRadiance(d, lod, 0.0) * zoneScene;
 #if PBR_ZONE_PROBES && USE_ZONE_OWN_PROBES
         vec3 here = (eyeToWorld * vec4(vPosition, 1.0)).xyz;
-        if (zoneOwnBits != 0) {
-            for (int i = 0; i < MAX_ZONE_LAYERS; ++i) {
-                if ((zoneOwnBits & (1 << i)) != 0) c += probeRadiance(zoneParallax(i, here, d), lod, zoneLight[i].z) * zoneShare[i];
-            }
+        for (int bits = zoneOwnBits, i = 0; bits != 0; bits >>= 1, ++i) {
+            if ((bits & 1) != 0) c += probeRadiance(zoneParallax(i, here, d), lod, zoneLight[i].z) * zoneShare[i];
         }
 #endif
         return c * iblIntensity;
