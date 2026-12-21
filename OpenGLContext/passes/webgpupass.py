@@ -2338,7 +2338,7 @@ class WebGPUPass:
         # Lights are merged where there are lamps and no traced shadows: with them a pixel shades a selection, whose cost does not follow the number.
         unmerged = self._traced or self.lamp_threshold(context) <= 0.0
         self._quality.begin(context, device, None if self._temporal is None else self._temporal.driver, loading=self.unmade() > 0,
-                            without={'emissiveMergeDistance'} if unmerged else frozenset())
+                            without=({'emissiveMergeDistance'} if unmerged else set()) | (set() if self._levelled else {'levelDetail'}))
         planned = self.prepare(context)
         # Read by the developer overlay.
         context.renderStats = self.stats
@@ -3179,6 +3179,7 @@ class WebGPUPass:
                 self._level_stamp.watch_path(path)
         self._levels.warm = self._loading
         scale = 1.0 if self._temporal is None else float(self._temporal.driver.plan.effective_scale)
+        scale *= self._quality.measure(self.context, 'levelDetail', 1.0)
         viewers = [lod.at_scale(viewer, scale) for viewer in viewers]
         if not self._levels.choose(walked.levelled, viewers, self._level_generation, ready=not self._unbuilt, motion=self._level_stamp.count):
             return walked

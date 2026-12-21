@@ -217,6 +217,11 @@ Choosing the renderer
      - ``15``
      - The default of the definition's ``qualityTarget``: the GPU time per frame that the quality ladder and dynamic resolution aim at.
        See :ref:`vulkan-quality-ladder`.
+   * - ``OPENGLCONTEXT_LEVEL_DETAIL``
+     - number, 0.05 to 1
+     - ``1``
+     - The default of the definition's ``levelDetail``: the share of the screen coverage a ``ScreenCoverageLOD`` is chosen by, so 0.5
+       takes each node's coarser levels at twice the distance. See :ref:`lod-level-detail`.
    * - ``OPENGLCONTEXT_VERTEX_LIGHTING``
      - ``off``, ``cutouts`` or ``all``
      - ``off``

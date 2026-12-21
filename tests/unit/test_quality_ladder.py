@@ -8,7 +8,7 @@ import pytest
 from OpenGLContext import renderoptions
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.passes.dynamicresolution import DynamicResolution
-from OpenGLContext.passes.qualityladder import MERGE_DISTANCE, RUNGS, SETTINGS, QualityGovernor, QualityLadder, rungs_for
+from OpenGLContext.passes.qualityladder import LEVEL_DETAIL, MERGE_DISTANCE, RUNGS, SETTINGS, QualityGovernor, QualityLadder, rungs_for
 from OpenGLContext.passes.webgpuquality import VARIABLES, QualityPacer
 from OpenGLContext.ui import settings as settings_screen
 from OpenGLContext.ui.metrics import FontMetrics
@@ -54,7 +54,7 @@ class TestTheRungs:
         ladder = QualityLadder(TARGET)
         ladder.reset('distant')
         assert RUNGS[-1].name == 'distant'
-        assert ladder.settings == dict(SHARES, litShadingRate='2x1', emissiveMergeDistance=MERGE_DISTANCE)
+        assert ladder.settings == dict(SHARES, litShadingRate='2x1', emissiveMergeDistance=MERGE_DISTANCE, levelDetail=LEVEL_DETAIL)
 
     def test_a_device_with_no_shading_rate_has_no_third_rung(self):
         assert [rung.name for rung in rungs_for(frozenset(SHARES))] == ['full', 'shared']

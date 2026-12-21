@@ -207,6 +207,50 @@ class TestTheLastRungMergesDistantLights:
         assert set(seen) == {60.0}
 
 
+def with_levels():
+    """The street, and a box that is drawn as a coarser one past a few metres."""
+    from OpenGLContext.scenegraph import lod  # noqa: PLC0415 kept with its use
+    from OpenGLContext.scenegraph.basenodes import Box, Shape  # noqa: PLC0415 kept with its use
+
+    levels = [Shape(geometry=Box(size=(size, size, size))) for size in (0.4, 0.5)]
+    return [*scenes.neon_street(), lod.ScreenCoverageLOD(level=levels, screenCoverage=[0.5, 0.01], radius=0.5)]
+
+
+@pytest.mark.usefixtures('software', 'built_at_once')
+class TestTheLastRungDrawsCoarserLevels:
+    def drawn(self, readings, monkeypatch, scene, **definition):
+        shares = []
+        measure = webgpuquality.QualityPacer.measure
+
+        def noting(pacer, context, name, default):
+            found = measure(pacer, context, name, default)
+            if name == 'levelDetail':
+                shares.append(found)
+            return found
+
+        monkeypatch.setattr(webgpuquality.QualityPacer, 'measure', noting)
+        readings(100.0)
+        fields = dict(temporalAA='off', bloom=False, qualityLadder=True, rayTracedShadows=True)
+        fields.update(definition)
+        with scene_context(scene, size=SIZE, api='vulkan', software=True, ibl='off', **fields) as context:
+            draw(context, ENOUGH)
+            return context.renderStats.qualityRung, shares
+
+    def test_a_scene_with_level_of_detail_nodes_ends_on_it_with_traced_shadows(self, readings, monkeypatch):
+        rung, shares = self.drawn(readings, monkeypatch, with_levels())
+        assert rung == 'distant'
+        assert shares[0] == 1.0 and shares[-1] == qualityladder.LEVEL_DETAIL
+
+    def test_a_scene_without_them_has_no_such_rung(self, readings, monkeypatch):
+        rung, _shares = self.drawn(readings, monkeypatch, scenes.neon_street())
+        assert rung == 'shared'
+
+    def test_a_share_the_definition_names_is_left_alone(self, readings, monkeypatch):
+        rung, shares = self.drawn(readings, monkeypatch, with_levels(), levelDetail=0.8)
+        assert rung == 'shared'
+        assert set(shares) == {0.8}
+
+
 @pytest.mark.usefixtures('software', 'built_at_once')
 class TestWhetherItRuns:
     def test_it_is_off_unless_asked_for(self, readings):

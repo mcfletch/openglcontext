@@ -10,6 +10,7 @@ import math
 import numpy as np
 import pytest
 
+from OpenGLContext import renderoptions
 from OpenGLContext.passes import _flat
 from OpenGLContext.passes.levelchoice import LevelColumns
 from OpenGLContext.scenegraph import lod
@@ -126,6 +127,15 @@ class TestAFrameDrawnSmallerThanTheWindow:
 
     def test_a_driver_that_is_not_drawing_leaves_the_levels_alone(self):
         assert self._chosen(0.25, wanted=False) == 0
+
+    def test_the_level_detail_of_the_definition_scales_the_coverage_as_the_render_scale_does(self, monkeypatch):
+        monkeypatch.setenv('OPENGLCONTEXT_LEVEL_DETAIL', '0.5')
+        renderoptions.reset_env_cache()
+        assert self._chosen(1.0) == 1
+        assert self._chosen(0.5) == 2
+        monkeypatch.setenv('OPENGLCONTEXT_LEVEL_DETAIL', '1')
+        renderoptions.reset_env_cache()
+        assert self._chosen(1.0) == 0
 
     def test_a_distance_node_is_chosen_by_distance_at_any_scale(self):
         node = lod.LOD(level=_levels(), range=[10.0, 20.0])

@@ -1048,9 +1048,10 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             self._frame_history.remember(shown, frames[0].modelproj)
 
     def levelScale(self) -> float:
-        """The fraction of the window's size the frame about to be drawn is drawn at, which the levels of detail are chosen for: 1 unless ``taau`` resolves it."""
+        """The share of the window's coverage the levels of detail are chosen for: the fraction of the window's size the frame is drawn at (1 unless ``taau`` resolves it) times ``levelDetail``."""
         driver = self._temporal
-        return 1.0 if driver is None or not driver.wanted else float(driver.plan.effective_scale)
+        drawn = 1.0 if driver is None or not driver.wanted else float(driver.plan.effective_scale)
+        return drawn * renderoptions.option_number(self, 'levelDetail')
 
     def temporalDriver(self) -> TemporalDriver:
         """The pass's temporal anti-aliasing, made on first use."""

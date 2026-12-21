@@ -1791,8 +1791,8 @@ A frame starts on the ``full`` rung. Each rung below it changes what the one abo
      - The above and ``litShadingRate`` ``'2x1'`` (:ref:`vulkan-shading-rate`).
      - 0.74
    * - ``distant``
-     - The above and ``emissiveMergeDistance`` 20 (:ref:`vulkan-distant-lights`), in a frame with ``emissiveLights`` on and no traced
-       shadows.
+     - The above, ``emissiveMergeDistance`` 20 (:ref:`vulkan-distant-lights`) in a frame with ``emissiveLights`` on and no traced
+       shadows, and ``levelDetail`` 0.5 (:ref:`lod-level-detail`) in a scene with level-of-detail nodes.
      - 0.52
 
 The ladder predicts a climb by the times beside ``full``. They are from ``oglc-showcase``'s ``hero`` view at 3840 by 2160 drawn from
