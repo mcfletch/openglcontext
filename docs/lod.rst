@@ -122,6 +122,13 @@ window's *height* that the object's bounding sphere spans. Coverage is
 keeps its detail twice as far away. A narrower field of view has the same
 effect, because both make the model cover more pixels.
 
+A frame drawn smaller than the window (``temporalAA='taau'`` with ``renderScale`` or
+``dynamicResolution`` below 1) has that fraction of the pixels along each axis, so the
+model covers that fraction of the pixels: coverage is divided by the render scale before
+the thresholds are read. At a scale of 0.5 a model that covers 0.4 of the window's height
+chooses its level as one covering 0.2 does at full size. ``LOD`` nodes choose by distance
+alone and are not changed by the scale.
+
 Each level has the coverage at which it takes over, and the values decrease
 from level to level. Level *i* is drawn from its own threshold up to the
 threshold of the level before it. Below the last value, nothing is drawn. To

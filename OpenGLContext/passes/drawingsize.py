@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any
 
-__all__ = ['configured_scale', 'output_viewport', 'pixel_scale']
+__all__ = ['configured_scale', 'current_scale', 'output_viewport', 'pixel_scale']
 
 
 def output_viewport(mode: Any) -> Any:
@@ -35,6 +35,16 @@ def configured_scale(context: Any) -> float:
     if renderoptions.option_choice(context, 'temporalAA') != 'taau':
         return 1.0
     return min(1.0, max(0.1, float(renderoptions.option_number(context, 'renderScale'))))
+
+
+def current_scale(context: Any) -> float:
+    """The share of the window's size along each axis that the last frame of ``context`` was drawn at: the scale ``dynamicResolution`` or the quality ladder has reached,
+    and :func:`configured_scale` where the context has no frame's counts yet."""
+    stats = getattr(context, 'renderStats', None)
+    found = getattr(stats, 'renderScale', None)
+    if isinstance(found, float) and 0.0 < found <= 1.0 and stats is not None:
+        return found
+    return configured_scale(context)
 
 
 def pixel_scale(mode: Any) -> float:

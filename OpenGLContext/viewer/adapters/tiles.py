@@ -96,7 +96,7 @@ class TilesAdapter(TilesReader, SceneAdapter):
         eye = self._eye(platform)
         self.terrain.runtime.fovy = self._fieldOfView(platform)
         # Geometry is judged by the error it shows in the picture it is drawn into, which a frame drawn at a ``renderScale`` is smaller than the window.
-        scale = drawingsize.configured_scale(viewer)
+        scale = drawingsize.current_scale(viewer)
         self._hold_frame_rate()
         self.terrain.update_for_camera(
             eye, (viewer.getViewPort()[1] or 700) * scale,
