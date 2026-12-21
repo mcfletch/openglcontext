@@ -11,7 +11,7 @@ import pytest
 from tests.unit.test_reflection_planner import _frame, _mirror
 
 from OpenGLContext.contextdefinition import ContextDefinition
-from OpenGLContext.passes import reflection
+from OpenGLContext.passes import reflection, reflectionpass
 from OpenGLContext.passes.reflectionpass import ReflectionsMixin
 from OpenGLContext.passes.reflectionatlas import FILL
 from OpenGLContext.passes.reflectionplanner import (
@@ -299,6 +299,12 @@ class _LitProgram(_Program):
 
     def set_planar_levels(self, levels):
         pass
+
+
+@pytest.fixture(autouse=True)
+def _no_flush_of_a_context(monkeypatch):
+    """The passes here draw nothing, so there is no context for the flush after the mirrors to reach."""
+    monkeypatch.setattr(reflectionpass.render_resources, 'flush', lambda: None)
 
 
 def _drawing_pass(records, **fields):
