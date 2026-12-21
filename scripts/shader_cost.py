@@ -263,10 +263,17 @@ def vertex_defines(gbuffer: bool = False) -> list[str]:
     return list(PBRShaderProgram()._defines[1]) + ['#define PBR_GBUFFER %d' % (1 if gbuffer else 0)]
 
 
-def compile_on_driver(source: str, defines: Sequence[str]) -> int:
+#: The colour attachments of the scene target while the G-buffer is written: the colour and the seven the lit pass writes
+#: (``OpenGLContext.passes.gbuffer.DRAW_BUFFERS``).
+GBUFFER_ATTACHMENTS = 8
+
+
+def compile_on_driver(source: str, defines: Sequence[str], gbuffer: bool = False) -> int:
     """The program made of ``pbr.vert`` and the fragment shader ``source``, linked on the current context and drawn once
 
     Each sampler has a unit of its own, since the drivers refuse a draw where two types of sampler read one unit.
+    ``gbuffer`` draws into a target with the eight colour attachments of a frame that writes the G-buffer: a driver drops
+    the outputs no attachment receives, so a program drawn into one colour attachment is smaller than the one a frame runs.
     A source that does not compile or link is a ValueError carrying the driver's message.
     """
     from OpenGL import GL
@@ -291,12 +298,39 @@ def compile_on_driver(source: str, defines: Sequence[str]) -> int:
                 unit += 1
     vertices = GL.glGenVertexArrays(1)
     GL.glBindVertexArray(vertices)
+    target = _gbuffer_target() if gbuffer else None
     GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
     GL.glFinish()
+    if target is not None:
+        _release_target(*target)
     GL.glBindVertexArray(0)
     GL.glDeleteVertexArrays(1, [vertices])
     GL.glUseProgram(0)
     return int(program)
+
+
+def _gbuffer_target() -> tuple[int, list[int], int]:
+    """A framebuffer of ``GBUFFER_ATTACHMENTS`` half-float colour attachments, bound for drawing, with its textures and the one it replaced"""
+    from OpenGL import GL
+    previous = int(GL.glGetIntegerv(GL.GL_DRAW_FRAMEBUFFER_BINDING))
+    framebuffer = int(GL.glGenFramebuffers(1))
+    GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, framebuffer)
+    textures = [int(each) for each in GL.glGenTextures(GBUFFER_ATTACHMENTS)]
+    for index, texture in enumerate(textures):
+        GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
+        GL.glTexStorage2D(GL.GL_TEXTURE_2D, 1, GL.GL_RGBA16F, 8, 8)
+        GL.glFramebufferTexture2D(GL.GL_DRAW_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0 + index, GL.GL_TEXTURE_2D, texture, 0)
+    GL.glDrawBuffers(GBUFFER_ATTACHMENTS, [GL.GL_COLOR_ATTACHMENT0 + index for index in range(GBUFFER_ATTACHMENTS)])
+    GL.glViewport(0, 0, 8, 8)
+    return framebuffer, textures, previous
+
+
+def _release_target(framebuffer: int, textures: list[int], previous: int) -> None:
+    """Delete what :func:`_gbuffer_target` made and bind the framebuffer it replaced"""
+    from OpenGL import GL
+    GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, previous)
+    GL.glDeleteFramebuffers(1, [framebuffer])
+    GL.glDeleteTextures(textures)
 
 
 @functools.lru_cache(maxsize=None)
@@ -324,7 +358,7 @@ def _compile_variants(chosen: dict[str, Optional[frozenset[str]]], eager: bool, 
             source = edited(lit_source(parts, eager, debug_views, gbuffer=gbuffer, clustered=clustered, soft_shadows=soft_shadows, tone_curve=tone_curve), edits)
             print('shader_cost: compiling %s' % (name,), file=sys.stderr, flush=True)
             try:
-                program = compile_on_driver(source, vertex_defines(gbuffer))
+                program = compile_on_driver(source, vertex_defines(gbuffer), gbuffer)
             except ValueError as error:
                 print('%-18s %s' % (name, error), flush=True)
                 status = 1
