@@ -679,9 +679,16 @@ def offscreen_window(title: str = 'OpenGLContext test',
             _bind_current()
             yield context
     finally:
-        # Still current, so the engine's caches can let go of this context's GL
-        # names.  A suite opens hundreds of these in one process, which is the
-        # setting in which a driver hands the same address out again.
+        # Made current again first: the caches let go of whichever context is
+        # current, and a caller that opened two and released the inner one has
+        # left none, or the other, current by the time this runs -- so this
+        # one's names would outlive it.  A suite opens hundreds of these in one
+        # process, which is the setting in which a driver hands the same address
+        # out again.
+        try:
+            context.make_current()
+        except Exception:               # pragma: no cover - needs a lost context
+            pass
         _retire_current()
         context.release()
 
