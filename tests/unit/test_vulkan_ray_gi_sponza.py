@@ -19,6 +19,7 @@ from PIL import Image
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext import renderoptions  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -81,9 +82,10 @@ def drawn(model, view, directory, name, **settings):
     """The picture of ``view`` of ``model`` after 220 frames, a float array of its levels, drawn at two thirds of 640 x 360 with the traced shadows on."""
     eye, look = VIEWS[view]
     out = directory / ('%s_%s.png' % (view, name))
-    environment = {key: value for key, value in os.environ.items() if key not in ('DISPLAY', 'WAYLAND_DISPLAY')}
-    environment.update(EGL_PLATFORM='surfaceless', OPENGLCONTEXT_API='vulkan', OPENGLCONTEXT_BACKEND='vulkan', OPENGLCONTEXT_VULKAN_ADAPTER='hardware',
-                       OPENGLCONTEXT_RAY_SHADOWS='1', OPENGLCONTEXT_TAA='taau', OPENGLCONTEXT_RENDER_SCALE='0.667', OPENGLCONTEXT_DISABLE_FPS_DISPLAY='1', **settings)
+    environment = renderoptions.clean_environment({key: value for key, value in os.environ.items() if key not in ('DISPLAY', 'WAYLAND_DISPLAY')},
+                                                  EGL_PLATFORM='surfaceless', OPENGLCONTEXT_API='vulkan', OPENGLCONTEXT_BACKEND='vulkan',
+                                                  OPENGLCONTEXT_VULKAN_ADAPTER='hardware', OPENGLCONTEXT_RAY_SHADOWS='1', OPENGLCONTEXT_TAA='taau',
+                                                  OPENGLCONTEXT_RENDER_SCALE='0.667', OPENGLCONTEXT_DISABLE_FPS_DISPLAY='1', **settings)
     command = [sys.executable, '-m', 'OpenGLContext.bin.view', str(model), '--capture', str(out), '--eye=%s' % ','.join(map(str, eye)),
                '--look-at=%s' % ','.join(map(str, look)), '--size', '%dx%d' % SIZE, '--frames', '220']
     done = subprocess.run(command, env=environment, cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=600)
