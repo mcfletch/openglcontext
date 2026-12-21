@@ -360,7 +360,7 @@ def test_ray_traced_view_matches_baseline(spec, camera, tmp_path):
     """
     from OpenGLContext.testing.glcontext import vulkan_unavailable
 
-    reason = vulkan_unavailable()
+    reason = vulkan_unavailable(ray_tracing=True)
     if reason:
         pytest.skip(reason)
     waived = standing.waiver(spec.name, 'vulkan')
