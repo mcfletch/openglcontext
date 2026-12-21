@@ -44,6 +44,7 @@ import pytest
 
 from OpenGLContext.bin import gltf_regression as R
 from OpenGLContext.testing import gltfconformance as standing
+from OpenGLContext.testing import glcontext
 from OpenGLContext.testing import renderregression as RR
 from OpenGLContext.loaders import gltf_demos
 from OpenGLContext.loaders.gltf import fastdecode
@@ -263,6 +264,12 @@ def test_a_view_is_given_longer_than_its_render(request):
     assert not short, short
 
 
+def _viewer_backend():
+    """The window system the viewer draws a desktop GL view with: the offscreen one where the suite runs with no window
+    (``OPENGLCONTEXT_TEST_WINDOWING=offscreen``), GLFW otherwise"""
+    return 'egl' if glcontext.windowing() == 'offscreen' else 'glfw'
+
+
 @pytest.mark.parametrize("spec,camera", _GL_VIEWS)
 def test_view_matches_baseline(spec, camera, tmp_path):
     """Render each view and fail if it diverges from its blessed baseline."""
@@ -292,7 +299,7 @@ def test_view_matches_baseline(spec, camera, tmp_path):
     out = str(tmp_path / (slug + '.png'))
     diff = str(tmp_path / (slug + '_diff.png'))
     rendered, stats = R.render_view(spec, camera, url, out, R.DEFAULT_SIZE,
-                                    R.DEFAULT_FRAMES, R.DEFAULT_DELAY)
+                                    R.DEFAULT_FRAMES, R.DEFAULT_DELAY, backend=_viewer_backend())
     assert rendered, "%s drew no frame: %s" % (slug, stats.get('error'))
     skip_without_gpu(_BASELINE_IS_FROM_A_GPU)
 
