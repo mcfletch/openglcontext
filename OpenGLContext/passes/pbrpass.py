@@ -792,6 +792,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
                    '#define SHADOW_READS_EAGER %d' % (1 if self.shadow_reads == 'eager' else 0),
                    '#define PBR_DEBUG_VIEWS %d' % (1 if self.debug_views else 0),
                    '#define SHADOW_SOFT_CODE %d' % (1 if self.soft_shadows else 0),
+                   '#define TONE_CURVE %d' % (self.tone_curve,),
                    '#define USE_TEXTURE_LAYERS %d' % (1 if wants('texture-layers') else 0),
                    '#define MAX_ZONE_LAYERS %d' % (MAX_ZONE_LAYERS,)]
         if wanted is not None:
@@ -939,6 +940,24 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         if wanted == self.soft_shadows:
             return False
         self.soft_shadows = wanted
+        if self._compiled:
+            self.release()
+        self.variants_version += 1
+        return True
+
+    #: The tone curve the lit programs are compiled for (:func:`~OpenGLContext.passes.tonemapping.operator_code`), -1 for a program that
+    #: reads it from the display block and holds every curve and its inverse.
+    tone_curve: int = -1
+
+    def set_tone_curve(self, code: int) -> bool:
+        """Have the lit programs hold the one tone curve ``code`` names, or every curve for -1, from the next draw; True where that changed them.
+
+        The programs are deleted and compile again on first use.
+        """
+        code = int(code)
+        if code == self.tone_curve:
+            return False
+        self.tone_curve = code
         if self._compiled:
             self.release()
         self.variants_version += 1

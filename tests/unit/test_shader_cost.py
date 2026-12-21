@@ -235,6 +235,11 @@ class TestTheSizeOfEachVariant:
         assert soft.ops > hard.ops + 50
         assert soft.loops >= hard.loops + 3
 
+    def test_one_tone_curve_is_less_code_than_every_curve_and_its_inverse(self, cost):
+        every = cost.measure(cost.lit_source(frozenset()))
+        one = cost.measure(cost.lit_source(frozenset(), tone_curve=1))
+        assert one.ops + 100 < every.ops
+
     def test_the_lightmap_is_code_only_in_the_program_that_has_the_part(self, cost):
         plain = cost.measure(cost.lit_source(frozenset()))
         mapped = cost.measure(cost.lit_source(frozenset({'lightmap'})))
