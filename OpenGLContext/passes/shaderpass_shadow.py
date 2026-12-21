@@ -105,7 +105,8 @@ class _ShadowUniformMixin:
                           normal_offset: float = 0.0, soft: bool = False,
                           gather: bool = False, light_size: float = 0.01,
                           eye_to_world: Optional['Matrix4'] = None,
-                          cascade_by_fit: bool = False) -> None:
+                          cascade_by_fit: bool = False,
+                          source_reads: int = 32) -> None:
         """Set the shadow parameters every slot shares.
 
         The depth bias is not among them: it converts against each map's own
@@ -114,12 +115,15 @@ class _ShadowUniformMixin:
         ``cascade_by_fit`` chooses a directional light's cascade by which map
         holds the fragment rather than by its distance from the camera, which
         is how a view other than the one the cascades were fitted to reads them.
+
+        ``source_reads`` is how many times a cube map is read across a light's source (:meth:`bind_cube_slot`), 4 to 32 in fours.
         """
         self._set_uniform1f('shadowTexel', 1.0 / float(max(1, resolution)), self._shadow_prog)
         self._set_uniform1f('shadowNormalOffset', float(normal_offset), self._shadow_prog)
         self._set_uniform1i('shadowSoft', 1 if soft else 0, self._shadow_prog)
         self._set_uniform1f('shadowLightSize', float(light_size), self._shadow_prog)
         self._set_uniform1i('cascadeByFit', 1 if cascade_by_fit else 0, self._shadow_prog)
+        self._set_uniform1i('cubeSourceReads', int(source_reads), self._shadow_prog)
         if eye_to_world is not None:
             self.set_eye_to_world(eye_to_world)
 

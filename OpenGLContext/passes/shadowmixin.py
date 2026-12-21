@@ -588,6 +588,9 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 soft=self.shadow_soft,
                 gather=bool(caps and caps.has_texture_gather),
                 light_size=self._lightSize(),
+                source_reads=int(renderoptions.number(
+                    self, 'shadowSourceReads',
+                    renderoptions.env_number_once('OPENGLCONTEXT_SHADOW_SOURCE_READS', 32, integer=True))),
                 eye_to_world=eye_to_world,
                 cascade_by_fit=not fitted,
             )

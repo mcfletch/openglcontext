@@ -464,6 +464,12 @@ class ContextDefinition( node.Node ):
     #: (env: OPENGLCONTEXT_SHADOW_FAR_INTERVAL).
     shadowFarInterval = field.newField( "shadowFarInterval", "SFInt32", 1,
                                         lambda: int(renderoptions.env_number('OPENGLCONTEXT_SHADOW_FAR_INTERVAL', 1, integer=True)))
+    #: How many times a point light's shadow map is read, per surface point, across the
+    #: source of a light that has a size (the lights made from glowing surfaces,
+    #: ``emissiveLights``): 4 to 32, in fours. Fewer is faster and grainier
+    #: (env: OPENGLCONTEXT_SHADOW_SOURCE_READS).
+    shadowSourceReads = field.newField( "shadowSourceReads", "SFInt32", 1,
+                                        lambda: int(renderoptions.env_number('OPENGLCONTEXT_SHADOW_SOURCE_READS', 32, integer=True)))
     #: The headlight, a white directional light along the view, where the scene
     #: binds no NavigationInfo: ``auto`` gives a VRML97 or X3D document one (X3D's
     #: default NavigationInfo) and a scene built in code one where it has no
@@ -861,6 +867,8 @@ class ContextDefinition( node.Node ):
                            'maximum': 1000.0, 'step': 10.0},
         'shadowFarInterval': {'label': 'Far shadow interval', 'minimum': 1,
                               'maximum': 4, 'step': 1},
+        'shadowSourceReads': {'label': 'Area light shadow reads', 'minimum': 4,
+                              'maximum': 32, 'step': 4},
         'maximumLights': {'label': 'Lights', 'minimum': 0, 'maximum': MAX_SHADED_LIGHTS,
                           'step': 4},
         'bloom': {'label': 'Bloom'},
@@ -970,7 +978,7 @@ class ContextDefinition( node.Node ):
     #: should read: the expensive things first, the diagnostics last.
     RENDERING_FIELDS = (
         'shadows', 'shadowsSoft', 'shadowCascades', 'shadowDistance', 'shadowFarInterval',
-        'maximumLights',
+        'shadowSourceReads', 'maximumLights',
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',

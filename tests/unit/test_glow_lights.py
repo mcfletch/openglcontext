@@ -291,6 +291,40 @@ def test_the_shadow_of_a_glowing_panel_is_as_soft_as_the_panel_is_wide():
     assert floor_stripes() < 0.05
 
 
+def blind_room():
+    """The room with 1 cm slats every 3 cm hung 40 cm under the ceiling panel, as a blind stands before a window's light."""
+    room = lit_room()
+    slats = [Transform(translation=(-0.75 + 0.03 * at, 2.55, 0.0), children=[Shape(geometry=Box(size=(0.01, 0.005, 1.5)), appearance=Appearance(
+        material=PhysicalMaterial(baseColor=WHITE, roughness=0.9)))]) for at in range(51)]
+    return room + slats
+
+
+def blind_floor(**definition):
+    """The middle of the floor under the slats, as linear floats ``(rows, columns)``."""
+    from OpenGLContext.testing.scenes import scene_context, settled_image  # noqa: PLC0415 skipped where none
+    with scene_context(blind_room(), size=(192, 192), api='gl', ibl='off', toneMapping='none', emissiveLights=True, shadows=True,
+                       **definition) as context:
+        return settled_image(context).astype(float)[64:128, 64:128].mean(axis=2)
+
+
+def test_slats_close_before_a_glowing_panel_draw_no_stripes_across_the_floor():
+    """The panel is wider than the slats are apart, so each point of the floor sees the same share of it between them: the floor is
+    evenly lit, with no repeat of the slats in it."""
+    columns = blind_floor().mean(axis=0)
+    assert columns.mean() > 20.0, 'the floor is lit'
+    assert columns.std() / columns.mean() < 0.03, columns.round()
+
+
+def test_fewer_reads_of_a_glowing_panels_shadow_leave_more_grain():
+    """``shadowSourceReads`` is how many reads are made across the panel: with a quarter of the default the floor under the slats
+    is grainier, and lit the same on average."""
+    def grain(floor):
+        return float((floor - floor.mean(axis=0, keepdims=True)).std() / floor.mean())
+    default, fewer = blind_floor(), blind_floor(shadowSourceReads=8)
+    assert grain(fewer) > 1.5 * grain(default), (grain(fewer), grain(default))
+    assert abs(fewer.mean() - default.mean()) < 0.05 * default.mean(), (fewer.mean(), default.mean())
+
+
 def test_glass_between_a_glowing_panel_and_the_floor_lets_its_light_through_on_desktop_gl():
     room = lit_room()
     glass = Transform(translation=(0.0, 2.0, 0.0), children=[Shape(geometry=Box(size=(3.8, 0.02, 3.8)), appearance=Appearance(

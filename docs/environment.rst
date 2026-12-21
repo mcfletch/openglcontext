@@ -384,6 +384,11 @@ Lighting and shadows
      - Frames between draws of each cascade beyond the nearest. ``1`` draws every
        cascade in every frame whose camera, casters or light changed; above ``1`` they are drawn in turn and used again while the
        slice each serves stays inside it. See :ref:`drawing the far cascades less often <shadows-far-interval>`.
+   * - ``OPENGLCONTEXT_SHADOW_SOURCE_READS``
+     - 4 to 32 in fours
+     - ``32``
+     - Reads of a point light's shadow map across the source of a light that has a size, per surface point, on desktop GL.
+       Fewer is faster and grainier. See :ref:`shadows`.
    * - ``OPENGLCONTEXT_MAXIMUM_LIGHTS``
      - integer 0 to 1024
      - ``1024``
