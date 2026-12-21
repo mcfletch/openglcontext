@@ -2707,3 +2707,27 @@ Vulkan (ANV) lane 42.3 and fields 23.2.
   `INTEL_DEBUG=fs` lists it, and `--intel` names each program; `frame_bench` reports `lit_programs` (the parts of each program made); an ES dialect defect that left the precision defaults inside a `#if` block
   whose branch is not taken (every ES lit program without water failed to compile: `test_es_parity`).
 - SIMD16 needs about half the live values the program has after the cuts; the sections that hold them are found with `shader_cost.py --compile --edit` on the target (the sweep in the pass 13e message).
+
+### Intel runs of 13e and 13i, and the parts that followed
+
+- Opaque lit programs of the lane (INTEL_DEBUG=fs): 13d 3 900 instructions and 83 to 88 spills; 13e 3 464 / 25 spills, 3 317 / 23, 3 141 / 16; 13i 2 245 / 8, 2 199 / 7, 2 042 / 0 (4 loops). The sweep of 13i
+  gives the plain program 2 004 instructions, 4 loops, 0 spills, 0 fills, 75 sends (13f: 3 755 / 55). Removing one section from it: constant `hdrOutput` 1 849, no shadow reads 1 643 (1 loop), no fog 1 872, no
+  image-based light 1 876, no normal map 1 914, no X3D hatch 1 933, no light grid 1 957, no occlusion map 1 970, no irradiance environment 1 942. No opaque variant compiles at SIMD16: every one fails to allocate registers,
+  also at 0 spills and also with the shadow reads removed.
+- The three programs of every part (the base program) are 36 866, 33 676 and 29 065 instructions (20 to 21 loops, 677 to 1 005 spills). On a software-GL run of the lane the base program is bound about 6 000 times
+  for its uniforms and never draws: with `depthPrepassAuto` and the variant selection every draw has its own variant, so the base program is start-up compile time only.
+- GPU ms on the Intel, 13d / 13e / 13i: fields 23.0 / 19.9 / 19.0; lane 43.1 / 37.9 / 58.0 in one run, and 76.0 and 65.2 (13e), 45.5 and 63.2 (13i) in alternating repeats. The host rewrites `gt_min_freq`, so the mean
+  clock of a run is 650 to 1 140 MHz and lane ms of runs a few minutes apart do not rank two builds. Builds are ranked by instructions, spills and SIMD widths, and timed in alternating rounds with the clock sampled.
+- `depthPrepassAuto` on by default (de8e9060, its own commit). Intel lane: +18 ms (13d) and +29 ms (13e, 13i); fields -1.2 ms. RTX 3060 Ti: neutral automatic, forced +2 ms on fields and +7 ms on the lane. The change
+  alters coplanar pixels. The default stays the coordinator's decision; the commit reverts alone.
+- Parts that left the program: soft-shadow code (`SHADOW_SOFT_CODE`, on while `shadowsSoft` is on; about 85 values and 4 loops), the lightmap (`lightmap` part, about 142 values), every tone curve but the display's
+  (`TONE_CURVE`; 1 658 values to about 1 400 in the plain clustered program). The shadow slots are resolved before the material is worked out (`resolveShadows` ahead of the metallic and roughness; 229 values fewer
+  in the program, and the lookup is made while few values are live). Frames are equal to the earlier shaders' on software GL for each (hard and soft shadows, point, debug views, `all` features, every tone operator with and
+  without bloom).
+- Live scalars, by the SPIR-V of the plain program with the shadow reads before the walk, the G-buffer and clustered lights (`scripts/shader_cost.py --source`, then glslang, `spirv-opt -O`, a liveness count that
+  ignores uniform loads and treats vector extracts and constructs as aliases): peak 86 at the fetch of a cluster light record inside the light loop; the program holds 15 to 30 values through the material. The loop
+  header carried 26 scalars: the light's members, because `walkLight` left `light` unwritten when it answered false and the value of the iteration before reached the next. `walkLight` now writes `noLight()` first
+  (e18c3f4f): carried values 20 to 9 (`shader_cost.py` column `carried`), peak 72. The plain program with lights in uniforms peaks at 58. At 72 the program is a texel-fetch light record (14 values), the walk (7) and
+  the loop's counter and sums (7) over the 25 to 30 of the surface.
+- Open: SIMD16 on the Intel is not reached by any lane variant before e18c3f4f; a run of the lights-in-uniforms form (58) and the clustered form (72) is requested. The base program compiles three times at start-up and is
+  never drawn; a lazy compile removes about 100 000 driver instructions of start-up work. The fog part (-425 instructions and -18 spills on the Intel) needs the frame to say whether any draw has fog.
