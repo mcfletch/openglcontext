@@ -39,6 +39,7 @@ VARIABLES: Mapping[str, str] = MappingProxyType({
     'volumetricFogHaloLights': 'OPENGLCONTEXT_FOG_HALO_LIGHTS',
     'litShadingRate': 'OPENGLCONTEXT_LIT_SHADING_RATE',
     'emissiveMergeDistance': 'OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE',
+    'levelDetail': 'OPENGLCONTEXT_LEVEL_DETAIL',
 })
 
 _NOTHING: Mapping[str, Any] = MappingProxyType({})

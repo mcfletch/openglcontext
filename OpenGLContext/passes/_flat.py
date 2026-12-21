@@ -2365,6 +2365,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         ``hidden``, the nodes a zone hides from every view, keeps the level it has.
         """
         paths = self.zoneShownLevels( self.paths.get( lod.Levelled, () ), hidden, self._pathGeneration )
+        if not paths:
+            return
         scale = self.levelScale()
         self.levels.choose( paths, [ lod.at_scale( viewer, scale ) for viewer in viewers ], (self._pathGeneration, hidden) )
 

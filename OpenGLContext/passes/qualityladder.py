@@ -10,7 +10,8 @@ rung         what it changes                                                    
 ``shared``   ``sampleLightsShare`` 2, ``sampleLightsNearest``, ``rayTracedReflectionShare`` 2, 0.82
              ``rayTracedOcclusionShare`` 2, ``volumetricFogHaloLights`` 4
 ``coarse``   the above and ``litShadingRate`` 2x1                                              0.74
-``distant``  the above and ``emissiveMergeDistance`` :data:`MERGE_DISTANCE`                    0.52
+``distant``  the above, ``emissiveMergeDistance`` :data:`MERGE_DISTANCE` and ``levelDetail``       0.52
+             :data:`LEVEL_DETAIL`
 ===========  ================================================================================  =====
 
 The cost is the GPU time of a frame beside the same frame at full quality, which is what the ladder predicts
@@ -38,7 +39,7 @@ from typing import Any, NamedTuple, Optional
 
 from OpenGLContext.passes.dynamicresolution import DynamicResolution, FrameTimeSteps
 
-__all__ = ['DROP_AFTER', 'MERGE_DISTANCE', 'MOST_PATIENCE', 'RAISE_AFTER', 'RUNGS', 'SETTINGS', 'QualityGovernor', 'QualityLadder', 'Rung', 'rungs_for']
+__all__ = ['DROP_AFTER', 'LEVEL_DETAIL', 'MERGE_DISTANCE', 'MOST_PATIENCE', 'RAISE_AFTER', 'RUNGS', 'SETTINGS', 'QualityGovernor', 'QualityLadder', 'Rung', 'rungs_for']
 
 #: The readings in a row over the target that take the ladder down.
 DROP_AFTER = 6
@@ -48,6 +49,9 @@ RAISE_AFTER = 90
 MOST_PATIENCE = 32
 #: The metres beyond which the last rung shades glowing shapes' lights that are close together as one (``emissiveMergeDistance``).
 MERGE_DISTANCE = 20.0
+#: The share of the detail the last rung draws the level-of-detail nodes with (``levelDetail``): each switches to a coarser level at about
+#: the distance where it would have at twice the metres, so the shapes drawn are fewer.
+LEVEL_DETAIL = 0.5
 
 
 class Rung(NamedTuple):
@@ -66,7 +70,7 @@ RUNGS: tuple[Rung, ...] = (
     Rung('shared', MappingProxyType({'sampleLightsShare': 2, 'sampleLightsNearest': True, 'rayTracedReflectionShare': 2,
                                          'rayTracedOcclusionShare': 2, 'volumetricFogHaloLights': 4}), 0.82),
     Rung('coarse', MappingProxyType({'litShadingRate': '2x1'}), 0.74),
-    Rung('distant', MappingProxyType({'emissiveMergeDistance': MERGE_DISTANCE}), 0.52),
+    Rung('distant', MappingProxyType({'emissiveMergeDistance': MERGE_DISTANCE, 'levelDetail': LEVEL_DETAIL}), 0.52),
 )
 
 #: Every setting a rung changes.

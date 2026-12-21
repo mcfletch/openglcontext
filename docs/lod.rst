@@ -129,6 +129,14 @@ the thresholds are read. At a scale of 0.5 a model that covers 0.4 of the window
 chooses its level as one covering 0.2 does at full size. ``LOD`` nodes choose by distance
 alone and are not changed by the scale.
 
+.. _lod-level-detail:
+
+``levelDetail`` (``OPENGLCONTEXT_LEVEL_DETAIL``, 0.05 to 1, default 1) multiplies the coverage a
+``ScreenCoverageLOD`` is chosen by, as the render scale does and together with it. At 0.5 each node takes a
+coarser level where it would have at half the coverage, which is twice the distance, so a frame draws fewer
+triangles and fewer shapes. The last rung of the Vulkan quality ladder sets it to 0.5 in a scene that has
+level-of-detail nodes (:ref:`vulkan-quality-ladder`).
+
 Each level has the coverage at which it takes over, and the values decrease
 from level to level. Level *i* is drawn from its own threshold up to the
 threshold of the level before it. Below the last value, nothing is drawn. To

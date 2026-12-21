@@ -31,6 +31,7 @@ SETTINGS = {
     'debugView': ('shadow', 'OPENGLCONTEXT_DEBUG_VIEW'),
     'qualityLadder': (True, 'OPENGLCONTEXT_QUALITY_LADDER'),
     'qualityTarget': (9.5, 'OPENGLCONTEXT_QUALITY_TARGET_MS'),
+    'levelDetail': (0.5, 'OPENGLCONTEXT_LEVEL_DETAIL'),
     'litShadingRate': ('2x1', 'OPENGLCONTEXT_LIT_SHADING_RATE'),
     'vertexLighting': ('cutouts', 'OPENGLCONTEXT_VERTEX_LIGHTING'),
     'shadowReads': ('eager', 'OPENGLCONTEXT_SHADOW_READS'),
