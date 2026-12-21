@@ -15,8 +15,9 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image
 from tests.unit.frame_costs import counting as _counting
 
-#: The reads of one still frame of a shape and a light: each option the frame consults once, with a few the stages share.
-MOST_OPTION_READS = 49
+#: The reads of one still frame of a shape and a light: each option the frame consults once, with a few the stages share, and the
+#: ones that decide how the lit programs are compiled (the shadow read order, soft shadows, the debug views, the tone curve).
+MOST_OPTION_READS = 50
 
 
 def _cube_and_light():

@@ -645,6 +645,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             shader.bind_shadow_array(self._shared_array.texture)
         if shader.shadow_cube_array and self._shared_cube_array is not None:
             shader.bind_cube_array(self._shared_cube_array.texture)
+        soft = self.shadow_soft
         for prog in shader.shadow_receiver_programs():
             shader._shadow_program = prog
             shader._bind_program(prog)
@@ -655,7 +656,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             shader.set_shadow_params(
                 resolution=self.shadow_resolution,
                 normal_offset=self._normalOffset(),
-                soft=self.shadow_soft,
+                soft=soft,
                 gather=bool(caps and caps.has_texture_gather),
                 light_size=self._lightSize(),
                 eye_to_world=eye_to_world,
