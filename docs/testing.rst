@@ -796,6 +796,10 @@ loop starts and run no simulation.
 Time in a capture
 ~~~~~~~~~~~~~~~~~
 
+``oglc-gltf-regression --rays`` draws at least 600 frames and waits no wall-clock
+time before reading the picture, since the traced view chooses its rays by
+frame number.
+
 A capture counts frames, not seconds. A scene animated by the wall clock
 reaches a different point on a fast machine than on a slow one. Under
 ``OPENGLCONTEXT_AUTO_EXIT_FRAMES`` the engine's time source is a
