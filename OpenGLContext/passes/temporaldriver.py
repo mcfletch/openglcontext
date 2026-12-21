@@ -82,6 +82,19 @@ class TemporalDriver:
         self.plan.configure(mode, scale)
         self.plan.lod_bias = float(renderoptions.option_number(source, 'textureLodBias'))
 
+    def govern_by_ladder(self, source: Any, read_back: bool = False) -> None:
+        """Let ``qualityLadder`` of ``source`` move the render scale by the GPU's time, as it does where the pass has a ladder of settings too.
+
+        A frame that is ``read_back`` (a capture, a recording) is drawn at the scale the definition names.  ``qualityTarget``, where
+        the application or the shell set it, is the time aimed at.
+        """
+        self.governed = renderoptions.option_flag(source, 'qualityLadder') and not read_back
+        if self.governed:
+            if renderoptions.was_set(source, 'qualityTarget', 'OPENGLCONTEXT_QUALITY_TARGET_MS'):
+                self.target_milliseconds = float(renderoptions.option_number(source, 'qualityTarget'))
+            else:
+                self.target_milliseconds = TARGET_MILLISECONDS
+
     def _follows_frame_time(self, source: Any) -> bool:
         """Whether the scale follows the GPU's time: ``dynamicResolution`` says so, or the quality ladder runs and nothing says otherwise."""
         if renderoptions.option_flag(source, 'dynamicResolution'):
