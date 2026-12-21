@@ -183,6 +183,11 @@ class TestLoopsTakeTheirBoundsFromUniforms:
         assert 'for (int i = 0; i < MAX_TEXTURE_LAYERS' not in source
         assert 'for (int i = MAX_ZONE_LAYERS - 1' not in source
 
+    def test_the_reads_of_a_zones_own_probe_are_one_body_each(self, cost):
+        source = cost.lit_source(cost.VARIANTS['zone-probes-own'])
+        assert source.count('for (int bits = zoneOwnBits, i = 0; bits != 0; bits >>= 1, ++i)') == 2
+        assert 'i < MAX_ZONE_LAYERS' not in source
+
     def test_a_program_without_texture_layers_has_none_to_count(self, cost):
         assert 'const int textureLayerCount = 0;' in cost.lit_source(cost.VARIANTS['plain'])
         assert 'uniform int textureLayerCount;' in cost.lit_source(cost.VARIANTS['layers'])

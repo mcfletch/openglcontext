@@ -49,6 +49,7 @@ class VariantSelection:
         self.shader = shader
         self._frame = shaderfeatures.frame_needs(
             environment_zones=bool(getattr(owner, '_environmentZones', ())),
+            own_zone_probes=bool(getattr(owner, 'environmentZonesHaveProbes', lambda: False)()),
             probe_grid=bool(getattr(owner, '_probeGridActive', False)),
             vertex_lighting=renderoptions.option_choice(owner, 'vertexLighting'))
         self._by_needs: dict[frozenset[str], Any] = {}

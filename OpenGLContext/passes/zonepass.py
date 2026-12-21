@@ -711,6 +711,14 @@ class ZonesMixin(PassResources):
                      'the camera, chosen again as it moves', message)
 
     # -- probes --------------------------------------------------------------
+    def environmentZonesHaveProbes(self) -> bool:
+        """Whether a zone of the frame lights from a probe of its own: an image-based light or a capture"""
+        for placed in self._environmentZones:
+            setting = placed.setting(ENVIRONMENT)
+            if isinstance(getattr(setting, 'light', None), ImageBasedLight) or bool(getattr(setting, 'capture', False)):
+                return True
+        return False
+
     def zoneProbeLayer(self, zone: PlacedZone) -> float:
         """Which probe layer ``zone``'s environment reads this frame.
 
