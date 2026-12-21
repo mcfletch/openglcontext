@@ -451,7 +451,7 @@ def _material_factors(material: Any) -> dict:
 # Optional PBR lobes that can be compiled out of the uber-shader (the USE_* guards
 # in pbr.frag). Each costs register/uniform footprint on every draw even behind a
 # coherent uniform branch.
-PBR_OPTIONAL_FEATURES = ('CLEARCOAT', 'SHEEN', 'TRANSMISSION', 'ALPHA-TEST', 'EXTENSION-LOBES', 'PHONG', 'WATER', 'ZONE-LOOPS', 'VERTEX-LIT')
+PBR_OPTIONAL_FEATURES = ('CLEARCOAT', 'SHEEN', 'TRANSMISSION', 'ALPHA-TEST', 'EXTENSION-LOBES', 'PHONG', 'WATER', 'ZONE-LOOPS', 'VERTEX-LIT', 'LIGHTMAP')
 
 
 def pbr_feature_defines(enabled: Optional[Any] = None) -> list:
@@ -802,9 +802,9 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         return LitParts(ext_channels, planar, zone_probes, layers, scatter, defines, probe_grid)
 
     @staticmethod
-    def _with_alpha_test(wanted: Optional[frozenset[str]]) -> Optional[frozenset[str]]:
-        """``wanted`` with the alpha test: a fixed program is made for the whole scene, which may draw a cutout"""
-        return None if wanted is None else wanted | {'alpha-test'}
+    def _with_scene_parts(wanted: Optional[frozenset[str]]) -> Optional[frozenset[str]]:
+        """``wanted`` with the alpha test and the lightmap: a fixed program is made for the whole scene, which may draw a cutout or a lightmapped shape"""
+        return None if wanted is None else wanted | {'alpha-test', 'lightmap'}
 
     @staticmethod
     def _features_of(wanted: Optional[frozenset[str]], parts: LitParts) -> frozenset[str]:
@@ -1171,7 +1171,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             # What the application declared (``shaderFeatures``); None is every
             # feature the driver has units for.
             self.texture_budget = int(RenderCapabilities.detect().limit('max_texture_units', 16) or 16)
-            fixed = self._with_alpha_test(self.features)
+            fixed = self._with_scene_parts(self.features)
             parts = self._lit_parts(fixed)
             self.ext_channels = parts.ext_channels
             self.planar_reflection_supported = parts.planar_reflection_supported

@@ -17,6 +17,7 @@ from OpenGLContext.passes.shaderfeatures import (
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
+from OpenGLContext.scenegraph.lightmap import Lightmap
 from OpenGLContext.scenegraph.multitexture import MultiTexture
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -119,6 +120,13 @@ class TestWhatAMaterialNeeds:
         layered = Appearance(material=PhysicalMaterial(),
                              texture=MultiTexture(texture=[_texture(), _texture()]))
         assert appearance_needs(layered) == {'texture-layers', 'extension-textures'}
+
+    def test_a_lightmap_needs_the_lightmap_part_before_its_pictures_have_loaded(self):
+        material = PhysicalMaterial(lightmap=Lightmap(texture=ImageDataTexture()))
+        assert appearance_needs(Appearance(material=material)) == {'lightmap'}
+
+    def test_a_lightmap_texture_needs_the_lightmap_part(self):
+        assert appearance_needs(_appearance(lightmapTexture=_texture())) == {'lightmap'}
 
     def test_a_material_that_scatters_needs_the_scatter_buffer(self):
         assert appearance_needs(_appearance(multiscatterColor=(0.5, 0.2, 0.1))) == {'volume-scatter'}
@@ -226,6 +234,8 @@ class TestTheAnswerFollowsEveryInputItIsMadeFrom:
             ('material.diffuseTransmission, cleared', lambda: setattr(material, 'diffuseTransmission', 0.0)),
             ('material.attenuationDistance', lambda: setattr(material, 'attenuationDistance', 3.0)),
             ('material.attenuationDistance, cleared', lambda: setattr(material, 'attenuationDistance', 0.0)),
+            ('material.lightmap', lambda: setattr(material, 'lightmap', Lightmap(texture=ImageDataTexture()))),
+            ('material.lightmap, cleared', lambda: setattr(material, 'lightmap', None)),
             ('appearance.material, a VRML97 Material', lambda: setattr(appearance, 'material', basenodes.Material())),
             ('appearance.material, a physical one again', lambda: setattr(appearance, 'material', material)),
             ('appearance.texture', lambda: setattr(appearance, 'texture', MultiTexture(texture=[_texture()]))),

@@ -623,6 +623,8 @@ comma-separated list compiles just those:
      - The loops over the zones a draw is inside, in the environment lookups (``USE_ZONE_LOOPS``). Without it every draw is outside every zone.
    * - ``vertex-lit``
      - The lights, shadow reads and image-based diffuse term evaluated in the vertex stage (``USE_VERTEX_LIT``). No specular, normal map or metallic-roughness map. :ref:`vertex-lit`.
+   * - ``lightmap``
+     - The baked light of a material's lightmap, irradiance or directional (``USE_LIGHTMAP``). A fixed program always has it.
 
 A part that is left out of a fixed program draws as if the material did not ask
 for it: a mirror reflects the environment probe, a transmissive surface is
@@ -689,8 +691,10 @@ material and without GL:
      - the geometry has a ``waveStyle``.
    * - ``zone-loops``
      - the frame has a zone with a ``ZoneEnvironment``: every opaque draw of the frame needs it, whatever its material.
+   * - ``lightmap``
+     - the material has a ``lightmap`` node or a lightmap texture.
    * - ``vertex-lit``
-     - the material's ``lighting`` is ``vertex``, or the context's ``vertexLighting`` gives it to a draw whose other parts are among ``alpha-test``, ``extension-lobes`` and ``extension-textures`` (:ref:`vertex-lit`). The program of ``shaderFeatures='all'`` does not have it; a list that names it does.
+     - the material's ``lighting`` is ``vertex``, or the context's ``vertexLighting`` gives it to a draw whose other parts are among ``alpha-test``, ``extension-lobes``, ``extension-textures`` and ``lightmap`` (:ref:`vertex-lit`). The program of ``shaderFeatures='all'`` does not have it; a list that names it does.
 
 A shape whose appearance brings a GLSL program of its own (a ``Shader`` node)
 is not drawn by the lit program and needs none of these parts.
