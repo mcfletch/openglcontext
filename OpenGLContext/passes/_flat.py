@@ -2998,11 +2998,13 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         # compiled depends on which pipeline will sample it.
         if self.use_shaders:
             self.shader_program = self.getShaderProgram()
-            # A scene with more lights than the slots has programs of its own.
-            self.prepareLightClusters(self.shader_program)
+            # Each of these changes how the programs are compiled, and the listing of lights
+            # compiles them to see whether they do: it comes last, so they are compiled once.
             self.prepareShadowReads(self.shader_program)
             self.prepareDebugViews(self.shader_program)
             self.prepareToneCurve(self.shader_program)
+            # A scene with more lights than the slots has programs of its own.
+            self.prepareLightClusters(self.shader_program)
             self.shader_program.compile()
             # Reset the per-frame program-bind cache so a skip can
             # never be based on a program another pass/frame left bound.
