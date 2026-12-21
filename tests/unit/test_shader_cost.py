@@ -362,6 +362,26 @@ class TestCompilingOnTheDriver:
         assert GL.glGetError() == 0
         GL.glDeleteProgram(program)
 
+    def test_a_g_buffer_variant_is_drawn_into_eight_attachments_and_the_framebuffer_it_replaced_is_put_back(self, cost, gl_context):
+        from OpenGL import GL
+        before = int(GL.glGetIntegerv(GL.GL_DRAW_FRAMEBUFFER_BINDING))
+        seen = []
+        made = cost._gbuffer_target
+
+        def watched():
+            target = made()
+            seen.append(int(GL.glGetIntegerv(GL.GL_MAX_DRAW_BUFFERS)) and [int(GL.glGetIntegerv(GL.GL_DRAW_BUFFER0 + index)) for index in range(8)])
+            return target
+        cost._gbuffer_target = watched
+        try:
+            program = cost.compile_on_driver(cost.lit_source(cost.VARIANTS['plain'], gbuffer=True), cost.vertex_defines(True), True)
+        finally:
+            cost._gbuffer_target = made
+        assert seen == [[GL.GL_COLOR_ATTACHMENT0 + index for index in range(8)]]
+        assert GL.glGetError() == 0
+        assert int(GL.glGetIntegerv(GL.GL_DRAW_FRAMEBUFFER_BINDING)) == before
+        GL.glDeleteProgram(program)
+
     def test_every_sampler_of_the_program_has_a_unit_of_its_own_where_the_driver_has_the_units(self, cost, gl_context):
         from OpenGL import GL
         program = cost.compile_on_driver(cost.lit_source(cost.VARIANTS['layers']), cost.vertex_defines())

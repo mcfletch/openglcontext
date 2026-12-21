@@ -1326,7 +1326,7 @@ a vector operation is several instructions on the GPU, and a driver unrolls a lo
 ``--edit`` replaces a text of the source before measuring, so the cost of a section is the difference between the variant and the variant with the section's call replaced by a constant.
 ``--shaders DIR`` reads the sources from another copy of ``OpenGLContext/shaders``, for before and after.
 
-``--compile`` compiles each variant, with the ``--edit`` texts applied, on the driver of an offscreen context and draws one triangle with it, which is what makes a driver compile its fragment program.
+``--compile`` compiles each variant, with the ``--edit`` texts applied, on the driver of an offscreen context and draws one triangle with it, which is what makes a driver compile its fragment program. With ``--gbuffer`` the triangle is drawn into a target of the eight colour attachments a frame that writes the G-buffer has: a driver leaves out the outputs no attachment receives, so a program drawn into one attachment is smaller than the one the frame runs.
 Before each compile it writes ``shader_cost: compiling <variant>`` to standard error, and the ``program`` column of the ``--intel`` table shows that variant name for the program the driver lists next:
 
 .. code-block:: console
