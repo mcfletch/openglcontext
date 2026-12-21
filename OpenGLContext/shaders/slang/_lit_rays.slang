@@ -49,7 +49,20 @@ float3 filtered_sampled_shadow(float2 pixel, float z) {
             total += w;
         }
     }
-    return total > 1e-4 ? sum / total : float3(1.0);
+    // A sliver narrower than a block can have no share among its four: the blocks around those four are asked too, so that it is
+    // shadowed as what surrounds it is and not lit whole through what stands in front of the lights.
+    if (total <= 0.0) {
+        for (int dy = -1; dy < 3; dy++) {
+            for (int dx = -1; dx < 3; dx++) {
+                float4 found = sampled_shadow.Load(int3(clamp(base + int2(dx, dy), int2(0), limit), 0));
+                if (found.a <= 0.0) continue;
+                float w = exp(-abs(found.a - z) / (0.03 * z + 0.02)) + 1e-5;
+                sum += w * found.rgb;
+                total += w;
+            }
+        }
+    }
+    return total > 0.0 ? sum / total : float3(1.0);
 }
 
 // A bit for each light slot whose ray, which this surface traces, reaches it; clear for a light the ray meets something on the way to.  Set by
