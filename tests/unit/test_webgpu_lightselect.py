@@ -116,6 +116,7 @@ class TestWhichViewsSelect:
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_light_scenes as scenes  # noqa: E402 after the skip
@@ -132,17 +133,26 @@ def available(monkeypatch):
 
 
 def frames(children, count, skip=8, size=SIZE, **definition):
-    """``count`` frames drawn after ``skip``, as floats."""
-    pictures = []
+    """``count`` frames drawn after ``skip``, as floats.
+
+    The pass spends a wall-clock budget a frame on making shapes, so a loaded machine draws the first frame with fewer of them made.
+    A run with no frames to skip is drawn again, in a new context, until its first frame was drawn with every shape made.
+    """
     fields = dict(temporalAA='off', rayTracedShadows=True, bloom=False)
     fields.update(definition)
-    with scene_context(children, size=size, api='vulkan', software=True, ibl='off', **fields) as context:
-        for number in range(skip + count):
-            picture = drawn_image(context).astype(float)
-            if number >= skip:
-                pictures.append(picture)
-        assert not context.windowsystem.device.messages
-    return pictures
+    for _attempt in range(20):
+        pictures = []
+        with scene_context(children, size=size, api='vulkan', software=True, ibl='off', **fields) as context:
+            for number in range(skip + count):
+                picture = drawn_image(context).astype(float)
+                if number >= skip:
+                    pictures.append(picture)
+                if number == 0 and skip == 0:
+                    complete = not webgpu_pass(context)._unbuilt
+            assert not context.windowsystem.device.messages
+        if skip or complete:
+            return pictures
+    raise AssertionError('shapes of the scene were still unmade after the first frame of every attempt')
 
 
 def crowd(count=200):
