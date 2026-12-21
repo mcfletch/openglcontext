@@ -20,6 +20,13 @@ from collections.abc import Iterator
 
 import pytest
 
+try:
+    # wgpu makes its logger of its own class and asserts that it did, so a test that names the 'wgpu' logger first (caplog, getLogger)
+    # makes every later import of wgpu in that process fail.
+    import wgpu  # noqa: F401 -- imported for the logger it makes
+except ImportError:
+    pass
+
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import ibl, pbrpass, quality, shadersource, shadowcaps
 
