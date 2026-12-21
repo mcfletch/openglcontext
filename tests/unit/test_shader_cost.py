@@ -120,6 +120,18 @@ class TestTheSizeOfAModule:
         found = cost.spirv_cost(self.LISTING)
         assert (found.ops, found.blocks, found.loops, found.samples) == (4, 2, 1, 2)
 
+    def test_the_phis_of_a_loop_header_are_the_values_the_loop_carries(self, cost):
+        listing = """\
+         %10 = OpLabel
+         %11 = OpPhi %float %c %5 %12 %13
+         %14 = OpPhi %float %c %5 %15 %13
+               OpLoopMerge %16 %13 None
+         %13 = OpLabel
+         %17 = OpPhi %float %c %10 %c %12
+               OpBranchConditional %b %10 %16
+"""
+        assert cost.spirv_cost(listing).carried == 2
+
 
 class TestAssemblingAVariant:
     def test_a_plain_program_has_no_debug_views_and_no_texture_layers(self, cost):
@@ -249,6 +261,11 @@ class TestTheSizeOfEachVariant:
         plain = cost.measure(cost.lit_source(frozenset()))
         assert plain.loops <= 10
         assert plain.samples <= 20
+
+    def test_the_light_walk_carries_its_two_sums_and_its_counter(self, cost):
+        """A light the walk skips leaves the one before it in the loop's variable, which holds every member live across the walk."""
+        plain = cost.measure(cost.lit_source(frozenset(), clustered=True, tone_curve=1))
+        assert plain.carried <= 12
 
     def test_the_command_prints_a_row_for_a_variant(self, cost, capsys):
         assert cost.main(['plain']) == 0

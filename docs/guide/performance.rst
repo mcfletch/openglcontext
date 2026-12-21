@@ -1345,6 +1345,7 @@ Code that a frame does not use is code of every pixel's register allocation, so 
 The lit program holds one tone curve, the display's, and not the four curves and their inverses.
 The code that reads a lightmap is the ``lightmap`` part: only the draws of a material with a lightmap are drawn by a program that has it.
 The blocker search and the wide filter of soft shadows are compiled in only while ``shadowsSoft`` is on; the programs of a frame with hard shadows read one 3 by 3 kernel, and changing the option compiles the programs again. ``scripts/shader_cost.py --soft`` sizes the program with them.
+A light the walk skips (switched off, out of reach, outside a scope) is written as a light with every member zero, so no member of the light before it is carried round the loop; the loop carries the two sums and its counter. The ``carried`` column of ``scripts/shader_cost.py`` counts the values the loops pass from one iteration to the next.
 
 References
 ----------
