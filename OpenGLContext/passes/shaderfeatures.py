@@ -179,6 +179,8 @@ def _depend_on_needs(holder: Any, appearance: Any) -> None:
         source = getattr(appearance, name, None)
         if isinstance(source, ChannelMaterial):
             source.watch_fields(holder)
+        elif isinstance(source, node.Node) and hasattr(source, 'ambientTexture'):
+            holder.depend(source, 'ambientTexture')
     reflector = getattr(getattr(appearance, 'material', None), 'reflector', None)
     if reflector and isinstance(reflector, node.Node):
         holder.depend(reflector, 'enabled')
@@ -193,6 +195,7 @@ def compute_needs(appearance: Any) -> frozenset[str]:
     from OpenGLContext.passes.pbrpass import PBR_EXT_UNITS, PBR_SHARED_CHANNELS, _absorbing
     from OpenGLContext.passes.scatter import has_volume_scatter
     from OpenGLContext.scenegraph.lightmap import lightmap_of
+    from OpenGLContext.scenegraph.physicalmaterial import pbr_material
     from OpenGLContext.scenegraph.texturelayers import is_layered
     if not appearance or getattr(appearance, 'bringsProgram', False):
         return frozenset()
@@ -223,6 +226,9 @@ def compute_needs(appearance: Any) -> frozenset[str]:
                 needed.add(PIXEL_LIT)
         elif material is not None and hasattr(material, 'diffuseColor'):
             needed.add('phong')
+            # X3D's ambientTexture is read through the lightmap's sampler.
+            if 'lightmap' in (pbr_material(appearance, material is not materials[0]).textures or {}):
+                needed.add('lightmap')
         if isinstance(material, ChannelMaterial):
             if float(getattr(material, 'transmission', 0.0) or 0.0) > 0.0:
                 needed.add('transmission')
