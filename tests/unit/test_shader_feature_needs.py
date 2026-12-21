@@ -128,6 +128,21 @@ class TestWhatAMaterialNeeds:
     def test_a_lightmap_texture_needs_the_lightmap_part(self):
         assert appearance_needs(_appearance(lightmapTexture=_texture())) == {'lightmap'}
 
+    def test_an_x3d_material_with_an_ambient_texture_needs_the_lightmap_part(self):
+        # X3D's ambientTexture is read through the lightmap's sampler.
+        from OpenGLContext import lighting
+        lighting.use('x3d')
+        try:
+            material = basenodes.Material(ambientTexture=_texture())
+            assert 'lightmap' in appearance_needs(Appearance(material=material))
+            assert 'lightmap' not in appearance_needs(Appearance(material=basenodes.Material()))
+            appearance = Appearance(material=basenodes.Material())
+            assert 'lightmap' not in appearance_needs(appearance)
+            appearance.material.ambientTexture = _texture()
+            assert 'lightmap' in appearance_needs(appearance)
+        finally:
+            lighting.use('auto')
+
     def test_a_material_that_scatters_needs_the_scatter_buffer(self):
         assert appearance_needs(_appearance(multiscatterColor=(0.5, 0.2, 0.1))) == {'volume-scatter'}
 
