@@ -740,6 +740,9 @@ light the composite turns into that colour.
 ``shaders/_tonemap_inc.glsl``, and ``display(context)`` answers the curve,
 exposure and colour space a frame is drawn with.
 
+The lit programs hold the one curve the frame's display names and its inverse; changing the curve (``toneMapping`` of the context, or a scene whose
+``auto`` resolves to another) compiles them again. ``scripts/shader_cost.py --tone`` sizes a program with one curve.
+
 .. _shading:
 
 Shading

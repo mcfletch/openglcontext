@@ -318,6 +318,15 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         if ask is not None:
             ask(renderoptions.option_choice(self, 'debugView') != 'off')
 
+    def prepareToneCurve(self, shader: Any) -> None:
+        """Have the lit programs hold the tone curve of the frame's display and no other
+
+        Called before the frame's programs are compiled.
+        """
+        ask = getattr(shader, 'set_tone_curve', None)
+        if ask is not None:
+            ask(tonemapping.operator_code(tonemapping.frame_display(self).operator))
+
     def fogSetup(self) -> None:
         """Hand this frame's fog to the program, whichever pass draws: the bound
         Fog node the pass has already collected. A scene with none is left

@@ -108,11 +108,12 @@ def spirv_cost(disassembly: str) -> SpirvCost:
 
 
 def lit_source(parts: Optional[Iterable[str]], eager: bool = False, debug_views: bool = False,
-               units: int = TEXTURE_UNITS, gbuffer: bool = False, clustered: bool = False, soft_shadows: bool = False) -> str:
+               units: int = TEXTURE_UNITS, gbuffer: bool = False, clustered: bool = False, soft_shadows: bool = False,
+               tone_curve: int = -1) -> str:
     """The fragment shader of the lit program holding ``parts`` (None for every part), as the lit pass assembles it
 
     ``gbuffer`` writes the attachments the screen-space passes read, ``clustered`` lists the lights by cell and ``soft_shadows`` holds the code of
-    soft shadows.
+    soft shadows and ``tone_curve`` names the one curve the program holds (-1 holds every curve).
     """
     from OpenGLContext.passes.pbrpass import ALWAYS_COMPILED, PBRShaderProgram
     from OpenGLContext.passes.shadersource import load_fragment_source
@@ -122,6 +123,7 @@ def lit_source(parts: Optional[Iterable[str]], eager: bool = False, debug_views:
     program.set_shadow_reads('eager' if eager else 'lazy')
     program.set_debug_views(debug_views)
     program.set_soft_shadows(soft_shadows)
+    program.set_tone_curve(tone_curve)
     program.gbuffer = gbuffer
     program.clustered = clustered
     wanted = None if parts is None else frozenset(parts) | ALWAYS_COMPILED
@@ -298,7 +300,8 @@ def _sampler_types() -> frozenset[int]:
 
 
 def _compile_variants(chosen: dict[str, Optional[frozenset[str]]], eager: bool, debug_views: bool, edits: Sequence[tuple[str, str]],
-                      gbuffer: bool = False, clustered: bool = False, soft_shadows: bool = False) -> int:
+                      gbuffer: bool = False, clustered: bool = False, soft_shadows: bool = False,
+                      tone_curve: int = -1) -> int:
     """Compile and draw each variant on an offscreen context; one line a variant naming the driver's program"""
     from OpenGLContext.scenegraph import basenodes
     from OpenGLContext.testing.scenes import scene_context
@@ -308,7 +311,7 @@ def _compile_variants(chosen: dict[str, Optional[frozenset[str]]], eager: bool, 
         print('driver %s' % (GL.glGetString(GL.GL_RENDERER).decode(),), flush=True)
         status = 0
         for name, parts in chosen.items():
-            source = edited(lit_source(parts, eager, debug_views, gbuffer=gbuffer, clustered=clustered, soft_shadows=soft_shadows), edits)
+            source = edited(lit_source(parts, eager, debug_views, gbuffer=gbuffer, clustered=clustered, soft_shadows=soft_shadows, tone_curve=tone_curve), edits)
             print('shader_cost: compiling %s' % (name,), file=sys.stderr, flush=True)
             try:
                 program = compile_on_driver(source, vertex_defines(gbuffer))
@@ -340,6 +343,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument('--debug-views', action='store_true', help='compile the code of the debug views in')
     parser.add_argument('--gbuffer', action='store_true', help='write the G-buffer attachments, as a frame with screen-space reflections or occlusion does')
     parser.add_argument('--clustered', action='store_true', help='list the lights by cell, as a scene with many lights does')
+    parser.add_argument('--tone', type=int, default=-1, metavar='CODE', help='compile the one tone curve CODE names (0 none, 1 to 4 the curves), not all of them')
     parser.add_argument('--soft', action='store_true', help='compile the code of soft shadows in')
     parser.add_argument('--source', action='store_true', help='print the assembled GLSL of the first variant and stop')
     parser.add_argument('--edit', action='append', default=[], help='"old=>new": replace a text of the source before measuring')
@@ -367,16 +371,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     edits = _edits(args.edit)
     if args.source:
         name, parts = next(iter(chosen.items()))
-        sys.stdout.write(edited(lit_source(parts, args.eager, args.debug_views, gbuffer=args.gbuffer, clustered=args.clustered, soft_shadows=args.soft), edits))
+        sys.stdout.write(edited(lit_source(parts, args.eager, args.debug_views, gbuffer=args.gbuffer, clustered=args.clustered, soft_shadows=args.soft, tone_curve=args.tone), edits))
         return 0
     if args.compile:
-        return _compile_variants(chosen, args.eager, args.debug_views, edits, args.gbuffer, args.clustered, args.soft)
+        return _compile_variants(chosen, args.eager, args.debug_views, edits, args.gbuffer, args.clustered, args.soft, args.tone)
     if not tools_available():
         print('glslangValidator, spirv-opt and spirv-dis are needed on PATH', file=sys.stderr)
         return 1
     print('%-18s %8s %7s %7s %6s %8s' % ('variant', 'source', 'ops', 'blocks', 'loops', 'samples'))
     for name, parts in chosen.items():
-        source = edited(lit_source(parts, args.eager, args.debug_views, gbuffer=args.gbuffer, clustered=args.clustered, soft_shadows=args.soft), edits)
+        source = edited(lit_source(parts, args.eager, args.debug_views, gbuffer=args.gbuffer, clustered=args.clustered, soft_shadows=args.soft, tone_curve=args.tone), edits)
         try:
             cost = measure(source)
         except ValueError as error:
