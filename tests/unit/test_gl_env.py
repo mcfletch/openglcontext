@@ -280,8 +280,8 @@ class TestTheDriversShaderCaches:
     def test_a_test_s_children_compile_into_the_machine_s_driver_caches(self, tmp_path, tmp_path_factory):
         assert os.environ['XDG_CACHE_HOME'].startswith(str(tmp_path))
         base = str(tmp_path_factory.getbasetemp())
-        assert not os.environ['MESA_SHADER_CACHE_DIR'].startswith(base)
-        assert not os.environ['__GL_SHADER_DISK_CACHE_PATH'].startswith(base)
-        assert not os.environ['OPENGLCONTEXT_PROGRAM_CACHE'].startswith(base)
+        # Windows has no Mesa variable; the platform names the ones it keeps.
+        for name in gl_env.driver_caches({'LOCALAPPDATA': 'x', 'HOME': 'x'}):
+            assert not os.environ[name].startswith(base), name
         child = gl_env.gl_subprocess_env()
         assert child['OPENGLCONTEXT_PROGRAM_CACHE'] == os.environ['OPENGLCONTEXT_PROGRAM_CACHE']
