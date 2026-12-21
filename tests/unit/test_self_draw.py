@@ -5,6 +5,8 @@ replayed by the lit pass. These tests hold it to the picture ``Shape.Render`` dr
 made from, to what a still frame asks of GL and to what a shape costs.
 """
 
+import gc
+
 import numpy as np
 import pytest
 
@@ -181,8 +183,14 @@ def _steady_frame_calls(context):
     """
     for _ in range(5):
         context.OnDraw(force=1)
+        gc.collect()
         stamp = shapestate.generation()
-        calls = python_calls(lambda: context.OnDraw(force=1))
+        # A collection inside the counted frame runs weakref callbacks, which are calls too.
+        gc.disable()
+        try:
+            calls = python_calls(lambda: context.OnDraw(force=1))
+        finally:
+            gc.enable()
         if shapestate.generation() == stamp:
             return calls
     raise AssertionError('the generation of the shapes\' state moved in every one of five frames')
