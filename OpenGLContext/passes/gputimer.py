@@ -47,6 +47,20 @@ class GpuTimer:
         """Whether a timer is measuring: a stretch that would begin another asks first, since GL runs one timer query at a time."""
         return cls._running > 0
 
+    @classmethod
+    def reserve(cls) -> None:
+        """Say that a timer query of the application's own is running, until :meth:`unreserve`.
+
+        The stretches of a frame that time themselves skip the frame while it is, since GL runs
+        one timer query at a time and a second ``glBeginQuery`` is an error.
+        """
+        cls._running += 1
+
+    @classmethod
+    def unreserve(cls) -> None:
+        """End a :meth:`reserve`; a call with none outstanding changes nothing."""
+        cls._running = max(0, cls._running - 1)
+
     def __init__(self, depth: int = DEPTH) -> None:
         self.depth = int(depth)
         self._queries: list[TimerQuery] = []
