@@ -151,6 +151,7 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'no-ripple': {'FRAME_BENCH_SHADER_EDITS': 'no-ripple'},
     'material-direct': {'FRAME_BENCH_SHADER_EDITS': 'material-direct'},
     'const-hdr': {'FRAME_BENCH_SHADER_EDITS': 'const-hdr'},
+    'late-shadows': {'FRAME_BENCH_SHADER_EDITS': 'late-shadows'},
     'const-modes': {'FRAME_BENCH_SHADER_EDITS': 'const-modes'},
     'const-lightmap': {'FRAME_BENCH_SHADER_EDITS': 'const-lightmap'},
     'no-zone-probes': {'FRAME_BENCH_SHADER_EDITS': 'no-zone-probes'},
@@ -1724,6 +1725,18 @@ SHADER_EDITS: dict[str, list[tuple[str, str]]] = {
     'material-direct': [('Material _M;', '#define _M materials[vMaterialIndex]'), ('    _M = materials[vMaterialIndex];\n', '')],
     # The frame is never written as linear HDR for the bloom composite: the inverse tone curves that take a displayed colour back are left out.
     'const-hdr': [('uniform bool hdrOutput;', 'const bool hdrOutput = false;')],
+    # No draw has a lightmap, in a program that holds the code that reads one.
+    'const-lightmap': [('#define hasLightmap ((materialTextures & 32) != 0)', '#define hasLightmap false')],
+    # The eager shadow slots are resolved just before the light walk, after the material is worked out.
+    'late-shadows': [('#if SHADOW_READS_EAGER\n'
+                      '    // Every slot\'s shadow map is read here, before the material\'s maps and the lobes are worked out: a shadow depends on the position\n'
+                      '    // and the geometric normal alone, the reads are in flight while the rest of the fragment is shaded, and the lookup is made while few\n'
+                      '    // other values are live.\n'
+                      '    float lightShadow[MAX_LIGHTS];\n'
+                      '    resolveShadows(lightShadow);\n'
+                      '#endif\n', ''),
+                     ('    LightWalk walk = walkLights(vPosition);',
+                      '#if SHADOW_READS_EAGER\n    float lightShadow[MAX_LIGHTS];\n    resolveShadows(lightShadow);\n#endif\n    LightWalk walk = walkLights(vPosition);')],
     # The water's ripple, which every lit program holds, left out.
     'no-ripple': [('    if (!waveEnabled || waveSteepness <= 0.0) { return vec2(0.0); }', '    return vec2(0.0);')],
 }
@@ -1731,7 +1744,6 @@ SHADER_EDITS: dict[str, list[tuple[str, str]]] = {
 #: from the baseline is what the code costs a program that never takes it.
 SHADER_CONSTANTS: dict[str, dict[str, str]] = {
     'const-modes': {'specGlossMode': 'false', 'bakedLightMode': 'false', 'volumeScatterMode': 'false', 'displayedMode': 'false', 'dispersion': '0.0'},
-    'const-lightmap': {'hasLightmap': 'false'},
     'pcf-loop': {'PCF_UNROLL_3X3': '0'},
     'shadow-unrolled': {'SHADOW_SLOT_LOOP': '0'},
 }
