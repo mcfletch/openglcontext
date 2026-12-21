@@ -223,6 +223,11 @@ class TestTheSizeOfEachVariant:
         assert soft.ops > hard.ops + 50
         assert soft.loops >= hard.loops + 3
 
+    def test_the_lightmap_is_code_only_in_the_program_that_has_the_part(self, cost):
+        plain = cost.measure(cost.lit_source(frozenset()))
+        mapped = cost.measure(cost.lit_source(frozenset({'lightmap'})))
+        assert mapped.ops > plain.ops + 50
+
     def test_the_slots_of_a_plain_program_are_read_by_one_loop_body(self, cost):
         plain = cost.measure(cost.lit_source(frozenset()))
         assert plain.loops <= 10

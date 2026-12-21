@@ -65,6 +65,10 @@
 #ifndef USE_ALPHA_TEST
 #define USE_ALPHA_TEST 1
 #endif
+// A program without the lightmap part reads no baked light: no draw of it has a lightmap.
+#ifndef USE_LIGHTMAP
+#define USE_LIGHTMAP 1
+#endif
 #ifndef USE_CUTOUT_DEPTH
 #define USE_CUTOUT_DEPTH 0
 #endif
@@ -467,7 +471,11 @@ uniform int materialTextures;
 #define hasNormal ((materialTextures & 4) != 0)
 #define hasOcclusion ((materialTextures & 8) != 0)
 #define hasEmissive ((materialTextures & 16) != 0)
+#if USE_LIGHTMAP
 #define hasLightmap ((materialTextures & 32) != 0)
+#else
+#define hasLightmap false
+#endif
 // Bit 23, after the maps' (pbrpass.LIGHTMAP_DIRECTIONAL_BIT): the lightmap is a directional one.
 #define lightmapDirectional ((materialTextures & 8388608) != 0)
 #define hasTransmissionMap ((materialTextures & 64) != 0)

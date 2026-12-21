@@ -53,11 +53,11 @@ log = logging.getLogger(__name__)
 #: equation for a document's Material; ``water`` the ripple of a surface with a wave style;
 #: ``zone-loops`` the loops over the zones a draw is inside, which a frame with no environment
 #: zone does without; ``vertex-lit`` the diffuse light of the class that works it out at the vertices
-#: (:func:`lighting_class`), which no program holds unless it is named.
+#: (:func:`lighting_class`), which no program holds unless it is named; ``lightmap`` the baked light of a material's lightmap.
 SHADER_FEATURES: tuple[str, ...] = (
     'clearcoat', 'sheen', 'transmission', 'extension-textures', 'texture-layers',
     'planar-reflection', 'zone-probes', 'volume-scatter', 'probe-grid', 'alpha-test',
-    'extension-lobes', 'phong', 'water', 'zone-loops', 'vertex-lit')
+    'extension-lobes', 'phong', 'water', 'zone-loops', 'vertex-lit', 'lightmap')
 
 #: The part of the program whose diffuse light is made in the vertex stage.
 VERTEX_LIT = 'vertex-lit'
@@ -70,7 +70,7 @@ POLICIES: dict[str, str] = {'cutouts': 'vertex-lit-cutouts', 'all': 'vertex-lit-
 
 #: The parts a draw may need and still be given the vertex-lit class by the context's rule: the class has no
 #: clearcoat, sheen, transmission, layers, mirrors, scattering, Phong or water.
-VERTEX_LIT_PARTS = frozenset({'alpha-test', 'extension-lobes', 'extension-textures'})
+VERTEX_LIT_PARTS = frozenset({'alpha-test', 'extension-lobes', 'extension-textures', 'lightmap'})
 
 #: The part of a variant that ends the fragment shader once the alpha test is made, for the depth pass of the alpha-masked
 #: surfaces (:mod:`OpenGLContext.passes.depthprepass`). It is not one of the parts ``shaderFeatures`` names.
@@ -192,6 +192,7 @@ def compute_needs(appearance: Any) -> frozenset[str]:
     """
     from OpenGLContext.passes.pbrpass import PBR_EXT_UNITS, PBR_SHARED_CHANNELS, _absorbing
     from OpenGLContext.passes.scatter import has_volume_scatter
+    from OpenGLContext.scenegraph.lightmap import lightmap_of
     from OpenGLContext.scenegraph.texturelayers import is_layered
     if not appearance or getattr(appearance, 'bringsProgram', False):
         return frozenset()
@@ -225,7 +226,11 @@ def compute_needs(appearance: Any) -> frozenset[str]:
         if isinstance(material, ChannelMaterial):
             if float(getattr(material, 'transmission', 0.0) or 0.0) > 0.0:
                 needed.add('transmission')
+            if lightmap_of(material) is not None:
+                needed.add('lightmap')
             for channel, holder in material.textures.items():
+                if channel == 'lightmap':
+                    needed.add('lightmap')
                 if channel in PBR_EXT_UNITS or channel in PBR_SHARED_CHANNELS:
                     needed.add('extension-textures')
                 layered = layered or is_layered(holder)
