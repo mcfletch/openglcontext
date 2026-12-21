@@ -59,6 +59,14 @@ SceneLight slotLight(int i) {
                       lightIntensity[i], lightAmbientIntensity[i]);
 }
 
+// What walkLight leaves in `light` when it answers false. An out parameter a path
+// does not write keeps its value from the iteration before, which holds all of the
+// light's members live across the whole walk; writing it first lets them die at
+// the end of each iteration.
+SceneLight noLight() {
+    return SceneLight(0, vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+}
+
 // Spot cone falloff. smoothstep between the outer cutoff and inner beam gives a
 // soft edge (matches most glTF viewers); VRML97 tolerates either shape.
 float spotAttenuation(SceneLight light, vec3 L) {
@@ -125,6 +133,7 @@ LightWalk walkLights(vec3 position) {
 }
 
 bool walkLight(LightWalk walk, int n, vec3 position, out SceneLight light, out int slot) {
+    light = noLight();
     slot = n;
     if (lightType[n] == LIGHT_OFF || (lightsOff & (1 << n)) != 0) return false;
     light = slotLight(n);

@@ -28,6 +28,9 @@ function as a driver's front end does, and the table counts what is left:
     there; a bound read from a uniform is not unrolled.
 ``samples``
     texture fetches.
+``carried``
+    values the loops pass from one iteration to the next: the phis of the loops' header blocks.  Each stays live through
+    the whole loop, so a value a loop only needs inside one iteration but that is carried is a register held for nothing.
 
 The tools are looked for on ``PATH``; without them the sources are still made (``--source``).
 
@@ -85,17 +88,23 @@ class SpirvCost(NamedTuple):
     blocks: int
     loops: int
     samples: int
+    carried: int = 0
 
 
 def spirv_cost(disassembly: str) -> SpirvCost:
-    """The instructions that make a value, the basic blocks, the loops and the texture fetches of a ``spirv-dis`` listing"""
-    ops = blocks = loops = samples = 0
+    """The instructions that make a value, the basic blocks, the loops, the texture fetches and the values loops carry of a ``spirv-dis`` listing"""
+    ops = blocks = loops = samples = carried = 0
+    phis = 0                           # the phis of the block being read
     for line in disassembly.splitlines():
         found = _VALUE.match(line)
         if found is not None:
             name = found.group(1)
             if name == 'Label':
                 blocks += 1
+                phis = 0
+            elif name == 'Phi':
+                phis += 1
+                ops += 1
             elif name not in ('Variable', 'Constant', 'ConstantComposite', 'ConstantTrue', 'ConstantFalse', 'Undef', 'ExtInstImport',
                               'TypeVoid', 'TypeBool', 'TypeInt', 'TypeFloat', 'TypeVector', 'TypeMatrix', 'TypeImage', 'TypeSampler',
                               'TypeSampledImage', 'TypeArray', 'TypeRuntimeArray', 'TypeStruct', 'TypePointer', 'TypeFunction',
@@ -104,7 +113,8 @@ def spirv_cost(disassembly: str) -> SpirvCost:
                 samples += name in _SAMPLES
         elif 'OpLoopMerge' in line:
             loops += 1
-    return SpirvCost(ops, blocks, loops, samples)
+            carried += phis
+    return SpirvCost(ops, blocks, loops, samples, carried)
 
 
 def lit_source(parts: Optional[Iterable[str]], eager: bool = False, debug_views: bool = False,
@@ -378,7 +388,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not tools_available():
         print('glslangValidator, spirv-opt and spirv-dis are needed on PATH', file=sys.stderr)
         return 1
-    print('%-18s %8s %7s %7s %6s %8s' % ('variant', 'source', 'ops', 'blocks', 'loops', 'samples'))
+    print('%-18s %8s %7s %7s %6s %8s %8s' % ('variant', 'source', 'ops', 'blocks', 'loops', 'samples', 'carried'))
     for name, parts in chosen.items():
         source = edited(lit_source(parts, args.eager, args.debug_views, gbuffer=args.gbuffer, clustered=args.clustered, soft_shadows=args.soft, tone_curve=args.tone), edits)
         try:
@@ -386,7 +396,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         except ValueError as error:
             print('%-18s does not compile: %s' % (name, error))
             continue
-        print('%-18s %6dKB %7d %7d %6d %8d' % (name, len(source) // 1024, cost.ops, cost.blocks, cost.loops, cost.samples), flush=True)
+        print('%-18s %6dKB %7d %7d %6d %8d %8d' % (name, len(source) // 1024, cost.ops, cost.blocks, cost.loops, cost.samples, cost.carried), flush=True)
     return 0
 
 

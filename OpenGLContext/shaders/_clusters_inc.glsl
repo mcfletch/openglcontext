@@ -62,6 +62,7 @@ LightWalk walkLights(vec3 position) {
 }
 
 bool walkLight(LightWalk walk, int n, vec3 position, out SceneLight light, out int slot) {
+    light = noLight();
     if (n < walk.listed) {
         slot = n < walk.slots ? n : walk.headlight;
         if (lightType[slot] == LIGHT_OFF || (lightsOff & (1 << slot)) != 0) return false;
