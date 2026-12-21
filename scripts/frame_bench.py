@@ -151,7 +151,7 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'no-ripple': {'FRAME_BENCH_SHADER_EDITS': 'no-ripple'},
     'material-direct': {'FRAME_BENCH_SHADER_EDITS': 'material-direct'},
     'const-hdr': {'FRAME_BENCH_SHADER_EDITS': 'const-hdr'},
-    'late-shadows': {'FRAME_BENCH_SHADER_EDITS': 'late-shadows'},
+    'early-shadows': {'FRAME_BENCH_SHADER_EDITS': 'early-shadows'},
     'const-modes': {'FRAME_BENCH_SHADER_EDITS': 'const-modes'},
     'const-lightmap': {'FRAME_BENCH_SHADER_EDITS': 'const-lightmap'},
     'no-zone-probes': {'FRAME_BENCH_SHADER_EDITS': 'no-zone-probes'},
@@ -1727,16 +1727,15 @@ SHADER_EDITS: dict[str, list[tuple[str, str]]] = {
     'const-hdr': [('uniform bool hdrOutput;', 'const bool hdrOutput = false;')],
     # No draw has a lightmap, in a program that holds the code that reads one.
     'const-lightmap': [('#define hasLightmap ((materialTextures & 32) != 0)', '#define hasLightmap false')],
-    # The eager shadow slots are resolved just before the light walk, after the material is worked out.
-    'late-shadows': [('#if SHADOW_READS_EAGER\n'
-                      '    // Every slot\'s shadow map is read here, before the material\'s maps and the lobes are worked out: a shadow depends on the position\n'
-                      '    // and the geometric normal alone, the reads are in flight while the rest of the fragment is shaded, and the lookup is made while few\n'
-                      '    // other values are live.\n'
-                      '    float lightShadow[MAX_LIGHTS];\n'
-                      '    resolveShadows(lightShadow);\n'
-                      '#endif\n', ''),
-                     ('    LightWalk walk = walkLights(vPosition);',
-                      '#if SHADOW_READS_EAGER\n    float lightShadow[MAX_LIGHTS];\n    resolveShadows(lightShadow);\n#endif\n    LightWalk walk = walkLights(vPosition);')],
+    # The eager shadow slots are resolved before the material's maps and the lobes are worked out, in place of just before the light walk.
+    'early-shadows': [('#if SHADOW_READS_EAGER\n'
+                       '    // Every slot\'s shadow map is read before the walk, so the reads are in flight while the lights are summed.\n'
+                       '    float lightShadow[MAX_LIGHTS];\n'
+                       '    resolveShadows(lightShadow);\n'
+                       '#endif\n', ''),
+                      ('    float metallic = metallicFactor;\n    float roughness = roughnessFactor;\n    if (specGlossMode) {',
+                       '#if SHADOW_READS_EAGER\n    float lightShadow[MAX_LIGHTS];\n    resolveShadows(lightShadow);\n#endif\n'
+                       '    float metallic = metallicFactor;\n    float roughness = roughnessFactor;\n    if (specGlossMode) {')],
     # The water's ripple, which every lit program holds, left out.
     'no-ripple': [('    if (!waveEnabled || waveSteepness <= 0.0) { return vec2(0.0); }', '    return vec2(0.0);')],
 }
