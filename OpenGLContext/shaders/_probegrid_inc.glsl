@@ -168,11 +168,7 @@ float probeGridCoverage(vec3 world) {
 // What a zone capture leaves of the grid: a fragment inside a zone with an environment probe of its
 // own is lit by that capture, and the grid takes the rest.
 float probeGridShare() {
-    float own = 0.0;
-    for (int i = 0; i < zoneLayers; ++i) {
-        own += zoneShare[i];
-    }
-    return clamp(1.0 - own, 0.0, 1.0);
+    return clamp(1.0 - zoneOwn, 0.0, 1.0);
 }
 
 // `ambient`, the environment's diffuse light for this fragment, with the grid's laid over it where

@@ -52,12 +52,13 @@ log = logging.getLogger(__name__)
 #: retroreflection, diffuse transmission and the absorption of a volume; ``phong`` X3D's Phong
 #: equation for a document's Material; ``water`` the ripple of a surface with a wave style;
 #: ``zone-loops`` the loops over the zones a draw is inside, which a frame with no environment
-#: zone does without; ``vertex-lit`` the diffuse light of the class that works it out at the vertices
+#: zone does without; ``zone-own-probes`` the reads of the probes that zones carry of their own,
+#: which a frame whose zones only scale the scene's environment does without; ``vertex-lit`` the diffuse light of the class that works it out at the vertices
 #: (:func:`lighting_class`), which no program holds unless it is named; ``lightmap`` the baked light of a material's lightmap.
 SHADER_FEATURES: tuple[str, ...] = (
     'clearcoat', 'sheen', 'transmission', 'extension-textures', 'texture-layers',
     'planar-reflection', 'zone-probes', 'volume-scatter', 'probe-grid', 'alpha-test',
-    'extension-lobes', 'phong', 'water', 'zone-loops', 'vertex-lit', 'lightmap')
+    'extension-lobes', 'phong', 'water', 'zone-loops', 'zone-own-probes', 'vertex-lit', 'lightmap')
 
 #: The part of the program whose diffuse light is made in the vertex stage.
 VERTEX_LIT = 'vertex-lit'
@@ -314,11 +315,12 @@ def _compute_shape_needs(shape: Any) -> frozenset[str]:
     return needed
 
 
-def frame_needs(*, environment_zones: bool = False, projectors: bool = False,
+def frame_needs(*, environment_zones: bool = False, own_zone_probes: bool = False, projectors: bool = False,
                 probe_grid: bool = False, vertex_lighting: str = 'off') -> frozenset[str]:
     """The parts the frame adds to what every draw needs
 
-    A zone with an environment of its own is read by the draws inside it, a texture
+    A zone with an environment is read by the draws inside it, and one whose environment is a probe
+    of its own (``own_zone_probes``) is read from that probe by them. A texture
     projector lights every draw it reaches, and a probe grid lights all that it covers.
     The context's ``vertexLighting`` adds the mark of its rule, which :func:`lighting_class`
     reads; a frame whose zones or probe grid light the draws gives the rule no mark, since
@@ -327,6 +329,8 @@ def frame_needs(*, environment_zones: bool = False, projectors: bool = False,
     needed: set[str] = set()
     if environment_zones:
         needed.update(('zone-probes', 'zone-loops'))
+        if own_zone_probes:
+            needed.add('zone-own-probes')
     if probe_grid:
         needed.add('probe-grid')
     if projectors:

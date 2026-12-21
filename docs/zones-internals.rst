@@ -192,7 +192,15 @@ sheen and planar-reflection sky. A draw reached by no zone has
 
 A layer reading the scene's environment folds into one sample of it, scaled
 by the sum of those shares. A layer with a probe of its own samples that
-probe's layer of the arrays.
+probe's layer of the arrays: the shares of those layers are four floats of one
+vector, and a bit of ``zoneOwnBits`` marks each layer that holds one, so the
+environment lookups visit those layers only and a fragment in no such layer
+pays one test. Each lookup's loop ends on the bits that remain, which a driver
+cannot count, so the read of a probe is written once and not once for each layer. The code that reads a probe of a zone's own is the program's
+``zone-own-probes`` part (:ref:`per-material-programs`), which a frame holds
+where one of its zones has an image-based light or a capture; a frame whose
+zones only scale the scene's environment draws with a program that has the
+weights and no reads of other probes.
 
 A fill-bound frame with four zones crossing every fragment is timed against
 the same frame without them in ``test_zones_cost_a_fill_bound_frame_little``,
