@@ -125,6 +125,23 @@ def timestamp_ticks(begin: int, end: int, valid_bits: int) -> Optional[int]:
     return (end - begin) & mask
 
 
+def served_platforms(platforms: frozenset[str], driver_id: int) -> frozenset[str]:
+    """Those of the loader's ``platforms`` that the driver ``driver_id`` makes surfaces for.
+
+    The loader lists VK_EXT_headless_surface where any installed driver has it.  NVIDIA's does not,
+    and segfaults in every query of such a surface.
+    """
+    if driver_id == vk.VK_DRIVER_ID_NVIDIA_PROPRIETARY:
+        return platforms - {'headless'}
+    return platforms
+
+
+def _driver_id(physical: Any) -> int:
+    driver = vk.VkPhysicalDeviceDriverProperties()
+    vk.vkGetPhysicalDeviceProperties2(physical, vk.VkPhysicalDeviceProperties2(pNext=driver))
+    return int(driver.driverID)
+
+
 def _is_software(properties: Any) -> bool:
     return bool(properties.deviceType == vk.VK_PHYSICAL_DEVICE_TYPE_CPU)
 
@@ -340,6 +357,7 @@ class VulkanDevice(Device):
                           for physical in vk.vkEnumeratePhysicalDevices(instance)]
             candidates = [each for each in candidates if each[1].apiVersion >= vk.VK_API_VERSION_1_3]
             physical, properties = choose_adapter(candidates, prefer)
+            platforms = served_platforms(platforms, _driver_id(physical))
             offered = {each.extensionName.decode()
                        for each in vk.vkEnumerateDeviceExtensionProperties(physical, None)}
             queries = ray_tracing and set(QUERY_EXTENSIONS) <= offered
