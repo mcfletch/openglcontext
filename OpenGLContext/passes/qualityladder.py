@@ -22,8 +22,8 @@ does:
   predicts fits;
 * it goes up one rung after :data:`RAISE_AFTER` readings in a row at which that rung is predicted under
   ``headroom`` of the target;
-* a climb that is taken back within :data:`RAISE_AFTER` readings doubles the count the next one waits for,
-  up to :data:`MOST_PATIENCE` times as long, so a scene on which a rung saves more than predicted settles.
+* a climb that is taken back soon doubles the count the next one waits for, up to :data:`MOST_PATIENCE` times as long
+  (:class:`~OpenGLContext.passes.dynamicresolution.FrameTimeSteps`), so a scene on which a rung saves more than predicted settles.
 
 :class:`QualityGovernor` gives each reading to the ladder or to dynamic resolution, one of the two: quality
 gives way first and resolution once the ladder is on its last rung; resolution comes back first.  A reading
@@ -37,7 +37,7 @@ from collections.abc import Container, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, NamedTuple, Optional
 
-from OpenGLContext.passes.dynamicresolution import DynamicResolution, FrameTimeSteps
+from OpenGLContext.passes.dynamicresolution import MOST_PATIENCE, DynamicResolution, FrameTimeSteps
 
 __all__ = ['DROP_AFTER', 'LEVEL_DETAIL', 'MERGE_DISTANCE', 'MOST_PATIENCE', 'RAISE_AFTER', 'RUNGS', 'SETTINGS', 'QualityGovernor', 'QualityLadder', 'Rung', 'rungs_for']
 
@@ -45,8 +45,6 @@ __all__ = ['DROP_AFTER', 'LEVEL_DETAIL', 'MERGE_DISTANCE', 'MOST_PATIENCE', 'RAI
 DROP_AFTER = 6
 #: The readings in a row with room for the rung above that take the ladder up.  A reading arrives every two or three frames.
 RAISE_AFTER = 90
-#: How many times :data:`RAISE_AFTER` a climb waits for at most, after climbs that were taken back.
-MOST_PATIENCE = 32
 #: The metres beyond which the last rung shades glowing shapes' lights that are close together as one (``emissiveMergeDistance``).
 MERGE_DISTANCE = 20.0
 #: The share of the detail the last rung draws the level-of-detail nodes with (``levelDetail``): each switches to a coarser level at about
@@ -105,9 +103,6 @@ class QualityLadder(FrameTimeSteps):
         #: The rungs from the cheapest, as :class:`~OpenGLContext.passes.dynamicresolution.FrameTimeSteps` numbers its steps.
         self._steps = self.rungs[::-1]
         super().__init__(target, len(self._steps), drop_after, raise_after, headroom)
-        self._patience = 1
-        #: The readings since the last climb while it may still be taken back, None otherwise.
-        self._since_climb: Optional[int] = None
 
     @property
     def rung(self) -> Rung:
@@ -128,34 +123,13 @@ class QualityLadder(FrameTimeSteps):
             self.take(milliseconds)
         return self.rung
 
-    def take(self, milliseconds: float) -> None:
-        if self._since_climb is not None:
-            self._since_climb += 1
-            if self._since_climb > self.raise_after:
-                self._since_climb, self._patience = None, 1
-        super().take(milliseconds)
-
     def reset(self, rung: str) -> None:
         """Hold the rung named ``rung``, the cheapest where there is none of that name, and forget the readings in progress."""
         self._index = next((index for index, each in enumerate(self._steps) if each.name == rung), 0)
-        self._since_climb = None
-        self.forget()
-
-    def _readings_to_climb(self) -> int:
-        return self.raise_after * self._patience
+        self.restart()
 
     def _predicted(self, milliseconds: float, index: int) -> float:
         return milliseconds * self._steps[index].cost / self.rung.cost
-
-    def _move(self, index: int) -> None:
-        before = self._index
-        super()._move(index)
-        if self._index > before:
-            self._since_climb = 0
-        elif self._index < before:
-            if self._since_climb is not None:
-                self._patience = min(self._patience * 2, MOST_PATIENCE)
-            self._since_climb = None
 
 
 class QualityGovernor:

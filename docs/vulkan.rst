@@ -1825,7 +1825,7 @@ and outranks the field.
 * A frame is timed on the GPU from its first command to its last. A time arrives two or three frames after the frame it is of.
 * 6 times in a row over the target move the ladder down, to the first rung whose predicted time fits.
 * 90 times in a row at which the rung above is predicted under 85% of the target move the ladder up one rung.
-* A climb that is taken back within 90 times doubles the wait for the next climb, up to 2880.
+* A climb that is taken back within 360 times doubles the wait for the next climb, up to 2880; a climb that lasts longer ends the waiting.
 * A frame whose CPU time is as long as its GPU time moves nothing down. The CPU time is that of preparing and recording the frame; what
   an application does between frames is not in it.
 * Times taken while a scene is still loading are left out.
