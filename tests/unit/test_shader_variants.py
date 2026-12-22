@@ -30,6 +30,13 @@ def _texture():
     return ImageDataTexture(image=Image.fromarray(pixels, 'RGB'))
 
 
+def _holes():
+    """A texture whose left half is transparent"""
+    pixels = np.full((8, 8, 4), 255, np.uint8)
+    pixels[:, :4, 3] = 0
+    return ImageDataTexture(image=Image.fromarray(pixels, 'RGBA'))
+
+
 def _looks():
     return {
         'plain': Appearance(material=PhysicalMaterial(baseColor=(0.7, 0.6, 0.5))),
@@ -40,8 +47,21 @@ def _looks():
             baseColor=(0.2, 0.2, 0.8), clearcoat=0.5, clearcoatTexture=_texture())),
         'layers': Appearance(material=PhysicalMaterial(baseColor=(0.9, 0.9, 0.1)),
                              texture=MultiTexture(texture=[_texture(), _texture()])),
+        'cutout': Appearance(material=PhysicalMaterial(baseColor=(0.9, 0.5, 0.1)),
+                             texture=_holes(), alphaMode='MASK', alphaCutoff=0.5),
         'mirror': Appearance(material=PhysicalMaterial(
             baseColor=(0.1, 0.9, 0.9), metallic=1.0, roughness=0.1, reflector=PlanarReflector())),
+        'iridescent': Appearance(material=PhysicalMaterial(
+            baseColor=(0.8, 0.8, 0.9), metallic=0.8, roughness=0.2, iridescence=1.0)),
+        'anisotropic': Appearance(material=PhysicalMaterial(
+            baseColor=(0.9, 0.7, 0.3), metallic=1.0, roughness=0.3, anisotropyStrength=0.7)),
+        'retroreflective': Appearance(material=PhysicalMaterial(
+            baseColor=(0.9, 0.9, 0.2), roughness=0.4, retroreflection=0.8)),
+        'translucent': Appearance(material=PhysicalMaterial(
+            baseColor=(0.2, 0.8, 0.3), diffuseTransmission=0.6)),
+        'absorbing': Appearance(material=PhysicalMaterial(
+            baseColor=(0.9, 0.9, 0.9), attenuationDistance=0.5, attenuationColor=(0.8, 0.2, 0.1))),
+        'phong': Appearance(material=basenodes.Material(diffuseColor=(0.2, 0.5, 0.8), shininess=0.4)),
     }
 
 
@@ -63,6 +83,7 @@ def _scene(names, per_row=6, shared=False):
 
 
 MIXED = ['plain', 'clearcoat', 'sheen', 'maps', 'layers', 'mirror'] * 3
+LOBES = ['plain', 'iridescent', 'anisotropic', 'retroreflective', 'translucent', 'absorbing', 'phong', 'clearcoat'] * 2
 
 
 class Compiled:
@@ -131,6 +152,29 @@ class TestTheVariantKey:
             'texture-layers', 'extension-textures', 'zone-probes'}
 
 
+class TestTheAlphaTestIsAPartOfTheVariant:
+    def test_an_opaque_scene_is_drawn_by_a_program_with_no_discard(self, scene_context):
+        _image, program = _frame(scene_context, ['plain', 'clearcoat', 'sheen'], 'auto')
+        assert program.variants
+        assert all('alpha-test' not in key for key in program.variants)
+
+    def test_a_cutout_is_drawn_by_a_program_with_the_alpha_test(self, scene_context):
+        _image, program = _frame(scene_context, ['plain', 'cutout'], 'auto')
+        assert any('alpha-test' in key for key in program.variants)
+        assert any('alpha-test' not in key for key in program.variants)
+
+    def test_a_cutout_has_its_holes_as_the_full_program_draws_it(self, scene_context):
+        names = ['plain', 'cutout', 'cutout', 'plain', 'cutout', 'clearcoat']
+        full, _ = _frame(scene_context, names, 'all')
+        automatic, _program = _frame(scene_context, names, 'auto')
+        identical, worst = _same(full, automatic)
+        assert identical, 'the frames differ by up to %d' % worst
+
+    def test_a_fixed_program_keeps_the_alpha_test(self, scene_context):
+        _image, program = _frame(scene_context, ['plain'], 'none')
+        assert 'alpha-test' in program.base.features
+
+
 class TestAMixedSceneIsTheSceneDrawnWithEveryPart:
     def test_each_material_is_drawn_as_the_full_program_draws_it(self, scene_context):
         full, _ = _frame(scene_context, MIXED, 'all')
@@ -153,6 +197,85 @@ class TestAMixedSceneIsTheSceneDrawnWithEveryPart:
         assert outcome['auto'][1] >= 1, 'the scene made no instanced group'
         identical, worst = _same(outcome['all'][0], outcome['auto'][0])
         assert identical, 'the frames differ by up to %d' % worst
+
+
+class TestTheLobesAndTheEquationsAreParts:
+    def test_each_material_is_drawn_as_the_full_program_draws_it(self, scene_context):
+        full, _ = _frame(scene_context, LOBES, 'all')
+        automatic, program = _frame(scene_context, LOBES, 'auto')
+        identical, worst = _same(full, automatic)
+        assert identical, 'the frames differ by up to %d' % worst
+        assert not np.array_equal(full, _frame(scene_context, ['plain'] * len(LOBES), 'all')[0])
+
+    def test_a_plain_scene_is_drawn_by_a_program_with_none_of_them(self, scene_context):
+        _image, program = _frame(scene_context, ['plain'] * 4, 'auto')
+        held = set().union(*program.variants)
+        assert not held & {'extension-lobes', 'phong', 'water'}
+        assert {'extension-lobes', 'phong', 'water'} <= program.base.features
+
+    def test_the_materials_that_use_them_are_drawn_by_programs_that_hold_them(self, scene_context):
+        _image, program = _frame(scene_context, LOBES, 'auto')
+        held = set().union(*program.variants)
+        assert {'extension-lobes', 'phong'} <= held and 'water' not in held
+
+
+def _zoned_scene(zoned):
+    """The scene of two spheres on a floor, the left one inside a zone with an environment where ``zoned``: one that scales the scene's, or, for ``'probe'``, an image-based light of its own"""
+    from OpenGLContext.scenegraph.basenodes import Zone, ZoneEnvironment
+    from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
+    setting = ZoneEnvironment(intensity=0.2) if zoned != 'probe' else ZoneEnvironment(light=ImageBasedLight(
+        specular=[[np.full((8, 8, 3), (0.3, 1.2, 0.3), 'f4')] * 6],
+        irradianceCoefficients=[(0.9, 3.6, 0.9)] + [(0.0, 0.0, 0.0)] * 8))
+    spheres = [basenodes.Transform(translation=(-1.2 + 2.4 * index, 0.0, 0.0), children=[basenodes.Shape(
+        geometry=basenodes.Sphere(radius=0.8),
+        appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.8, 0.4, 0.2), metallic=0.6, roughness=0.3)))])
+        for index in range(2)]
+    zone = [basenodes.Transform(translation=(-1.2, 0.0, 0.0), children=[
+        Zone(size=(2.4, 4.0, 4.0), settings=[setting])])] if zoned else []
+    return [*zone, *spheres]
+
+
+def _zoned_frame(scene_context, zoned, features):
+    settings = dict(ENVIRONMENT, OPENGLCONTEXT_INSTANCING='0')
+    with scene_context(_zoned_scene(zoned), size=(160, 120), shaderFeatures=features, environment=settings) as context:
+        for _ in range(3):
+            context.OnDraw(force=1)
+        image = drawn_image(context)
+        program = renderpass.FLAT.shader_program
+        return image, Compiled(dict(program._variants), program.base_variant)  # noqa: SLF001 what the pass compiled for this scene
+
+
+class TestTheLoopsOverAZonesAreAPartOfTheFrame:
+    def test_a_frame_with_an_environment_zone_draws_as_the_full_program_draws_it(self, scene_context):
+        full, _ = _zoned_frame(scene_context, True, 'all')
+        automatic, program = _zoned_frame(scene_context, True, 'auto')
+        identical, worst = _same(full, automatic)
+        assert identical, 'the frames differ by up to %d' % worst
+        assert 'zone-loops' in set().union(*program.variants)
+
+    def test_a_frame_with_none_is_drawn_by_a_program_without_the_loops(self, scene_context):
+        full, _ = _zoned_frame(scene_context, False, 'all')
+        automatic, program = _zoned_frame(scene_context, False, 'auto')
+        identical, worst = _same(full, automatic)
+        assert identical, 'the frames differ by up to %d' % worst
+        assert 'zone-loops' not in set().union(*program.variants)
+        assert 'zone-loops' in program.base.features
+
+    def test_the_zone_changes_the_picture(self, scene_context):
+        assert not np.array_equal(_zoned_frame(scene_context, True, 'all')[0], _zoned_frame(scene_context, False, 'all')[0])
+
+    def test_a_zone_that_scales_the_scenes_environment_draws_with_no_read_of_a_probe_of_its_own(self, scene_context):
+        _image, program = _zoned_frame(scene_context, True, 'auto')
+        assert 'zone-own-probes' not in set().union(*program.variants)
+        assert 'zone-own-probes' in program.base.features
+
+    def test_a_zone_with_a_probe_of_its_own_draws_as_the_full_program_draws_it(self, scene_context):
+        full, _ = _zoned_frame(scene_context, 'probe', 'all')
+        automatic, program = _zoned_frame(scene_context, 'probe', 'auto')
+        identical, worst = _same(full, automatic)
+        assert identical, 'the frames differ by up to %d' % worst
+        assert 'zone-own-probes' in set().union(*program.variants)
+        assert not np.array_equal(full, _zoned_frame(scene_context, True, 'all')[0])
 
 
 class TestAPlainSceneIsDrawnWithTheLeanProgram:
@@ -317,3 +440,50 @@ class TestTheFramesStateReachesEveryProgram:
         automatic = _lit_frame(scene_context, {effect}, 'auto')
         identical, worst = _same(full, automatic)
         assert identical, 'the frames differ by up to %d' % worst
+
+
+def _blended_looks():
+    """Blended materials as the opaque set has them: a program of parts for each kind"""
+    def look(**material):
+        return Appearance(material=PhysicalMaterial(transparency=0.4, **material))
+    return {
+        'plain': look(baseColor=(0.7, 0.6, 0.5)),
+        'clearcoat': look(baseColor=(0.2, 0.7, 0.2), clearcoat=0.9),
+        'sheen': look(baseColor=(0.6, 0.1, 0.2), sheenColor=(0.8, 0.8, 0.8), sheenRoughness=0.4),
+        'maps': look(baseColor=(0.2, 0.2, 0.8), clearcoat=0.5, clearcoatTexture=_texture()),
+        'iridescent': look(baseColor=(0.8, 0.8, 0.9), metallic=0.8, roughness=0.2, iridescence=1.0),
+    }
+
+
+def _blended_scene(names):
+    looks = _blended_looks()
+    shapes = []
+    for index, name in enumerate(names):
+        place = (-2.0 + 0.9 * (index % 5), -1.0 + 0.6 * (index // 5), -0.15 * index)
+        shapes.append(basenodes.Shape(geometry=_quad(x=place[0], y=place[1], z=place[2], half=0.7), appearance=looks[name]))
+    return shapes
+
+
+class TestBlendedShapesAreDrawnByTheProgramOfTheirParts:
+    NAMES = ['plain', 'clearcoat', 'sheen', 'maps', 'iridescent'] * 2
+
+    def _drawn(self, scene_context, features, records):
+        settings = dict(ENVIRONMENT, OPENGLCONTEXT_INSTANCING='0', OPENGLCONTEXT_OIT='0')
+        with scene_context(_blended_scene(self.NAMES), size=(160, 120), shaderFeatures=features, shapeRecords=records,
+                           environment=settings) as context:
+            for _ in range(4):
+                context.OnDraw(force=1)
+            program = renderpass.FLAT.shader_program
+            return drawn_image(context), Compiled(dict(program._variants), program.base_variant)  # noqa: SLF001 what the pass compiled for this scene
+
+    @pytest.mark.parametrize('records', [True, False], ids=['from_records', 'through_render'])
+    def test_each_blended_material_is_drawn_as_the_full_program_draws_it(self, scene_context, records):
+        full, _ = self._drawn(scene_context, 'all', records)
+        automatic, program = self._drawn(scene_context, 'auto', records)
+        identical, worst = _same(full, automatic)
+        assert identical, 'the frames differ by up to %d' % worst
+        assert len(program.variants) >= 3
+
+    def test_the_picture_is_not_empty(self, scene_context):
+        image, _ = self._drawn(scene_context, 'auto', True)
+        assert image[..., :3].max() > 40

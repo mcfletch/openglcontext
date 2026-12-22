@@ -232,6 +232,9 @@ them. A ``Physics`` made without a context has no scene to wait for and
 starts at its first moving body. Scenery added to the scene later joins a
 world that is already running, in the frame its cooking ends.
 
+A level-of-detail node (``LOD``, or a glTF node with ``MSFT_lod``) collides as
+its finest level at every distance.
+
 A shape is left out when it
 
 - sits in an X3D ``Collision`` group that is not enabled,

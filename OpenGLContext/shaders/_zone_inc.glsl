@@ -15,7 +15,20 @@
 #define MAX_ZONE_LAYERS 4
 #endif
 
+// A program compiled without the zone-loops part draws no zone: every draw has zoneLayers of 0.
+// A program compiled without the zone-own-probes part reads every zone's environment from the scene's probe, at the
+// zone's intensity.
+#ifndef USE_ZONE_OWN_PROBES
+#define USE_ZONE_OWN_PROBES 1
+#endif
+#ifndef USE_ZONE_LOOPS
+#define USE_ZONE_LOOPS 1
+#endif
+#if USE_ZONE_LOOPS
 uniform int zoneLayers;                      // how many of the arrays are in use
+#else
+#define zoneLayers 0
+#endif
 uniform int zoneKind[MAX_ZONE_LAYERS];       // 0 whole, 1 box, 2 sphere, 3 ellipsoid,
                                              // 4 capsule, 5 cylinder
 uniform mat4 zoneToLocal[MAX_ZONE_LAYERS];   // world -> the shape's rigid frame
@@ -30,10 +43,17 @@ uniform vec4 zoneCapture[MAX_ZONE_LAYERS];   // where the layer's probe was capt
 // layer read from a probe of its own; and the share read from the scene's
 // probe, which gathers the uncovered remainder and every layer that uses the
 // scene's environment. zoneAll is the two together, for a path that has only
-// the scene's environment to read.
-float zoneShare[MAX_ZONE_LAYERS];
+// the scene's environment to read. zoneOwn is the sum of the layers' own
+// shares, and bit i of zoneOwnBits is set where zoneShare[i] holds one: a
+// layer without the bit has no share and zoneShare[i] is not read for it.
+#if MAX_ZONE_LAYERS != 4
+#error the shares of the zone layers are the four components of one vector
+#endif
+vec4 zoneShare;
 float zoneScene = 1.0;
 float zoneAll = 1.0;
+float zoneOwn = 0.0;
+int zoneOwnBits = 0;
 
 float zoneDistance(int i, vec3 p) {
     vec4 s = zoneShape[i];
@@ -123,13 +143,14 @@ float zoneWeight(int i, vec3 world) {
 void zoneShares(vec3 world, bool probes) {
     zoneScene = 1.0;
     zoneAll = 1.0;
+    zoneOwn = 0.0;
+    zoneOwnBits = 0;
     if (zoneLayers <= 0) return;
     float left = 1.0;
     float scene = 0.0;
     float own = 0.0;
-    for (int i = MAX_ZONE_LAYERS - 1; i >= 0; --i) {
-        zoneShare[i] = 0.0;
-        if (i >= zoneLayers) continue;
+    // From the top layer down.
+    for (int i = zoneLayers - 1; i >= 0; --i) {
         float share = zoneWeight(i, world) * left;
         left -= share;
         vec4 light = zoneLight[i];
@@ -139,11 +160,13 @@ void zoneShares(vec3 world, bool probes) {
         }
         if (light.z < -0.5 || !probes) {
             scene += scaled;
-        } else {
+        } else if (scaled > 0.0) {
             zoneShare[i] = scaled;
+            zoneOwnBits |= 1 << i;
             own += scaled;
         }
     }
     zoneScene = scene + left;
     zoneAll = zoneScene + own;
+    zoneOwn = own;
 }

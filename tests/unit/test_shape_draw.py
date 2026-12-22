@@ -4,7 +4,6 @@ The record (:mod:`OpenGLContext.passes.shapedraw`) is held while nothing it was 
 and replayed by the lit pass. These tests hold it to the picture ``Shape.Render`` draws, to
 every input it is made from, to what a still frame asks of GL and to what a shape costs.
 """
-import sys
 import numpy as np
 import pytest
 
@@ -14,7 +13,7 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.memo import check_memo_inputs
-from OpenGLContext.testing.scaling import check_scaling
+from OpenGLContext.testing.scaling import check_scaling, python_calls
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.testing.stillframe import counting_gl
 from tests.unit.frame_costs import counting
@@ -131,6 +130,32 @@ def test_shapes_the_record_does_not_take_are_drawn_among_those_it_does(monkeypat
     assert len(asked) == 1
 
 
+def _zoned_row():
+    """Six spheres in a row, the three on the left inside a zone that dims the environment"""
+    row = [_placed(index * 0.9 - 3, 0, -6, basenodes.Shape(
+        geometry=basenodes.Sphere(radius=0.4), appearance=_look((index / 6.0, 0.5, 0.5)))) for index in range(6)]
+    zone = basenodes.Transform(translation=(-2.1, 0, -6), children=[
+        basenodes.Zone(size=(3.0, 3.0, 3.0), blend=0.0, settings=[basenodes.ZoneEnvironment(intensity=0.1)])])
+    return [basenodes.DirectionalLight(direction=(-0.4, -1, -0.5), intensity=1.4), *row, zone]
+
+
+def test_a_frame_with_a_zone_draws_the_shapes_from_records(monkeypatch):
+    """A zone is an object's own state, set before its draw, so it does not send every shape through ``Shape.Render``"""
+    with scene_context(_zoned_row(), size=(96, 96), instancing=False) as context:
+        context.OnDraw(force=1)
+        asked = counting(monkeypatch, Shape, 'Render')
+        context.OnDraw(force=1)
+        assert not asked
+
+
+def test_a_frame_with_a_zone_is_drawn_as_it_is_without_records():
+    with scene_context(_zoned_row(), size=(160, 120), instancing=False) as context:
+        slow = _frame(context, False)
+        fast = _frame(context, True)
+    assert slow.std() > 5
+    assert np.array_equal(slow, fast)
+
+
 def _mirror_room():
     from tests.unit import webgpu_mirror_scenes as mirrors
     return mirrors.a_mirror_on_the_wall()
@@ -231,22 +256,6 @@ def test_a_still_frame_of_unique_shapes_makes_nothing_and_draws_each_once():
                 or calls['glCompileShader'] or calls['glTexImage2D'])
 
 
-def _python_calls(work):
-    """How many Python functions ``work`` calls"""
-    count = [0]
-
-    def profile(_frame, event, _argument):
-        if event == 'call':
-            count[0] += 1
-
-    sys.setprofile(profile)
-    try:
-        work()
-    finally:
-        sys.setprofile(None)
-    return count[0]
-
-
 def test_a_shape_costs_a_bounded_number_of_python_calls_a_frame():
     sizes = {}
 
@@ -258,7 +267,7 @@ def test_a_shape_costs_a_bounded_number_of_python_calls_a_frame():
             context.OnDraw(force=1)
 
         def work():
-            sizes[n] = _python_calls(lambda: context.OnDraw(force=1))
+            sizes[n] = python_calls(lambda: context.OnDraw(force=1))
             return sizes[n]
         return work
 

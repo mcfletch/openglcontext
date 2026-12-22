@@ -59,6 +59,14 @@ def test_closing_the_context_ends_the_thread(make):
     assert not uploads.thread.is_alive()
 
 
+def test_a_window_released_on_its_own_ends_the_thread_first(make):
+    """A main loop that ends releases the window with no word to the context: the thread's names go to the window while it is there."""
+    context = make(backgroundUploads=True)
+    uploads = context.uploadThread()
+    context.windowsystem.release()
+    assert not uploads.thread.is_alive()
+
+
 def test_a_window_system_that_cannot_share_gives_none(make, monkeypatch):
     context = make(backgroundUploads=True)
     monkeypatch.setattr(context.windowsystem, 'sharedContext', lambda: None)

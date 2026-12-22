@@ -5,7 +5,7 @@ import pytest
 from OpenGLContext.passes import webgpuscene
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
 from tests.unit import webgpu_lod_scenes as scenes
 
 SIZE = (48, 48)
@@ -38,6 +38,7 @@ def frames(children, edits, count=3, **definition):
                 edit()
             for _ in range(count):
                 image = drawn_image(context)
+            image = settled_image(context)
             found.append(centre(image))
     return found
 
@@ -48,6 +49,20 @@ def is_red(pixel):
 
 def is_green(pixel):
     return pixel[1] > pixel[0] + 40 and pixel[1] > pixel[2] + 40
+
+
+def is_blue(pixel):
+    return pixel[2] > pixel[0] + 40 and pixel[2] > pixel[1] + 40
+
+
+@pytest.mark.usefixtures('webgpu_is_available')
+class TestAFrameDrawnSmallerThanTheWindow:
+    def test_a_coverage_node_draws_the_coarser_level_its_fewer_pixels_ask_for(self):
+        def chosen(scale):
+            node = basenodes.ScreenCoverageLOD(level=scenes.levels(), screenCoverage=[0.25, 0.15, 0.0], radius=1.0)
+            return frames([scenes.seen_from(5.0), scenes.sun(), node], [None], temporalAA='taau', renderScale=scale)[0]
+        full, half, quarter = chosen(1.0), chosen(0.5), chosen(0.25)
+        assert is_red(full) and is_green(half) and is_blue(quarter), (full, half, quarter)
 
 
 @pytest.mark.usefixtures('webgpu_is_available')
@@ -61,8 +76,7 @@ class TestWhatEditingDoes:
     def test_a_camera_that_moves_changes_the_level(self):
         node = basenodes.LOD(level=scenes.levels(), range=[10.0, 20.0])
         with scene_context([scenes.seen_from(5.0), scenes.sun(), node], size=SIZE, api='webgpu', ibl='off', tessellationLOD=False) as context:
-            for _ in range(3):
-                near = centre(drawn_image(context))
+            near = centre(settled_image(context))
             platform = context.getViewPlatform()
             platform.position = (0, 0.5, 14.0)
             for _ in range(3):
@@ -91,34 +105,45 @@ class TestWhatEditingDoes:
         (found,) = frames([scenes.seen_from(5.0), scenes.sun(), node], [None])
         assert is_red(found)
 
-    def test_a_frame_that_changes_a_level_walks_the_scene_again_once(self):
+    def test_each_level_is_drawn_once_before_the_node_chooses_by_distance(self):
+        node = basenodes.LOD(level=scenes.levels(), range=[10.0, 20.0])
+        seen = []
+        with scene_context([scenes.seen_from(5.0), scenes.sun(), node], size=SIZE, api='webgpu', ibl='off', tessellationLOD=False) as context:
+            while len(seen) < 3 or context.shapesPreparing():
+                seen.append(centre(drawn_image(context)))
+                assert len(seen) < 60
+            final = centre(drawn_image(context))
+        assert [is_red(each) for each in seen[:3]] == [True, False, False] and is_green(seen[1]) and not is_red(seen[2])
+        assert is_red(final), 'then the level its distance names'
+
+    def test_a_frame_that_changes_a_level_walks_what_holds_the_node_again_once(self):
         node = basenodes.LOD(level=scenes.levels(), range=[10.0, 20.0])
         with scene_context([scenes.seen_from(5.0), scenes.sun(), node], size=SIZE, api='webgpu', ibl='off') as context:
-            drawn_image(context)
+            settled_image(context)
             walks = []
-            real = webgpuscene._structure
-            webgpuscene._structure = lambda *arguments, **named: walks.append(1) or real(*arguments, **named)
+            real = webgpuscene._walk_part
+            webgpuscene._walk_part = lambda *arguments, **named: walks.append(1) or real(*arguments, **named)
             try:
                 context.getViewPlatform().position = (0, 0.5, 14.0)
                 drawn_image(context)
             finally:
-                webgpuscene._structure = real
+                webgpuscene._walk_part = real
         assert walks == [1]
 
     def test_a_frame_that_changes_no_level_does_not_walk_the_scene(self):
         node = basenodes.LOD(level=scenes.levels(), range=[10.0, 20.0])
         with scene_context([scenes.seen_from(5.0), scenes.sun(), node], size=SIZE, api='webgpu', ibl='off') as context:
-            drawn_image(context)
+            settled_image(context)
             walks = []
-            real = webgpuscene._structure
+            real = webgpuscene._walk_part
 
             def counting(*arguments, **named):
                 walks.append(1)
                 return real(*arguments, **named)
 
-            webgpuscene._structure = counting
+            webgpuscene._walk_part = counting
             try:
                 drawn_image(context)
             finally:
-                webgpuscene._structure = real
+                webgpuscene._walk_part = real
         assert walks == []

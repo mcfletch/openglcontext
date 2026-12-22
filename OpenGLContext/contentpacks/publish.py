@@ -283,6 +283,9 @@ class Release:
     pictures as one zip, released under a tag of its own. ``store`` opens the
     store ``--install`` writes into, ``ContentStore(namespace)`` if not given.
     ``arguments`` adds options of the application's own to the parser.
+    ``register`` has ``--install`` add the registry it wrote to the store, for
+    content whose consumers do not ship that registry
+    (:meth:`~OpenGLContext.contentpacks.store.ContentStore.add_registry`).
     """
     namespace: str
     url: str
@@ -297,6 +300,7 @@ class Release:
     bundle: bool = False
     store: Callable[[], ContentStore] | None = None
     arguments: Callable[[argparse.ArgumentParser], None] | None = None
+    register: bool = False
 
     def open_store(self) -> ContentStore:
         """The store ``--install`` writes into."""
@@ -555,6 +559,8 @@ def _install_built(release: Release, registry: str,
         for pack in catalog.with_needed(chosen, packs):
             where = install(pack, store, into, within=chosen, replace=replace)
             print('  %-28s %s' % (pack.key, os.path.relpath(where, store.root)))
+    if release.register:
+        print('  registry %s' % os.path.relpath(store.add_registry(registry, release.namespace), store.root))
 
 
 #: What ``gh release view`` prints, lower-cased, for a tag with no release.

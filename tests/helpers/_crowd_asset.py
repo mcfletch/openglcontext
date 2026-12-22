@@ -44,7 +44,7 @@ def _skeleton(joints):
 
 
 def crowd_character_glb(joints=57, vertices=4096, clips=23, keys=21,
-                        moving=8, seed=11, interpolation='LINEAR'):
+                        moving=8, seed=11, interpolation='LINEAR', spine=2.0, still=True):
     """A rig of ``joints`` bones, ``vertices`` skinned vertices and ``clips`` clips.
 
     Each clip carries a channel per joint per path, as an exported one does,
@@ -55,6 +55,10 @@ def crowd_character_glb(joints=57, vertices=4096, clips=23, keys=21,
     ``LINEAR`` as a baked export writes them, or ``CUBICSPLINE``, which stores
     an in-tangent and an out-tangent either side of each value and is what a
     curve authored rather than baked exports as.
+
+    ``spine`` is the height of the spine at rest, which a build of other
+    proportions differs in.  Without ``still`` a clip has the channels of its
+    moving joints alone, and the other joints are held at rest.
     """
     rng = np.random.default_rng(seed)
     children, parents = _skeleton(joints)
@@ -117,7 +121,7 @@ def crowd_character_glb(joints=57, vertices=4096, clips=23, keys=21,
             arrays, accessors,
             np.tile(np.array([0, 0, 0, 1], dtype='<f4'), (2, 1)), 'VEC4')
         for path, output in (('translation', still_translation),
-                             ('scale', still_scale), ('rotation', still_rotation)):
+                             ('scale', still_scale), ('rotation', still_rotation)) if still else ():
             for joint in range(joints):
                 samplers.append(AnimationSampler(input=6, output=output,
                                                  interpolation='STEP'))
@@ -156,7 +160,7 @@ def crowd_character_glb(joints=57, vertices=4096, clips=23, keys=21,
     g.scene = 0
     g.scenes = [Scene(nodes=[0, joints])]
     g.nodes = [Node(name='joint%03d' % i, children=list(children[i]) or None,
-                    translation=[0.0, 2.0 / max(1, joints), 0.0])
+                    translation=[0.0, spine / max(1, joints), 0.0])
                for i in range(joints)]
     g.nodes.append(Node(name='Body', mesh=0, skin=0))
     g.meshes = [Mesh(primitives=[Primitive(

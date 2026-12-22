@@ -212,8 +212,9 @@ def _blades(count: int, rings: int, seed: int = 31) -> Any:
                       + facing * lean * t * t + np.array([0.0, height * t, 0.0]))
             half = 0.03 * (1.0 - t) + 0.002
             for side, u in ((-1.0, 0.0), (1.0, 1.0)):
-                positions.append(tuple(centre + across * half * side))
-                normals.append(tuple(facing))
+                x, y, z = centre + across * half * side
+                positions.append((float(x), float(y), float(z)))
+                normals.append((float(facing[0]), float(facing[1]), float(facing[2])))
                 texcoords.append((u, 1.0 - t))
         for ring in range(rings - 1):
             a = base + 2 * ring

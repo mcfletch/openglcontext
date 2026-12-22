@@ -13,7 +13,7 @@ from OpenGLContext.passes import _flat, instancing
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.memo import check_memo_inputs
-from OpenGLContext.testing.scaling import check_scaling
+from OpenGLContext.testing.scaling import check_scaling, python_calls
 
 
 # -- the box test from world space --------------------------------------------------------
@@ -213,20 +213,9 @@ def test_the_stack_costs_no_python_call_for_each_shape(scene_context):
         ticks = [0]
 
         def work():
-            import sys
-            calls = [0]
-
-            def profile(_frame, event, _argument):
-                if event == 'call':
-                    calls[0] += 1
             ticks[0] += 1
             context.getViewPlatform().position = (0.1 + 0.01 * ticks[0], 0.3, 4)
-            sys.setprofile(profile)
-            try:
-                context.OnDraw(force=1)
-            finally:
-                sys.setprofile(None)
-            return calls[0]
+            return python_calls(lambda: context.OnDraw(force=1))
         return work
     prepare.managers = []
     try:

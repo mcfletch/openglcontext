@@ -29,6 +29,7 @@ from vrml.x3d import nodes as x3d
 from OpenGLContext import renderoptions
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph import vertexsemantics
+from OpenGLContext.scenegraph.skinstate import SKIN_STATE
 from OpenGLContext.multiview.strategy import draw_arrays, draw_elements, drawn_primitive
 from OpenGLContext.passes.instancing import reset_cull_state, set_cull_state
 from OpenGLContext.scenegraph.geometryarrays import (
@@ -419,6 +420,8 @@ class PBRMesh(x3d.X3DGeometryNode):
     _joint_bound_cache: Any = None
     #: Whether a compute shader owns this mesh's palette range.
     _skin_from_gpu: bool = False
+    #: The mesh's slot in :data:`~OpenGLContext.scenegraph.skinstate.SKIN_STATE`, claimed by :attr:`skin_slot`; -1 before.
+    _skin_slot: int = -1
     #: A mesh whose joint palette this one shares -- a figure's coarse level
     #: reading the range its fine level holds, since both are posed alike.
     _palette_peer: Any = None
@@ -442,6 +445,11 @@ class PBRMesh(x3d.X3DGeometryNode):
     #: frame advances rather than something authored, so it is an attribute
     #: and not a field.
     wave_time: float = 0.0
+
+    #: The metres between the vertices of the mesh that carries :attr:`waveStyle`'s swell, which the wave is drawn to the limit of: a wave
+    #: with fewer than four vertices to a wavelength fades out, and one with fewer than two is not drawn
+    #: (:func:`~OpenGLContext.scenegraph.water.spectrum.carried`). 0 draws every wave.
+    wave_spacing: float = 0.0
 
     @property
     def appearance(self) -> Any:
@@ -764,6 +772,7 @@ class PBRMesh(x3d.X3DGeometryNode):
             return
         self._skin_matrices = np.ascontiguousarray(matrices, dtype=np.float64)
         self._skin_version += 1
+        SKIN_STATE.posed(self, self._skin_slot, self._skin_version)
         if self.skin_on_gpu:
             self._volume = None
             return
@@ -947,6 +956,11 @@ class PBRMesh(x3d.X3DGeometryNode):
             else:
                 self._volume = boundingvolume.AABoundingBox.fromPoints(self.positions)
         return self._volume
+
+    def adopt_bounding_volume(self, positions: Any, volume: Any) -> None:
+        """Keep ``volume``, measured from ``positions`` on another thread, as the mesh's bounds where it has none and its positions are still those."""
+        if self._volume is None and self.positions is positions:
+            self._volume = volume
 
     def bounded_by_joints(self) -> bool:
         """Whether the joints alone place the vertices (no morph, surface deformer or simulation moves them as well), so that the pose bounds the mesh (:meth:`posed_extent`)."""
@@ -1263,6 +1277,29 @@ class PBRMesh(x3d.X3DGeometryNode):
         gpu.draw(mode)
         return True
 
+    def instance_slot(self, mode: Any) -> Any:
+        """Where this mesh is in a mesh pool when an instanced run can draw it from there with others' instances; None where it needs :meth:`instanceGPU`
+
+        Only a static mesh in a context that has ``meshPool`` on, with nothing that is told of it at each draw:
+        no skin, wave, generated texture coordinates or fog depths.
+        """
+        if (not self.static or self.skin_joints is not None or self.waveStyle or self.fog_depths is not None
+                or getattr(self, 'texGen', None) is not None or self.positions is None or not len(self.positions)
+                or not renderoptions.flag(mode, 'meshPool', renderoptions.env_flag('OPENGLCONTEXT_MESH_POOL', False))):
+            return None
+        slot = getattr(self._gpu(mode), 'slot', None)
+        return slot if slot is not None and slot.pool.vao is not None else None
+
+    def depth_slot(self, mode: Any) -> Any:
+        """Where this mesh is in a mesh pool when a shadow pass can draw it from there with others; None where it needs :meth:`depthDraw`
+
+        A mesh posed by a skeleton or moved as water is not drawn from a pool.
+        """
+        if self.skin_joints is not None or getattr(self, 'waveStyle', None) or self.positions is None or not len(self.positions):
+            return None
+        slot = getattr(self._gpu(mode), 'slot', None)
+        return slot if slot is not None and slot.pool.vao is not None else None
+
     def _render_legacy(self, mode: Any, textured: bool = False) -> int:
         """Draw through the fixed-function pipeline, from client-side arrays.
 
@@ -1362,22 +1399,33 @@ class PBRMesh(x3d.X3DGeometryNode):
                 palette.write(base, matrices)
         return int(base)
 
-    def skin_from_gpu(self, mode: Any, joints: int) -> Optional[int]:
+    def skin_from_gpu(self, mode: Any, joints: int, palette: Any = None) -> Optional[int]:
         """Reserve this mesh's palette range for a compute shader to fill.
 
         The joint matrices then live only on the GPU: nothing is uploaded for
         this mesh and nothing is read back. Returns where its range starts, or
         None where there is no palette to reserve from. ``mode`` is the context
-        or a render mode of it, on any API.
+        or a render mode of it, on any API; ``palette`` is its palette
+        (:func:`~OpenGLContext.scenegraph.skinning.ranges_for`) where the caller has
+        asked for it once for many meshes.
         """
         if not self.skin_on_gpu:
             return None
-        from OpenGLContext.scenegraph.skinning import ranges_for
-        palette = ranges_for(mode)
         if palette is None:
-            return None
+            from OpenGLContext.scenegraph.skinning import ranges_for
+            palette = ranges_for(mode)
+            if palette is None:
+                return None
         self._skin_from_gpu = True
-        return palette.reserve(self, joints)
+        SKIN_STATE.computing(self, self._skin_slot, True)
+        return int(palette.reserve(self, joints))
+
+    @property
+    def skin_slot(self) -> int:
+        """The mesh's slot in :data:`~OpenGLContext.scenegraph.skinstate.SKIN_STATE`, which holds its :attr:`skin_version` and :attr:`skin_is_computed` as arrays; claimed at the first ask."""
+        if not SKIN_STATE.owns(self._skin_slot, self):
+            self._skin_slot = SKIN_STATE.claim(self)
+        return self._skin_slot
 
     @property
     def skin_is_computed(self) -> bool:
@@ -1391,6 +1439,7 @@ class PBRMesh(x3d.X3DGeometryNode):
         gives it, as a figure posed on its own does.
         """
         self._skin_from_gpu = False
+        SKIN_STATE.computing(self, self._skin_slot, False)
         self._uploaded_skin_version = -1
 
     def skin_claim(self, mode: Any) -> Optional[tuple]:

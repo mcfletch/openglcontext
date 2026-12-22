@@ -141,6 +141,34 @@ class TestOnTheDevice:
         _pass, without, _atlas, _found = drawn(scenes.a_mirror_on_the_wall(), planarReflections=False)
         assert np.abs(with_mirror - without).max() > 40
 
+    def test_a_mirror_that_is_a_closed_slab_reflects_as_a_sheet_does(self):
+        _pass, sheet, _atlas, _found = drawn(scenes.a_mirror_on_the_wall())
+        _pass, slab, _atlas, found = drawn(scenes.a_slab_mirror_on_the_wall())
+        _pass, without, _atlas, _found = drawn(scenes.a_slab_mirror_on_the_wall(), planarReflections=False)
+        assert found == 1
+        assert np.abs(slab - without).max() > 40
+        assert np.abs(slab - sheet).mean() < 0.25 * np.abs(sheet - without).mean()
+
+    def test_a_material_made_a_mirror_after_its_first_frames_reflects(self):
+        from OpenGLContext.scenegraph.reflector import PlanarReflector
+
+        _pass, mirrored, _atlas, _found = drawn(scenes.a_mirror_on_the_wall())
+        children = scenes.a_mirror_on_the_wall()
+        material = children[-1].children[0].appearance.material
+        material.reflector = None
+        with scene_context(children, size=SIZE, api='webgpu', ibl='full', reflectionViews=4) as context:
+            for _ in range(2):
+                drawn_image(context)
+            material.reflector = PlanarReflector(interval=1)
+            for _ in range(3):
+                image = drawn_image(context).astype(int)
+        assert np.abs(image - mirrored).max() <= 8
+
+    def test_with_image_based_light_off_the_reflection_is_in_the_picture(self):
+        _pass, with_mirror, _atlas, _found = drawn(scenes.a_mirror_on_the_wall(), ibl='off')
+        _pass, without, _atlas, _found = drawn(scenes.a_mirror_on_the_wall(), ibl='off', planarReflections=False)
+        assert np.abs(with_mirror - without).max() > 40
+
     def test_with_planar_reflections_off_no_view_is_drawn(self):
         pass_, _image, atlas, found = drawn(scenes.a_mirror_on_the_wall(), planarReflections=False)
         assert atlas is None and found == 0
@@ -275,3 +303,13 @@ class TestTheMillisecondBudget:
         pass_ = self.run(reflectionMilliseconds=10000.0)
         assert pass_._mirror_timer.reading >= 1
         assert pass_._mirror_planner.schedule.time_scale == 1.0
+
+
+def test_the_mirrors_of_an_upscaled_frame_are_drawn_at_the_size_it_is_rendered_at():
+    from OpenGLContext.passes.reflectionatlas import atlas_size
+
+    with scene_context(scenes.a_mirror_on_the_wall(), size=(256, 256), api='webgpu', temporalAA='taau', renderScale=0.5) as context:
+        for _ in range(3):
+            drawn_image(context)
+        atlas = context._webgpuPass._atlas
+        assert atlas is not None and atlas.size == atlas_size(128, 128, 0.5)

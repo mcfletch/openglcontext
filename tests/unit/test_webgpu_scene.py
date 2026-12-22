@@ -9,6 +9,7 @@ import pytest
 
 from OpenGLContext.passes import shadowmath, webgpuscene as scene
 from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 
 
@@ -148,11 +149,28 @@ class TestBlocks:
         assert tuple(head[0][:3]) == pytest.approx((0.2, 0.2, 0.2))
         assert tuple(head[1]) == (1.5, 1.0, 1.0, 1.0)
 
-    def test_more_lights_than_the_shader_holds_are_left_out(self):
-        lights = [scene.LightRecord(kind=1)] * (scene.MAX_LIGHTS + 3)
+    def test_every_light_of_the_frame_is_counted(self):
+        lights = [scene.LightRecord(kind=1)] * 300
         block = scene.pack_frame(np.eye(4), lights, (0, 0, 0), 1.0, 0, True)
         head = np.frombuffer(block[64:96], np.float32).reshape(2, 4)
-        assert head[1][3] == scene.MAX_LIGHTS
+        assert head[1][3] == 300
+
+    def test_a_frame_block_names_no_tiles_until_it_is_told_where_its_lights_are(self):
+        block = scene.pack_frame(np.eye(4), [], (0, 0, 0), 1.0, 0, True)
+        info = np.frombuffer(block, np.uint32, 4, scene.LIGHT_INFO_OFFSET)
+        assert info.tolist() == [0, scene.NO_TILES, 0, 0]
+
+    def test_a_frame_block_is_told_where_its_lights_and_their_tiles_are(self):
+        block = scene.pack_frame(np.eye(4), [], (0, 0, 0), 1.0, 0, True)
+        told = scene.with_light_info(block, 40, 330, 20)
+        assert len(told) == scene.FRAME_BYTES
+        assert np.frombuffer(told, np.uint32, 4, scene.LIGHT_INFO_OFFSET).tolist() == [40, 330, 20, 0]
+        assert told[:scene.LIGHT_INFO_OFFSET] == block[:scene.LIGHT_INFO_OFFSET]
+        assert told[scene.LIGHT_INFO_OFFSET + 16:] == block[scene.LIGHT_INFO_OFFSET + 16:]
+
+    def test_a_light_that_is_sampled_says_so_and_its_source_radius(self):
+        row = np.frombuffer(scene.LightRecord(kind=2, sampled=True, source_radius=0.3).pack(), np.float32).reshape(6, 4)[5]
+        assert row.tolist() == pytest.approx([1.57, 0.785, 1.0, 0.3])
 
 
 class TestLights:
@@ -353,11 +371,52 @@ class TestMaterialMaps:
         from OpenGLContext.scenegraph import texturemapping
 
         block = scene.mapping_bytes(texturemapping.IDENTITY)
-        assert len(block) == scene.MAPPING_BYTES == 336 + 496
+        assert len(block) == scene.MAPPING_BYTES == 336 + 496 + 32
         assert np.frombuffer(block[:4], np.uint32)[0] == 0
         rows = np.frombuffer(block[16:144], np.float32).reshape(8, 4)
         assert rows[0].tolist() == [1.0, 0.0, 0.0, 0.0]
         assert rows[1].tolist() == [0.0, 1.0, 0.0, 0.0]
+
+    def test_the_mapping_block_ends_in_the_point_size_which_a_draw_of_points_sets(self):
+        from OpenGLContext.scenegraph import drawproperties, texturemapping
+
+        block = scene.mapping_bytes(texturemapping.IDENTITY)
+        assert block[-32:] == bytes(32)
+        sized = scene.with_point_size(block, drawproperties.PointSize(8.0, 2.0, 12.0, (0.0, 1.0, 0.0)))
+        assert len(sized) == len(block) and sized[:-32] == block[:-32]
+        assert np.frombuffer(sized[-32:], np.float32).tolist() == [8.0, 2.0, 12.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+
+    @pytest.mark.parametrize('mode, kind, drawn', [
+        ('POINTS', 'point', [0, 1, 2]), ('LINES', 'line', [0, 1]), ('LINE_STRIP', 'line', [0, 1, 1, 2]),
+        ('LINE_LOOP', 'line', [0, 1, 1, 2, 2, 0])])
+    def test_the_lines_or_points_of_a_mesh_are_a_vertex_for_each_end_drawn_with_all_its_attributes(self, mode, kind, drawn):
+        from OpenGLContext.scenegraph import pbrmesh
+
+        positions = np.array([(0, 0, 0), (1, 0, 0), (1, 1, 0)], np.float32)
+        uv = np.array([(0, 0), (0.5, 0), (1, 1)], np.float32)
+        colours = np.array([(1, 0, 0), (0, 1, 0), (0, 0, 1)], np.float32)
+        mesh = pbrmesh.PBRMesh(positions=positions, texcoords=uv, texcoords1=uv[::-1], colors=colours, draw_mode=getattr(pbrmesh, mode))
+        found, arrays = scene.mesh_stream_arrays(mesh)
+        assert found == kind
+        assert arrays.indices.tolist() == list(range(len(drawn)))
+        np.testing.assert_array_equal(arrays.attributes['POSITION'], positions[drawn])
+        np.testing.assert_array_equal(arrays.attributes['NORMAL'], [(0, 0, 1)] * len(drawn))
+        np.testing.assert_array_equal(arrays.attributes['TEXCOORD_0'], uv[drawn])
+        np.testing.assert_array_equal(arrays.attributes['TEXCOORD_1'], uv[::-1][drawn])
+        np.testing.assert_array_equal(arrays.attributes['COLOR_0'][:, :3], colours[drawn])
+        assert 'TANGENT' not in arrays.attributes
+
+    def test_a_mesh_of_points_with_normals_for_some_of_them_faces_every_point_to_z(self):
+        from OpenGLContext.scenegraph import pbrmesh
+
+        mesh = pbrmesh.PBRMesh(positions=np.zeros((2, 3), np.float32), normals=np.array([(1, 0, 0)], np.float32), draw_mode=pbrmesh.POINTS)
+        _kind, arrays = scene.mesh_stream_arrays(mesh)
+        np.testing.assert_array_equal(arrays.attributes['NORMAL'], [(0, 0, 1)] * 2)
+
+    def test_a_mesh_of_triangles_has_no_lines_or_points(self):
+        from OpenGLContext.scenegraph import pbrmesh
+
+        assert scene.mesh_stream_arrays(pbrmesh.PBRMesh(positions=np.zeros((3, 3), np.float32))) is None
 
     def test_the_mapping_block_ends_in_the_glass_which_is_none_by_default(self):
         from OpenGLContext.scenegraph import texturemapping
@@ -566,6 +625,14 @@ class TestInstanceRecords:
         first, second = basenodes.Sphere(radius=1.0), basenodes.Sphere(radius=2.0)
         assert scene.content_key(first, self.arrays_of(first)) != scene.content_key(second, self.arrays_of(second))
 
+    def test_a_mesh_that_says_it_is_unique_has_no_key_and_its_arrays_are_not_digested(self, monkeypatch):
+        import hashlib
+
+        mesh = PBRMesh(positions=np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0)], np.float32), unique=True)
+        arrays = geometry_arrays(mesh)
+        monkeypatch.setattr(hashlib, 'blake2b', lambda *args, **named: pytest.fail('a unique mesh was digested'))
+        assert scene.content_key(mesh, arrays) is None
+
     def test_a_geometry_with_no_key_of_its_own_is_named_by_its_arrays(self):
         class Bare:
             """A geometry that answers no content key."""
@@ -634,6 +701,16 @@ class TestInstanceRecords:
         stack = np.stack([np.eye(4), np.diag([-1.0, 1.0, 1.0, 1.0]), np.diag([-1.0, -1.0, 1.0, 1.0])])
         assert scene.mirrored(stack).tolist() == [False, True, False]
 
+    def test_a_stack_of_random_matrices_is_told_as_numpys_determinant_tells_it(self):
+        generator = np.random.default_rng(11)
+        stack = generator.normal(size=(500, 4, 4))
+        assert scene.mirrored(stack).tolist() == (np.linalg.det(stack[:, :3, :3]) < 0.0).tolist()
+
+    def test_a_matrix_with_no_volume_is_not_a_mirror(self):
+        flat = np.eye(4)
+        flat[1, 1] = 0.0
+        assert scene.mirrored(flat).tolist() == [False]
+
     def test_a_mirror_reverses_the_winding_and_nothing_else_does(self):
         assert scene.turned_front_face('ccw', True) == 'cw'
         assert scene.turned_front_face('cw', True) == 'ccw'
@@ -701,6 +778,20 @@ class TestCasterBoxes:
                           scene.box_corners(np.array([(0, 0, 0), (5, 5, 5)]))])
         placed = scene.world_corners(boxes, [np.eye(4), np.eye(4)])
         assert placed[0].max() == 1 and placed[1].max() == 5
+
+    def test_the_boxes_of_several_groups_are_placed_in_one_stack_as_each_is_placed_alone(self):
+        rng = np.random.default_rng(5)
+        parts = []
+        for count in (1, 3, 1, 2):
+            local = rng.uniform(-2.0, 2.0, (count, 8, 3)) if count > 1 else scene.box_corners(rng.uniform(-1.0, 1.0, (4, 3)))
+            worlds = np.tile(np.eye(4), (count, 1, 1))
+            worlds[:, 3, :3] = rng.uniform(-9.0, 9.0, (count, 3))
+            parts.append((local, worlds))
+        together = scene.world_corners_of(parts)
+        assert [len(each) for each in together] == [1, 3, 1, 2]
+        for placed, (local, worlds) in zip(together, parts, strict=True):
+            assert np.array_equal(placed, scene.world_corners(local, worlds))
+        assert scene.world_corners_of([]) == []
 
     def test_a_cube_face_is_turned_over_in_y_as_well_as_taken_to_the_depth_range(self):
         projection = np.asarray(shadowmath.cube_projection(0.5, 20.0), dtype=np.float64)
@@ -965,3 +1056,240 @@ class TestDocumentLighting:
         assert slots == {1: 0, 2: 1}
         assert len(records) == 3
         assert records[0].ambient == pytest.approx(0.7)
+
+
+class TestLampTable:
+    """The table's rows are those ``light_records`` makes of each lamp's model-view."""
+
+    @staticmethod
+    def lamps():
+        from OpenGLContext.scenegraph import nodepath
+
+        spot = basenodes.SpotLight(location=(0.0, 4.0, 0.0), direction=(0.2, -1.0, 0.1), radius=30.0, cutOffAngle=0.7, beamWidth=0.4)
+        point = basenodes.PointLight(location=(2.0, 1.0, 1.0), color=(0.3, 0.6, 1.0), intensity=4.0, radius=6.0, attenuation=(0.1, 0.0, 1.0))
+        sun = basenodes.DirectionalLight(direction=(-0.3, -1.0, -0.2), intensity=0.4, ambientIntensity=0.2)
+        off = basenodes.PointLight(on=False)
+        free = basenodes.PointLight(location=(-3.0, 2.0, -1.0), radius=float('inf'))
+        turned = basenodes.Transform(rotation=(0, 1, 0, 0.6), scale=(1.5, 1.5, 1.5), translation=(0.5, 0, 0), children=[spot, point, sun])
+        return [(node, nodepath.NodePath([turned, node])) for node in (spot, point, sun)] + [
+            (off, nodepath.NodePath([off])), (free, nodepath.NodePath([free]))]
+
+    @staticmethod
+    def view():
+        turn = np.array([[np.cos(0.4), 0, -np.sin(0.4), 0], [0, 1, 0, 0], [np.sin(0.4), 0, np.cos(0.4), 0], [0, 0, 0, 1]])
+        return turn @ np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [1.0, -2.0, -5.0, 1]])
+
+    def reference(self, lamps, view, headlight):
+        slots = {}
+        records = scene.light_records([(node, path, np.dot(np.asarray(path.transformMatrix()), view)) for node, path in lamps], headlight, slots)
+        return np.frombuffer(b''.join(each.pack() for each in records), np.float32).reshape(-1, 24), slots
+
+    @pytest.mark.parametrize('headlight', [False, True])
+    def test_the_rows_are_the_records_of_each_lamps_model_view(self, headlight):
+        lamps, view = self.lamps(), self.view()
+        rows, slots = scene.LampTable(lambda node: node).rows(lamps, headlight, view)
+        expected, expected_slots = self.reference(lamps, view, headlight)
+        assert slots == expected_slots == {0: 0, 1: 1, 2: 2, 4: 3}
+        assert rows.shape == expected.shape == (5 if headlight else 4, 24)
+        assert np.allclose(rows, expected, rtol=1e-6, atol=1e-6)
+
+    def test_a_lamp_that_moved_is_carried_to_where_it_is_with_no_new_template(self):
+        lamps = self.lamps()
+        made = []
+        table = scene.LampTable(lambda node: made.append(node) or node)
+        view = self.view()
+        before, _slots = table.rows(lamps, False, view)
+        lamps[0][1][0].translation = (5.0, 0.0, 0.0)
+        after, _slots = table.rows(lamps, False, view)
+        expected, _slots = self.reference(lamps, view, False)
+        assert np.allclose(after, expected, rtol=1e-6, atol=1e-6)
+        assert not np.allclose(after[0, 8:11], before[0, 8:11])
+
+    def test_a_field_set_makes_the_lamps_row_again(self):
+        from OpenGLContext.passes import webgpushadow
+
+        lamps, view = self.lamps(), self.view()
+        table = scene.LampTable(webgpushadow.light_token)
+        table.rows(lamps, False, view)
+        lamps[1][0].intensity = 9.0
+        rows, _slots = table.rows(lamps, False, view)
+        assert rows[1, 1] == pytest.approx(9.0)
+
+    def test_a_field_set_on_one_lamp_leaves_the_others_templates(self):
+        from OpenGLContext.passes import webgpushadow
+
+        lamps, view = self.lamps(), self.view()
+        tokens = []
+        table = scene.LampTable(lambda node: tokens.append(node) or webgpushadow.light_token(node))
+        table.rows(lamps, False, view)
+        first = webgpushadow.light_token(lamps[0][0]), webgpushadow.light_token(lamps[2][0])
+        lamps[1][0].intensity = 9.0
+        assert (webgpushadow.light_token(lamps[0][0]), webgpushadow.light_token(lamps[2][0])) == first
+
+    def test_a_frame_in_which_no_lamp_was_set_or_moved_asks_no_lamp_for_its_place(self, monkeypatch):
+        from OpenGLContext.passes import webgpushadow, webgpuwatch
+
+        lamps, view = self.lamps(), self.view()
+        table = scene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
+        first, _slots = table.rows(lamps, False, view)
+        asked = []
+        original = type(lamps[0][1]).transformMatrix
+        monkeypatch.setattr(type(lamps[0][1]), 'transformMatrix', lambda path, *given, **named: asked.append(path) or original(path, *given, **named))
+        again, _slots = table.rows(lamps, False, view)
+        assert asked == [] and np.array_equal(first, again)
+        carried, _slots = table.rows(lamps, True, self.view() @ np.eye(4))
+        assert asked == [] and carried.shape[0] == again.shape[0] + 1
+
+    def test_a_lamp_moved_or_set_or_swapped_gives_the_rows_a_scene_of_it_would(self):
+        from OpenGLContext.passes import webgpushadow, webgpuwatch
+
+        lamps, view = self.lamps(), self.view()
+        table = scene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
+        table.rows(lamps, False, view)
+        lamps[0][1][0].translation = (5.0, 0.0, 0.0)
+        moved, _slots = table.rows(lamps, False, view)
+        assert np.allclose(moved, self.reference(lamps, view, False)[0], rtol=1e-6, atol=1e-6)
+        lamps[1][0].intensity = 9.0
+        set_, _slots = table.rows(lamps, False, view)
+        assert set_[1, 1] == pytest.approx(9.0)
+        fewer, slots = table.rows(lamps[:3], False, view)
+        assert fewer.shape[0] == 3 and slots == {0: 0, 1: 1, 2: 2}
+
+    def test_the_lamps_under_a_transform_that_moves_are_the_only_ones_asked_for_their_places(self, monkeypatch):
+        from OpenGLContext.passes import webgpushadow, webgpuwatch
+
+        lamps, view = self.lamps(), self.view()
+        table = scene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
+        table.rows(lamps, False, view)
+        asked = []
+        original = type(lamps[0][1]).transformMatrix
+        monkeypatch.setattr(type(lamps[0][1]), 'transformMatrix', lambda path, *given, **named: asked.append(path) or original(path, *given, **named))
+        lamps[0][1][0].translation = (5.0, 0.0, 0.0)
+        moved, _slots = table.rows(lamps, False, view)
+        assert len(asked) == 3 and all(each[0] is lamps[0][1][0] for each in asked)
+        asked.clear()
+        monkeypatch.undo()
+        assert np.allclose(moved, self.reference(lamps, view, False)[0], rtol=1e-6, atol=1e-6)
+
+    def test_a_move_after_the_lamps_were_swapped_places_the_lamps_there_are(self):
+        from OpenGLContext.passes import webgpushadow, webgpuwatch
+
+        lamps, view = self.lamps(), self.view()
+        table = scene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
+        table.rows(lamps, False, view)
+        lamps[0][1][0].translation = (5.0, 0.0, 0.0)
+        table.rows(lamps, False, view)
+        fewer = lamps[2:]
+        table.rows(fewer, False, view)
+        fewer[0][1][0].translation = (-4.0, 1.0, 0.0)
+        moved, _slots = table.rows(fewer, False, view)
+        assert np.allclose(moved, self.reference(fewer, view, False)[0], rtol=1e-6, atol=1e-6)
+
+    def test_no_lamps_make_no_rows(self):
+        rows, slots = scene.LampTable(lambda node: node).rows([], True, np.eye(4))
+        assert rows.shape == (1, 24) and not slots
+
+    def test_a_record_is_made_from_its_row(self):
+        record = scene.LightRecord(kind=3, intensity=2.0, color=(0.1, 0.2, 0.3), position=(1.0, 2.0, 3.0), direction=(0.0, -1.0, 0.0),
+                                   attenuation=(1.0, 0.5, 0.25), radius=7.0, attenuation_floor=0.5, light_range=9.0, beam_width=0.4,
+                                   cutoff_angle=0.7, ambient=0.2, sampled=True, source_radius=0.3)
+        again = scene.LightRecord.from_row(np.frombuffer(record.pack(), np.float32))
+        assert np.allclose(np.frombuffer(again.pack(), np.float32), np.frombuffer(record.pack(), np.float32))
+        assert again.sampled and again.kind == 3
+
+    @pytest.mark.parametrize('facing', [False, True])
+    @pytest.mark.parametrize('glowing', [False, True])
+    def test_a_records_flags_are_the_fourth_float_of_its_position(self, facing, glowing):
+        from OpenGLContext.passes import webgpulights
+
+        record = scene.LightRecord(kind=2, facing=facing, glowing=glowing)
+        row = np.frombuffer(record.pack(), np.float32)
+        assert row[webgpulights.FLAGS] == webgpulights.FACES * facing + webgpulights.GLOWS * glowing
+        again = scene.LightRecord.from_row(row)
+        assert (again.facing, again.glowing) == (facing, glowing)
+
+
+class TestInverseOf:
+    @staticmethod
+    def camera(x=1.0, dtype=np.float64):
+        matrix = np.array([[0.0, 1.0, 0.0, 0.0], [-1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 2.0, 0.0], [x, 2.0, 3.0, 1.0]], dtype)
+        return matrix
+
+    @pytest.mark.parametrize('dtype', [np.float64, np.float32])
+    def test_it_is_numpys_inverse_in_the_type_asked(self, dtype):
+        matrix = self.camera(dtype=dtype)
+        made = scene.inverse_of(matrix)
+        assert made.dtype == dtype
+        assert np.array_equal(made, np.linalg.inv(matrix))
+
+    def test_an_equal_matrix_is_inverted_once(self):
+        assert scene.inverse_of(self.camera(5.0)) is scene.inverse_of(self.camera(5.0))
+
+    def test_a_matrix_changed_in_place_has_its_new_inverse(self):
+        matrix = self.camera(6.0)
+        scene.inverse_of(matrix)
+        matrix[3, 0] = 7.0
+        assert np.array_equal(scene.inverse_of(matrix), np.linalg.inv(matrix))
+
+    def test_the_answer_cannot_be_written_to(self):
+        with pytest.raises(ValueError):
+            scene.inverse_of(self.camera(8.0))[0, 0] = 1.0
+
+    def test_a_matrix_with_no_inverse_raises_each_time(self):
+        for _ in range(2):
+            with pytest.raises(np.linalg.LinAlgError):
+                scene.inverse_of(np.zeros((4, 4)))
+
+    def test_no_more_than_the_kept_number_are_held(self):
+        for step in range(3 * scene.KEPT_INVERSES):
+            scene.inverse_of(self.camera(100.0 + step))
+        assert len(scene._INVERSES) <= scene.KEPT_INVERSES
+
+
+class TestIndirectRecords:
+    """The indirect draw records of a frame's multi-draws: each draw's, then the same in the reverse order."""
+
+    @staticmethod
+    def made(sizes, firsts, seed=3):
+        generator = np.random.default_rng(seed)
+        return [generator.integers(0, 1000, size=(size, 5), dtype=np.uint32) for size in sizes], firsts
+
+    @staticmethod
+    def reference(parts, firsts):
+        packed, at, offsets = [], 0, []
+        for records, first in zip(parts, firsts, strict=True):
+            records = records.copy()
+            records[:, 4] += first
+            offsets.append(at)
+            at += 2 * records.nbytes
+            packed.append(records.tobytes())
+            packed.append(records[::-1].tobytes())
+        return b''.join(packed), offsets
+
+    def test_they_are_each_draws_records_then_the_same_reversed_with_their_first_instance_added(self):
+        parts, firsts = self.made([3, 1, 4, 2], [0, 3, 4, 8])
+        data, offsets = scene.indirect_records(parts, firsts)
+        expected, expected_offsets = self.reference(parts, firsts)
+        assert data == expected
+        assert offsets == expected_offsets
+
+    def test_no_draws_are_no_records(self):
+        assert scene.indirect_records([], []) == (b'', [])
+
+    def test_a_second_frame_of_the_same_sizes_is_made_from_its_own_records_and_firsts(self):
+        for seed, firsts in ((3, [0, 3, 4, 8]), (7, [2, 9, 10, 40])):
+            parts, firsts = self.made([3, 1, 4, 2], firsts, seed=seed)
+            data, offsets = scene.indirect_records(parts, firsts)
+            expected, expected_offsets = self.reference(parts, firsts)
+            assert (data, offsets) == (expected, expected_offsets)
+
+    def test_the_offsets_answered_are_the_callers_to_change(self):
+        parts, firsts = self.made([2, 3], [0, 2])
+        scene.indirect_records(parts, firsts)[1].append(99)
+        assert scene.indirect_records(parts, firsts)[1] == [0, 2 * 2 * scene.RECORD_BYTES]
+
+    def test_the_arrays_it_is_given_are_not_changed(self):
+        parts, firsts = self.made([2, 2], [5, 9])
+        before = [each.copy() for each in parts]
+        scene.indirect_records(parts, firsts)
+        assert all(np.array_equal(one, two) for one, two in zip(parts, before, strict=True))

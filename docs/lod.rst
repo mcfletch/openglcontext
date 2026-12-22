@@ -122,6 +122,21 @@ window's *height* that the object's bounding sphere spans. Coverage is
 keeps its detail twice as far away. A narrower field of view has the same
 effect, because both make the model cover more pixels.
 
+A frame drawn smaller than the window (``temporalAA='taau'`` with ``renderScale`` or
+``dynamicResolution`` below 1) has that fraction of the pixels along each axis, so the
+model covers that fraction of the pixels: coverage is divided by the render scale before
+the thresholds are read. At a scale of 0.5 a model that covers 0.4 of the window's height
+chooses its level as one covering 0.2 does at full size. ``LOD`` nodes choose by distance
+alone and are not changed by the scale.
+
+.. _lod-level-detail:
+
+``levelDetail`` (``OPENGLCONTEXT_LEVEL_DETAIL``, 0.05 to 1, default 1) multiplies the coverage a
+``ScreenCoverageLOD`` is chosen by, as the render scale does and together with it. At 0.5 each node takes a
+coarser level where it would have at half the coverage, which is twice the distance, so a frame draws fewer
+triangles and fewer shapes. The last rung of the Vulkan quality ladder sets it to 0.5 in a scene that has
+level-of-detail nodes (:ref:`vulkan-quality-ladder`).
+
 Each level has the coverage at which it takes over, and the values decrease
 from level to level. Level *i* is drawn from its own threshold up to the
 threshold of the level before it. Below the last value, nothing is drawn. To
@@ -175,6 +190,11 @@ again. In the gallery above, with 120
 LOD nodes, choosing costs 0.40 ms a frame with a still camera and 1.20 ms
 without the shortcut. With the camera moving every frame, so the shortcut
 never applies, it costs 0.93 ms.
+
+A level that changes costs the device pass the walk of the top-level node that holds the LOD node, and a patch of the last walk of the scene's
+shapes: the entries of the shapes the frame keeps are kept, those of the shapes that left the walk are dropped, and the shapes that arrived are asked.
+Neither visits the rest of the scene, so a scene of 1,600 shapes in which one cell changes level asks the store about the cell's shapes and
+no others. A frame in which a few shapes differ from the last walk's (up to a quarter of them) is patched; a frame with more is walked in full.
 
 .. _nodes:
 
@@ -373,6 +393,91 @@ time goes before you bake one.
 In the gallery, the largest single cost is shadows, at **1.8 ms of the 4.96**,
 most of it spent gathering the shadow casters. ``--no-shadows`` raises the
 same scene from 202 to 316 frames a second.
+
+.. _lod-cells:
+
+Cells of a built-up area
+------------------------
+
+A city built as one mesh for each material is drawn whole whatever the camera sees of it: a pass cannot leave out the half that is
+behind the camera, and cannot draw the far blocks coarser than the near. ``OpenGLContext.scenegraph.cells.CellLevels`` gathers the
+geometry by square of the ground and by level of detail instead, and ``nodes()`` makes one ``ScreenCoverageLOD`` of each cell:
+
+.. code-block:: python
+
+   from OpenGLContext.scenegraph.cells import CellLevels
+
+   cells = CellLevels(size=40.0, levels=3)             # 40 m squares, three levels, finest first
+   for level, geometry in enumerate(block_at_each_level):
+       cells.add(cells.cell_of(x, z), level, 'wall', geometry)
+   chains = cells.nodes(lambda key, geometry: make_shape(key, geometry), handover=(140.0, 230.0))
+
+Each cell has one shape for each key (a material, a role) at each level, so the pass culls the cell's shapes with the view as it culls
+any static shape (a bounding sphere against the frustum) and draws the level of the chain that suits the cell's distance. The scene
+holds as many shapes as there are cells, levels and keys, and the pass draws the shapes of one level of each cell; shapes of one
+material in different cells share a draw call.
+
+``handover`` gives the distances in metres, one fewer than there are levels, at which the nearest point of a cell stops being drawn at
+one level and is drawn at the next (the middle of the cell where ``from_centre`` is true). ``cull`` is the distance beyond which the last level is not drawn, and the last level is drawn
+however far when it is left out. The distances are stated for a lens of ``field_of_view`` degrees (the engine's default of 45 where
+none is given), and a camera with a narrower lens keeps a level further out, since the cell covers more of the window. Each distance
+becomes the coverage ``radius / (distance * tan(fov / 2))`` of a sphere of the cell's radius at the distance from its middle (the distance plus the
+radius for the nearest point), which is what the node is given in ``screenCoverage``.
+
+Levels that a facade kit builds from the same draws light the same windows at each level
+(:ref:`facades-levels`). The showcase's skyline is built so: 107 cells of 150 blocks, three levels.
+
+.. _lod-columns:
+
+A frame's levels in array expressions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``levelchoice.LevelChoice`` chooses the levels of all of a frame's LOD nodes together where each is a ``LOD`` or a ``ScreenCoverageLOD`` (or a
+subclass that overrides none of their choosing): ``LevelColumns`` holds each node's centre, radius, thresholds, band and number of levels as arrays, made
+again when a field that decides a level is set (``lod.level_generation()``), and a frame works out every node's distance, coverage and level in
+a few array expressions and shows a level only to the nodes whose level it changes.  A frame of 107 ``ScreenCoverageLOD`` nodes asks no node for its
+centre, radius or thresholds.  The levels are those each node chooses alone, with the hysteresis band and the finest level any of several
+viewers asks for.  A set that holds a node of another kind is chosen for node by node, as is every set while ``LevelChoice.columns`` is False and
+while nodes are being warmed.  The device pass counts the signals of the nodes on the LOD nodes' paths (``webgpuwatch.Stamp``) and gives the count to ``choose(motion=)``: a frame whose cameras, field generation and count are those of the frame before asks no path for its matrix and leaves every level as it was.
+
+.. _lod-warm:
+
+Every level made before it is used
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A pass makes what a level draws (its meshes on the device) in the frame that first draws it, and spreads the shapes it makes over the
+frames that follow. A level that a moving camera reaches for the first time then leaves its node empty for the frames until it is
+made. The Vulkan and WebGPU pass shows every level of every LOD node once, in turn, as it finishes making what the level before drew
+(``LevelChoice(warm=True)``), before the node chooses by distance. A scene with LOD nodes draws each of their levels in its first
+frames, and ``context.shapesPreparing()`` counts the levels still to be shown. The warm-up covers the scene the pass is first given: a node
+that is added later (a tile of a streamed world) chooses by distance from its first frame, and its levels are made when they are first drawn: the
+Vulkan pass draws a shape of such a level on its own, outside the static store, until the frame on which the store takes it in (at most
+``HOLD_EVERY`` frames), so the level that comes into view is on screen when the node chooses it. A level that waits more than ``levelchoice.WARM_PATIENCE`` (300) frames for its meshes is left, so a shape that
+cannot be made does not keep a node from choosing. The warm-up makes every level resident, so the device holds the meshes of all the
+levels and not those of the levels in use. A held shape of a level that is not drawn is not in the frame, the ray scene or the lights of
+``emissiveLights``.
+
+.. _lod-rays:
+
+In the ray scene
+~~~~~~~~~~~~~~~~
+
+A frame that traces shadows, reflections, occlusion or bounce light places the shapes it draws in its ray scene, so a node that draws
+different levels from different cameras changes the ray scene as it does, and a level that enters it is placed after its acceleration
+structure is built. Three things hold a ray scene still while the levels change:
+
+- ``Shape.visibleToRays`` false leaves a shape out of the ray scene (an OGLC extension, true by default). A pass without ray queries
+  ignores it. A shape that casts shadows (``castShadow``) and is not visible to rays is drawn into the shadow maps, as a skinned mesh is.
+- ``Shape.shadowByProxy`` true (an OGLC extension, false by default) says that a ``RayProxy`` casts the shape's shadow where the frame traces its
+  shadows, so the shape is left out of that frame's shadow maps. A frame whose shadows are maps draws it into them as it draws any shape that
+  casts. ``CellLevels.nodes(in_rays=False)`` sets it with ``visibleToRays`` false.
+- ``OpenGLContext.scenegraph.rayproxy.RayProxy`` is a group whose shapes are in the ray scene and not in the frame, the shadow maps or the
+  bounds of the scene. A pass without ray queries draws nothing of it. Its shapes keep their materials, so a ray that hits one
+  shades it and a shape that casts casts for traced shadows.
+
+``CellLevels.nodes(..., in_rays=False)`` marks the chains' shapes not visible to rays, and ``CellLevels.ray_proxy(make_shape)`` makes the
+``RayProxy`` of one level (the coarsest by default) of every cell, merged by key. The showcase's blocks are 254,120 triangles in 13 placements of the
+ray scene when it holds the shapes that are drawn, and 47,498 triangles in 11 placements when it holds the proxy.
 
 .. _lod-authoring:
 

@@ -210,3 +210,80 @@ def test_a_clip_plane_cuts_the_particles():
     above = image[height // 2 - 8, width // 2]
     below = image[height // 2 + 8, width // 2]
     assert above[0] > 200 and below[0] < 20, (above, below)
+
+
+class TestAnEmitterSmallOnScreen:
+    """An emitter whose sphere is a few pixels across is stepped on a third of its draws."""
+
+    def test_a_distant_emitter_is_stepped_every_third_frame(self, monkeypatch):
+        from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+        fire = ParticleEmitter(rate=30.0, lifetime=1.0, speed=1.0, size=0.2, prewarm=0.5)
+        steps = []
+        real = fire._advance
+        monkeypatch.setattr(fire, '_advance', lambda *a, **k: (steps.append(1), real(*a, **k))[1])
+        far = basenodes.Transform(translation=(0, 0, -150), children=[fire])
+        view = basenodes.Viewpoint(position=(0, 0.5, 9), fieldOfView=0.9)
+        with scene_context([view, far]) as context:
+            for _ in range(9):
+                context.renderQueue.run()
+                context.OnDraw(force=1)
+        assert 0 < len(steps) < 9
+
+    def test_a_near_emitter_is_stepped_every_frame(self, monkeypatch):
+        from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+        fire = ParticleEmitter(rate=30.0, lifetime=1.0, speed=20.0, size=0.2, prewarm=0.5)
+        steps = []
+        real = fire._advance
+        monkeypatch.setattr(fire, '_advance', lambda *a, **k: (steps.append(1), real(*a, **k))[1])
+        near = basenodes.Transform(translation=(0, 0, 4), children=[fire])
+        view = basenodes.Viewpoint(position=(0, 0.5, 9), fieldOfView=0.9)
+        with scene_context([view, near], size=(256, 256)) as context:
+            for _ in range(9):
+                context.renderQueue.run()
+                context.OnDraw(force=1)
+        assert len(steps) >= 9
+
+
+class TestEmittersOfOneLook:
+    """Emitters that make and move particles alike are stepped and drawn once between them."""
+
+    @staticmethod
+    def flames(count: int, **look):
+        from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+        return [basenodes.Transform(translation=(x * 0.5 - 2.0, 0, 0), children=[
+            ParticleEmitter(rate=30.0, lifetime=1.0, speed=1.0, size=0.2, prewarm=0.5, seed=x, **look)]) for x in range(count)]
+
+    def draws_and_steps(self, monkeypatch, count: int, frames: int = 6, **look):
+        from OpenGLContext.scenegraph import particles
+
+        drawn = []
+        stepped = []
+        real_draw = particles.ParticleRenderer.draw
+        real_advance = particles.ParticleEmitter._advance
+        monkeypatch.setattr(particles.ParticleRenderer, 'draw',
+                            lambda self, rows, look, mode, view: (drawn.append(len(rows)), real_draw(self, rows, look, mode, view))[1])
+        monkeypatch.setattr(particles.ParticleEmitter, '_advance',
+                            lambda self, *a, **k: (stepped.append(1), real_advance(self, *a, **k))[1])
+        view = basenodes.Viewpoint(position=(0, 0.5, 9), fieldOfView=0.9)
+        with scene_context([view] + self.flames(count, **look), size=(256, 256)) as context:
+            for _ in range(frames):
+                context.renderQueue.run()
+                context.OnDraw(force=1)
+        return drawn, stepped
+
+    def test_many_emitters_are_one_draw_a_frame(self, monkeypatch):
+        drawn, stepped = self.draws_and_steps(monkeypatch, 8)
+        assert 1 <= len(drawn) <= 6, drawn
+        assert stepped == []
+
+    def test_two_additive_emitters_are_one_draw_a_frame(self, monkeypatch):
+        drawn, stepped = self.draws_and_steps(monkeypatch, 2, blending='additive')
+        assert 1 <= len(drawn) <= 6, drawn
+        assert stepped == []
+
+    def test_a_few_blended_emitters_are_drawn_each(self, monkeypatch):
+        drawn, stepped = self.draws_and_steps(monkeypatch, 2, blending='alpha')
+        assert len(drawn) >= 6 and stepped

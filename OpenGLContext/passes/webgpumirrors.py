@@ -17,8 +17,8 @@ import numpy as np
 
 from OpenGLContext.passes.reflectionatlas import LEVELS
 from OpenGLContext.passes.reflectiontiles import GUTTER
-from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
+from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.render.device import (
     BindingKind, BindingLayout, Device, Frame, Pipeline, SamplerBinding, ShaderStages, TextureBinding, TextureFormat,
@@ -31,16 +31,6 @@ FORMAT = TextureFormat.RGBA16_FLOAT
 
 #: Bytes of one mirror state, the shader's ``MirrorState``: a matrix and four vectors.
 MIRROR_BYTES = 64 + 4 * 16
-
-_SHADER: Optional[str] = None
-
-
-def shader_source() -> str:
-    """The WGSL of the atlas's passes, read once."""
-    global _SHADER
-    if _SHADER is None:
-        _SHADER = wgsl_source('mirrors.wgsl')
-    return _SHADER
 
 
 def pack_mirror(lookup: Any, levels: float) -> bytes:
@@ -106,7 +96,8 @@ class Atlas:
         if entry not in self._pipelines:
             clearing = entry == 'clear_fragment'
             self._pipelines[entry] = self.device.create_pipeline(pipelines.description(
-                pipelines.OVERWRITE_DEPTH if clearing else PipelineState(), shader=shader_source(), vertex_entry='screen_vertex', fragment_entry=entry,
+                pipelines.OVERWRITE_DEPTH if clearing else PipelineState(),
+                program=slang.module_program(self.device, 'mirrors', vertex='screen_vertex', fragment=entry),
                 bind_groups=() if clearing else (self.READS,), color_format=FORMAT,
                 depth_format=self.depth_format if clearing else None))
         return self._pipelines[entry]

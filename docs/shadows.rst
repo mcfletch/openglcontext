@@ -70,9 +70,13 @@ control them:
    * - ``OPENGLCONTEXT_SHADOW_FAR_INTERVAL=n``
      - frames between draws of each cascade beyond the nearest (default 1: every
        frame the shadows' inputs change); see :ref:`drawing the far cascades less often <shadows-far-interval>`
+   * - ``OPENGLCONTEXT_SHADOW_SOURCE_READS=n``
+     - reads of the shadow map across the source of an area light (a glowing surface's, with ``emissiveLights``), 4 to 32 in fours
+       (default 32). On a 1920x1080 frame filled by one such light, an RTX 3060 Ti takes 4.6 ms at 32 and 3.5 ms at 12; fewer
+       reads leave more grain where a shadow is soft
 
 Each variable sets the default of a ``ContextDefinition`` field
-(``shadows``, ``shadowsSoft``, ``shadowCascades``, ``shadowDistance``, ``shadowFarInterval``), which a settings screen
+(``shadows``, ``shadowsSoft``, ``shadowCascades``, ``shadowDistance``, ``shadowFarInterval``, ``shadowSourceReads``), which a settings screen
 can change while the program runs. See :doc:`environment` and
 :ref:`overlayui-settings`.
 
@@ -132,7 +136,8 @@ with :ref:`OGLC_shadowOnly <shadowonly>`.
 
 Each cascade of a directional light is drawn with the casters whose bounds reach
 that cascade's volume, so a world of many tiles draws the few near the camera
-into the near cascade and the whole of the scene into the far one.
+into the near cascade and the whole of the scene into the far one. A cascade's map is kept for as long as
+the casters that reach it stand still, so a caster that moves in the far slices leaves the nearer cascades' maps as they are.
 
 One Technique per Light Type
 ----------------------------
@@ -174,9 +179,10 @@ start at nothing. The field applies to the camera the slices are fitted to;
 in another view of a :doc:`multi-view <multiview>` window the shadows are not faded.
 
 A cube capture (a zone's environment, a probe of a light-probe grid, a mirror probe) looks in all six directions from a point, and a
-camera's slices cover only its own view. Each capture draws the directional shadows again for itself, as cascades that are
-nested cubes about the capture's point, the farthest reaching the farthest caster (or ``shadowDistance``), and the frame's own
-slices are drawn again after it. A capture's shadows are therefore the same whichever way the camera that asked for it faces.
+camera's slices cover only its own view. Each capture draws the directional shadows for itself, as cascades that are
+nested cubes about the capture's point, the farthest reaching the farthest caster (or ``shadowDistance``). A capture's shadows are
+therefore the same whichever way the camera that asked for it faces. Captures draw their spot maps and cascades into a depth array of
+their own, so the frame's slices are left as they were and are not drawn again for it.
 
 .. _shadows-stable-cascades:
 
@@ -195,8 +201,8 @@ Each cascade is a depth draw of every caster that reaches it, so a scene with th
 draws its casters three times a frame. A directional light draws no cascade in a frame where the
 camera, the casters, the light, the occluders in view and the shadow settings (cascade count and
 distance, map size, bias) are as the frame before left them, and answers the same bindings. A still view,
-a paused game or a menu over a level pays for its shadows once. One caster that moves, or one step of the
-camera, draws every cascade again. ``ContextDefinition.shadowFarInterval``
+a paused game or a menu over a level pays for its shadows once. A cascade is drawn again when a caster that
+reaches it moves, appears, goes or changes pose, and when a step of the camera changes its fit. ``ContextDefinition.shadowFarInterval``
 (``OPENGLCONTEXT_SHADOW_FAR_INTERVAL``) is the number of frames between draws of each cascade
 beyond the nearest, which holds what moves and is seen closely and is drawn every frame. At
 ``1``, the default, every cascade is drawn in every frame whose inputs have changed. Above ``1`` each of the others is fitted
@@ -217,6 +223,11 @@ When the camera moves over casters that do not, the fit and the cull read the po
 for the pool, which is made again when a caster moves, appears or goes. A spot or point map and a
 directional light that draw into the same layer each drop the other's claim on it.
 
+A view's cull tests the pool's boxes, placed in world space once for each caster list, against its frustum, and the casters
+within a point light's radius are found once for each light while the casters and their poses stand. The palette range of each
+skinned mesh is claimed once a frame for the colour pass and every shadow view, so a crowd of figures costs one claim a mesh and
+not one a view.
+
 The WebGPU pass keeps its maps by what each was drawn from. A map is drawn from its light's view and projection,
 the casters (each one's mesh, world matrix and pose, a layer node's own key) and its size; a map whose key is the one
 it was last drawn from is not drawn again, and the frame encodes no depth pass for it. A frame whose lights, casters,
@@ -228,6 +239,17 @@ climbing for the next 600 frames, and no more than two, since a WebGPU device do
 ``OPENGLCONTEXT_SHADOW_CASCADES``) pins the count, up to four, as it does on GL. A skinned caster's pose is part of the key as on GL (``skin_version``). A clipped
 or waving caster, and a layer node that does not say what its draws are made from (``NodeDrawer.shadow_key``), are drawn
 in every frame. ``WebGPUPass.shadow_passes_drawn`` is the number of depth passes the last frame encoded.
+
+A Vulkan frame whose shadows are traced (``rayTracedShadows``, :ref:`vulkan-ray-shadows`) draws maps for the shapes rays do not meet and for no others,
+and keeps them by a narrower key: a point or spot light has maps where one of those shapes is within its range, a map whose frustum holds none is a cleared
+depth that is drawn once, and a map that sees none of the shapes that move is kept while the ones that stand still do not change
+(:ref:`vulkan-traced-maps`). The skinned figures the static store holds are in the ray scene in their pose in such a frame, and in no map
+(:ref:`vulkan-ray-figures`).
+
+A WebGPU or Vulkan frame whose maps hold every caster, and in which no layer node casts, keeps its maps by the same narrower key: a map that sees none of the
+casters that move (the shapes whose world matrix changed in the last 30 frames, the posed figures, lines and points) is kept while the casters that stand still
+do not change. A shape that begins to move leaves the columns of casters that stand still, which are made again once; a shape that has stood still for 30 frames joins
+them again. A map that sees a moving caster is drawn again.
 
 With :doc:`several views <multiview>` in one window, the slices are fitted to
 the active view's camera, and every view reads the same maps. Where the active
@@ -248,6 +270,11 @@ Spot light: a single map
 A spot light lights a cone, which fits inside one shadow map pointed along the
 light's direction. No cascades are needed. Spot shadows can also soften with
 distance (see PCSS below).
+
+The map is drawn from the casters inside the cone, and within the light's ``radius`` where it has one; the
+near and far planes are fitted to those casters. A caster that moves outside the cone leaves the map as it is, and
+one that enters or leaves the cone, or moves or changes pose inside it, draws it again. A cone that holds
+no caster has a cleared map and no depth draw.
 
 A cone wider than 120 degrees (a ``cutOffAngle`` above about 0.95 radians,
 counting a 10% margin) does not fit one map well, and is shadowed with a cube
@@ -275,6 +302,17 @@ memory grows with the square of the resolution. To limit the cost, the
 renderer packs all point lights' cubes into one cube-map array where the
 driver supports it, and limits how many lights cast shadows at once (see
 :ref:`budget`).
+
+.. rst-class:: technical
+
+A point light with a ``radius`` draws the casters inside it, and a face is cut from them: a caster is drawn into the faces
+whose frustum its bounds meet, and a face that sees none is cleared and draws nothing. The casters that are drawn instanced
+(the members of an instance group, a crowd of figures among them) are written into all six faces by one instanced draw per
+group, each instance drawn six times with copy ``i`` written to layer ``i`` by the vertex stage
+(``shadow_depth.vert`` compiled with ``SHADOW_LAYERS``, which needs ``GL_ARB_shader_viewport_layer_array`` or OpenGL 4.6).
+That draw is not cut to a face, so the vertex stage runs on every instance for all six faces. The casters that are not instanced are
+still drawn into each face that sees them. ``ContextDefinition.layeredCubeShadows``
+(``OPENGLCONTEXT_LAYERED_CUBE_SHADOWS``) turns the single draw off. The six faces are read back identical either way.
 
 Shadow Quality
 --------------
@@ -404,10 +442,10 @@ texture, and point-light cubes into a cube-map array where available.
 
 The limit is ``MAX_SHADOW_LIGHTS``, computed by
 ``ShadowCapabilities.max_shadow_lights()`` (``passes/shadowcaps.py``) and
-capped at 4. It is injected into the shader as a ``#define``, together with a
+capped at 8 where the driver has cube-map arrays and at 4 where it has not. It is injected into the shader as a ``#define``, together with a
 ``SHADOW_CUBE_ARRAY`` flag (see :ref:`shader assembly <shader-assembly>`). The
 GLSL is in ``shaders/_shadow_inc.glsl``, shared by ``vrml97_lighting.frag`` and
-``pbr.frag``; its ``resolveShadows()`` loop is unrolled to the compiled limit.
+``pbr.frag``; its ``resolveShadows()`` reads the slots in a loop with cube-map arrays and is unrolled to the four slots without them.
 If a scene has more shadow-casting lights than the limit, only the first ones
 cast shadows.
 
@@ -423,6 +461,12 @@ This works whether casters are drawn one at a time or batched into a single
 instanced draw. In a batch, each instance stores where its own joints start in
 the palette, as in the colour pass. See :doc:`rigged characters <characters>`
 and :doc:`instanced drawing <instancing>`.
+
+A frame claims each figure's range of the palette once, for every map it draws, and writes the poses
+of all the figures it claimed in one call. A figure that has no pose to draw has no range: the batches
+that hold it are drawn in the rest pose, and a batch of posed figures beside it is skinned. The depth
+program's matrix, instancing and wave uniforms are set once for the batches of a map, and its skinning
+uniform where one batch is skinned and the next is not.
 
 .. _shadows-reproducible:
 
@@ -495,7 +539,11 @@ contents kept. On a Radeon 8060S that took the two depth passes of a moving came
 GPU time. A scene with two casting lights, kept far cascades (``shadowFarInterval`` above 1) or an OpenGL ES
 3.0 or 3.1 context (no ``glFramebufferTexture``) clears each layer as it is drawn. The depth textures use hardware
 comparison sampling (``GL_COMPARE_REF_TO_TEXTURE`` / ``GL_LEQUAL``), so the
-sampler does the 2×2 PCF tap and the shader adds only the extra taps. Cascade
+sampler does the 2×2 PCF tap and the shader adds only the extra taps. A hard shadow's
+3×3 kernel is written in loops of constant bounds (``PCF_UNROLL_3X3`` in ``_shadow_inc.glsl``), which a driver unrolls so
+that the nine taps are issued together; the wider kernel of a soft shadow loops over a radius known at run time. The two
+draw the same pixels. Where the driver has cube-map arrays the slots are read in a loop, so that the lit program holds the lookup of a spot, a directional and a point light once and not
+once for each of the slots (``SHADOW_SLOT_LOOP``); a driver without them writes each slot out, since its cube samplers need a literal index. Cascade
 fitting (splitting the view frustum and fitting a light-space box to each
 slice) is GL-free math in ``passes/shadowmath.py``. The per-frame work and the
 adaptive cascade controller are in ``passes/shadowmixin.py``. The VRML97 core

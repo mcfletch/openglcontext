@@ -21,8 +21,14 @@ def quadratic(fixed, variable):
 
 
 class TestThePresets:
-    def test_they_are_the_documented_steps_from_half_size_to_full(self):
-        assert PRESETS == (0.5, 0.588, 0.667, 0.8, 1.0)
+    def test_they_are_the_documented_steps_from_a_quarter_size_to_full(self):
+        assert PRESETS == (0.25, 0.35, 0.5, 0.588, 0.667, 0.8, 1.0)
+
+    def test_the_floor_is_half_size_unless_one_is_given(self):
+        assert DynamicResolution(TARGET).steps == (0.5, 0.588, 0.667, 0.8, 1.0)
+
+    def test_a_floor_of_a_quarter_adds_the_two_steps_below_half_size(self):
+        assert DynamicResolution(TARGET, floor=0.25).steps == PRESETS
 
     def test_it_starts_at_the_largest(self):
         assert DynamicResolution(TARGET).scale == 1.0
@@ -134,6 +140,35 @@ class TestAFrameCostThatDoesNotMove:
         low = controller.scale
         run(controller, quadratic(2.0, 8.0), 400)
         assert controller.scale > low
+
+
+class TestAStepThatCostsMoreThanItIsPredictedTo:
+    """The prediction scales a reading by the ratio of the scales squared; a scene whose cost jumps at one scale makes every climb to it a miss."""
+
+    @staticmethod
+    def cliff(scale):
+        return {0.5: 6.0, 0.588: 7.0, 0.667: 8.0, 0.8: 22.0, 1.0: 30.0}.get(scale, 5.0)
+
+    def moves(self, chosen):
+        return [index for index in range(1, len(chosen)) if chosen[index] != chosen[index - 1]]
+
+    def test_the_climb_into_the_miss_is_tried_less_and_less_often(self):
+        chosen = run(DynamicResolution(TARGET), self.cliff, 20000)
+        into = [index for index in self.moves(chosen) if chosen[index] == 0.8]
+        gaps = [after - before for before, after in zip(into, into[1:])]
+        assert len(into) <= 30
+        assert gaps[1] >= 1.8 * gaps[0] and gaps[-1] >= 12 * gaps[0]
+        assert chosen.count(0.8) < len(chosen) // 20
+
+    def test_a_climb_that_holds_ends_the_waiting(self):
+        controller = DynamicResolution(TARGET, drop_after=2, raise_after=10)
+        run(controller, self.cliff, 400)
+        run(controller, quadratic(2.0, 8.0), 3000)
+        assert controller.scale == 1.0
+        run(controller, lambda scale: 20.0, 2)
+        assert controller.scale < 1.0
+        held = run(controller, lambda scale: 6.0, 10)
+        assert held[-1] > held[0]
 
 
 class TestTheReport:

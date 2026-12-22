@@ -226,7 +226,7 @@ def _frame(monkeypatch, static, prepass='1'):
         shape.geometry.static = static
     with monkeypatch.context() as patched:
         patched.setattr(meshpool.MeshPool, 'draw', counting)
-        with scene_context(scene, size=(96, 96), meshPool=static, environment={
+        with scene_context(scene, size=(96, 96), meshPool=static, drawRuns=False, environment={
                 'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': prepass,
                 'OPENGLCONTEXT_INSTANCING': '0'}) as context:
             for _ in range(3):

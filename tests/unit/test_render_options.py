@@ -69,6 +69,11 @@ class TestLookup:
         definition = ContextDefinition()
         assert renderoptions.flag(FakePass(definition), 'nosuch', True) is True
 
+    def test_an_attribute_that_is_not_a_field_is_not_an_option(self):
+        definition = ContextDefinition()
+        definition.nosuch = False
+        assert renderoptions.flag(FakePass(definition), 'nosuch', True) is True
+
 
 class TestDefaults:
     def test_shadows_are_on_by_default(self):
@@ -414,6 +419,37 @@ class TestACleanRenderingEnvironment:
             # not pytest draws the same pixels whatever it says.  See
             # OpenGLContext.testing.desktopgl.
             'OPENGLCONTEXT_FORBID_DESKTOP_GL',
+            # What the Vulkan device audits of its own use (a violation raised or
+            # logged, where the log goes, the validation features asked for).  A
+            # diagnostic: the frames drawn are the same either way, and a
+            # subprocess that dropped it would audit nothing.
+            'OPENGLCONTEXT_VULKAN_AUDIT',
+            'OPENGLCONTEXT_VULKAN_AUDIT_FILE',
+            'OPENGLCONTEXT_VULKAN_VALIDATION_FEATURES',
+            # Which memory the Vulkan device places its buffers in (a device with
+            # memory of its own, or one that shares the host's).  The frames drawn
+            # are the same either way, and a child of a run that forced the
+            # copies a discrete device makes should make them too.
+            'OPENGLCONTEXT_VULKAN_PLACEMENT',
+            # The memory layout of a discrete card the Vulkan device places its
+            # buffers by on any device.  The frames drawn are the same, and a
+            # child of a run made under it should make the same copies.
+            'OPENGLCONTEXT_VULKAN_MEMORY',
+            # Which workarounds for a driver's faults the Vulkan device records
+            # (forced on or off).  They change the commands a device records and
+            # not the frames it draws, and a child process runs on the driver
+            # its parent did, so it inherits the choice.
+            'OPENGLCONTEXT_VULKAN_QUIRKS',
+            # Whether the device pass keeps its scene targets readable, for the
+            # frame debugger.  A diagnostic: the frame drawn is the same with it.
+            'OPENGLCONTEXT_DEBUG_TARGETS',
+            # Whether garbage is collected at the boundary of a frame.  It moves
+            # when a collection happens and not what any frame holds.
+            'OPENGLCONTEXT_GC_BETWEEN_FRAMES',
+            # Where the linked programs are kept as the driver's binaries.  A
+            # program linked from one draws what it would compiled, and a child
+            # that inherits it reuses what its parent linked (renderoptions.MACHINE).
+            'OPENGLCONTEXT_PROGRAM_CACHE',
             # How a *test* is given a GL context -- a hidden window or a
             # windowless surface.  It decides nothing about the frame: the same
             # profile, the same size, the same pixels either way.  And a run
@@ -453,6 +489,29 @@ class TestACleanRenderingEnvironment:
             # did not inherit it would render on a different device from the run
             # that started it. See OpenGLContext.renderapi.webgpu.device.
             'OPENGLCONTEXT_WEBGPU_ADAPTER',
+            # The same question of a Vulkan context: which device it renders on.
+            # See OpenGLContext.backends.vulkan.device.
+            'OPENGLCONTEXT_VULKAN_ADAPTER',
+            # Whether the static store makes its runs with the native loop or with
+            # NumPy.  The same matrices and records come out of both, and a
+            # subprocess that did not inherit the choice draws the same pixels.
+            # See OpenGLContext.passes.webgpustore.
+            'OPENGLCONTEXT_NATIVE',
+            # Where the Slang compiler is: the same modules whichever process
+            # reads it.  See OpenGLContext.render.slang.
+            'OPENGLCONTEXT_SLANGC',
+            # Where the WGSL translator is: the same shaders whichever process
+            # reads it.  See OpenGLContext.backends.vulkan.shaders.
+            'OPENGLCONTEXT_NAGA',
+            # Where the Parthenon model a demo or a regression tool opens is, for a
+            # checkout that is not beside the parthenon project.  It names a file,
+            # and the frame is the same whichever process reads it.  See
+            # OpenGLContext.loaders.gltf_demos.
+            'OPENGLCONTEXT_PARTHENON',
+            # Whether the Vulkan validation layer watches.  A diagnostic: the
+            # frame is the same with it, and a child of a validated run should
+            # be validated too.
+            'OPENGLCONTEXT_VULKAN_VALIDATION',
         }
         assert not (seen - set(renderoptions.ENVIRONMENT) - allowed)
 
@@ -550,6 +609,22 @@ class TestEveryListedVariableIsRead:
         monkeypatch.setenv('OPENGLCONTEXT_MAXIMUM_LIGHTS', '3')
         assert int(ContextDefinition().maximumLights) == 3
 
-    def test_it_falls_back_to_the_shader_ceiling(self, monkeypatch):
+    def test_it_falls_back_to_every_light_the_pass_can_list(self, monkeypatch):
         monkeypatch.delenv('OPENGLCONTEXT_MAXIMUM_LIGHTS', raising=False)
-        assert int(ContextDefinition().maximumLights) == 8
+        assert int(ContextDefinition().maximumLights) == 1024
+
+    def test_the_pass_follows_the_variable_where_no_field_is_set(self, monkeypatch):
+        monkeypatch.setenv('OPENGLCONTEXT_MAXIMUM_LIGHTS', '3')
+        renderoptions.reset_env_cache()
+        render = FlatPass.__new__(FlatPass)
+        render.context = FakeContext(ContextDefinition())
+        assert render.maxLights(8) == 3
+        assert render.maxLights(1024) == 3
+
+    def test_the_pass_takes_every_light_where_nothing_says(self, monkeypatch):
+        monkeypatch.delenv('OPENGLCONTEXT_MAXIMUM_LIGHTS', raising=False)
+        renderoptions.reset_env_cache()
+        render = FlatPass.__new__(FlatPass)
+        render.context = FakeContext(ContextDefinition())
+        assert render.maxLights(8) == 8
+        assert render.maxLights(1024) == 1024

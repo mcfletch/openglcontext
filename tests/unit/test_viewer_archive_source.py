@@ -278,6 +278,8 @@ class TestAPackTheEngineOffers:
         world = tmp_path / 'built'
         world.mkdir()
         (world / 'gallery.glb').write_bytes(b'glTF')
+        (world / 'scenes').mkdir()
+        (world / 'scenes' / 'hall.glb').write_bytes(b'glTF')
         dist = tmp_path / 'dist'
         dist.mkdir()
         built = archive.write(str(world), str(dist / 'gallery-world.tar.gz'))
@@ -304,6 +306,28 @@ class TestAPackTheEngineOffers:
             viewersource.pack_named('openglcontext/gallery', registry)),
             'gallery.glb')
 
+    def test_a_member_after_the_key_opens_that_file_of_the_pack(self, tmp_path):
+        """``--pack KEY#member``: a pack holding many scenes opens the one named."""
+        registry, store = self.installed(tmp_path)
+        found = viewersource.open_pack('openglcontext/gallery#scenes/hall.glb',
+                                       registry=registry, store=store)
+        assert found == os.path.join(store.root_for(
+            viewersource.pack_named('openglcontext/gallery', registry)),
+            'scenes', 'hall.glb')
+
+    def test_a_member_the_pack_does_not_hold_lists_what_it_does(self, tmp_path):
+        registry, store = self.installed(tmp_path)
+        with pytest.raises(viewersource.UnknownMember) as raised:
+            viewersource.open_pack('openglcontext/gallery#scenes/nothing.glb',
+                                   registry=registry, store=store)
+        assert 'scenes/hall.glb' in str(raised.value)
+
+    def test_a_member_climbing_out_of_the_pack_is_refused(self, tmp_path):
+        registry, store = self.installed(tmp_path)
+        with pytest.raises(IOError):
+            viewersource.open_pack('openglcontext/gallery#../../outside.glb',
+                                   registry=registry, store=store)
+
     def test_a_key_the_registry_does_not_hold_says_what_it_does(self,
                                                                  tmp_path):
         registry, store = self.installed(tmp_path)
@@ -319,3 +343,31 @@ class TestAPackTheEngineOffers:
             data = tomllib.load(handle)['tool']['setuptools']['package-data']
         assert 'packs.json' in data['OpenGLContext']
         assert os.path.isfile(viewersource.ENGINE_REGISTRY)
+
+    def test_an_installed_member_is_found_without_fetching(self, tmp_path, monkeypatch):
+        registry, store = self.installed(tmp_path)
+        monkeypatch.setattr(viewersource.fetch, 'fetch_pack',
+                            lambda *_a: pytest.fail('nothing is fetched'))
+        assert viewersource.installed_member('openglcontext/gallery#scenes/hall.glb', registry, store) == \
+            os.path.join(store.root_for(viewersource.pack_named('openglcontext/gallery', registry)),
+                         'scenes', 'hall.glb')
+
+    def test_a_pack_not_installed_has_no_member(self, tmp_path, monkeypatch):
+        registry, _store = self.installed(tmp_path)
+        monkeypatch.setattr(viewersource.fetch, 'fetch_pack',
+                            lambda *_a: pytest.fail('nothing is fetched'))
+        empty = ContentStore('elsewhere', root=str(tmp_path / 'empty'), search=[])
+        assert viewersource.installed_member('openglcontext/gallery#scenes/hall.glb', registry, empty) is None
+
+    def test_an_installed_pack_without_the_member_has_none(self, tmp_path):
+        registry, store = self.installed(tmp_path)
+        assert viewersource.installed_member('openglcontext/gallery#scenes/none.glb', registry, store) is None
+
+    def test_the_engine_offers_the_gltf_research_scenes(self):
+        """The release the glTF roster's research scenes are read from, pinned by digest."""
+        pack = viewersource.pack_named('openglcontext/gltf-research-scenes')
+        assert pack.url.endswith('/v1.3.0/gltf_research_scenes_glb.zip')
+        assert pack.archive == 'zip'
+        assert pack.sha256 == '789afc7c74e20353edb59051cc606ff7a5a99c45d6df2c168c572c0da0efa2f8'
+        assert pack.approximate_bytes == 1325022176
+        assert pack.marker.endswith('.glb')

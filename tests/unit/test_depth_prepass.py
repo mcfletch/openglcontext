@@ -4,13 +4,15 @@ What may go into it is decided from the appearance and the geometry: only a
 surface that writes every fragment it covers. What it draws is checked against
 the same scene drawn without it.
 """
+from unittest import mock
+
 import numpy as np
 import pytest
 from PIL import Image
 
 from OpenGLContext.passes import depthprepass, renderpass
 from OpenGLContext.passes.depthprepass import (
-    PREPASS_MINIMUM, depth_geometry, writes_whole_surface,
+    CUTOUT_MINIMUM, PREPASS_MINIMUM, DepthPrepassMixin, cutout_shape, depth_geometry, writes_cutout_surface, writes_whole_surface,
 )
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
@@ -99,7 +101,7 @@ def test_the_answer_follows_every_input_it_is_made_from():
         ('appearance.backMaterial',
          lambda: setattr(appearance, 'backMaterial', PhysicalMaterial())),
         ('appearance.backMaterial, cleared', lambda: setattr(appearance, 'backMaterial', None)),
-    ], fresh=lambda: depthprepass._compute(appearance))  # noqa: SLF001 the answer the cache holds, worked out afresh
+    ], fresh=lambda: depthprepass._compute(appearance, 'OPAQUE'))  # noqa: SLF001 the answer the cache holds, worked out afresh
 
 
 def test_a_plain_mesh_shape_is_drawn_by_the_pre_pass():
@@ -226,6 +228,133 @@ def test_the_environment_switches_it_where_the_definition_names_nothing():
                                     'OPENGLCONTEXT_DEPTH_PREPASS': '0'}) as context:
         context.OnDraw(force=1)
         assert renderpass.FLAT.stats.prepass == 0
+
+
+# --- the alpha-masked surfaces -------------------------------------------------
+
+def test_a_masked_surface_is_a_cutout_and_an_opaque_or_blended_one_is_not():
+    assert writes_cutout_surface(Appearance(material=PhysicalMaterial(), alphaMode='MASK'))
+    assert not writes_cutout_surface(Appearance(material=PhysicalMaterial()))
+    assert not writes_cutout_surface(Appearance(material=PhysicalMaterial(), alphaMode='BLEND'))
+    assert not writes_cutout_surface(None)
+
+
+def test_a_masked_transmissive_surface_is_not_a_cutout():
+    material = PhysicalMaterial()
+    material.transmission = 0.5
+    assert not writes_cutout_surface(Appearance(material=material, alphaMode='MASK'))
+
+
+def test_the_cutout_answer_follows_every_input_it_is_made_from():
+    material = PhysicalMaterial()
+    appearance = Appearance(material=material, alphaMode='MASK')
+    check_memo_inputs(lambda: writes_cutout_surface(appearance), [
+        ('appearance.alphaMode', lambda: setattr(appearance, 'alphaMode', 'OPAQUE')),
+        ('appearance.alphaMode, put back', lambda: setattr(appearance, 'alphaMode', 'MASK')),
+        ('material.transmission', lambda: setattr(material, 'transmission', 0.5)),
+        ('material.transmission, cleared', lambda: setattr(material, 'transmission', 0.0)),
+        ('appearance.backMaterial', lambda: setattr(appearance, 'backMaterial', PhysicalMaterial())),
+        ('appearance.backMaterial, cleared', lambda: setattr(appearance, 'backMaterial', None)),
+    ], fresh=lambda: depthprepass._compute(appearance, 'MASK'))  # noqa: SLF001 the answer the cache holds, worked out afresh
+
+
+def test_a_masked_mesh_shape_is_drawn_by_the_cutout_step_and_a_waving_or_skinned_one_is_not():
+    masked = _shape(_quad(), alphaMode='MASK')
+    assert cutout_shape(masked, basenodes.Shape)
+    assert not cutout_shape(_shape(_quad()), basenodes.Shape)
+    waving = _shape(_quad(), alphaMode='MASK')
+    waving.geometry.waveStyle = WaterStyle()
+    assert not cutout_shape(waving, basenodes.Shape)
+    unready = _shape(_quad(), alphaMode='MASK')
+    unready.objectsReady = False
+    assert not cutout_shape(unready, basenodes.Shape)
+
+
+def _cards(count):
+    """``count`` half-clear masked cards in a row before a green backdrop, and ``PREPASS_MINIMUM`` red quads before them"""
+    texture = _half_clear_texture()
+    children = [_shape(_quad(z=-10.0, half=6.0), (0.1, 0.8, 0.1))]
+    for index in range(count):
+        card = _shape(_quad(x=-3.0 + 1.5 * index, z=-6.0, half=0.7), (0.9, 0.9, 0.2), alphaMode='MASK')
+        card.appearance.material.baseTexture = texture
+        children.append(card)
+    children.extend(
+        _shape(_quad(x=-3.0 + 0.45 * (index % 14), y=-3.0 + 0.45 * (index // 14), z=-3.0, half=0.15), (0.8, 0.2, 0.2))
+        for index in range(PREPASS_MINIMUM))
+    return children
+
+
+def _cutout_frame(cutouts, features='auto'):
+    with scene_context(_cards(CUTOUT_MINIMUM), size=(96, 96), depthPrepass=True, depthPrepassCutouts=cutouts,
+                       shaderFeatures=features, environment={'OPENGLCONTEXT_RENDERER': 'pbr'}) as context:
+        for _ in range(3):
+            context.OnDraw(force=1)
+        program = renderpass.FLAT.shader_program
+        return (drawn_image(context), renderpass.FLAT.stats.prepass,
+                [key for key in program._variants if 'cutout-depth' in key])  # noqa: SLF001 what the pass compiled for this scene
+
+
+def test_the_cutouts_are_drawn_by_the_pre_pass_and_the_frame_is_the_frame_without_them():
+    without, drawn_without, variants_without = _cutout_frame(False)
+    with_them, drawn, variants = _cutout_frame(True)
+    assert drawn == drawn_without + CUTOUT_MINIMUM
+    assert not variants_without
+    assert variants, 'a program that ends after the alpha test was made'
+    assert np.array_equal(with_them, without)
+
+
+def test_the_cutouts_leave_the_clear_part_of_a_card_clear():
+    image, _drawn, _variants = _cutout_frame(True)
+    height, width = image.shape[:2]
+    clear = image[int(height * 0.45), int(width * 0.30)]
+    assert clear[1] > clear[0] and clear[1] > clear[2], 'the backdrop shows through the card'
+
+
+def test_a_fixed_program_leaves_the_cutouts_to_the_lit_pass():
+    _image, drawn, variants = _cutout_frame(True, features='all')
+    assert drawn == PREPASS_MINIMUM + 1
+    assert not variants
+
+
+# --- the setting chosen by timing -------------------------------------------
+
+def _auto_frames(count, **definition):
+    """The image of the last of ``count`` frames of the cards, the arm each frame's stretch was drawn with and what the pre-pass drew"""
+    arms, drawn = [], []
+    settings = dict({'depthPrepassAuto': True}, **definition)
+    with scene_context(_cards(CUTOUT_MINIMUM), size=(96, 96), shaderFeatures='auto',
+                       environment={'OPENGLCONTEXT_RENDERER': 'pbr'}, **settings) as context:
+        real = DepthPrepassMixin.renderDepthPrepass
+
+        def watching(self, records):
+            arms.append(self._prepass_arm)  # noqa: SLF001 the arm the frame under test was given
+            found = real(self, records)
+            drawn.append(found)
+            return found
+        with mock.patch.object(DepthPrepassMixin, 'renderDepthPrepass', watching):
+            for _ in range(count):
+                context.OnDraw(force=1)
+        return drawn_image(context), arms, drawn
+
+
+def test_the_pre_pass_is_drawn_in_each_of_its_forms_while_the_pass_chooses_among_them():
+    _image, arms, drawn = _auto_frames(60)
+    assert set(arms) == {'off', 'opaque', 'cutouts'}
+    by_arm = {arm: {count for found, count in zip(arms, drawn) if found == arm} for arm in set(arms)}
+    assert by_arm['off'] == {0}
+    assert by_arm['opaque'] == {PREPASS_MINIMUM + 1}
+    assert by_arm['cutouts'] == {PREPASS_MINIMUM + 1 + CUTOUT_MINIMUM}
+
+
+def test_the_frame_is_the_same_in_every_form_of_the_pre_pass():
+    fixed = _cutout_frame(False)[0]
+    chosen, _arms, _drawn = _auto_frames(60)
+    assert np.array_equal(chosen, fixed)
+
+
+def test_a_frame_the_pre_pass_cannot_take_is_drawn_without_one():
+    _image, arms, drawn = _auto_frames(5, depthPrepassAuto=False)
+    assert set(arms) == {None} and set(drawn) == {0}
 
 
 # --- surfaces at one depth ----------------------------------------------------

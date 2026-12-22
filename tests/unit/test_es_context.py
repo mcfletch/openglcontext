@@ -66,8 +66,8 @@ class TestTheDefinitionField:
         assert 'OPENGLCONTEXT_API' in renderoptions.ENVIRONMENT
 
     def test_an_unknown_api_is_refused_by_name(self):
-        with pytest.raises(ValueError, match="'vulkan'.*gl, gles"):
-            Context.resolveDefinition(api='vulkan')
+        with pytest.raises(ValueError, match="'metal'.*gl, gles"):
+            Context.resolveDefinition(api='metal')
 
 
 class TestWhatAnEsDefinitionMayCombine:

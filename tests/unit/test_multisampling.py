@@ -8,6 +8,7 @@ resolve the samples first.
 import pytest
 
 from OpenGLContext import contextdefinition, renderoptions
+from OpenGLContext.testing.plugin import skip_without_gpu
 
 TRIANGLE = (b"<X3D version='4.0'><Scene><Viewpoint position='0 0 0'/>"
             b"<NavigationInfo headlight='false'/><Shape><Appearance>"
@@ -52,6 +53,7 @@ def test_with_samples_an_edge_is_blended(gl_context):
     image, samples = drawn(TRIANGLE, multisampleSamples=4)
     if samples == 0:
         pytest.skip('this driver gives no multisampled window')
+    skip_without_gpu("Mesa's CPU rasterisers report a window's samples and do not resolve them")
     assert partial(image) > 20
 
 

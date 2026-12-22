@@ -102,7 +102,7 @@ def fixed_function_calls(tree: ast.AST) -> list[str]:
 API_BACKENDS = ('gl', 'gles', 'webgpu')
 
 #: The WebGPU pass modules.  Each builds its pipelines with ``backends.webgpu.pipelines`` (and the larger
-#: ones draw through ``backends.webgpu.draws`` and ``backends.webgpu.targets``), which have no GL
+#: ones begin their passes through ``backends.webgpu.targets``), which have no GL
 #: counterpart, since a GL pass draws through ``render/``.  The paths are relative to ``OpenGLContext/``.
 WEBGPU_PASSES = 'a WebGPU pass module: it builds its pipelines with backends.webgpu'
 
@@ -112,7 +112,7 @@ WEBGPU_PASSES = 'a WebGPU pass module: it builds its pipelines with backends.web
 BACKEND_IMPORTERS: dict[str, str] = {
     'passes/webgpu%s.py' % name: WEBGPU_PASSES for name in (
         'generated', 'glass', 'grid', 'ibl', 'mirrors', 'oit', 'overlay', 'particles', 'pass', 'reflections',
-        'screenpass', 'splats', 'temporal', 'terrain', 'text', 'vegetation', 'volume')
+        'rain', 'screenpass', 'splats', 'temporal', 'terrain', 'text', 'vegetation', 'volume', 'water')
 }
 
 
@@ -173,7 +173,7 @@ def boundary_violations(root: Path = ROOT) -> list[str]:
         except (SyntaxError, UnicodeDecodeError):
             continue
         modules = imported_modules(tree)
-        where = str(relative)
+        where = relative.as_posix()
         if parts[:3] != ('backends', 'gl', 'compat'):
             problems.extend('%s calls %s: only backends/gl/compat calls a fixed-function entry point' % (where, name)
                             for name in sorted(set(fixed_function_calls(tree))))
@@ -259,7 +259,7 @@ def survey(root: Path = ROOT) -> dict[str, dict]:
             continue
         imports, calls = imports_an_api(tree), gl_calls(tree)
         if imports or calls:
-            result[str(relative)] = {
+            result[relative.as_posix()] = {
                 'package': parts[0] if len(parts) > 1 else '(top level)',
                 'imports': imports, 'calls': calls,
             }

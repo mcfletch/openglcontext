@@ -41,7 +41,7 @@ from vrml.nodepath import NodePath
 from vrml.vrml97 import nodepath as vrml_nodepath
 
 from OpenGLContext import testingcontext
-from OpenGLContext.passes import shadowmixin
+from OpenGLContext.passes import levelchoice, shadowmixin
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph import lod as lod_module
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -107,13 +107,14 @@ def main():
 
     shadowmixin.ShadowMapMixin._casterGeometryBatch = classmethod(counted_derive)  # noqa: SLF001 counts caster derivations; the shadow pass keeps no count of them
 
-    _scales = lod_module.uniform_scales
+    _seen = levelchoice.LevelColumns.levels_seen
 
-    def counted_scales(modelviews):
+    def counted_seen(self, *args, **named):
+        # one call per viewer a frame, whether the native loop or array expressions answer it
         counts['choices'] += 1
-        return _scales(modelviews)
+        return _seen(self, *args, **named)
 
-    lod_module.uniform_scales = counted_scales
+    levelchoice.LevelColumns.levels_seen = counted_seen
 
     material = PhysicalMaterial(baseColor=(0.6, 0.55, 0.5), metallic=0.0,
                            roughness=0.6)

@@ -19,25 +19,28 @@ from __future__ import annotations
 import importlib
 import weakref
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from typing import Any, Optional
+from dataclasses import dataclass, field
+from typing import Any, NamedTuple, Optional, TypeVar
 
 import numpy as np
 
-from OpenGLContext.passes import webgpuscene
+from OpenGLContext.passes import webgpuscene, webgpuwatch
 from OpenGLContext.render.device import (
     Buffer, BufferUsage, ComputePassEncoder, Device, RenderPassEncoder, Texture, TextureFormat,
 )
 
 __all__ = [
     'DISPLAY_BYTES', 'NodeDraw', 'NodeDrawer', 'NodeFrame', 'NodeTarget', 'SharedResources', 'UniformRing', 'VertexRing', 'clip_of',
-    'display_block', 'drawer_class', 'drawer_class_of', 'front_face_of', 'register',
+    'display_block', 'drawer_class', 'drawer_class_of', 'front_face_of', 'register', 'RayProxies',
 ]
 
 #: Node classes (by ``module.Class`` name, matched against the names in a node's method resolution order) and the drawer
 #: each has, as ``module:Class``.
 _DRAWERS: dict[str, str] = {}
 _RESOLVED: dict[type, Optional[type]] = {}
+
+#: What a :meth:`NodeFrame.shared` maker answers.
+_Made = TypeVar('_Made')
 
 
 def register(node_class: str, drawer: str) -> None:
@@ -127,7 +130,27 @@ class NodeFrame:
     clips: Optional[Any] = None
     view: Optional[Any] = None
     fog_bound: bool = False
+    #: Whether the context has the ``weather`` option on, which a ``Weather`` node draws its rain by.
+    weather: bool = False
+    #: The radiance of the environment averaged over the sphere, which the rain in the open is lit by; black where the frame has no panorama.
+    sky_light: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    #: Answers ``(frame block, lights, tile lists)`` of the view as the lit surfaces read them, once the frame's lights are written (a drawer
+    #: calls it as it records), or None where the frame has no light buffers.
+    lighting: Optional[Callable[[], Optional[tuple[bytes, Buffer, Buffer]]]] = None
     _planes: Optional[np.ndarray] = None
+    #: What the frame's drawers work out from the frame alone, by name; see :meth:`shared`.
+    _shared: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    def shared(self, name: str, make: Callable[[], _Made]) -> _Made:
+        """The answer ``make`` gives for ``name``, made by the first drawer of this frame that asks and handed to the rest.
+
+        ``make`` reads only the frame, so every drawer asking gets the answer it would have made itself.
+        """
+        try:
+            found: _Made = self._shared[name]
+        except KeyError:
+            found = self._shared[name] = make()
+        return found
 
     def frustum_planes(self) -> np.ndarray:
         """The six planes of the view, ``(6, 4)`` float32 in world space, each keeping the points where ``dot(n, p) + d >= 0``."""
@@ -171,10 +194,12 @@ class SharedResources:
 
     Terrain tiles share the textures of one ground shading, so the first tile to draw makes them and the others
     find them: ``found(key, make)`` answers what was made for ``key`` (an object, held weakly), calling
-    ``make()`` where there is nothing.
+    ``make()`` where there is nothing.  ``changes``, where the pass has one, counts the signals of the nodes a drawer watches
+    (:meth:`~OpenGLContext.passes.webgpuwatch.Changes.stamp`).
     """
 
-    def __init__(self) -> None:
+    def __init__(self, changes: Optional[webgpuwatch.Changes] = None) -> None:
+        self.changes = changes
         self._held: weakref.WeakKeyDictionary[Any, Any] = weakref.WeakKeyDictionary()
 
     def found(self, key: Any, make: Callable[[], Any]) -> Any:
@@ -184,6 +209,14 @@ class SharedResources:
         except KeyError:
             made = self._held[key] = make()
             return made
+
+
+class RayProxies(NamedTuple):
+    """What a node that is drawn from its own buffers puts in the ray scene: ``items`` is ``(mesh, world, material)`` for each placement of
+    a proxy mesh, a :class:`~OpenGLContext.passes.webgpurays.HitMaterial` for the material, and ``token`` is equal while the same are placed."""
+
+    token: tuple
+    items: Callable[[], Sequence[tuple[Any, np.ndarray, Any]]]
 
 
 class NodeDrawer:
@@ -212,6 +245,13 @@ class NodeDrawer:
     def shadow_draws(self, frame: NodeFrame, path: Any, view: np.ndarray, clip: np.ndarray, size: int) -> list[NodeDraw]:
         """The draws of the node into one shadow map of ``size`` texels a side: ``view`` is world to light, ``clip`` the map's projection in WebGPU's clip space."""
         return []
+
+    def ray_proxies(self, path: Any) -> Optional[RayProxies]:
+        """The meshes the node stands for in the ray scene, placed where the node is reached by ``path``, or None for a node that has none.
+
+        The node's own draws are made on the device from buffers a ray query cannot read; a proxy is what rays meet in their place.
+        """
+        return None
 
     def shadow_key(self, path: Any) -> Optional[tuple[tuple, tuple]]:
         """What :meth:`shadow_draws` of ``path`` is made from, as ``(objects, values)``, or None where that is not known.
@@ -298,7 +338,7 @@ DISPLAY_BYTES = 48
 
 
 def display_block(frame: NodeFrame, scene_fog_only: bool = False) -> bytes:
-    """The display and fog of ``frame`` as the three ``vec4`` of ``layer_display.wgsl``'s ``LayerDisplay``.
+    """The display and fog of ``frame`` as the three ``float4`` of ``_layer_display.slang``'s ``LayerDisplay``.
 
     The rows are ``(exposure, tone curve code, 1 where colours are written encoded to sRGB, 1 for a document)``,
     the fog colour with its density, and the fog mode in x with 1 in y where the frame is linear HDR.  With ``scene_fog_only`` the fog is the scene's own Fog and none where the scene binds
@@ -335,3 +375,4 @@ register('OpenGLContext.scenegraph.x3dparticles.ParticleSystem', 'OpenGLContext.
 register('OpenGLContext.scenegraph.gaussiansplats.GaussianSplats', 'OpenGLContext.passes.webgpusplats:SplatDrawer')
 register('OpenGLContext.scenegraph.volumedata._VolumeData', 'OpenGLContext.passes.webgpuvolume:VolumeDrawer')
 register('OpenGLContext.multiview.grid.Grid', 'OpenGLContext.passes.webgpugrid:GridDrawer')
+register('OpenGLContext.scenegraph.weather.Weather', 'OpenGLContext.passes.webgpurain:RainDrawer')

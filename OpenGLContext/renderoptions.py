@@ -42,7 +42,7 @@ log = logging.getLogger(__name__)
 
 __all__ = ['hidden_window', 'fullscreen_window',
            'definition', 'flag', 'choice', 'number', 'option_flag', 'option_choice', 'option_number', 'option_default',
-           'LIGHTING_OPTIONS', 'env_flag', 'env_choice',
+           'LIGHTING_OPTIONS', 'was_set', 'env_flag', 'env_choice',
            'env_number', 'env_text', 'env_flag_once', 'env_number_once',
            'env_choice_once', 'env_once', 'env_text_once', 'reset_env_cache', 'set_env',
            'default_env', 'scoped_env', 'environment', 'rendering_settings',
@@ -67,12 +67,18 @@ __all__ = ['hidden_window', 'fullscreen_window',
 CONFIGURATION_PREFIXES: tuple[str, ...] = ('OPENGLCONTEXT_', 'PYOPENGL_')
 
 
+#: The engine's variables that say where this machine keeps what it compiled
+#: (:mod:`OpenGLContext.backends.common.programbinaries`). They change nothing a
+#: program draws, so they are the machine's, as the drivers' own cache variables are.
+MACHINE: tuple[str, ...] = ('OPENGLCONTEXT_PROGRAM_CACHE',)
+
+
 def is_render_configuration(name: str) -> bool:
     """Whether ``name`` says what kind of render a program gets.
 
     As against what machine it is running on, which every child needs all of.
     """
-    return name.startswith(CONFIGURATION_PREFIXES)
+    return name.startswith(CONFIGURATION_PREFIXES) and name not in MACHINE
 
 #: Every environment variable that changes what a frame looks like or how it is
 #: produced.  Named here because this module is what reads them, and because
@@ -81,9 +87,11 @@ def is_render_configuration(name: str) -> bool:
 ENVIRONMENT: tuple[str, ...] = (
     'OPENGLCONTEXT_PROFILE', 'OPENGLCONTEXT_API', 'OPENGLCONTEXT_BACKEND', 'OPENGLCONTEXT_RENDERER',
     'OPENGLCONTEXT_LIGHTING',
-    'OPENGLCONTEXT_SHADOWS', 'OPENGLCONTEXT_SHADOWS_SOFT',
+    'OPENGLCONTEXT_VOLUMETRIC_FOG', 'OPENGLCONTEXT_FOG_HALO_LIGHTS',
+    'OPENGLCONTEXT_QUALITY_LADDER', 'OPENGLCONTEXT_QUALITY_TARGET_MS', 'OPENGLCONTEXT_LIT_SHADING_RATE', 'OPENGLCONTEXT_LEVEL_DETAIL',
+    'OPENGLCONTEXT_RAY_TRACING', 'OPENGLCONTEXT_RAY_SHADOWS', 'OPENGLCONTEXT_RAY_MASK_LIGHTS', 'OPENGLCONTEXT_RAY_FIGURES', 'OPENGLCONTEXT_RAY_REFLECTIONS', 'OPENGLCONTEXT_RAY_REFLECTION_SHARE', 'OPENGLCONTEXT_RAY_OCCLUSION', 'OPENGLCONTEXT_RAY_OCCLUSION_SHARE', 'OPENGLCONTEXT_RAY_ALPHA', 'OPENGLCONTEXT_RAY_JOIN', 'OPENGLCONTEXT_RAY_WATER', 'OPENGLCONTEXT_WATER_REFLECTION_SHARE', 'OPENGLCONTEXT_WATER_REFLECTION_REACH', 'OPENGLCONTEXT_WATER_REFLECTION_RIPPLE', 'OPENGLCONTEXT_WATER_REFLECTION_SCALE', 'OPENGLCONTEXT_RAY_GI', 'OPENGLCONTEXT_RAY_GI_RANGE', 'OPENGLCONTEXT_RAY_GI_RAYS', 'OPENGLCONTEXT_RAY_GI_INTENSITY', 'OPENGLCONTEXT_RAY_GI_CELL', 'OPENGLCONTEXT_RAY_GI_REFERENCE', 'OPENGLCONTEXT_RAY_GI_FAR', 'OPENGLCONTEXT_EMISSIVE_LIGHTS', 'OPENGLCONTEXT_EMISSIVE_THRESHOLD', 'OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE', 'OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', 'OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE', 'OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST', 'OPENGLCONTEXT_WEATHER', 'OPENGLCONTEXT_SHADOWS', 'OPENGLCONTEXT_SHADOWS_SOFT',
     'OPENGLCONTEXT_SHADOW_CASCADES', 'OPENGLCONTEXT_SHADOW_DISTANCE',
-    'OPENGLCONTEXT_SHADOW_FAR_INTERVAL',
+    'OPENGLCONTEXT_SHADOW_FAR_INTERVAL', 'OPENGLCONTEXT_LAYERED_CUBE_SHADOWS', 'OPENGLCONTEXT_SHADOW_SOURCE_READS',
     'OPENGLCONTEXT_MAXIMUM_LIGHTS',
     'OPENGLCONTEXT_BLOOM', 'OPENGLCONTEXT_TONE_MAPPING', 'OPENGLCONTEXT_EXPOSURE',
     'OPENGLCONTEXT_COLOR_SPACE', 'OPENGLCONTEXT_SHADING', 'OPENGLCONTEXT_MULTISAMPLING',
@@ -102,14 +110,16 @@ ENVIRONMENT: tuple[str, ...] = (
     # The temporal and screen-space lighting pipeline: each changes what a frame holds, and a capture
     # comparing frames must not inherit one. See docs/lighting-pipeline.rst.
     'OPENGLCONTEXT_TAA', 'OPENGLCONTEXT_RENDER_SCALE', 'OPENGLCONTEXT_DYNAMIC_RESOLUTION', 'OPENGLCONTEXT_TEXTURE_LOD_BIAS',
+    'OPENGLCONTEXT_VERTEX_LIGHTING', 'OPENGLCONTEXT_SHADOW_READS',
     'OPENGLCONTEXT_AO', 'OPENGLCONTEXT_AO_RADIUS', 'OPENGLCONTEXT_SSGI', 'OPENGLCONTEXT_SSR', 'OPENGLCONTEXT_SSR_MAX_ROUGHNESS',
-    'OPENGLCONTEXT_PROBE_GRID', 'OPENGLCONTEXT_DEBUG_VIEW',
+    'OPENGLCONTEXT_PROBE_GRID', 'OPENGLCONTEXT_SCENE_PROBE_GRID', 'OPENGLCONTEXT_DEBUG_VIEW',
     # How a streamed world's draws and GL objects are made: the same pixels by a different route, and
     # a capture comparing routes must not inherit one. See docs/renderpasses.rst and docs/loading.rst.
-    'OPENGLCONTEXT_DEPTH_PREPASS', 'OPENGLCONTEXT_MESH_POOL', 'OPENGLCONTEXT_SHAPE_RECORDS', 'OPENGLCONTEXT_MATERIAL_POOL', 'OPENGLCONTEXT_TEMPORAL_VISIBILITY', 'OPENGLCONTEXT_TEMPORAL_FRAMES',
+    'OPENGLCONTEXT_DEPTH_PREPASS', 'OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS', 'OPENGLCONTEXT_DEPTH_PREPASS_AUTO', 'OPENGLCONTEXT_OPAQUE_DEPTH_BLIT', 'OPENGLCONTEXT_MESH_POOL', 'OPENGLCONTEXT_DRAW_RUNS', 'OPENGLCONTEXT_SHAPE_RECORDS', 'OPENGLCONTEXT_MATERIAL_POOL', 'OPENGLCONTEXT_TEMPORAL_VISIBILITY', 'OPENGLCONTEXT_TEMPORAL_FRAMES',
     'OPENGLCONTEXT_UPLOAD_MS',
     'OPENGLCONTEXT_BACKGROUND_UPLOADS',
     'OPENGLCONTEXT_INSTANCE_MIN', 'OPENGLCONTEXT_INSTANCE_COLLAPSE',
+    'OPENGLCONTEXT_MAP_TABLE', 'OPENGLCONTEXT_STORED_FIGURES', 'OPENGLCONTEXT_MIRROR_RAYS',
     'OPENGLCONTEXT_INSTANCE_CLUSTER_CULL', 'OPENGLCONTEXT_LOD',
     'OPENGLCONTEXT_GPU_SKINNING', 'OPENGLCONTEXT_GPU_SKELETON',
     'OPENGLCONTEXT_GPU_BLEND', 'OPENGLCONTEXT_GPU_CULL',
@@ -233,6 +243,9 @@ CHOICES: dict[str, tuple[str, ...]] = {
     'multiview': ('auto', 'vertex', 'geometry', 'sequential'),
     'temporalAA': ('off', 'taa', 'taau'),
     'ambientOcclusion': ('off', 'gtao'),
+    'litShadingRate': ('1x1', '2x1', '2x2'),
+    'vertexLighting': ('off', 'cutouts', 'all'),
+    'shadowReads': ('auto', 'lazy', 'eager'),
     'debugView': DEBUG_VIEWS,
     'renderer': ('pbr','vrml97'),
     'lighting': ('auto', 'x3d', 'engine'),
@@ -251,6 +264,9 @@ LABELS: dict[str, tuple[str, ...]] = {
     'multiview': ('Automatic', 'Vertex shader', 'Geometry shader', 'One view at a time'),
     'temporalAA': ('Off', 'Temporal anti-aliasing', 'Temporal upscaling'),
     'ambientOcclusion': ('Off', 'Ground-truth occlusion'),
+    'litShadingRate': ('Every pixel', 'Pairs of pixels', 'Blocks of four'),
+    'vertexLighting': ('Every pixel', 'Cutouts at the vertices', 'Everything at the vertices'),
+    'shadowReads': ('Automatic', 'Where a light reaches', 'Every slot first'),
     'debugView': DEBUG_VIEW_LABELS,
     'renderer': ('Physically Based','VRML97'),
     'lighting': ('By the scene', 'X3D', 'Engine'),
@@ -281,7 +297,7 @@ def definition(source: Any) -> Optional[Any]:
     None when there is nothing to ask, which is the normal case in a unit test
     that instantiates a pass without a window.
     """
-    if isinstance(source, _definition_class()):
+    if isinstance(source, _DEFINITION_CLASS or _definition_class()):
         return source
     found = getattr(source, 'contextDefinition', None)
     if found is not None:
@@ -302,15 +318,24 @@ def _value(source: Any, name: str) -> Any:
     from then on.
     """
     found = definition(source)
-    if found is None:
+    if found is None or name not in found.__dict__:
         return None
     try:
         declared = protofunctions.getField(found, name)
     except AttributeError:
         return None
-    if not isinstance(declared, field.Field) or not declared.fhas(found):
+    if not isinstance(declared, field.Field):
         return None
     return getattr(found, name, None)
+
+
+def was_set(source: Any, name: str, variable: str) -> bool:
+    """Whether the application or the shell chose the option ``name``: its field has a value of its own, or ``variable`` is set.
+
+    A field of a definition has a value of its own once it is assigned one.  Reading it also stores one, except on the settings the
+    quality ladder may change, so this tells an assignment from a read for those alone.
+    """
+    return _value(source, name) is not None or bool(env_text(variable))
 
 
 def flag(source: Any, name: str, default: bool) -> bool:
@@ -334,6 +359,12 @@ def number(source: Any, name: str, default: float) -> float:
     """
     value = _value(source, name)
     return float(default if value is None else value)
+
+
+def sequence(source: Any, name: str, default: Sequence[float]) -> Sequence[float]:
+    """A list option, or ``default`` where there is no definition or nothing set it."""
+    value = _value(source, name)
+    return default if value is None or not len(value) else [float(each) for each in value]
 
 
 # -- defaults from the environment ---------------------------------------
@@ -398,6 +429,22 @@ def env_choice_once(name: str, allowed: Sequence[str], synonyms: dict[str, str],
     if name not in _ENV_CACHE:
         _ENV_CACHE[name] = env_choice(name, allowed, synonyms, default)
     return str(_ENV_CACHE[name])
+
+
+#: How rays meet alpha-masked surfaces (``OPENGLCONTEXT_RAY_ALPHA``): ``exact`` tests the picture at every candidate, ``thinned`` does so for shadow rays
+#: and the rays of smooth reflections and gives the rays that are samples of an estimate (the bounce light, occlusion, the reflections of rough surfaces and the
+#: soft shadows of sampled lights) a copy of each masked mesh that keeps the share of its triangles the picture keeps, as opaque triangles, ``coarse`` gives the
+#: shadow rays the copies too, so that a leaf's shadow is the shadow of a whole card, and ``off`` places masked surfaces as opaque.
+RAY_ALPHA_MODES = ('off', 'exact', 'thinned', 'coarse')
+#: The mode a ray scene has where the variable names none.
+DEFAULT_RAY_ALPHA = 'thinned'
+
+
+def ray_alpha_mode() -> str:
+    """The ray alpha mode (:data:`RAY_ALPHA_MODES`): ``OPENGLCONTEXT_RAY_ALPHA`` read once, where ``1`` and the other spellings of yes name the default."""
+    synonyms = {'0': 'off', 'false': 'off', 'no': 'off', '1': DEFAULT_RAY_ALPHA, 'true': DEFAULT_RAY_ALPHA, 'yes': DEFAULT_RAY_ALPHA,
+                'on': DEFAULT_RAY_ALPHA}
+    return env_choice_once('OPENGLCONTEXT_RAY_ALPHA', RAY_ALPHA_MODES, synonyms, DEFAULT_RAY_ALPHA)
 
 
 def default_lighting() -> str:
@@ -528,16 +575,30 @@ def env_flag(name: str, default: bool) -> bool:
 #: asks for the option (:func:`option_flag`, :func:`option_choice`, :func:`option_number`).
 LIGHTING_OPTIONS: dict[str, tuple[str, str, Any, Optional[tuple[float, float]]]] = {
     'temporalAA': ('OPENGLCONTEXT_TAA', 'choice', 'off', None),
-    'renderScale': ('OPENGLCONTEXT_RENDER_SCALE', 'number', 1.0, (0.5, 1.0)),
+    'renderScale': ('OPENGLCONTEXT_RENDER_SCALE', 'number', 1.0, (0.25, 1.0)),
     'dynamicResolution': ('OPENGLCONTEXT_DYNAMIC_RESOLUTION', 'flag', False, None),
     'textureLodBias': ('OPENGLCONTEXT_TEXTURE_LOD_BIAS', 'number', 0.0, None),
     'ambientOcclusion': ('OPENGLCONTEXT_AO', 'choice', 'off', None),
     'ambientOcclusionRadius': ('OPENGLCONTEXT_AO_RADIUS', 'number', 0.6, (0.05, float('inf'))),
     'screenSpaceGI': ('OPENGLCONTEXT_SSGI', 'flag', False, None),
+    'rayTracedGI': ('OPENGLCONTEXT_RAY_GI', 'flag', False, None),
+    'rayTracedGIRange': ('OPENGLCONTEXT_RAY_GI_RANGE', 'number', 30.0, (1.0, 1000.0)),
+    'rayTracedGIRays': ('OPENGLCONTEXT_RAY_GI_RAYS', 'number', 1.0, (1.0, 16.0)),
+    'rayTracedGIIntensity': ('OPENGLCONTEXT_RAY_GI_INTENSITY', 'number', 1.0, (0.0, 8.0)),
+    'rayTracedGICell': ('OPENGLCONTEXT_RAY_GI_CELL', 'number', 1.0, (0.25, 16.0)),
+    'rayTracedGIReference': ('OPENGLCONTEXT_RAY_GI_REFERENCE', 'number', 0.0, (0.0, 16.0)),
+    'rayTracedGIFar': ('OPENGLCONTEXT_RAY_GI_FAR', 'number', 6.0, (0.0, 1000.0)),
     'screenSpaceReflections': ('OPENGLCONTEXT_SSR', 'flag', False, None),
     'ssrMaxRoughness': ('OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 'number', 0.6, (0.0, 1.0)),
     'probeGrid': ('OPENGLCONTEXT_PROBE_GRID', 'flag', True, None),
+    'sceneProbeGrid': ('OPENGLCONTEXT_SCENE_PROBE_GRID', 'flag', False, None),
     'debugView': ('OPENGLCONTEXT_DEBUG_VIEW', 'choice', 'off', None),
+    'qualityLadder': ('OPENGLCONTEXT_QUALITY_LADDER', 'flag', False, None),
+    'qualityTarget': ('OPENGLCONTEXT_QUALITY_TARGET_MS', 'number', 15.0, (1.0, 1000.0)),
+    'levelDetail': ('OPENGLCONTEXT_LEVEL_DETAIL', 'number', 1.0, (0.05, 1.0)),
+    'litShadingRate': ('OPENGLCONTEXT_LIT_SHADING_RATE', 'choice', '1x1', None),
+    'vertexLighting': ('OPENGLCONTEXT_VERTEX_LIGHTING', 'choice', 'off', None),
+    'shadowReads': ('OPENGLCONTEXT_SHADOW_READS', 'choice', 'auto', None),
 }
 
 

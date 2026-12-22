@@ -1,4 +1,11 @@
 #version 330 core
+// A program without the water part has no ripple code in its fragment stage; its vertex stage keeps the waves.
+#ifndef USE_WATER
+#define USE_WATER 1
+#endif
+#if !USE_WATER
+#define PBR_WAVE 0
+#endif
 #include "_wave_inc.glsl"
 // Desktop OpenGL 3.3 core; there is no GLSL-ES / WebGL form.
 
@@ -34,6 +41,37 @@
 #ifndef USE_SHEEN
 #define USE_SHEEN 1
 #endif
+// Whether the program has a discard at all: the alpha test of a MASK material and the unfilled polygon of an X3D FillProperties.
+// A program of opaque surfaces has none, so its fragments are tested against the depth buffer before they are shaded.
+// The extension lobes (iridescence, anisotropy, retroreflection, diffuse transmission and a volume's
+// absorption) and X3D's Phong equation are read from the material's block by uniform-valued branches.
+// A program compiled without the part has the factors as constants, which leaves the branches out.
+#ifndef USE_EXTENSION_LOBES
+#define USE_EXTENSION_LOBES 1
+#endif
+#ifndef USE_PHONG
+#define USE_PHONG 1
+#endif
+// The diffuse light is read from the vertex stage (_vertexlit_inc.glsl) in place of the light loop and the
+// environment's lobes; a program holds the part only where it is named, and a shared draw of several views is lit at the pixel.
+#ifndef USE_VERTEX_LIT
+#define USE_VERTEX_LIT 0
+#endif
+#ifdef MULTIVIEW_VIEWS
+#undef USE_VERTEX_LIT
+#define USE_VERTEX_LIT 0
+#endif
+
+#ifndef USE_ALPHA_TEST
+#define USE_ALPHA_TEST 1
+#endif
+// A program without the lightmap part reads no baked light: no draw of it has a lightmap.
+#ifndef USE_LIGHTMAP
+#define USE_LIGHTMAP 1
+#endif
+#ifndef USE_CUTOUT_DEPTH
+#define USE_CUTOUT_DEPTH 0
+#endif
 #ifndef USE_TRANSMISSION
 #define USE_TRANSMISSION 1
 #endif
@@ -54,6 +92,10 @@
 #endif
 
 // The G-buffer attachments for the screen-space passes (passes/gbuffer.py), written while the frame needs them.
+// 1 reads every slot's shadow map before the light walk; 0 reads a light's where the light reaches the fragment.
+#ifndef SHADOW_READS_EAGER
+#define SHADOW_READS_EAGER 0
+#endif
 #ifndef PBR_GBUFFER
 #define PBR_GBUFFER 0
 #endif
@@ -83,6 +125,12 @@
 
 in vec3 vNormal;
 in vec3 vPosition;
+#if USE_VERTEX_LIT
+in vec3 vLitOnNormal;        // the diffuse light (radiance / pi) arriving on the normal's side
+in vec3 vLitOnOther;         // and on the other side
+in vec3 vAmbientFront;       // the environment's irradiance from the normal's side
+in vec3 vAmbientBack;
+#endif
 #include "_viewer_inc.glsl"
 in vec2 vSurface;        // where on the water this is, in its own plane
 in vec3 vSurfX;          // that plane's axes in eye space
@@ -173,7 +221,6 @@ Material _M;
 #define sheenRoughnessFactor _M.sheenRoughnessFactor
 #define ior                  _M.ior
 #define thicknessFactor      _M.thicknessFactor
-#define attenuationDistance  _M.attenuationDistance
 #define unlitMode            _M.unlitMode
 #define materialFlags        _M.materialFlags
 // Flag 64: the vertex colours are light worked out when the world was built
@@ -182,7 +229,11 @@ Material _M;
 // Flag 128: an X3D Material drawn by X3D's Phong equation, its colours the
 // Material's own and its ambientIntensity and shininess in phongM
 // (pbrpass.phong_factors).
+#if USE_PHONG
 #define phongMode            ((materialFlags & 128) != 0)
+#else
+#define phongMode            false
+#endif
 // Flag 1024: an unlit material whose colours are display values, as an X3D
 // document gives them (pbrpass.DISPLAYED_BIT), drawn as given.
 #define displayedMode        ((materialFlags & 1024) != 0)
@@ -191,16 +242,25 @@ Material _M;
 // The slot (slotTexture) a Phong draw's specularTexture is read through where
 // the specular colour map's own sampler is not compiled in; -1 for none.
 uniform int phongSpecularSlot;
+#if USE_EXTENSION_LOBES
 #define iridescenceFactor    _M.iridescence.x
+#define anisotropyStrength   _M.anisotropyStrengthM
+#define diffuseTransmissionFactor  _M.diffuseTransmissionM.a
+#define retroreflectionFactor      _M.retroScatterM.x
+#define attenuationDistance  _M.attenuationDistance
+#else
+#define iridescenceFactor    0.0
+#define anisotropyStrength   0.0
+#define diffuseTransmissionFactor  0.0
+#define retroreflectionFactor      0.0
+#define attenuationDistance  0.0
+#endif
 #define iridescenceIor       _M.iridescence.y
 #define iridescenceThickMin  _M.iridescence.z
 #define iridescenceThickMax  _M.iridescence.w
-#define anisotropyStrength   _M.anisotropyStrengthM
 #define dispersion           _M.dispersionM
 #define anisotropyDirection  _M.anisotropyDirM.xy
 #define diffuseTransmissionColor   _M.diffuseTransmissionM.rgb
-#define diffuseTransmissionFactor  _M.diffuseTransmissionM.a
-#define retroreflectionFactor      _M.retroScatterM.x
 #define scatterStrengthFactor      _M.retroScatterM.y
 #define scatterAnisotropy          _M.retroScatterM.z
 #define multiscatterColorFactor    _M.multiscatterM.rgb
@@ -341,6 +401,10 @@ uniform float alphaCutoff;         // the appearance's, for MASK
 // When true (bloom pass), emit LINEAR HDR: the tone map + sRGB encode move to the
 // bloom composite, so >1 emissive survives to bloom. Default false = tone-map here.
 uniform bool hdrOutput;
+// Where above 0, a material whose emissive colour times its strength reaches this in a channel shows no
+// glow: a probe grid's capture with emissiveLights on, whose lights (passes/glowlights.py) light the
+// surroundings of that shape directly. 0 draws every glow.
+uniform float glowCutoff;
 // A VRML97 or X3D document (OpenGLContext.passes.tonemapping): a Material and
 // an unlit appearance take the exposure and the tone curve, as X_ITE draws
 // them, and are lit in sRGB unless colorSpace is linear (DisplayBlock).
@@ -349,7 +413,16 @@ uniform bool hdrOutput;
 // own normal; Gouraud lights a document's Material without its textures and
 // multiplies the result by its main texture (19775-1, 17.2.2.7).
 uniform bool flatShading;
+// The debug views are compiled in while one is asked for (PBR_DEBUG_VIEWS 1): the program of a frame drawn as the scene is has
+// no code for them.
+#ifndef PBR_DEBUG_VIEWS
+#define PBR_DEBUG_VIEWS 1
+#endif
+#if PBR_DEBUG_VIEWS
 uniform int debugView;            // 0 draws the scene; else the index of renderoptions.DEBUG_VIEWS
+#else
+const int debugView = 0;
+#endif
 uniform bool gouraudShading;
 
 // KHR_materials_transmission backdrop. The backdrop is the opaque scene captured
@@ -359,6 +432,9 @@ uniform float transmissionFactor;
 uniform bool  hasTransmissionBackdrop;
 uniform sampler2D transmissionTexture; // opaque backdrop (mipmapped)
 uniform float transmissionMaxLod;      // highest mip level of the backdrop
+// The depth of the transmissive shapes' back faces (passes/transmission.py), read
+// through the lightmap's sampler by a glass draw that samples no lightmap.
+uniform bool  hasTransmissionDepth;
 
 #if PBR_PLANAR_REFLECTION
 // The scene mirrored in this surface's plane: a tile of the reflection atlas,
@@ -402,7 +478,11 @@ uniform int materialTextures;
 #define hasNormal ((materialTextures & 4) != 0)
 #define hasOcclusion ((materialTextures & 8) != 0)
 #define hasEmissive ((materialTextures & 16) != 0)
+#if USE_LIGHTMAP
 #define hasLightmap ((materialTextures & 32) != 0)
+#else
+#define hasLightmap false
+#endif
 // Bit 23, after the maps' (pbrpass.LIGHTMAP_DIRECTIONAL_BIT): the lightmap is a directional one.
 #define lightmapDirectional ((materialTextures & 8388608) != 0)
 #define hasTransmissionMap ((materialTextures & 64) != 0)
@@ -526,6 +606,35 @@ uniform sampler2D emissiveTexture;
 // dynamic lights still apply on top of it.
 uniform sampler2D lightmapTexture;
 uniform float lightmapStrength;              // exposure of the baked levels
+
+#if USE_TRANSMISSION
+// The eye-space point at view position uv (0 to 1) whose window depth is depth,
+// through the projection the frame is drawn with (transmission.eye_point_from_depth).
+vec3 eyePointAtDepth(vec2 uv, float depth) {
+    vec2 ndc = uv * 2.0 - 1.0;
+    float zn = depth * 2.0 - 1.0;
+    float z = (projectionMatrix[3][2] - zn * projectionMatrix[3][3])
+            / (zn * projectionMatrix[2][3] - projectionMatrix[2][2]);
+    float w = projectionMatrix[2][3] * z + projectionMatrix[3][3];
+    return vec3((ndc.x * w - projectionMatrix[2][0] * z - projectionMatrix[3][0]) / projectionMatrix[0][0],
+                (ndc.y * w - projectionMatrix[2][1] * z - projectionMatrix[3][1]) / projectionMatrix[1][1],
+                z);
+}
+// KHR_materials_volume thickness as drawn: the declared thickness, or the distance
+// to the nearest back face behind this fragment where that is less
+// (transmission.measured_thickness). A pixel where no back face was recorded, a
+// recorded face nearer than the fragment and a back-facing fragment keep it.
+float measuredThickness(float declared) {
+    if (!gl_FrontFacing) return declared;
+    vec4 clip = projectionMatrix * vec4(vPosition, 1.0);
+    vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    float depth = textureLod(lightmapTexture, uv, 0.0).r;
+    if (depth >= 1.0) return declared;
+    vec3 back = eyePointAtDepth(uv, depth);
+    if (back.z >= vPosition.z) return declared;
+    return min(declared, distance(back, vPosition));
+}
+#endif
 #include "_lightmap_directional_inc.glsl"
 
 // The same baked solution, sampled for an object that has no lightmap because
@@ -682,6 +791,22 @@ vec3 planarReflected(vec3 probe, vec3 N, float rough) {
 #endif
 }
 
+// The specular light a surface reflects, where ``surroundings`` is what it reflects of the environment,
+// a lightmap and the grids, and ``weight`` its split-sum reflectance. A mirror drawn with a probe reflects
+// the probe; one with a picture of the scene reflects the picture, and ``surroundings`` where the picture
+// has nothing; any other surface, ``surroundings``.
+vec3 mirrorReflected(vec3 surroundings, vec3 weight, vec3 N, float rough) {
+#if PBR_PLANAR_REFLECTION
+    if (hasMirrorProbe) { return mirrorProbeReflectance * mirrorProbeRadiance(N, rough) * weight; }
+    if (!hasPlanarReflection) { return surroundings; }
+    vec4 mirrored = planarSample(N, rough);
+    // The atlas holds colour already multiplied by the camera's exposure, which this term has yet to be.
+    return planarReflectance * mix(surroundings, mirrored.rgb / max(cameraExposure, 1e-6) * weight, mirrored.a);
+#else
+    return surroundings;
+#endif
+}
+
 // Fog: aerial perspective over terrain (mode 1, fogColor in linear light), or
 // a Fog node's curve (modes 2 and 3, fogColor as displayed). fogMode 0 is no
 // fog. See OpenGLContext/scenegraph/fog.py for the modes.
@@ -704,6 +829,17 @@ layout(location = 6) out vec4 gSpecularWeight;   // rgb: what the specular lobe 
 layout(location = 7) out vec4 gMotion;           // rg: the point's motion since the frame before, in normalised device coordinates
 in vec4 vMotionNow;
 in vec4 vMotionBefore;
+
+// Set where the attachments are written; main() clears them for a fragment that took another path. A clear at the top of
+// shadeFragment() would hold six vec4 in registers through the whole program.
+bool gbufferWritten = false;
+
+vec4 motionOfFragment() {
+    if (vMotionBefore.w > 1e-4 && vMotionNow.w > 1e-4) {
+        return vec4(vMotionNow.xy / vMotionNow.w - vMotionBefore.xy / vMotionBefore.w, 0.0, 1.0);
+    }
+    return vec4(0.0);
+}
 #endif
 
 // The selection id for this fragment: per-instance when instancing, else the
@@ -730,21 +866,7 @@ bool drawLinear = true;
 // A colour texel as this draw lights with it ("decode this texel").
 vec3 toLinear(vec3 c) { return drawLinear ? sRGBToLinear(c) : c; }
 
-// Cheap analytic environment (a sky/ground gradient) standing in for an IBL
-// probe, so metals reflect *something* and read as metal rather than plastic.
-// (Full image-based lighting is a later phase.)
-vec3 envColor(vec3 dir) {
-    // High-contrast neutral studio (matches ibl_env.frag's base gradient): bright
-    // top, dark floor, so metals show a bright-on-dark reflection (reads as metal)
-    // rather than a flat even tint. Neutral hue keeps gold reading as gold.
-    float t = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 sky = vec3(0.55, 0.56, 0.58);
-    vec3 horizon = vec3(0.32, 0.32, 0.33);
-    vec3 ground = vec3(0.03, 0.03, 0.03);
-    vec3 c = mix(horizon, sky, smoothstep(0.45, 1.0, t));
-    c = mix(c, ground, smoothstep(0.45, 0.0, t));
-    return c;
-}
+#include "_envsky_inc.glsl"
 
 // The environment's diffuse irradiance arriving from direction `d` (world
 // space), as the mode and the zones this fragment is in make it. Scaled by
@@ -753,9 +875,10 @@ vec3 envColor(vec3 dir) {
 vec3 envIrradiance(vec3 d) {
     if (iblMode == 2) {
         vec3 c = probeIrradiance(d, 0.0) * zoneScene * iblFill;
-#if PBR_ZONE_PROBES
-        for (int i = 0; i < zoneLayers; ++i) {
-            if (zoneShare[i] > 0.0) c += probeIrradiance(d, zoneLight[i].z) * zoneShare[i];
+#if PBR_ZONE_PROBES && USE_ZONE_OWN_PROBES
+        // The loop ends on the bits that are left, which the compiler cannot count, so it is one copy of the read and not one for each layer.
+        for (int bits = zoneOwnBits, i = 0; bits != 0; bits >>= 1, ++i) {
+            if ((bits & 1) != 0) c += probeIrradiance(d, zoneLight[i].z) * zoneShare[i];
         }
 #endif
         return c * iblIntensity;
@@ -777,10 +900,10 @@ vec3 envRadiance(vec3 d, float rough) {
     if (iblMode == 2) {
         float lod = rough * prefilterMaxLod;
         vec3 c = probeRadiance(d, lod, 0.0) * zoneScene;
-#if PBR_ZONE_PROBES
+#if PBR_ZONE_PROBES && USE_ZONE_OWN_PROBES
         vec3 here = (eyeToWorld * vec4(vPosition, 1.0)).xyz;
-        for (int i = 0; i < zoneLayers; ++i) {
-            if (zoneShare[i] > 0.0) c += probeRadiance(zoneParallax(i, here, d), lod, zoneLight[i].z) * zoneShare[i];
+        for (int bits = zoneOwnBits, i = 0; bits != 0; bits >>= 1, ++i) {
+            if ((bits & 1) != 0) c += probeRadiance(zoneParallax(i, here, d), lod, zoneLight[i].z) * zoneShare[i];
         }
 #endif
         return c * iblIntensity;
@@ -805,33 +928,28 @@ vec2 envBRDFApprox(float NdotV, float rough) {
     return vec2(-1.04, 1.04) * a004 + r.zw;
 }
 
-// Spot cone falloff. smoothstep between the outer cutoff and inner beam gives a
-// soft edge (matches most glTF viewers); VRML97 tolerates either shape.
-float spotAttenuation(int i, vec3 L) {
-    vec3 spotDir = normalize(lightDirection[i]);
-    float cosA = dot(-L, spotDir);
-    float cutoff = cos(lightCutOffAngle[i]);   // outer cone (half-angle)
-    float beam = cos(lightBeamWidth[i]);       // inner cone (half-angle)
-    // Reference KHR_lights_punctual angular falloff: a clamped linear ramp squared
-    // (t*t), not smoothstep -- a slightly crisper edge that matches the sample viewer.
-    float t = clamp((cosA - cutoff) / max(beam - cutoff, 1e-4), 0.0, 1.0);
-    return t * t;
-}
-
-// A colour faded into the fog colour by this fragment's distance from its
+// The share of the fog colour this fragment takes, by its distance from its
 // viewer. The aerial-perspective curve (mode 1) is applied to linear light,
 // X3D's two curves (modes 2 and 3) to the colour as it is displayed, where
-// X3D's fog equation is written: displayed() and the Phong and unlit branches
-// call it at those two points.
-vec3 fogged(vec3 color) {
+// X3D's fog equation is written: finished() and the Phong and unlit branches
+// apply it at those two points.
+float fogShare() {
     // A FogCoordinate's depth is the share of the fog colour itself, in
     // place of the one the distance gives (X_ITE's reading).
     if (hasFogDepths && fogMode > 0 && fogDensity > 0.0)
-        return mix(color, fogColor, clamp(vFogDepth, 0.0, 1.0));
-    return x3dFogged(color, length(toViewer(vPosition)));
+        return clamp(vFogDepth, 0.0, 1.0);
+    return x3dFogShare(length(toViewer(vPosition)));
 }
 
 #include "_untoned_inc.glsl"
+
+// A texel of the transmission backdrop as light before cameraExposure, which the
+// lit colour is multiplied by: a frame drawn as linear HDR for the bloom composite
+// holds the exposed light, a frame drawn for the display holds it through the tone
+// curve and encoded, which untoned() takes back out.
+vec3 backdropLight(vec3 c) {
+    return (hdrOutput ? c : untoned(c)) / max(cameraExposure, 1e-6);
+}
 
 // A colour as it is displayed, as it is written out: itself, or its
 // untoned() value for bloom.
@@ -847,8 +965,11 @@ vec3 shown(vec3 color) {
 // as X_ITE applies them. Correct only with GL_FRAMEBUFFER_SRGB disabled,
 // which the pass sets.
 vec3 finished(vec3 color, bool toned) {
-    if (fogMode == 1 || (fogMode > 1 && !drawLinear)) {
-        color = fogged(color);
+    bool fogFirst = fogMode == 1 || (fogMode > 1 && !drawLinear);
+    bool fogLast = fogMode > 1 && drawLinear;
+    float fog = (fogFirst || fogLast) ? fogShare() : 0.0;
+    if (fogFirst) {
+        color = mix(color, fogColor, fog);
     }
     if (hdrOutput && toned && drawLinear == frameLinear() && fogMode <= 1) {
         return color;              // bloom: the composite tone-maps and encodes
@@ -857,8 +978,8 @@ vec3 finished(vec3 color, bool toned) {
         color = toneCurve(color);
     }
     color = drawLinear ? linearToSRGB(color) : clamp(color, 0.0, 1.0);
-    if (fogMode > 1 && drawLinear) {
-        color = fogged(color);
+    if (fogLast) {
+        color = mix(color, fogColor, fog);
     }
     return shown(color);
 }
@@ -900,7 +1021,7 @@ float occlusionShare() {
 #include "_fill_inc.glsl"
 
 // The face's own normal, from the eye-space position's derivatives; set at
-// the top of main(), where the control flow is uniform.
+// the top of main(), where the control flow is uniform, for a flat-shaded draw.
 vec3 faceNormal = vec3(0.0, 0.0, 1.0);
 
 // The surface normal on the side being drawn: the interpolated normal, or
@@ -935,15 +1056,7 @@ vec3 debugColor(vec3 lit, vec3 albedo, vec3 Nw, float roughness, float metallic,
 }
 
 void shadeFragment() {
-#if PBR_GBUFFER
-    gNormal = vec4(0.0);
-    gSurface = vec4(0.0);
-    gAmbientDiffuse = vec4(0.0);
-    gAmbientSpecular = vec4(0.0);
-    gSpecularWeight = vec4(0.0);
-    gMotion = vec4(0.0);
-#endif
-    faceNormal = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
+    if (flatShading) faceNormal = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
     vec4 hatched;
     if (x3dHatch(hatched)) {
         fragColor = hatched;
@@ -989,7 +1102,15 @@ void shadeFragment() {
                                     mat3(eyeToWorld) * facingNormal());
     if (!phongMode) albedo *= toLinear(projected);
 
+#if USE_ALPHA_TEST
     if (alphaMode == 1 && alpha < alphaCutoff) discard;  // MASK
+#endif
+#if USE_CUTOUT_DEPTH
+    // A depth pass of the alpha-masked surfaces: the colour is masked off, and what survives the test is the depth written.
+    fragColor = vec4(0.0);
+    fragObjectId = vec4(0.0);
+    return;
+#endif
 
     // KHR_materials_unlit: emit base color directly (no lighting)
     if (unlitMode) {
@@ -1056,6 +1177,54 @@ void shadeFragment() {
         return;
     }
 
+#if USE_VERTEX_LIT
+    {
+        // The vertex-lit class: the base colour map, the alpha test, the occlusion and emissive maps and the fog are read
+        // here, and the diffuse light, shadows and the environment's diffuse term come from the vertices. There is no
+        // specular lobe, no normal map and no metallic/roughness map.
+        float metallic = metallicFactor;
+        vec3 emissive = emissiveFactor * emissiveStrength;
+        if (hasEmissive) emissive *= toLinear(texture(emissiveTexture, uvFor(CH_EMISSIVE)).rgb);
+        float ao = occlusionShare();
+        if (hasVertexColor && bakedLightMode) {
+            ao *= vColor.a;
+            emissive += albedo * vColor.rgb;
+        }
+        float dielectric = pow((ior - 1.0) / (ior + 1.0), 2.0);
+        vec3 body = albedo * ((1.0 - metallic) * (1.0 - dielectric));
+        // The light on the side being drawn is the sum for the normal's side where the fragment faces it.
+        bool facing = flatShading ? true : gl_FrontFacing;
+        vec3 direct = facing ? vLitOnNormal : vLitOnOther;
+        vec3 ambient = facing ? vAmbientFront : vAmbientBack;
+        vec3 behind = facing ? vLitOnOther : vLitOnNormal;
+        vec3 ambientBehind = facing ? vAmbientBack : vAmbientFront;
+        float transmitted = diffuseTransmissionFactor;
+        vec3 lit = body * direct * (1.0 - transmitted) + diffuseTransmissionColor * transmitted * behind;
+        vec3 lightAmbient = (body * ambient * (1.0 - transmitted)
+                             + diffuseTransmissionColor * transmitted * (1.0 - metallic) * ambientBehind) * ao;
+        if (scatterPass) {
+            fragColor = vec4(vec3(0.0), -vPosition.z);
+            fragObjectId = encodeObjectId(effectiveObjectId());
+            return;
+        }
+        vec3 colored = (lit + lightAmbient + emissive) * cameraExposure;
+        colored = displayed(colored);
+        fragColor = vec4(colored, alpha);
+        fragObjectId = encodeObjectId(effectiveObjectId());
+#if PBR_GBUFFER
+        fragObjectId = vec4(albedo * (1.0 - metallic), 1.0);
+        gNormal = vec4(encodeNormalOctahedral(facingNormal()), 0.0, 1.0);
+        gSurface = vec4(1.0, metallic, 1.0 / 255.0, clamp(dot(albedo, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
+        gAmbientDiffuse = vec4(lightAmbient * cameraExposure, 1.0);
+        gAmbientSpecular = vec4(0.0, 0.0, 0.0, 1.0);
+        gSpecularWeight = vec4(0.0, 0.0, 0.0, 1.0);
+        gMotion = motionOfFragment();
+        gbufferWritten = true;
+#endif
+        return;
+    }
+#endif
+
     float metallic = metallicFactor;
     float roughness = roughnessFactor;
     if (specGlossMode) {
@@ -1086,6 +1255,7 @@ void shadeFragment() {
     if (hasVertexColor && bakedLightMode) ao *= vColor.a;
 
     vec3 emissive = emissiveFactor * emissiveStrength;   // KHR_materials_emissive_strength
+    if (glowCutoff > 0.0 && max(emissive.r, max(emissive.g, emissive.b)) >= glowCutoff) emissive = vec3(0.0);
     if (hasEmissive) emissive *= toLinear(texture(emissiveTexture, uvFor(CH_EMISSIVE)).rgb);
     // Light worked out when the world was built: added rather than
     // multiplied, so it is on the surface whatever the scene is doing, and
@@ -1134,7 +1304,7 @@ void shadeFragment() {
     // Which zones this fragment is in, and how far: every environment term
     // below reads the shares this leaves.
     zoneShares((eyeToWorld * vec4(vPosition, 1.0)).xyz,
-               PBR_ZONE_PROBES != 0 && iblMode == 2);
+               PBR_ZONE_PROBES != 0 && USE_ZONE_OWN_PROBES != 0 && iblMode == 2);
     vec3 V = normalize(toViewer(vPosition));
     float NdotV = max(dot(N, V), 1e-4);
     float NcdotV = max(dot(Nc, V), 1e-4);   // clearcoat normal · view
@@ -1206,11 +1376,10 @@ void shadeFragment() {
 #endif
 
     float iorF0 = pow((ior - 1.0) / (ior + 1.0), 2.0);
-    // KHR_materials_specular: specularColorFactor tints the dielectric F0, but the
-    // scalar specularFactor is the grazing reflectance f90 -- NOT folded into F0.
-    // Folding it in (the old code) only dimmed normal incidence and left grazing at
-    // 1.0; carrying it as f90 dims the whole Fresnel curve, which is the spec.
-    vec3 dielF0 = min(specGlossMode ? specularColorEff : iorF0 * specularColorEff, vec3(1.0));
+    // KHR_materials_specular: specularColorFactor tints the dielectric F0, and the
+    // scalar specularFactor weighs both ends of the Fresnel curve, F0 and the
+    // grazing f90, so a factor of 0 is a dielectric that reflects nothing.
+    vec3 dielF0 = min(specGlossMode ? specularColorEff : iorF0 * specularColorEff, vec3(1.0)) * specularWeight;
     vec3 F0 = mix(dielF0, albedo, metallic);
     float specF90 = mix(specularWeight, 1.0, metallic);   // metals keep f90 = 1
     // KHR_materials_iridescence: thin-film Fresnel (hue shifts with view angle; a
@@ -1253,6 +1422,9 @@ void shadeFragment() {
     if (hasThicknessMap) volumeThickness *= texture(thicknessMap, uvFor(CH_THICKNESS)).g;
 #endif
     volumeThickness *= vModelScale;               // local -> world units (model scale)
+#if USE_TRANSMISSION
+    if (hasTransmissionDepth && hasTransmissionBackdrop) volumeThickness = measuredThickness(volumeThickness);
+#endif
     vec3 volumeAttenuation = vec3(1.0);
     if (attenuationDistance > 0.0) {
         vec3 sigma = -log(clamp(attenuationColor, 1e-4, 1.0)) / attenuationDistance;
@@ -1290,48 +1462,43 @@ void shadeFragment() {
     vec3 backShare = volumeScatterMode ? vec3(1.0) - singleScatter : vec3(1.0);
     vec3 scatterLight = vec3(0.0);
 
-    // --- per-light shadow factors (shaders/_shadow_inc.glsl) ---
-    float lightShadow[MAX_LIGHTS];
-    resolveShadows(lightShadow);
-
     // --- direct lighting (diffuse and specular kept separate so a transmissive
     //     surface can replace its diffuse term with the refracted backdrop) ---
     vec3 LoDiffuse = vec3(0.0);
     vec3 LoSpecular = vec3(0.0);
     vec3 LoSheen = vec3(0.0);          // KHR_materials_sheen, accumulated separately
+    vec3 localLight = vec3(0.0);       // E / pi from the point and spot lights, which a probe grid's captures do not see
     float shadowWeight = 0.0;          // for debugView: the light facing the surface, and the part of it unshadowed
     float shadowSeen = 0.0;
-    for (int i = 0; i < MAX_LIGHTS; i++) {
-        if (i >= numLights) break;
-        if (lightType[i] == LIGHT_OFF) continue;
-        if ((lightsOff & (1 << i)) != 0) continue;   // a zone's light, off for this draw
+#if SHADOW_READS_EAGER
+    // Every slot's shadow map is read before the walk, so the reads are in flight while the lights are summed.
+    float lightShadow[MAX_LIGHTS];
+    resolveShadows(lightShadow);
+#endif
+    LightWalk walk = walkLights(vPosition);
+    for (int n = 0; n < walk.count; n++) {
+        SceneLight light;
+        int slot;
+        if (!walkLight(walk, n, vPosition, light, slot)) continue;
 
-        vec3 L; float atten = 1.0;
-        if (lightType[i] == LIGHT_DIRECTIONAL) {
-            L = normalize(-lightDirection[i]);
-        } else {
-            vec3 lv = lightPosition[i].xyz - vPosition;
-            float dist = length(lv);
-            L = lv / max(dist, 1e-4);
-            vec3 a = lightAttenuation[i];
-            atten = 1.0 / max(a.x + a.y * dist + a.z * dist * dist,
-                              max(lightAttenuationFloor[i], 1e-4));
-            // KHR_lights_punctual range window: clamp(1-(d/range)^4,0,1)/d^2, applied
-            // ONCE (the reference windows the inverse-square a single time, not w*w).
-            if (lightRange[i] > 0.0) {
-                atten *= clamp(1.0 - pow(dist / lightRange[i], 4.0), 0.0, 1.0);
-            }
-            // VRML97/X3D radius: nothing past it is lit.
-            if (lightRadius[i] > 0.0 && dist > lightRadius[i]) atten = 0.0;
-            if (lightType[i] == LIGHT_SPOT) atten *= spotAttenuation(i, L);
-        }
+        vec3 L;
+        float atten = attenuationAt(light, vPosition, L);
         float NdotL = max(dot(N, L), 0.0);
         if (atten <= 0.0) continue;
-        vec3 radianceBase = lightColor[i] * lightIntensity[i] * atten * lightShadow[i];
+        // A light's shadow map is read only where the light reaches the fragment, and only for a
+        // fragment it lights from the front or through a diffuse transmission (shaders/_shadow_inc.glsl).
+        float shade = 1.0;
+#if SHADOW_READS_EAGER
+        if (slot >= 0) shade = lightShadow[slot];
+#else
+        if (slot >= 0 && (NdotL > 0.0 || diffuseTransFactorEff > 0.0)) shade = shadowOfLight(slot);
+#endif
+        vec3 radianceBase = light.color * light.intensity * atten * shade;
+        if (light.kind != LIGHT_DIRECTIONAL) localLight += radianceBase * NdotL * INV_PI;
         if (debugView == 6) {
-            float facing = dot(lightColor[i] * lightIntensity[i] * atten, vec3(0.2126, 0.7152, 0.0722)) * NdotL;
+            float facing = dot(light.color * light.intensity * atten, vec3(0.2126, 0.7152, 0.0722)) * NdotL;
             shadowWeight += facing;
-            shadowSeen += facing * lightShadow[i];
+            shadowSeen += facing * shade;
         }
 
         // KHR_materials_diffuse_transmission: light entering the far side scatters
@@ -1478,11 +1645,10 @@ void shadeFragment() {
     ambDiffuse = envIrradiance(Nw) * albedo * (1.0 - metallic) * ao;
     // Only a surface that transmits diffuse light reads what arrives behind it.
     if (diffuseTransFactorEff > 0.0) irrBack = envIrradiance(-Nw);
+    vec2 ab = iblMode == 2 ? texture(brdfLUT, vec2(NdotV, roughness)).rg
+                           : envBRDFApprox(NdotV, roughness);
     if (iblMode != 0) {                // a probe (split-sum LUT) or the analytic sky
-        vec3 pre = planarReflected(
-            envRadiance(Rw, roughness) * mix(iblFill, 1.0, metallic), N, roughness);
-        vec2 ab = iblMode == 2 ? texture(brdfLUT, vec2(NdotV, roughness)).rg
-                               : envBRDFApprox(NdotV, roughness);
+        vec3 pre = envRadiance(Rw, roughness) * mix(iblFill, 1.0, metallic);
         iblSpecularWeight = F0 * ab.x + specF90 * ab.y;
         ambSpecular = pre * iblSpecularWeight * ao;
         if (retroEff > 0.0) {
@@ -1527,13 +1693,26 @@ void shadeFragment() {
     }
     // A probe grid takes over the environment's diffuse light where it covers this fragment and no
     // zone capture does, and scales the probes' reflection by the diffuse light it knows is there. A
-    // lightmap or a LightGrid has already lit this surface.
-    if (hasProbeGrid && !hasLightmap && !hasLightGrid) {
-        vec3 gridWorld = (eyeToWorld * vec4(vPosition, 1.0)).xyz;
+    // lightmap or a LightGrid has already lit this surface. With no environment to reflect, the
+    // reflection is the grid's light from the reflected direction, as blurred as the probes' cosine lobe.
+    // A clear coat's reflection is scaled, or taken from the grid, as the base layer's is.
+    bool gridLights = hasProbeGrid && !hasLightmap && !hasLightGrid;
+    vec3 gridWorld = (eyeToWorld * vec4(vPosition, 1.0)).xyz;
+    float gridSpecular = 1.0;
+    if (gridLights) {
         vec3 gridDiffuse = probeGridCoverage(gridWorld) > 0.0 ? probeGridDiffuse(gridWorld, Nw) : vec3(0.0);
-        ambSpecular *= probeGridNormalisationWith(gridWorld, gridDiffuse, envIrradiance(Nw));
+        gridSpecular = probeGridNormalisationWith(gridWorld, gridDiffuse, envIrradiance(Nw), localLight);
+        ambSpecular *= gridSpecular;
         ambDiffuse = probeGridBlendWith(ambDiffuse, gridWorld, gridDiffuse, albedo * (1.0 - metallic) * ao);
+        if (iblMode == 0) {
+            vec2 pgAB = envBRDFApprox(NdotV, roughness);
+            ambSpecular += probeGridReflected(gridWorld, Rw) * (F0 * pgAB.x + specF90 * pgAB.y) * ao;
+        }
     }
+    // A mirror reflects its picture of the scene in place of the reflection worked out above, whatever
+    // the environment is, and that reflection where the picture has nothing; the picture is radiance
+    // the scene was drawn with, which no grid's normalisation scales.
+    ambSpecular = mirrorReflected(ambSpecular, (F0 * ab.x + specF90 * ab.y) * ao, N, roughness);
     // Diffuse transmission gives up some reflected-diffuse energy to a back-lit lobe
     // fed by the environment behind the surface (the punctual back lobe is added in
     // the light loop above; this is its image-based counterpart).
@@ -1557,10 +1736,14 @@ void shadeFragment() {
     if (ccFactorEff > 0.0) {           // clearcoat reflects the environment too
         // Reflect about the COAT normal (Nc), and use NcdotV for its Fresnel.
         vec3 Rwc = normalize(e2w * reflect(-V, Nc));
-        // With the environment off the coat still reflects the analytic sky.
-        vec3 ccEnv = iblMode != 0 ? envRadiance(Rwc, ccRoughEff)
+        // With the environment off the coat still reflects the analytic sky, or the grid's light where a grid covers it.
+        vec3 ccEnv = iblMode != 0 ? envRadiance(Rwc, ccRoughEff) * gridSpecular
             : mix(envColor(Rwc), vec3(0.5, 0.52, 0.55), ccRoughEff * 0.8)
               * iblIntensity * zoneAll;
+        if (iblMode == 0 && gridLights) {
+            float covered = probeGridCoverage(gridWorld) * probeGridShare();
+            ccEnv = mix(ccEnv, probeGridReflected(gridWorld, Rwc), covered);
+        }
         float ccFr = F_Schlick(NcdotV, 0.04);
         float ccAtt = 1.0 - ccFactorEff * ccFr;
         ambDiffuse *= ccAtt;
@@ -1620,14 +1803,14 @@ void shadeFragment() {
                 vec3 refrC = refract(-V, N, 1.0 / max(iors[c], 1.0001));
                 vec4 clipC = projectionMatrix * vec4(vPosition + refrC * max(thick, 1e-3), 1.0);
                 vec2 uvC = clamp((clipC.xy / clipC.w) * 0.5 + 0.5, 0.0, 1.0);
-                bg[c] = toLinear(textureLod(transmissionTexture, uvC, mip).rgb)[c];
+                bg[c] = backdropLight(textureLod(transmissionTexture, uvC, mip).rgb)[c];
             }
         } else {
             vec3 refr = refract(-V, N, 1.0 / max(ior, 1.0001));
             vec3 exitPos = vPosition + refr * max(thick, 1e-3);
             vec4 clip = projectionMatrix * vec4(exitPos, 1.0);
             vec2 backUV = clamp((clip.xy / clip.w) * 0.5 + 0.5, 0.0, 1.0);
-            bg = toLinear(textureLod(transmissionTexture, backUV, mip).rgb);
+            bg = backdropLight(textureLod(transmissionTexture, backUV, mip).rgb);
         }
         // Energy conservation: transmitted light is what the specular reflection did
         // NOT take, so weight the backdrop by (1 - specular reflectance). Without this
@@ -1647,7 +1830,7 @@ void shadeFragment() {
 #if PBR_EXT_TEXTURES
         if (hasTransmissionMap) scatterTransmission *= texture(transmissionMap, uvFor(CH_TRANSMISSION)).r;
 #endif
-        color += subsurfaceLight(multiscatter, diffuseTransColor) * (1.0 - metallic)
+        color += subsurfaceLight(multiscatter, diffuseTransColor * multiscatter / max(singleScatter, vec3(1e-3))) * (1.0 - metallic)
                * (1.0 - ccFactorEff * F_Schlick(NcdotV, 0.04)) * (1.0 - iridescenceEff)
                * (1.0 - scatterTransmission);
     }
@@ -1683,13 +1866,22 @@ void shadeFragment() {
     gAmbientDiffuse = vec4(ambDiffuse * cameraExposure, 1.0);
     gAmbientSpecular = vec4(ambSpecular * cameraExposure, 1.0);
     gSpecularWeight = vec4(iblSpecularWeight, 1.0);
-    if (vMotionBefore.w > 1e-4 && vMotionNow.w > 1e-4) {
-        gMotion = vec4(vMotionNow.xy / vMotionNow.w - vMotionBefore.xy / vMotionBefore.w, 0.0, 1.0);
-    }
+    gMotion = motionOfFragment();
+    gbufferWritten = true;
 #endif
 }
 
 void main() {
     shadeFragment();
+#if PBR_GBUFFER
+    if (!gbufferWritten) {
+        gNormal = vec4(0.0);
+        gSurface = vec4(0.0);
+        gAmbientDiffuse = vec4(0.0);
+        gAmbientSpecular = vec4(0.0);
+        gSpecularWeight = vec4(0.0);
+        gMotion = vec4(0.0);
+    }
+#endif
     oitAccumulate();
 }

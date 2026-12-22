@@ -28,10 +28,12 @@ a :class:`~OpenGLContext.scenegraph.particles.ParticleEmitter` field
     and ``density`` have multiplied it, so a file cannot make the particle
     pool larger than ``maxParticles``' declared maximum of 20000.
 ``texture``
-    A sprite image, named relative to the document. It is resolved through
-    the document's :class:`~OpenGLContext.loaders.resolver.Resolver`, which
-    refuses a name outside the document's directory; a document loaded from
-    bytes or from a URL has no sprite, and its particles are soft dots.
+    A sprite image: a ``data:image/...`` URI holding it, or a name relative to
+    the document. A name is resolved through the document's
+    :class:`~OpenGLContext.loaders.resolver.Resolver`, which refuses one
+    outside the document's directory; a document loaded from bytes or from a
+    URL has no files beside it, and only a ``data:`` sprite reaches its
+    particles.
 
 The tag belongs on an object. A material has no single place for a flame to
 stand, so a material carrying one of these kinds loads as it stands.
@@ -56,7 +58,7 @@ import numpy as np
 from OpenGLContext.loaders.documentvalues import DocumentValues, JSONObject, bounded
 from OpenGLContext.loaders.gltf import hooks
 from OpenGLContext.scenegraph.group import Group
-from OpenGLContext.scenegraph.particles import PRESETS, ParticleEmitter
+from OpenGLContext.scenegraph.particles import PRESETS, ParticleEmitter, sprite_source
 
 log = logging.getLogger(__name__)
 
@@ -86,7 +88,8 @@ def _hinted(name: str) -> tuple[Optional[float], Optional[float]]:
 RANGES: dict[str, tuple[Optional[float], Optional[float]]] = {
     **{name: _hinted(name) for name in ('rate', 'maxParticles', 'lifetime',
                                         'speed', 'spread', 'drag', 'size',
-                                        'endSize')},
+                                        'endSize', 'sheetColumns', 'sheetRows',
+                                        'prewarm')},
     'burst': (0, _BUDGET),
     'seed': (-1, 2 ** 31 - 1),
     'lifetimeVariation': (0.0, None), 'speedVariation': (0.0, None),
@@ -95,14 +98,15 @@ RANGES: dict[str, tuple[Optional[float], Optional[float]]] = {
 }
 
 #: The fields that are whole numbers.
-_WHOLE = frozenset(('burst', 'maxParticles', 'seed'))
+_WHOLE = frozenset(('burst', 'maxParticles', 'seed', 'sheetColumns', 'sheetRows'))
 #: The fields that are three numbers.
 _VECTORS = ('direction', 'gravity', 'color', 'endColor')
 #: The fields that are true or false.
-_FLAGS = ('worldSpace', 'enabled', 'burstOnStart')
+_FLAGS = ('worldSpace', 'enabled', 'burstOnStart', 'upright')
 
-#: The emitter fields a tag may set by name. ``texture`` names a file, which
-#: is read beside the document only; ``externalURL`` is not authorable.
+#: The emitter fields a tag may set by name. ``texture`` is a ``data:`` URI or
+#: names a file, which is read beside the document only; ``externalURL`` is
+#: not authorable.
 FIELDS: frozenset[str] = frozenset(
     (*RANGES, *_VECTORS, *_FLAGS, 'blending', 'texture'))
 
@@ -150,6 +154,7 @@ def emitter_for(kind: str, params: JSONObject, extent: float = 1.0,
         setattr(emitter, name,
                 int(_held(name, math.ceil(getattr(emitter, name) * density))))
     emitter.maxParticles = max(1, emitter.maxParticles)
+    emitter.restart()
     return emitter
 
 
@@ -206,12 +211,13 @@ def _multiplier(params: JSONObject, name: str, kind: str,
 
 
 def _sprite(raw: object, what: str, values: DocumentValues, resolver: Any) -> str:
-    """A ``texture`` the document names, as a path beside the document, or ''.
+    """A ``texture`` the document gives: its ``data:`` URI, a path beside the document, or ''.
 
-    Only a document read from a directory has a sprite: the name is resolved
-    through the document's resolver, which refuses anything outside that
-    directory. A document read from bytes or from a URL has no directory to
-    read beside, and its sprite is passed over.
+    A ``data:`` URI is kept where it decodes as a picture of an allowed size.
+    A file name is read only for a document read from a directory: it is
+    resolved through the document's resolver, which refuses anything outside
+    that directory. A document read from bytes or from a URL has no directory
+    to read beside, and a file it names is passed over.
     """
     if raw in (None, ''):
         return ''
@@ -219,6 +225,13 @@ def _sprite(raw: object, what: str, values: DocumentValues, resolver: Any) -> st
         values.warn('%s is %r, which is not a file name; it is passed over'
                     % (what, raw))
         return ''
+    if raw.startswith('data:'):
+        try:
+            sprite_source(raw)
+        except ValueError as error:
+            values.warn('%s is %s; it is passed over' % (what, error))
+            return ''
+        return raw
     if resolver is None or getattr(resolver, 'base_url', None) is not None \
             or getattr(resolver, 'base_dir', None) is None:
         values.warn('%s is %r; a sprite is read only from beside a document '

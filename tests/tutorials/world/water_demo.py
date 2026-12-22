@@ -9,38 +9,35 @@ surface can be read off against the other two:
 
  * *left, `STILL`* -- a pond. No displacement at all; the ripple is in
    the normals, which is what puts a glitter on it without moving it.
- * *middle, `FLOWING`* -- a river. `amplitude` 0.09 m, crests 4.5 m apart
-   travelling at 1.6 m/s, with the surface drifting the same way. Over
-   one pool the field spans 0.34 m trough to crest.
- * *right, `CHOPPY`* -- weather. `amplitude` 0.42 m, and the three
-   crossing trains sum to a surface spanning 1.58 m over one pool --
+ * *middle, `FLOWING`* -- a river. `amplitude` 0.16 m, waves around 4.5 m
+   long, with the surface drifting downstream. Over one pool the field
+   typically spans 0.9 m trough to crest.
+ * *right, `CHOPPY`* -- weather. `amplitude` 0.65 m, waves around 7 m long
+   on a wide range of headings, typically spanning 1.5 m over one pool --
    enough shape to move a shoreline.
 
 Each pool carries a grid of floats sitting **on** the surface, put there
 by `wave_height(style, x, z, when)` once a frame: the left grid is dead
-flat, the middle one gently uneven, the right one thrown well about. That
-is the same call a boat's waterline or a buoyancy solver makes, and it
-gives the wave field a scale the eye can measure.
+flat, the middle one uneven, the right one thrown well about. That is the
+same call a boat's waterline or a buoyancy solver makes, and it gives the
+wave field a scale the eye can measure.
 
 Beyond the pools a `water_ribbon` sweeps a river along a bending course
 that loses height from end to end -- the thing a flat sheet at one `level`
 cannot do.
 
 Behind the river is a `LAKE`: 180 m of open water, which is where how
-finely a sheet is meshed stops being a detail. It is meshed by
-`mesh_across`, from its own wavelength. Press `d` to mesh it the way a
-sheet used to be, at nine vertices whatever its size, and the two are
-printed as they are measured against the wave field itself:
+finely a sheet is meshed stops being a detail. `mesh_across` asks for
+enough vertices to carry the style's shortest swell wave, up to a limit of
+33, and a lake this wide stops at the limit: a vertex every 5.6 m against
+waves 3.5 to 12 m long. A wave the mesh samples fewer than four times
+fades out, and none of it is drawn below two samples, so the lake draws as
+a flat sheet with its ripple in the normals. Press `d` to raise the limit
+and mesh it finely enough for the whole swell; what each sheet draws of the
+wave field is printed:
 
-    lake 180 m across, meshed from its wavelength: 33 vertices, 1.6 samples
-        per wave, keeps 98% of its swell
-    lake 180 m across, meshed the old way:          9 vertices, 0.4 samples
-        per wave, keeps 47% of its swell
-
-Nine vertices across 180 m is a vertex every 22 m against a 9 m wave --
-less than one sample per wave, under the Nyquist limit, where a wave does
-not merely flatten but comes back as a longer one that was never in the
-water.
+    lake 180 m across, as mesh_across meshes it:   33 vertices, draws 0% of its swell
+    lake 180 m across, with the limit raised:     204 vertices, draws 100% of its swell
 
 Every sheet is built with `on_gpu=True`: uploaded once, then moved by the
 five `wave_time` writes in `OnIdle` (three pools, the lake and the river). Nothing is re-meshed and nothing is
@@ -87,22 +84,18 @@ SHEETS = [
 #: under it is.
 Z0, Z1, LEVEL, BED = -26.0, 6.0, 0.0, -1.2
 
-#: Vertices along each side of a sheet. A pool is 12 m by 32 m, so the coarser
-#: axis is meshed every half metre and CHOPPY's 7 m crests get fourteen vertices
-#: apiece -- well clear of the point where a sheet is too coarse for its wave.
+#: Vertices along each side of a pool's sheet. A pool is 12 m by 32 m, so the
+#: coarser axis is meshed every half metre: many vertices to the shortest wave
+#: of any of the three styles.
 RESOLUTION = 65
 
 #: The lake beyond the river: 180 m of open water, which is the size at which
-#: how finely a sheet is meshed stops being a detail. Its wave is 9 m long, so
-#: the nine-vertices-across a sheet used to get puts one vertex every 22 m --
-#: less than one sample per wave, which is under the Nyquist limit, and a wave
-#: sampled under Nyquist does not merely flatten: it comes back as a different,
-#: longer wave that was never in the water.
+#: how finely a sheet is meshed stops being a detail.
 LAKE_X0, LAKE_X1, LAKE_Z0, LAKE_Z1 = -90.0, 90.0, -104.0, -48.0
 
-#: What a sheet used to be meshed at, whatever its size. Kept so `d` can put it
-#: back and the difference can be seen rather than described.
-FIXED_RESOLUTION = 9
+#: The most vertices across `d` lets the lake have: room for the four to a
+#: wave that its shortest swell wants.
+LAKE_WHOLE_LIMIT = 256
 
 #: How far down the volumes go. A body that has gone through the bed is still
 #: in the water as far as the view is concerned.
@@ -212,10 +205,10 @@ class TestContext(BaseContext):
             print('%-8s amplitude %.2f m  wavelength %.1f m  speed %.1f m/s'
                   % (label, style.amplitude, style.wavelength, style.speed))
 
-        # The lake, meshed from its own wavelength. Its Shape is kept so `d`
-        # can swap the geometry for one meshed the old fixed way.
+        # The lake. Its Shape is kept so `d` can swap the geometry for one
+        # meshed finely enough to carry the whole swell.
         self._lakeShape = Shape(geometry=None, appearance=None)
-        self._lakeFine = True
+        self._lakeWhole = False
         children.append(_slab(LAKE_X0, LAKE_X1, LAKE_Z0, LAKE_Z1, BED,
                               0.3, BOTTOM))
         children.append(self._lakeShape)
@@ -262,15 +255,14 @@ class TestContext(BaseContext):
         return nodes
 
     def _buildLake(self):
-        """Mesh the lake, and say what that meshing keeps of its wave.
+        """Mesh the lake, and print how much of its swell that mesh draws.
 
-        The carried fraction is measured rather than claimed: the lake's own
-        wave field is sampled finely enough to be the answer, then again at the
-        density the sheet is actually meshed at.
+        The fraction is the height field as the sheet's vertex spacing draws
+        it against the whole field, both sampled over the lake.
         """
         side = LAKE_X1 - LAKE_X0
-        across = (mesh_across(side, LAKE) if self._lakeFine
-                  else FIXED_RESOLUTION)
+        across = (mesh_across(side, LAKE, limit=LAKE_WHOLE_LIMIT)
+                  if self._lakeWhole else mesh_across(side, LAKE))
         sheet = water_surface(LAKE_X0, LAKE_X1, LAKE_Z0, LAKE_Z1, level=LEVEL,
                               resolution=across, style=LAKE, on_gpu=True)
         # Swap it in under the Shape already in the scene, and take the sheet
@@ -282,21 +274,18 @@ class TestContext(BaseContext):
         self.meshes.append(sheet)
         self.triggerRedraw(1)
 
-        spacing = side / max(across - 1, 1)
-        fine = np.linspace(LAKE_X0, LAKE_X1, 400)
-        true = wave_height(LAKE, *np.meshgrid(fine, fine), 0.0)
-        coarse = np.linspace(LAKE_X0, LAKE_X1, across)
-        got = wave_height(LAKE, *np.meshgrid(coarse, coarse), 0.0)
-        span = float(true.max() - true.min())
-        print('lake %.0f m across, meshed %-20s %2d vertices, %.1f samples per '
-              'wave, keeps %.0f%% of its swell'
-              % (side, 'from its wavelength:' if self._lakeFine else 'the old way:',
-                 across, LAKE.wavelength / spacing,
-                 100.0 * float(got.max() - got.min()) / max(span, 1e-9)))
+        x, z = np.meshgrid(np.linspace(LAKE_X0, LAKE_X1, 400),
+                           np.linspace(LAKE_Z0, LAKE_Z1, 120))
+        whole = wave_height(LAKE, x, z, 0.0)
+        drawn = wave_height(LAKE, x, z, 0.0, spacing=sheet.wave_spacing)
+        print('lake %.0f m across, %-26s %3d vertices, draws %.0f%% of its swell'
+              % (side, 'with the limit raised:' if self._lakeWhole
+                 else 'as mesh_across meshes it:',
+                 across, 100.0 * float(np.std(drawn) / np.std(whole))))
 
     def OnDensity(self, event=None):
         """Mesh the lake the other way, so the difference is on the screen."""
-        self._lakeFine = not self._lakeFine
+        self._lakeWhole = not self._lakeWhole
         self._buildLake()
 
     def OnDive(self, event):

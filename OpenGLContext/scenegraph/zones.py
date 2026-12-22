@@ -370,7 +370,8 @@ def _ellipsoid(p: np.ndarray, radii: np.ndarray) -> np.ndarray:
     k0 = np.linalg.norm(p / radii, axis=-1)
     k1 = np.linalg.norm(p / (radii * radii), axis=-1)
     safe = np.where(k1 > 1e-12, k1, 1.0)
-    return np.where(k1 > 1e-12, k0 * (k0 - 1.0) / safe, -float(radii.min()))
+    distance: np.ndarray = np.where(k1 > 1e-12, k0 * (k0 - 1.0) / safe, -float(radii.min()))
+    return distance
 
 
 def _round_cone(p: np.ndarray, r1: float, r2: float, h: float) -> np.ndarray:
@@ -418,7 +419,8 @@ def _orthonormal(axes: np.ndarray) -> np.ndarray:
     rotation does.
     """
     u, _s, vt = np.linalg.svd(axes)
-    return u @ vt
+    frame: np.ndarray = u @ vt
+    return frame
 
 
 #: Which end of each axis each of a box's eight corners takes.

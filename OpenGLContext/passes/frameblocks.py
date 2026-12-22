@@ -9,17 +9,20 @@ the last of them wrote, and the commit compares against the buffer.
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+import contextlib
+from collections.abc import Iterator, Sequence
 from typing import Any, Callable, Optional
 
 import numpy as np
 
+from OpenGLContext.passes.lightchoice import GROUP_SHIFT
 from OpenGLContext.render import blocks, uniforms
 
 __all__ = [
     'SharedLights', 'commit_clip_planes', 'commit_fog', 'commit_oit', 'commit_view_route',
-    'restore_lights', 'set_light', 'set_lights_off', 'set_num_lights', 'set_scene_ambient',
-    'snapshot_lights',
+    'restore_lights', 'set_clusters', 'set_light', 'set_lights_off', 'set_no_clusters',
+    'set_num_lights', 'set_scene_ambient',
+    'snapshot_lights', 'writing_lights',
 ]
 
 Before = Optional[Callable[[], None]]
@@ -96,12 +99,15 @@ def set_light(
     attenuation: Sequence[float] = (1.0, 0.0, 0.0), intensity: float = 1.0,
     beam_width: float = 1.57, cutoff_angle: float = 0.785, light_range: float = 0.0,
     light_radius: float = 0.0, attenuation_floor: float = 1.0, ambient_intensity: float = 0.0,
-    before: Before = None,
+    facing: bool = False, before: Before = None,
 ) -> None:
     """Write light slot ``index`` into the ``LightBlock`` and commit it.
 
-    ``light_type`` is ``'off'``, ``'directional'``, ``'point'`` or ``'spot'``.  A slot past
-    :data:`~OpenGLContext.render.blocks.MAX_LIGHTS` is left alone.
+    ``light_type`` is ``'off'``, ``'directional'``, ``'point'`` or ``'spot'``.  A ``facing``
+    spot light falls off with the cosine of the angle from its direction, as a glowing panel's
+    light does, in place of the cone's ramp.  A slot past
+    :data:`~OpenGLContext.render.blocks.MAX_LIGHTS` is left alone.  Inside :func:`writing_lights`
+    the slot is written to the values and not committed.
     """
     if index >= blocks.MAX_LIGHTS:
         return
@@ -118,14 +124,34 @@ def set_light(
     state.set('lightCutOffAngle[%d]' % index, float(cutoff_angle))
     state.set('lightIntensity[%d]' % index, float(intensity))
     state.set('lightAmbientIntensity[%d]' % index, float(ambient_intensity))
-    state.commit(before)
+    state.set('lightFacing[%d]' % index, 1.0 if facing else 0.0)
+    if not _lights_held:
+        state.commit(before)
+
+
+#: The depth of the :func:`writing_lights` blocks being run, on the render thread that writes the lights.
+_lights_held = 0
+
+
+@contextlib.contextmanager
+def writing_lights(before: Before = None) -> Iterator[None]:
+    """Lights set inside the block are committed once, as it ends: a frame that sets the slots of 8 lights writes the buffer once and not 8 times."""
+    global _lights_held
+    _lights_held += 1
+    try:
+        yield
+    finally:
+        _lights_held -= 1
+        if not _lights_held:
+            _lights().commit(before)
 
 
 def set_num_lights(count: int, before: Before = None) -> None:
-    """Make ``count`` slots (at most the block holds) the lights, and commit the block."""
+    """Make ``count`` slots (at most the block holds) the lights, and commit the block unless inside :func:`writing_lights`."""
     state = _lights()
     state.set('numLights', min(int(count), blocks.MAX_LIGHTS))
-    state.commit(before)
+    if not _lights_held:
+        state.commit(before)
 
 
 def set_scene_ambient(ambient: Sequence[float], before: Before = None) -> None:
@@ -136,9 +162,61 @@ def set_scene_ambient(ambient: Sequence[float], before: Before = None) -> None:
 
 
 def set_lights_off(mask: int, before: Before = None) -> None:
-    """Switch off the lights, projectors and environment scopes whose bits are set in ``mask``, for the next draws."""
+    """Switch off the lights, projectors and environment scopes whose bits are set in ``mask``, for the next draws.
+
+    The bits from :data:`~OpenGLContext.passes.lightchoice.GROUP_SHIFT` up are the groups of
+    the lights listed by cell, which are in the ``ClusterBlock``.
+    """
     state = _lights()
-    state.set('lightsOff', int(mask))
+    state.set('lightsOff', _signed(mask))
+    state.commit(before)
+    groups = int(mask) >> GROUP_SHIFT
+    clusters = _clusters()
+    # The block is made only for a context that lists lights.
+    if groups or clusters.buffer is not None:
+        clusters.set('localLightsOff', [_signed(groups >> shift) for shift in (0, 32, 64, 96)])
+        clusters.commit(before)
+
+
+def _signed(bits: int) -> int:
+    """The low 32 bits of ``bits`` as the signed integer with the same bits."""
+    low = int(bits) & 0xFFFFFFFF
+    return low - 0x100000000 if low & 0x80000000 else low
+
+
+# -- lights listed by cell ------------------------------------------------------------------------
+
+def _clusters() -> uniforms.BlockState:
+    return uniforms.shared_blocks().state(blocks.CLUSTERS)
+
+
+def set_clusters(grid_from_eye: np.ndarray, eye_from_grid: np.ndarray, low: Sequence[int] | np.ndarray,
+                 high: Sequence[int] | np.ndarray, bits: Sequence[int], base: Sequence[int],
+                 cells_per_unit: float, eye_scale: float, slots: int, everywhere: int,
+                 headlight: int, before: Before = None) -> None:
+    """Say where the draws that follow find the lights listed by cell.
+
+    The matrices are the engine's, for row vectors, between eye space and world units from the
+    grid's origin.  ``low`` and ``high`` are the first and last cells with lights and ``bits`` the
+    bucket number's bits for each axis; ``base`` is the texels the records, the everywhere list,
+    the headers and the lists start at.  The first ``slots`` slots of the ``LightBlock`` and the
+    ``headlight`` slot (-1 for none) light every fragment; ``everywhere`` listed lights do too.
+    """
+    state = _clusters()
+    state.set('gridFromEye', np.asarray(grid_from_eye, np.float32))
+    state.set('eyeFromGrid', np.asarray(eye_from_grid, np.float32))
+    state.set('clusterLow', [int(low[0]), int(low[1]), int(low[2]), int(slots)])
+    state.set('clusterHigh', [int(high[0]), int(high[1]), int(high[2]), int(everywhere)])
+    state.set('clusterBits', [int(bits[0]), int(bits[1]), int(bits[2]), int(headlight)])
+    state.set('clusterBase', [int(v) for v in base])
+    state.set('clusterScale', [cells_per_unit, eye_scale, 1.0, 0.0])
+    state.commit(before)
+
+
+def set_no_clusters(before: Before = None) -> None:
+    """Light the draws that follow from the ``LightBlock``'s slots alone."""
+    state = _clusters()
+    state.set('clusterScale', [0.0, 0.0, 0.0, 0.0])
     state.commit(before)
 
 
@@ -168,6 +246,6 @@ class SharedLights:
                   attenuation: Sequence[float] = (1.0, 0.0, 0.0), intensity: float = 1.0,
                   beam_width: float = 1.57, cutoff_angle: float = 0.785, light_range: float = 0.0,
                   light_radius: float = 0.0, attenuation_floor: float = 1.0,
-                  ambient_intensity: float = 0.0, program: Optional[int] = None) -> None:
+                  ambient_intensity: float = 0.0, facing: bool = False, program: Optional[int] = None) -> None:
         set_light(index, light_type, color, position, direction, attenuation, intensity, beam_width,
-                  cutoff_angle, light_range, light_radius, attenuation_floor, ambient_intensity)
+                  cutoff_angle, light_range, light_radius, attenuation_floor, ambient_intensity, facing)

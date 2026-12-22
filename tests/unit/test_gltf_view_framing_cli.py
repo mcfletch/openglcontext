@@ -49,7 +49,7 @@ class TestFrameArithmetic:
     def test_defaults_reproduce_builtin_framing(self):
         p = _frame_with()                       # all None -> built-in constants
         assert p.position[1] == pytest.approx(10.0 * 0.22)     # elevation 0.22
-        assert p.orientation == (1, 0, 0, 0.10)                # tilt 0.10
+        assert p.orientation == (1, 0, 0, -0.10)               # tilt -0.10, looking down
 
     def test_smaller_margin_pulls_camera_in(self):
         far = _frame_with(margin=1.15).position[2]

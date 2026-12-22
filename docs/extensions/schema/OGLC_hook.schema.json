@@ -49,7 +49,18 @@
         "speed": {"type": "number", "description": "Metres a second the crests travel."},
         "steepness": {"type": "number", "minimum": 0},
         "ripple": {"type": "number", "minimum": 0.01, "description": "Metres the surface tilt repeats over."},
-        "flow": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "Metres a second the surface drifts, as (x, z)."}
+        "caustics": {"type": "number", "minimum": 0, "maximum": 1, "description": "How much of the sun's light the waves gather on what is under traced water."},
+        "spread": {"type": "number", "minimum": 0, "maximum": 3.1416, "description": "Radians either side of the wind the swell's waves run."},
+        "crest": {"type": "number", "minimum": 0, "maximum": 1, "description": "How far the crests are drawn toward breaking."},
+        "seed": {"type": "integer", "minimum": 0, "maximum": 65535, "description": "Which of the many ways the waves can line up."},
+        "wind": {"type": "number", "description": "Radians from +x toward +z: the wind's direction over water that does not flow."},
+        "flow": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "Metres a second the surface drifts, as (x, z)."},
+        "bodyVisibility": {"type": "number", "minimum": 0, "description": "Metres in which green falls to a fiftieth over a surface seen through the water; 0 leaves the medium's own visibility and colour."},
+        "bodyColor": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Linear colour of the water's own scattered light, as a multiple of the light that arrives at its surface."},
+        "bodyAbsorption": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "The multiple of the attenuation that red, green and blue suffer."},
+        "oil": {"type": "number", "minimum": 0, "maximum": 1, "description": "How much of the surface wears slicks that calm the ripple and reflect in the colours of a thin film."},
+        "litter": {"type": "number", "minimum": 0, "maximum": 1, "description": "How much of the surface wears floating leaves, flecks and bits of foam."},
+        "scum": {"type": "number", "minimum": 0, "maximum": 1, "description": "How much of the surface wears foam in lines along the wind."}
       }
     },
     "water": {
@@ -122,7 +133,11 @@
         "kind": true,
         "scale": {"type": "number", "minimum": 0, "maximum": 100, "default": 1},
         "density": {"type": "number", "minimum": 0, "maximum": 100, "default": 1},
-        "texture": {"type": "string", "description": "A sprite image, relative to the document, read only beside a document loaded from a directory."},
+        "texture": {"type": "string", "description": "A sprite image: a data:image/... URI, or a name relative to the document, read only beside a document loaded from a directory."},
+        "upright": {"type": "boolean"},
+        "sheetColumns": {"type": "integer", "minimum": 1, "maximum": 16},
+        "sheetRows": {"type": "integer", "minimum": 1, "maximum": 16},
+        "prewarm": {"type": "number", "minimum": 0, "maximum": 30},
         "rate": {"type": "number", "minimum": 0, "maximum": 2000},
         "maxParticles": {"type": "integer", "minimum": 1, "maximum": 20000},
         "lifetime": {"type": "number", "minimum": 0.05, "maximum": 30},

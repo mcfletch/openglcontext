@@ -131,6 +131,9 @@ class UploadThread:
                 item = None     # its future holds the job's answer, which is the caller's
         finally:
             if handle is not None:
+                # What the jobs made is the window's, which shares it; a later context may be given this handle.
+                contextresources.hand_over(contextresources.key_for(handle),
+                                           None if self._parent is None else contextresources.key_for(self._parent))
                 resources.forget_context(handle)
             if own is not None:
                 own.close()

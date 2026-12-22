@@ -1,8 +1,8 @@
 """Splat-textured ground on WebGPU: ``SplatTerrain`` and the ``GroundPatch`` meshes of a streamed world.
 
-The draw is ``shaders/terrain.wgsl``, which follows ``terrain_splat.frag``: up to four detail materials blended by
+The draw is ``shaders/slang/terrain.slang``, which follows ``terrain_splat.frag``: up to four detail materials blended by
 the control map over world XZ, a normal perturbed by the detail normals, the baked sun term and the sky and ground
-ambient, then the display and fog of the frame (``shaders/layer_display.wgsl``).  The ground casts into the shadow
+ambient, then the display and fog of the frame (``_layer_display.slang``).  The ground casts into the shadow
 maps with its mesh alone, and writes the G-buffer the screen-space passes read (``terrain_fragment_gbuffer``).
 
 A :class:`GroundShading` is one world's ground, so the textures made from it (the colour and normal layers as
@@ -17,20 +17,20 @@ import numpy as np
 
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import shadowmath, webgpugbuffer, webgpunodes, webgpuscene
-from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode, DepthState,
     Device, FrontFace, Pipeline, RenderPassEncoder, SamplerBinding, ShaderStages, Texture, TextureBinding,
     TextureFormat, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
 )
+from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.scenegraph.instancedgl import rgba_image
 from OpenGLContext.scenegraph.terrain import ground
 
 __all__ = ['TerrainDrawer']
 
-#: The bytes of ``Terrain`` in ``terrain.wgsl``: four matrices, six vectors and the display.
+#: The bytes of ``Terrain`` in ``terrain.slang``: four matrices, six vectors and the display.
 TERRAIN_BYTES = 4 * 64 + 6 * 16 + webgpunodes.DISPLAY_BYTES
 #: The bytes of ``GroundDepth``: the clip matrix.
 DEPTH_BYTES = 64
@@ -49,16 +49,6 @@ _DEPTH_GROUP = (BindingLayout(7, BindingKind.UNIFORM, ShaderStages.VERTEX, dynam
 _LAYOUT = VertexLayout(24, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X3, 12, 1)))
 #: The depth pass's polygon offset, the shadow maps' own.
 _SHADOW_DEPTH = DepthState(True, CompareFunction.LESS, shadowmath.SHADOW_POLYGON_OFFSET_UNITS, shadowmath.SHADOW_POLYGON_OFFSET_FACTOR)
-
-_SHADER: Optional[str] = None
-
-
-def shader_source() -> str:
-    """The WGSL of the ground, read once."""
-    global _SHADER
-    if _SHADER is None:
-        _SHADER = wgsl_source('layer_display.wgsl', 'octahedral.wgsl', '_layer_gbuffer_inc.wgsl', 'terrain.wgsl')
-    return _SHADER
 
 
 def _array_texture(device: Device, images: list[np.ndarray]) -> Texture:
@@ -108,14 +98,15 @@ class _Ground:
             if target.shadow:
                 state = PipelineState(depth=_SHADOW_DEPTH)
                 found = self.device.create_pipeline(pipelines.description(
-                    state, shader=shader_source(), vertex_entry='terrain_depth_vertex', fragment_entry=None,
+                    state, program=slang.module_program(self.device, 'terrain', vertex='terrain_depth_vertex'),
                     vertex_layouts=(_LAYOUT,), bind_groups=(_DEPTH_GROUP,), color_format=None, depth_format=target.depth_format))
             else:
                 state = PipelineState(cull=CullMode.BACK, front_face=FrontFace(front_face),
                                       depth=webgpugbuffer.DEPTH if target.gbuffer else DepthState(True, CompareFunction.LESS))
                 found = self.device.create_pipeline(pipelines.description(
-                    state, shader=shader_source(), vertex_entry='terrain_vertex',
-                    fragment_entry='terrain_fragment_gbuffer' if target.gbuffer else 'terrain_fragment',
+                    state, program=slang.module_program(
+                        self.device, 'terrain', vertex='terrain_vertex',
+                        fragment='terrain_fragment_gbuffer' if target.gbuffer else 'terrain_fragment'),
                     vertex_layouts=(_LAYOUT,), bind_groups=(_GROUP,), color_format=target.color_format,
                     depth_format=target.depth_format, extra_color_formats=target.extra_formats))
             self._pipelines[key] = found

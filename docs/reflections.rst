@@ -237,6 +237,11 @@ Tagged on a material, every surface drawn with that material is a mirror, and
 the material shades the reflection: its colour tints it, its metalness and
 roughness weight it, its normal map breaks it up.
 
+A document with no tags has its mirrors named from outside it:
+:func:`~OpenGLContext.scenegraph.mirrorhooks.mark_mirrors` gives each material
+it names in a loaded scene's ``materials`` the reflector the tag would, and
+``oglc-view --mirror MATERIAL`` calls it (:ref:`viewer-lighting`).
+
 Tagged on an object (a glTF node), every surface of that object shows only its
 reflection, with the sky where it reflects nothing. The object's own
 materials are set aside for it alone: another object built from the same mesh
@@ -439,8 +444,12 @@ The budget is for a whole frame, across every view.
    * - ``reflectionAtlas``
      - ``OPENGLCONTEXT_REFLECTION_ATLAS``
      - 0.5
-     - The atlas's size as a share of the window's pixels. A frame's drawn
+     - The atlas's size as a share of the window's pixels (on WebGPU and
+       Vulkan, of the pixels the frame is drawn at where ``temporalAA`` is
+       ``taau``). A frame's drawn
        tiles are budgeted to half the atlas, and its shelves pack that half.
+       0.25 where ``api='vulkan'`` traces shadows, whose mirror views trace
+       per fragment.
    * - ``reflectionMilliseconds``
      - ``OPENGLCONTEXT_REFLECTION_MS``
      - 0 (none)
@@ -506,6 +515,11 @@ and samples the overlay's rows.
 The mirror views are sent to the GPU (``flush``) as soon as they are drawn, before the viewer's views are recorded, so the
 GPU draws the atlas while the CPU records the frame that reads it. On a Radeon 8060S at 1280 by 720 a lake frame
 with one mirror view takes 1.0 ms less for it, all of it GPU wait.
+
+On Vulkan a mirror nothing of which shows on the screen is not drawn again: after
+each frame's colour passes its surfaces are drawn once more against the finished
+depth with an occlusion query, and while none of a mirror's samples pass, its
+view is left as it was. It is drawn afresh once it shows, a frame or two after.
 
 .. _reflections-demo:
 
@@ -573,6 +587,8 @@ Limits
 
 - Flat surfaces only. A curved mirror, a chrome sphere or a car body reflects
   the probe.
+- On Vulkan with ``rayTracedReflections`` on, a mirror is reflected by the
+  trace and draws no view (:ref:`vulkan-ray-reflections`).
 - A mirror seen in a mirror shows its reflection a frame late. Chains of
   mirrors are followed ``reflectionBounces`` deep; past that a mirror
   reflects the probe.
@@ -584,9 +600,12 @@ Limits
 - Transparent shapes are not drawn into any reflection.
 - A ``Billboard`` faces the main camera in a reflection too, as it is turned
   once a frame, toward the first view.
-- Where a mirror reflects nothing, it shows the environment probe. The probe is
-  the scene's HDR or cubemap sky where it has one, and a procedural one
-  otherwise, which a VRML97 ``Background``'s colours do not change.
+- Where a mirror reflects nothing, it shows what any other surface would reflect
+  there: the environment probe, and the light of a lightmap or a probe grid
+  where the scene has one. The probe is the scene's HDR or cubemap sky where it
+  has one, and a procedural one otherwise, which a VRML97 ``Background``'s
+  colours do not change. A mirror shows its reflection with image-based light
+  switched off (``OPENGLCONTEXT_IBL=off``) as with it on.
 - Sixteen mirror views per submission; more cost another submission.
 - On WebGPU each mirror view is a pass of its own, as under ``sequential``: ``reflectionViews`` of 0 means 2. Water is drawn and
   is a mirror (:ref:`webgpu-mirrors`, :ref:`webgpu-water`).

@@ -308,6 +308,10 @@ class ReflectionPlanner:
         #: Whether a mirror with a loaded probe reads that and is drawn no view; the pass
         #: sets it from whether its program can read one.
         self.probes = False
+        #: Whether a mirror surface of a record was found to show nothing on the screen: ``hidden(record)``, or None where
+        #: the pass does not find out.  A reflection every surface of which is hidden in the views is not drawn again, and
+        #: is drawn as soon as one is seen.
+        self.hidden: Optional[Callable[[Any], bool]] = None
         self._views: dict[Hashable, ReflectedView] = {}
         #: Each mirror path's plane and corners in the world, from the placement and the fit they were made from:
         #: those this frame's plan found, and the frame before's.
@@ -415,6 +419,7 @@ class ReflectionPlanner:
             corners = np.asarray(reflection.world_corners(local, record[2]), 'd')
         # The entry holds the path, so its ``id`` is not another path's while the entry is kept.
         self._placed[id(record[4])] = (record[4], matrix, local, plane, corners)  # noqa: OGC131 the entry holds the path
+        plane = reflection.facing_eye(local, plane, eye)
         if reflector.range > 0.0 and _distance_to_corners(viewer, corners) > float(reflector.range):
             return None
         return _Surface(record, reflector, rough, plane, corners)
@@ -555,6 +560,11 @@ class ReflectionPlanner:
             self.packer.resize(*atlas)
             self._held.clear()
         seen = {entry.key: entry for entry in self._seen(frames, shown)}
+        unseen = self._unseen(seen)
+        for key in unseen:
+            kept = seen[key].held
+            if kept is not None:
+                kept.redo = True
         if not seen:
             self._views = {}
             self._held.clear()
@@ -564,7 +574,7 @@ class ReflectionPlanner:
             budget = budget()
         assert isinstance(budget, Budget)
         if inside is not None:
-            level = list(seen.values())
+            level = [entry for key, entry in seen.items() if key not in unseen]
             enough = CANDIDATES_PER_VIEW * max(1, int(budget.views))
             for _depth in range(1, int(bounces)):
                 if not level or len(seen) >= enough:
@@ -573,7 +583,7 @@ class ReflectionPlanner:
                 seen.update((entry.key, entry) for entry in level)
         self._views = {key: view for key, view in self._views.items() if key in seen}
         candidates = [self._candidate(entry, bool(separate(entry.mirror)))
-                      for entry in seen.values()]
+                      for key, entry in seen.items() if key not in unseen]
         chosen = self.schedule.choose(candidates, budget)
         decisions = {decision.key: decision.scale for decision in chosen.decisions}
         weights = {c.key: c.area * max(c.priority, 0.0) for c in candidates}
@@ -621,6 +631,13 @@ class ReflectionPlanner:
             and (not candidate.valid or candidate.drift > DRIFT_TEXELS)
             for candidate in candidates)
         return plan
+
+    def _unseen(self, seen: dict[Hashable, _Seen]) -> set[Hashable]:
+        """The keys of the mirrors of ``seen``, the views' own, every surface of which :attr:`hidden` says shows nothing."""
+        if self.hidden is None:
+            return set()
+        hidden = self.hidden
+        return {key for key, entry in seen.items() if all(hidden(member.record) for member in entry.members)}
 
     def _redraw_moved(self, packed: Packed, seen: dict[Hashable, _Seen],
                       decisions: dict[Hashable, float], candidates: Sequence[Candidate],
@@ -686,7 +703,8 @@ class ReflectionPlanner:
         heaviest first: a drawn tile without room is tried at half scale, and
         one still without room is left out, drawn or kept. Weighing by what a
         mirror shows, and not by how long it has gone without, lets a scene
-        with more mirrors than room settle on the ones it keeps. ``decisions``
+        with more mirrors than room settle on the ones it keeps; a mirror that
+        is no candidate weighs nothing. ``decisions``
         is updated with the scale each drawn tile ends up at, and loses any
         that found no room; those are recorded in ``_crowded``.
         """
@@ -707,7 +725,8 @@ class ReflectionPlanner:
         def fits(key: Hashable, size: tuple[int, int]) -> bool:
             return not self.packer.place({**placed, key: size}).unplaced
 
-        for key in sorted({**kept, **drawn}, key=lambda key: -weights[key]):
+        # A kept tile of a mirror that is no candidate (one nothing shows) weighs nothing, and is placed after the others.
+        for key in sorted({**kept, **drawn}, key=lambda key: -weights.get(key, 0.0)):
             size = drawn.get(key) or kept[key]
             if not fits(key, size) and key in drawn:
                 decisions[key] *= 0.5

@@ -192,7 +192,15 @@ sheen and planar-reflection sky. A draw reached by no zone has
 
 A layer reading the scene's environment folds into one sample of it, scaled
 by the sum of those shares. A layer with a probe of its own samples that
-probe's layer of the arrays.
+probe's layer of the arrays: the shares of those layers are four floats of one
+vector, and a bit of ``zoneOwnBits`` marks each layer that holds one, so the
+environment lookups visit those layers only and a fragment in no such layer
+pays one test. Each lookup's loop ends on the bits that remain, which a driver
+cannot count, so the read of a probe is written once and not once for each layer. The code that reads a probe of a zone's own is the program's
+``zone-own-probes`` part (:ref:`per-material-programs`), which a frame holds
+where one of its zones has an image-based light or a capture; a frame whose
+zones only scale the scene's environment draws with a program that has the
+weights and no reads of other probes.
 
 A fill-bound frame with four zones crossing every fragment is timed against
 the same frame without them in ``test_zones_cost_a_fill_bound_frame_little``,
@@ -217,8 +225,8 @@ A capture (``renderZoneProbes``) runs after ``iblPrepare`` and before the
 mirrors, so everything drawn that frame reads it. For each face it builds a
 ``ViewFrame`` with ``shadowmath.cube_face_view`` and a 90-degree projection,
 culls the frame's walk through it with ``renderSet`` (the directional shadows having been drawn
-again as nested cubes about the capture's point, ``ZonesMixin.shadowsAround``, and the frame's own
-put back after the capture), draws the background
+again as nested cubes about the capture's point, ``ZonesMixin.shadowsAround``, into the captures' own depth
+array, ``captureShadowMaps``, so the frame's maps are untouched), draws the background
 with the face's turn, sets up the lights, shadows and environment for that
 eye space, and draws the opaque records in linear HDR into a 128-pixel
 ``RGBA16F`` cube. Planar reflections are left out of a capture, since no
@@ -259,9 +267,12 @@ are the same, so the questions a view asks from its camera share it.
   ``reverb`` (``omi_audio.reverb``: a comb-filter reverb on the whole mix)
   from the zones' levels, decays and dampings mixed by their shares.
 - ``zoneHiddenAt`` gives the nodes hidden from a camera. ``prepareViews``
-  sets it for each view before culling it, and ``renderSet`` leaves out a
-  record with a hidden node on its path; the active view's set stands for the
-  frame's other draws (shadows, mirrors, captures).
+  sets it for each view before culling it; the active view's set stands for
+  the frame's other draws (shadows, mirrors, captures). ``zoneShown`` turns a
+  set into a mask over the walk's paths, kept for the last ``ZONE_MASKS``
+  sets, and ``renderSet`` applies it with the frustum test. The set is part of
+  the key of the record and shadow-caster caches. An LOD node hidden from
+  every view of a frame is not asked to choose a level.
 - ``mirrorAllowed`` is handed to the ``ReflectionPlanner`` as its ``allowed``
   predicate while any zone has a mirror setting, and a mirror it refuses is
   not planned.

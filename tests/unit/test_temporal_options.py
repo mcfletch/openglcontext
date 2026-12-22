@@ -17,6 +17,10 @@ FIELDS = {
     'screenSpaceReflections': ('OPENGLCONTEXT_SSR', False),
     'screenSpaceGI': ('OPENGLCONTEXT_SSGI', False),
     'ssrMaxRoughness': ('OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 0.6),
+    'qualityLadder': ('OPENGLCONTEXT_QUALITY_LADDER', False),
+    'litShadingRate': ('OPENGLCONTEXT_LIT_SHADING_RATE', '1x1'),
+    'vertexLighting': ('OPENGLCONTEXT_VERTEX_LIGHTING', 'off'),
+    'shadowReads': ('OPENGLCONTEXT_SHADOW_READS', 'auto'),
 }
 
 
@@ -73,7 +77,7 @@ def test_a_value_the_option_does_not_accept_is_reported_and_the_default_stands(m
 def test_the_scale_is_one_of_the_per_axis_fractions_a_resolve_can_take(monkeypatch):
     monkeypatch.setenv('OPENGLCONTEXT_RENDER_SCALE', '0.1')
     renderoptions.reset_env_cache()
-    assert contextdefinition.ContextDefinition().renderScale == 0.5
+    assert contextdefinition.ContextDefinition().renderScale == 0.25
     monkeypatch.setenv('OPENGLCONTEXT_RENDER_SCALE', '3')
     renderoptions.reset_env_cache()
     assert contextdefinition.ContextDefinition().renderScale == 1.0

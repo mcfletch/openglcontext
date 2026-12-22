@@ -1074,20 +1074,39 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         # A bounded run counts no frames while loads are arriving (loadsPending), so it draws on until it has
         # counted the frames it was asked for: a scene whose textures take longer than the loop's own frames would end
         # uncaptured.
-        return self.framesToConverge() > 0 or (
+        return self.framesToConverge() > 0 or self.shapesPreparing() > 0 or (
             self._autoExitFrames is not None and self._autoExitFrameCount < self._autoExitFrames)
 
     #: Frames a resolve over time still wants with the camera where it is; see :meth:`noteConvergence`.
     _framesToConverge = 0
+    #: True while a settled capture (:class:`~OpenGLContext.capture.SettleCapture`) waits for the frame to stop
+    #: changing: work spread over frames to hold the frame rate, a probe grid's captures among them, is then done at
+    #: its full rate, since the frames until the capture are drawn only to settle it.
+    settlingCapture: bool = False
+
+    #: How many shapes the render pass left for a later frame to prepare; see :meth:`notePreparing`.
+    _shapesPreparing = 0
+
+    def notePreparing(self, shapes: int) -> None:
+        """Record how many shapes the pass has still to prepare, as the frame that left them for a later one ends.
+
+        A pass spreads the preparation of a large scene over frames.  An offscreen run asks for frames until this is 0
+        (:meth:`wantsMoreFrames`), so a capture shows the scene and not what had been prepared by its last frame.
+        """
+        self._shapesPreparing = max(0, int(shapes))
+
+    def shapesPreparing(self) -> int:
+        """How many shapes the pass left for a later frame to prepare (:meth:`notePreparing`); 0 where it has them all."""
+        return self._shapesPreparing
 
     def noteConvergence(self, frames: int) -> None:
         """Record how many more frames the pass's temporal resolve wants drawn, which it counts as each frame ends."""
         self._framesToConverge = max(0, int(frames))
 
     def framesToConverge(self) -> int:
-        """The frames still wanted before a resolve over time (``temporalAA``) stops changing the picture.
+        """The frames still wanted before a resolve over time (``temporalAA``) or the traced bounce light (``rayTracedGI``) stops changing the picture.
 
-        0 where the option is off. A loop that draws only on change keeps asking while this is above
+        0 where neither is on. A loop that draws only on change keeps asking while this is above
         0, so a camera that stops is drawn that many more times; a settled capture waits for it.
         """
         return self._framesToConverge
@@ -1262,8 +1281,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         self.sceneLoader = SceneLoader(owner=self, queue=self.renderQueue)
 
     def loadsPending(self) -> bool:
-        """Whether a scene, or a url a node of it names (an Inline, a texture),
-        is still being loaded or waits to be delivered
+        """Whether a scene, a url a node of it names (an Inline, a texture) or a
+        picture the overlay draws is still being loaded or waits to be delivered
 
         What a bounded run (a capture, an auto-exit) waits out before it counts
         another frame, for :attr:`loadWait`'s limit at most
@@ -1271,7 +1290,9 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         """
         from OpenGLContext.loaders import background  # noqa: PLC0415 the pool's module, imported as loads begin
         loader = getattr(self, 'sceneLoader', None)
-        loading = bool(loader is not None and loader.pending) or background.pending() > 0
+        overlay = getattr(self, '_overlayRenderer', None)
+        loading = (bool(loader is not None and loader.pending) or background.pending() > 0
+                   or bool(overlay is not None and overlay.pictures.pending))
         wait = self.__dict__.get('loadWait')
         if wait is None:
             wait = self.__dict__['loadWait'] = LoadWait(
@@ -1495,9 +1516,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
     def closeServices(self) -> None:
         """Stop the physics worker and close the audio and the upload thread, where a context made them."""
         self.unfollow()
-        uploads = self.__dict__.pop('_uploads', None)
-        if uploads is not None:
-            uploads.close()
+        _end_uploads(self)
         queue = getattr(self, 'renderQueue', None)
         service = self.__dict__.pop('_physics', None)
         if service is not None:
@@ -1509,6 +1528,11 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             sounds.close()
             if queue is not None:
                 queue.remove_on_frame(self._frameAudio)
+        # The engine of the scene's own sound nodes, made by the render pass
+        # where a frame had one to play.
+        scene_audio = sys.modules.get('OpenGLContext.audio.scene')
+        if scene_audio is not None:
+            scene_audio.close(self)
 
     def runRenderQueue(self) -> int:
         """Make the calls other threads have queued on :attr:`renderQueue`
@@ -1777,6 +1801,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         that is current.  A window system that never named its handle
         (:meth:`bindContextResources`) is taken to have its context current.
         """
+        # First, while this context can still be handed what the upload thread made.
+        _end_uploads(self)
         backend = self.backend
         own = getattr(self, '_ownContext', None)
         if own is None or (handle is not None
@@ -2541,6 +2567,13 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             log.warning("The configured window system is not usable: %s", err)
             return None
         return type("TestingContext", (Context,), {"contextDefinition": definition})
+
+
+def _end_uploads(context: Any) -> None:
+    """End the upload thread of ``context``, where it made one, which hands what the thread made to the context."""
+    uploads = vars(context).pop('_uploads', None)
+    if uploads is not None:
+        uploads.close()
 
 
 class Context(OverlayStackMixin, ViewPlatformMixin, EventHandlerMixin,

@@ -223,6 +223,7 @@ class TestUnderTheFlagAGenuineFailureStillFails:
 
 class TestAnEsOnlyChildProcess:
     def test_code_that_imports_only_es_modules_succeeds(self):
+        pytest.importorskip('OpenGL.EGL', reason='PyOpenGL has no EGL library to bind to on this platform', exc_type=ImportError)
         done = run_without_desktop_gl('import OpenGL.GLES3, OpenGL.EGL\nprint("ok")')
         assert done.returncode == 0, done.stderr
         assert 'ok' in done.stdout
@@ -245,3 +246,10 @@ class TestAnEsOnlyChildProcess:
 
     def test_the_environment_is_the_documented_one(self):
         assert desktopgl.OFFSCREEN_ES_ENVIRONMENT['OPENGLCONTEXT_API'] == 'gles'
+
+
+def test_the_es_child_opens_no_toolkit_window(monkeypatch):
+    """The run's window toolkit does not reach a child that draws offscreen"""
+    monkeypatch.setenv('OPENGLCONTEXT_BACKEND', 'glfw')
+    result = run_without_desktop_gl('import os\nprint("BACKEND", os.environ.get("OPENGLCONTEXT_BACKEND"))')
+    assert 'BACKEND egl' in result.stdout, result.stderr[-4000:]

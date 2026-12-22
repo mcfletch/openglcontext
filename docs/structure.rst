@@ -197,8 +197,8 @@ simulation packages update.
        file, to read back or replay.
      - :doc:`Session telemetry <telemetry>`
    * - ``debug``
-     - Developer aids: buffer dumps, GL state, leak counts.
-     - none
+     - Developer aids: buffer dumps, GL state, leak counts, and the log of a device frame's passes.
+     - :doc:`Performance and debugging <guide/performance>`
    * - ``packaging``, ``__pyinstaller``
      - Shipping an application: a PyInstaller bundle, or a Debian package
        carrying its own interpreter; ``__pyinstaller`` holds the hooks
@@ -212,8 +212,8 @@ simulation packages update.
        Compatibility Contexts <profiles>`, :doc:`PBR <pbr>`,
        :doc:`Shadows <shadows>`, :doc:`Reflections <reflections>`,
        :doc:`Temporal rendering <lighting-pipeline>`, :doc:`Lightmaps <lightmaps>`, :doc:`Zones <zones>`,
-       :doc:`Light-probe grids <probegrid>`, :doc:`Level of detail <lod>`,
-       :doc:`Instancing <instancing>`
+       :doc:`Light-probe grids <probegrid>`, :doc:`Weather <weather>`, :doc:`Level of detail <lod>`,
+       :doc:`Instancing <instancing>`; the device pass's frame, pass by pass: :doc:`Rendering guide <guide/index>`
    * - ``render``, ``backends``
      - The render device interface, what a device can do, the shader text
        step and the calls the APIs spell differently, with no graphics
@@ -283,7 +283,7 @@ simulation packages update.
        :doc:`Text <text>`, :doc:`NURBS <nurbs>`, :doc:`Extrusions <extrusions>`,
        :doc:`Terrain <terrain>`, :doc:`Water <water>`, :doc:`Roads <roads>`,
        :doc:`Vegetation <vegetation>`, :doc:`Surfaces <surfaces>`,
-       :doc:`Zones <zones>`, :doc:`Light-probe grids <probegrid>`, :doc:`Particles <particles>`
+       :doc:`Zones <zones>`, :doc:`Light-probe grids <probegrid>`, :doc:`Weather <weather>`, :doc:`Particles <particles>`
    * - ``loaders``
      - File formats into the scenegraph: glTF and GLB, X3D, VRML97, OBJ and
        streamed 3D Tiles, and the ``SceneLoader`` every context holds to read
@@ -297,6 +297,11 @@ simulation packages update.
      - Data an application downloads instead of shipping: the registry, the
        store, safe extraction and the polled download.
      - :doc:`Content packs <contentpacks>`
+   * - ``diskcache``
+     - What a function generated, kept in the user's cache directory between
+       runs: a content-addressed store of NumPy arrays, and the decorator and
+       procedural-surface recipes that use it.
+     - :doc:`Cached generated data <diskcache>`
    * - ``context``
      - The context class, the main loop, the profile and the context
        definition.

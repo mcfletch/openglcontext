@@ -15,7 +15,7 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import probegrid, probegridbake
+from OpenGLContext.passes import glowlights, probegrid, probegridbake, scenegrid, shapestate
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.render import resources
 from OpenGLContext.render.capabilities import RenderCapabilities
@@ -24,7 +24,9 @@ from OpenGLContext.render.device import (
     TextureUsage, WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject
-from OpenGLContext.scenegraph import lightprobegrid
+from OpenGLContext.scenegraph import lightprobegrid, nodepath
+from OpenGLContext.scenegraph.boundingvolume import boundingBox
+from vrml.vrml97 import nodetypes
 
 log = logging.getLogger(__name__)
 
@@ -204,15 +206,43 @@ class ProbeGridMixin(PassResources):
     def disposeResources(self) -> None:
         """Release the grid's textures."""
         let_go(self, '_probeGridTextures')
+        self._sceneGrid = self._sceneGridPath = None
         super().disposeResources()
+
+    #: The grid laid over the scene where it has none of its own, and the path generation and path it was found for.
+    _sceneGrid: Optional[scenegrid.SceneGrid] = None
+    _sceneGridPath: Optional[tuple[Any, Sequence[Any]]] = None
+
+    def probeGridPaths(self) -> Sequence[Any]:
+        """The paths of the grids the frame may be lit from: the scene's, or, where it has none and ``sceneProbeGrid`` is on, the grid
+        the pass lays over the scene's box (:mod:`~OpenGLContext.passes.scenegrid`), whose box is measured again when a node is
+        added or removed."""
+        paths = self.paths.get(lightprobegrid.LightProbeGrid)
+        if paths or not self.frameAnswer('sceneProbeGrid', lambda: renderoptions.option_flag(self, 'sceneProbeGrid')):
+            return paths or ()
+        generation = getattr(self, '_pathGeneration', None)
+        held = self._sceneGridPath
+        if held is not None and held[0] == generation:
+            return held[1]
+        if self._sceneGrid is None:
+            self._sceneGrid = scenegrid.SceneGrid()
+        scene = self.scene
+        node = self._sceneGrid.grid_for(boundingBox(getattr(scene, 'children', None) or ()) if scene is not None else None)
+        found: Sequence[Any] = () if node is None else [nodepath.NodePath((node,))]
+        if held is not None and node is not None and held[1] and held[1][0][-1] is node:
+            found = held[1]
+        self._sceneGridPath = (generation, found)
+        return found
 
     def currentProbeGrid(self) -> Optional[tuple[Any, lightprobegrid.LightProbeGrid]]:
         """The ``(path, node)`` of the grid this frame is lit from, or None.
 
         None where the context's ``probeGrid`` option is off.
         """
-        paths = self.paths.get(lightprobegrid.LightProbeGrid)
-        if not paths or not renderoptions.option_flag(self, 'probeGrid'):
+        if not renderoptions.option_flag(self, 'probeGrid'):
+            return None
+        paths = self.probeGridPaths()
+        if not paths:
             return None
         eye = None
         platform = getattr(self, 'viewPlatform', None)
@@ -250,6 +280,10 @@ class ProbeGridMixin(PassResources):
         if camera is None:
             return
         lights = self.lightPositions()
+        world = self.probeWorld()
+        cost, self._probeServeCost = self._probeServeCost, None
+        # A settled capture waits for the grid, and the frame rate it waits at is no one's to keep.
+        settling = bool(getattr(getattr(self, 'context', None), 'settlingCapture', False))
         for path, node in found:
             per_frame = int(node.probesPerFrame)
             positions = world_positions(node, path.transformMatrix())
@@ -258,6 +292,10 @@ class ProbeGridMixin(PassResources):
                 buried = probegridbake.buried_in(self.scene, positions, probegridbake.capture_distance(node))
                 held = updaters[node] = (probegridbake.ProbeUpdater(node, per_frame, positions, buried), [])
             updater, waiting = held
+            updater.budgeted = node is self._ownGridNode() and not settling
+            updater.observe(world)
+            if cost is not None:
+                updater.note_cost(cost)
             for index, request in [entry for entry in waiting if entry[1].settled]:
                 waiting.remove((index, request))
                 if request.faces is not None and request.depth is not None:
@@ -266,34 +304,67 @@ class ProbeGridMixin(PassResources):
                             request.depth.stacked(), request.depth.near, request.depth.far,
                             probegridbake.capture_distance(node)))
                     updater.arrived(index, coefficients, tile)
-            if updater.commit():
-                self._askForFrame()
+            updater.commit()
             if not waiting:
                 for index in updater.wanted(camera, lights):
                     point = positions[index]
-                    waiting.append((index, self.requestMirrorProbe(point, probegridbake.SIZE, depth=True)))
-                self._probeGridLimit = max(self._probeGridLimit, per_frame)
+                    waiting.append((index, self.requestMirrorProbe(point, probegridbake.SIZE, depth=True, faces_per_serve=updater.faces_per_frame,
+                                                                   glow_cutoff=self.probeGlowCutoff())))
+                self._probeGridLimit = max(self._probeGridLimit, len(waiting))
+            if not updater.holding:
                 self._askForFrame()
+
+    def _ownGridNode(self) -> Any:
+        """The grid the pass lays over the scene itself (``sceneProbeGrid``), whose captures :data:`~OpenGLContext.passes.probegridbake.CAPTURE_BUDGET` limits; None without one"""
+        held = self._sceneGrid
+        return None if held is None else held.node
+
+    _probeWorldMoves = 0
+    #: The seconds a capture took in the last frame that drew some, until a grid's updater takes it.
+    _probeServeCost: Optional[float] = None
+
+    def probeWorld(self) -> tuple[Any, ...]:
+        """What the probes light, as a value that differs when it may have changed: the paths drawn, the states of the shapes, the lights'
+        places, the glow the captures leave out and whether any path moved since the walk of the last frame. A light's colour or a mesh
+        deformed in place is not in it."""
+        walk = getattr(self, '_walk', None)
+        if walk is None or walk.moved():
+            self._probeWorldMoves += 1
+        return (getattr(self, '_pathGeneration', None), shapestate.generation(), self._probeWorldMoves,
+                tuple(tuple(map(float, where)) for where in self.lightPositions()), self.probeGlowCutoff())
+
+    def probeGlowCutoff(self) -> float:
+        """The glow a probe grid's captures leave out: the ``emissiveLights`` threshold, whose shapes have lights of their own that light
+        their surroundings directly; 0 with the option off."""
+        return glowlights.lamp_threshold(getattr(self, 'context', None))
+
+    def probeGridFramesToSettle(self) -> int:
+        """The most frames any grid kept fresh by captures wants before its light has settled (:meth:`ProbeUpdater.frames_to_settle
+        <OpenGLContext.passes.probegridbake.ProbeUpdater.frames_to_settle>`), 1 for a grid none has been asked of yet; 0 with none."""
+        updaters = self._probeUpdaters or {}
+        wanted = 0
+        for _path, node in self.recapturedGrids():
+            held = updaters.get(node)
+            wanted = max(wanted, held[0].frames_to_settle() if held is not None else 1)
+        return wanted
 
     def recapturedGrids(self) -> list[tuple[Any, lightprobegrid.LightProbeGrid]]:
         """The ``(path, node)`` of each grid kept fresh by captures: ``probesPerFrame`` above 0, with the option on."""
-        paths = self.paths.get(lightprobegrid.LightProbeGrid)
-        if not paths or not renderoptions.option_flag(self, 'probeGrid'):
+        if not renderoptions.option_flag(self, 'probeGrid'):
             return []
-        return [(path, path[-1]) for path in paths
+        return [(path, path[-1]) for path in self.probeGridPaths()
                 if not getattr(path, 'broken', False) and path[-1].enabled and int(path[-1].probesPerFrame) > 0]
 
     def lightPositions(self) -> list[Any]:
         """Where the scene's point and spot lights are in the world, for the probes nearest them to be captured first."""
         from OpenGLContext.scenegraph.light import PointLight, SpotLight
         found = []
-        for kind in (PointLight, SpotLight):
-            for path in self.paths.get(kind, ()):
-                if getattr(path, 'broken', False):
-                    continue
-                location = getattr(path[-1], 'location', None)
-                if location is not None:
-                    found.append((np.append(np.asarray(location, dtype='d')[:3], 1.0) @ np.asarray(path.transformMatrix(), dtype='d'))[:3])
+        for path in self.paths.get(nodetypes.Light, ()):
+            if getattr(path, 'broken', False) or not isinstance(path[-1], (PointLight, SpotLight)):
+                continue
+            location = getattr(path[-1], 'location', None)
+            if location is not None:
+                found.append((np.append(np.asarray(location, dtype='d')[:3], 1.0) @ np.asarray(path.transformMatrix(), dtype='d'))[:3])
         return found
 
     def setupProbeGrid(self) -> None:

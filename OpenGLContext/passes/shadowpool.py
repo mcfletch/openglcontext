@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import os
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Optional
 
 from OpenGLContext.passes import shadowcascades
@@ -127,6 +129,10 @@ class _ShadowMapPoolMixin(PassResources):
     # point lights share one cube-array when the driver supports it, else fall
     # back to one cube map per slot.
     _shared_array: Optional[ShadowMapArray] = None
+    #: The depth array the captures' spot maps and cascades are drawn into (:meth:`captureShadowMaps`), while it is not in use.
+    _capture_array: Optional[ShadowMapArray] = None
+    #: The frame's depth array while the captures' is in use.
+    _frame_array: Optional[ShadowMapArray] = None
     #: The layers the shared depth array is allocated with; 0 until the shadow pass says what its lights need.
     _shadow_layers: int = 0
     _shared_cube_array: Optional[ShadowMapCubeArray] = None
@@ -144,7 +150,7 @@ class _ShadowMapPoolMixin(PassResources):
     def disposeShadowMaps(self) -> None:
         """Release every shadow FBO + depth texture this pass allocated.
 
-        The map pools (the shared depth array, the point cube-array, and any
+        The map pools (the shared depth array, the captures' depth array, the point cube-array, and any
         per-slot cube fallbacks) are created lazily and live for the pass's
         lifetime; nothing else frees them, so a context resize, a scenegraph
         swap that replaces the cached pass, or a context close would otherwise
@@ -152,18 +158,23 @@ class _ShadowMapPoolMixin(PassResources):
         so GC never touches GL). :meth:`disposeResources` calls this, with the
         owning context current. Idempotent.
         """
-        for pool in (self._shared_array, self._shared_cube_array):
-            if pool is not None:
-                try:
-                    pool.cleanup()
-                except Exception as err:
-                    log.debug("shadow map cleanup failed: %s", err)
+        pools: list[Any] = []
+        for pool in (self._shared_array, self._capture_array, self._frame_array, self._shared_cube_array):
+            if pool is not None and all(pool is not other for other in pools):
+                pools.append(pool)
+        for pool in pools:
+            try:
+                pool.cleanup()
+            except Exception as err:
+                log.debug("shadow map cleanup failed: %s", err)
         for cube in (self._maps_cube or {}).values():
             try:
                 cube.cleanup()
             except Exception as err:
                 log.debug("cube shadow map cleanup failed: %s", err)
         self._shared_array = None
+        self._capture_array = None
+        self._frame_array = None
         self._shadow_layers = 0
         self._shared_cube_array = None
         self._maps_cube = None
@@ -203,6 +214,27 @@ class _ShadowMapPoolMixin(PassResources):
         if self._shared_array is None:
             self._shared_array = ShadowMapArray(self.shadow_resolution, self._array_layers())
         return self._shared_array
+
+    @contextmanager
+    def captureShadowMaps(self) -> Iterator[None]:
+        """Draw and read spot maps and directional cascades in a depth array of the captures' own until the block ends
+
+        A capture fits the cascades about the points it is drawn from and the frame fits them to its camera, so with an
+        array for each, neither draws over what the other holds, and each map is drawn again only where what it shows
+        changed. The frame's array and shadow bindings are back in force as the block ends. Point lights' cube maps do not
+        depend on the camera and are the same for both.
+        """
+        held = self._shared_array, self._shadow_bindings
+        self._frame_array = held[0]
+        self._shared_array = self._capture_array
+        try:
+            yield
+        finally:
+            # Maps disposed of inside the block are not put back.
+            if self._frame_array is held[0]:
+                self._capture_array = self._shared_array
+                self._shared_array, self._shadow_bindings = held
+            self._frame_array = None
 
     def _cube_array_map(self) -> ShadowMapCubeArray:
         if self._shared_cube_array is None:

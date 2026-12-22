@@ -85,7 +85,10 @@ One settled frame from the viewer
 
 It waits ``--capture-delay`` seconds (default 0.5) and at least ``--frames``
 frames (default 10), so lighting that adapts over several frames has
-converged. The capture renders in a hidden window with vsync off, and the
+converged, and for whatever the context says it still wants
+(``framesToConverge``). While it waits, ``Context.settlingCapture`` is True,
+and work a frame spreads over frames to hold its rate, a probe grid's
+captures among them, is done at its full rate. The capture renders in a hidden window with vsync off, and the
 window size is the size of the picture. The same capture is the ``capture``
 field of ``ViewerOptions``, for a viewer of your own. :ref:`Capturing a frame
 <capture>` on the viewer page lists the options.
@@ -131,7 +134,8 @@ wrote a file.
 A program that has to end at once from inside a draw callback, where the
 windowing loop would swallow ``sys.exit``, ends through
 ``OpenGLContext.processexit.flush_and_exit(code)``. It saves any active
-coverage data and flushes standard output and error, then ends the process
+coverage data, calls what ``processexit.at_exit(callback)`` registered (``os._exit``
+skips ``atexit``; a bound method is held weakly) and flushes standard output and error, then ends the process
 with ``os._exit``, which would otherwise discard what was still buffered. It
 imports nothing of the engine, so a shipped game uses it without importing
 the test machinery.

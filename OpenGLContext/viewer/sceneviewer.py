@@ -200,8 +200,8 @@ class SceneViewerMixin( CaptionMixin,
         built-in studio is the environment a model is shown in, so it is not
         dimmed under the viewer's lights: ``iblStudioFill`` is
         :data:`~OpenGLContext.viewer.environment.VIEWER_STUDIO_FILL` where
-        nothing else sets it.  A field the definition passed in already sets is
-        left as it is.
+        nothing else sets it.  ``--lights off`` turns the ``headlight`` off.
+        A field the definition passed in already sets is left as it is.
         """
         resolved = super().resolveDefinition(definition, **named)
         options = cls.options
@@ -217,6 +217,9 @@ class SceneViewerMixin( CaptionMixin,
         if (not _isSet(resolved, 'iblStudioFill')
                 and not renderoptions.env_text_once('OPENGLCONTEXT_IBL_STUDIO_FILL').strip()):
             resolved.iblStudioFill = env.VIEWER_STUDIO_FILL
+        # No light added means none: a scene lit only by its glowing surfaces or its environment is not given the headlight.
+        if options.lights == 'off' and not _isSet(resolved, 'headlight'):
+            resolved.headlight = 'off'
         return resolved
 
     @classmethod
@@ -279,10 +282,9 @@ class SceneViewerMixin( CaptionMixin,
     _walk: Any = None
     _walkStart: Optional[float] = None
     _walkSettled: int = 0
-    #: Frames the source has stayed settled for; and whether what the program holds by then has been
-    #: put out of the garbage collector's reach (:mod:`OpenGLContext.gcpacing`).
-    _settledFrames: int = 0
-    _gcFrozen: bool = False
+    #: The garbage collector's pacing across the load, which freezes what the program holds once the source has settled
+    #: (:class:`OpenGLContext.gcpacing.Settling`); made by the first idle frame.
+    _settling: Any = None
     #: The shelf, built on first use.
     _library: Any = None
     #: The library entry currently open, or None when the source came from
@@ -641,12 +643,14 @@ class SceneViewerMixin( CaptionMixin,
         self.declareMovementModes()
         self.scaleMovementSpeeds()
         self._applyExposure(scene)
+        self._applyMirrors(scene)
         self._cameraNames = [(camera.get('name') or 'camera')
                              for camera in scene.cameras]
         use_cameras = (not self.options.no_cameras) and bool(scene.viewpoints)
 
         children: List[Any] = []
-        children.extend(self.backdropFor(scene))
+        backdrops = self.backdropFor(scene)
+        children.extend(backdrops)
 
         if use_cameras or not self.adapter.recentres:
             self.modelTransform = Transform(children=[scene.group])
@@ -667,6 +671,7 @@ class SceneViewerMixin( CaptionMixin,
             self.viewpoints = []
 
         children.extend(self.lightsFor(scene))
+        children.extend(self.sunLightsFor(backdrops))
         # Rules the orthographic views of the four; draws nothing in one view.
         children.append(Grid())
         self.sg = SceneGraph(children=children)
@@ -710,6 +715,14 @@ class SceneViewerMixin( CaptionMixin,
                 "its size away and start out of view.\n"
                 % (strays, getattr(scene, 'stray_reach', 0.0)))
 
+    def _applyMirrors(self, scene: Any) -> None:
+        """Make the materials :attr:`ViewerOptions.mirrors` names mirrors, and report the names the scene has no material of."""
+        if not self.options.mirrors:
+            return
+        from OpenGLContext.scenegraph.mirrorhooks import mark_mirrors  # noqa: PLC0415 only where mirrors are named
+        for name in mark_mirrors(getattr(scene, 'materials', None) or {}, self.options.mirrors):
+            commentary.warn('--mirror %s: the scene has no material of that name\n' % (name,))
+
     def _applyExposure(self, scene: Any) -> None:
         """Publish the exposure and ambient the PBR pass reads off this context.
 
@@ -726,10 +739,18 @@ class SceneViewerMixin( CaptionMixin,
         A baked scene's document may give the exposure its lightmaps are metered
         to (the glTF scene's ``extras.OGLC_exposure``); that applies whatever the
         backdrop, since the light it holds is the scene's own.
+
+        An exposure the options give (``--exposure``) is drawn in place of the
+        metered one: a picture compared with one shot at a known exposure.
         """
         metered = float(getattr(scene, 'exposure', 1.0))
         baked = getattr(scene, 'baked_exposure', None)
-        self.gltf_exposure = (metered if self.options.background == 'none' else 1.0) * (baked or 1.0)
+        given = getattr(self.options, 'exposure', None)
+        if given is not None:
+            camera = float(given)
+        else:
+            camera = metered if self.options.background == 'none' else 1.0
+        self.gltf_exposure = camera * (baked or 1.0)
         self.gltf_scene_ambient = 0.0
 
     # -- the backdrop -----------------------------------------------------
@@ -745,8 +766,20 @@ class SceneViewerMixin( CaptionMixin,
         spec = self.options.background
         if spec is None and env.count_backgrounds(scene.group):
             return []
-        backdrop = env.background_for(spec, commentary.warn)
+        backdrop = env.background_for(spec, commentary.warn, sun_light=self.options.sun_light)
         return [backdrop] if backdrop is not None else []
+
+    def sunLightsFor(self, backdrops: List[Any]) -> List[Any]:
+        """The sun of the backdrop's panorama as a directional light, per :attr:`ViewerOptions.sun_light`.
+
+        Its illuminance is scaled as the image-based light is (``iblIntensity``), so the sun and the sky keep the shares of the
+        light they have in the panorama.
+        """
+        if not self.options.sun_light:
+            return []
+        intensity = renderoptions.number(self, 'iblIntensity', renderoptions.env_number('OPENGLCONTEXT_IBL_INTENSITY', 1.0))
+        found = [backdrop.sunLightNode(intensity=intensity) for backdrop in backdrops if hasattr(backdrop, 'sunLightNode')]
+        return [light for light in found if light is not None]
 
     # -- lighting ---------------------------------------------------------
     def lightsFor(self, scene: Any) -> List[Any]:
@@ -832,7 +865,13 @@ class SceneViewerMixin( CaptionMixin,
         self.applyCameraPose(pose)
 
     def applyCameraPose(self, pose: framing.CameraPose) -> None:
-        """Move the view platform to a computed pose."""
+        """Move the view platform to a computed pose.
+
+        The pose carries its own clipping planes, so the free-fly near plane a
+        walk was keeping to put back (:meth:`clipForWalking`) belongs to the
+        scene the camera has left.
+        """
+        self._flyNear = None
         self.platform.setFrustum(pose.fov, None, pose.near, pose.far)
         self.platform.setPosition(pose.position)
         if pose.quaternion is not None:
@@ -1273,10 +1312,12 @@ class SceneViewerMixin( CaptionMixin,
         from OpenGLContext.viewer.walkroute import WalkRoute
         if self._walk is None:
             self._walk = WalkRoute.read(path, self.options.walk_speed)
+            # The camera goes from wherever it stood to the route's start.
+            self.getViewPlatform().cut()
         route = self._walk
         distance = 0.0
         if self._walkStart is None:
-            self._walkSettled = self._walkSettled + 1 if self._gcFrozen and self.adapter.settled() else 0
+            self._walkSettled = self._walkSettled + 1 if self._settling is not None and self._settling.frozen is not None and self.adapter.settled() else 0
             if self._walkSettled >= self.WALK_SETTLE_FRAMES:
                 self._walkStart = self._now()
                 self.mark('walk-start', length=round(route.length, 1), speed=route.speed,
@@ -1388,18 +1429,18 @@ class SceneViewerMixin( CaptionMixin,
     FREEZE_SETTLE_FRAMES = 30
 
     def freezeWhenSettled(self) -> None:
-        """Put what the program holds out of the garbage collector's reach, once the first source has arrived
+        """Pace the garbage collector from the first frame, and put what the program holds out of its reach once the first source has arrived
 
-        A full collection of a loaded world takes a quarter of a second, in a frame, and recurs while tiles stream.
-        See :mod:`OpenGLContext.gcpacing`.
+        A full collection of a loaded world takes a quarter of a second, in a frame, and recurs while a world loads and tiles stream.
+        See :class:`OpenGLContext.gcpacing.Settling`.
         """
-        if self._gcFrozen or not self.sceneLoaded:
-            return
-        self._settledFrames = self._settledFrames + 1 if self.adapter.settled() else 0
-        if self._settledFrames >= self.FREEZE_SETTLE_FRAMES:
-            from OpenGLContext import gcpacing
-            self._gcFrozen = True
-            self.mark('gc-frozen', objects=gcpacing.freeze_loaded())
+        from OpenGLContext import gcpacing
+
+        if self._settling is None:
+            self._settling = gcpacing.Settling(self.FREEZE_SETTLE_FRAMES)
+        frozen = self._settling.update(self.sceneLoaded, self.adapter.settled)
+        if frozen is not None:
+            self.mark('gc-frozen', objects=frozen)
 
     def OnIdle(self, *arguments: Any) -> int:  # pragma: no cover - interactive idle loop
         self.freezeWhenSettled()

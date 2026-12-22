@@ -10,6 +10,7 @@ The shader pass is designed to:
 """
 from __future__ import annotations
 
+import math
 import os
 import re
 import logging
@@ -305,6 +306,9 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         #: Lines wider than a pixel or dashed, by X3D's LineProperties
         self.wide_line_program: Optional[int] = None
         self.depth_program: Optional[int] = None  # Position-only, for shadow depth passes
+        #: The depth program that writes each instance into the six layers of a cube map in one draw: None until
+        #: asked for (:meth:`use_layered_depth`), 0 where the driver does not take it.
+        self.layered_depth_program: Optional[int] = None
         # Cache uniform locations per program: {program_id: {uniform_name: location}}
         self._location_cache: dict[int, dict[str, int]] = {}
         # Cache last value uploaded per (program, uniform) so a redundant set
@@ -571,7 +575,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
     # Every GL program handle the pass may bind; cleared together on failure.
     _PROGRAM_ATTRS: tuple[str, ...] = (
         'program', 'unlit_program', 'vertex_color_program',
-        'point_program', 'line_program', 'wide_line_program', 'depth_program',
+        'point_program', 'line_program', 'wide_line_program', 'depth_program', 'layered_depth_program',
     )
 
     #: The vertex shader each of those is compiled from. A geometry about to
@@ -585,6 +589,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         'line_program': 'vrml97_line.vert',
         'wide_line_program': 'vrml97_line.vert',
         'depth_program': 'shadow_depth.vert',
+        'layered_depth_program': 'shadow_depth.vert',
     }
 
     def bound_program(self) -> int:
@@ -787,6 +792,40 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         if program:
             self._bind_program(program)
         return program
+
+    def use_layered_depth(self) -> Optional[int]:
+        """Activate the depth program that draws every instance into the six faces of a cube map.
+
+        Returns the program id, or None where this driver does not take it: the program is made on the first
+        ask, and a failure to make it is remembered.
+        """
+        if not self._compiled:
+            self.compile()
+        if not self._ok:
+            return None
+        if self.layered_depth_program is None:
+            try:
+                self.layered_depth_program = self._compile_layered_depth() or 0
+            except Exception as err:
+                log.warning("Layered shadow depth program failed to compile: %s", err)
+                self.layered_depth_program = 0
+        program = self.layered_depth_program
+        if program:
+            self._bind_program(program)
+        return program or None
+
+    def _compile_layered_depth(self) -> Optional[int]:
+        """The layered depth program, linked; None for a program set that has none to offer."""
+        return None
+
+    def set_shadow_views(self, views: Any, layer_base: int, program: Optional[int] = None) -> None:
+        """Give the layered depth program the view of each face (six 4x4 matrices) and the layer its first face is written to."""
+        if program is None:
+            program = self.layered_depth_program
+        loc = self._get_location('shadowViews', program)
+        if loc != -1:
+            self.setters.mat4(loc, np.ascontiguousarray(views, dtype='f'))
+        self._set_uniform1i('shadowLayerBase', int(layer_base), program)
 
     def use_vertex_color(self) -> bool:
         """Activate the vertex color shader program.
@@ -1114,6 +1153,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         light_radius: float = 0.0,
         attenuation_floor: float = 1.0,
         ambient_intensity: float = 0.0,
+        facing: bool = False,
         program: Optional[int] = None
     ) -> None:
         """Set the parameters of a single light.
@@ -1136,12 +1176,14 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
                 and near 0 for glTF's, which fall off inverse-square
             ambient_intensity: X3D's ambientIntensity, the light's ambient
                 term in the Phong equation; 0 for a glTF light
+            facing: a spot light that falls off with the cosine of the angle
+                from its direction, as a glowing panel does, in place of its cone
             program: accepted and ignored: every program reads the same lights
         """
         frameblocks.set_light(
             index, light_type, color, position, direction, attenuation, intensity, beam_width,
             cutoff_angle, light_range, light_radius, attenuation_floor, ambient_intensity,
-            before=self.flushDraws)
+            facing, before=self.flushDraws)
 
     def set_texture_enabled(self, enabled: bool, texture_unit: int = 0) -> None:
         """Enable or disable diffuse texture."""
@@ -1513,8 +1555,8 @@ def _eye_radius(light_node: Any, modelview_matrix: Optional[Matrix4]) -> float:
     radius = max(radius, _NO_REACH)
     if modelview_matrix is None:
         return radius
-    rows = np.asarray(modelview_matrix, dtype='d')[:3, :3]
-    return radius * float(max(np.linalg.norm(row) for row in rows))
+    rows = np.asarray(modelview_matrix, dtype='d')[:3, :3].tolist()
+    return radius * max(math.sqrt(x * x + y * y + z * z) for x, y, z in rows)
 
 
 #: The least a glTF light's attenuation divides by: KHR_lights_punctual falls
@@ -1523,8 +1565,12 @@ GLTF_ATTENUATION_FLOOR = 1e-4
 
 
 def _attenuation_floor(light_node: Any) -> float:
-    """The least `light_node`'s attenuation divides by: X3D's 1, or a glTF light's
-    :data:`GLTF_ATTENUATION_FLOOR`"""
+    """The least `light_node`'s attenuation divides by: X3D's 1, a glTF light's
+    :data:`GLTF_ATTENUATION_FLOOR`, or the floor a node made for a glowing shape
+    carries (:mod:`~OpenGLContext.passes.glowlights`)"""
+    carried = getattr(light_node, '_attenuation_floor', None)
+    if carried is not None:
+        return float(carried)
     return GLTF_ATTENUATION_FLOOR if hasattr(light_node, '_gltf_range') else 1.0
 
 
@@ -1640,6 +1686,7 @@ def configure_light_from_node(
             light_radius=_eye_radius(light_node, modelview_matrix),
             attenuation_floor=_attenuation_floor(light_node),
             ambient_intensity=_ambient_intensity(light_node),
+            facing=bool(getattr(light_node, '_facing', False)),
             program=program,
         )
 

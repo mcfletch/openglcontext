@@ -116,8 +116,11 @@ class TestTheProgramIsCompiledForTheFeatures:
         program = self.compiled(frozenset({'sheen'}))
         defines = dict(d.replace('#define ', '').split() for d in program._defines[0]
                        if d.startswith('#define USE_'))
-        assert defines == {'USE_CLEARCOAT': '0', 'USE_SHEEN': '1', 'USE_TRANSMISSION': '0'}
+        assert defines == {'USE_CLEARCOAT': '0', 'USE_SHEEN': '1', 'USE_TRANSMISSION': '0', 'USE_ALPHA_TEST': '1',
+                           'USE_EXTENSION_LOBES': '0', 'USE_PHONG': '0', 'USE_WATER': '0', 'USE_ZONE_LOOPS': '0',
+                           'USE_ZONE_OWN_PROBES': '0',
+                           'USE_VERTEX_LIT': '0', 'USE_LIGHTMAP': '1', 'USE_TEXTURE_LAYERS': '0'}
 
     def test_the_default_adds_no_lobe_defines(self):
         program = self.compiled(None)
-        assert not [d for d in program._defines[0] if d.startswith('#define USE_')]
+        assert [d for d in program._defines[0] if d.startswith('#define USE_')] == ['#define USE_TEXTURE_LAYERS 1']

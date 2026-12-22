@@ -29,7 +29,7 @@ from OpenGLContext.render.device import (
 
 log = logging.getLogger(__name__)
 
-__all__ = ['ADAPTER_VARIABLE', 'WebGPUDevice', 'choose_adapter', 'is_hardware', 'is_software']
+__all__ = ['ADAPTER_VARIABLE', 'WebGPUDevice', 'choose_adapter', 'held_devices', 'is_hardware', 'is_software']
 
 #: Names the adapter: ``software``, ``hardware``, a backend, or text found in the device name, joined by ``:``.
 ADAPTER_VARIABLE = 'OPENGLCONTEXT_WEBGPU_ADAPTER'
@@ -255,12 +255,13 @@ class _Buffer(Buffer):
 class _Texture(Texture):
     def __init__(self, device: 'WebGPUDevice', wgpu_texture: Any,
                  width: int, height: int, format: TextureFormat, layers: int = 0, mip_levels: int = 1,
-                 cube: bool = False, depth: int = 0) -> None:
+                 cube: bool = False, depth: int = 0, usage: TextureUsage = TextureUsage.RENDER | TextureUsage.COPY_SRC) -> None:
         self._device = device
         self.wgpu = wgpu_texture
         self.width = width
         self.height = height
         self.format = format
+        self.usage = usage
         self.layers = layers
         self.mip_levels = mip_levels
         self.cube = cube
@@ -549,8 +550,15 @@ class _Frame(Frame):
         #: The timers this frame resolves, whose mapping the device starts once it is submitted.
         self.timers: list[_Timer] = []
 
+    def abandon(self) -> None:
+        for timer in self.timers:
+            timer.cancel()
+        for readback in self.readbacks:
+            readback.release()
+        self.timers, self.readbacks = [], []
+
     @contextmanager
-    def compute_pass(self) -> Iterator[ComputePassEncoder]:
+    def compute_pass(self, writes: Sequence[Texture] = ()) -> Iterator[ComputePassEncoder]:
         encoder = self.encoder.begin_compute_pass()
         try:
             yield _ComputePass(encoder)
@@ -724,6 +732,19 @@ def _check_buffer_map(device: Any) -> None:
 #: The devices that are open, which a loss reported in wgpu's log is told to.
 _OPEN: 'weakref.WeakSet[WebGPUDevice]' = weakref.WeakSet()
 _OPEN_LOCK = threading.Lock()
+#: The wgpu devices this process has made, until each is collected.
+_MADE: 'weakref.WeakSet[Any]' = weakref.WeakSet()
+
+
+def held_devices() -> int:
+    """The wgpu devices of this process that still hold the driver's device, and its memory.
+
+    A device closed by :meth:`WebGPUDevice.close` holds none, whether or not its Python object has been collected yet.
+    """
+    with _OPEN_LOCK:
+        made = list(_MADE)
+    # wgpu-py keeps the driver's handle in ``_internal`` until the device is released.
+    return sum(1 for device in made if getattr(device, '_internal', None) is not None)
 #: What a device says was the reason where the log gave none.
 _UNSAID = 'the driver reported the device lost'
 _LOST_PREFIX = 'The WGPU device was lost ('
@@ -766,6 +787,13 @@ def _watch_for_loss() -> None:
             logging.getLogger('wgpu').addHandler(_WATCH[0])
 
 
+def _constants_of(program: Program, constants: Mapping[str, float]) -> dict[str, float]:
+    """``constants`` as wgpu takes them: by name, or by number for a program whose constants are numbered."""
+    if not program.description.constant_ids:
+        return dict(constants)
+    return {str(number): value for number, value, _kind in program.description.numbered(constants)}
+
+
 class WebGPUDevice(Device):
     """A wgpu device and its queue."""
 
@@ -779,8 +807,11 @@ class WebGPUDevice(Device):
         self.software = is_software(adapter)
         #: Whether the device has timestamp queries and a queue that gives their period, which a GpuTimer needs.
         self.timestamps = 'timestamp-query' in adapter.features
-        self.wgpu: Any = adapter.request_device_sync(
-            required_limits=_wanted_limits(adapter.limits), required_features=['timestamp-query'] if self.timestamps else [])
+        try:
+            self.wgpu: Any = adapter.request_device_sync(
+                required_limits=_wanted_limits(adapter.limits), required_features=['timestamp-query'] if self.timestamps else [])
+        except Exception as err:  # noqa: BLE001 wgpu raises its own errors for an adapter that makes no device
+            raise DeviceUnavailable('%s gives no device: %s' % (self.description, err)) from err
         self._stamp_target: Optional[_Texture] = None
         self._timestamp_period = 1.0
         if self.timestamps:
@@ -812,6 +843,7 @@ class WebGPUDevice(Device):
         _watch_for_loss()
         with _OPEN_LOCK:
             _OPEN.add(self)
+            _MADE.add(self.wgpu)
         #: The shader modules made so far, by source: a module holds every entry point, so pipelines of one source share one.
         self._modules: dict[str, Any] = {}
         self._renderable: dict[TextureFormat, bool] = {}
@@ -940,7 +972,7 @@ class WebGPUDevice(Device):
         allocated = gl_layers(layers, cube) if self.opengl else layers
         texture = self.wgpu.create_texture(size=(width, height, max(allocated, depth, 1)), format=format.value, usage=flags,
                                            mip_level_count=mip_levels, dimension='3d' if depth else '2d')
-        return _Texture(self, texture, width, height, format, layers, mip_levels, cube, depth)
+        return _Texture(self, texture, width, height, format, layers, mip_levels, cube, depth, usage)
 
     def create_sampler(self, filter: str = 'linear', wrap: str = 'repeat',
                        compare: Optional[str] = None, *, min_filter: Optional[str] = None,
@@ -971,7 +1003,7 @@ class WebGPUDevice(Device):
             entries = []
             for slot in group:
                 if slot.kind not in _BINDING_ENTRY:
-                    raise DeviceUnavailable('WebGPU has no %s binding, only cube arrays' % (slot.kind.value,))
+                    raise DeviceUnavailable('WebGPU has no %s binding' % (slot.kind.value,))
                 key, description = _BINDING_ENTRY[slot.kind]
                 entry: dict[str, Any] = {'binding': slot.index, 'visibility': _stage_flags(slot.visibility),
                                          key: dict(description)}
@@ -997,6 +1029,8 @@ class WebGPUDevice(Device):
         found = program.description.stage(stage)
         if found is None:
             return None
+        if found.spirv:
+            raise DeviceUnavailable('a WebGPU stage is WGSL text, not SPIR-V')
         return self.shader_module(found.text, program.description.label), found.entry
 
     def create_compute_pipeline(self, description: ComputePipelineDescription) -> Pipeline:
@@ -1007,7 +1041,7 @@ class WebGPUDevice(Device):
         group_layouts = self._group_layouts(description.bind_groups)
         compute: dict[str, Any] = {'module': module, 'entry_point': entry}
         if description.constants:
-            compute['constants'] = dict(description.constants)
+            compute['constants'] = _constants_of(description.program, description.constants)
         pipeline = self.wgpu.create_compute_pipeline(
             layout=self.wgpu.create_pipeline_layout(bind_group_layouts=group_layouts), compute=compute)
         return _Pipeline(pipeline, group_layouts, _views_of(description.bind_groups))
@@ -1067,13 +1101,13 @@ class WebGPUDevice(Device):
             }
         vertex: dict[str, Any] = {'module': module, 'entry_point': vertex_entry, 'buffers': buffers}
         if description.constants:
-            vertex['constants'] = dict(description.constants)
+            vertex['constants'] = _constants_of(description.program, description.constants)
         fragment = None
         if fragment_stage is not None:
             # A fragment stage that only discards has no colour target.
             fragment = {'module': fragment_stage[0], 'entry_point': fragment_stage[1], 'targets': targets}
             if description.constants:
-                fragment['constants'] = dict(description.constants)
+                fragment['constants'] = _constants_of(description.program, description.constants)
         pipeline = self.wgpu.create_render_pipeline(
             layout=layout,
             vertex=vertex,
@@ -1119,7 +1153,7 @@ class WebGPUDevice(Device):
             self._noting_loss(err)
             raise
 
-    def submit(self, frame: Frame) -> None:
+    def submit(self, frame: Frame, *, counted: bool = True) -> None:
         self._alive()
         assert isinstance(frame, _Frame)
         try:
@@ -1217,6 +1251,7 @@ class WebGPUDevice(Device):
         self._blocked = True
         with _OPEN_LOCK:
             _OPEN.discard(self)
+        self.release_kept()
         self._modules.clear()
         pool, self._readback_pool = self._readback_pool, []
         for held in pool:
@@ -1228,6 +1263,23 @@ class WebGPUDevice(Device):
             self.wgpu.destroy()
         except Exception:  # noqa: BLE001 a device that is already lost has nothing left to destroy
             log.debug('destroying the WebGPU device failed', exc_info=True)
+        self._release_native()
+
+    def _release_native(self) -> None:
+        """Give the driver the device and its queue back now.
+
+        wgpu-py's device and its queue refer to each other, so the last reference to a closed device frees neither: they
+        wait for a collection of the oldest generation, holding the device's memory (some 200 MB on a discrete GPU) until
+        then. ``_release`` is the call their finalisers make; it drops the queue, ends the cycle, and does nothing a second
+        time.
+        """
+        release = getattr(self.wgpu, '_release', None)
+        if release is None:
+            return
+        try:
+            release()
+        except Exception:  # noqa: BLE001 a device the driver already let go of has nothing to release
+            log.debug('releasing the WebGPU device failed', exc_info=True)
 
 
 class _SamplerHandle(Sampler):

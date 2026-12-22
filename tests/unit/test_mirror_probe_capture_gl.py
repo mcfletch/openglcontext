@@ -12,6 +12,7 @@ glfw = pytest.importorskip("glfw")
 from OpenGLContext.passes import mirrorprobe
 from OpenGLContext.passes.mirrorprobecapture import bake_mirror_probes
 from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.scenegraph.hdrbackground import HDRBackground
 from tests.unit.glrender import base_env
 from tests.unit.test_planar_mirror_gl import _box
 
@@ -84,3 +85,95 @@ def test_a_mirror_shows_the_scene_its_probe_was_captured_from(render_scene, monk
     height, width = frame.shape[:2]
     red, green, blue = frame[height // 2, width // 2, :3].astype(int)
     assert green > 150 and blue > 150 and red < 80          # the +Z box is cyan
+
+
+def _sunny_sky():
+    """A dim sky with a small, very bright sun high in it, which ``split_sun`` finds."""
+    sky = np.full((64, 128, 3), (0.3, 0.4, 0.6), np.float32)
+    sky[10:12, 40:42] = (50000.0, 45000.0, 40000.0)
+    return sky
+
+
+@pytest.mark.parametrize('sun_light', [False, True])
+def test_a_capture_holds_the_sky_without_the_sun_the_scene_is_lit_by(render_scene, monkeypatch, sun_light):
+    """A capture is the light of surfaces: with ``sunLight`` the panorama's sun lights them as a directional light, so the sky
+    the capture holds is the one without the sun, as the environment is."""
+    base_env(monkeypatch, OPENGLCONTEXT_SHADOWS='0')
+    scene = [basenodes.NavigationInfo(headlight=False), HDRBackground(sunLight=sun_light, image=_sunny_sky())]
+    context = render_scene(scene, frames=2, size=(64, 64)).context
+    faces = bake_mirror_probes(context, [(0.0, 0.0, 0.0)], size=32, frames_before=1)[0]
+    if sun_light:
+        assert faces.max() < 10.0, faces.max()
+        assert np.median(faces) > 0.1
+    else:
+        assert faces.max() > 1000.0, faces.max()
+
+
+def test_setting_sun_light_after_the_sky_is_drawn_takes_the_sun_out_of_the_next_capture(render_scene, monkeypatch):
+    base_env(monkeypatch, OPENGLCONTEXT_SHADOWS='0')
+    background = HDRBackground(image=_sunny_sky())
+    context = render_scene([basenodes.NavigationInfo(headlight=False), background], frames=2, size=(64, 64)).context
+    assert bake_mirror_probes(context, [(0.0, 0.0, 0.0)], size=32, frames_before=1)[0].max() > 1000.0
+    background.sunLight = True
+    assert bake_mirror_probes(context, [(0.0, 0.0, 0.0)], size=32, frames_before=1)[0].max() < 10.0
+
+
+def _served(context, flat, **named):
+    """A depth request for the origin, the frames it took and its answer."""
+    request = flat.requestMirrorProbe((0.0, 0.0, 0.0), 16, depth=True, **named)
+    frames = 0
+    while not request.settled and frames < 12:
+        context.OnDraw(force=1)
+        frames += 1
+    return request, frames
+
+
+def test_a_capture_drawn_two_faces_a_frame_is_the_one_drawn_whole(render_scene, monkeypatch):
+    from OpenGLContext.passes import renderpass
+    base_env(monkeypatch, OPENGLCONTEXT_SHADOWS='0', OPENGLCONTEXT_SHADER_FEATURES='planar-reflection')
+    context = render_scene(_scene(), frames=2, size=(64, 64)).context
+    flat = renderpass.current_pass()
+    whole, whole_frames = _served(context, flat)
+    sliced, sliced_frames = _served(context, flat, faces_per_serve=2)
+    assert (whole_frames, sliced_frames) == (1, 3)
+    assert sliced.faces.shape == whole.faces.shape == (6, 16, 16, 3)
+    assert sliced.faces == pytest.approx(whole.faces, abs=1e-4)
+    assert sliced.depth.stacked() == pytest.approx(whole.depth.stacked(), abs=1e-5)
+    assert (sliced.depth.near, sliced.depth.far) == (whole.depth.near, whole.depth.far)
+
+
+def test_a_capture_drawn_over_several_frames_sums_the_time_it_took(render_scene, monkeypatch):
+    from OpenGLContext.passes import renderpass
+    base_env(monkeypatch, OPENGLCONTEXT_SHADOWS='0', OPENGLCONTEXT_SHADER_FEATURES='planar-reflection')
+    context = render_scene(_scene(), frames=2, size=(64, 64)).context
+    flat = renderpass.current_pass()
+    request = flat.requestMirrorProbe((0.0, 0.0, 0.0), 16, depth=True, faces_per_serve=3)
+    context.OnDraw(force=1)
+    after_one = request.seconds
+    assert not request.settled and after_one > 0.0
+    context.OnDraw(force=1)
+    assert request.settled and request.seconds > after_one
+
+
+def test_a_capture_drawn_in_slices_through_the_shared_draw_is_the_one_drawn_whole(render_scene, monkeypatch):
+    from OpenGLContext.passes import renderpass
+    base_env(monkeypatch, OPENGLCONTEXT_SHADOWS='0', OPENGLCONTEXT_SHADER_FEATURES='planar-reflection')
+    context = render_scene(_scene(), frames=2, size=(64, 64)).context
+    flat = renderpass.current_pass()
+    asked = []
+    drawn = flat.drawCubeBatch
+
+    def spy(centres, size, frames, lighting, depths=None, faces=range(6)):
+        found = drawn(centres, size, frames, lighting, depths, faces)
+        asked.append((list(faces), found is not None))
+        return found
+
+    monkeypatch.setattr(flat, 'drawCubeBatch', spy)
+    whole, _ = _served(context, flat)
+    sliced, sliced_frames = _served(context, flat, faces_per_serve=4)
+    if not all(answered for _faces, answered in asked):
+        pytest.skip('the driver does not share a submission across views')
+    assert [faces for faces, _answered in asked] == [[0, 1, 2, 3, 4, 5], [0, 1, 2, 3], [4, 5]]
+    assert sliced_frames == 2
+    assert sliced.faces == pytest.approx(whole.faces, abs=1e-4)
+    assert sliced.depth.stacked() == pytest.approx(whole.depth.stacked(), abs=1e-5)

@@ -91,3 +91,30 @@ def test_a_half_of_the_family_the_context_lacks_is_enough_to_stand_down(monkeypa
 
     assert issued == []              # no query issued whose answer cannot be read
     assert timer.milliseconds is None and timer.reading == 0
+
+
+def test_a_timer_is_busy_between_its_begin_and_end_so_another_stays_out_of_it(monkeypatch):
+    """GL allows one timer query at a time; a stretch that may sit inside another's asks first"""
+    _timeable(monkeypatch)
+    outer, inner = GpuTimer(), GpuTimer()
+    assert not GpuTimer.busy()
+    outer.begin()
+    assert GpuTimer.busy()
+    outer.end()
+    assert not GpuTimer.busy()
+    inner.begin()
+    inner.release()
+    assert not GpuTimer.busy()
+
+
+def test_a_query_an_application_runs_of_its_own_is_reserved_so_the_engine_stays_out_of_it():
+    """A frame bracketed by the application's own ``GL_TIME_ELAPSED`` query says so, and no stretch of the frame begins one"""
+    assert not GpuTimer.busy()
+    GpuTimer.reserve()
+    try:
+        assert GpuTimer.busy()
+    finally:
+        GpuTimer.unreserve()
+    assert not GpuTimer.busy()
+    GpuTimer.unreserve()
+    assert not GpuTimer.busy()

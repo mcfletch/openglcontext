@@ -44,6 +44,10 @@ class CaptionLayer(HUDLayer):
         #: The block the caption's lines are written into.
         self.block = block
 
+    def blank(self) -> bool:
+        """Whether the caption says nothing, which a frame then draws no overlay for."""
+        return not self.block.lines
+
 
 class CaptionMixin(object):
     """Gives a context the viewer's caption.

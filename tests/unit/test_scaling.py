@@ -8,6 +8,7 @@ review's finding: zones classifying objects, the mirror planner, and ground
 cover choosing what it draws. A count is used wherever the work can report
 one; the timed tests carry ``serial``.
 """
+
 import numpy as np
 import pytest
 
@@ -16,7 +17,7 @@ from OpenGLContext.passes.reflectionplanner import ReflectionPlanner
 from OpenGLContext.passes.reflectiontiles import Budget
 from OpenGLContext.scenegraph.reflector import PlanarReflector
 from OpenGLContext.scenegraph.zone import Zone, ZoneEnvironment
-from OpenGLContext.testing.scaling import check_scaling
+from OpenGLContext.testing.scaling import check_scaling, python_call_sites, python_calls
 from tests.unit.test_ground_cover import _cover, _species
 from tests.unit.test_pbr_zones import Box, ZonedPass, at
 from tests.unit.test_reflection_planner import ATLAS, _behind, _frame, _mirror
@@ -131,14 +132,13 @@ def test_boxes_along_a_road_are_ordered_along_it():
 BIG = Budget(views=16, separate_views=4, texels=10 ** 9)
 
 
-@pytest.mark.serial
 def test_planning_grows_with_the_mirrors_in_view():
     def prepare(mirrors):
         records = [_mirror(x=0.01 * index, reflector=PlanarReflector(interval=1))
                    for index in range(mirrors)]
         planner, frame = ReflectionPlanner(), _frame(records)
-        return lambda: planner.plan([frame], ATLAS, BIG)
-    check_scaling(prepare, n=20, most=6.0, repeat=3)
+        return lambda: python_calls(lambda: planner.plan([frame], ATLAS, BIG))  # a call for each pair of mirrors
+    check_scaling(prepare, n=20, most=6.0, measure='count')
 
 
 def test_mirrors_facing_mirrors_plan_a_bounded_number_of_bounces():
@@ -203,3 +203,68 @@ def test_a_walk_costs_what_the_cover_is_dense():
                 cover.update((float(x), 0.0, 0.0))
         return walk
     check_scaling(prepare, n=2, most=6.0, repeat=3)
+
+
+# --- counting Python calls --------------------------------------------------
+
+
+def test_python_calls_counts_each_function_the_work_calls():
+    def leaf():
+        return 1
+
+    def work():
+        return leaf() + leaf()
+
+    assert python_calls(work) == 3
+
+
+def test_python_calls_leaves_out_an_import_hook_s_calls(monkeypatch):
+    """PySide6 puts a Python function on every import statement; a program that holds it counts it on each one."""
+    import builtins
+    import json  # noqa: F401 -- the work's import finds it loaded, so no file is opened and no audit hook runs inside the count
+    namespace = {'original': builtins.__import__}
+    exec(compile('def hooked(*args, **named):\n    return original(*args, **named)\n',
+                 'shibokensupport/signature/loader.py', 'exec'), namespace)
+    monkeypatch.setattr(builtins, '__import__', namespace['hooked'])
+
+    def work():
+        import json  # noqa: F401,F811 -- an import statement in the work, as in the engine's functions
+        return 1
+
+    sites = python_call_sites(work)
+    assert sites == {'%s:%s' % (__file__, work.__qualname__): 1}, dict(sites)
+
+
+def test_python_calls_leaves_out_the_finalizers_of_earlier_garbage():
+    """A collection while the work runs calls the finalizers of whatever an earlier test left in a cycle."""
+    import gc
+
+    class Cycle:
+        def __init__(self):
+            self.me = self
+
+        def __del__(self):
+            pass
+
+    for _ in range(16):
+        Cycle()
+    assert python_calls(lambda: gc.collect() and 1) == 1
+
+
+def test_python_call_sites_names_each_function_and_how_often_it_was_called():
+    def leaf():
+        return 1
+
+    def work():
+        return leaf() + leaf() + len(())
+
+    sites = python_call_sites(work, c_calls=True)
+    assert sites['%s:%s' % (__file__, leaf.__qualname__)] == 2
+    assert sites['%s:%s' % (__file__, work.__qualname__)] == 1
+    assert sites['len'] == 1
+
+
+def test_python_calls_counts_calls_into_c_where_asked():
+    once = python_calls(lambda: len(()), c_calls=True)
+    assert python_calls(lambda: len(()) + len(()), c_calls=True) == once + 1
+    assert python_calls(lambda: len(()) + len(())) == python_calls(lambda: len(()))

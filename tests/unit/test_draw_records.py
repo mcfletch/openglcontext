@@ -93,6 +93,8 @@ class Recorded:
         program._active_program = 11  # noqa: SLF001 a program made without a context
         program._mat4 = lambda location, value: self.uploads.append(('mat4', location, np.array(value)))  # noqa: SLF001 the setters a frame installs
         program._mat3 = lambda location, value: self.uploads.append(('mat3', location, np.array(value)))  # noqa: SLF001 the setters a frame installs
+        # The projection goes through the module's GL setters, which need a context and a bound program.
+        monkeypatch.setattr(shaderpass, '_mat4_bytes', lambda location, raw: None)
         monkeypatch.setattr(program, '_get_location', lambda name, prog=None: {
             'modelViewMatrix': 1, 'projectionMatrix': 2, 'normalMatrix': 3}.get(name, -1))
         self.program = program

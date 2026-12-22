@@ -13,12 +13,16 @@
 // samplerCubeShadow per slot. That holds the lit program to a handful of
 // fragment texture image units, where a map per slot would need twenty.
 
-// resolveShadows() below hand-unrolls slots 0..3 with literal indices, because the
-// per-slot cube-sampler fallback needs compile-time-constant sampler indices. That
-// unroll and this ceiling must move together: if HARD_MAX_SHADOW_LIGHTS (Python)
-// is ever raised past 4, slots >=4 would silently never get a shadow factor. Trip
-// the compile instead of shipping missing shadows.
-#if MAX_SHADOW_LIGHTS > 4
+// Where point shadows are not a cube-map array, resolveShadows() below hand-unrolls slots 0..3 with literal indices,
+// because the per-slot cube samplers need compile-time-constant indices; a program of more slots there fails to compile
+// rather than ship slots with no shadow factor. With a cube-map array the slots are read in a loop, to
+// CUBE_ARRAY_MAX_SHADOW_LIGHTS (Python).
+// 1 reads the slots in a loop, so that the program holds the lookup of a spot light, a directional light and a point light once and not once a slot;
+// 0 writes each slot out with its literal index. The per-slot cube samplers of a driver without cube-map arrays need the literal index.
+#ifndef SHADOW_SLOT_LOOP
+#define SHADOW_SLOT_LOOP 1
+#endif
+#if MAX_SHADOW_LIGHTS > 4 && !(SHADOW_SLOT_LOOP && defined(SHADOW_CUBE_ARRAY))
 #error "_shadow_inc.glsl unrolls 4 shadow slots; extend resolveShadows() and the per-slot cube-sampler fallback before raising MAX_SHADOW_LIGHTS."
 #endif
 
@@ -43,6 +47,11 @@ uniform vec2  cascadeFade[MAX_SHADOW_LIGHTS];
 uniform vec3  cubeLightPos[MAX_SHADOW_LIGHTS];                  // world-space light position
 uniform float cubeNear[MAX_SHADOW_LIGHTS];
 uniform float cubeFar[MAX_SHADOW_LIGHTS];
+// The radius of a point light's source, world units; 0 reads the cube once, more spreads
+// cubeSourceReads reads across a disc of that radius about the receiver, facing the light.
+uniform float cubeSource[MAX_SHADOW_LIGHTS];
+// How many reads are spread across a source: 4 to CUBE_SOURCE_TAPS_MAX, taken in fours.
+uniform int   cubeSourceReads;
 
 uniform sampler2DArrayShadow shadowArray;      // spot + directional depth, hardware PCF
 uniform sampler2DArray       shadowArrayRaw;   // same texture, raw depth for PCSS
@@ -106,10 +115,29 @@ uniform samplerCubeShadow shadowCube_3;
 #endif
 #endif
 
-// Surface position nudged along the normal to combat shadow acne (normal-offset).
+// Surface position nudged along the normal, on the side being drawn, to combat shadow acne (normal-offset).
+// The fragment stage lights the point and normal it is given by the vertex stage; the vertex stage of the
+// vertex-lit class (_vertexlit_inc.glsl) names its own, and the side it lights.
+#ifndef SHADOW_FRONT_FACING
+#define SHADOW_FRONT_FACING gl_FrontFacing
+#define SHADOW_POSITION vPosition
+#define SHADOW_NORMAL vNormal
+#endif
 vec3 shadowSamplePos() {
-    return vPosition + normalize(vNormal) * shadowNormalOffset;
+    vec3 N = normalize(SHADOW_NORMAL);
+    return SHADOW_POSITION + (SHADOW_FRONT_FACING ? N : -N) * shadowNormalOffset;
 }
+
+// 1 holds the code of soft shadows: the blocker search over the raw depth and the filter that widens with the penumbra. The including
+// shader names 0 where the frame has none, which leaves one 3x3 kernel; the lit program of the engine does.
+#ifndef SHADOW_SOFT_CODE
+#define SHADOW_SOFT_CODE 1
+#endif
+
+// 1 writes the 3x3 kernel (the hard shadow's) as straight-line fetches; 0 leaves it to the loop.
+#ifndef PCF_UNROLL_3X3
+#define PCF_UNROLL_3X3 1
+#endif
 
 // Variable-radius PCF over one layer of the shared depth array. Both the spot
 // and CSM paths funnel through this one function. The integer tap count
@@ -117,10 +145,23 @@ vec3 shadowSamplePos() {
 // only a soft (PCSS) shadow widens to 5x5 (25). The sample spacing is set
 // so the kernel still spans +/- radiusTexels either way, so a wider penumbra
 // stays soft without paying for taps a hard edge doesn't need.
+#if SHADOW_SOFT_CODE
 float pcfArray(vec2 uv, float layer, float ref, float radiusTexels) {
     int r = int(clamp(ceil(radiusTexels * 0.5), 1.0, float(PCF_MAX_RADIUS)));  // 1->3x3, 2->5x5
     float spacing = radiusTexels / float(r);
     float sum = 0.0;
+#if PCF_UNROLL_3X3
+    if (r == 1) {
+        // The kernel of every hard shadow, in loops of constant bounds that the driver unrolls so that its nine
+        // fetches are issued together, not one a trip round a loop whose bounds it does not know.
+        for (int x = -1; x <= 1; x++) {
+            sum += texture(shadowArray, vec4(uv + vec2(x, -1) * spacing * shadowTexel, layer, ref));
+            sum += texture(shadowArray, vec4(uv + vec2(x, 0) * spacing * shadowTexel, layer, ref));
+            sum += texture(shadowArray, vec4(uv + vec2(x, 1) * spacing * shadowTexel, layer, ref));
+        }
+        return sum / 9.0;
+    }
+#endif
     float cnt = 0.0;
     for (int x = -r; x <= r; x++) {
         for (int y = -r; y <= r; y++) {
@@ -131,7 +172,20 @@ float pcfArray(vec2 uv, float layer, float ref, float radiusTexels) {
     }
     return sum / cnt;
 }
+#else
+// Without the code of soft shadows every kernel is 3x3.
+float pcfArray(vec2 uv, float layer, float ref, float radiusTexels) {
+    float sum = 0.0;
+    for (int x = -1; x <= 1; x++) {
+        sum += texture(shadowArray, vec4(uv + vec2(x, -1) * radiusTexels * shadowTexel, layer, ref));
+        sum += texture(shadowArray, vec4(uv + vec2(x, 0) * radiusTexels * shadowTexel, layer, ref));
+        sum += texture(shadowArray, vec4(uv + vec2(x, 1) * radiusTexels * shadowTexel, layer, ref));
+    }
+    return sum / 9.0;
+}
+#endif
 
+#if SHADOW_SOFT_CODE
 // PCSS blocker search on the raw (non-comparison) view. Returns -1 if no blockers.
 float blockerSearch(vec2 uv, float layer, float receiver, float bias) {
     float searchTexels = max(2.0, shadowLightSize * PCSS_SEARCH_SCALE);
@@ -145,30 +199,9 @@ float blockerSearch(vec2 uv, float layer, float receiver, float bias) {
     }
     return count > 0.0 ? sum / count : -1.0;
 }
+#endif
 
-// --- Spot light: one array layer (cascade 0 of the slot's block) --------------
-float spotFactor(int slot) {
-    int index = slot * MAX_CASCADES;
-    float layer = float(index);
-    vec4 lc = shadowMatrix[slot * MAX_CASCADES] * vec4(shadowSamplePos(), 1.0);
-    if (lc.w <= 0.0) return 1.0;
-    vec3 p = (lc.xyz / lc.w) * 0.5 + 0.5;
-    if (p.z > 1.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;
-    float bias = depthBias(index, p.z);
-    float ref = p.z - bias;
-    if (shadowSoft == 1) {
-        // PCSS: penumbra grows with blocker-to-receiver distance (contact hardening).
-        float blocker = blockerSearch(p.xy, layer, p.z, bias);
-        if (blocker < 0.0) return 1.0;                 // fully lit, no occluder
-        float penumbra = max(p.z - blocker, 0.0);
-        float radius = clamp(3.0 + penumbra * shadowLightSize * PCSS_PENUMBRA_SCALE,
-                             3.0, PCF_MAX_RADIUS_TEXELS);
-        return pcfArray(p.xy, layer, ref, radius);
-    }
-    return pcfArray(p.xy, layer, ref, 2.0);
-}
-
-// --- Directional light: cascaded shadow maps (this slot's layer block) --------
+// --- Spot and directional lights: one layer of the depth array -----------------
 // Whether light-clip position `lc` falls inside its map.
 bool inShadowMap(vec4 lc) {
     if (lc.w <= 0.0) return false;
@@ -176,45 +209,67 @@ bool inShadowMap(vec4 lc) {
     return all(greaterThanEqual(p, vec3(0.0))) && all(lessThanEqual(p, vec3(1.0)));
 }
 
-float csmFactor(int slot) {
-    int n = cascadeCount[slot];
-    int c = n - 1;
-    if (cascadeByFit == 1 || viewCascadesByFit()) {
-        c = -1;
-        for (int i = 0; i < MAX_CASCADES; i++) {
-            if (i >= n) break;
-            if (inShadowMap(shadowMatrix[slot * MAX_CASCADES + i] * vec4(shadowSamplePos(), 1.0))) {
-                c = i;
-                break;
+// The factor of a spot light (one layer, the first of the slot's block) or of a directional light (the slot's
+// cascade for this fragment). Both are read through one filter call, so the program holds that filter once.
+// The loops over the cascades take their bounds from the uniform and not from MAX_CASCADES, which keeps a
+// driver from writing out a copy of the body for each cascade a light may have.
+float mapFactor(int slot, bool directional) {
+    int index = slot * MAX_CASCADES;
+    vec3 position = shadowSamplePos();
+    if (directional) {
+        int n = cascadeCount[slot];
+        int c = n - 1;
+        if (cascadeByFit == 1 || viewCascadesByFit()) {
+            c = -1;
+            for (int i = 0; i < n; i++) {
+                if (inShadowMap(shadowMatrix[index + i] * vec4(position, 1.0))) {
+                    c = i;
+                    break;
+                }
+            }
+            if (c < 0) return 1.0;                         // outside every cascade: lit
+        } else {
+            float depth = -SHADOW_POSITION.z;                    // eye-space distance from camera
+            for (int i = 0; i < n; i++) {
+                if (depth <= cascadeSplit[index + i]) { c = i; break; }
             }
         }
-        if (c < 0) return 1.0;                         // outside every cascade: lit
-    } else {
-        float depth = -vPosition.z;                    // eye-space distance from camera
-        for (int i = 0; i < MAX_CASCADES; i++) {
-            if (i >= n) break;
-            if (depth <= cascadeSplit[slot * MAX_CASCADES + i]) { c = i; break; }
-        }
+        index += c;
     }
-    int index = slot * MAX_CASCADES + c;
     float layer = float(index);
-    vec4 lc = shadowMatrix[index] * vec4(shadowSamplePos(), 1.0);
+    vec4 lc = shadowMatrix[index] * vec4(position, 1.0);
     if (lc.w <= 0.0) return 1.0;
     vec3 p = (lc.xyz / lc.w) * 0.5 + 0.5;
     if (p.z > 1.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;
-    float ref = p.z - depthBias(index, p.z);
-    // Same bounded PCF as the spot path: hard -> 3x3, soft -> 5x5.
-    // Intentionally a fixed-radius soft kernel, not PCSS contact-hardening like the
-    // spot path: a directional light has no finite size / blocker distance to drive
-    // penumbra growth, so a constant softening is the right model here.
-    float radius = shadowSoft == 1 ? 4.0 : 1.0;
+    float bias = depthBias(index, p.z);
+    float ref = p.z - bias;
+    // A directional light has no finite size or blocker distance to drive a penumbra, so its soft kernel is a
+    // fixed radius; a spot light's grows with the blocker's distance (PCSS: contact hardening). A hard shadow of
+    // either is the 3x3 kernel.
+#if SHADOW_SOFT_CODE
+    float radius = directional ? (shadowSoft == 1 ? 4.0 : 1.0) : 2.0;
+    if (!directional && shadowSoft == 1) {
+        float blocker = blockerSearch(p.xy, layer, p.z, bias);
+        if (blocker < 0.0) return 1.0;                 // fully lit, no occluder
+        float penumbra = max(p.z - blocker, 0.0);
+        radius = clamp(3.0 + penumbra * shadowLightSize * PCSS_PENUMBRA_SCALE,
+                       3.0, PCF_MAX_RADIUS_TEXELS);
+    }
+#else
+    float radius = directional ? 1.0 : 2.0;
+#endif
     float lit = pcfArray(p.xy, layer, ref, radius);
-    vec2 fade = cascadeFade[slot];
-    if (fade.y > 0.0 && cascadeByFit != 1 && !viewCascadesByFit()) {
-        lit = mix(lit, 1.0, smoothstep(fade.x, fade.y, -vPosition.z));
+    if (directional) {
+        vec2 fade = cascadeFade[slot];
+        if (fade.y > 0.0 && cascadeByFit != 1 && !viewCascadesByFit()) {
+            lit = mix(lit, 1.0, smoothstep(fade.x, fade.y, -SHADOW_POSITION.z));
+        }
     }
     return lit;
 }
+
+float spotFactor(int slot) { return mapFactor(slot, false); }
+float csmFactor(int slot) { return mapFactor(slot, true); }
 
 // --- Point light: omnidirectional cube (array layer, or a per-slot cube) ------
 float cubeDepthRef(int slot, out vec3 dir) {
@@ -230,19 +285,58 @@ float cubeDepthRef(int slot, out vec3 dir) {
     return depth - depthBias(slot * MAX_CASCADES, depth);
 }
 
-#ifdef SHADOW_CUBE_ARRAY
-float cubeFactor(int slot) {
-    vec3 dir; float ref = cubeDepthRef(slot, dir);
-    if (ref < 0.0) return 1.0;
-    return texture(shadowCubeArray, vec4(dir, float(slot)), ref);
-}
-#else
-float cubeFactor(int slot, samplerCubeShadow smap) {
-    vec3 dir; float ref = cubeDepthRef(slot, dir);
-    if (ref < 0.0) return 1.0;
-    return texture(smap, vec4(dir, ref));
-}
+// The reads across a light's source are on a Vogel disc: each a golden angle round from the one before it, which this
+// matrix turns a direction by, at a radius that shares the disc's area equally among them.
+const int CUBE_SOURCE_TAPS_MAX = 32;
+const mat2 GOLDEN_TURN = mat2(-0.73736888, 0.67549029, -0.67549029, -0.73736888);
+
+// Where the turn is taken: the pixel, or a program that reads the maps in the vertex stage (_vertexlit_inc.glsl) defines
+// SHADOW_NOISE_COORD as a value of the point being lit.
+#ifndef SHADOW_NOISE_COORD
+#define SHADOW_NOISE_COORD gl_FragCoord.xy
 #endif
+
+// The disc's turn at this pixel, by interleaved gradient noise. One turn for every pixel draws an occluder finer than the
+// gap between the reads as stripes, a copy of it for each read; a turn for each pixel spreads the difference as fine grain.
+float cubeSourceTurn() {
+    return 6.2831853 * fract(52.9829189 * fract(dot(SHADOW_NOISE_COORD, vec2(0.06711056, 0.00583715))));
+}
+
+#ifdef SHADOW_CUBE_ARRAY
+#define CUBE_READ(direction) texture(shadowCubeArray, vec4((direction), float(slot)), ref)
+float cubeFactor(int slot) {
+#else
+#define CUBE_READ(direction) texture(smap, vec4((direction), ref))
+float cubeFactor(int slot, samplerCubeShadow smap) {
+#endif
+    vec3 dir; float ref = cubeDepthRef(slot, dir);
+    if (ref < 0.0) return 1.0;
+    float source = cubeSource[slot];
+    if (source <= 0.0) return CUBE_READ(dir);
+    // Each read is toward a point of a disc about the receiver, facing the light, of the source's radius: what
+    // a point of the source would see of the receiver's surroundings, averaged.
+    vec3 axis = normalize(dir);
+    vec3 side = normalize(cross(abs(axis.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), axis));
+    vec3 up = cross(axis, side);
+    float lit = 0.0;
+    float turn = cubeSourceTurn();
+    int taps = clamp((cubeSourceReads + 3) / 4 * 4, 4, CUBE_SOURCE_TAPS_MAX);
+    float area = source * source / float(taps);                        // of the disc, per read
+    vec2 way = vec2(cos(turn), sin(turn));
+    // Four to a turn of the loop: a loop of one read a turn costs a quarter more for the same reads.
+    for (int i = 0; i < taps; i += 4) {
+        lit += CUBE_READ(dir + side * way.x * sqrt((float(i) + 0.5) * area) + up * way.y * sqrt((float(i) + 0.5) * area));
+        way = GOLDEN_TURN * way;
+        lit += CUBE_READ(dir + side * way.x * sqrt((float(i) + 1.5) * area) + up * way.y * sqrt((float(i) + 1.5) * area));
+        way = GOLDEN_TURN * way;
+        lit += CUBE_READ(dir + side * way.x * sqrt((float(i) + 2.5) * area) + up * way.y * sqrt((float(i) + 2.5) * area));
+        way = GOLDEN_TURN * way;
+        lit += CUBE_READ(dir + side * way.x * sqrt((float(i) + 3.5) * area) + up * way.y * sqrt((float(i) + 3.5) * area));
+        way = GOLDEN_TURN * way;
+    }
+    return lit / float(taps);
+}
+#undef CUBE_READ
 
 // One slot resolved to a shadow factor. The cube sampler is passed by the caller
 // with a literal slot so its sampler index stays a compile-time constant (a hard
@@ -250,9 +344,8 @@ float cubeFactor(int slot, samplerCubeShadow smap) {
 #ifdef SHADOW_CUBE_ARRAY
 float shadowForSlotK(int slot) {
     int kind = shadowKind[slot];
-    if (kind == SHADOW_SPOT) return spotFactor(slot);
-    else if (kind == SHADOW_DIR) return csmFactor(slot);
-    else return cubeFactor(slot);
+    if (kind == SHADOW_SPOT || kind == SHADOW_DIR) return mapFactor(slot, kind == SHADOW_DIR);
+    return cubeFactor(slot);
 }
 #else
 float shadowForSlotK(int slot, samplerCubeShadow scube) {
@@ -263,6 +356,25 @@ float shadowForSlotK(int slot, samplerCubeShadow scube) {
 }
 #endif
 
+#if SHADOW_SLOT_LOOP && defined(SHADOW_CUBE_ARRAY)
+// Fill a per-light shadow factor array, a later slot overwriting an earlier one that names the same light.
+void resolveShadows(inout float lightShadow[MAX_LIGHTS]) {
+    for (int i = 0; i < MAX_LIGHTS; i++) lightShadow[i] = 1.0;
+    for (int k = 0; k < shadowCount; k++) {
+        lightShadow[shadowLightIndex[k]] = mix(1.0, shadowForSlotK(k), shadowIntensity[k]);
+    }
+}
+
+// The shadow factor of the light at index `light`: the slot that shadows it, resolved for this
+// fragment alone, or 1.0 where no slot does. Slots are tried from the last, so a light two slots
+// name takes the later one, as resolveShadows() leaves it.
+float shadowOfLight(int light) {
+    for (int k = shadowCount - 1; k >= 0; k--) {
+        if (shadowLightIndex[k] == light) return mix(1.0, shadowForSlotK(k), shadowIntensity[k]);
+    }
+    return 1.0;
+}
+#else
 // Fill a per-light shadow factor array. Slots are unrolled with literal indices
 // so the fallback cube samplers keep constant indices.
 void resolveShadows(inout float lightShadow[MAX_LIGHTS]) {
@@ -300,3 +412,43 @@ void resolveShadows(inout float lightShadow[MAX_LIGHTS]) {
 #endif
 #endif
 }
+
+// The shadow factor of the light at index `light`: the slot that shadows it, resolved for this
+// fragment alone, or 1.0 where no slot does. Slots are tried from the last, so a light two slots
+// name takes the later one, as resolveShadows() leaves it.
+float shadowOfLight(int light) {
+#if MAX_SHADOW_LIGHTS > 3
+    if (3 < shadowCount && shadowLightIndex[3] == light)
+#ifdef SHADOW_CUBE_ARRAY
+        return mix(1.0, shadowForSlotK(3), shadowIntensity[3]);
+#else
+        return mix(1.0, shadowForSlotK(3, shadowCube_3), shadowIntensity[3]);
+#endif
+#endif
+#if MAX_SHADOW_LIGHTS > 2
+    if (2 < shadowCount && shadowLightIndex[2] == light)
+#ifdef SHADOW_CUBE_ARRAY
+        return mix(1.0, shadowForSlotK(2), shadowIntensity[2]);
+#else
+        return mix(1.0, shadowForSlotK(2, shadowCube_2), shadowIntensity[2]);
+#endif
+#endif
+#if MAX_SHADOW_LIGHTS > 1
+    if (1 < shadowCount && shadowLightIndex[1] == light)
+#ifdef SHADOW_CUBE_ARRAY
+        return mix(1.0, shadowForSlotK(1), shadowIntensity[1]);
+#else
+        return mix(1.0, shadowForSlotK(1, shadowCube_1), shadowIntensity[1]);
+#endif
+#endif
+#if MAX_SHADOW_LIGHTS > 0
+    if (0 < shadowCount && shadowLightIndex[0] == light)
+#ifdef SHADOW_CUBE_ARRAY
+        return mix(1.0, shadowForSlotK(0), shadowIntensity[0]);
+#else
+        return mix(1.0, shadowForSlotK(0, shadowCube_0), shadowIntensity[0]);
+#endif
+#endif
+    return 1.0;
+}
+#endif

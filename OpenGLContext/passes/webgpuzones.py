@@ -12,12 +12,13 @@ A zone's probe layers and the captures that fill them are :mod:`~OpenGLContext.p
 from __future__ import annotations
 
 import logging
+import operator
 from collections.abc import Callable, Sequence
 from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext.passes import zonelayers
+from OpenGLContext.passes import webgpuwatch, zonelayers
 from OpenGLContext.passes.zonelayers import ZonePack
 from OpenGLContext.scenegraph import zone as zonenodes
 from OpenGLContext.scenegraph import zones as zonemath
@@ -102,7 +103,11 @@ class FrameZones:
         self._camera_at: Optional[np.ndarray] = None
         self._cell_at: tuple[int, ...] = ()
         self._weights: Optional[tuple[Any, tuple[float, ...], dict[PlacedZone, float]]] = None
+        #: The nodes hidden at the last camera point asked, with the zones' epoch and the point.
+        self._hidden: Optional[tuple[int, tuple[float, ...], frozenset[Any]]] = None
         self._warned = False
+        #: The paths of the last placing and the count of the stamp it was made at.
+        self._standing: Optional[tuple[tuple[Any, ...], int]] = None
 
     def __bool__(self) -> bool:
         return bool(self.zones)
@@ -113,8 +118,21 @@ class FrameZones:
         return bool(self.environment or self.controlled or self.lit)
 
     # -- once a frame --------------------------------------------------------
-    def place(self, paths: Sequence[Any]) -> bool:
-        """Place the zones at the end of ``paths`` for this frame; whether they differ from the last frame's."""
+    def place(self, paths: Sequence[Any], stamp: Optional[webgpuwatch.Stamp] = None) -> bool:
+        """Place the zones at the end of ``paths`` for this frame; whether they differ from the last frame's.
+
+        ``stamp`` counts the signals of the nodes on the paths: a frame with the same paths and the count of the last places none and asks no path for its matrix.
+        """
+        if stamp is not None:
+            held = self._standing
+            if held is not None and held[1] == stamp.count and len(held[0]) == len(paths) and all(map(operator.is_, held[0], paths)):
+                return False
+            # The settings are nodes of their own beside the paths, and which they are is a field of the zone.
+            stamp.forget()
+            for path in paths:
+                stamp.watch_path(path)
+                stamp.watch(getattr(path[-1], 'settings', None) or ())
+            self._standing = (tuple(paths), stamp.count)
         found = [(path[-1], path.transformMatrix()) for path in paths if not getattr(path, 'broken', False)]
         placed = zonenodes.placed_zones(found, self._placements)
         if len(placed) == len(self.zones) and all(one is other for one, other in zip(placed, self.zones, strict=True)):
@@ -264,7 +282,13 @@ class FrameZones:
         """The nodes the zones hide from a camera at ``point``."""
         if point is None or not self.zones:
             return frozenset()
-        return zonelayers.hidden_nodes(self.zones, lambda: self.weights_at(point))
+        where = tuple(float(value) for value in np.asarray(point, dtype='d')[:3])
+        kept = self._hidden
+        if kept is not None and kept[0] == self.epoch and kept[1] == where:
+            return kept[2]
+        hidden = zonelayers.hidden_nodes(self.zones, lambda: self.weights_at(point))
+        self._hidden = (self.epoch, where, hidden)
+        return hidden
 
     def mirrors_zoned(self) -> bool:
         """Whether any zone has a say over which mirrors draw a reflection."""

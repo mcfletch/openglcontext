@@ -6,6 +6,7 @@ and error, and coverage's data -- before doing so, otherwise it is lost. These
 tests verify the flushes and the hard exit.
 """
 
+import gc
 import subprocess
 import sys
 import textwrap
@@ -13,6 +14,7 @@ import textwrap
 import coverage
 import pytest
 
+from OpenGLContext import processexit
 from OpenGLContext.processexit import flush_and_exit
 from OpenGLContext.testing import process_exit
 
@@ -138,3 +140,69 @@ def test_a_game_exits_without_importing_the_test_machinery():
 
 def test_the_testing_package_names_the_same_helper():
     assert process_exit.flush_and_exit is flush_and_exit
+
+
+class TestExitHooks:
+    """Work a program wants done before the hard exit, which skips ``atexit``."""
+
+    @pytest.fixture
+    def exited(self, monkeypatch):
+        codes = []
+        monkeypatch.setattr('os._exit', codes.append)
+        monkeypatch.setattr(coverage.Coverage, 'current', staticmethod(lambda: None))
+        monkeypatch.setattr(processexit, '_HOOKS', [])
+        return codes
+
+    def test_a_hook_runs_before_the_process_ends(self, exited, monkeypatch):
+        order = []
+        processexit.at_exit(lambda: order.append('hook'))
+        monkeypatch.setattr('os._exit', lambda code: order.append('exit'))
+        flush_and_exit(0)
+        assert order == ['hook', 'exit']
+
+    def test_a_hook_that_fails_does_not_stop_the_exit_or_the_others(self, exited):
+        ran = []
+
+        def broken():
+            raise RuntimeError('hook failed')
+
+        processexit.at_exit(broken)
+        processexit.at_exit(lambda: ran.append(1))
+        flush_and_exit(4)
+        assert ran == [1] and exited == [4]
+
+    def test_a_method_of_an_object_that_is_gone_is_not_called(self, exited):
+        class Saver:
+            calls = 0
+
+            def save(self):
+                Saver.calls += 1
+
+        saver = Saver()
+        processexit.at_exit(saver.save)
+        del saver
+        gc.collect()
+        flush_and_exit(0)
+        assert Saver.calls == 0
+
+    def test_a_method_of_a_live_object_is_called_once_per_exit(self, exited):
+        class Saver:
+            calls = 0
+
+            def save(self):
+                Saver.calls += 1
+
+        saver = Saver()
+        processexit.at_exit(saver.save)
+        processexit.at_exit(saver.save)
+        flush_and_exit(0)
+        assert Saver.calls == 1
+
+    def test_a_hook_that_is_forgotten_is_not_called(self, exited):
+        ran = []
+        def hook():
+            ran.append(1)
+        processexit.at_exit(hook)
+        processexit.forget(hook)
+        flush_and_exit(0)
+        assert ran == []

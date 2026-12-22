@@ -108,7 +108,7 @@ class TestPBRFeatureDefines:
         """None => the shipped program: every optional lobe ON."""
         d = self._map(None)
         for f in PBR_OPTIONAL_FEATURES:
-            assert d["USE_%s" % f] == "1"
+            assert d["USE_%s" % f.replace("-", "_")] == "1"
 
     def test_constrained_profile_drops_selected_lobes(self):
         """A per-platform choice keeps only the named lobes; the rest compile out."""
@@ -116,16 +116,17 @@ class TestPBRFeatureDefines:
         assert d["USE_SHEEN"] == "1"
         assert d["USE_CLEARCOAT"] == "0"
         assert d["USE_TRANSMISSION"] == "0"
+        assert d["USE_ALPHA_TEST"] == "0"
 
     def test_empty_drops_all_optional_lobes(self):
         d = self._map([])
-        assert all(d["USE_%s" % f] == "0" for f in PBR_OPTIONAL_FEATURES)
+        assert all(d["USE_%s" % f.replace("-", "_")] == "0" for f in PBR_OPTIONAL_FEATURES)
 
     def test_covers_exactly_the_shader_guards(self):
         """The helper emits one USE_* per optional guard in pbr.frag, no more."""
         src = SP.preprocess_shader("pbr.frag")
         for f in PBR_OPTIONAL_FEATURES:
-            assert ("USE_%s" % f) in src
+            assert ("USE_%s" % f.replace("-", "_")) in src
         assert len(pbr_feature_defines(None)) == len(PBR_OPTIONAL_FEATURES)
 
 

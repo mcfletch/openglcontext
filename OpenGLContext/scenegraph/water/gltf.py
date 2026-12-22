@@ -14,7 +14,9 @@ Four parameters, all optional:
     ``still``, ``breeze``, ``flowing``, ``choppy`` or ``lake``, or an object
     spelling out :class:`~OpenGLContext.scenegraph.water.surface.WaterStyle`
     over one of them -- ``amplitude``, ``wavelength``, ``speed``,
-    ``steepness``, ``ripple``, ``flow`` -- for water that is none of the five.
+    ``steepness``, ``ripple``, ``caustics``, ``spread``, ``crest``, ``seed``,
+    ``wind``, ``flow``, ``bodyVisibility``, ``bodyColor``, ``bodyAbsorption``,
+    ``oil``, ``litter``, ``scum`` -- for water that is none of the five.
     ``breeze`` is a pond or small lake seen from its bank; ``lake`` is open
     water seen from a distance.
 ``material``
@@ -122,7 +124,9 @@ def style_for(named: Any, values: Optional[DocumentValues] = None) -> WaterStyle
 #: centimetre, since the wave divides by both.
 STYLE_RANGES: dict[str, tuple[Optional[float], Optional[float]]] = {
     'amplitude': (0.0, None), 'wavelength': (0.01, None), 'speed': (None, None),
-    'steepness': (0.0, None), 'ripple': (0.01, None),
+    'steepness': (0.0, None), 'ripple': (0.01, None), 'caustics': (0.0, 1.0),
+    'spread': (0.0, 3.1416), 'crest': (0.0, 1.0), 'wind': (None, None),
+    'bodyVisibility': (0.0, None), 'oil': (0.0, 1.0), 'litter': (0.0, 1.0), 'scum': (0.0, 1.0),
 }
 
 
@@ -135,9 +139,15 @@ def _written_out(fields: dict[str, Any], values: DocumentValues) -> WaterStyle:
             found[name] = values.number(fields[name], float(getattr(base, name)),
                                         'the water %s' % (name,),
                                         minimum=minimum, maximum=maximum)
+    if fields.get('seed') is not None:
+        found['seed'] = int(values.number(fields['seed'], float(base.seed), 'the water seed', minimum=0.0, maximum=65535.0))
     if fields.get('flow') is not None:
         found['flow'] = values.vector(fields['flow'], tuple(base.flow),
                                       'the water flow', length=2)
+    for colour in ('bodyColor', 'bodyAbsorption'):
+        if fields.get(colour) is not None:
+            found[colour] = values.vector(fields[colour], tuple(getattr(base, colour)),
+                                          'the water %s' % (colour,), length=3)
     if not found:
         return base
     return base.varied(name=str(fields.get('name') or base.name), **found)

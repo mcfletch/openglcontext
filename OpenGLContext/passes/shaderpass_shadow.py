@@ -105,7 +105,8 @@ class _ShadowUniformMixin:
                           normal_offset: float = 0.0, soft: bool = False,
                           gather: bool = False, light_size: float = 0.01,
                           eye_to_world: Optional['Matrix4'] = None,
-                          cascade_by_fit: bool = False) -> None:
+                          cascade_by_fit: bool = False,
+                          source_reads: int = 32) -> None:
         """Set the shadow parameters every slot shares.
 
         The depth bias is not among them: it converts against each map's own
@@ -114,12 +115,15 @@ class _ShadowUniformMixin:
         ``cascade_by_fit`` chooses a directional light's cascade by which map
         holds the fragment rather than by its distance from the camera, which
         is how a view other than the one the cascades were fitted to reads them.
+
+        ``source_reads`` is how many times a cube map is read across a light's source (:meth:`bind_cube_slot`), 4 to 32 in fours.
         """
         self._set_uniform1f('shadowTexel', 1.0 / float(max(1, resolution)), self._shadow_prog)
         self._set_uniform1f('shadowNormalOffset', float(normal_offset), self._shadow_prog)
         self._set_uniform1i('shadowSoft', 1 if soft else 0, self._shadow_prog)
         self._set_uniform1f('shadowLightSize', float(light_size), self._shadow_prog)
         self._set_uniform1i('cascadeByFit', 1 if cascade_by_fit else 0, self._shadow_prog)
+        self._set_uniform1i('cubeSourceReads', int(source_reads), self._shadow_prog)
         if eye_to_world is not None:
             self.set_eye_to_world(eye_to_world)
 
@@ -214,9 +218,13 @@ class _ShadowUniformMixin:
     def bind_cube_slot(self, slot: int, light_index: int,
                        cube_texture_id: Optional[int],
                        light_pos_world: Any, near: float, far: float,
-                       bias_terms: Any = (0.0, 0.0, 0.0)) -> None:
+                       bias_terms: Any = (0.0, 0.0, 0.0), source: float = 0.0) -> None:
         """Point a slot at a point light. Fallback path binds a per-slot cube map;
-        the cube-array path shares one texture bound via :meth:`bind_cube_array`."""
+        the cube-array path shares one texture bound via :meth:`bind_cube_array`.
+
+        ``source`` is the radius of the light's source in world units: above 0 the cube is read
+        at several points across it, so the shadow's edge is as soft as a source that size makes it.
+        """
         if slot >= self.MAX_SHADOW_LIGHTS or self._shadow_prog is None:
             return
         if not self.shadow_cube_array and cube_texture_id:
@@ -226,6 +234,7 @@ class _ShadowUniformMixin:
         self._set_uniform3f(f'cubeLightPos[{slot}]', tuple(light_pos_world), self._shadow_prog)
         self._set_uniform1f(f'cubeNear[{slot}]', float(near), self._shadow_prog)
         self._set_uniform1f(f'cubeFar[{slot}]', float(far), self._shadow_prog)
+        self._set_uniform1f(f'cubeSource[{slot}]', max(float(source), 0.0), self._shadow_prog)
         # The cube reads its bias from the slot's first layer entry: its six faces
         # share one projection, so one conversion serves them all.
         self._set_depth_bias(slot, 0, bias_terms)

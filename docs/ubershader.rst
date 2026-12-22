@@ -518,6 +518,9 @@ channels are refracted with slightly different indices and sampled at their
 own exit points, which gives a coloured fringe. The transmitted colour is
 tinted by ``albedo`` and, when the material has a volume
 (``attenuationDistance > 0``), by Beer-Lambert absorption over the thickness.
+The thickness is the material's, or the distance to the nearest back face of
+the glass behind the fragment where that is less (``measuredThickness``,
+:ref:`pbr-volume-thickness`).
 It is weighted by the light the specular reflection did not take, then mixed
 into the diffuse term by the transmission factor. The specular reflection
 stays on top, so glass still shows a highlight. The backdrop is the opaque
@@ -600,7 +603,8 @@ comma-separated list compiles just those:
      - The maps of the glTF material extensions: iridescence thickness,
        transmission and the like.
    * - ``texture-layers``
-     - An X3D appearance's texture layers and texture projectors.
+     - An X3D appearance's texture layers and texture projectors (``USE_TEXTURE_LAYERS``). A program without it has no code that reads a chain: its
+       texture-coordinate generators, layer modes and cube map and 3D texture layers are left out.
    * - ``planar-reflection``
      - The reflection atlas that mirrors and water read (:doc:`reflections`).
    * - ``zone-probes``
@@ -609,6 +613,24 @@ comma-separated list compiles just those:
      - The scattering buffer of volume materials.
    * - ``probe-grid``
      - A light-probe grid's coefficients and visibility records (:doc:`probegrid`).
+   * - ``alpha-test``
+     - The ``discard`` of an alpha-masked material and of an unfilled polygon (``USE_ALPHA_TEST``). A fixed program always has it.
+   * - ``extension-lobes``
+     - Iridescence, anisotropy, retroreflection, diffuse transmission and a volume's absorption (``USE_EXTENSION_LOBES``). Without it their
+       factors are the constant 0.
+   * - ``phong``
+     - X3D's Phong equation for a VRML97 or X3D ``Material`` (``USE_PHONG``).
+   * - ``water``
+     - The fine ripple of a wave-style surface in the fragment stage (``USE_WATER``). The vertex stage keeps the waves.
+   * - ``zone-loops``
+     - The loops over the zones a draw is inside, in the environment lookups (``USE_ZONE_LOOPS``). Without it every draw is outside every zone.
+   * - ``zone-own-probes``
+     - The reads of the probes that zones carry of their own, an image-based light or a capture, in the environment lookups (``USE_ZONE_OWN_PROBES``).
+       Without it a zone scales the scene's environment and no layer is read from another probe.
+   * - ``vertex-lit``
+     - The lights, shadow reads and image-based diffuse term evaluated in the vertex stage (``USE_VERTEX_LIT``). No specular, normal map or metallic-roughness map. :ref:`vertex-lit`.
+   * - ``lightmap``
+     - The baked light of a material's lightmap, irradiance or directional (``USE_LIGHTMAP``). A fixed program always has it.
 
 A part that is left out of a fixed program draws as if the material did not ask
 for it: a mirror reflects the environment probe, a transmissive surface is
@@ -661,12 +683,31 @@ material and without GL:
        frame needs it, whatever its material. The part needs two fragment
        samplers, and a variant holds it even where the program with every other
        part has none left.
+   * - ``alpha-test``
+     - the appearance's ``alphaMode`` is ``MASK``, or it has ``fillProperties``. A program without it
+       has no ``discard``, and a driver that does the depth test after a shader that may discard
+       shades the fragments a nearer surface covers; the opaque shapes of a scene are drawn by a
+       program that has none.
+   * - ``extension-lobes``
+     - the material has ``iridescence``, ``anisotropyStrength``, ``retroreflection`` or ``diffuseTransmission`` above 0, or an
+       ``attenuationDistance`` that absorbs.
+   * - ``phong``
+     - the material is a VRML97 or X3D ``Material`` drawn by Phong's equation (not a ``PhysicalMaterial``).
+   * - ``water``
+     - the geometry has a ``waveStyle``.
+   * - ``zone-loops``
+     - the frame has a zone with a ``ZoneEnvironment``: every opaque draw of the frame needs it, whatever its material.
+   * - ``zone-own-probes``
+     - a zone of the frame has a ``ZoneEnvironment`` with a ``light`` or a ``capture``: every opaque draw of the frame needs it.
+   * - ``lightmap``
+     - the material has a ``lightmap`` node or a lightmap texture.
+   * - ``vertex-lit``
+     - the material's ``lighting`` is ``vertex``, or the context's ``vertexLighting`` gives it to a draw whose other parts are among ``alpha-test``, ``extension-lobes``, ``extension-textures`` and ``lightmap`` (:ref:`vertex-lit`). The program of ``shaderFeatures='all'`` does not have it; a list that names it does.
 
 A shape whose appearance brings a GLSL program of its own (a ``Shader`` node)
 is not drawn by the lit program and needs none of these parts.
 
-Iridescence, anisotropy, dispersion, diffuse transmission and the maps the
-program always reads are part of every program. ``zone-probes`` is in every
+Dispersion and the maps the program always reads are part of every program. ``zone-probes`` is in every
 program that the driver can have it in, because a program with it reads the
 scene's environment probe as a layer of a cube-map array and one without reads a
 plain cube map, and the pass builds the probe as the first.
@@ -681,6 +722,14 @@ drawn with the program holding every part until the variant is made. A
 variant that fails to compile is logged once and its shapes are drawn with the
 full program.
 
+A draw shared by several views (:doc:`multiview`, and the faces of probe
+captures drawn together) is made with one program for every shape in it, so
+those programs hold every part the driver has samplers for. Where the samplers
+do not reach every part, ``volume-scatter`` and then ``texture-layers`` are left
+out of them before ``probe-grid`` or ``zone-probes``, which every shape of a
+frame reads, and a shape that needs a part left out is drawn a view at a time
+(``PBRShaderProgram.shares_needs``).
+
 The opaque pass draws the shapes of one program together, the programs in the
 order their first shape comes, and groups by material within a program. Moving to
 another program flushes held draws, binds it, and gives it the frame's lights,
@@ -689,6 +738,10 @@ and copied. A shape drawn at the same depth as another may therefore come out
 differently from one drawn with ``all`` where the two overlap exactly, because
 their draw order is not the same.
 
+The blended pass draws each shape with the program for its own too. The shapes keep the
+back-to-front order the sort gave them, so a change of program between neighbours is a
+switch with no regrouping, and the picture is the one the full program draws.
+
 The full program draws everything else: the depth pre-pass, shadow depth, the
-transmissive and blended passes, picking, a frame with texture projectors and a
+transmissive pass, picking, a frame with texture projectors and a
 frame drawn for several views at once.

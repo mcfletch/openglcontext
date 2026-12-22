@@ -25,12 +25,12 @@ from typing import Any, Optional
 from vrml import cache, node, protofunctions
 
 from OpenGLContext.passes import shapestate
-from OpenGLContext.scenegraph.physicalmaterial import ChannelMaterial, PhysicalMaterial, side_material
+from OpenGLContext.scenegraph.physicalmaterial import ChannelMaterial, PhysicalMaterial, appearance_alpha, side_material
 from OpenGLContext.scenegraph.shape import Shape
 
 __all__ = [
     'AUTOMATIC', 'SHADER_FEATURES', 'appearance_needs', 'compute_needs', 'depend_on_appearance', 'depend_on_nodes',
-    'frame_needs', 'is_automatic', 'shader_features', 'shape_needs',
+    'frame_needs', 'is_automatic', 'lighting_class', 'shader_features', 'shape_needs',
 ]
 
 log = logging.getLogger(__name__)
@@ -46,10 +46,39 @@ log = logging.getLogger(__name__)
 #: ``texture-layers`` an X3D appearance's texture layers and projectors;
 #: ``planar-reflection`` the reflection atlas; ``zone-probes`` a zone's own environment
 #: probe; ``volume-scatter`` the volume scattering buffer; ``probe-grid`` a LightProbeGrid's
-#: coefficients and visibility records.
+#: coefficients and visibility records; ``alpha-test`` the ``discard`` of an alpha-masked
+#: material and of an unfilled polygon, which a program of opaque surfaces does without so that
+#: the depth test runs before the fragment is shaded; ``extension-lobes`` iridescence, anisotropy,
+#: retroreflection, diffuse transmission and the absorption of a volume; ``phong`` X3D's Phong
+#: equation for a document's Material; ``water`` the ripple of a surface with a wave style;
+#: ``zone-loops`` the loops over the zones a draw is inside, which a frame with no environment
+#: zone does without; ``zone-own-probes`` the reads of the probes that zones carry of their own,
+#: which a frame whose zones only scale the scene's environment does without; ``vertex-lit`` the diffuse light of the class that works it out at the vertices
+#: (:func:`lighting_class`), which no program holds unless it is named; ``lightmap`` the baked light of a material's lightmap.
 SHADER_FEATURES: tuple[str, ...] = (
     'clearcoat', 'sheen', 'transmission', 'extension-textures', 'texture-layers',
-    'planar-reflection', 'zone-probes', 'volume-scatter', 'probe-grid')
+    'planar-reflection', 'zone-probes', 'volume-scatter', 'probe-grid', 'alpha-test',
+    'extension-lobes', 'phong', 'water', 'zone-loops', 'zone-own-probes', 'vertex-lit', 'lightmap')
+
+#: The part of the program whose diffuse light is made in the vertex stage.
+VERTEX_LIT = 'vertex-lit'
+
+#: What a material that says its lighting is per pixel adds to its needs; :func:`lighting_class` removes it.
+PIXEL_LIT = 'pixel-lit'
+
+#: What a frame adds to every draw's needs for each value of ``vertexLighting`` but ``off``; :func:`lighting_class` removes it.
+POLICIES: dict[str, str] = {'cutouts': 'vertex-lit-cutouts', 'all': 'vertex-lit-all'}
+
+#: The parts a draw may need and still be given the vertex-lit class by the context's rule: the class has no
+#: clearcoat, sheen, transmission, layers, mirrors, scattering, Phong or water.
+VERTEX_LIT_PARTS = frozenset({'alpha-test', 'extension-lobes', 'extension-textures', 'lightmap'})
+
+#: The part of a variant that ends the fragment shader once the alpha test is made, for the depth pass of the alpha-masked
+#: surfaces (:mod:`OpenGLContext.passes.depthprepass`). It is not one of the parts ``shaderFeatures`` names.
+CUTOUT_DEPTH = 'cutout-depth'
+
+#: The parts that decide what alpha a fragment has: the test, and the layers and maps it is read through.
+CUTOUT_ALPHA_PARTS = frozenset({'alpha-test', 'texture-layers', 'extension-textures'})
 
 #: The ``shaderFeatures`` value that has each shape drawn with a program holding the parts it needs.
 AUTOMATIC = 'auto'
@@ -139,18 +168,20 @@ def appearance_needs(appearance: Any) -> frozenset[str]:
 def _depend_on_needs(holder: Any, appearance: Any) -> None:
     """Make ``holder`` clear when what :func:`compute_needs` read from ``appearance`` is set
 
-    The appearance's three fields that say what it is drawn with, those of them its node
+    The appearance's fields that say what it is drawn with, those of them its node
     declares, and each material's fields, which the material watches for all its readers
     at once.
     """
     declared = {field.name for field in protofunctions.getFields(appearance)}
-    for name in ('material', 'backMaterial', 'texture'):
+    for name in ('material', 'backMaterial', 'texture', 'alphaMode', 'fillProperties'):
         if name in declared:
             holder.depend(appearance, name)
     for name in ('material', 'backMaterial'):
         source = getattr(appearance, name, None)
         if isinstance(source, ChannelMaterial):
             source.watch_fields(holder)
+        elif isinstance(source, node.Node) and hasattr(source, 'ambientTexture'):
+            holder.depend(source, 'ambientTexture')
     reflector = getattr(getattr(appearance, 'material', None), 'reflector', None)
     if reflector and isinstance(reflector, node.Node):
         holder.depend(reflector, 'enabled')
@@ -162,12 +193,16 @@ def compute_needs(appearance: Any) -> frozenset[str]:
     An appearance that brings a GLSL program of its own (a ``Shader`` node) is drawn
     without the lit program, so it needs none of that program's parts.
     """
-    from OpenGLContext.passes.pbrpass import PBR_EXT_UNITS, PBR_SHARED_CHANNELS
+    from OpenGLContext.passes.pbrpass import PBR_EXT_UNITS, PBR_SHARED_CHANNELS, _absorbing
     from OpenGLContext.passes.scatter import has_volume_scatter
+    from OpenGLContext.scenegraph.lightmap import lightmap_of
+    from OpenGLContext.scenegraph.physicalmaterial import pbr_material
     from OpenGLContext.scenegraph.texturelayers import is_layered
     if not appearance or getattr(appearance, 'bringsProgram', False):
         return frozenset()
     needed: set[str] = set()
+    if appearance_alpha(appearance)[0] == 'MASK' or getattr(appearance, 'fillProperties', None):
+        needed.add('alpha-test')
     layered = is_layered(getattr(appearance, 'texture', None))
     materials = [side_material(appearance)]
     back = side_material(appearance, back=True)
@@ -181,10 +216,28 @@ def compute_needs(appearance: Any) -> frozenset[str]:
                 needed.add('sheen')
             if has_volume_scatter(material):
                 needed.add('volume-scatter')
+            if any(float(part) != 0.0 for part in (
+                    material.iridescence, material.anisotropyStrength, material.retroreflection,
+                    material.diffuseTransmission, _absorbing(float(material.attenuationDistance)))):
+                needed.add('extension-lobes')
+            how = str(getattr(material, 'lighting', 'auto')).lower()
+            if how == 'vertex':
+                needed.add(VERTEX_LIT)
+            elif how == 'pixel':
+                needed.add(PIXEL_LIT)
+        elif material is not None and hasattr(material, 'diffuseColor'):
+            needed.add('phong')
+            # X3D's ambientTexture is read through the lightmap's sampler.
+            if 'lightmap' in (pbr_material(appearance, material is not materials[0]).textures or {}):
+                needed.add('lightmap')
         if isinstance(material, ChannelMaterial):
             if float(getattr(material, 'transmission', 0.0) or 0.0) > 0.0:
                 needed.add('transmission')
+            if lightmap_of(material) is not None:
+                needed.add('lightmap')
             for channel, holder in material.textures.items():
+                if channel == 'lightmap':
+                    needed.add('lightmap')
                 if channel in PBR_EXT_UNITS or channel in PBR_SHARED_CHANNELS:
                     needed.add('extension-textures')
                 layered = layered or is_layered(holder)
@@ -257,21 +310,53 @@ def _compute_shape_needs(shape: Any) -> frozenset[str]:
     needed = appearance_needs(shape.drawnAppearance)
     if shape_reflector(shape) is not None:
         needed = needed | {'planar-reflection'}
+    if getattr(shape.geometry, 'waveStyle', None):
+        needed = needed | {'water'}
     return needed
 
 
-def frame_needs(*, environment_zones: bool = False, projectors: bool = False,
-                probe_grid: bool = False) -> frozenset[str]:
+def frame_needs(*, environment_zones: bool = False, own_zone_probes: bool = False, projectors: bool = False,
+                probe_grid: bool = False, vertex_lighting: str = 'off') -> frozenset[str]:
     """The parts the frame adds to what every draw needs
 
-    A zone with an environment of its own is read by the draws inside it, a texture
+    A zone with an environment is read by the draws inside it, and one whose environment is a probe
+    of its own (``own_zone_probes``) is read from that probe by them. A texture
     projector lights every draw it reaches, and a probe grid lights all that it covers.
+    The context's ``vertexLighting`` adds the mark of its rule, which :func:`lighting_class`
+    reads; a frame whose zones or probe grid light the draws gives the rule no mark, since
+    the class does not read them.
     """
     needed: set[str] = set()
     if environment_zones:
-        needed.add('zone-probes')
+        needed.update(('zone-probes', 'zone-loops'))
+        if own_zone_probes:
+            needed.add('zone-own-probes')
     if probe_grid:
         needed.add('probe-grid')
     if projectors:
         needed.add('texture-layers')
+    mark = POLICIES.get(str(vertex_lighting).lower())
+    if mark is not None and not environment_zones and not probe_grid:
+        needed.add(mark)
     return _closed(needed)
+
+
+def lighting_class(needs: frozenset[str]) -> frozenset[str]:
+    """``needs`` with the marks of how a draw is lit resolved: the parts of the program, with ``vertex-lit`` where the draw has the class
+
+    A material's ``lighting`` of ``vertex`` has it, and one of ``pixel`` has not. For a material that says ``auto`` the
+    frame's mark (``vertexLighting``) gives it to a cutout (``cutouts``) or to any draw (``all``) whose other parts
+    are ones the class has (:data:`VERTEX_LIT_PARTS`). The depth pass of the cutouts is not lit, so it never has it.
+    """
+    marks = {PIXEL_LIT, *POLICIES.values()}
+    parts = needs - marks
+    if CUTOUT_DEPTH in parts:
+        return parts - {VERTEX_LIT}
+    if PIXEL_LIT in needs:
+        return parts - {VERTEX_LIT}
+    if VERTEX_LIT in parts:
+        return parts
+    if parts <= VERTEX_LIT_PARTS and (
+            POLICIES['all'] in needs or (POLICIES['cutouts'] in needs and 'alpha-test' in parts)):
+        return parts | {VERTEX_LIT}
+    return parts

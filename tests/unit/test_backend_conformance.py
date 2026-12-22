@@ -266,7 +266,7 @@ class TestAFlawedCallDrivenBackendFails:
 
     def test_a_backend_that_names_another_api(self, real):
         with pytest.raises(FAILS):
-            run(conformance.BackendConformance, 'test_the_api_is_a_registered_name', flawed(real, api='vulkan'))
+            run(conformance.BackendConformance, 'test_the_api_is_a_registered_name', flawed(real, api='metal'))
 
 
 class TestAFlawedDeviceFails:
@@ -308,7 +308,7 @@ class TestTheSuiteItself:
                     assert list(inspect.signature(case).parameters)[:2] == ['self', 'conformance'], (cls.__name__, name)
 
     def test_the_registered_apis_are_the_ones_a_definition_accepts(self):
-        assert conformance.registered_apis() == ('gl', 'gles', 'webgpu')
+        assert conformance.registered_apis() == ('gl', 'gles', 'webgpu', 'vulkan')
 
     def test_a_protocol_method_is_listed_without_self(self):
         methods = conformance.protocol_methods(conformance.ProgramBackend)

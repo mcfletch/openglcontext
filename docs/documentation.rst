@@ -112,7 +112,9 @@ Installing the package puts these commands on your path:
    Gallery <gallery>`.
 ``oglc-gltf-regression``
    Renders every glTF demo and compares it with a verified baseline, to check
-   that a rendering change affected only what it was meant to.
+   that a rendering change affected only what it was meant to. It prints a
+   verdict for each view and exits 1 if one regressed. ``--api vulkan`` draws the
+   demos on Vulkan. See :ref:`Reference images <reference-images>`.
 ``oglc-x3d-regression``
    Renders Web3D's X3D example archives and compares each with a blessed
    baseline, showing X_ITE's render of the document, or Web3D's, beside ours.
@@ -123,6 +125,29 @@ Installing the package puts these commands on your path:
 ``oglc-lighting-lab``
    The hall with a polished floor and metal spheres, with keys for temporal anti-aliasing, ambient occlusion
    and screen-space reflections. See :doc:`Temporal rendering <lighting-pipeline>`.
+``oglc-showcase``, ``oglc-bridge`` and ``oglc-garden``
+   The petrol station at dusk, the street and canal under a highway, and the park in the afternoon, each drawn with every
+   Vulkan feature on. They are the separate, CC0-licensed project ``openglcontext-raytrace-demo``, which also holds the
+   scenes' content library of cars, vegetation, people, street furniture and signs. The engine pages cite its frame
+   measurements.
+``oglc-forecourt``
+   A petrol forecourt at dusk lit by a neon strip, a sign and 120 coloured bulbs, with emissive lights
+   and traced shadows on ``api='vulkan'``. See :ref:`the forecourt <vulkan-forecourt>`.
+``oglc-fog-demo``
+   A hall at dusk with sunlight shafts through its windows, spots over the dais and a haze of its own, drawn with volumetric
+   fog on Vulkan. See :ref:`Volumetric fog <vulkan-volumetric-fog>`.
+``oglc-weather-demo``
+   A street and a petrol forecourt at dusk with neon, lamps and lit windows, that goes from dry to wet to a storm with
+   keys ``1`` to ``4``. See :doc:`Weather <weather>`.
+``oglc-water-demo``
+   A canal at dusk on ``api='vulkan'``: a bridge, lamps, lit windows and a moored boat reflected in water that is shaded by
+   ray query, with keys for the water, the traced reflections and shadows. See :ref:`water-demo-traced`.
+``oglc-gi-demo``
+   A narrow alley at night lit only by neon strips, signs and windows, whose white walls take their colours through
+   traced global illumination, with keys for it, reflections and bloom. See :ref:`gi-demo`.
+``oglc-raytrace``
+   Metals and a cylinder on a floor, or a model file, ray traced on Vulkan into
+   a picture. See :ref:`Vulkan ray tracing <vulkan-ray-tracing>`.
 ``oglc-mirrors``
    A hall of mirrors: a polished marble floor, a large wall mirror, a corridor
    of small mirrors, a pool and a window that shows only its reflection, with
@@ -330,6 +355,9 @@ Rendering
   and brushed metals as maps made with NumPy; the geometry that wears them at
   their real size; making a surface of your own and writing it to files.
 
+- :doc:`Facades and Rooms <facades>` -- the faces of buildings as geometry: walls round window openings with reveals, sills and frames, a
+  lit room behind every lit window from an atlas of rooms, balconies, fire escapes and roofs with plant, built less finely the further they are.
+
 - :doc:`PBR Uber-Shader <ubershader>` -- a line-by-line walkthrough of the PBR
   fragment shader: its textures, uniforms and lobes.
 
@@ -380,6 +408,15 @@ Rendering
   and WebGPU: when to choose which, installing the ``webgpu`` extra, selecting
   the API with ``OPENGLCONTEXT_API``, ``ContextDefinition(api=)`` or ``--api``,
   what each API draws, measured frame times and the platforms it has been run on.
+
+- :doc:`Vulkan <vulkan>` - ``api='vulkan'``: requirements, what the raster pass
+  and the ray tracer draw, measured frame times, ``oglc-raytrace``, and the
+  Vulkan device and ray tracer used directly.
+
+- :doc:`Rendering guide <guide/index>` - how the Vulkan device pass draws a frame: a chapter for each family of passes (geometry and
+  visibility, lighting and shadows, reflections and occlusion, global illumination, fog and water, the ray scene, temporal upscaling,
+  post-processing, animation on the GPU), with the pass list as a diagram, the targets each pass writes as figures, what each costs, the
+  alternatives, and guides to adding a pass and debugging a frame.
 
 - :doc:`Rendering APIs <renderapi>` - the engineering reference: the ``api`` field (desktop OpenGL,
   OpenGL ES 3 and WebGPU), the render package and the backends, the device
@@ -469,6 +506,10 @@ Worlds and content
   scene, keeping probes fresh as frames are drawn, the data files and the
   capture size of a zone's probe.
 
+- :doc:`Weather <weather>` -- the ``Weather`` node: wet surfaces with a darker, saturated colour, a lower roughness and a film of
+  water that takes the surface's own roughness, puddles in a world-space mask that mirror and ring in the rain, rain streaks lit by the
+  scene's lights, an overcast sky that follows the node, the option, the traced reflections of wet surfaces, the limits and the cost.
+
 - :doc:`Water <water>` -- lakes, rivers and choppy weather from one wave field
   computed from world position and time and applied in the vertex shader,
   glints as a river's level of detail, and the view from underwater, where the
@@ -491,6 +532,11 @@ Worlds and content
   a download that does not block the frame loop, digests, the base pack a first
   run needs, thumbnails for third-party content before it is downloaded, and
   ``OPENGLCONTEXT_CONTENT`` for packaged, offline or CI runs.
+
+- :doc:`Cached generated data <diskcache>` -- what a function generated, kept
+  in the user's cache directory: keys made from the arguments and the source
+  of the generator, procedural surfaces as recipes, the sky, and the Vulkan
+  pipeline cache.
 
 - :doc:`Loading content you did not write <untrusted>` -- what a model, world
   or texture from another source is allowed to reach: the containment every

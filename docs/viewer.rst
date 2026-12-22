@@ -29,6 +29,7 @@ Opening a scene
    oglc-view path/to/tileset.json
    oglc-view https://example.com/model.glb
    oglc-view --pack openglcontext/gallery
+   oglc-view --pack openglcontext/gltf-research-scenes#gltf_research_scenes/scenes/cornell-box/gltf/cornell_box_extended.glb
    GLTF=path/to/model.gltf oglc-view
 
 The viewer turns on the core profile, the PBR renderer, the GLFW backend and
@@ -42,7 +43,12 @@ the same way.
 (``OpenGLContext/packs.json``): ``openglcontext/gallery`` is the
 :ref:`level-of-detail demo world <lod-demo>`. The first run prints the pack's
 title, size and terms and fetches it into the engine's content store, checked
-against its digest; later runs open it from there without a download.
+against its digest; later runs open it from there without a download. A pack
+that holds many scenes opens the one named after ``#``, as a path under the
+pack's directory: ``openglcontext/gltf-research-scenes`` holds 31 rendering
+research scenes, each as ``gltf_research_scenes/scenes/<scene>/gltf/<name>_extended.glb``.
+A member the pack does not hold is refused with a list of what it does hold,
+and one whose path leads out of the pack's directory is refused.
 
 Supported formats
 ~~~~~~~~~~~~~~~~~
@@ -155,6 +161,10 @@ Streamed datasets take extra options:
 
 - ``--sse`` - the screen-space error target, in pixels. Lower values load more
   detail.
+- ``--target-fps`` - hold this frame rate by raising the screen-space error while the frames are slower than it
+  asks, up to four times ``--sse``, and lowering it again to ``--sse`` while they are well within it. The frame
+  time is measured between frames and the median of 30 of them moves the error by 12% a step up and 5% a step
+  down. Without it the error stays where ``--sse`` puts it.
 - ``--memory`` - the budget for resident tiles, in MiB.
 - ``--no-recenter`` and ``--cache-dir``.
 
@@ -180,7 +190,7 @@ Framing a model
 The viewer centres and frames a model that has no camera of its own. The
 camera moves back until the model's bounding sphere fills the field of view,
 and sits a little above the model, tilted down. ``--margin``, ``--elevation``
-and ``--tilt`` (radians, default 0.10) adjust the fit. ``--eye X,Y,Z`` with
+and ``--tilt`` (radians about the X axis, negative looking down, default -0.10) adjust the fit. ``--eye X,Y,Z`` with
 ``--look-at X,Y,Z`` places the camera explicitly instead.
 
 The bounding sphere is fitted to the model, which is not always everything in
@@ -218,7 +228,9 @@ Lighting a scene
 
 A file with no lights of its own gets a default rig: a low warm sun that casts
 shadows and a cool fill from the other side. ``--lights on`` adds the rig to
-every file, and ``--lights off`` to none.
+every file, and ``--lights off`` to none; with ``--lights off`` the context's
+``headlight`` is off too, so a scene with no lights of its own is lit by its
+glowing surfaces and its environment alone.
 
 ``--point-light X,Y,Z[,CANDELA]`` adds a warm point light at ``X,Y,Z``, beside
 the rig or the file's own lights. The position is in the same frame as
@@ -244,6 +256,27 @@ environment is not occluded, so a floor indoors receives the whole sky above
 it: an interior under a sunlit sky reads brighter than its windows allow, and
 a studio panorama suits it better.
 
+A glTF scene drawn against black (``--background none``) is exposed by a light
+meter, which stops down a scene whose punctual lights would otherwise clip it.
+``--exposure SCALE`` draws it at that camera exposure instead, against any
+background: the multiplier on its light before the tone curve, for a picture
+compared with one shot at a known exposure.
+
+``--sun-light`` takes the sun out of an ``--environment`` panorama: the sun
+lights the scene as a directional light that casts shadows, at the panorama's
+illuminance times ``--ibl-intensity``, and the sky without it is the
+image-based light. The sky drawn behind the scene keeps its sun. An interior
+lit through its windows needs it, since the environment's own light is not
+occluded and its sun casts no shadow. A panorama with no sun lights as it is
+(:ref:`pbr-panorama-sun`).
+
+``--mirror MATERIAL`` makes the flat surfaces drawn with the glTF material of
+that name planar mirrors of the scene, as a ``mirror`` tag on the material
+would (:mod:`~OpenGLContext.scenegraph.mirrorhooks`). glTF has no way to say
+that a surface mirrors the room rather than the sky, so a document with no
+tags has its mirrors named here. The option repeats; a name the scene has no
+material of is reported.
+
 .. _viewer-window:
 
 The window
@@ -258,8 +291,13 @@ starts hidden; :kbd:`Alt`+:kbd:`f` shows it.
    oglc-view model.glb --no-fullscreen     # a 1920x1080 window
    oglc-view model.glb --size 1280x720     # a 1280x720 window
 
-``--size WxH`` opens a window of that size, and ``--fullscreen`` fills the
-screen whatever the size. Without ``--size`` the window is 1920x1080, which is
+``--size WxH`` opens a window whose framebuffer is that many pixels, and
+``--fullscreen`` fills the screen whatever the size. On a display scaled by 2,
+``--size 3840x2160`` is a window 1920x1080 in the desktop's units, which is the
+size of the screen it is on, and it is drawn at 3840x2160 pixels; the
+:attr:`~OpenGLContext.contextdefinition.ContextDefinition.sizeInPixels` field
+asks for the same from code, and without it ``size`` is in the toolkit's units.
+Without ``--size`` the window is 1920x1080 units, which is
 also the size the Settings screen returns to when full screen is switched
 off. ``OPENGLCONTEXT_FULLSCREEN=0`` makes a window the default; the flags
 override it.
@@ -273,9 +311,25 @@ of the file it writes. See :ref:`Capturing a frame <capture>`.
 The graphics API
 ~~~~~~~~~~~~~~~~
 
-``--api {gl,gles,webgpu}`` chooses the graphics API the viewer draws with:
-desktop OpenGL, OpenGL ES 3 or WebGPU. Without it the API is
+``--api {gl,gles,webgpu,vulkan}`` chooses the graphics API the viewer draws with:
+desktop OpenGL, OpenGL ES 3, WebGPU or Vulkan. Without it the API is
 ``OPENGLCONTEXT_API``, and desktop OpenGL where that is unset.
+
+``--rays`` draws with traced shadows, traced reflections, traced bounce light
+(global illumination) and the lights of glowing surfaces, on Vulkan unless
+``--api`` names another API. It needs a device with ray queries. An
+environment variable the shell already sets (``OPENGLCONTEXT_RAY_SHADOWS``,
+``OPENGLCONTEXT_RAY_REFLECTIONS``, ``OPENGLCONTEXT_RAY_GI``,
+``OPENGLCONTEXT_EMISSIVE_LIGHTS``) keeps its value, so one of them can be
+turned off for a run:
+
+.. code-block:: bash
+
+   oglc-view scene.glb --rays
+   OPENGLCONTEXT_RAY_GI=0 oglc-view scene.glb --rays
+
+A scene opened from the library is drawn with the lights, exposure, mirrors and
+shadows the demo table records for it.
 
 .. code-block:: bash
 
@@ -624,16 +678,55 @@ thirty frames in a row, and the walk is timed by the wall clock as a player's
 is. The viewer records the marks ``walk-start`` (``length``, ``speed``,
 ``seconds``) and ``walk-end`` in the session telemetry
 (:doc:`telemetry`), which bound the frames a report judges.
-A streamed dataset that has loaded every tile it asked for, for thirty frames, has what the
-program then holds collected once and put out of the garbage collector's reach
-(:mod:`OpenGLContext.gcpacing`; the mark ``gc-frozen``), since a full collection
-of a loaded world is a quarter of a second in a frame; the walk starts after it.
+The collector's thresholds are raised from the viewer's first frame (``gcpacing.pace()``: 2000, 10 and 1000 in place of 700, 10 and 10),
+so the heap that a world grows while it loads is not scanned in full each time it has grown by a quarter. A streamed dataset that has
+loaded every tile it asked for, for thirty frames, has what the program then holds collected once and put out of the garbage collector's
+reach (:class:`~OpenGLContext.gcpacing.Settling`; the mark ``gc-frozen``), since a full collection of a loaded world is a quarter of a
+second in a frame; the walk starts after it. The interpreter is handed between threads every half millisecond in place of every five
+(``gcpacing.switch_often()``) then too, so the frame loop is not kept waiting by a worker thread that is computing. A program
+that is not the viewer makes its world in a ``with pacing.loading():`` block of a ``gcpacing.Pacing()``, which runs it with the
+collector off and freezes what it holds as it ends, and calls ``pacing.frame(ready)`` once a frame, which freezes the objects the
+first frames make (the device pass's statics and textures) on the 120th frame in a row that was ``ready`` (``not context.wantsMoreFrames()``)
+and does the pacing and the thread switch interval again. ``oglc-showcase`` does both.
+The device pass frees the plan of a frame by reference counting when the frame is done, with rain and other layer nodes in the
+scene too, so the collector has no draws of past frames to find (0.01 ms of collection a frame in the showcase's hero walk).
+``gcpacing.Pacing(between_frames=True)``, or ``OPENGLCONTEXT_GC_BETWEEN_FRAMES=1``, makes the collections of a paced program at the frame boundary: the device
+pass calls ``gcpacing.collect_between_frames()`` once a frame as the frame is submitted, while the GPU works, and the collector's own threshold is set
+to fifty thousand (``gcpacing.BETWEEN_FRAMES``) so that no collection starts inside the stages that plan and record a frame.  The young generation is
+collected every third frame (``young``) and the first generation after every tenth of those (``older``).
 On an offscreen backend (``OPENGLCONTEXT_BACKEND=egl``) the main loop draws, and
 loads and streams the world, until the walk has ended (:doc:`backends`
 describes the loop), so a walk can be timed with no window and no display server.
 ``oglc-town bake`` writes a ``walk.json`` of the streets with each town, and
 ``tools/walkthrough.py`` in the workspace walks every sample and reports whether
 it held sixty frames a second.
+
+.. _viewer-camera-path:
+
+Camera paths
+~~~~~~~~~~~~
+
+A walk route has the camera face along its way. :class:`OpenGLContext.viewer.camerapath.CameraPath` is a timed path that can
+also say what the camera looks at, for a crane shot or a fly-through; it is read from a JSON file of the same form:
+
+.. code-block:: json
+
+   {"name": "hero", "duration": 20.0, "loop": false,
+    "points": [[x, y, z], [x, y, z]], "look": [[x, y, z], [x, y, z]]}
+
+``points`` are eye positions spread evenly over ``duration`` seconds (or at the seconds ``times`` lists, one for each) and the
+eye moves along the Catmull-Rom curve through them; ``look`` are the points the camera faces, in the same timing, and without them
+the camera faces along the way it is going. ``loop`` repeats the path. ``eye_at(t)``, ``target_at(t)`` and ``pose_at(t)`` (the eye,
+the yaw and the pitch in radians) answer a time, and ``quaternion_at(t)`` is the orientation a view platform takes:
+
+.. code-block:: python
+
+   path = CameraPath.read('hero.json')
+   platform = context.getViewPlatform()
+   platform.setPosition(list(path.eye_at(seconds)))
+   platform.quaternion = path.quaternion_at(seconds)
+
+``oglc-showcase`` of the separate project openglcontext-raytrace-demo plays three such paths.
 
 .. rst-class:: technical
 
@@ -683,11 +776,11 @@ so each flag and its field share one default. The fields, by group:
   ``look_at``;
 - lighting and environment: ``lights``, ``point_lights`` (a tuple of
   ``PlacedLight``), ``shadows``, ``ibl_intensity``, ``environment``,
-  ``background``;
+  ``sun_light``, ``mirrors``, ``background``, ``exposure``, ``rays``;
 - animation: ``animate``, ``animation``, ``anim_time``, ``turntable``,
   ``no_rotate``;
 - ``physics``;
-- streamed datasets: ``sse``, ``memory``, ``no_recenter``, ``cache_dir``;
+- streamed datasets: ``sse``, ``target_fps``, ``memory``, ``no_recenter``, ``cache_dir``;
 - the window and capture: ``api``, ``size``, ``fullscreen``, ``capture``,
   ``capture_delay``, ``frames``;
 - recording: ``capture_video``, ``video_seconds``, ``video_fps``,

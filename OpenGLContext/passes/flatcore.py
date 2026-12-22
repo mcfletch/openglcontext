@@ -11,6 +11,7 @@ profile and renderer.  Shadow mapping comes from
 from typing import Any, Optional
 
 from OpenGLContext import renderoptions
+from OpenGLContext.passes.lightchoice import MAX_SHADED_LIGHTS
 from OpenGLContext.scenegraph.texturelayers import drawn_singly
 from OpenGLContext.render.device import PrimitiveTopology
 from . import _flat
@@ -62,8 +63,8 @@ class FlatPass(ShadowMapMixin, _flat.FlatPass):
         """Whether this pass renders shadow maps (ContextDefinition.shadows)."""
         if self._use_shadows is not None:
             return self._use_shadows
-        return renderoptions.flag(self, 'shadows', renderoptions.env_flag_once(
-            'OPENGLCONTEXT_SHADOWS', True))
+        return bool(self.frameAnswer('shadows', lambda: renderoptions.flag(self, 'shadows', renderoptions.env_flag_once(
+            'OPENGLCONTEXT_SHADOWS', True))))
 
     @use_shadows.setter
     def use_shadows(self, value: bool) -> None:
@@ -83,13 +84,16 @@ class FlatPass(ShadowMapMixin, _flat.FlatPass):
         self._shadow_soft = bool(value)
 
     def maxLights(self, ceiling: int) -> int:
-        """Lights to bind this frame: the shader's ceiling, or fewer if asked.
+        """Lights to shade this frame: `ceiling`, or fewer if asked.
 
-        A scene can carry more lights than a weak GPU should shade, and the
-        cheapest way to buy back a frame is to light with fewer of them.
+        ``maximumLights`` asks, and ``OPENGLCONTEXT_MAXIMUM_LIGHTS`` where the
+        field was never set. A scene can carry more lights than a weak GPU
+        should shade, and lighting with fewer of them buys back the frame.
         """
-        return max(0, min(int(ceiling),
-                          int(renderoptions.number(self, 'maximumLights', ceiling))))
+        def asked() -> int:
+            default = renderoptions.env_number_once('OPENGLCONTEXT_MAXIMUM_LIGHTS', MAX_SHADED_LIGHTS, integer=True)
+            return int(renderoptions.number(self, 'maximumLights', default))
+        return max(0, min(int(ceiling), int(self.frameAnswer('maximumLights', asked))))
 
     def instanceMinimum(self) -> int:
         """Smallest group worth collapsing into one instanced draw.

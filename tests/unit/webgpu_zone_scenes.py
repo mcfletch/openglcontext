@@ -120,6 +120,13 @@ def a_zone_that_captures_its_probe():
     return [*courtyard(), *walls, zone(basenodes.ZoneEnvironment(capture=True))]
 
 
+def a_zone_that_captures_its_probe_in_the_shade():
+    """The same room, with a low sun on its east side: the east wall shadows the floor and the west wall inside, which the capture must see
+    as shadowed for the sphere to read a dim probe."""
+    return [*a_zone_that_captures_its_probe(),
+            basenodes.DirectionalLight(direction=(-1.0, -0.55, 0.0), color=(1, 1, 1), intensity=4.0)]
+
+
 SCENES = {
     'a zone dims the environment': a_zone_dims_the_environment,
     'a zone dims a metal': a_zone_dims_a_metal,
@@ -135,6 +142,7 @@ SCENES = {
     'a zone that hides a shape from inside': a_zone_that_hides_a_shape_from_inside,
     'a zone lit by an image light': a_zone_lit_by_an_image_light,
     'a zone that captures its probe': a_zone_that_captures_its_probe,
+    'a zone that captures its probe in the shade': a_zone_that_captures_its_probe_in_the_shade,
 }
 #: The definition fields a scene is drawn with; ``ibl`` is ``full`` for every one of them, since the zones scale the probe.
 DEFINITIONS = {name: {'ibl': 'full'} for name in SCENES}

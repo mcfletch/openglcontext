@@ -19,6 +19,8 @@ Visual Regression:
 - Each test captures a screenshot after rendering
 - Screenshots are compared against reference images (if available)
 - Tests can be marked with @pytest.mark.expect_visual_diff for randomized output
+- The reference images are drawn on a GPU: on a CPU rasteriser each script is
+  run and checked for failures, and its comparison is skipped
 - An HTML report is generated at tests/report.html
 """
 
@@ -185,6 +187,8 @@ from OpenGLContext.testing.display import (
     OFFSCREEN_GL_PLATFORMS, display_available as _check_display_available,
 )
 from OpenGLContext.testing.gl_env import gl_subprocess_env
+from OpenGLContext.testing.glcontext import client_opens_a_window
+from OpenGLContext.testing.plugin import skip_without_gpu
 #: The exit code a script uses to say the driver has not got the extension it
 #: was written to exercise.  Scripts have raised it for years; honouring it
 #: here is what turns "this driver lacks GL_ARB_imaging" into a skip.
@@ -219,12 +223,13 @@ def _check_glut_available():
     """Whether GLUT/freeglut can actually create a window in this environment.
 
     Importable is not enough: freeglut needs an X display and is completely broken
-    under Wayland (it cannot open a display), so a Wayland session reports GLUT as
-    unavailable and GLUT-only demos are skipped rather than failed.
+    under Wayland (it cannot open a display), so a Wayland session, or one with no
+    display at all, reports GLUT as unavailable and GLUT-only demos are skipped
+    rather than failed.
     """
     if os.environ.get('WAYLAND_DISPLAY'):
         return False
-    return _importable('OpenGL.GLUT')
+    return _importable('OpenGL.GLUT') and client_opens_a_window()
 
 
 def _check_win32ui_available():
@@ -815,7 +820,7 @@ def should_skip_script(script_name: str) -> Optional[str]:
         return "pywin32 (win32ui) not available"
 
     if script_name in GLUT_SCRIPTS and not HAS_GLUT:
-        return "GLUT not available"
+        return "GLUT cannot open a window here (under X, run it with xvfb-run)"
 
     if script_name in OBSOLETE_SCRIPTS:
         return "obsolete demo: %s" % OBSOLETE_SCRIPTS[script_name]
@@ -1120,7 +1125,9 @@ class TestScripts:
                 f"{script_name} was asked for a capture and wrote none, so "
                 f"nothing was compared; the script's own output says why:"
                 f"\n{result.stderr[-2000:]}")
-        elif result.status == 'visual_diff':
+        if result.reference_image is not None:
+            skip_without_gpu('the script ran, and its reference image was drawn on a GPU')
+        if result.status == 'visual_diff':
             # A reference image existed and the render no longer matches it within
             # tolerance. This is a real regression.
             stats = result.comparison_stats or {}

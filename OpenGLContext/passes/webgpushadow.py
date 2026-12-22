@@ -5,7 +5,7 @@ cascades fitted to the camera's view, both drawn from the matrices of
 :mod:`OpenGLContext.passes.shadowmath` that the GL pass uses, with the same
 bias in shadow texels.  :func:`plan_shadows` works out each map's view and
 projection and :func:`pack_shadows` writes the ``Shadows`` block of
-``shaders/pbr_lit.wgsl``.  Nothing here touches a device.
+``shaders/slang/pbr_lit.slang``.  Nothing here touches a device.
 
 A point light, and a spot whose cone is too wide for one perspective map, are
 shadowed by a cube map, as on GL: six faces from the light's position under a
@@ -14,7 +14,10 @@ are layers of a texture of cubes, indexed by the order of the cube lights.
 """
 from __future__ import annotations
 
+import math
+
 import operator
+import weakref
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Optional
@@ -27,8 +30,9 @@ from OpenGLContext.scenegraph import light as light_module
 
 __all__ = [
     'DEFAULT_CASCADES', 'DEFAULT_RESOLUTION', 'KIND_DIRECTIONAL', 'KIND_POINT', 'KIND_SPOT', 'MAX_CASCADES',
-    'MAX_SHADOW_LIGHTS', 'NORMAL_OFFSET', 'SHADOWS_BYTES', 'CasterSet', 'KeptShadows', 'MapInputs', 'ShadowLayer', 'ShadowMemory', 'ShadowPlan', 'ShadowSlot',
-    'caster_records', 'inside_frustum', 'light_reaches_view', 'lights_generation', 'pack_shadows', 'plan_shadows', 'unshadowed', 'watch_light',
+    'MAX_SHADOW_LIGHTS', 'NORMAL_OFFSET', 'SHADOWS_BYTES', 'CasterRows', 'CasterSet', 'KeptShadows', 'MapInputs', 'ShadowLayer', 'ShadowMemory', 'ShadowPlan', 'ShadowSlot',
+    'EMPTY', 'MapPolicy', 'box_arrays', 'boxes_in_reach', 'holds_maps', 'caster_records', 'entry_arrays', 'inside_frusta', 'inside_frustum', 'points_of', 'light_reaches_casters', 'light_reaches_view', 'light_token', 'lights_generation',
+    'map_keys', 'map_policy', 'pack_shadows', 'plan_shadows', 'snap_planes', 'unshadowed', 'watch_light',
 ]
 
 #: Lights that cast shadows in one frame, and the cascades of a directional one.
@@ -58,6 +62,9 @@ KIND_POINT = 2
 #: The faces of a cube, in the order of a cube map's layers.
 CUBE_FACES = 6
 
+#: What a map that holds no caster is kept by: every such map of a size is the same cleared depth, whatever light and view it is drawn from.
+EMPTY = ('empty',)
+
 
 @dataclass
 class ShadowLayer:
@@ -69,6 +76,8 @@ class ShadowLayer:
     projection: np.ndarray
     #: ``shadowmath.depth_bias_terms``: scale, reference and constant.
     bias: tuple[float, float, float]
+    #: Whether no caster the maps hold is in the light's frustum (decided only where :func:`plan_shadows` is given the casters' boxes): the map is cleared and holds nothing.
+    empty: bool = False
 
 
 @dataclass
@@ -145,8 +154,16 @@ def watch_light(node: Any) -> None:
     A light's view and projection, its bias and its intensity are made from fields of the node; a frame that
     finds the count as it was has the light it had.  The watch is made once and made again after a field is set.
     """
-    if cache.CACHE.getData(node, _LIGHT_WATCH) is None:
-        shapestate.watch(_LightWatch(node, _LIGHT_WATCH, _LIGHT_WATCH, cache.CACHE), node)
+    light_token(node)
+
+
+def light_token(node: Any) -> object:
+    """An object that stays the same until a field of the light ``node`` is set, and is another after; the node is watched (:func:`watch_light`)."""
+    token = cache.CACHE.getData(node, _LIGHT_WATCH)
+    if token is None:
+        token = object()
+        shapestate.watch(_LightWatch(node, token, _LIGHT_WATCH, cache.CACHE), node)
+    return token
 
 
 _UNSET: Any = object()
@@ -262,6 +279,85 @@ class ShadowMemory:
         self._drawn.clear()
 
 
+class MapPolicy(NamedTuple):
+    """Which maps a frame draws, from what the frame traces and what its maps hold.
+
+    ``reach_only`` is true where the maps hold only what rays do not meet and every caster of theirs has a box
+    (:func:`map_policy`): a light then takes a slot only where a caster is within its reach, and a map whose frustum holds no
+    caster is cleared once and not drawn again (:data:`EMPTY`).  Where it is false every light that casts and reaches the view
+    has its maps, drawn from all the casters, as the frame without traced shadows draws them.
+    """
+
+    reach_only: bool
+
+
+def map_policy(*, traced: bool, node_casters: bool, shadows: bool = True) -> MapPolicy:
+    """The policy of a frame: ``traced`` says its shadows are traced, ``node_casters`` that layer nodes (terrain, vegetation) cast into the maps.
+
+    A traced frame's maps hold the shapes rays do not meet: posed figures, water, lines and points, and shapes not in the ray scene.  A layer
+    node's casters have no box to test a light's reach and a frustum against, so a frame that has them keeps every map of every light.
+    """
+    return MapPolicy(reach_only=bool(shadows and traced and not node_casters))
+
+
+def map_keys(plan: ShadowPlan, casters: Any, size: Any, steady: Any = None, moving: Optional[np.ndarray] = None) -> list[tuple]:
+    """What each map of ``plan`` (its layers, then its cube faces) is drawn from: two maps with one key hold one picture.
+
+    A map of the frame's ``casters`` (:class:`CasterSet`) is drawn again where the set is another object.  Where the frame's casters are
+    in two parts, the ``steady`` one (an object that stays the same while the casters in it do) and the ``moving`` boxes (``(n, 8, 3)``
+    corners: every caster that is not steady), a map that sees none of the moving boxes is drawn from the steady part alone and is not drawn again
+    for a figure that moves out of its frustum.  A map that holds nothing is :data:`EMPTY`, whatever its view.  ``size`` is the size of the frame's target.
+    """
+    every = [(faces, layer) for faces, layers in ((False, plan.layers), (True, plan.faces)) for layer in layers]
+    drawn = [at for at, (_faces, layer) in enumerate(every) if not layer.empty]
+    sees = np.zeros(len(every), dtype=bool)
+    if steady is not None and moving is not None and len(moving) and drawn:
+        sees[drawn] = inside_frusta(moving, [every[at][1].view for at in drawn], [every[at][1].projection for at in drawn]).any(axis=1)
+    keys: list[tuple] = []
+    for (faces, layer), moves in zip(every, sees, strict=True):
+        resolution = plan.cube_resolution if faces else plan.resolution
+        if layer.empty:
+            keys.append((EMPTY, faces, resolution))
+            continue
+        held = casters if moves or steady is None or moving is None else steady
+        keys.append((held, np.asarray(layer.view, dtype=np.float64).tobytes(), np.asarray(layer.projection, dtype=np.float64).tobytes(), size, faces, resolution))
+    return keys
+
+
+def box_arrays(boxes: Sequence[np.ndarray]) -> Optional[tuple[np.ndarray, np.ndarray]]:
+    """The :func:`caster_arrays` of casters that are given by their world boxes (each ``(n, 8, 3)`` corners): the corners as points, and the boxes; None where there are none."""
+    held = [np.asarray(each, dtype=np.float64).reshape(-1, 8, 3) for each in boxes if len(each)]
+    if not held:
+        return None
+    joined = np.concatenate(held, axis=0)
+    return joined.reshape(-1, 3), joined
+
+
+def boxes_in_reach(light: Any, position: Any, boxes: Any) -> np.ndarray:
+    """The world ``boxes`` (``(n, 8, 3)`` corners) that ``light``, at the world ``position``, can be shadowed by.
+
+    A point or spot light with an ``effectiveRange`` is shadowed by what the sphere of that radius touches: a caster farther from the light than
+    the range blocks no light that reaches a receiver, since a receiver is no farther than the range itself.  A light with no range is shadowed by all of them.
+    """
+    ranged = getattr(light, 'effectiveRange', None)
+    try:
+        radius = None if ranged is None else ranged()
+    except Exception:  # noqa: BLE001 a light that cannot say how far it reaches is kept
+        radius = None
+    corners = np.asarray(boxes, dtype=np.float64).reshape(-1, 8, 3)
+    if radius is None or not len(corners):
+        return corners
+    low, high = corners.min(axis=1), corners.max(axis=1)
+    here = np.asarray(position, dtype=np.float64)
+    gap = np.maximum(low - here, 0.0) + np.maximum(here - high, 0.0)
+    return np.asarray(corners[np.einsum('ij,ij->i', gap, gap) <= float(radius) * float(radius)])
+
+
+def light_reaches_casters(light: Any, position: Any, boxes: Any) -> bool:
+    """Whether any of the world ``boxes`` can shadow what ``light``, at the world ``position``, lights (:func:`boxes_in_reach`)."""
+    return bool(len(boxes_in_reach(light, position, boxes)))
+
+
 def unshadowed() -> ShadowPlan:
     """A plan with no maps."""
     return ShadowPlan()
@@ -279,8 +375,51 @@ def caster_records(shapes: Sequence[tuple[Any, Any]], mode: Any) -> list[tuple]:
             volume = shape.boundingVolume(mode)
             reach = webgpustate.wave_reach(getattr(shape, 'geometry', None))
             records.append((None, None, np.asarray(path.transformMatrix(), dtype='d'),
-                            _Raised(volume, reach) if reach else volume, path, shape))
+                            _Raised(volume, reach) if reach else points_of(shape, volume), path, shape))
     return records
+
+
+def _held(value: Any) -> Callable[[], Any]:
+    """A call that answers ``value`` while it is alive: a weak reference, or for a tuple or list, which has none, the value."""
+    try:
+        return weakref.ref(value)
+    except TypeError:
+        return lambda: value
+
+
+class _Points:
+    """A bounding volume's points as the caster arrays read them, made once for the volume and the array its points were."""
+
+    __slots__ = ('points', 'source', 'volume', '__weakref__')
+
+    def __init__(self, volume: Any, source: Any) -> None:
+        # Neither is held: a volume that is let go ends what its node cached of it, which happens when the volume is another's.
+        self.volume = _held(volume)
+        self.source = _held(source)
+        self.points = shadowmath.caster_local_points(volume)
+
+    def getPoints(self) -> Optional[np.ndarray]:
+        """The points of the volume, as double precision rows."""
+        return self.points
+
+
+_POINTS: 'weakref.WeakKeyDictionary[Any, _Points]' = weakref.WeakKeyDictionary()
+
+
+def points_of(owner: Any, volume: Any) -> Any:
+    """``volume``, the bounding volume of ``owner``, as something the caster arrays read the points of at the cost of a lookup.
+
+    The points are converted to double precision where ``volume`` is another object than the one they were made from, or its
+    points are another array: a volume whose size changes makes a new array.
+    """
+    try:
+        source = volume.getPoints()
+    except Exception:  # noqa: BLE001 a volume that cannot say its points contributes none, as in caster_local_points
+        return volume
+    held = _POINTS.get(owner)
+    if held is None or held.volume() is not volume or held.source() is not source:
+        held = _POINTS[owner] = _Points(volume, source)
+    return held
 
 
 class _Raised:
@@ -305,13 +444,33 @@ def inside_frustum(corners: Any, view: Any, projection: Any) -> np.ndarray:
     one); the near and far planes are not tested, since a shadow map's depth range is fitted to its casters.
     A box that straddles the frustum, or is outside it with no one side that holds every corner, is kept.
     """
+    return np.asarray(inside_frusta(corners, [view], [projection])[0])
+
+
+#: Takes clip-space ``(x, y, z, w)`` to the five margins by which a corner is inside a frustum: ``w + x``, ``w - x``, ``w + y``, ``w - y`` and ``w``.
+_MARGINS = np.array([[1, -1, 0, 0, 0], [0, 0, 1, -1, 0], [0, 0, 0, 0, 0], [1, 1, 1, 1, 1]], dtype=np.float64)
+
+
+def inside_frusta(corners: Any, views: Sequence[Any], projections: Sequence[Any]) -> np.ndarray:
+    """:func:`inside_frustum` for each of several maps at once: an ``(m, n)`` array, a row for each ``view`` and ``projection`` pair.
+
+    A box is out of a side when the greatest margin of its corners is negative, so each map is one product of the corners with its matrix and one maximum over them;
+    the maximum is taken as eight element-wise ones, one for each corner of every box, which a reduction over the corner axis of the whole array is several times slower than.
+    """
     boxes = np.asarray(corners, dtype=np.float64).reshape(-1, 8, 3)
-    homogeneous = np.concatenate([boxes, np.ones((len(boxes), 8, 1))], axis=2)
-    clip = homogeneous @ (np.asarray(view, dtype=np.float64) @ np.asarray(projection, dtype=np.float64))
-    x, y, w = clip[..., 0], clip[..., 1], clip[..., 3]
-    out = (np.all(x < -w, axis=1) | np.all(x > w, axis=1) | np.all(y < -w, axis=1) | np.all(y > w, axis=1)
-           | np.all(w <= 0.0, axis=1))
-    return np.asarray(~out)
+    count = len(views)
+    matrices = np.stack([np.asarray(view, dtype=np.float64) @ np.asarray(projection, dtype=np.float64) @ _MARGINS
+                         for view, projection in zip(views, projections, strict=True)]).reshape(count, 4, 5)
+    linear = np.transpose(matrices[:, :3, :], (1, 0, 2)).reshape(3, count * 5)
+    native = webgpuscene.NATIVE
+    if native is not None and hasattr(native, 'boxes_inside') and count:
+        return np.asarray(native.boxes_inside(np.ascontiguousarray(boxes), np.ascontiguousarray(linear), np.ascontiguousarray(matrices[:, 3, :].reshape(count * 5))))
+    margins = boxes[:, 0, :] @ linear
+    for corner in range(1, 8):
+        np.maximum(margins, boxes[:, corner, :] @ linear, out=margins)
+    margins = (margins + matrices[:, 3, :].reshape(count * 5)).reshape(-1, count, 5)
+    out = (margins[..., :4] < 0.0).any(axis=2) | (margins[..., 4] <= 0.0)
+    return np.asarray(~out.T)
 
 
 def _casts(light: Any) -> bool:
@@ -337,9 +496,67 @@ def light_reaches_view(light: Any, position: Any, planes: Any) -> bool:
     return shadowmath.sphere_reaches_frustum(position, radius, planes)
 
 
-def caster_arrays(casters: Sequence[tuple], bounded: Sequence[np.ndarray] = ()) -> Optional[tuple[np.ndarray, np.ndarray]]:
-    """The world points of ``casters`` (:func:`caster_records`) and of the boxes in ``bounded``, ``(n, 3)``, and the box of each caster, ``(k, 8, 3)``; None where none has a volume."""
-    found = shadowmath.caster_geometry_batch(list(casters)) if len(casters) else []
+class CasterRows:
+    """The world points and the box of each caster, kept for as long as its place and its bounding volume are the ones they were made from.
+
+    A caster is a record of :func:`caster_records`, whose last item is the node or entry it belongs to.  The rows of the casters that were
+    there for the last frame are answered as they were, and :meth:`batch` works out only the others, so a frame that takes a few casters in
+    makes a few rows and not one for each caster of the scene.  A place is the record's matrix, which is another object where the caster moved,
+    and a volume is the object the record names.  :attr:`made` counts the rows worked out.
+    """
+
+    #: How many rows an owner keeps: a node drawn at several paths has a row for each place.
+    PER_OWNER = 4
+
+    def __init__(self) -> None:
+        self._rows: weakref.WeakKeyDictionary[Any, list[tuple[Any, Any, np.ndarray, np.ndarray]]] = weakref.WeakKeyDictionary()
+        self.made = 0
+
+    def batch(self, records: Sequence[tuple]) -> list[Optional[tuple[np.ndarray, np.ndarray]]]:
+        """:func:`~OpenGLContext.passes.shadowmath.caster_geometry_batch` of ``records``, working out the rows that are not held."""
+        found: list[Optional[tuple[np.ndarray, np.ndarray]]] = [None] * len(records)
+        missing: list[int] = []
+        rows = self._rows
+        for index, record in enumerate(records):
+            owner = record[5]
+            held = None if owner is None else rows.get(owner)
+            if held is not None:
+                for place, volume, points, corners in held:
+                    if place is record[2] and volume is record[3]:
+                        found[index] = (points, corners)
+                        break
+                else:
+                    missing.append(index)
+            else:
+                missing.append(index)
+        if missing:
+            worked = shadowmath.caster_geometry_batch([records[index] for index in missing])
+            self.made += len(missing)
+            for index, answer in zip(missing, worked, strict=True):
+                if answer is None:
+                    continue
+                found[index] = answer
+                owner = records[index][5]
+                if owner is None:
+                    continue
+                points, corners = np.array(answer[0]), np.array(answer[1])
+                kept = [each for each in rows.get(owner, ()) if each[0] is not records[index][2]]
+                rows[owner] = [(records[index][2], records[index][3], points, corners), *kept[:self.PER_OWNER - 1]]
+        return found
+
+
+def caster_arrays(casters: Sequence[tuple], bounded: Sequence[np.ndarray] = (), rows: Optional[CasterRows] = None
+                  ) -> Optional[tuple[np.ndarray, np.ndarray]]:
+    """The world points of ``casters`` (:func:`caster_records`) and of the boxes in ``bounded``, ``(n, 3)``, and the box of each caster, ``(k, 8, 3)``; None where none has a volume.
+
+    ``rows`` keeps the rows of casters that stand where they stood (:class:`CasterRows`).
+    """
+    if not len(casters):
+        found: list[Optional[tuple[np.ndarray, np.ndarray]]] = []
+    elif rows is None:
+        found = shadowmath.caster_geometry_batch(list(casters))
+    else:
+        found = rows.batch(casters)
     points = [each[0] for each in found if each is not None]
     corners = [np.asarray(each[1], dtype='d').reshape(-1, 8, 3) for each in found if each is not None]
     for crowd in bounded:
@@ -352,11 +569,50 @@ def caster_arrays(casters: Sequence[tuple], bounded: Sequence[np.ndarray] = ()) 
     return np.concatenate(points, axis=0), np.concatenate(corners, axis=0)
 
 
+def entry_arrays(entries: Sequence[Any]) -> Optional[tuple[np.ndarray, np.ndarray]]:
+    """:func:`caster_arrays` of the static store's ``entries``: each one's world points and box, from the volume of its static and its ``world``.
+
+    The points of a static's volume are made double precision once and kept on the static (``caster_points``), and the entries whose volumes have
+    as many points are placed together, so the cost of a call in Python is a few array operations and one attribute read for each entry.  The arrays hold
+    the entries grouped by the number of their volume's points, as :func:`~OpenGLContext.passes.shadowmath.caster_geometry_batch` makes them.
+    """
+    groups: dict[int, list[tuple[np.ndarray, Any]]] = {}
+    for entry in entries:
+        static = entry.static
+        points = static.caster_points
+        if points is None:
+            found = shadowmath.caster_local_points(static.volume)
+            points = static.caster_points = False if found is None else found
+        if points is not False:
+            groups.setdefault(len(points), []).append((points, entry.world))
+    if not groups:
+        return None
+    world_points = []
+    boxes = []
+    for members in groups.values():
+        world, corners = shadowmath.world_bounds(np.stack([points for points, _world in members]),
+                                                 np.stack([np.asarray(world, dtype='d') for _points, world in members]))
+        world_points.append(world.reshape(-1, 3))
+        boxes.append(np.asarray(corners, dtype='d').reshape(-1, 8, 3))
+    return np.concatenate(world_points, axis=0), np.concatenate(boxes, axis=0)
+
+
+def join_arrays(*parts: Optional[tuple[np.ndarray, np.ndarray]]) -> Optional[tuple[np.ndarray, np.ndarray]]:
+    """The :func:`caster_arrays` of several sets of casters as one: their points and boxes end to end; None where none has a volume."""
+    held = [each for each in parts if each is not None]
+    if not held:
+        return None
+    if len(held) == 1:
+        return held[0]
+    return np.concatenate([each[0] for each in held], axis=0), np.concatenate([each[1] for each in held], axis=0)
+
+
 def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple],
                  camera_view: np.ndarray, camera_projection: np.ndarray,
                  resolution: int = DEFAULT_RESOLUTION, cascades: int = 1, soft: bool = False,
                  distance: float = 0.0, view_planes: Any = None, bounded: Sequence[np.ndarray] = (),
-                 arrays: Any = _UNSET) -> ShadowPlan:
+                 arrays: Any = _UNSET, needed: Optional[np.ndarray] = None, previous: Optional[ShadowPlan] = None,
+                 candidates: Optional[Sequence[int]] = None) -> ShadowPlan:
     """The maps of a frame: ``lamps`` are ``(node, path, matrix)`` as :func:`~webgpuscene.light_records` takes them.
 
     ``casters`` are :func:`caster_records`, and ``bounded`` the world-space boxes (``(n, 8, 3)`` corners, one array for each
@@ -370,6 +626,15 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
     perspective map, have a cube.  A spot or point light whose range does not reach into the view, the planes
     of whose frustum are ``view_planes``, is given none (:func:`light_reaches_view`), so that a light which can
     light nothing in view does not take one of the :data:`MAX_SHADOW_LIGHTS` slots.
+
+    ``needed`` are the world boxes (``(n, 8, 3)`` corners) of the casters the maps must hold, where those are fewer than everything that casts
+    (a frame whose shadows are traced: :func:`map_policy`).  A point or spot light is shadowed by the ones within its range
+    (:func:`boxes_in_reach`), and its planes are fitted to those.  A light that has none, and one none of whose maps has one in its
+    frustum, takes no slot, so that the next light that casts has it; a map of a light that has others sets :attr:`ShadowLayer.empty` where its
+    frustum holds none.  A light's planes are snapped to steps (:func:`snap_planes`) where ``needed`` is given, and kept as they were in ``previous``, the plan of the frame
+    before, while they enclose its casters.
+
+    ``candidates`` are the positions in ``lamps`` of the lights whose ``shadows`` is set, for a caller that knows them; the others are not asked.
     """
     plan = ShadowPlan(resolution=resolution, soft=soft,
                       cube_resolution=max(shadowmath.SHADOW_MIN_RESOLUTION, resolution // 2))
@@ -381,33 +646,50 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
     planes_of = view_planes if callable(view_planes) else None
     planes_held: list[Any] = []
     camera_view = np.asarray(camera_view, dtype='d')
-    for index, (node, path, _matrix) in enumerate(lamps):
-        if len(plan.slots) >= MAX_SHADOW_LIGHTS or not _casts(node):
+    before_slots = {} if previous is None else {(slot.light_index, slot.kind): slot for slot in previous.slots if slot.far > 0.0}
+    before_planes = {key: (slot.near, slot.far) for key, slot in before_slots.items()}
+    for index in range(len(lamps)) if candidates is None else candidates:
+        if len(plan.slots) >= MAX_SHADOW_LIGHTS:
+            break
+        node, path, _matrix = lamps[index]
+        if candidates is None and not _casts(node):
             continue
         tmatrix = np.asarray(path.transformMatrix(), dtype='d')
         intensity = shadowmath.shadow_intensity(node)
+        before = (len(plan.slots), len(plan.layers), len(plan.faces))
+        boxes, fitted = needed, occluders
         if isinstance(node, (light_module.SpotLight, light_module.PointLight)):
             if planes_of is not None and not planes_held:
                 planes_held.append(planes_of())
-            if not light_reaches_view(node, shadowmath.world_point(node.location, tmatrix),
-                                      planes_held[0] if planes_held else view_planes):
+            at = shadowmath.world_point(node.location, tmatrix)
+            if not light_reaches_view(node, at, planes_held[0] if planes_held else view_planes):
                 continue
+            if needed is not None:
+                boxes = boxes_in_reach(node, at, needed)
+                if not len(boxes):
+                    continue
+                fitted = boxes.reshape(-1, 3)
         if isinstance(node, light_module.SpotLight):
             cutoff = float(getattr(node, 'cutOffAngle', 0.785))
             position = shadowmath.world_point(node.location, tmatrix)
             if 2.0 * cutoff * shadowmath.SPOT_FOV_MARGIN > light_module.SPOT_PERSPECTIVE_LIMIT:
-                _cube(plan, node, index, position, intensity, occluders)
-                continue
-            direction = shadowmath.world_dir(node.direction, tmatrix)
-            if direction is None:
-                continue
-            view, projection = shadowmath.fitted_spot_view_projection(
-                position, direction, cutoff, occluders)
-            slot = ShadowSlot(KIND_SPOT, index, intensity, len(plan.layers))
-            plan.layers.append(ShadowLayer(
-                len(plan.slots), 0, view, projection,
-                shadowmath.depth_bias_terms(projection, shadowmath.light_depth_bias(node), resolution)))
-            plan.slots.append(slot)
+                _cube(plan, node, index, position, intensity, fitted, needed is not None, before_planes.get((index, KIND_POINT)), previous)
+            else:
+                direction = shadowmath.world_dir(node.direction, tmatrix)
+                if direction is None:
+                    continue
+                near = far = 0.0
+                if needed is None:
+                    view, projection = shadowmath.fitted_spot_view_projection(position, direction, cutoff, fitted)
+                else:
+                    view = shadowmath.look_at_matrix(position, direction)
+                    near, far = snap_planes(*shadowmath.near_far_from_points(view, fitted), before_planes.get((index, KIND_SPOT)))
+                    projection = shadowmath.spot_light_view_projection(position, direction, cutoff, near, far)[1]
+                slot = ShadowSlot(KIND_SPOT, index, intensity, len(plan.layers), near=near, far=far)
+                plan.layers.append(ShadowLayer(
+                    len(plan.slots), 0, view, projection,
+                    shadowmath.depth_bias_terms(projection, shadowmath.light_depth_bias(node), resolution)))
+                plan.slots.append(slot)
         elif isinstance(node, light_module.DirectionalLight):
             direction = shadowmath.world_dir(node.direction, tmatrix)
             if direction is None:
@@ -415,25 +697,70 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
             _directional(plan, node, index, direction, intensity, camera_view,
                          np.asarray(camera_projection, dtype='d'), occluders, boxes, cascades, distance)
         elif isinstance(node, light_module.PointLight):
-            _cube(plan, node, index, shadowmath.world_point(node.location, tmatrix), intensity, occluders)
+            _cube(plan, node, index, shadowmath.world_point(node.location, tmatrix), intensity, fitted, needed is not None,
+                  before_planes.get((index, KIND_POINT)), previous)
+        if boxes is not None:
+            _drop_empty(plan, before, boxes)
     return plan
 
 
+def _drop_empty(plan: ShadowPlan, before: tuple[int, int, int], needed: np.ndarray) -> None:
+    """Mark the maps a light added since ``before`` (its slots, layers and faces) whose frustum holds none of the boxes ``needed``, and take the light back out where every one is."""
+    added = plan.layers[before[1]:] + plan.faces[before[2]:]
+    if added:
+        seen = inside_frusta(needed, [layer.view for layer in added], [layer.projection for layer in added]).any(axis=1)
+        for layer, sees in zip(added, seen, strict=True):
+            layer.empty = not bool(sees)
+    if added and all(layer.empty for layer in added):
+        del plan.slots[before[0]:], plan.layers[before[1]:], plan.faces[before[2]:]
+
+
+#: The steps in an octave of the sizes the planes of a traced frame's maps are snapped to.
+SNAP_STEPS = 4
+
+
+def snap_planes(near: float, far: float, held: Optional[tuple[float, float]] = None) -> tuple[float, float]:
+    """``near`` and ``far`` moved out to the next of :data:`SNAP_STEPS` steps an octave, or ``held`` where those planes enclose them and waste no more than two steps.
+
+    The depth range of a map is fitted to its casters, and a figure walking changes the nearest and the farthest distance a little in every frame,
+    which would make every map of the light that holds it another picture.  The planes a light had are kept while the casters stay between them.
+    """
+    scale = float(SNAP_STEPS)
+    snapped = (2.0 ** (math.floor(math.log2(max(near, 1e-6)) * scale) / scale),
+               2.0 ** (math.ceil(math.log2(max(far, 1e-6)) * scale) / scale))
+    if held is not None:
+        waste = 2.0 ** (2.0 / scale)
+        if held[0] <= near <= held[0] * waste and far <= held[1] <= far * waste:
+            return held
+    return snapped
+
+
 def _cube(plan: ShadowPlan, node: Any, index: int, position: np.ndarray, intensity: float,
-          occluders: np.ndarray) -> None:
-    """Give ``node``, at ``position``, a cube: the planes fitted to the casters' distances, as the GL pass fits them."""
-    distances = np.linalg.norm(occluders - position, axis=1)
-    near = max(0.05, float(distances.min()) * 0.5)
-    far = max(near + 0.1, float(distances.max()) * 1.1)
+          occluders: np.ndarray, snap: bool = False, held: Optional[tuple[float, float]] = None, previous: Optional[ShadowPlan] = None) -> None:
+    """Give ``node``, at ``position``, a cube: the planes fitted to the casters' distances, as the GL pass fits them; ``snap`` moves them to :func:`snap_planes`'s steps.
+
+    The views of the faces of the cube the ``previous`` plan had for the light are the views of this one where the light has not moved.
+    """
+    between = occluders - position
+    squared = np.einsum('ij,ij->i', between, between)
+    boxes = occluders.reshape(-1, 8, 3)      # the casters' boxes, a corner a row
+    near = shadowmath.cube_near(position, boxes.min(axis=1), boxes.max(axis=1))
+    far = max(near + 0.1, math.sqrt(float(squared.max())) * 1.1)
+    if snap:
+        near, far = snap_planes(near, far, held)
+    here = (float(position[0]), float(position[1]), float(position[2]))
     projection = shadowmath.cube_projection(near, far)
     bias = shadowmath.depth_bias_terms(projection, shadowmath.light_depth_bias(node), plan.cube_resolution)
-    slot = ShadowSlot(KIND_POINT, index, intensity, plan.cubes,
-                      position=(float(position[0]), float(position[1]), float(position[2])),
-                      near=near, far=far, bias=bias)
-    for face in range(CUBE_FACES):
-        plan.faces.append(ShadowLayer(
-            len(plan.slots), face, shadowmath.cube_face_view(position, face), projection, bias))
-    plan.slots.append(slot)
+    views = None
+    if previous is not None:
+        for old in previous.slots:
+            if old.kind == KIND_POINT and old.light_index == index and old.position == here:
+                views = [face.view for face in previous.faces[old.first_layer * CUBE_FACES:(old.first_layer + 1) * CUBE_FACES]]
+                break
+    if views is None or len(views) != CUBE_FACES:
+        views = [shadowmath.cube_face_view(position, face) for face in range(CUBE_FACES)]
+    plan.slots.append(ShadowSlot(KIND_POINT, index, intensity, plan.cubes, position=here, near=near, far=far, bias=bias))
+    plan.faces.extend(ShadowLayer(len(plan.slots) - 1, face, view, projection, bias) for face, view in enumerate(views))
 
 
 def _directional(plan: ShadowPlan, node: Any, index: int, direction: np.ndarray, intensity: float,
@@ -460,6 +787,11 @@ def _directional(plan: ShadowPlan, node: Any, index: int, direction: np.ndarray,
     plan.slots.append(slot)
 
 
+def holds_maps(block: bytes) -> bool:
+    """Whether the ``Shadows`` block ``block`` (:func:`pack_shadows`, or zeros) names any light's shadow map."""
+    return bool(np.frombuffer(block, np.float32, 1)[0] > 0.5)
+
+
 def pack_shadows(plan: ShadowPlan, camera_view: np.ndarray, normal_offset: float = NORMAL_OFFSET) -> bytes:
     """The ``Shadows`` block for ``plan`` seen from the camera ``camera_view``.
 
@@ -483,8 +815,9 @@ def pack_shadows(plan: ShadowPlan, camera_view: np.ndarray, normal_offset: float
         splits[at, :len(slot.splits)] = slot.splits
     matrices = bytearray(64 * MAX_LAYERS)
     biases = np.zeros((MAX_LAYERS, 4), dtype=np.float32)
+    camera_inverse = np.linalg.inv(camera_view) if plan.layers else None
     for at, layer in enumerate(plan.layers):
-        eye_to_clip = shadowmath.shadow_matrix_eye(camera_view, layer.view, layer.projection)
+        eye_to_clip = shadowmath.shadow_matrix_eye(camera_view, layer.view, layer.projection, camera_inverse)
         matrices[64 * at:64 * (at + 1)] = webgpuscene.matrix_bytes(eye_to_clip)
         biases[at, :3] = layer.bias
     cubes = np.zeros((2 * MAX_SHADOW_LIGHTS, 4), dtype=np.float32)

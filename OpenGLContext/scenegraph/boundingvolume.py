@@ -471,13 +471,20 @@ def holdVolume(node: Any, volume: BoundingVolume) -> Any:
     with it.
     """
     holder = shapestate.holder(node, volume, "boundingVolume")
-    if isinstance(volume, BoundingBox):
+    if isinstance(volume, BoundingBox) and shapestate.volume_is_read(node):
         # A box's corners are worked out from its center and size, so setting either is a change to
         # whatever a table was made from the corners.
         dispatcher.connect(shapestate.touched, signal=dispatcher.Any, sender=volume)
     if isinstance(volume, BoundingVolume):
         _HOLDERS[volume] = weakref.ref(holder)
     return holder
+
+
+def dropVolume(node: Any) -> None:
+    """Clear the volume cached for ``node``, so the next ask for it makes another"""
+    holder = cache.CACHE.getHolder(node, "boundingVolume")
+    if holder is not None:
+        holder.clear()
 
 
 def getCachedVolume(node: Any) -> Optional[BoundingVolume]:

@@ -18,7 +18,11 @@ from typing import Any, Optional, Union
 import numpy as np
 from vrml.vrml97 import transformmatrix
 
+from OpenGLContext import nativecore
 from OpenGLContext.passes import shapestate
+
+#: The native fit of cascades (``native/render_core``, ``shadow.rs``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
+NATIVE: Any = nativecore.load()
 
 Vec3 = Sequence[float] | np.ndarray
 Matrix4 = np.ndarray
@@ -196,6 +200,11 @@ def frustum_corners_world(camera_view: Matrix4, camera_projection: Matrix4,
     (8, 3) array. Used to fit cascade shadow frusta tightly to what the camera
     sees.
     """
+    if NATIVE is not None:
+        found = NATIVE.frustum_corners_world(
+            np.ascontiguousarray(camera_view, dtype='d'), np.ascontiguousarray(camera_projection, dtype='d'), float(near_frac), float(far_frac))
+        if found is not None:
+            return np.asarray(found)
     inv = np.linalg.inv((camera_view.astype('d') @ camera_projection.astype('d')))
     clip = _CLIP_CORNERS.copy()
     clip[:4, 2] = near_frac * 2.0 - 1.0
@@ -297,6 +306,11 @@ def directional_cascade(light_dir: Vec3, corners_world: np.ndarray,
     """
     corners = np.asarray(corners_world, dtype='d')
     snapped = bool(texel_snap and texel_snap > 0)
+    if NATIVE is not None and corners.shape == (8, 3) and (caster_bounds is None or np.ndim(caster_bounds) == 3):
+        boxes = None if caster_bounds is None else np.ascontiguousarray(caster_bounds, dtype='d')
+        made = NATIVE.directional_cascade(np.ascontiguousarray(corners), tuple(float(v) for v in tuple(light_dir)[:3]),
+                                          float(texel_snap) if snapped else 0.0, boxes)
+        return made[0], made[1]
     if snapped:
         center, radius = enclosing_sphere(corners)
     else:
@@ -506,6 +520,7 @@ def shadow_matrix_eye(
     camera_view: Matrix4,
     light_view: Matrix4,
     light_projection: Matrix4,
+    camera_inverse: Optional[Matrix4] = None,
 ) -> Matrix4:
     """Compose an eye-space -> light-clip matrix.
 
@@ -514,9 +529,10 @@ def shadow_matrix_eye(
 
         light_clip = eye_position @ shadow_matrix_eye
 
-    where ``shadow_matrix_eye = inv(camera_view) @ light_view @ light_projection``.
+    where ``shadow_matrix_eye = inv(camera_view) @ light_view @ light_projection``.  ``camera_inverse`` is
+    the inverse of ``camera_view`` where the caller has it, as it does for the layers of one camera.
     """
-    inv_cam = np.linalg.inv(camera_view.astype('d'))
+    inv_cam = np.linalg.inv(camera_view.astype('d')) if camera_inverse is None else camera_inverse
     m: Matrix4 = inv_cam @ light_view.astype('d') @ light_projection.astype('d')
     return m.astype('f')
 
@@ -554,6 +570,27 @@ def casts_shadow_afresh(node: Any) -> bool:
     return not getattr(material, 'octahedralViews', 0)
 
 
+def cube_near(position: np.ndarray, low: np.ndarray, high: np.ndarray) -> float:
+    """The near plane of a point light's cube at ``position`` over casters whose boxes run from ``low`` to ``high``, ``(N, 3)`` each:
+    half the distance to the nearest box, and at least 0.05.
+
+    The distance is to the box and not to its corners: a wide face can pass close to a light whose corners are all far from it.
+    """
+    gap = np.maximum(np.maximum(np.asarray(low, dtype='d') - position, position - np.asarray(high, dtype='d')), 0.0)
+    if not len(gap):
+        return 0.05
+    return max(0.05, math.sqrt(float(np.einsum('ni,ni->n', gap, gap).min())) * 0.5)
+
+
+def lets_light_through(node: Any) -> bool:
+    """Whether a shape's material lets light through it: a transmission or a transparency above 0."""
+    material = getattr(getattr(node, 'appearance', None), 'material', None)
+    try:
+        return float(getattr(material, 'transmission', 0.0) or 0.0) > 0.0 or float(getattr(material, 'transparency', 0.0) or 0.0) > 0.0
+    except (TypeError, ValueError):
+        return False
+
+
 def light_depth_bias(light: Any) -> float:
     """The depth bias ``light`` asks its receivers to use, in shadow texels."""
     bias = getattr(light, 'shadowBias', None)
@@ -589,10 +626,13 @@ def world_dir(local: Any, tmatrix: np.ndarray) -> Optional[np.ndarray]:
 
 def depth01(camera_proj: np.ndarray, distance: float) -> float:
     """Window depth (0..1) of an eye-space point ``distance`` in front."""
-    clip = np.array([0.0, 0.0, -float(distance), 1.0]) @ np.asarray(camera_proj, dtype='d')
-    if abs(clip[3]) < 1e-9:
+    # The point (0, 0, -distance, 1) placed by the row-vector projection: only its z and w columns are read.
+    depth = -float(distance)
+    z = depth * float(camera_proj[2][2]) + float(camera_proj[3][2])
+    w = depth * float(camera_proj[2][3]) + float(camera_proj[3][3])
+    if abs(w) < 1e-9:
         return 0.0
-    return float(np.clip(0.5 * (clip[2] / clip[3]) + 0.5, 0.0, 1.0))
+    return min(max(0.5 * (z / w) + 0.5, 0.0), 1.0)
 
 
 def scene_depth_range(camera_view: np.ndarray, occluder_points: np.ndarray) -> tuple[float, float]:

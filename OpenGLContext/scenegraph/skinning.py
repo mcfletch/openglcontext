@@ -46,8 +46,9 @@ MATRIX_FLOATS = 16
 #: driver whose combined budget does not reach it keeps skinning on the CPU.
 SKIN_PALETTE_UNIT = 30
 
-#: Texture unit of the palette as it was a frame ago, which a frame that draws motion skins its previous pose from.
-PREVIOUS_PALETTE_UNIT = 31
+#: Texture unit of the palette as it was a frame ago, which a frame that draws motion skins its previous pose from. A unit of its own: the
+#: lit program has a sampler of another type on every unit below it, and two samplers of different types on one unit fail the draw.
+PREVIOUS_PALETTE_UNIT = 44
 
 #: Joints the palette is made to hold before it has to grow. A crowd of a
 #: hundred fifty-seven-bone figures fits without a reallocation.
@@ -190,7 +191,7 @@ class JointPalette:
             self._grow(self.capacity + joints)
             base = self._ranges.allocate(joints)
         self._reserved[owner] = base
-        weakref.finalize(owner, self._returned.append, (base, joints)).atexit = False
+        weakref.finalize(owner, self._returned.append, (base, joints)).atexit = False  # type: ignore[misc]  # typeshed puts atexit beside an empty __slots__; CPython makes it a property
         return base
 
     def reserved_base(self, owner: Any) -> Optional[int]:

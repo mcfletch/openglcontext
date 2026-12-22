@@ -1,7 +1,7 @@
 """The motion of the shapes that move on their own, on WebGPU.
 
 A frame resolved over time (``temporalAA``) moves each pixel's history by the camera's motion. A shape that moves on its own
-needs its own: where its surface point projected in the frame before, less where it projects now. The G-buffer has no room for it
+needs its own: where its surface point projects now, less where it projected in the frame before. The G-buffer has no room for it
 (its six attachments take the 32 bytes a sample a device guarantees, and a seventh makes 36), so the motion is a pass of its own,
 drawn after the colour passes:
 
@@ -11,10 +11,10 @@ drawn after the colour passes:
 - The pass draws the opaque lit draws that moved, into a texture of the scene's size (:class:`MotionTexture`), against the depth the
   colour passes left held read-only and tested for equality. A draw of one shape is drawn alone; an instanced draw (a crowd, a shape of
   placements, shapes that draw alike) is drawn whole, with the model-view each instance had (:func:`instance_matrices`). The vertex
-  entries ``vertex_motion*`` of ``shaders/pbr_lit.wgsl`` place the vertex's own position by the matrices of the frame before, and by the
+  entries ``vertex_motion*`` of ``shaders/slang/pbr_lit.slang`` place the vertex's own position by the matrices of the frame before, and by the
   joint palette of the frame before for a skinned draw (:class:`~OpenGLContext.passes.webgpuskin.SkinPalette` keeps it), and the
   fragment entries write the shift in normalised device coordinates in red and green and 1 in alpha.
-- ``shaders/taa_resolve.wgsl`` reads the texture at the nearest depth of each pixel's neighbourhood; where its alpha is 1 the history is
+- ``shaders/slang/taa_resolve.slang`` reads the texture at the nearest depth of each pixel's neighbourhood; where its alpha is 1 the history is
   found by that motion in place of the camera's.
 
 A draw of the triangles' edges or corners (the ``wireframe`` and ``point`` shadings) is drawn as one instance whose vertices are the
@@ -34,16 +34,18 @@ from OpenGLContext.passes import webgpugbuffer, webgpuscene
 from OpenGLContext.render.device import (
     BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Frame, ShaderStages, Texture, TextureFormat, TextureUsage)
 
-__all__ = ['FORMAT', 'ENTRY', 'INSTANCED_ENTRY', 'CONSTANTS', 'DEPTH', 'FRAME_BINDINGS', 'MATRIX_BYTES', 'MotionBuffers', 'MotionTexture', 'Moved', 'Movers',
+__all__ = ['FORMAT', 'ENTRY', 'INSTANCED_ENTRY', 'SHIFT_ENTRY', 'CONSTANTS', 'DEPTH', 'FRAME_BINDINGS', 'MATRIX_BYTES', 'MotionBuffers', 'MotionTexture', 'Moved', 'Movers',
            'ShapeHistory',
            'entries', 'instance_bytes', 'instance_matrices', 'table', 'token_of', 'unsupported_reason']
 
 #: The format of the motion texture: the shift in x and y, 0, and 1 where a draw wrote it.
 FORMAT = TextureFormat.RGBA16_FLOAT
 
-#: The fragment entries of ``pbr_lit.wgsl`` the pass draws with, and the override that skips the lights in its pipelines.
+#: The fragment entries of ``pbr_lit.slang`` the pass draws with, and the pipeline constant that skips the lights in its pipelines.
 ENTRY = 'fragment_motion'
 INSTANCED_ENTRY = 'fragment_instanced_motion'
+#: The fragment entry of a draw none of whose fragments is discarded, which writes the shift and does not shade.
+SHIFT_ENTRY = 'fragment_motion_shift'
 CONSTANTS = dict(webgpugbuffer.CONSTANTS)
 
 #: The pass's depth state: equal to what the colour passes left.
@@ -58,16 +60,17 @@ FRAME_BINDINGS = (
 )
 
 
-def entries(instanced: bool, skinned: bool, mapped: bool, wire: Optional[str] = None) -> tuple[str, str]:
-    """The vertex and fragment entries of ``pbr_lit.wgsl`` the pass draws a draw with.
+def entries(instanced: bool, skinned: bool, mapped: bool, wire: Optional[str] = None, discards: bool = True) -> tuple[str, str]:
+    """The vertex and fragment entries of ``pbr_lit.slang`` the pass draws a draw with.
 
     An instanced draw reads its records, a skinned one is posed, a mapped one has tangents and a second coordinate set, and a draw of the
-    triangles' edges or corners (``wire`` is ``'line'`` or ``'point'``) fetches its vertices from the mesh's storage.
+    triangles' edges or corners (``wire`` is ``'line'`` or ``'point'``) fetches its vertices from the mesh's storage.  A draw that may discard
+    a fragment shades it as the lit draw does, to discard where that does; one that ``discards`` nothing writes the shift alone.
     """
     if wire is not None:
         return 'vertex_motion_wire_' + ('skinned_' if skinned else '') + wire + 's', ENTRY
     vertex = 'vertex_motion' + ('_skinned' if skinned else '') + ('_instanced' if instanced else '') + ('_mapped' if mapped and not skinned else '')
-    return vertex, INSTANCED_ENTRY if instanced else ENTRY
+    return vertex, SHIFT_ENTRY if not discards else INSTANCED_ENTRY if instanced else ENTRY
 
 
 def unsupported_reason(device: Device) -> Optional[str]:
@@ -78,19 +81,21 @@ def unsupported_reason(device: Device) -> Optional[str]:
 
 
 def table(clip: Any, clip_before: Any, model_views: Any) -> bytes:
-    """The bytes ``motion_table`` of ``pbr_lit.wgsl`` reads: this frame's projection and the frame before's, in WebGPU's clip space, then each moved draw's previous model-view."""
+    """The bytes ``motion_table`` of ``pbr_lit.slang`` reads: this frame's projection and the frame before's, in WebGPU's clip space, then each moved draw's previous model-view."""
     return (webgpuscene.matrix_bytes(clip) + webgpuscene.matrix_bytes(clip_before)
             + b''.join(webgpuscene.matrix_bytes(each) for each in model_views))
 
 
 #: Bytes of one matrix in the tables the pass reads: 4 by 4 floats.
 MATRIX_BYTES = 64
+#: How many times its own size, at least one unit, a shape may move in a frame and still be moving; farther than that it was placed there.
+TELEPORT_SIZES = 16.0
 
 
 class MotionBuffers:
     """The storage buffers the motion pass reads beside the frame block: the table of :func:`table`, the joint palette as the frame before left it, and the model-view each instance had.
 
-    The pass binds the three as ``motion_table``, ``previous_palette`` and ``instance_before`` of ``pbr_lit.wgsl``. A palette or an instance table that
+    The pass binds the three as ``motion_table``, ``previous_palette`` and ``instance_before`` of ``pbr_lit.slang``. A palette or an instance table that
     nothing has made is bound as a spare matrix, which no draw reads.
 
     The previous palette is a copy of the device's :class:`~OpenGLContext.passes.webgpuskin.SkinPalette` made at the end of each frame
@@ -127,12 +132,23 @@ class MotionBuffers:
         self._table.write(data)
 
     def write_instances(self, spans: Sequence[tuple[int, bytes]]) -> None:
-        """Write each ``(first instance, matrices)`` span of :func:`instance_bytes` at its place in the table, which is large enough for the last."""
+        """Write each ``(first instance, matrices)`` span of :func:`instance_bytes` at its place in the table, which is large enough for the last.
+
+        A span that starts where the one before it ends is written with it: a write is a staged copy.
+        """
         if not spans:
             return
         self._instances = self._grown(self._instances, max(first * MATRIX_BYTES + len(data) for first, data in spans))
-        for first, data in spans:
-            self._instances.write(data, first * MATRIX_BYTES)
+        at, joined = spans[0][0], [spans[0][1]]
+        end = at * MATRIX_BYTES + len(spans[0][1])
+        for first, data in spans[1:]:
+            if first * MATRIX_BYTES == end:
+                joined.append(data)
+            else:
+                self._instances.write(b''.join(joined) if len(joined) > 1 else joined[0], at * MATRIX_BYTES)
+                at, joined = first, [data]
+            end = first * MATRIX_BYTES + len(data)
+        self._instances.write(b''.join(joined) if len(joined) > 1 else joined[0], at * MATRIX_BYTES)
 
     def prepare(self, frame: Frame, palette: Any) -> None:
         """Make the previous palette hold the joints of the figures about to be drawn: copy ``palette`` where the copy held is not of these ranges."""
@@ -234,7 +250,7 @@ def instance_matrices(movers: Movers, then: np.ndarray, camera: Any) -> np.ndarr
 
 
 def instance_bytes(movers: Movers, then: np.ndarray, camera: Any) -> bytes:
-    """:func:`instance_matrices` as the bytes ``instance_before`` of ``pbr_lit.wgsl`` reads."""
+    """:func:`instance_matrices` as the bytes ``instance_before`` of ``pbr_lit.slang`` reads."""
     return webgpuscene.matrix_bytes(instance_matrices(movers, then, camera))
 
 
@@ -267,7 +283,7 @@ class ShapeHistory:
         camera, before, held, held_stamps = self._camera, self._tokens, self._worlds, self._poses
         self._tokens, self._worlds, self._poses = list(tokens), current, stamps
         self._camera = (np.asarray(model_view, dtype=np.float64), np.asarray(projection, dtype=np.float64))
-        none = Moved([], np.zeros((0, 4, 4)), np.identity(4))
+        none = Moved([], np.zeros((0, 4, 4)), np.identity(4) if camera is None else camera[1], camera=None if camera is None else camera[0])
         if camera is None or not count or not before:
             return none
         if len(before) == count and before == tokens:
@@ -287,6 +303,13 @@ class ShapeHistory:
             changed[now] = (np.any(then[now] != current[now], axis=(1, 2))
                             | np.fromiter((stamps[a] != held_stamps[b] for a, b in zip(now.tolist(), then_rows.tolist(), strict=True)),
                                           dtype=bool, count=len(now)))
+        # A shape put farther from where it was than it ever travels in a frame was placed, not moved: it has no motion to blur or resolve along.
+        jump = np.linalg.norm(current[:, 3, :3] - then[:, 3, :3], axis=1)
+        reach = TELEPORT_SIZES * np.maximum(np.linalg.norm(current[:, :3, :3], axis=2).max(axis=1), 1.0)
+        placed = jump > reach
+        if placed.any():
+            changed = changed & ~placed
+            then = np.where(placed[:, None, None], current, then)
         rows = np.flatnonzero(changed)
         return Moved([int(row) for row in rows], np.matmul(then[rows], camera[0]), camera[1], changed, then, camera[0])
 

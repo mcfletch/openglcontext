@@ -21,7 +21,9 @@ otherwise cost.
 """
 from __future__ import annotations
 
+import functools
 import math
+from concurrent.futures import Future, ThreadPoolExecutor
 import posixpath
 from collections.abc import Callable, Sequence
 from typing import Any, Optional
@@ -228,6 +230,12 @@ class VegetationField(Group):
     most of what a forest costs, and what is behind the camera is not seen.
     The trees drawn as geometry (``near_radius``) cast shadows into the sun's shadow
     maps, ``shadows`` false leaves them out; the cards cast none.
+
+    ``background`` true chooses each new set on a worker thread, so that a large
+    forest does not hold up the frame that asks for it: the last set stays drawn
+    and the next one is shown by the first :meth:`update` after it is ready. The
+    first set, and the one after :meth:`replant` or :meth:`lit_by`, are chosen
+    at once. A capture that has to come out the same twice leaves it false.
     """
 
     species = field.newField('species', 'MFNode', 1, list)
@@ -240,6 +248,7 @@ class VegetationField(Group):
                  far_radius: float = FAR_RADIUS,
                  cone_degrees: float = CONE_DEGREES,
                  shadows: bool = True,
+                 background: bool = False,
                  **named: Any) -> None:
         super().__init__(**named)
         if not species:
@@ -252,6 +261,9 @@ class VegetationField(Group):
         self.near_radius = float(near_radius)
         self.far_radius = max(float(far_radius), float(near_radius))
         self.cone_cosine = math.cos(math.radians(float(cone_degrees)))
+        #: Whether a new set is chosen on a worker thread.
+        self.background = bool(background)
+        self._choosing: Optional[Future[Any]] = None
         #: How many times the forest has been re-chosen from, which is the cost
         #: a caller is watching when it wonders what a field is spending.
         self.selections = 0
@@ -324,8 +336,9 @@ class VegetationField(Group):
         trees at the next :meth:`update`. A table that does not fit is refused and the forest
         is left as it was.
         """
-        self.positions, self.yaws, self.heights, self.species_id = self._table(
-            positions, yaws, heights, species_id)
+        table = self._table(positions, yaws, heights, species_id)
+        self._drop_choosing()
+        self.positions, self.yaws, self.heights, self.species_id = table
         positions, yaws, heights = self.positions, self.yaws, self.heights
         self.shades = None
         near = self.near
@@ -345,6 +358,7 @@ class VegetationField(Group):
         forest itself -- a terrain's canopy shading is worked out *from* these
         trunks -- so the field has to exist before it can be told.
         """
+        self._drop_choosing()
         self.shades = np.asarray(
             shade(self.positions[:, 0], self.positions[:, 2]),
             np.float32).reshape(-1)
@@ -374,26 +388,58 @@ class VegetationField(Group):
         With neither, the cards are chosen by distance alone -- what an
         orbiting or top-down view wants.
         """
-        at = np.asarray(position, dtype='d').reshape(-1)[:3]
+        at = np.asarray(position, dtype='d').reshape(-1)[:3].copy()
         planes = _planes(view)
         way = (None if facing is None or planes is not None
                else _unit(np.asarray(facing, dtype='d').reshape(-1)[:3]))
+        if self._choosing is not None:
+            if not self._choosing.done():
+                return
+            chosen, self._choosing = self._choosing, None
+            self._show(*chosen.result())
         if self._settled(at, way, planes):
             return
+        first = self._chosen_at is None
         self.selections += 1
-        self._chosen_at = at.copy()
-        self._chosen_facing = None if way is None else way.copy()
-        self._chosen_planes = None if planes is None else planes.copy()
-        self.near.update(float(at[0]), float(at[2]), radius=self.near_radius)
-        for index, node in self._cards.items():
+        self._chosen_at = at
+        self._chosen_facing = way
+        self._chosen_planes = planes
+        if self.background and not first:
+            self._choosing = _worker().submit(self._choose, at, way, planes)
+        else:
+            self._show(*self._choose(at, way, planes))
+
+    def wait(self) -> None:
+        """Wait for a set being chosen on the worker; the next :meth:`update` shows it."""
+        if self._choosing is not None:
+            self._choosing.exception()
+
+    def _drop_choosing(self) -> None:
+        """Finish with the worker and discard what it chose, before the tables change."""
+        self.wait()
+        self._choosing = None
+
+    def _choose(self, at: np.ndarray, way: Optional[np.ndarray], planes: Optional[np.ndarray]
+                ) -> tuple[dict[int, np.ndarray], dict[int, tuple[Any, ...]]]:
+        """The near set and each species' cards for a camera at ``at``; reads the tables and writes nothing."""
+        near = self.near.compute_pending(float(at[0]), float(at[2]), radius=self.near_radius)
+        cards: dict[int, tuple[Any, ...]] = {}
+        for index in self._cards:
             if index not in self._card_tables:
-                node.update_instances(np.zeros((0, 3), np.float32), np.zeros(0, np.float32),
-                                      np.zeros(0, np.float32), None)
+                cards[index] = (np.zeros((0, 3), np.float32), np.zeros(0, np.float32),
+                                np.zeros(0, np.float32), None)
                 continue
             points, yaws, heights, mine = self._card_tables[index]
             keep = self._cards_in_view(points, at, way, planes)
             lit = None if self.shades is None else self.shades[mine][keep]
-            node.update_instances(points[keep], yaws[keep], heights[keep], lit)
+            cards[index] = (points[keep], yaws[keep], heights[keep], lit)
+        return near, cards
+
+    def _show(self, near: dict[int, np.ndarray], cards: dict[int, tuple[Any, ...]]) -> None:
+        """Stage a set for the next draw, on the thread that draws."""
+        self.near.stage(near)
+        for index, chosen in cards.items():
+            self._cards[index].update_instances(*chosen)
 
     def _settled(self, at: np.ndarray, way: Optional[np.ndarray],
                  planes: Optional[np.ndarray]) -> bool:
@@ -442,6 +488,12 @@ class VegetationField(Group):
         in_cone = (ahead > 0.0) & (ahead * ahead
                                    > self.cone_cosine ** 2 * away)
         return np.asarray(within & (in_cone | near))
+
+
+@functools.cache
+def _worker() -> ThreadPoolExecutor:
+    """The one thread every field chooses on."""
+    return ThreadPoolExecutor(max_workers=1, thread_name_prefix='vegetation')
 
 
 def _planes(view: Any) -> Optional[np.ndarray]:

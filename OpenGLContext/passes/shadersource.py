@@ -13,8 +13,8 @@ import os
 import re
 import logging
 from functools import lru_cache
-from collections.abc import Iterator
-from typing import NamedTuple, Optional
+from collections.abc import Iterable, Iterator
+from typing import Any, NamedTuple, Optional
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +32,10 @@ _INCLUDE_RE = re.compile(r'^[ \t]*#include[ \t]+"([^"]+)"[ \t]*(?://.*)?$')
 # Ceiling on simultaneous shadow-casting lights; the actual count is derived per
 # driver from GL_MAX_TEXTURE_IMAGE_UNITS but never exceeds this.
 HARD_MAX_SHADOW_LIGHTS: int = 4
+
+# The ceiling where the point shadows are one cube-map array: the shader reads the slots in a loop and not with an
+# unrolled slot each, so the count costs uniforms and not samplers.
+CUBE_ARRAY_MAX_SHADOW_LIGHTS: int = 8
 
 #: A vertex input declaration and the word its own trailing comment leads with:
 #: ``layout(location = 3) in vec4 aTangent;   // optional: zero disables ...``
@@ -224,7 +228,7 @@ def resolve_shadow_config() -> tuple[int, bool]:
     try:
         from OpenGLContext.passes.shadowcaps import ShadowCapabilities
         caps = ShadowCapabilities.detect(None)
-        n = max(1, min(HARD_MAX_SHADOW_LIGHTS, caps.max_shadow_lights()))
+        n = max(1, min(CUBE_ARRAY_MAX_SHADOW_LIGHTS if caps.has_cube_array else HARD_MAX_SHADOW_LIGHTS, caps.max_shadow_lights()))
         config = (n, bool(caps.has_cube_array))
         if caps.detected:
             _SHADOW_CONFIG = config
@@ -280,32 +284,86 @@ class VertexOutput(NamedTuple):
     qualifiers: str = ''
 
 
+#: The macros a vertex shader is compiled with in a draw shared by several views.
+SHARED_DRAW_DEFINES = ('MULTIVIEW_VIEWS',)
+
 #: What the multi-view routing itself declares, which is never handed on.
 _ROUTING_OUTPUTS = frozenset(('vView',))
 
 
-def _file_scope_statements(source: str) -> Iterator[tuple[str, bool]]:
+#: What the scan of a vertex shader's outputs holds for a macro a condition it could not decide may have set.
+_UNDECIDED = object()
+
+#: What it holds for a macro the source ``#undef``s.
+_UNDEFINED = object()
+
+
+def _condition(directive: str, word: str, macros: dict[str, Any]) -> Optional[bool]:
+    """Whether the ``#if``, ``#ifdef`` or ``#ifndef`` ``directive`` holds under ``macros``; None where that is not known.
+
+    ``macros`` maps a name to its value, to :data:`_UNDEFINED` or to :data:`_UNDECIDED`; a name it has no entry for
+    is one nothing has said, and a condition on it is not known.
+    """
+    parts = directive[1:].split(None, 1)
+    argument = parts[1].strip() if len(parts) > 1 else ''
+    negated = word == 'ifndef' or (word == 'if' and argument.startswith('!'))
+    name = argument.lstrip('!').strip()
+    value = macros.get(name, _UNDECIDED) if re.fullmatch(r'\w+', name) else _UNDECIDED
+    if value is _UNDECIDED:
+        return None
+    if word == 'if':
+        try:
+            held = value is not _UNDEFINED and int(str(value)) != 0
+        except ValueError:
+            return None
+    else:
+        held = value is not _UNDEFINED
+    return not held if negated else held
+
+
+def _file_scope_statements(source: str, defined: Iterable[str] = ()) -> Iterator[tuple[str, bool]]:
     """Each statement of ``source`` at file scope, and whether it is conditional.
 
     Comments are skipped, and so is everything inside a function body, a
     parameter list or a block. A statement is conditional where a ``#if``,
-    ``#ifdef`` or ``#ifndef`` encloses it. A block (an interface block, a
-    struct) is answered as its header, ending at the brace.
+    ``#ifdef`` or ``#ifndef`` encloses it that the source's own ``#define`` and
+    ``#undef`` lines and the names in ``defined`` do not decide; a statement
+    in a branch they decide against is not one at all. A block (an interface
+    block, a struct) is answered as its header, ending at the brace.
     """
-    conditions = braces = parens = 0
+    macros: dict[str, Any] = {name: '1' for name in defined}
+    levels: list[Optional[bool]] = []
+    braces = parens = 0
     current: list[str] = []
     for line in _COMMENT_RE.sub(' ', source).split('\n'):
         directive = line.strip()
         if directive.startswith('#'):
-            word = directive[1:].split()[0] if directive[1:].split() else ''
+            words = directive[1:].split()
+            word = words[0] if words else ''
             if word in ('if', 'ifdef', 'ifndef'):
-                conditions += 1
+                levels.append(_condition(directive, word, macros))
+            elif word == 'else' and levels:
+                levels[-1] = None if levels[-1] is None else not levels[-1]
+            elif word == 'elif' and levels:
+                levels[-1] = None
             elif word == 'endif':
-                conditions = max(0, conditions - 1)
+                if levels:
+                    levels.pop()
+            elif word in ('define', 'undef') and len(words) > 1 and False not in levels:
+                name = words[1].split('(')[0]
+                if None in levels:
+                    macros[name] = _UNDECIDED
+                elif word == 'undef':
+                    macros[name] = _UNDEFINED
+                else:
+                    macros[name] = ' '.join(words[2:]) or '1'
             continue
+        if False in levels:
+            continue
+        conditional = None in levels
         for character in line + '\n':
             if braces == 0 and parens == 0 and character in ';{':
-                yield ''.join(current), conditions > 0
+                yield ''.join(current), conditional
                 current = []
             elif braces == 0:
                 current.append(character)
@@ -321,20 +379,22 @@ def _file_scope_statements(source: str) -> Iterator[tuple[str, bool]]:
                 current = []
 
 
-def vertex_outputs(source: str) -> list[VertexOutput]:
+def vertex_outputs(source: str, defined: Iterable[str] = ()) -> list[VertexOutput]:
     """Every ``out`` the vertex shader ``source`` hands on to be shaded, in order.
 
     ``vView``, which the vertex strategy's routing declares for itself, is not
-    among them: a geometry stage writes its own.
+    among them: a geometry stage writes its own. ``defined`` names the macros
+    the vertex shader is compiled with, which decide the conditions on them.
 
     A declaration is read as it is written: ``[layout(...)] [interpolation
     qualifiers] out type name;``. Any other form -- an array, several names in
     one declaration, an interface block -- or an output inside a preprocessor
-    conditional raises ``ValueError`` naming it, since the geometry stage made
-    from this would declare an input the vertex stage does not write.
+    conditional that the source and ``defined`` do not decide raises
+    ``ValueError`` naming it, since the geometry stage made from this would
+    declare an input the vertex stage does not write.
     """
     found = []
-    for statement, conditional in _file_scope_statements(source):
+    for statement, conditional in _file_scope_statements(source, defined):
         # A function's ``out`` parameters are inside its parentheses.
         if 'out' not in _PARENTHESISED_RE.sub(' ', statement).split():
             continue
@@ -382,7 +442,7 @@ def geometry_input_defines(source: str) -> list[str]:
     ``gs_vNormal`` and write ``vNormal`` -- the name the fragment shader reads.
     """
     return ['#define %s %s%s' % (output.name, GEOMETRY_INPUT_PREFIX, output.name)
-            for output in vertex_outputs(source)]
+            for output in vertex_outputs(source, SHARED_DRAW_DEFINES)]
 
 
 def geometry_stage_source(vertex_source: str, views: int,
@@ -414,7 +474,7 @@ def geometry_stage_source(vertex_source: str, views: int,
         header = ['#version 330 core',
                   '#extension GL_ARB_gpu_shader5 : require',
                   '#extension GL_ARB_viewport_array : require']
-    outputs = vertex_outputs(vertex_source)
+    outputs = vertex_outputs(vertex_source, SHARED_DRAW_DEFINES)
     if not any(output.name == position for output in outputs):
         raise ValueError('the vertex stage declares no %r to project' % (position,))
     lines = header + [

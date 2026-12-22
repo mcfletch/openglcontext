@@ -7,12 +7,12 @@ the maps and answers the same bindings; any of them changed draws the maps again
 import numpy as np
 import pytest
 
-from OpenGLContext.capture import read_back_buffer
 from OpenGLContext.passes import shadowmath
 from OpenGLContext.passes.shadowmixin import ShadowMapMixin
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.memo import check_memo_inputs
+from OpenGLContext.testing.scenes import drawn_image
 from tests.unit.frame_costs import counting as _counting
 
 
@@ -34,8 +34,8 @@ class _Room:
 
 
 def _frame(context):
-    context.OnDraw(force=1)
-    return read_back_buffer(context=context)[0]
+    """The frame as it is presented: a read after the swap is of a back buffer whose contents are undefined (a double buffered window)."""
+    return drawn_image(context)
 
 
 @pytest.fixture
@@ -136,9 +136,9 @@ def test_the_casters_of_a_moved_view_are_read_from_the_walk(room_context, monkey
         context.OnDraw(force=1)
     assert len(asked) <= 3           # the frame asks the first record whether the view casts, and no more
     asked.clear()
-    room.balls[2].children[0].castShadow = False       # the walk is made again, and each shape is asked once
+    room.balls[2].children[0].castShadow = False       # the walk is made again, and only the shape that changed is asked
     context.OnDraw(force=1)
-    assert len(asked) >= 10
+    assert 1 <= len(asked) <= 3
 
 
 def test_a_caster_posed_by_the_palette_draws_the_cascades_again_when_its_pose_changes(scene_context, monkeypatch):

@@ -145,6 +145,7 @@ from OpenGLContext.scenegraph.pointset import PointSet as PointSet
 from OpenGLContext.scenegraph.quadrics import Cone as Cone
 from OpenGLContext.scenegraph.quadrics import Cylinder as Cylinder
 from OpenGLContext.scenegraph.quadrics import Sphere as Sphere
+from OpenGLContext.scenegraph.rayproxy import RayProxy as RayProxy
 from OpenGLContext.scenegraph.reflector import PlanarReflector as PlanarReflector
 from OpenGLContext.scenegraph.renderedtexture import RenderedTexture as RenderedTexture
 from OpenGLContext.scenegraph.rendermodes import BlendMode as BlendMode
@@ -221,6 +222,7 @@ from OpenGLContext.scenegraph.volumestyles import ProjectionVolumeStyle as Proje
 from OpenGLContext.scenegraph.volumestyles import ShadedVolumeStyle as ShadedVolumeStyle
 from OpenGLContext.scenegraph.volumestyles import SilhouetteEnhancementVolumeStyle as SilhouetteEnhancementVolumeStyle
 from OpenGLContext.scenegraph.volumestyles import ToneMappedVolumeStyle as ToneMappedVolumeStyle
+from OpenGLContext.scenegraph.weather import Weather as Weather
 from OpenGLContext.scenegraph.x3dgroups import CADAssembly as CADAssembly
 from OpenGLContext.scenegraph.x3dgroups import CADFace as CADFace
 from OpenGLContext.scenegraph.x3dgroups import CADLayer as CADLayer
@@ -297,6 +299,7 @@ from OpenGLContext.scenegraph.zone import ZoneLights as ZoneLights
 from OpenGLContext.scenegraph.zone import ZoneMirrors as ZoneMirrors
 from OpenGLContext.scenegraph.zone import ZoneReverb as ZoneReverb
 from OpenGLContext.scenegraph.zone import ZoneVisibility as ZoneVisibility
+from OpenGLContext.scenegraph.zone import ZoneWalkPace as ZoneWalkPace
 from vrml.route import IS as IS
 from vrml.route import ROUTE as ROUTE
 from vrml.vrml97.basenodes import Color as Color
@@ -612,6 +615,7 @@ __all__ = [
     'QuadSet',
     'ROUTE',
     'Ragdoll',
+    'RayProxy',
     'Rectangle2D',
     'RenderedTexture',
     'RetroreflectionMaterialExtension',
@@ -700,6 +704,7 @@ __all__ = [
     'VolumePickSensor',
     'VolumeScatterMaterialExtension',
     'WaveShaper',
+    'Weather',
     'WindPhysicsModel',
     'WorldInfo',
     'X3DScene',
@@ -711,5 +716,6 @@ __all__ = [
     'ZoneMirrors',
     'ZoneReverb',
     'ZoneVisibility',
+    'ZoneWalkPace',
     'sceneGraph',
 ]

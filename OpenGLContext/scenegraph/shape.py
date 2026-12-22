@@ -69,6 +69,20 @@ class Shape(basenodes.Shape):
     # extension, not X3D's.
     shadowOnly = field.newField('shadowOnly', 'SFBool', 1, False)
 
+    # Whether the shape is in the ray scene of a pass with ray queries (traced
+    # shadows, reflections, occlusion and bounce light). Clear it for a shape
+    # drawn at a level of detail chosen from the camera, whose ray-scene stand-in
+    # is a ``RayProxy``: the scene then does not change with the level. A pass
+    # without ray queries ignores it. OGLC extension, not X3D's.
+    visibleToRays = field.newField('visibleToRays', 'SFBool', 1, True)
+
+    # Whether a ``RayProxy`` casts the shape's shadow where the frame traces its
+    # shadows, so that the shape is left out of the shadow maps of such a frame.
+    # A frame whose shadows are maps draws it into them as any shape that casts.
+    # Set it with ``visibleToRays`` clear, for a shape drawn at a level of detail
+    # that a proxy stands for. OGLC extension, not X3D's.
+    shadowByProxy = field.newField('shadowByProxy', 'SFBool', 1, False)
+
     # Whether the shape is solid to physics. A shape that is drawn and walked
     # through -- the cards of grass and weeds, a banner -- leaves a scene's
     # collision mesh without it. OGLC extension, not X3D's.
@@ -274,7 +288,8 @@ class Shape(basenodes.Shape):
             if hasattr(shader_program, 'set_wave'):
                 shader_program.set_wave(
                     getattr(self.geometry, 'waveStyle', None) or None,
-                    float(getattr(self.geometry, 'wave_time', 0.0) or 0.0))
+                    float(getattr(self.geometry, 'wave_time', 0.0) or 0.0),
+                    spacing=float(getattr(self.geometry, 'wave_spacing', 0.0) or 0.0))
             depth = getattr(self.geometry, 'depthDraw', None)
             if depth is None or not depth(mode):
                 self.geometry.render(textured=False, mode=mode)
@@ -411,7 +426,8 @@ class Shape(basenodes.Shape):
         if hasattr(shader_program, 'set_wave'):
             shader_program.set_wave(
                 getattr(self.geometry, 'waveStyle', None) or None,
-                float(getattr(self.geometry, 'wave_time', 0.0) or 0.0))
+                float(getattr(self.geometry, 'wave_time', 0.0) or 0.0),
+                spacing=float(getattr(self.geometry, 'wave_spacing', 0.0) or 0.0))
         self.geometry.render(textured=True, mode=mode)
 
     def _render_shader_appearance(self, mode: Any) -> bool:

@@ -123,7 +123,8 @@ and cached on disk, so each tile downloads once. The cache is
 ``$XDG_CACHE_HOME`` (``~/.cache`` by default), or ``%LOCALAPPDATA%`` on
 Windows. ``--cache-dir`` sets another. The viewer frames the whole tileset
 at startup. Fly with the mouse and ``W A S D`` or the arrow keys. Tiles load
-and unload by screen-space error as you move.
+and unload by screen-space error as you move. The error is measured in the pixels of the picture the scene is drawn into: where
+``temporalAA`` is ``taau`` that is ``renderScale`` of the window's height, so a window of 2160 rows drawn at 0.5 refines as one of 1080 does.
 
 A tileset on the globe is in metres, and the viewer gives a walking avatar a person's size in it. A local tileset has no way to
 say so in the specification's own fields, so one in metres says it in ``asset.extras``:
@@ -144,8 +145,21 @@ A root document names the hour the dataset is seen at in ``asset.extras.environm
 colours from the zenith (or nadir) to the horizon, ``light`` is one directional light (``direction``, ``color``,
 ``intensity``) and ``fog`` is exponential haze (``color``, ``range`` in metres). A second root document over the same tile
 files is a second hour; the tiles are not read again for it. A part that is absent is not made, and one that cannot be
-read is logged and left out (``OpenGLContext.loaders.tiles3d.environment``). The environment sets the sky, the light and the
-haze and nothing the tiles carry, so lit windows and wet paving are in the tiles of the hour they were baked at.
+read is logged and left out (``OpenGLContext.loaders.tiles3d.environment``). ``fog`` also carries the medium that volumetric
+fog and aerial perspective read (``extinction``, ``heightFalloff``, ``baseHeight``, ``anisotropy``, ``ambientIntensity``,
+``aerialPerspective``, ``aerialDistanceScale``, ``sunGlow``, ``hazeSource``), ``weather`` makes a ``Weather`` node
+(``wetness``, ``puddles``, ``overcast``, ``rainIntensity``, ``puddleScale``, ``windSpeed``, ``clock``), and ``dusk`` paints a
+twilight or night sky that also lights the scene (``night``, ``sunAzimuth``, ``sunElevation``, ``cloud``, ``overcast``,
+``haze``, ``brightness``, ``stars``, ``seed``, ``width``)::
+
+    "asset": {"version": "1.1", "extras": {"environment": {
+        "dusk": {"night": 0.8, "cloud": 0.4, "brightness": 0.6},
+        "fog": {"color": [0.05, 0.07, 0.13], "range": 260.0, "extinction": 0.015, "heightFalloff": 0.04},
+        "weather": {"wetness": 0.7, "puddles": 0.35}}}}
+
+Volumetric fog and weather drawing are switched on in the context (:doc:`vulkan`, :doc:`weather`); the tileset says what is in
+the air and on the ground. The environment sets nothing the tiles carry, so lit windows are in the tiles of the hour they were
+baked at.
 A dataset in metres also loads every tile within 80 m of the camera (``SURROUND_METRES``) whether or not it is in view, so what
 lies beside or behind a walker is resident when they turn to it; only what is in view is drawn. The frustum tiles are culled against
 takes the camera's position, the direction its view platform faces and the field of view it draws with, and has a near
@@ -555,6 +569,9 @@ Tuning detail and memory
    * - ``--sse`` / ``max_sse``
      - Screen-space-error target in pixels (default 16). Lower gives more detail:
        more tiles, at a higher cost.
+   * - ``--target-fps``
+     - Frame rate to hold by raising the screen-space error (to at most four times ``--sse``) while frames are slower
+       than it and lowering it again while they are well within it (``loaders/tiles3d/detail.py``). Off by default.
    * - ``--memory`` / ``memory_budget``
      - Budget for loaded tiles (default 256 MiB; ``--memory`` is in MiB,
        ``memory_budget`` in bytes). A smaller budget unloads tiles sooner.

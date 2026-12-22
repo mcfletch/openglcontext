@@ -5,6 +5,7 @@ test mixes a block; the levels read back are what a player would hear.
 """
 from __future__ import annotations
 
+import importlib.util
 import logging
 import threading
 import wave
@@ -432,7 +433,13 @@ class TestPlacement:
         assert left == pytest.approx(right)
 
 
+needs_a_decoder = pytest.mark.skipif(
+    importlib.util.find_spec('miniaudio') is None,
+    reason='miniaudio decodes the files these tests play (pip install omi_audio[playback])')
+
+
 class TestSources:
+    @needs_a_decoder
     def test_a_path_is_decoded_and_cached(
             self, audio: Audio, factory: Factory, tmp_path: Path) -> None:
         path = write_wave(tmp_path / 'thud.wav')
@@ -442,6 +449,7 @@ class TestSources:
         assert len(factory.engine.clips) == 1
         assert factory.engine.active_voices == 2
 
+    @needs_a_decoder
     def test_a_loaded_name_plays_the_clip_it_names(
             self, audio: Audio, factory: Factory, tmp_path: Path) -> None:
         audio.load('thud', write_wave(tmp_path / 'thud.wav'))
@@ -454,12 +462,14 @@ class TestSources:
         audio.load('thud', write_wave(tmp_path / 'thud.wav'))
         assert factory.engines == []
 
+    @needs_a_decoder
     def test_load_from_another_thread_serves_the_render_thread(
             self, audio: Audio, factory: Factory, tmp_path: Path) -> None:
         path = write_wave(tmp_path / 'thud.wav')
         on_thread(lambda: audio.load('thud', path))
         assert audio.play('thud').playing
 
+    @needs_a_decoder
     def test_a_url_is_fetched_once_and_played(
             self, audio: Audio, factory: Factory, tmp_path: Path,
             monkeypatch: pytest.MonkeyPatch) -> None:

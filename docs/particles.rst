@@ -213,8 +213,9 @@ or the brazier itself), either with the **Engine Hook** panel of the
        ignored.
    * - ``texture``
      - none
-     - A sprite image named relative to the document, read only when the
-       document was loaded from a file, and only from inside its directory.
+     - A sprite image: a ``data:image/...`` URI, which travels inside the
+       file, or a name relative to the document, read only when the document
+       was loaded from a file, and only from inside its directory.
 
 What a file asks for is held to the fields' ranges, before and after
 ``scale`` and ``density`` multiply it: at most 2000 particles a second,
@@ -237,6 +238,26 @@ per tagged object. Each emitter steps on the engine clock as it is drawn, and
 ``tools/blender/demos/lakeside.glb`` is a world authored this way, with a
 campfire, a brazier and two torches;
 ``oglc-view tools/blender/demos/lakeside.glb`` shows it.
+
+A flame drawn from a picture
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A sprite with a top and a bottom, such as a flame, is kept ``upright``. A
+sheet of several flames (``sheetColumns`` by ``sheetRows``, read along the rows
+from the top) gives each particle one of them, and ``prewarm`` has the fire
+already burning in the first frame:
+
+.. code-block:: python
+
+   import base64
+
+   with open('flames.png', 'rb') as stream:
+       flames = base64.b64encode(stream.read()).decode('ascii')
+   hook = {
+       'kind': 'fire', 'scale': 0.4, 'prewarm': 2.0,
+       'texture': 'data:image/png;base64,' + flames,
+       'upright': True, 'sheetColumns': 2, 'sheetRows': 2, 'spin': 0.0,
+   }
 
 .. _fields:
 
@@ -278,6 +299,12 @@ the base value, either way.
    * - ``burstOnStart``
      - True
      - Whether the first ``burst`` is released as soon as the emitter is drawn.
+       ``restart()`` drops the particles in the air and releases it again; a
+       loader that sets fields on a new emitter calls it afterwards.
+   * - ``prewarm``
+     - 0.0
+     - Seconds the system has already been running when it is first drawn, at
+       most 30. They are simulated in steps of 1/30 s on the first frame.
    * - ``source``
      - NULL
      - An X3D emitter node: where particles start and which way they are
@@ -328,9 +355,17 @@ the base value, either way.
        the particle's velocity as long as its size.
    * - ``texture``
      - empty
-     - A sprite image for each particle. Without one, a particle is a soft
-       round dot computed in the fragment shader, which suits sparks, embers
-       and explosions and needs no asset.
+     - A sprite image for each particle: a path, or a ``data:image/...`` URI.
+       Without one, a particle is a soft round dot computed in the fragment
+       shader, which suits sparks, embers and explosions and needs no asset.
+   * - ``upright``
+     - False
+     - True has each particle born unturned with the top of the sprite upward.
+       Otherwise each starts at a random turn.
+   * - ``sheetColumns``, ``sheetRows``
+     - 1, 1
+     - The pictures across and down a sprite sheet. Each particle shows one
+       cell, chosen at birth; at most 16 cells are used.
    * - ``blending``
      - ``additive``
      - ``additive`` for effects that give off light, ``alpha`` for effects
@@ -364,8 +399,80 @@ per-frame hook a scenegraph node has. This has two consequences:
 - When no frames are drawn, the simulation stops. An application showing
   effects has to keep requesting frames; the demo does this in ``OnIdle``.
 
+- An emitter whose sphere (:meth:`~OpenGLContext.scenegraph.particles.ParticleEmitter.worldSphere`)
+  has a radius under ``FAR_PIXELS`` (150) pixels on screen steps on every
+  ``FAR_INTERVAL``-th (third) draw and is drawn where the last step left its
+  particles in between; the step after a skipped draw covers the time since the
+  last one. The radius is measured when the emitter is stepped, with the
+  world matrix of its path. An emitter with no path or view to measure in, and
+  one not yet stepped, steps at every draw. ``StepThrottle`` holds the rule
+  and ``screen_radius`` the measure; the WebGPU drawer applies the same
+  constants.
+
+Where ``opengl_render_core`` is installed, ``ParticlePool.step`` runs in its native loop
+(``native/render_core/src/particles.rs``): drag and gravity, the move, the turn and the
+ageing, the burial of the dead and the extent of the particles left, in float32 arithmetic
+that leaves the arrays the bytes NumPy's step leaves. A model (:class:`~OpenGLContext.scenegraph.particlesim.Wind`,
+:class:`~OpenGLContext.scenegraph.particlesim.Bounds`) runs in Python between the native calls.
+``OPENGLCONTEXT_NATIVE=off`` steps in NumPy. ``ParticlePool.extent()`` answers from the step's own
+result until a particle is spawned, adopted or cleared. ``ParticlePool.instances()`` writes the rows of the instance buffer
+in the same library (``pool_instances``): position, size, rotation, life, random, frame, colour and velocity, with the rows
+being the ones NumPy writes. A library built for another interface of the engine is not used (:mod:`~OpenGLContext.nativecore`), and the step is NumPy's.
+
+Each particle of a pool has a ``scale``, 1 unless ``spawn``, ``emit`` or ``emit_many`` is given another (``scale=``, one number, or for
+``emit_many`` one for each row of ``counts``). A particle is born at its varied ``size`` times its scale, and a step pulls it by the
+gravity times its scale; drag, the models and the lifetime do not read it. A pool whose particles all have a scale of 1 steps by the
+same arithmetic as one that has no scales.
+
 To drive the simulation yourself, from a fixed-tick game loop or a test, call
 ``emitter.simulate(dt, origin=...)``. The draw uses the same method.
+
+.. _particle-swarms:
+
+Emitters of one look
+--------------------
+
+A level with a hundred flames has a hundred emitters and a handful of looks. The render pass
+gathers the emitters of one look into a ``Swarm``
+(:mod:`~OpenGLContext.scenegraph.particleswarm`): their particles are one pool,
+made by each emitter from where it stands, stepped once and drawn in one instanced
+draw. The cost of a frame of flames follows the number of looks, not the number of emitters.
+
+Two emitters are of one look when
+:meth:`~OpenGLContext.scenegraph.particles.ParticleEmitter.swarmKey` is equal for both:
+the fields ``lifetime``, ``lifetimeVariation``, ``speed``, ``speedVariation``,
+``spread``, ``gravity``, ``drag``, ``size``, ``endSize``, ``sizeVariation``,
+``spin``, ``spinVariation``, ``color``, ``endColor``, ``alpha``, ``endAlpha``,
+``texture``, ``upright``, ``sheetColumns``, ``sheetRows``, ``shape`` and
+``blending``. ``rate``, ``burst``, ``maxParticles``, ``seed``, ``direction`` and the
+emitter's place are its own. An emitter that is not ``enabled``, emits in its own space
+(``worldSpace`` False), takes its positions from a ``source`` or its forces from
+``physics`` nodes, or colours its particles by a ``colorRamp`` is drawn by itself.
+
+Two emitters whose ``speed``,
+``gravity``, ``size`` and ``endSize`` differ by one factor are of one look too: a flame at three sizes is one swarm. The key
+holds those four fields divided by the emitter's ``size`` and rounded to six places. The swarm is the look at a ``size`` of 1;
+each emitter's particles are born with its ``size`` as their ``scale``, which multiplies the particle's size at birth and the
+gravity that pulls it, and the emitter's own ``speed`` sets how fast they start. The reach of the swarm is that of its largest
+member.
+
+A look gets a swarm once four of its emitters (``SWARM_MINIMUM``) are drawn in one
+frame, and keeps it; a scene with fewer emitters of a look draws each by itself. The
+lit pass of the GL renderer forms the swarm of an additive look from two emitters
+(``ADDITIVE_SWARM_MINIMUM``), since additive particles add the same in any order. The
+swarm is drawn where a pass draws blended shapes, at the mean depth of its emitters. A
+blended look (``blending`` of ``alpha``) is therefore ordered against the blended
+surfaces around it by that depth, not by each emitter's; additive looks add the same in
+any order and are not affected. Emitters of one look that different ``ClipPlane`` nodes
+reach are in swarms of their own, each drawn under the planes that clip its members, and
+count toward the minimum separately. Particles in the air belong to the swarm and go on moving
+while the emitter that made them is out of view; ``burst_at`` and ``fire`` work as they
+do on an emitter on its own, and the particles join the swarm at the emitter's next draw.
+The step throttle above does not apply to a swarm, which is stepped at every draw in
+arrays of the whole.
+
+A pass that picks (the object-id draw of a frame that answers a pointer) draws each emitter itself.
+The WebGPU pass gathers the same way (:ref:`webgpu-particles`).
 
 .. _particles-dataflow:
 
@@ -503,7 +610,9 @@ vertex shader.
 Particles are depth tested but do not write depth, so walls hide them and
 they blend with each other instead of hiding each other. They are drawn in
 the transparent pass, after opaque geometry (see :doc:`renderpasses`), and
-are never drawn into a shadow map.
+are never drawn into a shadow map. A ``ParticleEmitter`` has ``castShadow``
+False: its bounding volume follows its living particles, and a caster whose
+volume changes redraws the shadow maps it is in.
 
 Blending is additive by default, which suits effects that give off light:
 fire, sparks, explosions, muzzle flashes. ``blending='alpha'`` suits effects
@@ -535,8 +644,14 @@ Bounding volume
 
 A system reports a box over its living particles, widened by their size, and
 over where new ones start and how far the fastest of them could travel in its
-lifetime, so a system with nothing out yet is still drawn and still steps. The
-box is asked for each frame and is one pass of numpy over the packed pool.
+lifetime, so a system with nothing out yet is still drawn and still steps.
+
+The box is the node's cached volume, made with a quarter of its own size added
+on each side (``ParticleEmitter.VOLUME_SLACK``). It is the same object for as
+long as the particles stay inside it and fill more than a quarter of it
+(``VOLUME_SHRINK``), so a scene of burning emitters is walked once and not once
+a frame; a pool that leaves the box, a field of the emitter or of its
+``source`` that is set, and ``restart`` make the next ask for another.
 
 .. _particles-testing:
 

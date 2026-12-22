@@ -129,7 +129,8 @@ def ammonite(shape: Sequence[int] = SHAPE, seed: int = 3, whorls: float = 3.2,
         density[labels == LABELS[name]] = value
     # The ribs across the shell, as a little more and less of it.
     ribbed = labels == LABELS['wall']
-    density[ribbed] += (0.06 * np.sin(theta * 26.0))[ribbed].astype(np.float32)
+    ripple = np.asarray(0.06 * np.sin(theta * 26.0), np.float32)
+    density[ribbed] += ripple[ribbed]
     density = blurred(density, 0.8)
     density += np.random.default_rng(seed).normal(0.0, noise, density.shape).astype(np.float32)
     voxels = np.clip(np.round(density * 255.0), 0, 255).astype(np.uint8)
@@ -149,7 +150,8 @@ def transfer_function(size: int = 256) -> np.ndarray:
     stops = np.array([key for key, _colour in keys])
     colours = np.array([colour for _key, colour in keys])
     table = np.stack([np.interp(value, stops, colours[:, channel]) for channel in range(4)], -1)
-    return np.round(table * 255.0).astype(np.uint8)[None]
+    row: np.ndarray = np.round(table * 255.0).astype(np.uint8)[None]
+    return row
 
 
 def _surface(name: str) -> Any:

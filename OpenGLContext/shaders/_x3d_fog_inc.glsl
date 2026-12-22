@@ -11,9 +11,11 @@ layout(std140) uniform FogBlock {
     vec3  fogColor;
 };
 
-vec3 x3dFogged(vec3 color, float eyeDistance) {
+// The share of the fog colour a fragment eyeDistance from the viewer takes:
+// 0 where there is no fog.
+float x3dFogShare(float eyeDistance) {
     if (fogMode <= 0 || fogDensity <= 0.0) {
-        return color;
+        return 0.0;
     }
     float reach = fogDensity * eyeDistance;
     float fog;
@@ -25,5 +27,12 @@ vec3 x3dFogged(vec3 color, float eyeDistance) {
         float clear = 1.0 - reach;
         fog = clear > 0.0 ? 1.0 - exp(-reach / clear) : 1.0;
     }
-    return mix(color, fogColor, clamp(fog, 0.0, 1.0));
+    return clamp(fog, 0.0, 1.0);
+}
+
+vec3 x3dFogged(vec3 color, float eyeDistance) {
+    if (fogMode <= 0 || fogDensity <= 0.0) {
+        return color;
+    }
+    return mix(color, fogColor, x3dFogShare(eyeDistance));
 }

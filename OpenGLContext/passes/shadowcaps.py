@@ -18,6 +18,8 @@ from typing import Any, Optional
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render.capabilities import RenderCapabilities, reset_detected as _reset_device
 
+from OpenGLContext.passes.shadersource import CUBE_ARRAY_MAX_SHADOW_LIGHTS, HARD_MAX_SHADOW_LIGHTS
+
 log = logging.getLogger(__name__)
 
 
@@ -72,6 +74,7 @@ class ShadowCapabilities:
         total_vram_mb: int = 0,
         detected: bool = False,
         has_layered_clear: bool = False,
+        has_vertex_layer: bool = False,
     ) -> None:
         self.gl_version = gl_version
         self.has_texture_gather = has_texture_gather   # shadowmixin: PCSS gather hint
@@ -80,6 +83,7 @@ class ShadowCapabilities:
         self.has_depth_clamp = has_depth_clamp         # shadowmixin: depth-pass clamp
         self.max_texture_units = max_texture_units     # max_shadow_lights budget
         self.has_layered_clear = has_layered_clear     # shadowmap: every layer of the depth array cleared in one call
+        self.has_vertex_layer = has_vertex_layer       # shadowmixin: the six faces of a cube drawn in one instanced draw
         self.total_vram_mb = total_vram_mb  # 0 = unknown (no NVX/ATI meminfo); cascade cap
         #: Whether this came from a real GL context rather than the fallback.
         #: Only a real answer is worth remembering; see :meth:`detect`.
@@ -103,7 +107,7 @@ class ShadowCapabilities:
 
         reserved_units -- fragment texture units kept for material maps.
         """
-        HARD_MAX = 4
+        HARD_MAX = CUBE_ARRAY_MAX_SHADOW_LIGHTS if self.has_cube_array else HARD_MAX_SHADOW_LIGHTS
         avail = self.max_texture_units - reserved_units
         if self.has_cube_array:
             capacity = HARD_MAX if avail >= 3 else 1
@@ -123,6 +127,7 @@ class ShadowCapabilities:
             has_depth_clamp=caps.has('depth_clamp'),
             max_texture_units=int(caps.limit('max_texture_units', 16) or 16),
             has_layered_clear=caps.has('framebuffer_texture'),
+            has_vertex_layer=caps.has('vertex_layer') and caps.has('framebuffer_texture'),
         )
 
     @classmethod

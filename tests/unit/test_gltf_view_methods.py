@@ -228,6 +228,53 @@ class TestBackgroundAndLights:
         monkeypatch.delenv('OPENGLCONTEXT_ENV_HDR', raising=False)
         assert environment.hdr_background() is None
 
+
+class TestThePanoramasSun:
+    """``--sun-light``: the environment panorama's sun is a directional light, and the sky without it the image-based light."""
+
+    @pytest.fixture
+    def sunny_hdr(self, tmp_path, monkeypatch):
+        import numpy as np
+        from OpenGLContext import renderoptions
+        from OpenGLContext.loaders import hdr
+        image = np.full((64, 128, 3), (0.3, 0.4, 0.6), np.float32)
+        image[10:12, 40:42] = (50000.0, 45000.0, 40000.0)
+        path = hdr.save_hdr(str(tmp_path / 'sunny.hdr'), image)
+        monkeypatch.setenv('OPENGLCONTEXT_ENV_HDR', path)
+        monkeypatch.setenv('OPENGLCONTEXT_IBL_INTENSITY', '2.5')
+        renderoptions.reset_env_cache()
+        from OpenGLContext.passes import ibl
+        yield path
+        ibl.set_equirect_env(None)
+
+    def test_the_backdrop_has_its_panorama_and_sun_as_it_is_made(self, sunny_hdr):
+        backdrop = environment.background_for('cube', sun_light=True)
+        assert backdrop.sunLight and backdrop.sun is not None
+        assert backdrop.panorama.max() < 1.0
+
+    def test_without_it_the_backdrop_loads_the_whole_panorama(self, sunny_hdr):
+        backdrop = environment.background_for('cube')
+        assert not backdrop.sunLight
+
+    def test_the_sun_is_added_at_the_scale_of_the_image_based_light(self, sunny_hdr):
+        inst = _inst()
+        inst.options = _config(background='cube', sun_light=True)
+        backdrop = environment.background_for('cube', sun_light=True)
+        lights = inst.sunLightsFor([backdrop])
+        assert len(lights) == 1 and isinstance(lights[0], DirectionalLight)
+        assert lights[0].intensity == pytest.approx(2.5 * backdrop.sun.illuminance)
+        assert lights[0].shadows
+
+    def test_no_sun_is_added_without_the_option(self, sunny_hdr):
+        inst = _inst()
+        inst.options = _config(background='cube')
+        assert inst.sunLightsFor([environment.background_for('cube', sun_light=True)]) == []
+
+    def test_a_backdrop_with_no_sun_adds_none(self):
+        inst = _inst()
+        inst.options = _config(background='sky', sun_light=True)
+        assert inst.sunLightsFor([environment.background_for('sky')]) == []
+
     def test_env_cube_background_is_none_without_a_prefix(self, monkeypatch):
         monkeypatch.delenv('OPENGLCONTEXT_ENV_CUBEMAP', raising=False)
         assert environment.cube_background() is None
@@ -332,6 +379,14 @@ class TestBuildScenegraph:
         scene.exposure = 0.5
         inst.buildScenegraph(scene)
         assert inst.gltf_exposure == 0.5                   # metered on a black backdrop
+
+    def test_an_exposure_given_is_the_one_drawn_in_place_of_the_meters(self):
+        inst = _inst()
+        self._prep(inst, no_cameras=True, background='none', exposure=1.25)
+        scene = _fake_scene()
+        scene.exposure = 0.5
+        inst.buildScenegraph(scene)
+        assert inst.gltf_exposure == 1.25
 
 
 class TestSetupAnimation:
@@ -466,8 +521,16 @@ class TestPrepareAndLoadSource:
         inst = _loading_inst()
         inst.source = '/models/Duck.glb'
         inst.adapter = gltf.GLTFAdapter()
-        monkeypatch.setattr(gltf, 'load_gltf_source', lambda src: 'SCENE:%s' % src)
-        assert inst.loadScene() == 'SCENE:/models/Duck.glb'
+        class Scene:
+            static = False
+
+            def mark_static(self):
+                self.static = True
+
+        loaded = Scene()
+        monkeypatch.setattr(gltf, 'load_gltf_source', lambda src: loaded)
+        assert inst.loadScene() is loaded
+        assert loaded.static
 
 
 def _settle(inst, timeout=5.0):
@@ -970,6 +1033,47 @@ class TestBackgroundNoneIblOff:
                                   background='none', capture=None)
         V.apply_render_env(args)
         assert os.environ['OPENGLCONTEXT_IBL'] == 'off'
+
+
+class TestRaysOption:
+    _KEYS = ('OPENGLCONTEXT_API', 'OPENGLCONTEXT_RAY_SHADOWS', 'OPENGLCONTEXT_RAY_REFLECTIONS',
+             'OPENGLCONTEXT_RAY_GI', 'OPENGLCONTEXT_EMISSIVE_LIGHTS')
+
+    @pytest.fixture(autouse=True)
+    def _isolate(self, monkeypatch):
+        for key in self._KEYS:
+            monkeypatch.delenv(key, raising=False)
+        yield
+        for key in self._KEYS:
+            os.environ.pop(key, None)
+
+    def _args(self, **named):
+        values = dict(shadows=None, ibl_intensity=None, environment=None,
+                      background='sky', capture=None, api=None, rays=True)
+        values.update(named)
+        return argparse.Namespace(**values)
+
+    def test_rays_draw_with_traced_shadows_reflections_and_bounce_light_on_vulkan(self):
+        args = self._args()
+        V.apply_render_env(args)
+        assert args.api == 'vulkan'
+        for key in self._KEYS[1:]:
+            assert os.environ[key] == '1', key
+
+    def test_a_named_api_is_kept(self):
+        args = self._args(api='webgpu')
+        V.apply_render_env(args)
+        assert args.api == 'webgpu'
+
+    def test_a_variable_the_user_set_is_kept(self, monkeypatch):
+        monkeypatch.setenv('OPENGLCONTEXT_RAY_GI', '0')
+        V.apply_render_env(self._args())
+        assert os.environ['OPENGLCONTEXT_RAY_GI'] == '0'
+
+    def test_without_the_option_nothing_is_set(self):
+        args = self._args(rays=False)
+        V.apply_render_env(args)
+        assert args.api is None and 'OPENGLCONTEXT_RAY_GI' not in os.environ
 
 
 class TestMakeBackgroundHdr:

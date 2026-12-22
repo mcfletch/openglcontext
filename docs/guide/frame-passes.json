@@ -1,0 +1,562 @@
+{
+ "scene": "oglc-showcase hero path at 2 s, detail 0.25, towers 2",
+ "arguments": [
+  "--taa",
+  "taau",
+  "--render-scale",
+  "0.5",
+  "--gi"
+ ],
+ "device": "llvmpipe (LLVM 20.1.2, 256 bits) (Vulkan 1.4.318)",
+ "output_size": [
+  640,
+  360
+ ],
+ "render_size": [
+  320,
+  180
+ ],
+ "passes": [
+  {
+   "kind": "render",
+   "recorder": "webgpupass.encode_prepass",
+   "program": "",
+   "size": [
+    320,
+    180
+   ],
+   "format": "depth24plus",
+   "extra_colors": 0,
+   "depth": true,
+   "clears": false
+  },
+  {
+   "kind": "compute",
+   "recorder": "webgpulightbin.run",
+   "program": "light_bin:tile_depths",
+   "size": null,
+   "format": "",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "compute",
+   "recorder": "webgpulightbin.run",
+   "program": "light_bin:clear_counter",
+   "size": null,
+   "format": "",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "compute",
+   "recorder": "webgpulightbin.run",
+   "program": "light_bin:bin_lights",
+   "size": null,
+   "format": "",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "compute",
+   "recorder": "webgpuscreenpass.run",
+   "program": "rt_shadow_mask:mask_compute",
+   "size": [
+    320,
+    180
+   ],
+   "format": "rgba8unorm",
+   "extra_colors": 1,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "compute",
+   "recorder": "webgpulightselect.run",
+   "program": "light_select:select_lights",
+   "size": null,
+   "format": "",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "compute",
+   "recorder": "webgpuscreenpass.run",
+   "program": "rt_shadow_sampled:sample_compute",
+   "size": [
+    160,
+    90
+   ],
+   "format": "rgba16float",
+   "extra_colors": 1,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpuscreenpass.run",
+   "program": "rt_shadow_filter:filter_fragment",
+   "size": [
+    160,
+    90
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpuscreenpass.run",
+   "program": "rt_shadow_filter:filter_fragment",
+   "size": [
+    160,
+    90
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpuscreenpass.run",
+   "program": "rt_shadow_filter:filter_fragment",
+   "size": [
+    160,
+    90
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpuscreenpass.run",
+   "program": "rt_shadow_filter:filter_fragment",
+   "size": [
+    160,
+    90
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpupass.draw_frame",
+   "program": "pbr_lit:panorama_fragment",
+   "size": [
+    320,
+    180
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": true,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpupass.encode_lit_gbuffer",
+   "program": "",
+   "size": [
+    320,
+    180
+   ],
+   "format": "rgba16float",
+   "extra_colors": 6,
+   "depth": true,
+   "clears": false
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpupass.draw_frame",
+   "program": "",
+   "size": [
+    320,
+    180
+   ],
+   "format": "rgba16float",
+   "extra_colors": 1,
+   "depth": true,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpuoit.compose",
+   "program": "oit:compose_fragment",
+   "size": [
+    320,
+    180
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpupass.draw_frame",
+   "program": "rain:rain_fragment",
+   "size": [
+    320,
+    180
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": true,
+   "clears": false
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpupass.draw_frame",
+   "program": "",
+   "size": [
+    320,
+    180
+   ],
+   "format": "rgba16float",
+   "extra_colors": 1,
+   "depth": true,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpuoit.compose",
+   "program": "oit:compose_fragment",
+   "size": [
+    320,
+    180
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpureflections._record",
+   "program": "hiz:hiz_base",
+   "size": [
+    160,
+    90
+   ],
+   "format": "r32float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "compute",
+   "recorder": "webgpuscreenpass.run",
+   "program": "rt_reflect:trace_compute",
+   "size": [
+    160,
+    90
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpuscreenpass.run",
+   "program": "rt_gi_guide:guides_fragment",
+   "size": [
+    160,
+    90
+   ],
+   "format": "rgba16float",
+   "extra_colors": 1,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpuscreenpass.run",
+   "program": "ssr_resolve:resolve_fragment",
+   "size": [
+    160,
+    90
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpuscreenpass.run",
+   "program": "ssr_apply:apply_fragment",
+   "size": [
+    320,
+    180
+   ],
+   "format": "rgba16float",
+   "extra_colors": 1,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "compute",
+   "recorder": "webgpuscreenpass.run",
+   "program": "rt_gi_links:links_compute",
+   "size": [
+    192,
+    512
+   ],
+   "format": "r8unorm",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "compute",
+   "recorder": "webgpuscreenpass.run",
+   "program": "rt_gi:lights_compute",
+   "size": [
+    32,
+    512
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "compute",
+   "recorder": "webgpuscreenpass.run",
+   "program": "rt_gi:cache_compute",
+   "size": [
+    192,
+    512
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "compute",
+   "recorder": "webgpuscreenpass.run",
+   "program": "rt_gi:compact_trace_compute",
+   "size": [
+    80,
+    90
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "compute",
+   "recorder": "webgpuscreenpass.run",
+   "program": "rt_gi:expand_compute",
+   "size": [
+    160,
+    90
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpuscreenpass.run",
+   "program": "rt_gi_resolve:resolve_fragment",
+   "size": [
+    160,
+    90
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpuscreenpass.run",
+   "program": "rt_gi_resolve:resolve_fragment",
+   "size": [
+    160,
+    90
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpuscreenpass.run",
+   "program": "ssgi_apply:apply_fragment",
+   "size": [
+    320,
+    180
+   ],
+   "format": "rgba16float",
+   "extra_colors": 1,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "compute",
+   "recorder": "webgpuscreenpass.run",
+   "program": "rtao:trace_compute",
+   "size": [
+    160,
+    90
+   ],
+   "format": "rgba8unorm",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpuscreenpass.run",
+   "program": "ao_resolve:resolve_fragment",
+   "size": [
+    160,
+    90
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpuscreenpass.run",
+   "program": "ao_apply:apply_fragment",
+   "size": [
+    320,
+    180
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "compute",
+   "recorder": "webgpufog.apply",
+   "program": "fog_inject:inject_cells",
+   "size": null,
+   "format": "",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "compute",
+   "recorder": "webgpufog.apply",
+   "program": "fog_integrate:integrate_columns",
+   "size": null,
+   "format": "",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": false
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpuscreenpass.run",
+   "program": "fog_apply:apply_fragment",
+   "size": [
+    320,
+    180
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpupass.encode_motion",
+   "program": "",
+   "size": [
+    320,
+    180
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": true,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgputemporal.resolve",
+   "program": "taa_resolve:resolve_fragment",
+   "size": [
+    640,
+    360
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpupass.draw",
+   "program": "bloom:bright_fragment",
+   "size": [
+    320,
+    180
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpupass.draw",
+   "program": "bloom:blur_fragment",
+   "size": [
+    320,
+    180
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpupass.draw",
+   "program": "bloom:blur_fragment",
+   "size": [
+    320,
+    180
+   ],
+   "format": "rgba16float",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": true
+  },
+  {
+   "kind": "render",
+   "recorder": "webgpupass.draw",
+   "program": "bloom:composite_fragment",
+   "size": [
+    640,
+    360
+   ],
+   "format": "rgba8unorm",
+   "extra_colors": 0,
+   "depth": false,
+   "clears": true
+  }
+ ]
+}

@@ -287,6 +287,14 @@ class LinkedProgram:
     def names(self) -> Iterator[int]:
         yield self.program
 
+    def declares(self, *prefixes: str) -> bool:
+        """Whether the program reads any uniform named under one of `prefixes`
+
+        A driver keeps only the members of a structure the program reads, so no
+        one member stands for the structure.
+        """
+        return any(name.startswith(prefixes) for name in self.declared)
+
     def location(self, name: str) -> int:
         """The uniform's location; -1 for one the program does not use"""
         found = self._locations.get(name)
@@ -840,7 +848,7 @@ class X3DShaderDraw(ShaderAppearanceProgram):
 
     def _fog(self, pass_program: Any) -> None:
         linked = self.linked
-        if linked.location('x3d_Fog.type') == -1 and linked.location('x3d_Fog.color') == -1:
+        if not linked.declares('x3d_Fog.'):
             return
         mode, density, color = getattr(pass_program, 'fog', (0, 0.0, (0.0, 0.0, 0.0)))
         for member, value in x3dglsl.fog_parameters(mode, density, color).items():
@@ -875,10 +883,8 @@ class X3DShaderDraw(ShaderAppearanceProgram):
         for structure in ('x3d_Material', 'x3d_FrontMaterial'):
             for name, value in values.items():
                 linked.set('%s.%s' % (structure, name), value)
-        if linked.location('oglc_FrontMaterial.diffuse') == -1 and linked.location(
-                'oglc_FrontMaterial.emission') == -1 and linked.location(
-                'oglc_FrontLightProduct[0].diffuse') == -1 and linked.location(
-                'oglc_FrontLightModelProduct.sceneColor') == -1:
+        if not linked.declares('oglc_FrontMaterial.', 'oglc_FrontLightProduct',
+                               'oglc_FrontLightModelProduct.'):
             self._legacyMaterial = None
             return
         legacy = x3dglsl.legacy_material_parameters(values)
@@ -895,9 +901,7 @@ class X3DShaderDraw(ShaderAppearanceProgram):
     def _lights(self, pass_program: Any) -> None:
         linked, mode = self.linked, self.mode
         slots = int(getattr(pass_program, 'MAX_LIGHTS', 8) or 8)
-        if (linked.location('x3d_LightSource[0].type') == -1
-                and linked.location('oglc_LightSource[0].position') == -1
-                and linked.location('oglc_FrontLightProduct[0].diffuse') == -1):
+        if not linked.declares('x3d_LightSource', 'oglc_LightSource', 'oglc_FrontLightProduct'):
             return
         found: list[Optional[dict[str, Any]]] = [
             x3dglsl.light_parameters(light, matrix)

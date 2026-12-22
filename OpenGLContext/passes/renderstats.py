@@ -33,7 +33,7 @@ class RenderStats:
 
     __slots__ = ('shapes', 'opaque', 'transparent', 'instanceGroups',
                  'instances', 'draws', 'prepass', 'mirrorViews', 'mirrorTexels',
-                 'mirrorDraws', 'mirrorMilliseconds', 'skipped', 'tested')
+                 'mirrorDraws', 'mirrorMilliseconds', 'skipped', 'tested', 'qualityRung', 'renderScale')
 
     def __init__(self) -> None:
         self.reset()
@@ -68,6 +68,11 @@ class RenderStats:
         #: GPU time of the mirror views, measured a frame or two late; None
         #: until a measurement is back.
         self.mirrorMilliseconds: Optional[float] = None
+        #: The rung of the quality ladder the frame was drawn on (:data:`~OpenGLContext.passes.qualityladder.RUNGS`);
+        #: None where the ladder is not running.
+        self.qualityRung: Optional[str] = None
+        #: The fraction of the window's width and height the frame is drawn at: below 1 where ``taau`` draws it smaller and resolves it up.
+        self.renderScale = 1.0
 
     def __repr__(self) -> str:
         return ('RenderStats(shapes=%d, draws=%d, instances=%d in %d groups)'

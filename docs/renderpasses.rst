@@ -69,13 +69,16 @@ number of views; the steps after them run once for each view.
     (:ref:`per-material-programs`).
   - Transmissive - glass-like surfaces (:doc:`PBR <pbr>` only). The pass
     captures the opaque backdrop first, so the shader can sample it through the
-    surface.
+    surface, then draws the glass's back faces into a depth texture beside it,
+    which the glass measures its thickness against (:ref:`pbr-volume-thickness`).
   - Transparent - draw blended geometry back to front for this view's camera,
     with depth writes off. A node drawn here that needs the opaque scene's
     depth asks ``mode.opaqueDepth()`` for it: a depth texture the view's
     size, copied from the depth buffer the first time a view's transparent
     phase asks, or 0 where the copy failed. X3D volumes stop their rays there
-    (:ref:`x3d-volume-rendering`).
+    (:ref:`x3d-volume-rendering`, :ref:`opaque-depth`).
+    Particle emitters of one look drawn together are one entry, a swarm
+    (:ref:`particle-swarms`).
 
 - Bloom - when bloom is on, blur the bright parts of each view within its own
   rectangle and composite the glow onto the frame.
@@ -379,9 +382,18 @@ from the same expression, so the lit pass finds the depth the pre-pass wrote
 for a surface equal to its own, before the offset. The offset is
 ``depthprepass.OFFSET_FACTOR`` and ``OFFSET_UNITS`` of ``glPolygonOffset``.
 
+The alpha-masked surfaces (leaves, cards, fences) go in by a second step. Each is drawn as the lit pass draws it, with the lit
+program's vertex stage and a variant of its fragment stage that ends once the alpha test is made, colours masked off and the same
+offset behind the surface. A covered leaf is then rejected by the depth test before the lit fragment shader runs, and a hole in a
+leaf costs the colour map's read. The step needs ``shaderFeatures`` of ``auto``, where the lit program is made in variants, runs for
+four or more masked shapes, and leaves out shapes that wave, are skinned or bring a program of their own, and the members of an
+instanced group. ``ContextDefinition.depthPrepassCutouts`` (``OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS``, on) switches it, with
+``depthPrepass`` on. ``frame_bench.py ablate --ablations baseline,prepass-no-cutouts,prepass`` measures it
+(:ref:`guide-performance-bench`).
+
 ``ContextDefinition.depthPrepass`` switches it (``OPENGLCONTEXT_DEPTH_PREPASS``
 sets the default, which is off), and the settings screen lists it under
-Rendering. A shape's depth is written by a different program from the one that
+Rendering. :ref:`depth-prepass-auto` below chooses its form by timing. A shape's depth is written by a different program from the one that
 lights it, and where two surfaces share a depth the lit pass with the pre-pass
 on decides differently from the one without; a world with coplanar surfaces
 shows other geometry in places with it on. The debug overlay's frame statistics count the
@@ -391,6 +403,99 @@ What it saves depends on which of the CPU and the GPU limits the frame. At
 3840x2160 in the market town it takes the opaque pass from 11.3 to 6.5 ms of
 GPU time and the frame from 19.7 to 13.6 ms where the GPU is the limit; where
 the CPU's draw submission is, the frame time does not change.
+
+``api='vulkan'`` on a device with no ray queries draws the pre-pass for a frame of one view whose screen-space options want the G-buffer
+(:ref:`ambient-occlusion`, :ref:`screen-space-reflections` and the other screen-space options), unless ``depthPrepass`` or
+``OPENGLCONTEXT_DEPTH_PREPASS`` is set: there the default is on. Each pixel is then lit once, and the lit pass writes the G-buffer as it
+shades, where otherwise a pass of its own draws the G-buffer after it. The lights behind each tile's nearest surface are left out of the
+tile's list (:ref:`vulkan-lights`). On a Radeon 8060S at 1920 by 1080 in ``oglc-showcase``, with no ray queries, fog or weather, the
+hero view takes 10.1 ms of GPU time in place of 20.5 and the garden 5.1 in place of 6.9; a settled frame differs from the one without it
+by under one level of 255 on average. A device with ray queries draws the pre-pass for its shadow mask whatever the option says.
+
+.. _depth-prepass-auto:
+
+Choosing the Pre-pass by Timing
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Whether a pre-pass pays depends on the GPU. A card that shades hidden leaves gains from it; a card limited by the triangles
+of a dense mesh pays for a second pass over every mesh. ``ContextDefinition.depthPrepassAuto``
+(``OPENGLCONTEXT_DEPTH_PREPASS_AUTO``, off) draws the opaque pass in each of three forms in turn (no pre-pass, the opaque
+surfaces, those and the alpha-masked ones) and keeps the one that costs least. It replaces ``depthPrepass`` and
+``depthPrepassCutouts`` while it is on.
+
+The forms are drawn in blocks of 8 frames, two rounds each, and the first two frames of a block are not counted. A form's cost is
+the larger of the median main-thread time and the median GPU time of the opaque pass, the GPU's from a timer query read a frame
+or two later (:class:`~OpenGLContext.passes.gputimer.GpuTimer`). A form replaces the first (none) where it costs 3% less. The
+chosen form is drawn for 900 drawn frames, then the trial runs again, so a scene that changes is followed. A frame drawn
+through clip planes or for several views at once takes no pre-pass and is not timed. Where another GPU timer is running, as
+the one of ``dynamicResolution``, the opaque pass is not timed and the trial waits. An application that brackets frames
+with a ``GL_TIME_ELAPSED`` query of its own calls ``GpuTimer.reserve()`` before ``glBeginQuery`` and ``GpuTimer.unreserve()``
+after ``glEndQuery``, since GL runs one timer query at a time.
+
+The three forms draw the frame of the pre-pass of :ref:`depth-prepass`, so the limit stated there applies: a world with
+coplanar surfaces shows other geometry with the pre-pass on, and the picture changes at each trial. The choice is
+``passes.trialchoice.TrialChoice``, which takes the arms, the schedule and the readings and names no GL.
+
+.. _vertex-lit:
+
+Lighting at the Vertices
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+A draw of small faces spends its fragment time in the light loop: a leaf card of four vertices covers hundreds of fragments, and a
+building's distant triangles are each under a pixel. The ``vertex-lit`` part of the lit program evaluates the diffuse term of every
+light, the image-based diffuse term and the shadow-map reads in the vertex stage, and the fragment stage interpolates the result. The base colour
+texture, the alpha test, the emissive term, the baked occlusion and the fog stay per fragment. The program has no specular lobe,
+no normal map and no metallic-roughness map, and a metal (``metallic`` of 1) has no diffuse term, so it draws black.
+
+Two settings choose the draws that take the part, and neither is on by default:
+
+- ``ContextDefinition.vertexLighting`` (``OPENGLCONTEXT_VERTEX_LIGHTING``): ``off``, ``cutouts`` for the shapes whose ``alphaMode`` is ``MASK``
+  (foliage cards, fences, grilles), or ``all`` for every opaque shape the part can draw. A draw that needs a lobe the part
+  does not have (clearcoat, sheen, transmission, texture layers, a planar reflection, a volume scatter or a probe grid) is lit by the pixel under
+  either rule.
+- ``PhysicalMaterial.lighting``: ``auto`` follows the context, ``vertex`` gives the material the part whatever the context says, and
+  ``pixel`` keeps the material per-pixel under every rule.
+
+The part reads the lights of the frame, their shadow maps (once per shadowed light, at the vertex nudged toward the light, so that a leaf
+lit from behind through ``diffuseTransmission`` is shadowed by what is behind it) and the scene's environment, and nothing that is
+placed by position: it does not read zones, lightmaps, light grids or probe grids. A frame that has environment zones or a probe grid
+leaves the ``cutouts`` and ``all`` rules to the pixel; ``lighting='vertex'`` on a material still applies. The part is for the GL
+passes; a context that draws with another API ignores it.
+
+A face large against the distance of a light or the texel of a shadow map loses its detail, since a light is read once a vertex and the values are
+interpolated: the soft edge of a shadow across a floor, or a point light near a wall, are drawn as a ramp between the vertices. The class is
+meant for faces of a few vertices that are small on the screen. Under multiview the program is the per-pixel one.
+
+``frame_bench.py ablate`` has ``vertex-lit-cutouts`` and ``vertex-lit-all`` (:doc:`guide/performance`) for the change in frame time.
+The forest demo's instanced vegetation layers draw with their own programs and are not part of this; the glTF materials of a tree
+a scene loads are.
+
+.. _shadow-reads:
+
+Shadow Read Order
+~~~~~~~~~~~~~~~~~
+
+The lit program reads a light's shadow map in the light walk, for the fragments the light reaches and faces (``lazy``), or it reads every
+shadow slot's map before the walk (``eager``). The frames are identical. The order changes how the driver schedules the fetches:
+with ``eager`` the reads of every slot are in flight together, and with ``lazy`` each light's reads wait for that light's attenuation and facing
+test but a fragment that no shadowed light reaches reads none.
+
+``ContextDefinition.shadowReads`` (``OPENGLCONTEXT_SHADOW_READS``) chooses: ``lazy``, ``eager`` or ``auto``, the default. ``auto`` is ``eager``
+on an NVIDIA or Intel driver and ``lazy`` elsewhere. The choice is compiled into the lit programs (``SHADOW_READS_EAGER``), so a change deletes them and they compile
+again on first use. A uniform that picks the order in one program doubles the GPU time of the lit pass on a Radeon 8060S, which is why the order is compiled in.
+``frame_bench.py ablate`` has ``eager-shadows`` and ``lazy-shadows`` (:doc:`guide/performance`).
+
+.. _opaque-depth:
+
+Opaque Depth Copy
+-----------------
+
+Volumes and order-independent transparency read the opaque scene's depth as a texture. ``mode.opaqueDepth()`` makes
+the copy once for each transparent phase, with a depth blit from the bound framebuffer into a texture of the depth's own
+format (``DEPTH24``, ``DEPTH24_STENCIL8`` or ``DEPTH32_FLOAT``, read from the framebuffer's attachment). The blit runs
+on the GPU and the CPU waits for nothing. A depth whose format no texture holds is copied with ``glCopyTexSubImage2D``
+into a ``DEPTH24`` texture. ``ContextDefinition.opaqueDepthBlit`` (``OPENGLCONTEXT_OPAQUE_DEPTH_BLIT``, on) switches
+the blit; ``scripts/frame_bench.py ablate --ablations opaque-depth-copy`` measures the copy path against it.
 
 .. _upload-budget:
 
@@ -436,7 +541,7 @@ Pooled Static Meshes
 With ``ContextDefinition.meshPool`` (``OPENGLCONTEXT_MESH_POOL``, off by
 default) a mesh that never changes is marked ``static`` (``PBRMesh.static``; the tile
 loader sets it on each tile's meshes, with ``unique``, since no other node
-repeats a tile's mesh and its arrays need not be read to look for a copy). A
+repeats a tile's mesh and its arrays need not be read to look for a copy). ``GLTFScene.mark_static()`` sets it on the rigid meshes of a loaded model (:ref:`gltf-mark-static`). A
 static indexed triangle mesh with no skin, no morph targets and no attributes
 of its own to name has its vertices and indices placed in a ``MeshPool``
 (:mod:`OpenGLContext.scenegraph.meshpool`): large buffers behind one vertex
@@ -503,7 +608,9 @@ Four things in a frame use it:
   table and the packed array of its material blocks, the optional parts of the lit program its members need),
   and answers the same groups again while the shapes, their states, the instance minimum, the winding of each
   record and the scope of each record are the same. A state that moved for another shape's sake finds the
-  states of this one unchanged and keeps the grouping.
+  states of this one unchanged and keeps the grouping. The order the groups and the shapes batching leaves
+  alone are drawn in (the blend and depth modes of each, then the lit program each needs) is kept with the
+  grouping while the program variants are the same, so a frame of the same shapes orders nothing.
 - The walk of the scene. Each renderable path keeps its entry (matrices, volume, corners, drawing) while its
   matrix is the object the transform cache handed over before, its state is the one it was made from and its
   volume answers the same corners. While ``generation()`` is the value the walk was made at, only a path whose
@@ -511,9 +618,11 @@ Four things in a frame use it:
   shape, a geometry drawn from an origin of its own), is asked again, and the paths are compared by identity of
   two lists. A shape's state that is cleared moves ``generation()`` and is named by
   ``shapestate.changed_since()``, so the next walk asks the paths of the shapes named, as well as the paths
-  that moved. Any other change to ``generation()`` (a bounding volume that is cleared, any field set on a box
-  volume, a material changed in place (``factorsChanged()``), a material block invalidated, the environment)
-  names no shape, and the next walk asks every path once. A scene where one shape moved makes one entry
+  that moved. Any other change to ``generation()`` (the bounding volume of a shape or a geometry that is cleared, any field set on a box
+  volume of one, a material changed in place (``factorsChanged()``), a material block invalidated, the environment)
+  names no shape, and the next walk asks every path once. The bounding volume of a grouping node (a Transform, a Group) is not
+  one of these: nothing a frame holds is read from it, so an animated Transform, and the camera node of an animated glTF among them, moves the paths under it
+  through their matrices and leaves ``generation()`` where it was. A scene where one shape moved makes one entry
   again, a scene where one shape's texture transform is set every frame asks that shape's path and the paths
   that move, and a scene where nothing moved answers the table of the frame before.
 - What the table holds of its nodes. Whether every node is a shape or a neutral node, and which are neutral,
@@ -703,10 +812,12 @@ the level of detail of the quadrics in a run is worked out in one NumPy call fro
 The shapes drawn this way are those whose geometry says it is one draw of a mesh (``meshDraw(mode)``:
 ``PBRMesh``, the nodes that draw through ``MeshDrawn`` and ``LevelledMesh``, and the swept geometry), with no
 texture layers, generated texture coordinates, wave or skin, and whose appearance brings no program and
-names no blend or depth mode, in a frame with nothing to say for each shape: no picking, zones, scoped lights,
+names no blend or depth mode, in a frame with nothing to say for each shape: no picking, scoped lights,
 local fog, clip planes, baked light grid, views drawn together or tessellated patches,
 and time left in the frame's upload budget. Every other shape, and every shape of a frame that has any of
-those, is drawn through ``Shape.Render``. The first shape each lit program draws in a run is set up as a
+those, is drawn through ``Shape.Render``. A frame with :doc:`zones <zones>` draws from records: the pass
+gives each shape the zones that reach it (``applyZones``) after the program's first shape of the run has set
+them, as ``Shape.Render`` does. The first shape each lit program draws in a run is set up as a
 shape through ``Shape.Render`` is, which leaves the program holding what a frame with nothing per shape needs
 of it.
 
@@ -714,6 +825,14 @@ A frame with planar reflections (a mirror, water) draws its shapes from records 
 mirror view. A shape that reads a reflection (the mirror itself, ``ReflectionsMixin.reflectionLookupOf``) is drawn through
 ``Shape.Render``, which sets the lookup it reads. Before each shape drawn from a record the pass sets none where a mirror
 drawn before it left one set.
+
+``plan_run`` decides, for each shape of a run, which record it is drawn from. A run of the same shapes in the same order, facing the same way
+(the sign of the placement's determinant), at the same levels of detail, under the same program variants and state of the shapes
+(``shapestate.generation``, the environment stamp, the material pool, the frame's time for GL objects) is answered with the plan the run
+before it was made: the cost is a comparison of the shapes and their placements, and none of the shapes is asked for its record. A plan
+made while a shape waits (a texture still loading, a draw not made for want of time) or in a frame that reads planar reflections is not kept.
+The pass keeps one plan for the opaque run and one for the run of the transparent shapes that draw themselves, refers to the shapes weakly, and
+drops them with the pass's resources.
 
 A shape whose geometry draws itself and that has no record of its own is set up from its record (``ShapeDrawMixin.configure_look``) and then
 draws through its geometry.
@@ -768,6 +887,79 @@ GPU wait than binding a buffer for each, because a uniform set for each draw cos
 with an ``Appearance`` each waits the same with the pool on and off. The pool is off for that reason; it serves a driver
 where a buffer bind costs more than a uniform set.
 
+.. _draw-runs:
+
+Draw runs
+~~~~~~~~~
+
+With ``ContextDefinition.drawRuns`` (``OPENGLCONTEXT_DRAW_RUNS``, on by default) the opaque lit pass draws neighbouring
+meshes of a pool with one ``glMultiDrawElementsBaseVertex`` call. It acts where ``meshPool`` is on, and ``materialPool``
+lets a run span materials. The driver needs ``GL_ARB_shader_draw_parameters`` (GL 4.6 core), the ``multi_draw`` and
+``base_vertex`` capabilities and a combined texture unit count above 42; without them the pass draws one shape at a time.
+
+Two shapes are in one run when the lit program is set up for them alike: the same ``DrawState``, the same textures on the
+same units, the same program variant, the same pool, the same ``solid`` flag and winding, the same material page, and the
+same zones and light scope. The modelview matrix, the modelview of the frame before and the material index of every draw
+of the frame are written once into a texel buffer on unit 42 (nine ``RGBA32F`` texels a draw, :mod:`OpenGLContext.passes.drawruns`),
+and the vertex shader reads its draw's record by ``gl_DrawIDARB``. The normal matrix and the eye in model space are derived in
+the vertex shader, as for an instanced group. A run holds at most 2048 draws. What two neighbours must share is worked out
+once for a shape's plan (``Planned.run``), and the runs of a frame are kept while the sequence of those keys, with the zones
+that reach each shape, is the sequence of the frame before.
+
+The groups of a frame that has motion in its G-buffer ask the motion history where their members stood a frame ago together
+(``prepareGroupMotion``), not group by group.
+
+A frame is drawn one shape at a time where it picks, has scoped lights, local fog, clip planes, a baked light grid,
+culled faces or texture projectors, draws several views together or tessellated patches, has spent its upload budget, or
+runs temporal visibility. The mirrors of a frame with planar reflections are drawn through ``Shape.Render`` as before.
+``drawRuns=False`` draws every frame that way.
+
+A run costs about what one draw costs, so the saving is in the number of groups of draws that share their texture binds and
+program state, not in the number of draws. On a Radeon 8060S at 3840 by 2160, three scenes of 385 to 688 shapes went from 486, 340
+and 362 draws to 177, 129 and 158, and from 14.7, 10.2 and 17.3 ms of ``OnDraw`` to 13.7, 9.6 and 15.2; two scenes of 85 and 41 shapes
+read 0.15 ms slower. ``meshPool`` and ``materialPool`` are off by default, and an application sets both to have runs.
+
+.. _instance-runs:
+
+Instance runs
+~~~~~~~~~~~~~
+
+Neighbouring instanced groups are drawn with one ``glMultiDrawElementsIndirect`` call when ``drawRuns`` and ``meshPool`` are on
+and the driver has ``multi_draw_indirect`` (GL 4.3). A group is one mesh drawn once for each of its members, and a scene of many
+props has many groups of a few members each; each group sets its textures, material array, motion and instance buffers however few
+members it has. Groups that set the same state are a run and set it once.
+
+Groups are in one run when their meshes are static ``PBRMesh`` nodes in one mesh pool (:meth:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh.instance_slot`),
+with the same textures and pass state (``InstanceGroup.key``), the same program variant, the same ``solid`` flag and the same
+winding, the same zones reaching them and the same scoped lights off, and the run's materials are no more than 73
+(``MAX_INSTANCE_MATERIALS``), the size of the material-array UBO. A frame with local fog, clip planes, view copies or picking
+draws its groups one at a time, as does a group whose mesh is
+skinned, waved, in no pool or in another one, or one with generated texture coordinates.
+
+The instances of the groups of a run are packed one after another in one buffer and each command of the call names one group's
+mesh in the pool, how many instances it draws and where in the buffer they begin (``baseInstance``). The per-instance
+attributes advance from that base on their own, and the vertex shader adds ``gl_BaseInstanceARB`` to the index it reads the previous
+modelview with (``PBR_DRAW_RECORDS``). The materials of the groups are one array, each group's after those before it. The
+buffers (:class:`~OpenGLContext.passes.instanceruns.RunBuffers`) are written where what they hold differs from the frame before.
+
+The first group of a run sets the state, from its appearance and the first member's modelview. Where a run's draw fails the pass
+reports it, draws the run's groups one at a time and does not draw runs again.
+
+.. _depth-runs:
+
+Shadow depth runs
+~~~~~~~~~~~~~~~~~
+
+The depth pass of a shadow map draws the casters that are in a mesh pool the same way: the casters of one pool are one
+``glMultiDrawElementsBaseVertex`` call, and the position-only depth program reads each draw's light-space modelview from
+the draw records by ``gl_DrawIDARB`` (``shadow_depth.vert``, :mod:`OpenGLContext.passes.depthruns`). The same ``drawRuns``
+switch and driver requirements apply, and at least four casters are in pools before it is used. A caster that is
+skinned, moved as water, in no pool or an instanced group is drawn as before, as is every caster of a pass with clip
+planes, view copies or a stereo pair.
+
+The depth pass of a moving camera draws every caster in view for each cascade it renders, so it is where a walking
+player's frame spends its time in shadows; a still camera reuses its shadow maps.
+
 .. _draw-cost:
 
 Work per Shape
@@ -800,6 +992,28 @@ No ``import`` statement runs for each shape. A program that imports PySide6 has 
 Python code of PySide6's, 5 calls for each, so a statement in a function a shape runs adds that to every shape of a
 frame; the modules the shape's draw path uses are imported where the module is. The calls of the import machinery are
 left out of the counts above, and ``test_a_shape_runs_no_import_statement_in_a_frame`` counts the statements.
+
+.. _light-cost:
+
+Work per Light
+--------------
+
+A scene's lights are held in a ``LightTable`` (``passes/lighttable.py``), which answers the same ``LightSet`` for as long
+as no light is added, removed, switched on or off or has a field outside the value fields set on it. A frame whose lights
+did not change costs 2 microseconds for 1000 lights and for 4000: the pass names the generation of its paths, and the table
+reads a flag, the generation and a holder that vrml's cache clears when the matrix of any light's path is cleared.
+
+The set holds what each light shades with (``values``), where it is (``places``) and how strongly it shines
+(``strengths``). Setting ``color``, ``intensity``, ``ambientIntensity``, ``location``, ``direction``, ``attenuation``,
+``radius``, ``beamWidth`` or ``cutOffAngle`` of a light, or moving a transform above it, reads that light's row again and
+counts the set's ``revision`` up; ``changes_since(revision)`` names the rows. The light listing (:ref:`many-lights`)
+rewrites those rows, uploads the records it rewrote, and makes its grid again only where a light moved or its reach
+changed. A flicker costs 13 microseconds a light, 1.3 ms for 100 lamps whatever the number of lights, and draws no shadow map
+again. ``tests/unit/test_light_table.py``, ``tests/unit/test_light_listing.py`` and ``tests/unit/test_many_lights_gl.py`` hold
+the rows read, the rows written and the picture a flicker leaves.
+
+The same holds for the shadow casters (a pool made from the walk's ``casts`` column, kept while the candidates are the same
+list) and for ``MotionHistory`` (rows found by one lookup for each shape).
 
 .. _temporal-visibility:
 
@@ -982,7 +1196,8 @@ divide the work:
   <zones>`.
 - ``bloom.py`` -- the HDR target and the glow composited from it.
 - ``transmission.py`` -- the backdrop capture for glass
-  (``KHR_materials_transmission``).
+  (``KHR_materials_transmission``), and the depth of the glass's back faces
+  its volume thickness is measured against.
 - ``volumepass.py`` -- the opaque depth copy, the X3D volume programs and
   their draw. See :ref:`x3d-volume-rendering`. ``volumemath.py`` holds what
   the GL and WebGPU passes share of the march (the box, the constants and the

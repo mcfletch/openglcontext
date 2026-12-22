@@ -330,6 +330,10 @@ class TestEyeLookAtCamera:
         assert [light.location for light in a.point_lights] == [
             (1.0, 2.0, 3.0), (-4.0, 5.0, 6.0)]
 
+    def test_mirrors_are_named_by_material_and_accumulate(self):
+        assert view.parse_args(['m.glb']).mirrors == ()
+        assert view.parse_args(['m.glb', '--mirror', 'Mirror', '--mirror=FireplaceGlass']).mirrors == ('Mirror', 'FireplaceGlass')
+
     def test_no_point_lights_by_default(self):
         assert view.parse_args(['m.glb']).point_lights == ()
 

@@ -20,8 +20,53 @@ from collections.abc import Iterator
 
 import pytest
 
+try:
+    # wgpu makes its logger of its own class and asserts that it did, so a test that names the 'wgpu' logger first (caplog, getLogger)
+    # makes every later import of wgpu in that process fail.  Its native backend is imported here as well: pytester restores
+    # sys.modules as a test ends, and a backend first imported inside such a test would be imported again with a second ffi.
+    import wgpu  # noqa: F401 -- imported for the logger it makes
+    import wgpu.backends.wgpu_native  # noqa: F401 -- imported once, for the process
+except ImportError:
+    pass
+
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import ibl, pbrpass, quality, shadersource, shadowcaps
+
+
+@pytest.fixture(scope='session', autouse=True)
+def session_generated_cache(tmp_path_factory) -> Iterator[None]:
+    """Point the generated-data cache at a directory of the session's own.
+
+    ``OpenGLContext.diskcache`` keeps what a function generated, and the Vulkan
+    devices the module-scoped fixtures make keep their compiled pipelines, in
+    the user's cache directory. A test that reached it there would read an
+    earlier run's entry, and would leave its own in the account running the suite.
+    The GL and Vulkan drivers' shader caches are named where they already are
+    (:func:`OpenGLContext.testing.gl_env.driver_caches`) before the directory moves.
+    """
+    from OpenGLContext import diskcache
+    from OpenGLContext.testing import gl_env
+
+    directory = str(tmp_path_factory.mktemp('cache'))
+    with pytest.MonkeyPatch.context() as patch:
+        # The drivers' shader caches stay the machine's: what a driver compiled does not change what it draws.
+        for name, value in gl_env.driver_caches().items():
+            patch.setenv(name, value)
+        patch.setenv('XDG_CACHE_HOME', directory)
+        patch.setenv('LOCALAPPDATA', directory)
+        patch.setattr(diskcache, '_DEFAULTS', {})
+        yield
+
+
+@pytest.fixture(autouse=True)
+def private_generated_cache(tmp_path, monkeypatch, session_generated_cache) -> Iterator[None]:
+    """Give each test a generated-data cache of its own, empty when it starts."""
+    from OpenGLContext import diskcache
+
+    monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path / 'cache'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'cache'))
+    monkeypatch.setattr(diskcache, '_DEFAULTS', {})
+    yield
 
 
 @pytest.fixture(autouse=True)
@@ -86,6 +131,22 @@ def render_scene(monkeypatch):
     from tests.unit import glrender  # noqa: PLC0415 skips without glfw
 
     yield from glrender.render_scene_factory(monkeypatch)
+
+
+@pytest.fixture
+def built_at_once(monkeypatch):
+    """The Vulkan and WebGPU pass makes the shapes and the ray scene of a context in its first frame.
+
+    The pass builds in slices of wall-clock time (``webgpupass.LOADING_SECONDS``, ``STATIC_SECONDS``, and ``webgpurays``' ``BUILD_SECONDS`` and ``LOADING_BUILD_SECONDS``), so how many
+    frames are drawn before the scene is whole depends on the load of the machine.  A picture that settles over frames after the scene is whole
+    (the bounce light of ``rayTracedGI``) is not the same picture for every number of frames before it, so a test that measures one builds
+    at once and draws the same frames on every run.
+    """
+    from OpenGLContext.passes import webgpupass, webgpurays  # noqa: PLC0415 kept with its use
+
+    for module, name in ((webgpupass, 'LOADING_SECONDS'), (webgpupass, 'STATIC_SECONDS'), (webgpupass, 'STATIC_BUSY_SECONDS'),
+                         (webgpurays, 'BUILD_SECONDS'), (webgpurays, 'LOADING_BUILD_SECONDS')):
+        monkeypatch.setattr(module, name, 1e9)
 
 
 @pytest.fixture

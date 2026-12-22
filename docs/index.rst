@@ -134,6 +134,9 @@ Features
     stone and brushed metals made with NumPy, and geometry that wears them by
     the metre
 
+  - :doc:`Facades and rooms <facades>`: building faces as geometry with depth, a
+    lit room behind each lit window, balconies, fire escapes and roof plant
+
   - :ref:`HDR backgrounds <environment-lighting>`: a Radiance ``.hdr`` or
     OpenEXR ``.exr`` panorama drawn as the sky, tone-mapped with the scene and reflected by
     metallic surfaces
@@ -151,6 +154,9 @@ Features
     dominant direction so normal maps still respond to it
   - :doc:`Light-probe grids <probegrid>`: a box of baked probes that lights
     what moves, with visibility so a probe behind a wall adds nothing
+
+  - :doc:`Weather <weather>`: wet surfaces, puddles that mirror and rain lit by the
+    scene, from one node, on the Vulkan and WebGPU renderers
 
   - :doc:`Zones <zones>`: regions of a scene with their own image-based light,
     lamps that light only their room, local ambience and reverb, visibility
@@ -213,6 +219,10 @@ Features
 
   - :doc:`Content packs <contentpacks>`: levels and art an application
     downloads after it is installed
+
+  - :doc:`Cached generated data <diskcache>`: textures, skies and meshes a
+    program makes with NumPy, read back from the user's cache directory on
+    later runs
 
   - :doc:`GLinting Steel <glisteel>` and its :doc:`track editor
     <glisteel-editor>`, a racing game that uses all of the above
@@ -324,6 +334,7 @@ Documentation
    renderpasses
    pbr
    surfaces
+   facades
    ubershader
    glslversions
    shadows
@@ -336,8 +347,30 @@ Documentation
    particles
    profiles
    rendering-apis
+   vulkan
    renderapi
    adding-a-graphics-api
+
+.. toctree::
+   :maxdepth: 2
+   :caption: Rendering guide
+
+   guide/index
+   guide/frame
+   guide/geometry
+   guide/lighting
+   guide/reflections
+   guide/global-illumination
+   guide/media
+   guide/ray-scene
+   guide/temporal
+   guide/post
+   guide/animation
+   guide/performance
+   guide/new-pass
+   guide/simplifications
+   guide/glossary
+   guide/bibliography
 
 .. toctree::
    :maxdepth: 2
@@ -363,11 +396,13 @@ Documentation
    zones
    zones-internals
    probegrid
+   weather
    water
    roads
    baking
    osmcity
    contentpacks
+   diskcache
    untrusted
 
 .. toctree::

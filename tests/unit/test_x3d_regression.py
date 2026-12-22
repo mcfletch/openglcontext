@@ -169,8 +169,9 @@ def test_a_run_renders_records_blesses_and_reports(monkeypatch, tmp_path):
     report = str(tmp_path / 'report.html')
     arguments = ['--corpus', root, '--baseline-root', baselines, '--out-dir', out_dir,
                  '--report', report, '--size', '32x24', '--jobs', '2', '--reference', 'web3d']
-    assert R.main(arguments) == 0
+    assert R.main(arguments) == 1                    # nothing to hold the renders to
     assert not os.path.exists(baselines)
+    assert R.main(arguments + ['--first-run']) == 0
     assert R.main(arguments + ['--bless']) == 0
     assert sorted(os.listdir(baselines)) == [
         'ConformanceNist.Geometry.Box.a.json', 'ConformanceNist.Geometry.Box.a.png',
@@ -241,7 +242,7 @@ def test_only_the_documents_drawn_are_counted(monkeypatch, tmp_path):
     arguments = ['--corpus', root, '--baseline-root', baselines,
                  '--out-dir', str(tmp_path / 'renders'), '--report', str(tmp_path / 'r.html'),
                  '--size', '32x24', '--reference', 'web3d']
-    assert R.main(arguments) == 0
+    assert R.main(arguments + ['--first-run']) == 0
     assert R.main(arguments + ['--bless']) == 0
     Image.new('RGB', (32, 24), (0, 0, 200)).save(
         os.path.join(baselines, 'ConformanceNist.Geometry.Box.b.png'))
@@ -541,7 +542,7 @@ class TestTheSamples:
         out_dir = str(tmp_path / 'renders')
         status = R.main(['--samples', directory, '--baseline-root', str(tmp_path / 'b'),
                          '--out-dir', out_dir, '--report', str(tmp_path / 'r.html'),
-                         '--size', '32x24', '--frames', '8'])
+                         '--size', '32x24', '--frames', '8', '--first-run'])
         assert status == 0
         assert drawn == {'Samples/Box': 8, 'Samples/TimeSensor': 59}
         with open(os.path.join(out_dir, 'Samples.TimeSensor.json')) as stream:

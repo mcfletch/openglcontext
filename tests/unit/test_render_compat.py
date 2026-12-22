@@ -555,7 +555,7 @@ class TestDrawing:
     def test_two_component_positions_draw_in_the_plane(self, canvas):
         canvas.set_color(1.0, 0.5, 0.0)
         canvas.draw_immediate(Primitive.QUADS, ((-1, -1), (1, -1), (1, 1), (-1, 1)))
-        assert pixel(8, 8) == (255, 128, 0)
+        assert pixel(8, 8) == pytest.approx((255, 128, 0), abs=1)  # a half is rounded either way
 
     def test_a_display_list_can_draw_as_it_is_compiled(self, canvas):
         name = canvas.create_list()

@@ -7,6 +7,7 @@ what the driver holds go through ``backend.resource_kit.api``, the binding the b
 import numpy as np
 import pytest
 
+from OpenGLContext import renderoptions
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import blocks, programs
 from OpenGLContext.render.device import BufferUsage, ProgramDescription, ShaderStage, ShaderStageSource
@@ -129,14 +130,17 @@ class TestErrors:
         assert 'missing' in numbers[4]
 
     def test_a_link_error_is_a_link_error(self, backend, api):
-        vertex = '#version 330 core\nout vec3 carried;\nvoid main() { carried = vec3(1.0); gl_Position = vec4(1.0); }\n'
-        fragment = '#version 330 core\nin vec4 carried;\nout vec4 colour;\nvoid main() { colour = carried; }\n'
+        # A function declared and never defined compiles, and every driver refuses it at the link
+        fragment = '#version 330 core\nfloat missing();\nout vec4 colour;\nvoid main() { colour = vec4(missing()); }\n'
         with pytest.raises(ProgramError) as caught:
-            backend.create_program(description(vertex, fragment))
+            backend.create_program(description(fragment=fragment))
         assert caught.value.stage == 'link'
         assert caught.value.log
 
-    def test_a_stage_the_driver_refuses_leaves_no_error_behind(self, backend, api):
+    def test_a_stage_the_driver_refuses_leaves_no_error_behind(self, backend, api, monkeypatch):
+        # Compiled, not linked from a program binary an earlier test kept.
+        monkeypatch.setenv('OPENGLCONTEXT_PROGRAM_CACHE', '0')
+        renderoptions.reset_env_cache()
         pending = [0x0500, 0x0500, 0]
         real = (api.glCreateShader, api.glGetError)
         api.glCreateShader = lambda kind: 0
@@ -242,28 +246,26 @@ class TestValidating:
         program.validate()
         assert api.glGetProgramiv(program.id, api.GL_VALIDATE_STATUS)
 
-    def test_a_program_with_samplers_of_two_kinds_on_one_unit_fails_validation(self, backend):
-        fragment = """#version 330 core
-out vec4 colour;
-uniform sampler2D flat_image;
-uniform samplerCube cube_image;
-void main() { colour = texture(flat_image, vec2(0.5)) + texture(cube_image, vec3(0.5)); }
-"""
-        program = backend.create_program(description(fragment=fragment))
+    @pytest.fixture
+    def refusing(self, api, monkeypatch):
+        """A driver that answers every validation with a refusal; which states one refuses is its own choice."""
+        real = api.glGetProgramiv
+
+        def answer(program, name, *args):
+            return 0 if name == api.GL_VALIDATE_STATUS else real(program, name, *args)
+
+        monkeypatch.setattr(api, 'glGetProgramiv', answer)
+
+    def test_a_program_the_driver_refuses_fails_validation(self, backend, refusing):
+        program = backend.create_program(description())
         program.use()
         with pytest.raises(ProgramError) as caught:
             program.validate()
         assert caught.value.stage == 'validate'
 
-    def test_validate_at_creation_raises_the_same_error(self, backend):
-        fragment = """#version 330 core
-out vec4 colour;
-uniform sampler2D flat_image;
-uniform samplerCube cube_image;
-void main() { colour = texture(flat_image, vec2(0.5)) + texture(cube_image, vec3(0.5)); }
-"""
+    def test_validate_at_creation_raises_the_same_error(self, backend, refusing):
         with pytest.raises(ProgramError, match='validate'):
-            backend.create_program(description(fragment=fragment), validate=True)
+            backend.create_program(description(), validate=True)
 
 
 class TestUsing:

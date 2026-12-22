@@ -4,6 +4,7 @@ No GL. Analytic radiance functions have a known irradiance (Ramamoorthi and Hanr
 and the cube projection is held to them.
 """
 import math
+import os
 
 import numpy as np
 import pytest
@@ -247,6 +248,19 @@ def test_coverage_is_one_inside_the_box_and_eases_to_nought_one_spacing_outside_
     assert grid.coverage(np.array([[4.0, 0.0, 0.0], [9.0, 9.0, 9.0]])) == pytest.approx([0.0, 0.0])
 
 
+def test_a_margin_lights_fully_past_the_outermost_probes_and_fades_beyond_it():
+    grid = probegrid.ProbeLayout((0.0, 0.0, 0.0), (4.0, 4.0, 4.0), (3, 3, 3), margin=1.0)
+    assert grid.box_minimum == pytest.approx((-3.0, -3.0, -3.0)) and grid.box_maximum == pytest.approx((3.0, 3.0, 3.0))
+    assert grid.minimum == pytest.approx((-2.0, -2.0, -2.0)), 'the probes stay where the size puts them'
+    assert grid.coverage(np.array([[3.0, 3.0, 3.0], [4.0, 0.0, 0.0]])) == pytest.approx([1.0, 0.5])
+
+
+def test_a_negative_or_unbounded_margin_is_refused():
+    for margin in (-1.0, float('inf'), float('nan')):
+        with pytest.raises(ValueError):
+            probegrid.ProbeLayout((0.0, 0.0, 0.0), (4.0, 4.0, 4.0), (3, 3, 3), margin=margin)
+
+
 def test_a_single_probe_fades_over_half_its_box():
     grid = layout(counts=(1, 1, 1), size=(2.0, 2.0, 2.0), center=(0.0, 0.0, 0.0))
     assert grid.fade == pytest.approx(1.0)
@@ -334,6 +348,27 @@ def test_projecting_a_distance_cube_gives_the_distance_to_a_sphere_and_a_nearer_
     away = probegrid.visibility_lookup(probegrid.visibility_tile(wall), np.array([[-1.0, 0.0, 0.0]]))
     assert towards[0, 0] < 4.0
     assert away[0, 0] > 30.0
+
+
+def test_the_weights_of_a_cube_size_are_made_once_and_cannot_be_written():
+    first = probegrid.visibility_weights(16)
+    assert probegrid.visibility_weights(16) is first
+    assert probegrid.visibility_weights(8) is not first
+    assert first.shape == (36, 6 * 16 * 16)
+    with pytest.raises(ValueError):
+        first[0, 0] = 1.0
+
+
+def test_projecting_with_the_kept_weights_matches_projecting_from_the_directions():
+    rng = np.random.default_rng(3)
+    distances = rng.uniform(0.5, 20.0, size=(6, 16, 16))
+    directions = probegrid.cube_directions(16).reshape(-1, 3)
+    angles = np.broadcast_to(probegrid.texel_solid_angles(16), (6, 16, 16)).reshape(-1)
+    tile = probegrid._tile_directions().reshape(-1, 3)
+    weights = np.maximum(tile @ directions.T, 0.0) ** 50.0 * angles
+    flat = distances.reshape(-1)
+    expected = np.stack([weights @ flat / weights.sum(axis=1), weights @ (flat * flat) / weights.sum(axis=1)], axis=-1)
+    assert probegrid.project_visibility(distances) == pytest.approx(expected.reshape(6, 6, 2), rel=1e-12)
 
 
 # Sampling the whole grid -----------------------------------------------------------------------------
@@ -568,6 +603,45 @@ def test_baking_a_capture_refuses_arrays_of_different_sizes():
         probegrid.bake_capture(np.zeros((6, 8, 8, 3)), np.zeros((6, 16, 16)))
 
 
+# What a capture's size fixes -------------------------------------------------------------------------
+
+def reference_projection(radiance, distances):
+    """The coefficients and the visibility record of a cube by their definitions, texel by texel."""
+    size = distances.shape[1]
+    directions = np.stack([imagebasedlight.face_directions(face, size) for face in range(6)])
+    angles = probegrid.texel_solid_angles(size)
+    coefficients = np.zeros((9, 3))
+    for face in range(6):
+        coefficients += np.einsum('rci,rcn->in', probegrid.sh_basis(directions[face]) * angles[..., None], radiance[face])
+    tile = probegrid._tile_directions().reshape(-1, 3)
+    weights = np.maximum(tile @ directions.reshape(-1, 3).T, 0.0) ** 50.0 * np.tile(angles.reshape(-1), 6)
+    flat = distances.reshape(-1)
+    mean = (weights @ flat) / weights.sum(axis=1)
+    second = (weights @ (flat * flat)) / weights.sum(axis=1)
+    return coefficients, np.stack([mean, second], axis=-1).reshape(6, 6, 2)
+
+
+def test_a_capture_projects_to_what_its_definition_gives():
+    rng = np.random.default_rng(5)
+    radiance = rng.uniform(0.0, 4.0, (6, 16, 16, 3))
+    distances = rng.uniform(0.5, 9.0, (6, 16, 16))
+    coefficients, record = reference_projection(radiance, distances)
+    assert probegrid.project_cube(radiance) == pytest.approx(coefficients, rel=1e-9, abs=1e-12)
+    assert probegrid.project_visibility(distances) == pytest.approx(record, rel=1e-9, abs=1e-12)
+
+
+def test_a_second_capture_of_a_size_makes_none_of_what_the_size_fixes(monkeypatch):
+    """The directions, solid angles and weights of a cube depend on its size alone, so a probe after the first of its size only reads them."""
+    radiance, distances = np.ones((6, 16, 16, 3)), np.full((6, 16, 16), 2.0)
+    probegrid.bake_capture(radiance, distances)
+    made = []
+    for owner, name in ((imagebasedlight, 'face_directions'), (probegrid, 'texel_solid_angles'), (probegrid, '_tile_directions')):
+        held = getattr(owner, name)
+        monkeypatch.setattr(owner, name, lambda *args, _held=held, _name=name, **named: made.append(_name) or _held(*args, **named))
+    probegrid.bake_capture(radiance, distances)
+    assert made == []
+
+
 # Probe normalisation ----------------------------------------------------------------------------------
 
 def test_a_grid_as_bright_as_the_probe_or_brighter_leaves_the_reflection_alone():
@@ -592,6 +666,14 @@ def test_coverage_eases_the_factor_in():
     probe, dark = np.ones(3), np.zeros(3)
     assert probegrid.specular_normalisation(dark, probe, 0.0) == pytest.approx(1.0)
     assert probegrid.specular_normalisation(dark, probe, 0.25) == pytest.approx(0.75)
+
+
+def test_the_light_of_local_lights_counts_with_the_grids():
+    probe, dark = np.ones(3), np.full(3, 0.25)
+    assert probegrid.specular_normalisation(dark, probe, direct=np.full(3, 0.5)) == pytest.approx(0.75)
+    assert probegrid.specular_normalisation(dark, probe, direct=np.full(3, 2.0)) == pytest.approx(1.0)
+    many = probegrid.specular_normalisation(np.zeros((2, 3)), np.ones((2, 3)), direct=np.array([[0.1] * 3, [0.4] * 3]))
+    assert many == pytest.approx([0.1, 0.4])
 
 
 def test_a_probe_with_no_light_of_its_own_is_left_alone_and_many_rows_are_read_at_once():
@@ -636,3 +718,54 @@ def test_a_probe_in_a_closed_room_is_not_buried():
 def test_with_nothing_about_no_probe_is_buried():
     found = probegrid.buried_probes(np.zeros((2, 3)), np.zeros((0, 3, 3)), np.zeros((0, 3)), reach=20.0)
     assert found.tolist() == [False, False]
+
+
+def test_probes_counted_captured_are_not_wanted_until_they_age():
+    grid, plan = schedule(per_frame=3, max_age=4)
+    plan.captured([0, 1, 2])
+    assert plan.batch(camera=(0.1, 0.0, 0.0)) == [3, 4, 5]
+    plan.captured(range(6, 10))
+    assert plan.pending == 0
+
+
+SPINNING_CHECK = """
+import time
+
+import numpy as np
+
+from OpenGLContext.passes import probegrid
+
+faces = np.random.default_rng(1).random((6, 64, 64, 3), dtype='f4')
+distances = np.random.default_rng(2).random((6, 64, 64), dtype='f4') * 5.0
+probegrid.bake_capture(faces, distances)
+cpu, wall = time.process_time(), time.perf_counter()
+for _ in range(20):
+    probegrid.bake_capture(faces, distances)
+    time.sleep(0.05)
+print((time.process_time() - cpu) / (time.perf_counter() - wall))
+"""
+
+
+def test_a_capture_does_not_leave_threads_spinning_after_it():
+    """A matrix product of this size wakes the BLAS threads, which then spin and use a core each for as long as captures keep coming.
+
+    The process's CPU time is the measure, so it is taken in a process of its own: threads that earlier tests left running would count.
+    """
+    import subprocess
+    import sys
+    environment = dict(os.environ, PYTHONPATH=os.pathsep.join(entry for entry in sys.path if entry))
+    answer = subprocess.run([sys.executable, '-c', SPINNING_CHECK], capture_output=True, text=True, env=environment, check=True, timeout=120)
+    assert float(answer.stdout.split()[-1]) < 1.5
+
+
+def test_a_batch_may_be_cut_short_of_the_budget_and_never_to_nothing():
+    grid, plan = schedule(per_frame=3)
+    assert plan.batch(camera=(0.1, 0.0, 0.0), limit=1) == [0]
+    assert plan.batch(camera=(0.1, 0.0, 0.0), limit=0) == [1]
+    assert plan.batch(camera=(0.1, 0.0, 0.0), limit=9) == [2, 3, 4]
+
+
+def test_probes_never_captured_come_before_those_that_are_only_due_by_their_age():
+    grid, plan = schedule(per_frame=1, max_age=2)
+    first = [plan.batch(camera=(0.0, 0.0, 0.0))[0] for _ in range(10)]
+    assert first == list(range(10))

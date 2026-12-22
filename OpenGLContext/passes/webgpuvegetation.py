@@ -1,42 +1,44 @@
 """Instanced vegetation on WebGPU: tree meshes (``InstancedMeshLOD``), grass clumps (``InstancedClumps``) and cards (``InstancedBillboards``).
 
 Each node holds its instances as rows of six floats (x, y, z, yaw, scale, shade).  The set is uploaded once, when it is
-staged, as a storage buffer, and every draw of it first runs a compute pass (``shaders/vegetation_cull.wgsl``) that keeps the
+staged, as a storage buffer, and every draw of it first runs a compute pass (``shaders/slang/vegetation_cull.slang``) that keeps the
 instances whose box reaches into the view and the disc, packing them into a buffer of their own and counting them in an
 indirect draw command, which the render pass draws from.  A node is drawn more than once a frame (each part of the frame, each
 shadow map), and every draw has a visible buffer and a command of its own, so one draw's rows are not another's.  A node whose
 ``cull`` is False draws the whole set from the staged buffer without the pass.
 
-``shaders/vegetation.wgsl`` is ``veg_mesh``, ``veg_clump`` and ``veg_billboard`` of the GL layers, with the dithered
+``shaders/slang/vegetation.slang`` is ``veg_mesh``, ``veg_clump`` and ``veg_billboard`` of the GL layers, with the dithered
 cross-fades between levels of detail counted from the lower left of the target as ``gl_FragCoord`` is.  Only the near meshes
 cast shadows, as they do on GL: the same vertices placed by the light and the cutout of the atlas.  The meshes and the clumps write the
 G-buffer the screen-space passes read (the ``*_fragment_gbuffer`` entries); the cards do not.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any, Optional, cast
 
 import numpy as np
 
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import shadowmath, webgpugbuffer, webgpunodes, webgpuscene
-from OpenGLContext.passes.shadersource import wgsl_source
-from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
+from OpenGLContext.passes import webgpurays
+from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, RayProxies, UniformRing
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, ComputePassEncoder,
     ComputePipelineDescription, CullMode, DepthState, Device, FrontFace, Pipeline, RenderPassEncoder, SamplerBinding,
-    ShaderStages, SourceProgram, TextureBinding, TextureFormat, TextureUsage, VertexAttribute, VertexFormat,
+    ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage, VertexAttribute, VertexFormat,
     VertexLayout, VertexStep,
 )
+from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.scenegraph.instancedgl import INSTANCE_FLOATS, rgba_image
 from OpenGLContext.scenegraph.vegetation.base import LOD_FAR, LOD_NEAR
 
 __all__ = ['BillboardDrawer', 'ClumpDrawer', 'MeshDrawer']
 
-#: The bytes of ``Veg`` in ``vegetation.wgsl``: two matrices, eight vectors and the display.
+#: The bytes of ``Veg`` in ``vegetation.slang``: two matrices, eight vectors and the display.
 VEG_BYTES = 2 * 64 + 8 * 16 + webgpunodes.DISPLAY_BYTES
-#: The bytes of ``Cull`` in ``vegetation_cull.wgsl``: eight planes and four vectors.
+#: The bytes of ``Cull`` in ``vegetation_cull.slang``: eight planes and four vectors.
 CULL_BYTES = 8 * 16 + 3 * 16
 MAX_PLANES = 8
 #: The bytes of an indirect draw command: five 32-bit words.
@@ -78,32 +80,13 @@ SKY_AMBIENT = (0.5, 0.58, 0.66)
 GROUND_AMBIENT = (0.14, 0.16, 0.11)
 UP_WORLD = np.array([0.0, 1.0, 0.0])
 
-_SHADER: Optional[str] = None
-_CULL_SHADER: Optional[str] = None
-
-
-def shader_source() -> str:
-    """The WGSL of the layers, read once."""
-    global _SHADER
-    if _SHADER is None:
-        _SHADER = wgsl_source('layer_display.wgsl', 'octahedral.wgsl', '_layer_gbuffer_inc.wgsl', 'vegetation.wgsl')
-    return _SHADER
-
-
-def cull_source() -> str:
-    """The WGSL of the cull, read once."""
-    global _CULL_SHADER
-    if _CULL_SHADER is None:
-        _CULL_SHADER = wgsl_source('vegetation_cull.wgsl')
-    return _CULL_SHADER
-
 
 class _Culler:
     """The cull's pipeline and uniform blocks, which every set on a device shares."""
 
     def __init__(self, device: Device) -> None:
         self.device = device
-        self.pipeline = device.create_compute_pipeline(ComputePipelineDescription(SourceProgram.of(cull_source(), compute='cull_rows'), (_CULL_GROUP,)))
+        self.pipeline = device.create_compute_pipeline(ComputePipelineDescription(slang.module_program(device, 'vegetation_cull', compute='cull_rows'), (_CULL_GROUP,)))
         self.ring = UniformRing(device, CULL_BYTES)
 
     def block(self, planes: Optional[np.ndarray], disc: Optional[tuple[float, float, float]], extent: tuple[float, float, float],
@@ -202,6 +185,49 @@ class _Mesh:
         self.count = len(vertices) if indices is None else len(indices)
 
 
+class _Maps:
+    """The textures of a proxy's material, in the places of a draw's resources (the base colour map the first)."""
+
+    __slots__ = ('textures',)
+
+    def __init__(self, base: Texture) -> None:
+        self.textures: list[Optional[Texture]] = [base, None, None, None, None, None]
+
+
+class _Proxy:
+    """The triangles of a tree's part as the ray scene holds them: the arrays a :class:`~OpenGLContext.passes.webgpurays.FrameRays` reads, and the material rays read of them."""
+
+    __slots__ = ('__weakref__', 'arrays', 'hit_rows', 'material')
+
+    #: The alpha under which a ray passes through a tree's texture: the cutout of the layer's own shaders.
+    CUTOFF = 0.33
+
+    def __init__(self, parts: tuple[np.ndarray, ...], picture: '_Texture') -> None:
+        position, normal, uv, index = parts
+        self.arrays = SimpleNamespace(attributes={'POSITION': position, 'NORMAL': normal, 'TEXCOORD_0': uv}, indices=np.asarray(index, np.uint32))
+        self.hit_rows = None
+        factors = {'base_color': (1.0, 1.0, 1.0), 'emissive': (0.0, 0.0, 0.0), 'metallic': 0.0, 'roughness': 0.9}
+        tail = webgpuscene.object_tail(factors, 1.0, 1, False, alpha_cutoff=self.CUTOFF)
+        self.material = webgpurays.HitMaterial(tail, None, _Maps(picture.texture))
+
+
+def instance_worlds(rows: np.ndarray, path: np.ndarray) -> np.ndarray:
+    """The row-vector world matrices of the instances ``rows`` (x, y, z, yaw, scale, shade) of a node reached by the matrix ``path``.
+
+    An instance is turned about +Y by its yaw, scaled and moved to its base point, as ``instance_place`` of ``vegetation.slang`` does.
+    """
+    rows = np.asarray(rows, np.float64).reshape(-1, INSTANCE_FLOATS)
+    cos, sin, scale = np.cos(rows[:, 3]), np.sin(rows[:, 3]), rows[:, 4]
+    placed = np.zeros((len(rows), 4, 4), np.float64)
+    placed[:, 0, 0], placed[:, 0, 2] = cos * scale, -sin * scale
+    placed[:, 1, 1] = scale
+    placed[:, 2, 0], placed[:, 2, 2] = sin * scale, cos * scale
+    placed[:, 3, :3] = rows[:, :3]
+    placed[:, 3, 3] = 1.0
+    world: np.ndarray = placed @ np.asarray(path, np.float64)
+    return world
+
+
 class _Layer(NodeDrawer):
     """What the three vegetation nodes share: the uniform block, the pipelines and the draw of a set through the cull."""
 
@@ -259,7 +285,7 @@ class _Layer(NodeDrawer):
                 state = PipelineState(cull=CullMode.NONE, front_face=FrontFace(front_face),
                                       depth=webgpugbuffer.DEPTH if target.gbuffer else DepthState(True, CompareFunction.LESS))
             found = self._pipelines[key] = self.device.create_pipeline(pipelines.description(
-                state, shader=shader_source(), vertex_entry=vertex, fragment_entry=fragment, vertex_layouts=layouts,
+                state, program=slang.module_program(self.device, 'vegetation', vertex=vertex, fragment=fragment), vertex_layouts=layouts,
                 bind_groups=(_GROUP,), color_format=target.color_format, depth_format=target.depth_format,
                 extra_color_formats=target.extra_formats))
         return found
@@ -405,14 +431,21 @@ class MeshDrawer(_Layer):
         super().__init__(device, node, shared)
         self._generation = -1
         self._species: list[tuple[list[tuple[_Mesh, _Texture]], Optional[_Rows]]] = []
+        #: What rays meet of each species' parts, and the rows of the near set they are placed at.
+        self._proxies: list[list[_Proxy]] = []
+        self._near: dict[int, np.ndarray] = {}
+        self._proxied: Optional[tuple[tuple[int, bytes], RayProxies]] = None
         pictures: dict[str, _Texture] = {}
         for entry in node.species:
             parts = []
+            proxies = []
             for (position, normal, uv, index), path in node.species_parts(entry):
                 if path not in pictures:
                     pictures[path] = _Texture(device, path)
                 parts.append((_Mesh(device, np.concatenate([position, normal, uv], 1), index.astype(np.uint32)), pictures[path]))
+                proxies.append(_Proxy((position, normal, uv, index), pictures[path]))
             self._species.append((parts, None))
+            self._proxies.append(proxies)
 
     def sets(self) -> list[tuple[_Rows, list[tuple[_Mesh, _Texture]]]]:
         from OpenGLContext.scenegraph.vegetation.nearmesh import CROWN_RISE, CROWN_SPREAD
@@ -422,6 +455,7 @@ class MeshDrawer(_Layer):
             staged = node.staged
             if staged is not None:
                 self._generation = node.generation
+                self._near = dict(staged)
                 self._species = [
                     (parts, _Rows(self, staged[number], (CROWN_SPREAD, CROWN_RISE, 0.0), [(mesh.count, True) for mesh, _picture in parts])
                      if number in staged and len(staged[number]) else None)
@@ -430,4 +464,28 @@ class MeshDrawer(_Layer):
 
     def constants(self, block: np.ndarray) -> None:
         pass
+
+    def ray_proxies(self, path: Any) -> Optional[RayProxies]:
+        """The trees of the near set as meshes of the ray scene: each species' parts at each row, the same meshes the node draws.
+
+        What the ray scene holds changes with the near set, which the node stages as the camera moves, and with the matrix the node is reached by.
+        """
+        self.sets()
+        matrix = np.asarray(path.transformMatrix(), np.float64)
+        key = (self._generation, matrix.tobytes())
+        if self._proxied is None or self._proxied[0] != key:
+            near, proxies = self._near, self._proxies
+
+            def items() -> list[tuple[Any, np.ndarray, Any]]:
+                found: list[tuple[Any, np.ndarray, Any]] = []
+                for number, rows in near.items():
+                    if not len(rows):
+                        continue
+                    worlds = instance_worlds(rows, matrix).astype(np.float32)
+                    for proxy in proxies[number]:
+                        found.extend((proxy, world, proxy.material) for world in worlds)
+                return found
+
+            self._proxied = (key, RayProxies((self._generation, matrix.tobytes()), items))
+        return self._proxied[1]
 

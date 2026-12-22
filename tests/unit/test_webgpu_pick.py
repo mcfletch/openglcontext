@@ -144,7 +144,7 @@ class TestResolving:
                 return np.asarray(context._webgpuPass._projection)
 
         trimmed = projection()
-        monkeypatch.setattr(WebGPUPass, 'has_bounds', lambda self, shape: False)
+        monkeypatch.setattr(WebGPUPass, 'volume_of', lambda self, shape: None)
         untrimmed = projection()
         assert trimmed[2][2] == pytest.approx(-0.99414, abs=1e-4) and trimmed[3][2] == pytest.approx(-0.59824, abs=1e-4)
         assert untrimmed[2][2] < -1.0 and untrimmed[3][2] == pytest.approx(-0.6, abs=1e-3)

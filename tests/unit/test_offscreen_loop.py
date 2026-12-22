@@ -9,12 +9,18 @@ import types
 
 import pytest
 
-from OpenGLContext.windowsystem.egl import EGLWindowSystem
 from OpenGLContext.windowsystem.wgl import WGLWindowSystem
+
+try:
+    from OpenGLContext.windowsystem.egl import EGLWindowSystem
+except ImportError:  # the EGL bindings are absent on this platform; the WGL loop is still run
+    EGLWindowSystem = None
 
 
 class _Context:
     """The calls the loop makes of a context, in order"""
+
+    deferRedraw = False
 
     def __init__(self, frame_count=1, driven_frames=0):
         self.frameCount = frame_count
@@ -40,6 +46,7 @@ class _Context:
 
     def OnDraw(self, force=0):
         self.calls.append('draw')
+        self.deferred_in_draw = self.deferRedraw
 
     def closeJournals(self, reason):
         self.calls.append('closed:' + reason)
@@ -47,6 +54,8 @@ class _Context:
 
 @pytest.fixture(params=[EGLWindowSystem, WGLWindowSystem], ids=['egl', 'wgl'])
 def loop(request, monkeypatch):
+    if request.param is None:
+        pytest.skip('PyOpenGL has no EGL binding on this platform')
     def make(**named):
         context = _Context(**named)
         windowsystem = request.param(context)
@@ -75,3 +84,12 @@ def test_the_floor_is_drawn_whether_or_not_anything_drives_the_loop(loop):
     windowsystem.mainLoop()
     assert context.calls.count('draw') == 3
     assert context.calls.count('idle') == 1
+
+
+def test_a_redraw_an_idle_phase_asks_for_is_drawn_by_the_loop_and_not_where_it_is_asked(loop):
+    """With a redraw deferred a ``triggerRedraw`` of an idle phase sets a flag, so a frame is one draw however many idle phases ask for one."""
+    windowsystem, context = loop(frame_count=1, driven_frames=2)
+    assert context.deferRedraw is False
+    windowsystem.mainLoop()
+    assert context.deferred_in_draw is True
+    assert context.deferRedraw is False, 'a context that was not deferring draws as it asks again once the loop is over'

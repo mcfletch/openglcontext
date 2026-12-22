@@ -477,11 +477,15 @@ the text:
 
 ``backends/common/shadertext.py`` holds the text handling both share.
 
-A device-driven backend uses the API's own language. The WebGPU shaders are
+A device-driven backend uses the API's own language, which
+``Device.shader_language`` names. The lit surface and the bloom of the WebGPU
+pass are Slang modules in ``OpenGLContext/shaders/slang``, which
+``OpenGLContext.render.slang`` translates to WGSL or SPIR-V
+(:ref:`Slang modules <webgpu-slang>`). Its other shaders are
 ``OpenGLContext/shaders/*.wgsl``, joined by ``shadersource.wgsl_source(*names)``
 (WGSL has no include) and conditioned by ``shadersource.conditioned``. An API
-with another language writes a shader for each feature its pass draws, and the
-pass reads them the same way.
+with another language writes a shader for each feature its pass draws, or adds
+that language to ``render.slang.LANGUAGES``.
 
 
 .. _adding-lifetime:

@@ -316,6 +316,22 @@ ADAPTERS = [
 ]
 
 
+class NoDeviceAdapter(FakeAdapter):
+    """An adapter wgpu lists and then cannot make a device on, as its OpenGL backend is where the driver gives it no compute."""
+    features: set[str] = set()
+    limits: dict[str, int] = {}
+
+    def request_device_sync(self, **kwargs):
+        raise RuntimeError('Request device failed (3): Validation Error\n\nCaused by:\n  Parent device is lost')
+
+
+def test_an_adapter_that_makes_no_device_is_an_unavailable_device():
+    from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+
+    with pytest.raises(DeviceUnavailable, match=r'(?s)a GL adapter.*OpenGL.*Parent device is lost'):
+        WebGPUDevice(NoDeviceAdapter('a GL adapter', 'Unknown', 'OpenGL'))
+
+
 class TestAdapterChoice:
     @pytest.fixture
     def choose(self):

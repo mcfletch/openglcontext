@@ -163,6 +163,13 @@ class RenderTarget(Protocol):
     def read_stencil(self, x: int, y: int, width: int = 1, height: int = 1) -> np.ndarray:
         """A ``(height, width)`` uint8 array of stencil indices, bottom row first, waiting for the GPU; ``DeviceUnavailable`` where the API cannot read stencil."""
 
+    def depth_format(self) -> Optional[TextureFormat]:
+        """The format the target's depth is stored in, or None where it has none or the API does not say.
+
+        A depth blit between two targets is valid when their formats are equal, so a copy of this target's depth
+        is made in this format.
+        """
+
     def read_points(self, points: Sequence[tuple[int, int]], *, color: Optional[int] = 0,
                     depth: bool = False, frame: Any = None) -> Readback:
         """Copy the texels at ``points``, ``(x, y)`` inside the target, without waiting for the GPU.

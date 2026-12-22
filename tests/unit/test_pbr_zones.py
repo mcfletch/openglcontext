@@ -78,8 +78,10 @@ class TestShaderSource:
         from OpenGLContext.passes.shadersource import preprocess_shader  # noqa: PLC0415 kept with its use
         source = preprocess_shader('pbr.frag')
         assert len(re.findall(r'\bint\s+lightsOff;', source)) == 1
-        # the PBR loop and the Phong one (_phong_inc.phongLights)
-        assert len(re.findall(r'if \(\(lightsOff & \(1 << i\)\) != 0\) continue;', source)) == 2
+        # the PBR loop and the Phong one (_phong_inc.phongLights) take their
+        # lights from walkLight, which passes over those switched off
+        assert len(re.findall(r'^\s*if \(!walkLight\(', source, re.MULTILINE)) == 2
+        assert '(lightsOff & (1 << n)) != 0) return false;' in source
 
     def test_the_include_and_the_arithmetic_agree_on_the_shapes(self):
         source = _source('_zone_inc.glsl')
@@ -971,6 +973,12 @@ class CapturingPass(ZonedPass):
 
 
 class TestCaptures:
+    @pytest.fixture(autouse=True)
+    def _draw_state_of_no_context(self, monkeypatch):
+        """The capture draws nothing, so there is no context for the cull and blend state it restores."""
+        from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+        monkeypatch.setattr(PBRMesh, 'reset_draw_state', lambda _pass: None)
+
     def test_a_cube_is_mip_mapped_only_when_its_last_face_is_drawn(self, monkeypatch):
         monkeypatch.setenv('OPENGLCONTEXT_ZONE_CAPTURE_FACES', '2')
         zoned = CapturingPass(CaptureProbe())

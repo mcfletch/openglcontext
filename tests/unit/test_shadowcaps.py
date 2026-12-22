@@ -25,6 +25,12 @@ class TestTechniqueSelection:
         assert caps.has_texture_gather is True
         assert caps.has_cube_array is True
 
+    def test_the_layer_from_the_vertex_stage_comes_by_extension_or_version(self):
+        assert ShadowCapabilities.from_features(set(), (4, 5)).has_vertex_layer is False
+        assert ShadowCapabilities.from_features({'GL_ARB_shader_viewport_layer_array'}, (3, 3)).has_vertex_layer is True
+        assert ShadowCapabilities.from_features({'GL_AMD_vertex_shader_layer'}, (3, 3)).has_vertex_layer is True
+        assert ShadowCapabilities.from_features(set(), (4, 6)).has_vertex_layer is True
+
     def test_extension_name_without_gl_prefix(self):
         caps = ShadowCapabilities.from_features({'ARB_texture_cube_map_array'}, (3, 3))
         assert caps.has_cube_array is True
@@ -55,11 +61,12 @@ class TestUnitBudget:
 
     def test_cube_array_independent_of_light_count(self):
         # With a cube-array all point shadows cost one unit, so a tight budget
-        # still allows the full four lights.
+        # still allows the most lights a cube-array driver has: eight, where
+        # the written-out slots of the fallback hold four.
         caps = ShadowCapabilities.from_features(
             {'ARB_texture_cube_map_array'}, (3, 3), max_texture_units=8)
         assert caps.has_cube_array is True
-        assert caps.max_shadow_lights(reserved_units=4) == 4
+        assert caps.max_shadow_lights(reserved_units=4) == 8
 
     def test_max_shadow_lights_never_zero(self):
         caps = ShadowCapabilities.from_features(set(), (3, 3), max_texture_units=4)

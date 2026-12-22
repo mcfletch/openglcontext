@@ -106,7 +106,7 @@ def _delete(gpu: Any) -> None:
 
 #: Each texture's GL object, deleted in the context that made it once the texture is collected or the
 #: context is lost.
-_TEXTURES = contextresources.ContextNames('_texture_names', _delete)
+_TEXTURES = contextresources.ContextNames('_texture_names', _delete, shared=True)
 
 
 class Texture(object):

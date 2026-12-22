@@ -18,10 +18,12 @@ from collections.abc import Iterable, Sequence
 from operator import itemgetter
 from typing import Any, Optional
 
+from OpenGLContext import renderoptions
 from OpenGLContext.passes import shaderfeatures, shapestate
+from OpenGLContext.passes.shaderfeatures import CUTOUT_ALPHA_PARTS, CUTOUT_DEPTH
 from OpenGLContext.scenegraph import rendermodes
 
-__all__ = ['PASS_MEMOS', 'SHARED_MEMOS', 'VariantSelection']
+__all__ = ['PASS_MEMOS', 'SHARED_MEMOS', 'CutoutDepthSelection', 'VariantSelection']
 
 #: The attributes of a pass that say what its draws have left set on the program.
 PASS_MEMOS: tuple[str, ...] = ('_zoneApplied', '_reflection_applied', '_probe_applied')
@@ -47,7 +49,9 @@ class VariantSelection:
         self.shader = shader
         self._frame = shaderfeatures.frame_needs(
             environment_zones=bool(getattr(owner, '_environmentZones', ())),
-            probe_grid=bool(getattr(owner, '_probeGridActive', False)))
+            own_zone_probes=bool(getattr(owner, 'environmentZonesHaveProbes', lambda: False)()),
+            probe_grid=bool(getattr(owner, '_probeGridActive', False)),
+            vertex_lighting=renderoptions.option_choice(owner, 'vertexLighting'))
         self._by_needs: dict[frozenset[str], Any] = {}
         self._by_node: dict[Any, Any] = {}
         self._baseline: Optional[tuple[Any, ...]] = None
@@ -206,3 +210,27 @@ class VariantSelection:
         for name, value in zip(PASS_MEMOS, held, strict=True):
             setattr(self.owner, name, value)
 
+
+
+class CutoutDepthSelection(VariantSelection):
+    """The programs of the depth pass of the alpha-masked surfaces: each ends once its alpha test is made
+
+    A shape is drawn with the program holding the parts that decide its alpha (its test, and the layers and maps
+    it is read through) and ending the fragment shader after the test, so the lighting, shadows and reflections
+    its lit program holds are not in it and a hole in a leaf costs the colour map's read alone.
+    """
+
+    def __init__(self, owner: Any, shader: Any) -> None:
+        super().__init__(owner, shader)
+        self._frame = frozenset()
+
+    @classmethod
+    def for_depth(cls, owner: Any, shader: Any) -> Optional[CutoutDepthSelection]:
+        """The selection for the depth pass of ``owner``'s masked surfaces, or None where the lit program is one for all of them"""
+        if (not getattr(shader, 'automatic', False) or not hasattr(shader, 'variant_for') or shader.program_set
+                or shader.variant is None):
+            return None
+        return cls(owner, shader)
+
+    def _variant_for(self, needs: frozenset[str]) -> Any:
+        return super()._variant_for((needs & CUTOUT_ALPHA_PARTS) | {CUTOUT_DEPTH})

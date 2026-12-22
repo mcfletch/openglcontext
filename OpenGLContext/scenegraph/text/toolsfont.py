@@ -28,6 +28,7 @@ _GLYPH_BUFFERS = contextresources.ContextNames(
     '_shaderGlyphBuffers',
     lambda name: resources.delete_buffers([name]),
     names=lambda entry: (entry[0].id,),
+    shared=True,
 )
 _VERTEX_ARRAYS = contextresources.ContextNames(
     '_shaderVertexArrays',

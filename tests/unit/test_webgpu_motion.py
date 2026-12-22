@@ -33,6 +33,15 @@ def test_a_shape_whose_transform_changed_has_moved_and_one_that_did_not_has_not(
     assert found.rows == [1]
 
 
+def test_a_shape_put_far_from_where_it_was_has_no_motion_and_one_that_walked_has():
+    history = webgpumotion.ShapeHistory()
+    placed, walker = object(), object()
+    history.step([placed, walker], [place(0.0), place(0.0)], CAMERA, PROJECTION)
+    found = history.step([placed, walker], [place(100.0), place(1.5)], CAMERA, PROJECTION)
+    assert found.rows == [1]
+    assert np.allclose(found.then[0], place(100.0))
+
+
 def test_the_previous_model_view_is_the_old_transform_through_the_old_camera():
     history = webgpumotion.ShapeHistory()
     mover = object()
@@ -145,3 +154,14 @@ def test_the_table_of_an_instanced_draws_matrices_is_float32_in_the_order_of_the
     movers = webgpumotion.Movers([object()], np.stack([place(1.0)]), [None])
     packed = webgpumotion.instance_bytes(movers, np.stack([place(1.0)]), CAMERA)
     assert np.frombuffer(packed, np.float32).reshape(-1, 4, 4).shape == (1, 4, 4)
+
+
+def test_a_draw_made_again_has_every_field_of_the_first_and_is_changed_on_its_own():
+    from OpenGLContext.passes.webgpupass import _Draw
+
+    draw = _Draw(None, b'block', None, 'back', 'ccw', False, 2.0)
+    draw.prepassed, draw.instances = True, 7
+    made = draw.again()
+    assert made is not draw and type(made) is _Draw and vars(made) == vars(draw)
+    made.prepassed = False
+    assert draw.prepassed

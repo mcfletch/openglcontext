@@ -112,6 +112,7 @@ def test_a_video_that_is_not_there_falls_back_to_the_image(tmp_path, video, inde
     assert texture.image.convert('RGB').getpixel((0, 0)) == (255, 0, 0)
 
 
+@pytest.mark.gpu("a movie's frame is a GPU buffer of the hardware decoder's, which a CPU rasteriser cannot import")
 def test_the_movie_is_drawn(gl_context, tmp_path):
     pytest.importorskip('pyopengl_video')
     from pyopengl_video import decoder as decoders

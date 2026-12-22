@@ -170,10 +170,10 @@ loader pool and sets its ``inlined`` nodes there; the passes walk them at the
 start of the next frame.
 
 A bounded run (``OPENGLCONTEXT_AUTO_EXIT_FRAMES``, a capture) does not count a
-frame while a request is pending, or while a load on the loader pool -- an
-``Inline``, a texture a node's url names -- is under way, and its clock stands
-still, so a script that loads in ``OnInit`` is captured with its scene and
-what it names mounted. ``context.loadsPending()`` answers whether it is still
+frame while a request is pending, while a load on the loader pool -- an
+``Inline``, a texture a node's url names -- is under way, or while a picture the
+overlay draws is being decoded, and its clock stands still, so a script that
+loads in ``OnInit`` is captured with its scene and what it names mounted. ``context.loadsPending()`` answers whether it is still
 waiting, for a program that has to wait for its scenes in the same way. The
 wait lasts 30 seconds at most from the first frame
 (``OPENGLCONTEXT_LOAD_WAIT``), so a scene that keeps loading, streamed tiles
@@ -632,6 +632,28 @@ subtree is mounted, and returns the number of shapes it made ready:
 Nothing is different when the subtree is drawn: what ``prime`` made is held on the nodes and cleared by the
 same signals as when the frame makes it, and a node whose volume needs a render mode (text) is left to the
 frame. The loader of a streamed 3D Tiles world calls it on each tile it parses (:ref:`tile-priming`).
+
+.. _building-off-the-scene:
+
+Nodes made on a loading thread
+------------------------------
+
+Making a node sends the messages that setting its fields and adding its children send. A render pass acts on them: it walks the scene
+again, looks for its mirrors again and chooses levels of detail again. A thread that makes nodes no scene holds yet says so with
+``OpenGLContext.scenegraph.unattached.building()``, and what it sends inside the block changes nothing that is drawn:
+
+.. code-block:: python
+
+   from OpenGLContext.passes import priming
+   from OpenGLContext.scenegraph import unattached
+
+   with unattached.building():      # on a loading thread
+       model = load_model(path)
+       priming.prime(model)
+   self.renderQueue.call(scene.children.append, model)
+
+The block is for the calling thread alone. Leave it before a node is put into a scene: adding the model to a scene's children is the change
+the pass has to see. The loader of a streamed 3D Tiles world parses each tile inside it.
 
 .. _background-uploads:
 

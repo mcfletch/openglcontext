@@ -24,7 +24,7 @@ for this one is that it matches it.
 :class:`SkeletonCompute` is what the crowd talks to, and what the two implementations share: the packing of
 skins and clips into the flat tables a compute shader reads.  :class:`GPUSkeleton` runs the GLSL compute
 shaders of the shader directory; :class:`~OpenGLContext.character.webgpuskeleton.WebGPUSkeleton` runs the
-WGSL ones on a WebGPU device.  :func:`skeleton_for` chooses by the context's API.
+Slang modules on a WebGPU or Vulkan device.  :func:`skeleton_for` chooses by the context's API.
 
 Matrices keep the renderer's row-vector convention (``p * M``, ``world = local
 * parent``). A GLSL ``mat4`` holds the transpose of such a matrix -- its
@@ -36,6 +36,7 @@ without rearranging anything.
 from __future__ import annotations
 
 import abc
+import contextlib
 import logging
 from collections.abc import Sequence
 from typing import Any, Optional
@@ -48,6 +49,9 @@ from OpenGLContext.render.device import BufferHint, BufferUsage
 from OpenGLContext.scenegraph.skinning import RangedPalette, device_backend, ranges_for
 
 log = logging.getLogger(__name__)
+
+#: The palette ranges one dispatch writes, a row each of (figure, skin, mesh slot, palette base).
+Targets = Sequence[tuple[int, int, int, int]] | np.ndarray
 
 __all__ = ['GPUSkeleton', 'SkeletonCompute', 'compute_blend_is_enabled', 'compute_is_available',
            'compute_skeleton_is_enabled', 'pack_clips', 'pack_pose', 'pack_pose_rows', 'skeleton_for', 'Unpackable']
@@ -146,6 +150,16 @@ def skeleton_for(mode: Any, parents: np.ndarray, joints: int) -> Optional[tuple[
     return (skeleton, palette) if skeleton.ok else None
 
 
+def skeleton_batch(mode: Any) -> Any:
+    """A context manager within which the crowds of ``mode``'s context dispatch their skeleton passes as one submission, where its API draws through a device; one that does nothing elsewhere."""
+    backend = device_backend(mode)
+    if mode is None or backend is None or getattr(backend, 'gpu_skeleton', None) is None or not compute_skeleton_is_enabled():
+        return contextlib.nullcontext()
+    from OpenGLContext.character.webgpuskeleton import dispatch_batch  # noqa: PLC0415 only a device's crowd needs it
+
+    return dispatch_batch(mode)
+
+
 class _Buffer:
     """One shader-storage buffer, grown rather than reallocated per frame."""
 
@@ -199,6 +213,9 @@ class SkeletonCompute(abc.ABC):
     owns.  :attr:`ok` is false where it could not be built, and the crowd then composes on the processor.
     """
 
+    #: Whether :meth:`blend` applies additive layers; where it does not, a figure with one is blended on the processor.
+    blends_additive = False
+
     def __init__(self, joints_per_figure: int) -> None:
         self.joints_per_figure = int(joints_per_figure)
         self.ok = False
@@ -210,6 +227,8 @@ class SkeletonCompute(abc.ABC):
         #: described; empty until then, and empty is what says the blend has
         #: to stay on the processor.
         self.clip_index: dict[str, int] = {}
+        #: The targets :meth:`_pack_targets` last packed, and what it made of them: a crowd hands the same list while its ranges stand.
+        self._packed: Optional[tuple[Targets, tuple[np.ndarray, np.ndarray, int], tuple[list[int], list[int]]]] = None
 
     @abc.abstractmethod
     def _upload(self, name: str, data: np.ndarray) -> None:
@@ -225,16 +244,18 @@ class SkeletonCompute(abc.ABC):
               masks: Optional[np.ndarray] = None) -> bool:
         """Sample and blend every figure's clips into the pose buffer.
 
-        ``tracks`` is every ``(clip, time, weight)`` being played, run
+        ``tracks`` is every ``(clip, time, weight, reference)`` being played, run
         together; ``layers`` is ``(first track, track count, mask, weight)``
-        for each layer, in the order they are applied; ``spans`` says which
+        for each layer, in the order they are applied, the count negative for an
+        additive layer (:attr:`blends_additive`), whose tracks are taken as their
+        difference from the ``reference`` time; ``spans`` says which
         layers belong to each figure. ``masks`` is a bit per joint per distinct
         mask, one row a mask. False where there is nothing to blend from.
         """
 
     @abc.abstractmethod
     def run(self, pose: Optional[tuple[np.ndarray, np.ndarray, np.ndarray]],
-            targets: Sequence[tuple[int, int, int, int]],
+            targets: Targets,
             palette_buffer: Any, count: int = 0) -> bool:
         """Compose ``pose`` (or the pose :meth:`blend` left) into every named skin's palette. False if it could not.
 
@@ -247,6 +268,17 @@ class SkeletonCompute(abc.ABC):
     @abc.abstractmethod
     def release(self) -> None:
         """Let go of the programs and buffers; the owning context is current."""
+
+    def join_key(self) -> Any:
+        """What skeletons whose figures one :class:`Player` can pose have in common: this skeleton alone, where an implementation joins none."""
+        return self
+
+    def player(self, parts: Sequence[tuple['SkeletonCompute', Any, np.ndarray]]) -> Optional['Player']:
+        """A :class:`Player` of ``parts``, each ``(skeleton, play tables, targets)`` with the skeletons of one :meth:`join_key`, this one's;
+        None where they cannot be posed together."""
+        if len(parts) != 1:
+            return None
+        return Player(*parts[0])
 
     def describe_skins(self, plans: Sequence[tuple[np.ndarray, np.ndarray]]) -> None:
         """Say which rig slots each skin's joints sit in, and their inverse binds.
@@ -303,9 +335,21 @@ class SkeletonCompute(abc.ABC):
         """How many 32-bit words a mask over this rig's joints takes."""
         return (self.joints_per_figure + 31) // 32
 
-    def _pack_targets(self, targets: Sequence[tuple[int, int, int, int]]
+    def _pack_targets(self, targets: Targets
                       ) -> tuple[np.ndarray, np.ndarray, int]:
-        """The targets as rows of ``(figure, first joint, joint count, palette base)``, each mesh's rig slot, and the widest skin's joint count"""
+        """The targets as rows of ``(figure, first joint, joint count, palette base)``, each mesh's rig slot, and the widest skin's joint count.
+
+        The same list as the last call's, with the skins as they were described, is answered from what that call made.
+        """
+        if isinstance(targets, np.ndarray):
+            # Rows a caller keeps as an array are packed as arrays: the figure, the skin's first joint and count, the base.
+            skins = targets[:, 1]
+            offsets, counts = np.asarray(self.skin_offsets, dtype=np.int32), np.asarray(self.skin_counts, dtype=np.int32)
+            packed = np.stack([targets[:, 0], offsets[skins], counts[skins], targets[:, 3]], axis=1).astype(np.int32)
+            return packed, np.ascontiguousarray(targets[:, 2], dtype=np.int32), int(counts[np.unique(skins)].max(initial=1))
+        held = self._packed
+        if held is not None and held[0] is targets and held[2] == (self.skin_offsets, self.skin_counts):
+            return held[1]
         table = np.empty((len(targets), 4), dtype=np.int32)
         mesh_slots = np.empty(len(targets), dtype=np.int32)
         widest = 1
@@ -314,7 +358,47 @@ class SkeletonCompute(abc.ABC):
                           self.skin_counts[skin], base)
             mesh_slots[row] = mesh_slot
             widest = max(widest, self.skin_counts[skin])
-        return table, mesh_slots, widest
+        made = (table, mesh_slots, widest)
+        self._packed = (targets, made, (list(self.skin_offsets), list(self.skin_counts)))
+        return made
+
+
+def runs(first: np.ndarray, count: np.ndarray) -> np.ndarray:
+    """The indices of the runs of ``count`` rows beginning at ``first``, end to end."""
+    return np.repeat(first - (np.cumsum(count) - count), count) + np.arange(int(count.sum()))
+
+
+class Player:
+    """The figures of one skeleton's play tables, any of which :meth:`pose` poses.
+
+    ``tables`` are the :class:`~OpenGLContext.character.crowd.PlayTables` of the figures and ``targets`` their ``(K, 4)`` rows of ``(figure,
+    skin, mesh slot, palette base)``, in the order of the figures.  :attr:`tracks` and :attr:`layers` are the tables' arrays, which the caller
+    writes the times and weights of a frame into.
+    """
+
+    def __init__(self, skeleton: SkeletonCompute, tables: Any, targets: np.ndarray) -> None:
+        self.skeleton = skeleton
+        self.tracks: np.ndarray = tables.tracks
+        self.layers: np.ndarray = tables.layers
+        self.spans: np.ndarray = tables.spans
+        self.masks: Optional[np.ndarray] = tables.masks
+        self.targets = targets
+        #: How many rows of the targets are each figure's, and where they begin.
+        self.count = np.bincount(targets[:, 0], minlength=len(self.spans)).astype(np.intp)
+        self.first = np.cumsum(self.count) - self.count
+
+    def pose(self, figures: np.ndarray, palette_buffer: Any) -> Optional[np.ndarray]:
+        """Blend and skin the figures ``figures`` (places in the tables) into ``palette_buffer``; the first joint of each range written, or
+        None where the device did not."""
+        counts = self.count[figures]
+        targets: np.ndarray = self.targets[runs(self.first[figures], counts)]
+        targets[:, 0] = np.repeat(np.arange(len(figures)), counts)
+        bases: np.ndarray = targets[:, 3]
+        skeleton = self.skeleton
+        if not (len(targets) and skeleton.blend(self.tracks, self.layers, self.spans[figures], self.masks)
+                and skeleton.run(None, targets, palette_buffer, count=len(figures))):
+            return None
+        return bases
 
 
 class GPUSkeleton(SkeletonCompute):
@@ -400,7 +484,7 @@ class GPUSkeleton(SkeletonCompute):
 
     # -- the frame ---------------------------------------------------------
     def run(self, pose: Optional[tuple[np.ndarray, np.ndarray, np.ndarray]],
-            targets: Sequence[tuple[int, int, int, int]],
+            targets: Targets,
             palette_buffer: Any, count: int = 0) -> bool:
         if not self.ok or not len(targets):
             return False

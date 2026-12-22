@@ -62,6 +62,9 @@ class TilesTerrain(Group):
     that wants only what streams and should not pay to decode them.
     """
 
+    #: A tile arrives or leaves while the others stay as they are (:attr:`~OpenGLContext.scenegraph.grouping.Grouping.walksByChild`).
+    walksByChild = True
+
     #: What a world's ground carries, before it is mounted. :attr:`holes` reads
     #: them to pass an opening on, and a terrain is asked for its holes before
     #: it is asked for anything else.

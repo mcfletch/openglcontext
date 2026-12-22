@@ -54,6 +54,8 @@ WindowSystem( 'egl', 'OpenGLContext.windowsystem.egl.EGLWindowSystem' )
 WindowSystem( 'wgl', 'OpenGLContext.windowsystem.wgl.WGLWindowSystem' )
 # WebGPU through wgpu: a device and offscreen targets, no GL context at all.
 WindowSystem( 'webgpu', 'OpenGLContext.windowsystem.webgpu.WebGPUWindowSystem' )
+WindowSystem( 'vulkan', 'OpenGLContext.windowsystem.vulkan.VulkanWindowSystem' )
+WindowSystem( 'vulkan-glfw', 'OpenGLContext.windowsystem.vulkanwindow.VulkanGLFWWindowSystem' )
 # WebGPU frames presented into a GLFW window.  A WebGPU context asks for it by naming `glfw`.
 WindowSystem( 'webgpu-glfw', 'OpenGLContext.windowsystem.webgpuwindow.WebGPUGLFWWindowSystem' )
 
@@ -79,6 +81,14 @@ RenderAPI(
     windowsystems={
         'egl': 'webgpu', 'wgl': 'webgpu', 'offscreen': 'webgpu', 'glfw': 'webgpu-glfw',
     },
+)
+RenderAPI(
+    'vulkan', 'OpenGLContext.backends.vulkan.VulkanBackend',
+    install=(
+        "api='vulkan' needs a Vulkan 1.3 loader and driver, naga on PATH to draw a scene, "
+        'and a PyOpenGL that has OpenGL.vk' ),
+    windowsystem='vulkan',
+    windowsystems={'egl': 'vulkan', 'wgl': 'vulkan', 'offscreen': 'vulkan', 'glfw': 'vulkan-glfw'},
 )
 
 # The movement modes a navigation declaration names, and the gestures a view
@@ -227,6 +237,7 @@ Node( 'ParticleEmitter', 'OpenGLContext.scenegraph.particles.ParticleEmitter' )
 Node( 'PointSet', 'OpenGLContext.scenegraph.pointset.PointSet' )
 Node( 'PositionInterpolator', 'OpenGLContext.scenegraph.interpolators.PositionInterpolator' )
 Node( 'ProximitySensor', 'vrml.x3d.sensors.ProximitySensor' )
+Node( 'RayProxy', 'OpenGLContext.scenegraph.rayproxy.RayProxy' )
 Node( 'ScalarInterpolator', 'OpenGLContext.scenegraph.interpolators.ScalarInterpolator' )
 Node( 'ScreenCoverageLOD', 'OpenGLContext.scenegraph.lod.ScreenCoverageLOD' )
 Node( 'Shape', 'OpenGLContext.scenegraph.shape.Shape' )
@@ -257,6 +268,7 @@ Node( 'ZoneLights', 'OpenGLContext.scenegraph.zone.ZoneLights' )
 Node( 'ZoneMirrors', 'OpenGLContext.scenegraph.zone.ZoneMirrors' )
 Node( 'ZoneReverb', 'OpenGLContext.scenegraph.zone.ZoneReverb' )
 Node( 'ZoneVisibility', 'OpenGLContext.scenegraph.zone.ZoneVisibility' )
+Node( 'ZoneWalkPace', 'OpenGLContext.scenegraph.zone.ZoneWalkPace' )
 Node( 'sceneGraph', 'OpenGLContext.scenegraph.scenegraph.SceneGraph' )
 Node( 'X3DScene', 'OpenGLContext.scenegraph.scenegraph.X3DScene' )
 Node( 'TriangleSet', 'OpenGLContext.scenegraph.meshgeometry.TriangleSet' )
@@ -423,6 +435,7 @@ Node( 'CoordinateDeformer', 'OpenGLContext.scenegraph.coordinatedeformer.Coordin
 Node( 'Cloth', 'OpenGLContext.scenegraph.softnodes.Cloth' )
 Node( 'Ragdoll', 'OpenGLContext.scenegraph.softnodes.Ragdoll' )
 Node( 'LightProbeGrid', 'OpenGLContext.scenegraph.lightprobegrid.LightProbeGrid' )
+Node( 'Weather', 'OpenGLContext.scenegraph.weather.Weather' )
 Node( 'NurbsCurve', 'OpenGLContext.scenegraph.nurbs.NurbsCurve' )
 Node( 'NurbsCurve2D', 'OpenGLContext.scenegraph.nurbs.NurbsCurve2D' )
 Node( 'NurbsDomainDistanceSample', 'OpenGLContext.scenegraph.nurbs.NurbsDomainDistanceSample' )

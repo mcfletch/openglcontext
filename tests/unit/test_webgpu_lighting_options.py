@@ -32,6 +32,16 @@ def drawn(count=1, base=None, **definition):
     return image.astype(int)
 
 
+def settled_frames(context, count=3):
+    """``count`` frames drawn once every shape is made: the pass spends a wall-clock budget a frame on making them, so a loaded
+    machine shows a different part of the scene on the same frame number."""
+    for _ in range(200):
+        drawn_image(context)
+        if not webgpu_pass(context).unmade():
+            break
+    return [drawn_image(context).astype(int) for _ in range(count)]
+
+
 def said(caplog, text):
     return len([record for record in caplog.records if text in record.getMessage()])
 
@@ -59,10 +69,10 @@ class TestTemporalAAWhereItCannotRun:
         with caplog.at_level(logging.INFO, logger=LOGGER):
             with scene_context(scenes.views_of_a_lit_scene(), size=(128, 128), api='webgpu', ibl='off',
                                base=scenes.quad_views_context(), temporalAA='taa') as context:
-                images = [drawn_image(context).astype(int) for _ in range(3)]
+                images = settled_frames(context)
             with scene_context(scenes.views_of_a_lit_scene(), size=(128, 128), api='webgpu', ibl='off',
                                base=scenes.quad_views_context()) as context:
-                plain = [drawn_image(context).astype(int) for _ in range(3)]
+                plain = settled_frames(context)
         for image, expected in zip(images, plain):
             assert np.array_equal(image, expected)
         assert said(caplog, 'a window of several views') == 1
@@ -88,10 +98,10 @@ class TestScreenSpaceOptionsWhereTheyCannotRun:
         with caplog.at_level(logging.INFO, logger=LOGGER):
             with scene_context(scenes.views_of_a_lit_scene(), size=(128, 128), api='webgpu', ibl='off',
                                base=scenes.quad_views_context(), **{option: value}) as context:
-                images = [drawn_image(context).astype(int) for _ in range(3)]
+                images = settled_frames(context)
             with scene_context(scenes.views_of_a_lit_scene(), size=(128, 128), api='webgpu', ibl='off',
                                base=scenes.quad_views_context()) as context:
-                plain = [drawn_image(context).astype(int) for _ in range(3)]
+                plain = settled_frames(context)
         for image, expected in zip(images, plain):
             assert np.array_equal(image, expected)
         assert said(caplog, 'ambientOcclusion, screenSpaceReflections and screenSpaceGI correct a window of one view') == 1

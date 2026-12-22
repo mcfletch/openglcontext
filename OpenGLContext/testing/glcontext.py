@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import gc
 import importlib
 import os
 import socket
@@ -678,9 +679,16 @@ def offscreen_window(title: str = 'OpenGLContext test',
             _bind_current()
             yield context
     finally:
-        # Still current, so the engine's caches can let go of this context's GL
-        # names.  A suite opens hundreds of these in one process, which is the
-        # setting in which a driver hands the same address out again.
+        # Made current again first: the caches let go of whichever context is
+        # current, and a caller that opened two and released the inner one has
+        # left none, or the other, current by the time this runs -- so this
+        # one's names would outlive it.  A suite opens hundreds of these in one
+        # process, which is the setting in which a driver hands the same address
+        # out again.
+        try:
+            context.make_current()
+        except Exception:               # pragma: no cover - needs a lost context
+            pass
         _retire_current()
         context.release()
 
@@ -989,29 +997,102 @@ def es_unavailable() -> str | None:
     return _ES_REFUSAL[0]
 
 
-_WEBGPU_REFUSAL: dict[str, Optional[str]] = {}
+def _adapter_environment(variable: str) -> tuple[str, str]:
+    """What the environment names for a device: the text of ``variable`` and of ``LIBGL_ALWAYS_SOFTWARE``.
+
+    The adapter of a device is chosen from these before the adapter a call asks for, so an answer about a device
+    holds for the environment it was found under and for no other.
+    """
+    environment = renderoptions.environment()
+    return environment.get(variable, '').strip().lower(), environment.get('LIBGL_ALWAYS_SOFTWARE', '').strip().lower()
+
+
+#: What making a WebGPU device answered, by the adapter asked for and the environment's adapter; ``None`` where one was made.
+_WEBGPU_REFUSAL: dict[tuple[str, tuple[str, str]], Optional[str]] = {}
 
 
 def webgpu_unavailable(prefer: str = '') -> str | None:
     """Why this machine will not give a WebGPU device, or ``None``.
 
-    One probe device for each ``prefer`` for the process.  ``prefer`` is the adapter to ask for, as
+    One probe device for each ``prefer`` and environment for the process.  ``prefer`` is the adapter to ask for, as
     :meth:`~OpenGLContext.renderapi.webgpu.device.WebGPUDevice.create` takes it; ``OPENGLCONTEXT_WEBGPU_ADAPTER``
-    outranks it, and with neither the adapter is the one the environment chooses.
+    outranks it, and with neither the adapter is the one the environment chooses.  A test that needs the CPU
+    rasteriser asks :func:`software_unavailable`: under a variable that names a GPU, ``prefer='software'`` is answered
+    with the GPU.
     """
-    if prefer not in _WEBGPU_REFUSAL:
+    from OpenGLContext.renderapi.webgpu.device import ADAPTER_VARIABLE
+
+    asked = (prefer, _adapter_environment(ADAPTER_VARIABLE))
+    if asked not in _WEBGPU_REFUSAL:
         from OpenGLContext.render.device import DeviceUnavailable
         from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 
         try:
-            WebGPUDevice.create(prefer).close()
+            probe = WebGPUDevice.create(prefer)
+            probe.close()
+            # The wgpu device is released now, while no other device of the process is in use: released later by the collector, the
+            # OpenGL backend's release takes the adapter's EGL context while a device that is in use holds it, and the process aborts.
+            del probe
+            gc.collect()
         except DeviceUnavailable as err:
-            _WEBGPU_REFUSAL[prefer] = 'no WebGPU device here: %s' % (err,)
+            _WEBGPU_REFUSAL[asked] = 'no WebGPU device here: %s' % (err,)
         except Exception as err:               # pragma: no cover - driver-specific
-            _WEBGPU_REFUSAL[prefer] = 'asking for a WebGPU device here failed: %s' % (err,)
+            _WEBGPU_REFUSAL[asked] = 'asking for a WebGPU device here failed: %s' % (err,)
         else:
-            _WEBGPU_REFUSAL[prefer] = None
-    return _WEBGPU_REFUSAL[prefer]
+            _WEBGPU_REFUSAL[asked] = None
+    return _WEBGPU_REFUSAL[asked]
+
+
+#: The memory layouts a Vulkan test of buffers runs on, as ``VulkanDevice.create(memory=...)`` takes them: None for the device's own memory,
+#: and the discrete cards of :data:`~OpenGLContext.backends.vulkan.placement.LAYOUTS` that a device makes the placements of.  A test with
+#: ``params=VULKAN_MEMORY, ids=vulkan_memory_id`` runs the copies a card with VRAM of its own needs on a machine whose memory is shared with the host.
+VULKAN_MEMORY: tuple[str | None, ...] = (None, 'window', 'resizable')
+
+
+def vulkan_memory_id(memory: str | None) -> str:
+    """The name of ``memory``, a member of :data:`VULKAN_MEMORY`, in a test's id."""
+    return memory or 'native'
+
+
+#: What making a Vulkan device answered, by whether ray tracing was asked for, the adapter asked for and the environment's adapter; ``None`` where one was made.
+_VULKAN_REFUSAL: dict[tuple[bool, str, tuple[str, str]], Optional[str]] = {}
+
+
+def vulkan_unavailable(ray_tracing: bool = False, prefer: str = '') -> str | None:
+    """Why this machine will not give a Vulkan device, or one with ray tracing where asked, or ``None``.
+
+    One probe device for each question and environment for the process, on the adapter ``prefer`` names unless
+    ``OPENGLCONTEXT_VULKAN_ADAPTER`` or ``LIBGL_ALWAYS_SOFTWARE`` choose another.  A test that needs the CPU
+    rasteriser asks :func:`software_unavailable`: under a variable that names a GPU, ``prefer='software'`` is
+    answered with the GPU.  A PyOpenGL without ``OpenGL.vk`` is a reason; any other failure to import the backend
+    is raised.
+    """
+    import importlib.util
+
+    if importlib.util.find_spec('OpenGL.vk') is None:
+        return 'this PyOpenGL has no OpenGL.vk'
+    from OpenGLContext.backends.vulkan.device import ADAPTER_VARIABLE
+
+    asked = (ray_tracing, prefer, _adapter_environment(ADAPTER_VARIABLE))
+    if asked not in _VULKAN_REFUSAL:
+        _VULKAN_REFUSAL[asked] = _vulkan_probe(ray_tracing, prefer)
+    return _VULKAN_REFUSAL[asked]
+
+
+def _vulkan_probe(ray_tracing: bool, prefer: str) -> str | None:
+    from OpenGLContext.backends.vulkan.device import VulkanDevice
+    from OpenGLContext.render.device import DeviceUnavailable
+
+    try:
+        device = VulkanDevice.create(prefer)
+    except DeviceUnavailable as err:
+        return 'no Vulkan device here: %s' % (err,)
+    try:
+        if ray_tracing and not device.ray_tracing:
+            return '%s offers no Vulkan ray tracing' % (device.description,)
+        return None
+    finally:
+        device.close()
 
 
 @contextlib.contextmanager
@@ -1070,31 +1151,41 @@ def software_settings(api: str) -> tuple[dict[str, Any], dict[str, str]]:
     """The definition fields and the environment that draw a scene of ``api`` on a CPU rasteriser.
 
     Desktop GL needs none where the run's GL is a CPU rasteriser; on a GPU it is the EGL window system
-    on the software device (``LIBGL_ALWAYS_SOFTWARE``).  WebGPU is the software adapter, which
-    ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names so that it outranks the adapter a definition or the environment of the run asks for.
-    :func:`software_unavailable` says whether the machine has the device; any other ``api`` is a ``ValueError``.
+    on the software device (``LIBGL_ALWAYS_SOFTWARE``).  WebGPU and Vulkan are the software adapter, which
+    ``OPENGLCONTEXT_WEBGPU_ADAPTER`` and ``OPENGLCONTEXT_VULKAN_ADAPTER`` name so that they outrank the adapter a definition or
+    the environment of the run asks for.  :func:`software_unavailable` says whether the machine has the device; any other
+    ``api`` is a ``ValueError``.
     """
     if api == 'webgpu':
         return {}, {'OPENGLCONTEXT_WEBGPU_ADAPTER': 'software'}
+    if api == 'vulkan':
+        return {}, {'OPENGLCONTEXT_VULKAN_ADAPTER': 'software'}
     if api == 'gl':
         found = describe_gl()
         if found is not None and found.software:
             return {}, {}
         return {'windowsystem': 'egl'}, {'LIBGL_ALWAYS_SOFTWARE': '1'}
-    raise ValueError('there is no CPU rasteriser setting for the %r API: desktop GL and WebGPU have one' % (api,))
+    raise ValueError('there is no CPU rasteriser setting for the %r API: desktop GL, WebGPU and Vulkan have one' % (api,))
 
 
 def software_unavailable(api: str) -> str | None:
     """Why this machine will not draw ``api`` on a CPU rasteriser, or ``None``.
 
     The question :func:`software_settings` is the answer to: a desktop GL context on the software device of
-    an EGL display (:func:`software_gl_unavailable`), or a WebGPU device on the software adapter (:func:`webgpu_unavailable`).
+    an EGL display (:func:`software_gl_unavailable`), or a WebGPU or Vulkan device on the software adapter
+    (:func:`webgpu_unavailable`, :func:`vulkan_unavailable`), asked under the environment
+    :func:`software_settings` gives the scene, so that an adapter variable naming a GPU does not answer for the
+    CPU rasteriser.  A test that needs one calls this and skips on the reason; a test that prefers one and runs
+    on whatever the variable names asks the probe of its API.
     """
-    if api == 'webgpu':
-        return webgpu_unavailable('software')
     if api == 'gl':
         return software_gl_unavailable()
-    return 'there is no CPU rasteriser setting for the %r API: desktop GL and WebGPU have one' % (api,)
+    if api in ('webgpu', 'vulkan'):
+        from OpenGLContext.testing.scenes import scene_environment  # noqa: PLC0415 scenes imports this module
+
+        with scene_environment(software_settings(api)[1]):
+            return webgpu_unavailable('software') if api == 'webgpu' else vulkan_unavailable(prefer='software')
+    return 'there is no CPU rasteriser setting for the %r API: desktop GL, WebGPU and Vulkan have one' % (api,)
 
 
 def api_unavailable(api: str, profile: str = 'core', *, software: bool = False) -> str | None:
@@ -1109,6 +1200,8 @@ def api_unavailable(api: str, profile: str = 'core', *, software: bool = False) 
         return es_unavailable()
     if api == 'webgpu':
         return webgpu_unavailable()
+    if api == 'vulkan':
+        return vulkan_unavailable()
     return profile_unavailable(profile)
 
 

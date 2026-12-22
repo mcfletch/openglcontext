@@ -10,7 +10,9 @@ import math
 import numpy as np
 import pytest
 
+from OpenGLContext import renderoptions
 from OpenGLContext.passes import _flat
+from OpenGLContext.passes.levelchoice import LevelColumns
 from OpenGLContext.scenegraph import lod
 from OpenGLContext.scenegraph.transform import Transform
 
@@ -97,6 +99,58 @@ class TestDrivingTheNodes:
         assert rendering.selectLevels(_at(1.0)) is None
 
 
+class _Plan:
+    def __init__(self, scale):
+        self.effective_scale = scale
+
+
+class _Driver:
+    """The temporal driver as a pass asks it: whether it draws, and the fraction of the window a frame is drawn at."""
+
+    def __init__(self, scale, wanted=True):
+        self.plan = _Plan(scale)
+        self.wanted = wanted
+
+
+class TestAFrameDrawnSmallerThanTheWindow:
+    def _chosen(self, scale, wanted=True):
+        node = lod.ScreenCoverageLOD(level=_levels(), screenCoverage=[0.5, 0.2, 0.01], radius=1.0)
+        rendering = _pass([node], field_of_view=90.0)
+        rendering._temporal = _Driver(scale, wanted)
+        rendering.selectLevels(_at(1.5))
+        return node.whichLevel
+
+    def test_an_object_covers_fewer_of_its_pixels_so_a_coarser_level_is_chosen(self):
+        assert self._chosen(1.0) == 0
+        assert self._chosen(0.5) == 1
+        assert self._chosen(0.25) == 2
+
+    def test_a_driver_that_is_not_drawing_leaves_the_levels_alone(self):
+        assert self._chosen(0.25, wanted=False) == 0
+
+    def test_the_level_detail_of_the_definition_scales_the_coverage_as_the_render_scale_does(self, monkeypatch):
+        monkeypatch.setenv('OPENGLCONTEXT_LEVEL_DETAIL', '0.5')
+        renderoptions.reset_env_cache()
+        assert self._chosen(1.0) == 1
+        assert self._chosen(0.5) == 2
+        monkeypatch.setenv('OPENGLCONTEXT_LEVEL_DETAIL', '1')
+        renderoptions.reset_env_cache()
+        assert self._chosen(1.0) == 0
+
+    def test_a_distance_node_is_chosen_by_distance_at_any_scale(self):
+        node = lod.LOD(level=_levels(), range=[10.0, 20.0])
+        rendering = _pass([node])
+        rendering._temporal = _Driver(0.25)
+        rendering.selectLevels(_at(15.0))
+        assert node.whichLevel == 1
+
+    def test_the_viewer_is_seen_through_a_tangent_grown_by_the_scale(self):
+        viewer = lod.Viewer(np.identity(4), 0.5)
+        assert lod.at_scale(viewer, 0.5).tangent == pytest.approx(1.0)
+        assert lod.at_scale(viewer, 1.0) is viewer
+        assert lod.at_scale(viewer, 0.0) is viewer
+
+
 class TestWhatTheWindowMakesOfASize:
     @pytest.mark.parametrize('degrees', [30.0, 60.0, 90.0])
     def test_the_tangent_is_half_the_field_of_view(self, degrees):
@@ -170,6 +224,19 @@ def _movable_pass(paths, field_of_view=60.0):
     return rendering
 
 
+def _views_worked_out(monkeypatch):
+    """A list gaining the number of nodes each time a view's levels are worked out, in the native core or in NumPy."""
+    seen = []
+    real = LevelColumns.levels_seen
+
+    def counted(self, worlds, *arguments):
+        seen.append(len(worlds))
+        return real(self, worlds, *arguments)
+
+    monkeypatch.setattr(LevelColumns, 'levels_seen', counted)
+    return seen
+
+
 class TestChoosingForEveryNodeInOnePass:
     """A frame decides a level for every level-of-detail node in the scene.
 
@@ -209,10 +276,7 @@ class TestChoosingForEveryNodeInOnePass:
         """The answer is last frame's answer, and reaching it costs a compare."""
         nodes = self._coverage_nodes(3)
         rendering = _movable_pass([_MovablePath([n]) for n in nodes])
-        seen = []
-        real = lod.uniform_scales
-        monkeypatch.setattr(lod, 'uniform_scales',
-                            lambda m: seen.append(len(m)) or real(m))
+        seen = _views_worked_out(monkeypatch)
 
         for _frame in range(5):
             rendering.selectLevels(_at(4.0))
@@ -222,10 +286,7 @@ class TestChoosingForEveryNodeInOnePass:
     def test_a_moved_camera_chooses_again(self, monkeypatch):
         nodes = self._coverage_nodes(2)
         rendering = _movable_pass([_MovablePath([n]) for n in nodes])
-        seen = []
-        real = lod.uniform_scales
-        monkeypatch.setattr(lod, 'uniform_scales',
-                            lambda m: seen.append(len(m)) or real(m))
+        seen = _views_worked_out(monkeypatch)
 
         rendering.selectLevels(_at(4.0))
         rendering.selectLevels(_at(4.0))

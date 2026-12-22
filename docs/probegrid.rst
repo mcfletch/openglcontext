@@ -51,6 +51,10 @@ names it (:ref:`x3d-node-samples`):
    * - ``intensity``
      - SFFloat, 1
      - A multiplier on the grid's light.
+   * - ``margin``
+     - SFFloat, 0
+     - Metres past the outermost probes in which the grid lights fully, before its coverage fades. A negative
+       value is 0.
    * - ``interpolation``
      - SFString, ``TRILINEAR``
      - ``TRILINEAR`` blends eight probes; ``TETRAHEDRAL`` four, which is half the probe reads and
@@ -92,14 +96,22 @@ multiplied by ``intensity``. A receiver hidden from every probe still blends the
 
 The grid lights the diffuse term. Where it covers a fragment it takes the place of the environment's diffuse light:
 
-- Coverage is 1 inside the box and eases to 0 over one probe spacing outside it (half the box for a single probe).
+- Coverage is 1 inside the box and ``margin`` metres past it, and eases to 0 over one probe spacing beyond that (half the
+  box for a single probe).
 - A fragment inside a zone with an environment probe of its own is lit by the zone's capture, and the grid takes the
   share the zones leave: the grid's weight is the coverage times one minus the zones' own shares.
 - A surface that a lightmap or a ``LightGrid`` lights is not lit by the probe grid.
 
-The grid has no specular term. The probes' reflection is scaled by the ratio of the grid's diffuse light to the
-probe's own, by luminance, held between 0 and 1 and eased in by the coverage. A dark corner stops reflecting a bright
-room, and a probe with no diffuse light of its own is left as it is.
+The probes' reflection is scaled by the ratio of the grid's diffuse light to the probe's own, by luminance, held
+between 0 and 1 and eased in by the coverage. A dark corner stops reflecting a bright room, and a probe with no
+diffuse light of its own is left as it is. The light the point and spot lights give the surface is counted with the
+grid's, since the captures do not see those lights: a room lit by lamps, or by the lights of its glowing shapes with
+``emissiveLights`` on, reflects as brightly as they light it. With the environment light off (``ibl`` off) there is no probe to reflect,
+and a surface reflects the grid's light from the reflected direction, through the same split-sum reflectance as the
+environment: the light is as blurred as the probes' cosine lobe, so a mirror shows the colours of the room and not its
+shapes. A clear coat (``KHR_materials_clearcoat``) is treated as the base layer: its reflection of the
+environment is scaled by the same ratio, and with the environment light off it reflects the grid's light where the
+grid covers it, rather than the analytic sky.
 
 ``shaders/_probegrid_inc.glsl`` is the shader's side. ``OpenGLContext.passes.probegrid`` is the same arithmetic in
 NumPy (spherical-harmonic projection by exact texel solid angle, the layout and weights, visibility records and the
@@ -128,8 +140,8 @@ coefficients and a visibility tile, and writes the result into the node:
        bake_probe_grid(context, grid, bounces=2)
    grid.embed()
 
-Each capture is drawn with the sun's and the other directional lights' shadows fitted around the probe (see :doc:`shadows`),
-so the light a probe holds does not depend on which way the camera that stands at it faces. ``bounces`` (2 by default) is
+Each capture is drawn with the sun's and the other directional lights' shadows fitted around the probe (see :doc:`shadows`;
+the probes of one frame share one fit around all of them), so the light a probe holds does not depend on which way the camera that stands at it faces. ``bounces`` (2 by default) is
 how many times the grid is baked. The first pass is lit by the environment and the
 scene's lights, and each later one by the grid the pass before made, which adds the light bouncing once more off the
 surfaces. ``size`` is the width of a capture's face; ``before_frame(point)`` and ``frames_before`` let a world that
@@ -154,13 +166,76 @@ at twice the box's diagonal (sky and anything farther are that distance).
 Keeping a grid fresh
 --------------------
 
-A grid with ``probesPerFrame`` above 0 has that many probes captured each frame by the render pass, the ones nearest
+A grid with ``probesPerFrame`` above 0 has up to that many probes captured each frame by the render pass, the ones nearest
 the camera and the scene's point and spot lights first (``ProbeSchedule``), and each probe again after one sweep of
 the grid. A node with no data is filled once every probe has been captured, so it never lights with a half-made
 grid, and a node with data is updated a few probes at a time; the context uploads only the probes that changed.
-Each capture is six draws of the scene, so the rate is a cost the application chooses, and a frame is drawn every
-frame while it is above 0. Probes recaptured this way are lit by the grid as it stands, which adds a bounce over
-time.
+Each capture is six views of the scene, so the rate is a cost the application chooses. A frame is drawn every
+frame until the grid holds (below). Where the driver draws one submission into several views (:doc:`multiview`), the
+faces of a frame's captures are drawn together, up to sixteen faces to a walk of the scene, each into a tile of an atlas
+whose colour and depth are read back once. Probes recaptured this way are lit by the grid as it stands, which adds a bounce over
+time. The grid's light has settled once every probe has been captured three times (``probegridbake.SETTLE_SWEEPS``)
+and none has moved between its last two captures (a coefficient differing by more than 0.0002 and 2 per cent,
+``MOVED_ABSOLUTE`` and ``MOVED_RELATIVE``), or after 8 captures of each (``MOST_SWEEPS``). Until then the context
+counts the frames it still wants in ``framesToConverge``, which a settled capture (``testing.scenes.settled_image``,
+``oglc-view --capture``) draws through.
+
+A settled grid in a world that has not changed holds: it captures one probe every 8 frames
+(``probegridbake.REFRESH_FRAMES``), going round the grid, and asks the context for no frame. The world is what
+``probeWorld()`` answers: the paths drawn, the state of every shape, the places of the point and spot lights, and
+whether any path moved. A change in any of them starts the sweeps again at the full rate. A change the world
+does not report (a light's colour or intensity, a mesh deformed in place) shows when the one probe in 8 frames
+differs from what it held, which has every probe captured once more.
+
+.. _probegrid-scene:
+
+A grid over the whole scene
+---------------------------
+
+``ContextDefinition.sceneProbeGrid`` (environment ``OPENGLCONTEXT_SCENE_PROBE_GRID``, off by default) gives a scene
+with no ``LightProbeGrid`` of its own one that the GL pass holds: a grid over the scene's bounding box, kept fresh
+as above. A capture draws the scene as the frame does, so a surface that glows lights what is about it through the
+probes, the walls of a room stand between its surfaces and the environment, and each sweep of the grid adds one more
+bounce of light. It is the GL renderer's counterpart of the traced irradiance cache of ``api='vulkan'``
+(:ref:`vulkan-ray-gi`), at the probes' resolution and with no shadow of the glowing surfaces' own.
+
+With ``emissiveLights`` on, a shape glowing at ``emissiveLightThreshold`` or more has lights of its own that light its surroundings
+directly (:ref:`gl-emissive-lights`), and the captures of a grid kept fresh draw it without its glow, so its surroundings are lit by it
+once. A shape glowing less than the threshold has no lights and is captured with its glow. The frame, mirrors and zone probes show
+every glow. A grid baked with ``bake_probe_grid`` captures every glow.
+
+``OpenGLContext.passes.scenegrid`` lays it out:
+
+- Probes are 0.5 m apart (``SPACING``), or farther apart by one factor on every axis where the box would take more
+  than 1024 (``MOST_PROBES``).
+- The probes start half a spacing in from each face of the box, so that none stands in the walls of a room whose
+  box it is, and the grid's ``margin`` is that half spacing, so that it lights the walls fully. An axis shorter than
+  a spacing has one probe at its middle.
+- The grid's ``bias`` is 0.2 m at a spacing of 0.5 m and the same share of the spacing where the probes are farther
+  apart (``scenegrid.bias_for``). A surface near a wall is otherwise lit by the probes on the wall's far side, which
+  shows as a light and dark pattern of the grid's cells across the wall.
+- Up to 8 probes are captured a frame (``PER_FRAME``), each six draws of the scene into faces of 64 texels. The pass times the
+  captures and asks for no more in a frame than 4 ms (``probegridbake.CAPTURE_BUDGET``) holds at what a capture has taken, and
+  for one where a capture takes longer, so a scene that costs more to draw takes more frames to fill and settle its grid. While a
+  settled capture waits (``Context.settlingCapture``, which a :ref:`settled still capture <still-capture>`
+  sets), the budget does not apply and every frame captures 8. A grid of
+  1024 probes lights nothing until every probe has arrived, which takes 128 frames at 8 a frame, adds a bounce each
+  sweep after that, and has settled after 3 sweeps at the least (384 frames).
+- Once the grid has settled, one probe is captured every 8 frames (``probegridbake.REFRESH_FRAMES``) to take up a change nothing
+  reports. A capture that costs more than the budget is drawn a few faces a frame, in as many frames as the budget asks, so a
+  refresh adds a few milliseconds to a run of frames and not a frame of its own; while the grid fills, each capture is drawn whole.
+  In the closed room below the longest frame of a held grid is 14.6 ms, against 28.9 ms with each refresh drawn whole.
+- A frame costs more while the grid fills than after it has settled. A field of 400 shapes 30 m across has 1024 probes (the most): in its first seconds, at the 4 ms
+  of captures a frame (``CAPTURE_BUDGET``), a frame takes 11 to 12 ms on a Radeon 8060S at 1920 by 1080 (``reflections/scene-probe-grid`` of ``scripts/scene_sweep.py`` with ``--settle 3``), and 2.3 ms
+  with ``--settle 40``, when the grid has settled and takes one capture in 8 frames. The sweep of 1024 probes takes 1024 captures a few at a time, 3 times over, before it settles. A scene that is
+  cheaper to draw settles sooner, since the pass asks for as many captures a frame as the budget holds.
+- The refresh of a settled grid captures one probe of the 1024 every 8 frames, whether or not anything reported a change, and it is how a change nothing reports (a light's colour, a mesh deformed in place)
+  is found. A longer interval between refreshes would take correspondingly longer to find such a change in the one probe of the grid it looks at; the scene's own reported changes (paths, shapes, lights'
+  places) start the sweeps again at once and are not affected by it.
+- The box is measured again when a node is added to the scene or removed from it, and a grid over another box starts
+  empty. A shape that moves within the scene does not move the box.
+
+The option is read only where ``probeGrid`` is on, and the scene's own grids take its place.
 
 .. _probegrid-gltf:
 
@@ -231,8 +306,13 @@ Cost
 ----
 
 A lookup reads the weights of the cell's probes first (the visibility records, eight probes or four with ``TETRAHEDRAL``) and the nine
-coefficients of the probes that carry weight, the diffuse and the reflection scale of a fragment sharing one lookup. On a 3840 by 2160 walk of a
-streamed town the lookup cost 5.9 ms of a 11.4 ms frame with ``TRILINEAR`` before the sharing and 4.7 ms after, and 3.8 ms with ``TETRAHEDRAL``.
+coefficients of the probes that carry weight. The diffuse blend and the normalisation of a fragment share one lookup, and the
+reflection scale of a fragment takes a second. The eight probes are held in slots indexed by constants, which keeps them in registers.
+On a 3840 by 2160 walk of a streamed town the lookup cost 5.9 ms of a 11.4 ms frame with ``TRILINEAR`` and 3.8 ms with ``TETRAHEDRAL``.
+
+On a 1920 by 1080 frame of a closed room with the engine's own scene grid held (Radeon 8060S), the GPU time is 3.5 ms with ``TRILINEAR`` and
+3.1 ms with ``TETRAHEDRAL``, against 2.1 ms with no grid. The engine's own scene grid is ``TRILINEAR``; a ``LightProbeGrid`` an
+application places sets ``interpolation`` itself.
 
 Limits
 ------
