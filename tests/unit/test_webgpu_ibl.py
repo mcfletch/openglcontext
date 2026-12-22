@@ -401,3 +401,51 @@ class TestTheMeanRadiance:
     def test_no_panorama_has_no_mean(self):
         assert probes.mean_radiance(None) == (0.0, 0.0, 0.0)
         assert probes.mean_radiance(probes.EnvironmentSource('studio', ('studio',))) == (0.0, 0.0, 0.0)
+
+
+class TestPreparedPanoramas:
+    """What a probe's build reads of a panorama on the processor can be made ahead of it, once for the array."""
+
+    @staticmethod
+    def panorama(value=1.0):
+        return np.full((8, 16, 3), value, np.float32)
+
+    def test_the_levels_are_the_half_float_chain_down_to_one_texel_and_the_mean_is_the_sphere_mean(self):
+        pixels = self.panorama(2.0)
+        made = probes.prepare_panorama(pixels)
+        expected = probes.float_mip_chain(pixels)
+        assert len(made.levels) == len(expected) and made.levels[-1].shape[:2] == (1, 1)
+        assert all(level.dtype == np.float16 and level.shape[2] == 4 for level in made.levels)
+        assert made.levels[1][..., :3] == pytest.approx(expected[1], abs=1e-3)
+        assert made.mean == pytest.approx((2.0, 2.0, 2.0))
+
+    def test_the_same_array_is_prepared_once_and_another_array_is_prepared_afresh(self):
+        pixels = self.panorama()
+        assert probes.prepare_panorama(pixels) is probes.prepare_panorama(pixels)
+        assert probes.prepared_panorama(pixels) is not None
+        assert probes.prepared_panorama(self.panorama()) is None
+
+    def test_only_the_last_few_panoramas_are_kept(self):
+        first = self.panorama()
+        probes.prepare_panorama(first)
+        for value in range(probes._PREPARED_LIMIT):
+            probes.prepare_panorama(self.panorama(value + 2.0))
+        assert probes.prepared_panorama(first) is None
+
+    def test_the_mean_radiance_of_a_prepared_panorama_is_the_one_prepared(self):
+        pixels = self.panorama(3.0)
+        probes.prepare_panorama(pixels)
+        source = probes.EnvironmentSource('equirect', ('equirect', 94), pixels)
+        assert probes.mean_radiance(source) == pytest.approx((3.0, 3.0, 3.0))
+        assert source.key not in probes._MEANS
+
+    def test_a_probe_built_from_a_prepared_panorama_makes_no_chain_of_its_own(self, device, monkeypatch):
+        pixels = self.panorama(2.0)
+        probes.prepare_panorama(pixels)
+
+        def refused(_texels):
+            raise AssertionError('the chain was made again')
+
+        monkeypatch.setattr(probes, 'float_mip_chain', refused)
+        probe = probes.build_probe(device, probes.EnvironmentSource('equirect', ('equirect', 95), pixels))
+        assert read(device, probe.irradiance, 0) == pytest.approx(2.0, abs=0.02)

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from dataclasses import dataclass
 from typing import Any, NamedTuple, Optional
 
@@ -120,6 +121,51 @@ def choose_source(light: Any, panorama: Optional[np.ndarray], generation: int, p
 _MEANS: dict[tuple, tuple[np.ndarray, tuple[float, float, float]]] = {}
 
 
+class PreparedPanorama(NamedTuple):
+    """What a probe's build reads of an equirectangular panorama on the processor: its mip chain as half floats and its mean radiance."""
+
+    pixels: np.ndarray
+    #: ``(h, w, 4)`` half floats for each level, ``pixels`` first.
+    levels: list[np.ndarray]
+    mean: tuple[float, float, float]
+
+
+#: The panoramas made ready, newest last; a panorama is found by being the same array.
+_PREPARED: list[PreparedPanorama] = []
+_PREPARED_LIMIT = 4
+_PREPARED_LOCK = threading.Lock()
+
+
+def prepared_panorama(pixels: Any) -> Optional[PreparedPanorama]:
+    """The preparation of ``pixels`` where :func:`prepare_panorama` has made it, else None."""
+    with _PREPARED_LOCK:
+        return next((held for held in _PREPARED if held.pixels is pixels), None)
+
+
+def prepare_panorama(pixels: np.ndarray) -> PreparedPanorama:
+    """The mip chain of ``pixels`` as half floats and its mean radiance, made once for the array.
+
+    A probe's build takes them from here, so a thread other than the one that draws can make them ahead of the frame that installs the
+    panorama; the build makes them itself where nothing has.  The last few panoramas are kept, found by being the same array.
+    """
+    held = prepared_panorama(pixels)
+    if held is not None:
+        return held
+    made = PreparedPanorama(pixels, [half_faces(level) for level in float_mip_chain(pixels)], _sphere_mean(pixels))
+    with _PREPARED_LOCK:
+        _PREPARED.append(made)
+        del _PREPARED[:-_PREPARED_LIMIT]
+    return made
+
+
+def _sphere_mean(pixels: Any) -> tuple[float, float, float]:
+    """The radiance of the panorama ``pixels`` averaged over the sphere, its rows weighted by the solid angle they cover."""
+    rows = np.asarray(pixels, dtype=np.float64)
+    weight = np.cos((0.5 - (np.arange(rows.shape[0]) + 0.5) / rows.shape[0]) * np.pi)
+    mean = (rows.mean(axis=1) * weight[:, None]).sum(axis=0) / weight.sum()
+    return (float(mean[0]), float(mean[1]), float(mean[2]))
+
+
 def mean_radiance(source: Optional[EnvironmentSource]) -> tuple[float, float, float]:
     """The radiance of ``source`` averaged over the sphere, as RGB: the light a streak of rain in the open takes from the sky.
 
@@ -128,15 +174,15 @@ def mean_radiance(source: Optional[EnvironmentSource]) -> tuple[float, float, fl
     """
     if source is None or source.kind != 'equirect' or source.data is None:
         return (0.0, 0.0, 0.0)
+    prepared = prepared_panorama(source.data)
+    if prepared is not None:
+        return prepared.mean
     held = _MEANS.get(source.key)
     if held is not None and held[0] is source.data:
         return held[1]
-    pixels = np.asarray(source.data, dtype=np.float64)
-    weight = np.cos((0.5 - (np.arange(pixels.shape[0]) + 0.5) / pixels.shape[0]) * np.pi)
-    mean = (pixels.mean(axis=1) * weight[:, None]).sum(axis=0) / weight.sum()
     if len(_MEANS) > 8:
         _MEANS.clear()
-    result = (float(mean[0]), float(mean[1]), float(mean[2]))
+    result = _sphere_mean(source.data)
     _MEANS[source.key] = (source.data, result)
     return result
 
@@ -377,12 +423,12 @@ def _environment_cube(recorder: _Recorder, device: Device, source: EnvironmentSo
     """The 128 texel environment cube, with every mip level, from a panorama, a face set or the studio."""
     env = _cube(device, ENV_SIZE, _levels_of(ENV_SIZE))
     if source.kind == 'equirect':
-        chain = float_mip_chain(source.data)
+        chain = prepare_panorama(source.data).levels
         panorama = device.create_texture(
             chain[0].shape[1], chain[0].shape[0], FORMAT, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
             mip_levels=len(chain))
         for level, pixels in enumerate(chain):
-            panorama.write(half_faces(pixels), level=level)
+            panorama.write(pixels, level=level)
         for face in range(6):
             recorder.draw('equirect_fragment', env, face, 0, _Block(face=face, size=float(ENV_SIZE)),
                           (TextureBinding(0, panorama), SamplerBinding(1, recorder.equirect_sampler)))
