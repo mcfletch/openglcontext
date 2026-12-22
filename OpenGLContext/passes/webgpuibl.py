@@ -40,7 +40,7 @@ log = logging.getLogger(__name__)
 
 __all__ = [
     'BRDF_SIZE', 'ENVIRONMENT_GROUP', 'ENV_SIZE', 'EnvironmentSource', 'IRRADIANCE_SIZE', 'PREFILTER_LEVELS',
-    'PREFILTER_SIZE', 'Probe', 'build_probe', 'choose_source', 'dummy_probe_textures', 'float_mip_chain',
+    'PREFILTER_SIZE', 'Probe', 'ProbeBuild', 'build_probe', 'choose_source', 'dummy_probe_textures', 'float_mip_chain',
     'half_faces', 'mean_radiance', 'turn_columns', 'convolve_cube', 'upload_light',
 ]
 
@@ -295,9 +295,14 @@ class _Recorder:
         self.device = device
         #: The frame the passes are recorded into, which the caller submits where it gave one and this submits where it did not.
         self.own_frame = frame is None
-        self.frame = device.begin_frame() if frame is None else frame
+        self.frame = frame
         self.blocks: list[bytes] = []
         self.draws: list[tuple] = []
+        #: How many of ``draws`` are recorded, and the buffer of every draw's ``Params``, made with the first.
+        self.recorded = 0
+        self._params: Optional[Any] = None
+        #: The bind groups the draws share, by entry point and by the entry point with what it reads.
+        self._groups: dict[Any, Any] = {}
         self.pipelines: dict[str, Pipeline] = {}
         self.sampler = device.create_sampler(filter='linear', wrap='clamp')
         #: Reads one texel of a level exactly, at the direction of its centre.
@@ -333,24 +338,40 @@ class _Recorder:
         self.draws.append((entry, target, layer, level, len(self.blocks) * self.stride, bindings))
         self.blocks.append(block.pack())
 
-    def submit(self) -> None:
-        packed = bytearray(self.stride * max(len(self.blocks), 1))
-        for index, block in enumerate(self.blocks):
-            packed[index * self.stride:index * self.stride + len(block)] = block
-        buffer = self.device.create_buffer(BufferUsage.UNIFORM, size=len(packed))
-        buffer.write(bytes(packed))
-        for entry, target, layer, level, offset, bindings in self.draws:
-            pipeline = self.pipeline(entry)
-            with self.frame.render_pass(target, None, clear=(0.0, 0.0, 0.0, 1.0),
-                                        color_layer=layer, color_level=level) as encoder:
-                encoder.set_pipeline(pipeline)
-                encoder.set_bind_group(0, self.device.create_bind_group(
-                    pipeline, 0, [BufferBinding(0, buffer, size=PARAMS_BYTES)]), offsets=(offset,))
-                if bindings:
-                    encoder.set_bind_group(1, self.device.create_bind_group(pipeline, 1, list(bindings)))
-                encoder.draw(3)
+    def submit(self, count: Optional[int] = None) -> bool:
+        """Record the draws not yet recorded and submit them; True once every draw of the recorder is.
+
+        Draws go into the caller's frame where it gave one.  Otherwise each call submits a frame of its own holding every remaining draw,
+        or the next ``count`` of them.
+        """
+        if self._params is None:
+            packed = bytearray(self.stride * max(len(self.blocks), 1))
+            for index, block in enumerate(self.blocks):
+                packed[index * self.stride:index * self.stride + len(block)] = block
+            self._params = self.device.create_buffer(BufferUsage.UNIFORM, size=len(packed))
+            self._params.write(bytes(packed))
+        frame = self.device.begin_frame() if self.own_frame else self.frame
+        assert frame is not None
+        last = len(self.draws) if count is None or not self.own_frame else min(self.recorded + count, len(self.draws))
+        while self.recorded < last:
+            self._record(frame, *self.draws[self.recorded])
+            self.recorded += 1
         if self.own_frame:
-            self.device.submit(self.frame)
+            self.device.submit(frame)
+        return self.recorded == len(self.draws)
+
+    def _record(self, frame: Frame, entry: str, target: Texture, layer: int, level: int, offset: int, bindings: tuple) -> None:
+        pipeline = self.pipeline(entry)
+        with frame.render_pass(target, None, clear=(0.0, 0.0, 0.0, 1.0), color_layer=layer, color_level=level) as encoder:
+            encoder.set_pipeline(pipeline)
+            if entry not in self._groups:
+                self._groups[entry] = self.device.create_bind_group(pipeline, 0, [BufferBinding(0, self._params, size=PARAMS_BYTES)])
+            encoder.set_bind_group(0, self._groups[entry], offsets=(offset,))
+            if bindings:
+                if (entry, bindings) not in self._groups:
+                    self._groups[entry, bindings] = self.device.create_bind_group(pipeline, 1, list(bindings))
+                encoder.set_bind_group(1, self._groups[entry, bindings])
+            encoder.draw(3)
 
 
 def _cube(device: Device, size: int, levels: int, cubes: int = 1) -> Texture:
@@ -367,34 +388,60 @@ def _write_faces(texture: Texture, faces: list[np.ndarray], level: int = 0, firs
         texture.write(half_faces(pixels), level=level, layer=first + face)
 
 
+class ProbeBuild:
+    """The passes that make a probe, submitted a few at a time.
+
+    The textures are made and every pass is listed when the build is constructed, which takes a few milliseconds.  Each
+    :meth:`step` submits some of the passes in a frame of its own, until every pass is submitted and the probe is ready to read.
+    :func:`build_probe` is a build that takes all its passes in one step.
+    """
+
+    def __init__(self, device: Device, source: EnvironmentSource, layers: int = 1) -> None:
+        self.source = source
+        self.layers = layers
+        self._device = device
+        self._recorder = recorder = _Recorder(device)
+        self._irradiance = irradiance = _cube(device, IRRADIANCE_SIZE, 1, layers)
+        self._prefilter = prefilter = _cube(device, PREFILTER_SIZE, PREFILTER_LEVELS, layers)
+        self._brdf = brdf = device.create_texture(BRDF_SIZE, BRDF_SIZE, FORMAT, _USAGE)
+        if source.kind == 'light':
+            _light_passes(recorder, device, source.data, irradiance, prefilter)
+        elif source.kind == 'generated':
+            from OpenGLContext.scenegraph.imagebasedlight import _rotation_matrix  # noqa: PLC0415 kept with its use
+
+            light = source.data[1]
+            env = _environment_cube(recorder, device, source)
+            intensity = float(light.intensity)
+            scale = tuple(intensity * float(tint) for tint in getattr(light, 'tint', (1.0, 1.0, 1.0)))
+            turn = _rotation_matrix(light.rotation) if light.rotated else None
+            _convolutions(recorder, env, irradiance, prefilter, float(ENV_SIZE), turn, scale)  # type: ignore[arg-type]  # three floats
+        else:
+            env = _environment_cube(recorder, device, source)
+            _convolutions(recorder, env, irradiance, prefilter, float(ENV_SIZE))
+        recorder.draw('brdf_fragment', brdf, 0, 0, _Block(size=float(BRDF_SIZE)))
+
+    @property
+    def passes(self) -> int:
+        """How many passes the probe is made of."""
+        return len(self._recorder.draws)
+
+    def step(self, passes: Optional[int] = None) -> Optional[Probe]:
+        """Submit the next ``passes`` passes, or all of those left where it is None; the probe once none is left, else None."""
+        if not self._recorder.submit(passes):
+            return None
+        sampler = self._device.create_sampler(filter='linear', wrap='clamp')
+        return Probe(self.source, self._irradiance, self._prefilter, self._brdf, sampler, self.layers)
+
+
 def build_probe(device: Device, source: EnvironmentSource, layers: int = 1) -> Probe:
     """The irradiance map, the specular map and the BRDF table of ``source``, drawn on ``device``.
 
     The environment is layer 0 of arrays of ``layers`` cubes.  The passes are recorded into one frame and submitted before this returns, so a frame that
-    follows reads finished textures.
+    follows reads finished textures.  :class:`ProbeBuild` makes the same probe over several frames.
     """
-    recorder = _Recorder(device)
-    irradiance = _cube(device, IRRADIANCE_SIZE, 1, layers)
-    prefilter = _cube(device, PREFILTER_SIZE, PREFILTER_LEVELS, layers)
-    brdf = device.create_texture(BRDF_SIZE, BRDF_SIZE, FORMAT, _USAGE)
-    if source.kind == 'light':
-        _light_passes(recorder, device, source.data, irradiance, prefilter)
-    elif source.kind == 'generated':
-        from OpenGLContext.scenegraph.imagebasedlight import _rotation_matrix  # noqa: PLC0415 kept with its use
-
-        light = source.data[1]
-        env = _environment_cube(recorder, device, source)
-        intensity = float(light.intensity)
-        scale = tuple(intensity * float(tint) for tint in getattr(light, 'tint', (1.0, 1.0, 1.0)))
-        turn = _rotation_matrix(light.rotation) if light.rotated else None
-        _convolutions(recorder, env, irradiance, prefilter, float(ENV_SIZE), turn, scale)  # type: ignore[arg-type]  # three floats
-    else:
-        env = _environment_cube(recorder, device, source)
-        _convolutions(recorder, env, irradiance, prefilter, float(ENV_SIZE))
-    recorder.draw('brdf_fragment', brdf, 0, 0, _Block(size=float(BRDF_SIZE)))
-    recorder.submit()
-    sampler = device.create_sampler(filter='linear', wrap='clamp')
-    return Probe(source, irradiance, prefilter, brdf, sampler, layers)
+    probe = ProbeBuild(device, source, layers).step()
+    assert probe is not None
+    return probe
 
 
 def convolve_cube(device: Device, probe: Probe, cube: Texture, layer: int, frame: Optional[Frame] = None) -> None:
