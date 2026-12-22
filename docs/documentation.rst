@@ -308,6 +308,11 @@ Getting started
   - Using the Engine: loading a glTF, VRML97 or OBJ model, animating it, clips,
     a crowd, and an NPC on a navigation mesh
 
+  - Vulkan: a context that draws through Vulkan, one with no window, one
+    inside a Tk application, and then the Vulkan 1.3 API called directly:
+    devices, memory and a compute shader, a triangle drawn with dynamic
+    rendering, and a window with a swapchain
+
   - Physics: a ball down a flight of stairs that changes colour, takes a
     shape, a material and a sound, a gravity zone, joints, triggers, and
     responding to a collision

@@ -56,6 +56,9 @@ WindowSystem( 'wgl', 'OpenGLContext.windowsystem.wgl.WGLWindowSystem' )
 WindowSystem( 'webgpu', 'OpenGLContext.windowsystem.webgpu.WebGPUWindowSystem' )
 WindowSystem( 'vulkan', 'OpenGLContext.windowsystem.vulkan.VulkanWindowSystem' )
 WindowSystem( 'vulkan-glfw', 'OpenGLContext.windowsystem.vulkanwindow.VulkanGLFWWindowSystem' )
+WindowSystem( 'vulkan-pygame', 'OpenGLContext.windowsystem.vulkanpygame.VulkanPygameWindowSystem' )
+WindowSystem( 'vulkan-wx', 'OpenGLContext.windowsystem.vulkanwx.VulkanWxWindowSystem' )
+WindowSystem( 'vulkan-tk', 'OpenGLContext.windowsystem.vulkantk.VulkanTkWindowSystem' )
 # WebGPU frames presented into a GLFW window.  A WebGPU context asks for it by naming `glfw`.
 WindowSystem( 'webgpu-glfw', 'OpenGLContext.windowsystem.webgpuwindow.WebGPUGLFWWindowSystem' )
 
@@ -88,7 +91,9 @@ RenderAPI(
         "api='vulkan' needs a Vulkan 1.3 loader and driver, naga on PATH to draw a scene, "
         'and a PyOpenGL that has OpenGL.vk' ),
     windowsystem='vulkan',
-    windowsystems={'egl': 'vulkan', 'wgl': 'vulkan', 'offscreen': 'vulkan', 'glfw': 'vulkan-glfw'},
+    windowsystems={
+        'egl': 'vulkan', 'wgl': 'vulkan', 'offscreen': 'vulkan', 'glfw': 'vulkan-glfw', 'pygame': 'vulkan-pygame', 'qt': 'vulkan-qt', 'wx': 'vulkan-wx', 'tk': 'vulkan-tk',
+    },
 )
 
 # The movement modes a navigation declaration names, and the gestures a view

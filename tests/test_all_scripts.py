@@ -187,7 +187,7 @@ from OpenGLContext.testing.display import (
     OFFSCREEN_GL_PLATFORMS, display_available as _check_display_available,
 )
 from OpenGLContext.testing.gl_env import gl_subprocess_env
-from OpenGLContext.testing.glcontext import client_opens_a_window
+from OpenGLContext.testing.glcontext import client_opens_a_window, vulkan_unavailable
 from OpenGLContext.testing.plugin import skip_without_gpu
 #: The exit code a script uses to say the driver has not got the extension it
 #: was written to exercise.  Scripts have raised it for years; honouring it
@@ -720,6 +720,12 @@ NON_VISUAL_SCRIPTS = [
     'glugetstring.py',  # GLU string query
     'numpyfields.py',  # NumPy field tests
     'shader_binary.py',  # Tests shader binary retrieval, no rendering
+    # The Vulkan tutorials write a PNG or print what they
+    # found, and the engine does not capture a frame of them.
+    'vulkan_instance_and_device.py',
+    'vulkan_compute.py',
+    'vulkan_triangle.py',
+    'vulkan_window.py',
 ]
 
 # Scripts that need longer timeouts
@@ -818,6 +824,11 @@ def should_skip_script(script_name: str) -> Optional[str]:
 
     if script_name in WIN32UI_SCRIPTS and not HAS_WIN32UI:
         return "pywin32 (win32ui) not available"
+
+    if script_name.startswith('vulkan_'):
+        reason = vulkan_unavailable()
+        if reason:
+            return reason
 
     if script_name in GLUT_SCRIPTS and not HAS_GLUT:
         return "GLUT cannot open a window here (under X, run it with xvfb-run)"

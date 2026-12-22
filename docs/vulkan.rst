@@ -14,6 +14,10 @@ The measurements on this page and in the rendering guide are taken on the scenes
 ``openglcontext-raytrace-demo``: ``oglc-showcase`` (a petrol station at dusk), ``oglc-bridge`` (a street and canal under a
 highway) and ``oglc-garden`` (a park).
 
+The :doc:`Vulkan tutorials <tutorials/vulkan/index>` call the Vulkan API directly: a device,
+compute, a triangle and a window with a swapchain. Any of the engine's tutorials draws with
+Vulkan when ``OPENGLCONTEXT_API=vulkan`` is set.
+
 Requirements
 ------------
 
@@ -72,6 +76,45 @@ other GLFW contexts:
 
 Windows, X11 and Wayland windows are presented to. macOS is not: its surface
 needs a Metal layer.
+
+The other toolkits that can give a window's native handles open the same way:
+
+``windowsystem='pygame'``
+   An SDL window made without the ``OPENGL`` flag. The surface is made from the
+   handles ``SDL_GetWindowWMInfo`` reports, which ``OpenGLContext.windowsystem.sdlinfo``
+   reads through ctypes: the X window and display, the ``wl_surface`` and
+   ``wl_display``, or the ``HWND``. ``SDL_VIDEODRIVER`` chooses X11 or Wayland.
+
+``windowsystem='qt'``
+   A ``QWindow`` with the Vulkan surface type, from the ``OpenGLContext-qt``
+   distribution (the ``vulkan-qt`` window system). The surface is made from
+   ``winId()`` and the display of Qt's native interface under the ``xcb``,
+   ``wayland`` and ``windows`` platform plugins.
+
+``windowsystem='wx'``
+   A ``wx.Window`` (the ``vulkan-wx`` window system), placed in a layout like the GL
+   canvas or opened in a frame of its own. The surface is made from
+   ``Window.GetHandle()``, which wxPython answers with the X window under X11, the
+   ``wl_surface`` under Wayland and the ``HWND`` under Windows, and from GDK's
+   default display (``OpenGLContext.windowsystem.gdkinfo``). Under X11 every wx
+   window has an X window of its own, so the view shares a layout with other
+   controls. Under Wayland GTK 3 draws a frame's windows into the frame's one
+   ``wl_surface``, so the swapchain covers the whole frame and the view has to be
+   its only content. wx makes a native window only for a window that is shown, so
+   ``OPENGLCONTEXT_HIDDEN`` cannot hide it.
+
+``windowsystem='tk'``
+   A plain ``tkinter.Frame`` (the ``vulkan-tk`` window system), placed in a layout
+   like the GL frame or opened in a toplevel of its own. The surface is made from
+   the widget's native window once Tk has mapped it, through PyOpenGL's
+   ``OpenGL.Tk.vulkan.NativeWindow``: the X window and an X connection of its own
+   under X11, the ``HWND`` under Windows. Tk on Wayland runs through XWayland.
+   Needs a PyOpenGL that has ``OpenGL.Tk.vulkan``.
+
+Each is the toolkit's window system with its GL context left out and its frames
+presented through :class:`~OpenGLContext.windowsystem.presented.PresentedTargets`,
+which holds the swapchain, the present mode and the resizing every one of them
+shares.
 
 What the raster pass draws
 --------------------------
