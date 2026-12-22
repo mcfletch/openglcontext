@@ -390,6 +390,33 @@ def test_buffers_with_room_in_pieces_too_short_for_what_arrives_are_made_again_c
         assert np.array_equal(vertex_at(rays, start + 2), webgpurays.hit_vertices(mesh.arrays)[2])
 
 
+def test_buffers_that_grow_for_one_kind_of_room_are_made_again_where_the_other_has_it_only_in_pieces(device, monkeypatch):
+    import gc
+
+    monkeypatch.setattr(webgpurays, 'VERTEX_ROOM', 9)
+    monkeypatch.setattr(webgpurays, 'INDEX_ROOM', 9)
+    class Sized:
+        def __init__(self, vertices, indices):
+            self.sizes = (vertices, indices)
+
+    def read(mesh):
+        vertices, indices = mesh.sizes
+        return np.zeros((vertices, webgpurays.VERTEX_FLOATS), np.float32), np.zeros(indices, np.uint32)
+
+    meshes = webgpurays._HitMeshes(device)
+    held = [Sized(2, 4) for _ in range(4)]
+    meshes.place(held, read)
+    kept = [held[1], held[3]]
+    del held
+    gc.collect()
+    # The vertices have 8 units free in all, the indices 16 in ranges no longer than 8.
+    arriving = Sized(9, 9)
+    meshes.place([*kept, arriving], read)
+    assert arriving in meshes.starts and all(each in meshes.starts for each in kept)
+    vertex, index = meshes.starts[arriving]
+    assert vertex + 9 <= meshes._vertex_ranges.capacity and index + 9 <= meshes._index_ranges.capacity
+
+
 def test_meshes_not_placed_for_a_while_give_their_room_before_the_buffers_grow(rays, monkeypatch):
     monkeypatch.setattr(webgpurays, 'VERTEX_ROOM', 9)
     monkeypatch.setattr(webgpurays, 'INDEX_ROOM', 9)
