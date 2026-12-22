@@ -191,7 +191,10 @@ The viewer centres and frames a model that has no camera of its own. The
 camera moves back until the model's bounding sphere fills the field of view,
 and sits a little above the model, tilted down. ``--margin``, ``--elevation``
 and ``--tilt`` (radians about the X axis, negative looking down, default -0.10) adjust the fit. ``--eye X,Y,Z`` with
-``--look-at X,Y,Z`` places the camera explicitly instead.
+``--look-at X,Y,Z`` places the camera explicitly instead. Both are measured from the centre of the model's bounding
+box, since the viewer centres the model first: a point at (x, y, z) in the file is ``x-cx,y-cy,z-cz`` here, with
+(cx, cy, cz) the centre. A file that has a camera of its own is viewed through it and ``--eye`` is not used; ``--no-cameras`` ignores the file's
+cameras so that ``--eye`` and ``--look-at`` apply.
 
 The bounding sphere is fitted to the model, which is not always everything in
 the file. Exported models sometimes contain stray parts far outside the
