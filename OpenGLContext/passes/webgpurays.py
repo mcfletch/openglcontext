@@ -293,7 +293,8 @@ class _HitMeshes:
     Where what arrives does not fit the ranges that are free, the room of the meshes not placed for :data:`STALE` calls is given back first.  Where
     the free ranges together are still too small for it, the buffers are made larger, at least twice as large, and what they hold is copied into
     them where it was: no mesh moves.  Where the free ranges together hold it and none
-    is long enough, the buffers are made again with every mesh held side by side, which moves them all.  A scene whose meshes come and go
+    is long enough, which is also so of the buffer that was not made larger, the buffers are made again with every mesh held side by side,
+    which moves them all.  A scene whose meshes come and go
     within what it holds never makes them again.
     """
 
@@ -340,9 +341,8 @@ class _HitMeshes:
         vertices, indices = sum(len(rows) for rows, _corners in found), sum(corners.size for _rows, corners in found)
         if self.vertices is not None and (self._vertex_ranges.free < vertices or self._index_ranges.free < indices):
             self._grow(vertices, indices)
-            taken = self._take(new, found)
-            assert taken, 'buffers made at least as large again as what arrives have room for it'
-            return False
+            if self._take(new, found):
+                return False
         held = list(self.starts)
         every = [*held, *new]
         found = [read(mesh) for mesh in every]
