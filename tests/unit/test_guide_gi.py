@@ -126,7 +126,7 @@ def test_the_bounces_of_albedo_06_are_less_than_95_per_cent_gathered_after_50_fr
 
 def test_the_filter_takes_the_strides_and_the_weights_of_the_engine() -> None:
     from OpenGLContext.passes import webgpuraygi
-    assert filtering.STRIDES == webgpuraygi.STRIDES == (1, 3)
+    assert filtering.STRIDES == webgpuraygi.STRIDES == (1, 3, 7)
     weights = filtering.spatial_weights()
     assert weights.shape == (5, 5) and weights[2, 2] == 1.0
     assert weights[2, 3] == pytest.approx(np.exp(-1.0 / 3.0))

@@ -52,8 +52,9 @@ __all__ = ['cache_window', 'BOUNCE_FRAMES', 'BounceSettling', 'CACHE_BLEND', 'CA
 DEFAULT_RANGE = 30.0
 #: The most rays a pixel of the half-size target traces.
 MAX_RAYS = 16
-#: The pixels between the neighbours each draw of the filter takes: the second reaches 12 pixels of the half-size target.
-STRIDES = (1, 3)
+#: The pixels between the neighbours each draw of the filter takes.  Each is odd, so that a pixel the checkerboard left out finds traced ones;
+#: the last draw takes its neighbours only for pixels of few frames (rt_gi_resolve.slang).
+STRIDES = (1, 3, 7)
 #: The cells of the irradiance cache each way (x, y, z), and the least weight a new sample of a probe has: the first frames of a cache
 #: are averaged evenly, so that the light of the bounces that build up over frames is there within a few of them.
 CACHE_CELLS = (32, 16, 32)

@@ -64,7 +64,9 @@ Applied apply_fragment(Screen input) {
             float bilinear = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y);
             float dz = abs(eye_distance(depth_at(other)) - z);
             float w = bilinear * exp(-dz / (0.03 * z + 0.02)) * pow(max(dot(n, view_normal_at(other)), 0.0), 16.0) + 1e-5;
-            found = found + w * bounce.Load(int3(at.x, limit.y - at.y, 0));
+            // The traced estimate's alpha counts the frames it holds (rt_gi_resolve.slang), and any of them covers the pixel.
+            float4 estimate = bounce.Load(int3(at.x, limit.y - at.y, 0));
+            found = found + w * float4(estimate.rgb, min(estimate.a, 1.0));
             total = total + w;
         }
     }

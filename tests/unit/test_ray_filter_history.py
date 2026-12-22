@@ -10,6 +10,7 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
 from OpenGLContext.passes import shadowmath  # noqa: E402 after the skip
+from OpenGLContext.passes.webgpuraygi import STRIDES  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpurayfilter import RayFilter  # noqa: E402 after the skip
 from OpenGLContext.render.device import TextureFormat, TextureUsage  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
@@ -177,3 +178,76 @@ def test_a_surface_a_little_in_front_of_the_one_the_frame_before_showed_starts_a
     left, right = filtered(device, 'rt_gi_resolve', (1, 3), uncovered=4.85)
     assert right > left + 0.15, (left, right)
     assert left == pytest.approx(0.5, abs=0.1)
+
+
+@pytest.mark.parametrize('uncovered', [2.0, 5.0], ids=['uncovered', 'kept'])
+def test_an_uncovered_pixel_averages_its_own_frames_evenly(device, uncovered):
+    """A surface uncovered late in a view has only its own frames: the second of them weighs a half, whatever the view's frames weigh by then."""
+    stand_in = device.create_texture(2 * HALF, 2 * HALF, TextureFormat.RGBA16_FLOAT, USAGE)
+    identity = np.identity(4)
+    filter = RayFilter(device, 'rt_gi_resolve', (1, 3), guided=True)
+    try:
+        first = guide(device, np.full((HALF, HALF), 5.0))
+        second = guide(device, np.full((HALF, HALF), uncovered))
+        frames = [(1.0, first, None)] + [(1.0, first, first)] * 39 + [(0.2, second, first), (1.0, second, second)]
+        result = None
+        for level, now, then in frames:
+            frame = device.begin_frame()
+            result = filter.run(frame, stand_in, None, samples_texture(device, np.array([level, level, level, 1.0])), PROJECTION, identity,
+                                PROJECTION, 1, guide=now, previous_guide=then)
+            device.submit(frame)
+        light = device.read_texture(result).astype('d')[1:-1, 1:-1, :3].mean()
+    finally:
+        filter.release()
+    if uncovered == 5.0:
+        assert light > 0.95, light  # the surface that stayed keeps its forty frames
+    else:
+        assert light == pytest.approx(0.6, abs=0.02), light
+
+
+def test_the_draws_of_the_bounce_light_leave_a_flat_field_as_it_is(device):
+    """Each of the draws reads what the one before wrote and writes elsewhere, the three of the engine's strides among them."""
+    stand_in = device.create_texture(2 * HALF, 2 * HALF, TextureFormat.RGBA16_FLOAT, USAGE)
+    identity = np.identity(4)
+    filter = RayFilter(device, 'rt_gi_resolve', STRIDES, guided=True)
+    try:
+        surface = guide(device, np.full((HALF, HALF), 5.0))
+        frame = device.begin_frame()
+        result = filter.run(frame, stand_in, None, samples_texture(device, np.array([0.5, 0.5, 0.5, 1.0])), PROJECTION, identity,
+                            PROJECTION, 1, guide=surface, previous_guide=None)
+        device.submit(frame)
+        light = device.read_texture(result).astype('d')
+    finally:
+        filter.release()
+    assert light[..., :3] == pytest.approx(0.5, abs=0.01)
+
+
+@pytest.mark.parametrize('frames, kept', [(0, False), (40, True)], ids=['new', 'gathered'])
+def test_the_last_draw_takes_neighbours_for_a_pixel_of_few_frames(device, frames, kept):
+    """One marked pixel among dark ones, after ``frames`` dark frames: a new pixel's light is spread over the last draw's reach, and to a
+    pixel of many frames the last draw's stride makes no difference."""
+    stand_in = device.create_texture(2 * HALF, 2 * HALF, TextureFormat.RGBA16_FLOAT, USAGE)
+    identity = np.identity(4)
+    dark = np.zeros((HALF, HALF, 4), 'f2')
+    dark[..., 3] = 1.0
+    marked = dark.copy()
+    marked[HALF // 2, HALF // 2, :3] = 100.0
+    peaks = []
+    for strides in (STRIDES, (*STRIDES[:2], 2 * STRIDES[2] + 1)):
+        filter = RayFilter(device, 'rt_gi_resolve', strides, guided=True)
+        try:
+            surface = guide(device, np.full((HALF, HALF), 5.0))
+            result = None
+            for number, samples in enumerate([dark] * frames + [marked]):
+                frame = device.begin_frame()
+                result = filter.run(frame, stand_in, None, samples_texture(device, samples), PROJECTION, identity, PROJECTION, 1,
+                                    guide=surface, previous_guide=surface if number else None)
+                device.submit(frame)
+            peaks.append(device.read_texture(result).astype('d')[..., 0].max())
+        finally:
+            filter.release()
+    engine, wider = peaks
+    if kept:
+        assert wider == pytest.approx(engine, rel=0.02), peaks
+    else:
+        assert wider != pytest.approx(engine, rel=0.05), peaks

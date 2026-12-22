@@ -172,8 +172,9 @@ class RayFilter:
         self._resolves = [ScreenPass(device, module, 'resolve_fragment', (TextureFormat.RGBA16_FLOAT,), inputs, RESOLVE_BYTES, filter='linear')
                           for _ in strides]
         self._textures: Optional[tuple[Texture, Texture]] = None
-        #: Where the draws before the last leave their result, which the next takes in place of the samples.
-        self._between: Optional[Texture] = None
+        #: Where the draws before the last leave their result, which the next takes in place of the samples: each draw writes the other
+        #: of the two from the one it reads.
+        self._between: tuple[Texture, ...] = ()
         self._write = 0
         #: The model-view and projection of the frame before, and how many frames have accumulated.
         self._camera: Optional[np.ndarray] = None
@@ -199,7 +200,8 @@ class RayFilter:
         if self._textures is None or (self._textures[0].width, self._textures[0].height) != size:
             self._textures = (self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE),
                               self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE))
-            self._between = (self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE) if len(self._strides) > 1 else None)
+            self._between = tuple(self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE)
+                                  for _ in range(min(len(self._strides) - 1, 2)))
             for each in self._resolves:
                 each.release()
             self._camera, self._age, self._write, self._unchanged = None, 0, 0, 0
@@ -230,8 +232,7 @@ class RayFilter:
         source = samples
         for number, stride in enumerate(self._strides):
             last = number == len(self._strides) - 1
-            target = written if last else self._between
-            assert target is not None
+            target = written if last else self._between[number % len(self._between)]
             # A draw before the last leaves the pixels' own light to the frame before, which only the last reads.
             inputs = (guide, source, previous, previous_guide if previous_guide is not None else guide) if self._guided and guide is not None else (depth, gbuffer.normal, gbuffer.surface, source, previous)
             self._resolves[number].run(frame, (target,), resolve_block(drawn, eye_to_previous, size, weight, stride, last, self._age),
@@ -246,5 +247,6 @@ class RayFilter:
         """Give back the targets; the next call makes them again, with no frame before."""
         for each in self._resolves:
             each.release()
-        self._textures = self._between = self._camera = None
+        self._textures = self._camera = None
+        self._between = ()
         self._age = self._still = self._unchanged = self._write = 0

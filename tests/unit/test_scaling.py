@@ -228,7 +228,7 @@ def test_python_calls_leaves_out_an_import_hook_s_calls(monkeypatch):
     monkeypatch.setattr(builtins, '__import__', namespace['hooked'])
 
     def work():
-        import json  # noqa: F401 -- an import statement in the work, as in the engine's functions
+        import json  # noqa: F401,F811 -- an import statement in the work, as in the engine's functions
         return 1
 
     sites = python_call_sites(work)

@@ -189,7 +189,8 @@ fn apply_fragment( _S7 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) ->
             }
             var w_0 : f32 = keep_0 * _S15 * exp(- abs(eye_distance_0(depth_at_0(other_0)) - _S11) / (0.029999999329447746f * _S11 + 0.019999999552965164f)) * pow(max(dot(_S10, view_normal_at_0(other_0)), 0.0f), 16.0f) + 9.9999997473787516e-06f;
             var _S16 : vec3<i32> = vec3<i32>(at_0.x, _S12.y - at_0.y, i32(0));
-            var _S17 : vec4<f32> = found_0 + vec4<f32>(w_0) * (textureLoad((bounce_0), ((_S16)).xy, ((_S16)).z));
+            var estimate_0 : vec4<f32> = (textureLoad((bounce_0), ((_S16)).xy, ((_S16)).z));
+            var _S17 : vec4<f32> = found_0 + vec4<f32>(w_0) * vec4<f32>(estimate_0.xyz, min(estimate_0.w, 1.0f));
             var _S18 : f32 = total_0 + w_0;
             var _S19 : i32 = dx_0 + i32(1);
             found_0 = _S17;

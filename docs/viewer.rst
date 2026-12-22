@@ -776,7 +776,7 @@ so each flag and its field share one default. The fields, by group:
   ``look_at``;
 - lighting and environment: ``lights``, ``point_lights`` (a tuple of
   ``PlacedLight``), ``shadows``, ``ibl_intensity``, ``environment``,
-  ``sun_light``, ``mirrors``, ``background``, ``exposure``;
+  ``sun_light``, ``mirrors``, ``background``, ``exposure``, ``rays``;
 - animation: ``animate``, ``animation``, ``anim_time``, ``turntable``,
   ``no_rotate``;
 - ``physics``;

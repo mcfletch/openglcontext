@@ -18,6 +18,7 @@
 #include "_ssr.slang"
 #include "_geometric_normal.slang"
 #include "_upsample.slang"
+#include "_reflection_fade.slang"
 
 struct Applied {
     float4 colour : SV_Target0;
@@ -38,8 +39,7 @@ Applied apply_fragment(Screen input) {
         applied.specular = environment;
         return applied;
     }
-    // Reflections fade out over the last fifth of the roughness they are asked for.
-    float fade = 1.0 - smoothstep(0.8 * ssr.params.x, ssr.params.x, surface.r);
+    float fade = reflection_fade(surface.r, ssr.params.x, ssr.traced.x > 0.5);
     // The reflections are half the scene's size: their four nearest texels, weighted by how near they are and how alike their surface is.
     int2 pixel = flip_row(texel);
     float depth = depth_at(pixel);

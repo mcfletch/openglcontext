@@ -19,6 +19,7 @@
 #include "_gbuffer_view.slang"
 #include "_geometric_normal.slang"
 #include "_upsample.slang"
+#include "_reflection_fade.slang"
 #include "_ao_terms.slang"
 
 struct ScreenApply {
@@ -84,8 +85,7 @@ float4 apply_fragment(Screen input) : SV_Target {
     float3 lit = colour.rgb;
     if (reflected) {
         found = found / found_total;
-        // Reflections fade out over the last fifth of the roughness they are asked for.
-        float fade = 1.0 - smoothstep(0.8 * apply.params.x, apply.params.x, surface.r);
+        float fade = reflection_fade(surface.r, apply.params.x, apply.params.y > 0.5);
         float coverage = clamp(found.a, 0.0, 1.0) * fade;
         float3 weight = g_weight.Load(int3(texel, 0)).rgb;
         lit = max(colour.rgb - coverage * specular + found.rgb * fade * weight, float3(0.0));
