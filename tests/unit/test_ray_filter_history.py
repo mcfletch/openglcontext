@@ -169,3 +169,10 @@ def test_a_still_view_settles_on_what_its_rays_find_whatever_they_found_before(d
     finally:
         filter.release()
     assert light == pytest.approx(1.05, abs=0.004), light
+
+
+def test_a_surface_a_little_in_front_of_the_one_the_frame_before_showed_starts_again(device):
+    """A porch column stands a few decimetres in front of the wall behind it: the light of the wall does not carry onto the column."""
+    left, right = filtered(device, 'rt_gi_resolve', (1, 3), uncovered=4.85)
+    assert right > left + 0.15, (left, right)
+    assert left == pytest.approx(0.5, abs=0.1)

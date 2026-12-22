@@ -1264,7 +1264,8 @@ How it is drawn, each frame of one view:
   reach the near side. A pixel past ``rayTracedGIFar`` and a traced reflection's hit take as that probe the
   heaviest one a ray from the point reaches with nothing in between, and take no light from the cache where none is reached: a probe above
   a ceiling weighs most for the top of a wall below it, and holds the dark of the space above. A cell the window takes in starts afresh. The first frames of a cache are averaged evenly, and later ones weigh 0.1;
-  where the window stays where it is and the ray scene and the lights stay as they are, the frames after the 40th are averaged evenly again,
+  where the window stays where it is and the ray scene and the lights stay as they are (the lights are compared where they are in the world, so a
+  camera that moves does not change them), the frames after the 40th are averaged evenly again,
   down to 1/256, which takes the grain of the probes out of a still view (``webgpuraygi.cache_blend``). The cache and the filter's history
   are half floats, and a blend that small moves a texel by less than a half float's step: each is stored rounded down or up at random, so
   that it moves by the blend on average and a still view settles on the mean of its frames (``shaders/slang/_half_rounding.slang``).
@@ -1272,7 +1273,9 @@ How it is drawn, each frame of one view:
 * The rays are filtered by two draws over their neighbours, the first over the 5 x 5 pixels about a pixel and the second over
   the 5 x 5 three pixels apart, each weighing a neighbour that was traced by its distance and by its depth and normal against the pixel's.
   The neighbours' depth and normal are read from a texture of the target's size that a draw of its own makes. The result is accumulated over
-  frames, found where the surface was: the first frames are averaged evenly and later ones weigh 8 per cent. In a view whose camera, ray
+  frames, found where the surface was: each of the four texels about that point counts only where the distance in front of the eye it shows is
+  within 0.5 per cent of the pixel's, and what one texel of its slant moves the distance by, so that a column does not take the light of the
+  wall behind it, and the weights of the texels that count are made to sum to one. The first frames are averaged evenly and later ones weigh 8 per cent. In a view whose camera, ray
   scene and lights stay as they are, the frames go on being averaged evenly, down to 1/64 (``webgpurayfilter.frame_weight``), and such a view
   draws up to 64 more frames, over which the grain goes.
   The light of the bounces takes longer to gather: ``context.framesToConverge()`` stays above 0 until 400 frames have been drawn since the

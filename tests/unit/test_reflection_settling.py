@@ -154,3 +154,76 @@ def test_a_camera_that_stops_in_a_changing_world_starts_its_average_again():
     weights = [settling.frame(moved(1.0), 51 + number) for number in range(40)]
     assert weights[0] == TRACED_MOVING_FRAME
     assert weights[-1] == CHANGING_FRAME
+
+
+def world_lights():
+    """A point light, a directional one and a spot, as rows of the light buffer in world space."""
+    from OpenGLContext.passes import webgpulights
+    rows = np.zeros((3, webgpulights.ROW_FLOATS), dtype=np.float64)
+    rows[:, webgpulights.INTENSITY] = (1.0, 2.0, 3.0)
+    rows[:, webgpulights.COLOUR] = 1.0
+    rows[0, webgpulights.POSITION] = (1.0, 2.0, 3.0)
+    rows[1, webgpulights.KIND] = 1
+    rows[1, webgpulights.POSITION] = (0.0, 1.0, 0.0)
+    rows[2, webgpulights.POSITION] = (-4.0, 1.0, 2.0)
+    rows[2, webgpulights.DIRECTION] = (0.0, 0.0, -1.0)
+    return rows
+
+
+def seen_from(rows, model_view):
+    """``rows`` with the positions and directions in the eye space of the row-vector world-to-eye ``model_view``, as float32 like the light buffer."""
+    from OpenGLContext.passes import webgpulights
+    eye = rows.copy()
+    for at in range(len(rows)):
+        homogeneous = 0.0 if rows[at, webgpulights.KIND] == 1 else 1.0
+        eye[at, webgpulights.POSITION] = (np.append(rows[at, webgpulights.POSITION], homogeneous) @ model_view)[:3]
+        eye[at, webgpulights.DIRECTION] = (np.append(rows[at, webgpulights.DIRECTION], 0.0) @ model_view)[:3]
+    return eye.astype(np.float32)
+
+
+def looking(yaw, at):
+    """The row-vector world-to-eye matrix of a camera at ``at`` turned ``yaw`` radians about the vertical."""
+    cosine, sine = np.cos(yaw), np.sin(yaw)
+    turn = np.array([[cosine, 0.0, -sine, 0.0], [0.0, 1.0, 0.0, 0.0], [sine, 0.0, cosine, 0.0], [0.0, 0.0, 0.0, 1.0]])
+    move = np.identity(4)
+    move[3, :3] = -np.asarray(at, dtype=np.float64)
+    return move @ turn
+
+
+def traced_of(rows):
+    return SimpleNamespace(rays=SimpleNamespace(version=3), light_rows=rows)
+
+
+def test_the_lights_of_a_frame_are_equal_from_every_camera_that_sees_the_same_lights():
+    """A light's row holds its place in the eye, so a camera that moves rewrites every row; the lights have not changed."""
+    rows = world_lights()
+    first, second = looking(0.0, (0.0, 1.0, 0.0)), looking(0.4, (0.3, 1.0, -0.2))
+    one, other = seen_from(rows, first), seen_from(rows, second)
+    assert not np.allclose(one, other)
+    assert lit_by(traced_of(one), np.linalg.inv(first)) == lit_by(traced_of(other), np.linalg.inv(second))
+    assert hash(lit_by(traced_of(one), np.linalg.inv(first))) == hash(lit_by(traced_of(other), np.linalg.inv(second)))
+
+
+@pytest.mark.parametrize('change', ['moved', 'dimmed', 'turned', 'added'])
+def test_the_lights_of_a_frame_differ_where_a_light_changes(change):
+    from OpenGLContext.passes import webgpulights
+    rows, camera = world_lights(), looking(0.2, (0.0, 1.0, 0.0))
+    altered = rows.copy()
+    if change == 'moved':
+        altered[0, webgpulights.POSITION] += (0.5, 0.0, 0.0)
+    elif change == 'dimmed':
+        altered[1, webgpulights.INTENSITY] = 1.5
+    elif change == 'turned':
+        altered[2, webgpulights.DIRECTION] = (0.0, -1.0, 0.0)
+    else:
+        altered = np.concatenate([altered, altered[:1]])
+    eye_to_world = np.linalg.inv(camera)
+    assert lit_by(traced_of(seen_from(rows, camera)), eye_to_world) != lit_by(traced_of(seen_from(altered, camera)), eye_to_world)
+
+
+def test_what_a_view_is_lit_by_is_the_same_while_its_camera_moves_over_lights_that_stay():
+    rows = world_lights()
+    first, second = looking(0.0, (0.0, 1.0, 0.0)), looking(0.4, (0.3, 1.0, -0.2))
+    before = (b'window', lit_by(traced_of(seen_from(rows, first)), np.linalg.inv(first)))
+    after = (b'window', lit_by(traced_of(seen_from(rows, second)), np.linalg.inv(second)))
+    assert before == after
