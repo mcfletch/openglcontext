@@ -145,6 +145,27 @@ class TestWhatIsOnTheShelf:
         assert len(library.categories()) >= 1
         assert len(library.entries) > 20
 
+    def test_a_scene_of_an_installed_pack_is_shelved_as_its_file(self, monkeypatch, tmp_path):
+        scene = tmp_path / 'cornell_box_extended.glb'
+        scene.write_bytes(b'glTF')
+        asked = []
+
+        def installed(key):
+            asked.append(key)
+            return str(scene) if key.endswith('cornell_box_extended.glb') else None
+        monkeypatch.setattr(module.viewer_source, 'installed_member', installed)
+        entries = {entry.name: entry for entry in sample_entries()}
+        assert entries['ResearchCornellBox'].source == str(scene)
+        assert 'ResearchBathroom' not in entries
+        assert all(key.startswith('openglcontext/gltf-research-scenes#') for key in asked)
+
+    def test_a_scene_of_a_pack_not_installed_is_not_shelved(self, monkeypatch):
+        """The shelf fetches nothing, and a pack is a download."""
+        monkeypatch.setattr(module.viewer_source, 'installed_member', lambda _key: None)
+        monkeypatch.setattr(module.viewer_source.fetch, 'fetch_pack',
+                            lambda *_a: (_ for _ in ()).throw(AssertionError('fetched a pack')))
+        assert not [entry for entry in sample_entries() if entry.name.startswith('Research')]
+
     def test_building_the_shelf_touches_no_network(self, monkeypatch):
         """Opening a viewer must not wait on a catalogue download."""
 
@@ -152,6 +173,29 @@ class TestWhatIsOnTheShelf:
             raise AssertionError('the library fetched something')
         monkeypatch.setattr(gltf, 'fetch_sample_catalog', refuse)
         assert default_library().entries
+
+
+class TestTheLightingTheRosterRecords:
+    """A scene is shown with the light the roster draws it with: its own lights, the exposure its picture was shot at,
+    the mirrors it names and its shadows, as the regression harness draws it."""
+
+    def _options(self, name):
+        from OpenGLContext.loaders import gltf_demos
+        return module._options_for(gltf_demos.scene_for(name))
+
+    def test_a_research_scene_keeps_its_own_lights_only(self):
+        options = self._options('ResearchBathroom')
+        assert options['lights'] == 'off'
+        assert options['shadows'] is True
+        assert options['exposure'] == 1.0
+
+    def test_a_scene_names_its_mirrors(self):
+        assert self._options('ResearchBathroom')['mirrors'] == ('Mirror',)
+
+    def test_a_scene_that_says_nothing_adds_no_lighting_options(self):
+        options = self._options('Duck')
+        for name in ('lights', 'shadows', 'exposure', 'mirrors', 'sun_light'):
+            assert name not in options, name
 
 
 class TestPreviews:

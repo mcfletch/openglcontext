@@ -62,17 +62,18 @@ def begin_pass(
     frame: Frame, color: Optional[Texture], depth: Optional[Texture] = None, *,
     clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), keep_depth: bool = False,
     extra_colors: Sequence[Texture] = (), color_layer: int = 0, color_level: int = 0, depth_layer: int = 0,
-    rect: Optional[Rect] = None, depth_read_only: bool = False,
+    rect: Optional[Rect] = None, depth_read_only: bool = False, extra_clears: Sequence[Optional[Sequence[float]]] = (),
 ) -> AbstractContextManager[RenderPassEncoder]:
     """A render pass in ``frame`` on device textures, as a ``with`` block that yields the pass's encoder.
 
     ``clear`` None keeps the colour (every colour attachment starts as ``clear`` says), ``keep_depth`` keeps the depth, and
     ``rect`` is the viewport and scissor in texels from the lower left.  With ``depth_read_only`` the depth is kept, tested
     against and not written, and the draws of the pass may sample it.  ``TargetIncomplete`` where the attachments do not make
-    a set a pass draws into: a depth texture as colour, a colour texture as depth, or sizes that differ.
+    a set a pass draws into: a depth texture as colour, a colour texture as depth, or sizes that differ.  An entry of ``extra_clears`` is what
+    the extra colour attachment at its position starts as, in place of ``clear`` (None keeps it).
     """
     _width, height = _check(color, depth, extra_colors, color_level if color is not None else 0)
     manager = frame.render_pass(
         color, depth, clear=clear, depth_layer=depth_layer, color_layer=color_layer, color_level=color_level,
-        keep_depth=keep_depth or depth_read_only, extra_colors=extra_colors, depth_read_only=depth_read_only)
+        keep_depth=keep_depth or depth_read_only, extra_colors=extra_colors, extra_clears=extra_clears, depth_read_only=depth_read_only)
     return manager if rect is None else _InRect(manager, height, rect)

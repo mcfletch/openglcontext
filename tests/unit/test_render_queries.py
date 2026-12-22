@@ -76,11 +76,12 @@ class TestPolygonModeEnum:
         if backend.api != 'gl':
             pytest.skip('desktop only')
         assert immediate.polygon_mode(PolygonMode.LINE) is True
-        assert [int(v) for v in api.glGetIntegerv(api.GL_POLYGON_MODE)] == [int(api.GL_LINE)] * 2
+        # One value or two: a core profile may answer only the one both faces share
+        assert int(api.glGetIntegerv(api.GL_POLYGON_MODE)[0]) == int(api.GL_LINE)
         assert immediate.polygon_mode(PolygonMode.POINT) is True
-        assert [int(v) for v in api.glGetIntegerv(api.GL_POLYGON_MODE)] == [int(api.GL_POINT)] * 2
+        assert int(api.glGetIntegerv(api.GL_POLYGON_MODE)[0]) == int(api.GL_POINT)
         assert immediate.polygon_mode(PolygonMode.FILL) is True
-        assert [int(v) for v in api.glGetIntegerv(api.GL_POLYGON_MODE)] == [int(api.GL_FILL)] * 2
+        assert int(api.glGetIntegerv(api.GL_POLYGON_MODE)[0]) == int(api.GL_FILL)
 
     def test_es_fills_quietly_and_refuses_lines(self, backend):
         if backend.api != 'gles':
@@ -198,6 +199,14 @@ class TestExtensionNames:
         assert isinstance(names, list)
         if backend.api == 'gles':
             assert names == []
+
+    def test_listing_the_glu_extensions_leaves_no_gl_error_pending(self, backend):
+        """GLU on Windows answers its extension string with INVALID_ENUM in the context's error flag; the next checked call would raise it."""
+        if backend.api == 'gles':
+            pytest.skip('GLU is a desktop library')
+        from OpenGL.raw.GL.VERSION import GL_1_1  # noqa: PLC0415 only for the desktop API
+        backend.list_glu_extensions()
+        assert GL_1_1.glGetError() == 0
 
     def test_the_manager_lists_what_its_backend_does(self, backend):
         from OpenGLContext.extensionmanager import ExtensionManager

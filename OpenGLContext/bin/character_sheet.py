@@ -208,6 +208,11 @@ class SheetContext(ViewerContext):
         self.triggerRedraw(1)
         return 1
 
+    def wantsMoreFrames(self) -> bool:
+        """Whether the sheets are still being drawn, which a loop with no window draws on for."""
+        drawing = not self.written and (self.model is not None or self.loadsPending())
+        return drawing or super(SheetContext, self).wantsMoreFrames()
+
     def SwapBuffers(self) -> Any:
         """Keep the frame just drawn, before it is swapped away."""
         if self.model is not None and not self.written and not self.loadsPending():

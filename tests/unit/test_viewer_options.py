@@ -97,17 +97,17 @@ class TestTheWindow:
     def test_leaving_full_screen_goes_to_a_1080p_window(self):
         assert ViewerOptions().window()['size'] == (1920, 1080)
 
-    def test_a_size_asks_for_a_window_of_that_size(self):
+    def test_a_size_asks_for_a_window_with_that_many_pixels(self):
         window = ViewerOptions(size=(1280, 720)).window()
-        assert window == {'size': (1280, 720), 'fullscreen': False}
+        assert window == {'size': (1280, 720), 'sizeInPixels': True, 'fullscreen': False}
 
     def test_a_size_can_still_be_full_screen_when_asked(self):
         window = ViewerOptions(size=(1280, 720), fullscreen=True).window()
-        assert window == {'size': (1280, 720), 'fullscreen': True}
+        assert window == {'size': (1280, 720), 'sizeInPixels': True, 'fullscreen': True}
 
     def test_full_screen_can_be_turned_off(self):
         window = ViewerOptions(fullscreen=False).window()
-        assert window == {'size': (1920, 1080), 'fullscreen': False}
+        assert window == {'size': (1920, 1080), 'sizeInPixels': False, 'fullscreen': False}
 
     def test_the_environment_pins_the_default(self, monkeypatch):
         monkeypatch.setenv('OPENGLCONTEXT_FULLSCREEN', '0')

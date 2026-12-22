@@ -76,7 +76,7 @@ class TestEveryLinkLandsSomewhere:
         labels = set(BUILT_IN)
         for page in _pages():
             labels.update(LABEL.findall(page.read_text(encoding='utf-8')))
-        for page in sorted(DOCS.glob('tutorials/*.rst')):
+        for page in sorted(DOCS.glob('tutorials/*.rst')) + sorted(DOCS.glob('guide/*.rst')):
             labels.update(LABEL.findall(page.read_text(encoding='utf-8')))
         broken = []
         for page in _pages():

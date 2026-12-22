@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import webgpuscatter
+from OpenGLContext.render import slang
 from OpenGLContext.scenegraph import texturemapping
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -25,14 +26,12 @@ class TestTheSamples:
 
     def test_the_shader_reads_the_extension_maps_by_the_channel_numbers_of_the_mapping(self):
         from OpenGLContext.passes import webgpumaterial
-        from OpenGLContext.passes.webgpupass import shader_source
-
-        source = shader_source()
+        source = (slang.SLANG_DIR / '_lit_maps.slang').read_text(encoding='utf-8')
         for name in ('RETROREFLECTION', 'MULTISCATTER_COLOR'):
-            found = int(re.search(r'const EXT_%s: u32 = (\d+)u;' % name, source).group(1))
+            found = int(re.search(r'static const uint EXT_%s = (\d+)u;' % name, source).group(1))
             channel = {'RETROREFLECTION': 'retroreflection', 'MULTISCATTER_COLOR': 'multiscatterColor'}[name]
             assert webgpumaterial.EXTENSION_CHANNELS[found] == channel
-        first = int(re.search(r'const FIRST_EXTENSION_CHANNEL: u32 = (\d+)u;', source).group(1))
+        first = int(re.search(r'static const uint FIRST_EXTENSION_CHANNEL = (\d+)u;', source).group(1))
         assert texturemapping.CHANNELS[first] == webgpumaterial.EXTENSION_CHANNELS[0]
 
 

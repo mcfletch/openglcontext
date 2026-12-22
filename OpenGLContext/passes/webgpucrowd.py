@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import operator
 from collections.abc import Sequence
-from itertools import compress
+from itertools import chain, compress
 from typing import Any, Optional
 
 import numpy as np
@@ -23,13 +23,14 @@ from OpenGLContext.passes import shapestate, webgpumotion, webgpuscene, webgpusk
 from OpenGLContext.passes.webgpuscene import OBJECT_BYTES
 from vrml import cache
 
-__all__ = ['CrowdGroup', 'CrowdRows', 'matrix_holder']
+__all__ = ['CrowdGroup', 'CrowdRows', 'blocks_of', 'matrix_holder']
 
 #: Bytes of an object block before its material half, and the index of the float that holds a figure's first joint.
 _HEAD_BYTES = 2 * 64
 _JOINT_FLOAT = OBJECT_BYTES // 4 - 1
 
 _VERSION = operator.attrgetter('skin_version')
+_COMPUTED = operator.attrgetter('skin_is_computed')
 
 #: Where vrml's node paths keep the matrix ``transformMatrix()`` answers.
 _MATRIX_KEY = ('matrix', True, True, True)
@@ -72,6 +73,8 @@ class CrowdGroup:
         self.tails = tails
         self.casting = np.array([each.casts for each in statics], dtype=bool)
         self.casts = bool(self.casting.any())
+        #: Whether every figure casts, which a frame asks of each group (a call to NumPy each) and a figure's casting does not change.
+        self.all_cast = bool(self.casting.all())
         self.geometries = [each.skin for each in statics] if self.first.skin is not None else None
         #: The palette ranges of figures the processor poses, which each frame writes the poses that moved to; None for figures posed by a compute pass or not at all.
         self.ranges = list(ranges) if ranges is not None else None
@@ -130,7 +133,11 @@ class CrowdGroup:
         A pose is as it was while its geometry's ``skin_version`` is.  The poses that moved are stacked once, for the palette and for the boxes.
         """
         self._fresh = None
-        if self.ranges is None or self.geometries is None:
+        if self.geometries is None:
+            return True
+        if not (all(map(_COMPUTED, self.geometries)) if self.ranges is None else not any(map(_COMPUTED, self.geometries))):
+            return False        # a figure that left the compute pass's crowd, or joined it, since the columns were made is posed the other way now
+        if self.ranges is None:
             return True
         versions = list(map(_VERSION, self.geometries))
         placed = self._placed
@@ -167,11 +174,11 @@ class CrowdGroup:
         if self.geometries is None:
             return None
         versions = tuple(map(_VERSION, self.geometries))
-        return versions if bool(self.casting.all()) else tuple(compress(versions, self.casting))
+        return versions if self.all_cast else tuple(compress(versions, self.casting))
 
     def casters(self) -> tuple[np.ndarray, Optional[np.ndarray]]:
         """The worlds of the figures that cast shadows, ``(n, 4, 4)``, and the scope value of each one's first joint (None where they are not posed)."""
-        if bool(self.casting.all()):
+        if self.all_cast:
             return self.worlds.copy(), None if self.scope is None else self.scope.copy()
         return self.worlds[self.casting], None if self.scope is None else self.scope[self.casting]
 
@@ -195,13 +202,60 @@ class CrowdGroup:
             for row, box in zip(stale, made, strict=True):
                 self._boxes[row] = box
             self._versions = versions
-        return self._boxes if bool(casting.all()) else self._boxes[casting]
+        return self._boxes if self.all_cast else self._boxes[casting]
+
+
+def blocks_of(groups: Sequence[CrowdGroup], camera: np.ndarray, moved: Sequence[bool]) -> list[Optional[bytes]]:
+    """What each of ``groups`` answers to :meth:`CrowdGroup.blocks` for ``camera``, the groups that need their records made again made together.
+
+    ``moved`` says for each group whether a figure of it moved.  A group that did not move under the camera it was last made for answers what it made; the
+    others have their model-views, normal matrices and winding worked out in one stack, which is the work of a call to NumPy for all of them and not for each.
+    """
+    found: list[Optional[bytes]] = [None] * len(groups)
+    todo: list[int] = []
+    #: Each camera the groups were made for that has been compared with this one, and whether it is the same: groups made together share the one.
+    compared: list[tuple[np.ndarray, bool]] = []
+    for at, (group, flag) in enumerate(zip(groups, moved, strict=True)):
+        held = group._camera  # noqa: SLF001 the table's own record of the camera
+        same = False
+        if not flag and held is not None:
+            known = next((answer for each, answer in compared if each is held), None)
+            if known is None:
+                known = np.array_equal(camera, held)
+                compared.append((held, known))
+            same = known
+        if same:
+            found[at] = group._blocks  # noqa: SLF001 the table's own record of what it made
+        else:
+            todo.append(at)
+    if not todo:
+        return found
+    stack = np.matmul(np.concatenate([groups[at].worlds for at in todo]), camera)
+    mirrors = webgpuscene.mirrored(stack)
+    heads = webgpuscene.object_head_rows(stack)
+    seen = np.array(camera)
+    first = 0
+    for at in todo:
+        group = groups[at]
+        count = len(group)
+        rows = slice(first, first + count)
+        first += count
+        if (mirrors[rows] != group.flipped).any():
+            continue
+        records = np.empty((count, OBJECT_BYTES // 4), np.float32)
+        records[:, :_HEAD_BYTES // 4] = heads[rows]
+        records.view(np.uint8)[:, _HEAD_BYTES:] = group.tails
+        if group.scope is not None:
+            records[:, _JOINT_FLOAT] = group.scope
+        group._camera, group._blocks = seen, records.tobytes()  # noqa: SLF001 the table's own record of what it made
+        found[at] = group._blocks  # noqa: SLF001 the table's own record of what it made
+    return found
 
 
 class _Table:
     """The groups made from one list of shapes under one stamp."""
 
-    __slots__ = ('bounded', 'groups', 'members', 'paths', 'seen', 'shapes', 'stamp', 'used')
+    __slots__ = ('bounded', 'flat', 'groups', 'members', 'seen', 'stamp', 'used')
 
     def __init__(self, shapes: Sequence[tuple[Any, Any]], groups: list[CrowdGroup], used: int, stamp: Any, seen: int) -> None:
         self.groups = groups
@@ -212,7 +266,8 @@ class _Table:
         #: Whether every figure has bounds, which the frame's projection is trimmed to.
         self.bounded = all(each.bounded for group in groups for each in group.statics)
         self.members: frozenset[Any] = frozenset(shape for each in groups for shape in each.shapes)
-        self.shapes, self.paths = _columns(shapes)
+        #: The shapes and their paths, each pair's two end to end: what a frame's own are compared with by identity.
+        self.flat = _flat(shapes)
 
 
 class CrowdRows:
@@ -265,10 +320,10 @@ class CrowdRows:
         """Whether a table held was made from these ``shapes`` and under ``stamp`` and every figure still wears the picture it was made with; it is then the current one."""
         if not self._tables:
             return False
-        nodes, paths = _columns(shapes)
+        flat = _flat(shapes)
         for at, table in enumerate(self._tables):
-            if (table.stamp == stamp and len(nodes) == len(table.shapes) and all(map(operator.is_, nodes, table.shapes))
-                    and all(map(operator.is_, paths, table.paths)) and all(each.current() for each in table.groups)):
+            if (table.stamp == stamp and len(flat) == len(table.flat) and all(map(operator.is_, flat, table.flat))
+                    and all(each.current() for each in table.groups)):
                 table.seen = self.frame
                 if at:
                     self._tables.insert(0, self._tables.pop(at))
@@ -277,12 +332,9 @@ class CrowdRows:
         return False
 
 
-def _columns(shapes: Sequence[tuple[Any, Any]]) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
-    """The shapes and the paths of ``(shape, path)`` pairs, as two tuples."""
-    if not shapes:
-        return (), ()
-    nodes, paths = zip(*shapes, strict=True)
-    return nodes, paths
+def _flat(shapes: Sequence[tuple[Any, Any]]) -> tuple[Any, ...]:
+    """The shapes and the paths of ``(shape, path)`` pairs, each pair's two end to end."""
+    return tuple(chain.from_iterable(shapes))
 
 
 def stamp_of(*parts: Any) -> tuple[Any, ...]:

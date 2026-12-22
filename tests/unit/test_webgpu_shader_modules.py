@@ -3,6 +3,7 @@
 import pytest
 
 from OpenGLContext.passes import shadersource, webgpupass
+from OpenGLContext.render import slang
 from OpenGLContext.render.device import ComputePipelineDescription, PipelineDescription, SourceProgram, TextureFormat
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
@@ -99,27 +100,25 @@ class TestLinesOfConditionalSource:
         kept = [line for line in shadersource.conditioned(self.TEXT, {'X': 0, 'Y': 2}).split('\n') if line]
         assert kept == ['a', 'd', 'e']
 
-    def test_the_lit_surface_has_the_lines_of_its_files_in_every_variant(self):
-        joined = shadersource.wgsl_source(*webgpupass.SHADER_FILES)
-        for layers in (True, False):
-            for blockers in (True, False):
-                assert (webgpupass.shader_source(layers, blockers).count('\n') == joined.count('\n'))
-
 
 class TestTheLabelOfAJoinedModule:
     def test_it_names_each_file_and_the_line_it_starts_at(self):
-        label = shadersource.wgsl_label('pbr_lit.wgsl', 'brdf_terms.wgsl')
-        first = shadersource.wgsl_source('pbr_lit.wgsl').count('\n') + 2
-        assert label == 'pbr_lit.wgsl line 1, brdf_terms.wgsl line %d' % first
-        third = first + shadersource.wgsl_source('brdf_terms.wgsl').count('\n') + 1
-        assert shadersource.wgsl_label(*webgpupass.SHADER_FILES).endswith('octahedral.wgsl line %d' % third)
+        label = shadersource.wgsl_label('layer_display.wgsl', 'volume.wgsl')
+        first = shadersource.wgsl_source('layer_display.wgsl').count('\n') + 2
+        assert label == 'layer_display.wgsl line 1, volume.wgsl line %d' % first
+        third = first + shadersource.wgsl_source('volume.wgsl').count('\n') + 1
+        assert shadersource.wgsl_label('layer_display.wgsl', 'volume.wgsl', 'layer_display.wgsl').endswith('layer_display.wgsl line %d' % third)
 
     def test_the_second_file_starts_at_the_line_the_label_says(self):
-        label = shadersource.wgsl_label('pbr_lit.wgsl', 'brdf_terms.wgsl')
+        label = shadersource.wgsl_label('layer_display.wgsl', 'volume.wgsl')
         start = int(label.rsplit(' ', 1)[1])
-        lines = shadersource.wgsl_source('pbr_lit.wgsl', 'brdf_terms.wgsl').split('\n')
-        with open(shadersource.os.path.join(shadersource.SHADER_DIR, 'brdf_terms.wgsl'), encoding='utf-8') as handle:
+        lines = shadersource.wgsl_source('layer_display.wgsl', 'volume.wgsl').split('\n')
+        with open(shadersource.os.path.join(shadersource.SHADER_DIR, 'volume.wgsl'), encoding='utf-8') as handle:
             assert lines[start - 1] == handle.readline().rstrip('\n')
 
-    def test_the_lit_surface_pipelines_carry_it(self):
-        assert webgpupass.SHADER_LABEL == shadersource.wgsl_label(*webgpupass.SHADER_FILES)
+
+class TestTheLitSurfacesProgram:
+    def test_its_label_is_the_module(self, device):
+        program = slang.module_program(device, webgpupass.LIT_MODULE, vertex='vertex_main', fragment='fragment_main',
+                                       defines=webgpupass.lit_defines())
+        assert program.description.label == 'pbr_lit'

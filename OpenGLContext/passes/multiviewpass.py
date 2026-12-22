@@ -26,7 +26,7 @@ from OpenGLContext.render.device import FrontFace, PolygonMode
 from OpenGLContext.arrays import array, asarray, dot
 from vrml.x3d.nodes import X3DEnvironmentalSensorNode, X3DPickSensorNode
 
-from OpenGLContext.passes import reflection
+from OpenGLContext.passes import reflection, shaderfeatures
 from OpenGLContext.render import resources
 from OpenGLContext.render.device import BufferHint, BufferUsage
 from OpenGLContext.render.resources import BufferObject
@@ -75,7 +75,7 @@ class MultiviewPassMixin( PassResources ):
         def setViewPlatform( self, vp: Any ) -> None: ...
         def polygonMode( self, frame: 'ViewFrame' ) -> Optional[PolygonMode]: ...
         def calculateFrustum( self ) -> Any: ...
-        def chooseLevels( self, viewers: Sequence['lod.Viewer'] ) -> None: ...
+        def chooseLevels( self, viewers: Sequence['lod.Viewer'], hidden: frozenset[Any] = frozenset() ) -> None: ...
         def faceBillboards( self, modelview: Any ) -> None: ...
         def gatherPaths( self ) -> 'GatheredPaths': ...
         def refreshClipPlanes( self ) -> None: ...
@@ -128,7 +128,9 @@ class MultiviewPassMixin( PassResources ):
         lit programs alone (``multiviewShared``) and whose appearance brings no
         program of its own. A transparent or glass shape is sorted and drawn
         per view, an instanced set that culls its own placements culls them
-        per view, and a mirror reads a different reflection in each view.
+        per view, a mirror reads a different reflection in each view, and a
+        shape needing a part the programs for shared views give up
+        (``shares_needs``) is drawn with its own.
         """
         key, node = record[0], record[5]
         if key[0] or getattr( node, 'visiblePlacements', None ) is not None:
@@ -139,6 +141,9 @@ class MultiviewPassMixin( PassResources ):
             return False
         appearance = getattr( node, 'appearance', None )
         if getattr( appearance, 'bringsProgram', False ):
+            return False
+        shares = getattr( self.shader_program, 'shares_needs', None )
+        if shares is not None and not shares( shaderfeatures.shape_needs( node ) ):
             return False
         material = getattr( appearance, 'material', None )
         return not ( getattr( material, 'transmission', 0.0 )
@@ -155,15 +160,21 @@ class MultiviewPassMixin( PassResources ):
         so it draws its shapes itself.
         """
         found: dict[int, list[Any]] = {}
+        # A path is asked once, however many views see it; the frames hold every path until the call returns.
+        apart: set[int] = set()
         for index, frame in enumerate( frames ):
             if self.polygonMode( frame ) is not None:
                 continue
             for record in frame.toRender:
-                if not self.sharesDraw( record ):
-                    continue
-                entry = found.get( id( record[4] ) )
+                key = id( record[4] )
+                entry = found.get( key )
                 if entry is None:
-                    found[id( record[4] )] = entry = [ record, 0 ]
+                    if key in apart:
+                        continue
+                    if not self.sharesDraw( record ):
+                        apart.add( key )
+                        continue
+                    found[key] = entry = [ record, 0 ]
                 entry[1] |= 1 << index
         if not found:
             return {}
@@ -261,6 +272,9 @@ class MultiviewPassMixin( PassResources ):
                 hdr = getattr( shader, 'set_hdr_output', None )
                 if hdr is not None:
                     hdr( True )
+                glow = getattr( self, 'applyCaptureGlow', None )
+                if glow is not None:
+                    glow( shader )
             if mirrored:
                 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
                 self.mirroredDraw = True
@@ -533,9 +547,11 @@ class MultiviewPassMixin( PassResources ):
         from OpenGLContext.scenegraph.lod import viewer_for
         frames = list( self.viewFrames )
         window = self.context.getViewPort()
+        hidden = [ self.zoneHiddenAt( self.cameraPosition( frame ) ) for frame in frames ]
         self.chooseLevels( [
             viewer_for( frame.camera, frame.modelView, frame.projection )
-            for frame in frames ] )
+            for frame in frames ],
+            frozenset.intersection( *hidden ) if hidden else frozenset() )
         if self.layered:
             self.faceLayerBillboards( frames )
         elif frames:

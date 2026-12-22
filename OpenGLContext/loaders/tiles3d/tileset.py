@@ -175,7 +175,8 @@ def _local_transform(tile_dict: JSONObject) -> Optional[np.ndarray]:
 def _transform_point(matrix: np.ndarray, point: np.ndarray) -> np.ndarray:
     p = np.ones(4, dtype="d")
     p[:3] = point
-    return (matrix @ p)[:3]
+    moved: np.ndarray = (matrix @ p)[:3]
+    return moved
 
 
 def _transform_vector(matrix: np.ndarray, vector: np.ndarray) -> np.ndarray:

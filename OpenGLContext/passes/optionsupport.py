@@ -34,7 +34,7 @@ def unavailable(api: str, float_targets: bool = True, draw_buffers: Optional[int
     (None where unknown, which counts as enough).
     """
     found: dict[str, str] = {}
-    if api == 'webgpu':
+    if api in ('webgpu', 'vulkan'):
         found.update(WEBGPU_UNSUPPORTED)
         return found
     if not float_targets:

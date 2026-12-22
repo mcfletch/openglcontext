@@ -245,3 +245,43 @@ class TestTellingConfigurationFromInfrastructure:
             'PYOPENGL_PLATFORM': 'egl',
         })
         assert found == {'OPENGLCONTEXT_IBL': 'off', 'PYOPENGL_PLATFORM': 'egl'}
+
+
+class TestTheDriversShaderCaches:
+    """A test's cache directory is its own, empty when it starts, and the GL and Vulkan drivers keep the shaders they
+    compiled under the same variable: a child that inherits a test's directory compiles every shader again."""
+
+    def test_the_drivers_keep_their_caches_where_the_machine_s_cache_directory_is(self):
+        found = gl_env.driver_caches({'XDG_CACHE_HOME': '/cache', 'HOME': '/home/someone'}, platform='linux')
+        assert found == {'MESA_SHADER_CACHE_DIR': '/cache', '__GL_SHADER_DISK_CACHE_PATH': os.path.join('/cache', 'nvidia'),
+                         'OPENGLCONTEXT_PROGRAM_CACHE': os.path.join('/cache', 'OpenGLContext', 'programs')}
+
+    def test_with_no_cache_directory_named_it_is_the_one_under_home(self):
+        found = gl_env.driver_caches({'HOME': '/home/someone'}, platform='linux')
+        assert found['MESA_SHADER_CACHE_DIR'] == os.path.join('/home/someone', '.cache')
+
+    def test_a_cache_the_machine_names_already_is_kept(self):
+        found = gl_env.driver_caches({'XDG_CACHE_HOME': '/cache', 'MESA_SHADER_CACHE_DIR': '/mesa',
+                                      '__GL_SHADER_DISK_CACHE_PATH': '/nv', 'OPENGLCONTEXT_PROGRAM_CACHE': '0'},
+                                     platform='linux')
+        assert found == {'MESA_SHADER_CACHE_DIR': '/mesa', '__GL_SHADER_DISK_CACHE_PATH': '/nv',
+                         'OPENGLCONTEXT_PROGRAM_CACHE': '0'}
+
+    def test_on_windows_the_nvidia_cache_is_under_local_app_data(self):
+        found = gl_env.driver_caches({'LOCALAPPDATA': r'C:\Users\someone\AppData\Local'}, platform='win32')
+        local = r'C:\Users\someone\AppData\Local'
+        assert found == {'__GL_SHADER_DISK_CACHE_PATH': os.path.join(local, 'NVIDIA'),
+                         'OPENGLCONTEXT_PROGRAM_CACHE': os.path.join(local, 'OpenGLContext', 'programs')}
+
+    def test_a_child_is_told_where_the_nvidia_cache_is(self):
+        child = gl_env.gl_subprocess_env({'__GL_SHADER_DISK_CACHE_PATH': '/nv', 'PATH': '/bin'})
+        assert child['__GL_SHADER_DISK_CACHE_PATH'] == '/nv'
+
+    def test_a_test_s_children_compile_into_the_machine_s_driver_caches(self, tmp_path, tmp_path_factory):
+        assert os.environ['XDG_CACHE_HOME'].startswith(str(tmp_path))
+        base = str(tmp_path_factory.getbasetemp())
+        # Windows has no Mesa variable; the platform names the ones it keeps.
+        for name in gl_env.driver_caches({'LOCALAPPDATA': 'x', 'HOME': 'x'}):
+            assert not os.environ[name].startswith(base), name
+        child = gl_env.gl_subprocess_env()
+        assert child['OPENGLCONTEXT_PROGRAM_CACHE'] == os.environ['OPENGLCONTEXT_PROGRAM_CACHE']

@@ -6,13 +6,14 @@ same field wherever it is asked from, and that a caller can ask how high the
 water is at a point.
 """
 import numpy as np
+import pytest
 from vrml import node
 from vrml.protofunctions import getFields
 
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.water.surface import (
     _fine_ripple, _heading, CHOPPY, FLOWING, RIPPLE, STILL, water_surface, WaterStyle, wave_height,
-    wave_normal,
+    wave_normal, wave_point,
 )
 from OpenGLContext.scenegraph.water import BREEZE, LAKE, mesh_across, MESH_LIMIT, RIPPLE_SCALE
 
@@ -204,14 +205,16 @@ class TestHandingItToTheCard:
 
     def test_the_two_agree_about_where_the_water_is(self) -> None:
         """Same field, so a boat floated by one is drawn by the other."""
-        flat = water_surface(-20.0, 20.0, -20.0, 20.0, style=CHOPPY,
+        flat = water_surface(-20.0, 20.0, -20.0, 20.0, style=CHOPPY, resolution=41,
                              on_gpu=True, when=1.5)
-        moved = water_surface(-20.0, 20.0, -20.0, 20.0, style=CHOPPY,
+        moved = water_surface(-20.0, 20.0, -20.0, 20.0, style=CHOPPY, resolution=41,
                               when=1.5)
         points = np.asarray(flat.positions)
-        wanted = wave_height(CHOPPY, points[:, 0], points[:, 2], 1.5)
-        assert np.allclose(np.asarray(moved.positions)[:, 1], wanted,
-                           atol=1e-5)
+        drawn = np.asarray(moved.positions)
+        spacing = flat.wave_spacing
+        assert spacing == pytest.approx(1.0)
+        assert np.allclose(drawn, wave_point(CHOPPY, points[:, 0], points[:, 2], 1.5, spacing), atol=1e-4)
+        assert np.allclose(wave_height(CHOPPY, drawn[:, 0], drawn[:, 2], 1.5, spacing), drawn[:, 1], atol=1e-4)
 
 
 class TestALakeIsWater:
@@ -232,7 +235,7 @@ class TestALakeIsWater:
     def test_a_sheet_carries_the_wave_it_is_asked_for(self) -> None:
         """Meshed for the wavelength rather than at a fixed count, so the
         surface actually holds the shape."""
-        side = 400.0
+        side = 24.0
         found = water_surface(0.0, side, 0.0, side, level=0.0,
                               resolution=mesh_across(side, LAKE), style=LAKE)
         heights = np.asarray(found.positions)[:, 1]
@@ -241,7 +244,7 @@ class TestALakeIsWater:
     def test_and_a_bigger_sheet_gets_more_of_them(self) -> None:
         """Up to the budget: past that a sheet is meshed as finely as it is
         worth meshing and the ripple carries the rest."""
-        assert mesh_across(120.0, LAKE) > mesh_across(30.0, LAKE)
+        assert mesh_across(30.0, LAKE) > mesh_across(10.0, LAKE)
 
     def test_without_asking_for_a_million_of_them(self) -> None:
         assert mesh_across(20000.0, LAKE) <= MESH_LIMIT

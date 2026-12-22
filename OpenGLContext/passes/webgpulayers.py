@@ -1,7 +1,7 @@
 """The texture layers and texture projectors of a WebGPU draw, worked out with no device.
 
 A ``MultiTexture``, a cube map or a 3D texture in an appearance is drawn as the stage chain of
-:mod:`~OpenGLContext.scenegraph.texturelayers`.  ``pbr_lit.wgsl`` reads the chain from the end of its
+:mod:`~OpenGLContext.scenegraph.texturelayers`.  ``shaders/slang/pbr_lit.slang`` reads the chain from the end of its
 ``Mapping`` block (:func:`plan_layers`) with the arithmetic of ``_layers_inc.glsl``: each 2D layer is the texture
 bound for its own place in the chain, the first cube map layer and the first 3D layer have a texture each, and a layer
 with none of those is left out as the GL pass leaves it out.  The frame's texture projectors are the end of its

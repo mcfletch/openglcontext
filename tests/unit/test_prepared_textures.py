@@ -4,15 +4,17 @@
 is: the pixels are stored, the mipmaps made and the sampler set. The frame is
 the one the texture draws with no preparation.
 """
+import gc
 import io
 import threading
 import types
 
 import numpy as np
 import pytest
+from OpenGL.GL import glIsTexture
 from PIL import Image
 
-from OpenGLContext import texture
+from OpenGLContext import contextresources, texture
 from OpenGLContext.gpuupload import UploadThread
 from OpenGLContext.scenegraph import imagetexture
 from OpenGLContext.scenegraph.appearance import Appearance
@@ -175,6 +177,20 @@ def test_a_taken_texture_is_not_held_by_its_node_beyond_the_compile(core):
     assert all(node._prepared is None for node in textures)
 
 
+def test_the_textures_an_upload_thread_made_are_the_windows_once_it_closes(core):
+    """The thread's context is gone, and the driver hands its address to the next one."""
+    children, textures = _scene()
+    with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
+        uploads = _uploads(context)
+        try:
+            prepare_textures(textures, context.textureCache, uploads)
+        finally:
+            uploads.close()
+        window = contextresources.context_key()
+        held = [node._prepared.texture for node in textures]
+        assert [list(each._texture_names.by_context) for each in held] == [[window]] * 4
+
+
 def test_a_job_made_for_textures_prepares_them_when_it_runs_and_not_before(core):
     children, textures = _scene()
     with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
@@ -204,3 +220,28 @@ def test_a_texture_prepared_from_an_image_is_not_taken_once_the_node_has_another
         untouched = textures[1]._taken(types.SimpleNamespace(context=context))
     assert taken is None
     assert untouched is prepared[1]
+
+
+def test_names_made_on_the_upload_thread_are_not_left_with_its_context(core):
+    """The upload thread's context ends with it, and a later one may be given its handle: what was made there is
+    the window's, which shares it, and nothing is left to be deleted in the later context."""
+    children, textures = _scene()
+    with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
+        window = contextresources.context_key()
+        uploads = _uploads(context)
+        try:
+            prepare_textures(textures, context.textureCache, uploads)
+            ended = uploads.run(contextresources.context_key)
+        finally:
+            uploads.close()
+        assert ended != window
+        made = [node._prepared.texture for node in textures]
+        held = [each._texture_names for each in made]
+        assert [set(each.by_context) for each in held] == [{window}] * len(made)
+        names = [each.gpu.id for each in made]
+        assert all(glIsTexture(name) for name in names)
+        del made, held, textures, children
+        context.sg = basenodes.sceneGraph(children=[])
+        context.textureCache = type(context.textureCache)()
+        gc.collect()
+        assert not texture._TEXTURES._orphans.get(ended)

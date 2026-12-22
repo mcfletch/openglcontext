@@ -223,6 +223,13 @@ class ShadowMapCubeArray(_ShadowMaps):
             self.cleanup()
             return None
 
+    def keep_layers(self, size: Optional[int] = None, num_cubes: Optional[int] = None) -> bool:
+        """Begin a depth pass on every layer-face of the array, keeping what they hold, for a draw that writes ``gl_Layer`` (``cube*6 + face``); :meth:`unbind` ends it."""
+        names = self._ensure(size or self.size, num_cubes or self.num_cubes)
+        if names is None:
+            return False
+        return self._begin(TextureTarget(names[1], 0, ALL_LAYERS), keep=True)
+
     def bind_face(self, cube_index: int, face: int, size: Optional[int] = None,
                   num_cubes: Optional[int] = None) -> bool:
         """Begin a depth pass on one cube's one face (layer-face cube*6+face), clearing it, or continue the pass on it; :meth:`unbind` ends it."""
@@ -257,6 +264,13 @@ class ShadowMapCube(_ShadowMaps):
             log.warning("Failed to create cube shadow FBO: %s", err)
             self.cleanup()
             return None
+
+    def keep_layers(self, size: Optional[int] = None) -> bool:
+        """Begin a depth pass on all six faces, keeping what they hold, for a draw that writes ``gl_Layer`` (the face); :meth:`unbind` ends it."""
+        names = self._ensure(size or self.size)
+        if names is None:
+            return False
+        return self._begin(TextureTarget(names[1], 0, ALL_LAYERS), keep=True)
 
     def bind_face(self, face: int, size: Optional[int] = None) -> bool:
         """Begin a depth pass on one cube face, clearing it, or continue the pass on it; :meth:`unbind` ends it.

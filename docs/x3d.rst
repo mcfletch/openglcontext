@@ -107,7 +107,8 @@ described in :doc:`NURBS <nurbs>`, ``LightProbeGrid`` in :doc:`probegrid`, and `
 ``url``, as the sky and the environment; see :doc:`pbr`) are in it too, so an
 X3D 4.x document in any encoding can name them.
 ``Lightmap`` (baked light for a material's surfaces, the value of
-``PhysicalMaterial``'s ``lightmap`` field; see :doc:`lightmaps`) is in it as well.
+``PhysicalMaterial``'s ``lightmap`` field; see :doc:`lightmaps`) is in it as well, and so is ``Weather`` (wet surfaces,
+puddles and rain; see :doc:`weather`).
 
 .. _x3d-cloth-ragdoll:
 
@@ -703,6 +704,11 @@ by the PBR renderer; the depths reach the vertex shader in a buffer texture
 read by vertex index, and such a shape is drawn by itself rather than in an
 instanced group. Lines, points and the VRML97 renderer fog by distance.
 
+A ``Fog`` also describes a medium for volumetric fog on a Vulkan context (:ref:`vulkan-volumetric-fog`): ``extinction``, ``anisotropy``,
+``ambientIntensity``, ``heightFalloff`` and ``baseHeight`` are fields of the engine's node, written to an X3D document in the
+``OpenGLContext`` metadata set and read back from it, as are the fields of its aerial perspective (:ref:`vulkan-aerial-perspective`):
+``aerialPerspective``, ``aerialDistanceScale``, ``hazeSource``, ``sunGlow`` and ``sunGlowAnisotropy``.
+
 An enabled ``LocalFog`` fogs the siblings in its parent group and their
 descendants in place of the bound ``Fog`` (``OpenGLContext.passes.localfog``);
 where LocalFogs nest, the deepest group's fogs what is in it. An instanced
@@ -1183,7 +1189,10 @@ Binding, viewpoints and navigation
   ``headlight`` true adds a headlight to the scene's lights and false leaves
   it off. A document with no NavigationInfo has X3D's default one: the
   headlight, and ``EXAMINE`` as its type. A scene built in code with none
-  has the headlight only where it has no lights. When one is bound, or its
+  has the headlight only where it has no lights. Where none is bound, the
+  context's ``headlight`` field (``auto``, ``on`` or ``off``, default
+  ``auto``) can decide instead: ``auto`` is the rule above, ``on`` and
+  ``off`` hold for every scene. When one is bound, or its
   ``type`` changes, the first of its ``type`` values the context's declared
   movement modes offer is selected: ``WALK`` is ``walk`` or ``fps``, ``FLY``
   is ``fly``, and ``EXAMINE``, ``LOOKAT`` and ``EXPLORE`` are ``examine``. A

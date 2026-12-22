@@ -20,7 +20,7 @@
 const PI = 3.141592653589793;
 // @VOLUME_CONSTANTS@
 
-// One light, as pbr_lit.wgsl holds it (webgpuscene.LightRecord.pack).
+// One light, as pbr_lit.slang holds it (webgpuscene.LightRecord.pack).
 struct Light {
     // x: 0 off, 1 directional, 2 point, 3 spot. y: intensity. z: radius (0 for none). w: attenuation floor.
     kind: vec4<f32>,

@@ -5,40 +5,40 @@ of the frame read at the refracted point.  The GL pass copies the colour buffer 
 shapes into a mip-mapped texture (:class:`~OpenGLContext.passes.transmission.TransmissionBuffer`)
 and draws the glass over it, back to front.  This module works out which draws are glass under each
 of the GL pass's three modes (:func:`route`) and makes the backdrop on a device (:class:`Backdrop`).
-The shading is in ``shaders/pbr_lit.wgsl``.
+The shading is in ``shaders/slang/pbr_lit.slang``.
+
+Beside the backdrop are the back faces of the glass (:class:`BackFaces`): the glass draws of the frame
+(:func:`back_face_draws`) are drawn once more with their front faces culled, writing the eye-space point
+of the nearest back face at each pixel.  A glass draw that reads them (:func:`measures`) is drawn with the
+smaller of its declared ``KHR_materials_volume`` thickness and the distance from its fragment to that point
+(:func:`measured_thickness`), as the GL pass measures it against its depth texture
+(:mod:`~OpenGLContext.passes.transmission`).  A frame with no glass, or with glass in the ``blend`` mode,
+draws no back faces.
 """
 from __future__ import annotations
 
 import math
-import os
+from collections.abc import Iterable, Sequence
 from typing import Any, NamedTuple, Optional
 
-from OpenGLContext.passes import webgpuscene
-from OpenGLContext.passes.shadersource import SHADER_DIR
+from OpenGLContext.passes import webgpuscatter, webgpuscene
 from OpenGLContext.backends.webgpu import pipelines
+from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.render.device import (
     BindingKind, BindingLayout, Device, Frame, Pipeline, SamplerBinding, ShaderStages, Texture, TextureBinding,
     TextureFormat, TextureUsage,
 )
 
-__all__ = ['BACKDROP_FORMAT', 'Backdrop', 'Routing', 'glass_bytes', 'levels_of', 'route']
+__all__ = ['BACKDROP_FORMAT', 'HDR_BACKDROP_FORMAT', 'BackFaces', 'Backdrop', 'Routing', 'back_face_draws', 'back_face_point',
+           'backdrop_format', 'glass_bytes', 'levels_of', 'measured_thickness', 'measures', 'route']
 
-#: The backdrop is 8 bits a channel, as the GL pass's is.
+#: The backdrop of a frame drawn for the display is 8 bits a channel, as the GL pass's is.
 BACKDROP_FORMAT = TextureFormat.RGBA8_UNORM
+#: The backdrop of a frame drawn as linear HDR for the bloom composite, which holds light past 1.
+HDR_BACKDROP_FORMAT = TextureFormat.RGBA16_FLOAT
 #: The opacity under which the blended stand-in for glass does not go.
 GLASS_MIN_OPACITY = 0.08
-
-_SHADER: Optional[str] = None
-
-
-def shader_source() -> str:
-    """The WGSL of the backdrop's passes, read once."""
-    global _SHADER
-    if _SHADER is None:
-        with open(os.path.join(SHADER_DIR, 'transmission.wgsl'), encoding='utf-8') as handle:
-            _SHADER = handle.read()
-    return _SHADER
 
 
 class Routing(NamedTuple):
@@ -77,23 +77,83 @@ def glass_bytes(factors: dict, transmission: float) -> bytes:
         factors['attenuation_color'], factors['attenuation_distance'])
 
 
+def backdrop_format(picture: TextureFormat) -> TextureFormat:
+    """The format of the backdrop copied from a picture of the format ``picture``: half floats where it is."""
+    return HDR_BACKDROP_FORMAT if picture in (TextureFormat.RGBA16_FLOAT, TextureFormat.RGBA32_FLOAT) else BACKDROP_FORMAT
+
+
 def levels_of(width: int, height: int) -> int:
     """The mip levels of a backdrop of ``width`` by ``height``, as the GL buffer counts them: down to one texel on the longer side."""
     return max(1, int(math.floor(math.log2(max(width, height, 1)))) + 1)
 
 
+def back_face_draws(draws: Iterable[Any]) -> list[Any]:
+    """The draws of ``draws`` whose back faces the glass measures its thickness against: the triangles of glass.
+
+    Lines, points and a polygon drawn as its edges have no volume, and a draw that ``ClipPlanes`` clip is clipped in its
+    fragment stage, which the back-face pipeline does not run; its glass is measured against what is behind it, or
+    keeps its declared thickness.
+    """
+    return [draw for draw in draws
+            if draw.glass and draw.kind == 'mesh' and draw.wire is None and not draw.clipped]
+
+
+def measures(draw: Any) -> bool:
+    """Whether ``draw`` reads the back faces of the frame's glass and is drawn with its measured thickness.
+
+    Glass does, where it is drawn in a colour pass.  The back faces take the binding of the scatter buffer
+    (``_lit_frame.slang``'s ``scatter_buffer``), so glass whose material scatters light beneath its surface reads that
+    buffer there and keeps its declared thickness.
+    """
+    return bool(draw.glass and not draw.scatters and not draw.blended and not draw.pick)
+
+
+def back_face_point(texel: Sequence[float]) -> Optional[tuple[float, float, float]]:
+    """The eye-space point a texel of :class:`BackFaces` records, None for one no back face was drawn over."""
+    if float(texel[3]) <= 0.0:
+        return None
+    return float(texel[0]), float(texel[1]), float(texel[2])
+
+
+def measured_thickness(declared: float, fragment: Sequence[float], texel: Sequence[float], front_facing: bool = True) -> float:
+    """The thickness a glass fragment at ``fragment`` (eye space) over the texel ``texel`` of :class:`BackFaces` is drawn with.
+
+    :func:`~OpenGLContext.passes.transmission.measured_thickness`'s rule, which ``_lit_environment.slang``'s
+    ``measured_thickness`` repeats.
+    """
+    from OpenGLContext.passes import transmission  # noqa: PLC0415 the GL pass's module imports GL
+
+    return transmission.measured_thickness(declared, fragment, back_face_point(texel), front_facing)
+
+
+class BackFaces(webgpuscatter.ScatterTargets):
+    """The eye-space point of the nearest back face of the frame's glass at each pixel, 1 in alpha where one was drawn.
+
+    The target is the scatter buffer's format and has a depth buffer of its own, which keeps the nearest face; the lit
+    shader reads it in the scatter buffer's binding (:func:`measures`).
+    """
+
+    #: What the target is cleared to: no back face.
+    CLEAR = (0.0, 0.0, 0.0, 0.0)
+
+
 class Backdrop:
-    """The opaque picture of a frame as a mip-mapped 8-bit texture, one for each size of target."""
+    """The opaque picture of a frame as a mip-mapped texture, one for each size and format of target.
+
+    ``format`` is :data:`BACKDROP_FORMAT` for a frame drawn for the display and :data:`HDR_BACKDROP_FORMAT` for one
+    drawn as linear HDR (:func:`backdrop_format`).
+    """
 
     #: The picture read, and for a level the sampler that reads it.
     GROUP = (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT))
 
-    def __init__(self, device: Device, width: int, height: int) -> None:
+    def __init__(self, device: Device, width: int, height: int, format: TextureFormat = BACKDROP_FORMAT) -> None:
         self.device = device
         self.size = (width, height)
+        self.format = format
         self.sampler = device.create_sampler(filter='linear', wrap='clamp')
         self.texture = device.create_texture(
-            width, height, BACKDROP_FORMAT,
+            width, height, format,
             TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC,
             mip_levels=levels_of(width, height))
         self._pipelines: dict[str, Pipeline] = {}
@@ -102,8 +162,8 @@ class Backdrop:
     def pipeline(self, entry: str) -> Pipeline:
         if entry not in self._pipelines:
             self._pipelines[entry] = self.device.create_pipeline(pipelines.description(
-                PipelineState(), shader=shader_source(), vertex_entry='screen_vertex', fragment_entry=entry,
-                bind_groups=(self.GROUP[:1] if entry == 'copy_fragment' else self.GROUP,), color_format=BACKDROP_FORMAT))
+                PipelineState(), program=slang.module_program(self.device, 'transmission', vertex='screen_vertex', fragment=entry),
+                bind_groups=(self.GROUP[:1] if entry == 'copy_fragment' else self.GROUP,), color_format=self.format))
         return self._pipelines[entry]
 
     def record(self, frame: Frame, scene: Texture) -> None:

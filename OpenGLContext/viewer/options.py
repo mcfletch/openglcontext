@@ -92,7 +92,7 @@ class ViewerOptions:
     margin: Optional[float] = None
     #: Camera height as a fraction of the model radius.
     elevation: Optional[float] = None
-    #: Downward camera tilt in radians.
+    #: The camera's rotation about X in radians; negative looks down.
     tilt: Optional[float] = None
     #: Explicit camera position in world space.  With :attr:`look_at` this
     #: replaces auto-framing entirely, which is how an interior shot is set up.
@@ -109,8 +109,18 @@ class ViewerOptions:
     point_lights: tuple[PlacedLight, ...] = ()
     #: Force shadows on or off; None leaves the renderer's own default.
     shadows: Optional[bool] = None
+    #: Traced shadows, reflections and bounce light, on Vulkan unless ``api`` names another API (``--rays``).
+    rays: bool = False
     #: Scale on the analytic-sky ambient contribution.
     ibl_intensity: Optional[float] = None
+    #: The camera exposure a glTF scene is drawn at, in place of the one its light meter sets; None meters it.
+    exposure: Optional[float] = None
+    #: Light with the environment panorama's sun as a directional light that casts shadows, and the sky without it as the
+    #: image-based light (:mod:`OpenGLContext.loaders.panoramasun`).
+    sun_light: bool = False
+    #: The document's materials, by name, whose flat surfaces mirror the scene
+    #: (:func:`~OpenGLContext.scenegraph.mirrorhooks.mark_mirrors`).
+    mirrors: tuple[str, ...] = ()
     #: Image-based environment: a cubemap face prefix, an equirectangular
     #: Radiance ``.hdr``, or a bundled HDRI name.  Reflected by metals and
     #: drawn as the skybox.
@@ -146,6 +156,9 @@ class ViewerOptions:
     sse: Optional[float] = None
     #: Resident tile memory in MiB.  None leaves the adapter's own default.
     memory: Optional[int] = None
+    #: Frames a second a streamed dataset is held to by raising the screen-space error while frames are slower, and lowering it
+    #: while they are well within it, from ``sse`` up to four times that.  None, the default, keeps the error as it is.
+    target_fps: Optional[float] = None
     #: Do not shift an Earth-centred dataset to the origin.  It is shifted by
     #: default because float precision runs out at planetary coordinates.
     no_recenter: bool = False
@@ -156,8 +169,8 @@ class ViewerOptions:
     #: The graphics API to draw with: ``gl``, ``gles`` or ``webgpu``.  None is
     #: ``OPENGLCONTEXT_API``, and desktop OpenGL where that is unset.
     api: Optional[str] = None
-    #: Window size as ``(width, height)``.  None is :data:`WINDOW_SIZE` for
-    #: an interactive viewer and the backend's default for a capture.
+    #: The framebuffer's size in pixels as ``(width, height)``, whatever the display's scale.  None is :data:`WINDOW_SIZE`
+    #: in the toolkit's units for an interactive viewer and the backend's default for a capture.
     size: Optional[tuple[int, int]] = None
     #: Fill the screen.  None fills it unless :attr:`size` names a window,
     #: with ``OPENGLCONTEXT_FULLSCREEN`` pinning that default.  A hidden
@@ -200,7 +213,8 @@ class ViewerOptions:
         if fullscreen is None:
             fullscreen = renderoptions.env_flag(
                 'OPENGLCONTEXT_FULLSCREEN', self.size is None)
-        return {'size': self.size or WINDOW_SIZE, 'fullscreen': fullscreen, **named}
+        return {'size': self.size or WINDOW_SIZE, 'sizeInPixels': self.size is not None,
+                'fullscreen': fullscreen, **named}
 
     def replace(self, **named: Any) -> 'ViewerOptions':
         """A copy with ``named`` changed -- for a caller who wants to keep the

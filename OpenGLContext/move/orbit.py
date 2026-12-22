@@ -303,9 +303,10 @@ class TurntableOrbit(object):
     def _direction(self) -> np.ndarray:
         """The unit vector from the pivot to the camera"""
         flat = cos(self.elevation)
-        return (flat * cos(self.azimuth) * self._horizontal
-                + flat * sin(self.azimuth) * self._across
-                + sin(self.elevation) * self.up)
+        direction: np.ndarray = (flat * cos(self.azimuth) * self._horizontal
+                                 + flat * sin(self.azimuth) * self._across
+                                 + sin(self.elevation) * self.up)
+        return direction
 
     def _levelled(self, position: np.ndarray) -> Quaternion:
         """The level orientation looking the way the camera looks, from here

@@ -211,6 +211,10 @@ class HUDLayer(RootWidget):
 
     interactive = False
 
+    def blank(self) -> bool:
+        """Whether the layer has nothing to paint, so that a frame leaves it out: False unless a layer says so."""
+        return False
+
     def widget_at(self, x: float, y: float) -> Optional[Widget]:
         """Nothing: a HUD is a picture and the pointer goes through it."""
         return None

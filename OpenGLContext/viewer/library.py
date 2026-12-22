@@ -25,6 +25,8 @@ from functools import lru_cache
 from collections.abc import Iterable, Mapping
 from typing import Any, Optional
 
+from OpenGLContext.viewer import source as viewer_source
+
 __all__ = ['Entry', 'Library', 'default_library', 'sample_entries',
            'world_entries', 'screenshot_urls',
            'MODELS', 'MATERIALS', 'SCENES', 'WORLDS', 'LOCAL', 'FEATURE_TESTS']
@@ -168,6 +170,16 @@ def _options_for(spec: Any) -> dict[str, Any]:
             options[name] = value
     if spec.background:
         options['background'] = spec.background
+    if spec.lights:
+        options['lights'] = spec.lights
+    if spec.shadows:
+        options['shadows'] = True
+    if spec.exposure is not None:
+        options['exposure'] = float(spec.exposure)
+    if spec.sun_light:
+        options['sun_light'] = True
+    if spec.mirrors:
+        options['mirrors'] = tuple(spec.mirrors)
     if spec.eye is not None:
         options['eye'] = spec.eye
     if spec.look_at is not None:
@@ -181,18 +193,22 @@ def sample_entries() -> tuple[Entry, ...]:
     A Khronos sample's ``source`` is **its URL**, not its name.  A bare name is
     neither a path nor a URL, so a viewer handed one answers "file not found";
     the URL is a ``.glb`` the glTF adapter fetches and caches like any other,
-    and it needs no special case anywhere.
+    and it needs no special case anywhere. A scene of a content pack is its
+    installed file, and is left off the shelf while its pack is not installed.
     """
     from OpenGLContext.loaders import gltf, gltf_demos
     entries = []
     for spec in gltf_demos.iter_scenes():
         source = spec.source
-        if source is None:
+        if spec.pack is not None and source is not None:
+            # A pack is a download, so only an installed one is shelved.
+            source = viewer_source.installed_member(spec.in_pack(source)) or ''
+        elif source is None:
             source = gltf.sample_model_url(spec.name)
         elif source == '@parthenon':
             source = gltf_demos.find_parthenon() or ''
         if not source:
-            continue                            # a local build that is not here
+            continue                            # a local build or a pack that is not here
         entries.append(Entry(name=spec.name, source=source,
                              category=_category_for(spec),
                              note=spec.description,

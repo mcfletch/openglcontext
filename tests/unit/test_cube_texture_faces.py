@@ -47,7 +47,7 @@ def test_square_faces_are_kept(gl_context):
     assert face_size(tex, '+z') == (32, 32)
 
 
-def test_array_faces_of_two_sizes_are_refused():
+def test_array_faces_of_two_sizes_are_refused(gl_context):
     faces = {face: np.zeros((8, 8, 3), np.uint8) for face in FACES}
     faces['+z'] = np.zeros((4, 4, 3), np.uint8)
     with pytest.raises(ValueError):

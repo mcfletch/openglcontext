@@ -85,7 +85,7 @@ Choosing the renderer
        :ref:`OpenGL core profile support <core-profile>` and
        :doc:`Core-profile rendering <renderpasses>`.
    * - ``OPENGLCONTEXT_API``
-     - a registered API: ``gl``, ``gles``, ``webgpu``, or one a package registers
+     - a registered API: ``gl``, ``gles``, ``webgpu``, ``vulkan``, or one a package registers
      - ``gl``
      - The graphics API a definition's ``api`` field names where it names none.
        Either case is accepted, the variable is read once, and a value that names no
@@ -98,6 +98,234 @@ Choosing the renderer
        ``d3d12``), or a part of an adapter's name, joined by ``:`` as in
        ``hardware:vulkan`` or ``software:opengl``. With it unset the definition's
        ``webgpuAdapter`` applies, and then ``LIBGL_ALWAYS_SOFTWARE`` selects software.
+   * - ``OPENGLCONTEXT_VULKAN_ADAPTER``
+     - ``software``, ``hardware`` or part of a device's name, joined by ``:``
+     - a discrete GPU, then an integrated one, then a CPU rasteriser
+     - The device an ``api='vulkan'`` context draws on. With it unset,
+       ``LIBGL_ALWAYS_SOFTWARE`` selects software. See :doc:`vulkan`.
+   * - ``OPENGLCONTEXT_VULKAN_QUIRKS``
+     - names of driver workarounds, joined by ``,``; ``-name`` forces one off
+     - the rows of the quirk table that hold for the driver
+     - Forces a Vulkan driver workaround (`colour-only-after-depth`) on or off. See :ref:`vulkan-empty-depth-pass`.
+   * - ``OPENGLCONTEXT_VULKAN_VALIDATION``
+     - ``1`` or ``0``
+     - ``0``
+     - Enables the Khronos validation layer where it is installed.
+   * - ``OPENGLCONTEXT_DEBUG_TARGETS``
+     - ``1`` or ``0``
+     - ``0``
+     - Makes the scene colour and depth the frame is drawn into, and the shadow maps, copy sources so that ``webgpudebug.read`` can
+       read them. The other intermediate targets are readable without it. See :ref:`frame-debug-targets`.
+   * - ``OPENGLCONTEXT_RAY_TRACING``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``rayTracing``: an ``api='vulkan'``
+       context draws by ray tracing. See :ref:`vulkan-ray-tracing`.
+   * - ``OPENGLCONTEXT_MAP_TABLE``
+     - ``1`` or ``0``
+     - ``1``
+     - Whether an ``api='vulkan'`` context reads the maps of its static meshes from one
+       table of textures, which makes draws that differ only in their textures one run.
+       See :ref:`vulkan-static-store`.
+   * - ``OPENGLCONTEXT_STORED_FIGURES``
+     - ``1`` or ``0``
+     - ``1``
+     - Whether an ``api='vulkan'`` context holds its skinned figures in the store of
+       static meshes, which draws the figures of a page in one run, or draws them
+       as crowds. See :ref:`vulkan-static-store`.
+   * - ``OPENGLCONTEXT_MIRROR_RAYS``
+     - ``1`` or ``0``
+     - ``1``
+     - Whether the planar mirror views of an ``api='vulkan'`` context that traces shadows trace them as well.  ``0`` draws the
+       reflection with no shadows, which costs about a quarter as much on a scene with a large mirror.  See :ref:`vulkan-ray-shadows`.
+   * - ``OPENGLCONTEXT_RAY_SHADOWS``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``rayTracedShadows``: an ``api='vulkan'``
+       context traces shadows in its raster pass. See :ref:`vulkan-ray-shadows`.
+   * - ``OPENGLCONTEXT_RAY_REFLECTIONS``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``rayTracedReflections``: an ``api='vulkan'``
+       context traces reflections in its raster pass. See :ref:`vulkan-ray-reflections`.
+   * - ``OPENGLCONTEXT_RAY_REFLECTION_SHARE``
+     - ``1`` or ``2``
+     - ``1``
+     - The default of the definition's ``rayTracedReflectionShare``: with ``2`` half the pixels of the traced reflections trace a frame, in
+       a checkerboard that swaps each frame, which the filter fills in. See :ref:`vulkan-ray-reflections`.
+   * - ``OPENGLCONTEXT_RAY_OCCLUSION``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``rayTracedOcclusion``: an ``api='vulkan'``
+       context traces ambient occlusion in its raster pass. See :ref:`vulkan-ray-occlusion`.
+   * - ``OPENGLCONTEXT_RAY_OCCLUSION_SHARE``
+     - ``1`` or ``2``
+     - ``1``
+     - The default of the definition's ``rayTracedOcclusionShare``: with ``2`` half the pixels of the traced occlusion trace a frame, in
+       a checkerboard that swaps each frame, which the filter fills in. See :ref:`vulkan-ray-occlusion`.
+   * - ``OPENGLCONTEXT_RAY_ALPHA``
+     - ``1``, ``0``, ``off``, ``exact``, ``thinned`` or ``coarse``
+     - ``1`` (``thinned``)
+     - How rays meet the surfaces whose material is alpha masked: a leaf card then casts the shadow of the pixels its texture keeps, and
+       reflections, bounce light, occlusion and fog shadows meet only those. ``exact`` tests the picture at every candidate. ``thinned`` does so for
+       shadow rays and the rays of smooth reflections, and gives the rays that are estimates (bounce light, occlusion, rough reflections, soft shadows of
+       sampled lights) a copy of each masked mesh that keeps the share of its triangles the picture keeps, as opaque triangles. ``coarse`` also gives the
+       shadow rays the thinned copies, so that a leaf casts the shadow of a whole card. ``off`` (or ``0``) places such surfaces as opaque triangles.
+       See :ref:`vulkan-foliage-rays`.
+   * - ``OPENGLCONTEXT_RAY_JOIN``
+     - ``1`` or ``0``
+     - ``1``
+     - Meshes of the ray scene that have one transform and one mask are traced as one structure, which is faster where they overlap
+       and draws the same picture. See :ref:`vulkan-joined-rays`.
+   * - ``OPENGLCONTEXT_EMISSIVE_LIGHTS``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``emissiveLights``: a context lights the surroundings of the shapes whose material glows. See
+       :ref:`vulkan-emissive-lights` and, for desktop GL, :ref:`gl-emissive-lights`.
+   * - ``OPENGLCONTEXT_EMISSIVE_THRESHOLD``
+     - a number
+     - ``1``
+     - The default of the definition's ``emissiveLightThreshold``: the emissive colour, in linear radiance, at which a shape lights its
+       surroundings. See :ref:`vulkan-emissive-lights`.
+   * - ``OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE``
+     - metres
+     - ``0``
+     - The default of the definition's ``emissiveMergeDistance``: the distance from the camera beyond which the lights of glowing
+       shapes that are close together are shaded as one, 0 for never. See :ref:`vulkan-distant-lights`.
+   * - ``OPENGLCONTEXT_SAMPLE_LIGHTS_FROM``
+     - a number
+     - ``24``
+     - The default of the definition's ``sampleLightsFrom``: the number of lights listed for a tile past which the pixels of an ``api='vulkan'`` view
+       with traced shadows are shaded by a selection of them, 0 for never. See :ref:`vulkan-light-selection`.
+   * - ``OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE``
+     - ``1`` or ``2``
+     - ``1``
+     - The default of the definition's ``sampleLightsShare``: 2 makes the selection for half the blocks each frame. See
+       :ref:`vulkan-light-selection`.
+   * - ``OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``sampleLightsNearest``: 1 shades a pixel that no block of the selection shows by the lights of the nearest block,
+       where 0 shades it by every light of its tile. See :ref:`vulkan-light-selection`.
+   * - ``OPENGLCONTEXT_QUALITY_LADDER``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``qualityLadder``: an ``api='vulkan'`` context lowers settings while the GPU takes longer than
+       its frame time. See :ref:`vulkan-quality-ladder`.
+   * - ``OPENGLCONTEXT_QUALITY_TARGET_MS``
+     - milliseconds, 1 to 1000
+     - ``15``
+     - The default of the definition's ``qualityTarget``: the GPU time per frame that the quality ladder and dynamic resolution aim at.
+       See :ref:`vulkan-quality-ladder`.
+   * - ``OPENGLCONTEXT_LEVEL_DETAIL``
+     - number, 0.05 to 1
+     - ``1``
+     - The default of the definition's ``levelDetail``: the share of the screen coverage a ``ScreenCoverageLOD`` is chosen by, so 0.5
+       takes each node's coarser levels at twice the distance. See :ref:`lod-level-detail`.
+   * - ``OPENGLCONTEXT_VERTEX_LIGHTING``
+     - ``off``, ``cutouts`` or ``all``
+     - ``off``
+     - The default of the definition's ``vertexLighting``: which draws of the GL lit pass have their lights and shadow reads evaluated at the vertices
+       (``cutouts``: the alpha-masked shapes; ``all``: every opaque shape the part can draw). See :ref:`vertex-lit`.
+   * - ``OPENGLCONTEXT_SHADOW_READS``
+     - ``auto``, ``lazy`` or ``eager``
+     - ``auto``
+     - The default of the definition's ``shadowReads``: whether the GL lit programs read a light's shadow map in the light walk (``lazy``) or read every slot's map before
+       it (``eager``). ``auto`` is ``eager`` on NVIDIA and Intel drivers. See :ref:`shadow-reads`.
+   * - ``OPENGLCONTEXT_LIT_SHADING_RATE``
+     - ``1x1``, ``2x1`` or ``2x2``
+     - ``1x1``
+     - The default of the definition's ``litShadingRate``: the pixels one run of an ``api='vulkan'`` context's lit fragment shader
+       covers. See :ref:`vulkan-shading-rate`.
+   * - ``OPENGLCONTEXT_VOLUMETRIC_FOG``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``volumetricFog``: an ``api='vulkan'`` context scatters the scene's Fog in a grid of cells
+       lit by the frame's lights. See :ref:`vulkan-volumetric-fog`.
+   * - ``OPENGLCONTEXT_FOG_HALO_LIGHTS``
+     - ``0`` to ``8``
+     - ``8``
+     - The default of the definition's ``volumetricFogHaloLights``: the most lights of the volumetric fog whose glow is integrated at each
+       pixel instead of in the grid. See :ref:`vulkan-fog-halos`.
+   * - ``OPENGLCONTEXT_WEATHER``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``weather``: an ``api='vulkan'`` or ``api='webgpu'`` context draws the scene's ``Weather`` node,
+       its wet surfaces, puddles and rain. See :doc:`weather`.
+   * - ``OPENGLCONTEXT_RAY_MASK_LIGHTS``
+     - ``4`` or ``8``
+     - ``4``
+     - The default of the definition's ``rayTracedMaskLights``: the lights with a ray of their own whose shadows the shadow pass traces from
+       the depth alone. It traces the others from the vertex normals the depth prepass writes. See :ref:`vulkan-ray-shadows`.
+   * - ``OPENGLCONTEXT_RAY_FIGURES``
+     - ``1`` or ``0``
+     - ``1``
+     - The default of the definition's ``rayTracedFigures``: a traced frame poses the skinned figures the static store holds in the ray
+       scene, and no shadow map draws them. See :ref:`vulkan-ray-figures`.
+   * - ``OPENGLCONTEXT_RAY_WATER``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``rayTracedWater``: an ``api='vulkan'``
+       context shades water sheets by tracing their reflection and refraction. See :ref:`water-traced`.
+   * - ``OPENGLCONTEXT_WATER_REFLECTION_SHARE``
+     - ``1`` or ``4``
+     - ``1``
+     - The default of the definition's ``waterReflectionShare``: with ``4`` the pixels of each 2 by 2 quad of a traced water sheet share one
+       reflection ray. See :ref:`water-traced`.
+   * - ``OPENGLCONTEXT_WATER_REFLECTION_REACH``
+     - metres
+     - ``0``
+     - The default of the definition's ``waterReflectionReach``: the length of a traced water sheet's reflection rays, past which they read
+       the environment; ``0`` is the 10 km of the frame's other rays. See :ref:`water-traced`.
+   * - ``OPENGLCONTEXT_WATER_REFLECTION_RIPPLE``
+     - ``traced`` or ``shaded``
+     - ``traced``
+     - The default of the definition's ``waterReflectionRipple``: ``shaded`` traces a water sheet's reflection rays along the swell's
+       normal and applies the ripple where the reflection is read. See :ref:`water-traced`.
+   * - ``OPENGLCONTEXT_WATER_REFLECTION_SCALE``
+     - ``1`` or ``0.5``
+     - ``1``
+     - The default of the definition's ``waterReflectionScale``: ``0.5`` traces a water sheet's reflection at half the size in a pass of
+       its own. See :ref:`water-traced`.
+   * - ``OPENGLCONTEXT_RAY_GI``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``rayTracedGI``: an ``api='vulkan'``
+       context traces diffuse bounce light in its raster pass. See :ref:`vulkan-ray-gi`.
+   * - ``OPENGLCONTEXT_RAY_GI_RANGE``
+     - metres, 1 to 1000
+     - ``30``
+     - The default of the definition's ``rayTracedGIRange``: how far a ray of the traced bounce light looks for a surface.
+   * - ``OPENGLCONTEXT_RAY_GI_RAYS``
+     - 1 to 16
+     - ``1``
+     - The default of the definition's ``rayTracedGIRays``: the rays each traced pixel, which stands for 2 x 2 pixels, sends.
+   * - ``OPENGLCONTEXT_RAY_GI_INTENSITY``
+     - 0 to 8
+     - ``1``
+     - The default of the definition's ``rayTracedGIIntensity``: a multiplier on the light the rays gather.
+   * - ``OPENGLCONTEXT_RAY_GI_CELL``
+     - metres, 0.25 to 16
+     - ``1``
+     - The default of the definition's ``rayTracedGICell``: the side of a cell of the traced bounce light's irradiance cache.
+   * - ``OPENGLCONTEXT_RAY_GI_FAR``
+     - metres, 0 to 1000
+     - ``6``
+     - The default of the definition's ``rayTracedGIFar``: the distance from the eye beyond which a pixel takes the traced bounce light's irradiance cache where it is and sends no ray; 0 for rays at every distance.
+   * - ``OPENGLCONTEXT_RAY_GI_REFERENCE``
+     - 0 to 16
+     - ``0``
+     - The default of the definition's ``rayTracedGIReference``: the path length of the reference trace the traced bounce light is measured against, 0 for the bounce light as it is drawn.
+   * - ``OPENGLCONTEXT_NAGA``
+     - a path or a command name
+     - ``naga`` on ``PATH``
+     - The WGSL translator an ``api='vulkan'`` context runs.
+   * - ``OPENGLCONTEXT_SLANGC``
+     - a path or a command name
+     - ``slangc`` on ``PATH``
+     - The compiler of the engine's Slang modules, run where a source is newer
+       than its translation; it must be the release ``slang.COMPILER_VERSION``
+       names. See :ref:`Slang modules <webgpu-slang>`.
    * - ``OPENGLCONTEXT_BACKEND``
      - ``glfw``, ``glut``, ``pygame``, ``tk``, ``wx``, ``qt``, ``egl``,
        ``wgl``, ``offscreen``, or the name a third-party window system
@@ -171,12 +399,21 @@ Lighting and shadows
      - Frames between draws of each cascade beyond the nearest. ``1`` draws every
        cascade in every frame whose camera, casters or light changed; above ``1`` they are drawn in turn and used again while the
        slice each serves stays inside it. See :ref:`drawing the far cascades less often <shadows-far-interval>`.
+   * - ``OPENGLCONTEXT_LAYERED_CUBE_SHADOWS``
+     - yes/no
+     - on
+     - Draw a point light's instanced casters into all six faces of its cube map by one instanced draw. See
+       :doc:`Shadows <shadows>`.
+   * - ``OPENGLCONTEXT_SHADOW_SOURCE_READS``
+     - 4 to 32 in fours
+     - ``32``
+     - Reads of a point light's shadow map across the source of a light that has a size, per surface point, on desktop GL.
+       Fewer is faster and grainier. See :ref:`shadows`.
    * - ``OPENGLCONTEXT_MAXIMUM_LIGHTS``
-     - integer 0 to 8
-     - ``8``
-     - The number of lights the shader binds in one frame, the headlight
-       among them. A lower value is faster in a scene with many lights. The shader's own maximum still
-       applies.
+     - integer 0 to 1024
+     - ``1024``
+     - The most lights a frame is shaded by, the headlight among them. A lower
+       value is faster in a scene with many lights. See :ref:`many-lights`.
    * - ``OPENGLCONTEXT_SHADER_FEATURES``
      - ``auto``, ``all``, ``none``, or a list
      - ``auto``
@@ -184,7 +421,7 @@ Lighting and shadows
        with a program holding the parts its material needs and no others. ``all`` is one
        program with every part, ``none`` one with none, and a comma-separated list one with
        ``clearcoat``, ``sheen``, ``transmission``, ``extension-textures``,
-       ``texture-layers``, ``planar-reflection``, ``zone-probes``, ``volume-scatter`` or ``probe-grid``. A part
+       ``texture-layers``, ``planar-reflection``, ``zone-probes``, ``volume-scatter``, ``probe-grid`` or ``alpha-test``. A part
        left out lightens every pixel's shading, and a scene that draws one it left out of a
        fixed program draws without it. It takes effect when the program is compiled, at the
        first frame.
@@ -296,7 +533,7 @@ Lighting and shadows
    * - ``OPENGLCONTEXT_REFLECTION_ATLAS``
      - share
      - 0.5
-     - The reflection atlas's size as a share of the window's pixels.
+     - The reflection atlas's size as a share of the window's pixels; 0.25 where an ``api='vulkan'`` context traces shadows.
    * - ``OPENGLCONTEXT_REFLECTION_MS``
      - milliseconds
      - 0 (none)
@@ -333,21 +570,37 @@ How much work per frame
      - off
      - Write the opaque surfaces' depth before lighting them. See
        :ref:`depth-prepass`.
+   * - ``OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS``
+     - yes/no
+     - on
+     - With the depth pre-pass, write the depth of the alpha-masked surfaces too. See
+       :ref:`depth-prepass`.
+   * - ``OPENGLCONTEXT_DEPTH_PREPASS_AUTO``
+     - yes/no
+     - off
+     - Choose among no pre-pass, the opaque pre-pass and the opaque and cutout pre-pass by timing each. See
+       :ref:`depth-prepass-auto`.
+   * - ``OPENGLCONTEXT_OPAQUE_DEPTH_BLIT``
+     - yes/no
+     - on
+     - Copy the opaque depth that volumes and order-independent transparency read by a depth blit rather than
+       ``glCopyTexSubImage2D``. See :ref:`opaque-depth`.
    * - ``OPENGLCONTEXT_TAA``
      - ``off``, ``taa``, ``taau``
      - off
      - Temporal anti-aliasing, and with ``taau`` a resolve from ``OPENGLCONTEXT_RENDER_SCALE`` to the window's size.
        See :doc:`lighting-pipeline`.
    * - ``OPENGLCONTEXT_RENDER_SCALE``
-     - 0.5 to 1.0
+     - 0.25 to 1.0
      - 1.0
      - The fraction of the window's width and height the scene is rendered at before a ``taau`` resolve.
        0.667, 0.588 and 0.5 are the quality, balanced and performance presets.
    * - ``OPENGLCONTEXT_DYNAMIC_RESOLUTION``
      - yes/no
      - off
-     - Move the render scale among 0.5, 0.588, 0.667, 0.8 and 1.0 by the GPU's frame time, with
-       ``OPENGLCONTEXT_RENDER_SCALE`` as the largest. It acts on ``taau`` frames.
+     - Move the render scale among 0.25, 0.35, 0.5, 0.588, 0.667, 0.8 and 1.0 by the GPU's frame time, with
+       ``OPENGLCONTEXT_RENDER_SCALE`` as the largest. It acts on ``taau`` frames. With ``OPENGLCONTEXT_QUALITY_LADDER`` on and this unset, the
+       scale is the ladder's last step; setting it to no holds the scale.
    * - ``OPENGLCONTEXT_TEXTURE_LOD_BIAS``
      - number
      - 0
@@ -378,6 +631,11 @@ How much work per frame
      - on
      - Light what moves from the scene's ``LightProbeGrid``. ``no`` leaves the environment's own diffuse light on
        everything. See :doc:`probegrid`.
+   * - ``OPENGLCONTEXT_SCENE_PROBE_GRID``
+     - yes/no
+     - off
+     - Light a scene with no ``LightProbeGrid`` of its own from a grid the pass lays over the scene's box and keeps
+       fresh. See :ref:`probegrid-scene`.
    * - ``OPENGLCONTEXT_DEBUG_VIEW``
      - name
      - off
@@ -420,6 +678,11 @@ How much work per frame
      - off
      - Keep a streamed world's static meshes in shared buffers and draw runs of them in one call. See
        :ref:`mesh-pool`.
+   * - ``OPENGLCONTEXT_DRAW_RUNS``
+     - yes/no
+     - on
+     - Draw neighbouring meshes of a pool in the opaque pass with one multi-draw call, each draw reading its matrices from a
+       table. Acts where ``OPENGLCONTEXT_MESH_POOL`` is on. See :ref:`draw-runs`.
    * - ``OPENGLCONTEXT_INSTANCE_MIN``
      - integer
      - ``4``
@@ -583,8 +846,8 @@ The window, capture and the interface
    * - ``OPENGLCONTEXT_LOAD_WAIT``
      - seconds
      - ``30``
-     - The longest a bounded run waits for its scene and the urls its nodes
-       name to load before it counts frames. See :doc:`Loading <loading>`.
+     - The longest a bounded run waits for its scene, the urls its nodes name
+       and the overlay's pictures to load before it counts frames. See :doc:`Loading <loading>`.
    * - ``OPENGLCONTEXT_CAPTURE_START``
      - seconds
      - ``0``
@@ -596,6 +859,12 @@ The window, capture and the interface
      - path
      - ``tests/reference_images/gltf_baseline``
      - Where ``oglc-gltf-regression`` finds the images it compares against.
+   * - ``OPENGLCONTEXT_PARTHENON``
+     - path
+     - ``../parthenon/parthenon.glb`` beside the checkout
+     - The Parthenon ``.glb`` the glTF roster draws its ten Parthenon views from, for a checkout that is not beside the
+       ``parthenon`` project (a git worktree). A view with no model is reported as failed to draw by
+       ``oglc-gltf-regression`` and skipped by the suite.
    * - ``OPENGLCONTEXT_X3D_BASELINE``
      - path
      - ``tests/reference_images/x3d_baseline``

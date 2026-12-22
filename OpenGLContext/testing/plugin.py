@@ -40,6 +40,16 @@ instead of held to a speed no CPU reaches::
 ``OPENGLCONTEXT_PERFORMANCE_TESTS=1`` runs them anyway, and ``=0`` skips them
 whatever the renderer, which is what a shared or throttled machine wants.
 
+A test whose subject a CPU rasteriser does not have -- a hardware decoder's
+frame imported as a texture, say -- is marked ``gpu`` with what it needs one
+for, and is skipped there with that reason.  A test that can do part of its
+work on either calls :func:`skip_without_gpu` before the part that cannot, as a
+comparison with a picture drawn on a GPU does after drawing its own::
+
+    @pytest.mark.gpu('the decoder gives GPU buffers')
+    def test_the_movie_is_drawn(gl_context):
+        ...
+
 **Which context the run gets is settled here**, before anything imports
 ``OpenGL``: the PyOpenGL platform from the OS, the windowing backend from what
 will actually import.  So no test module has to set either, and none may -- a
@@ -68,6 +78,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import time
 import warnings
 from collections.abc import Callable, Generator, Iterator, Mapping
 from typing import Any, Literal, Optional, get_args
@@ -76,7 +87,7 @@ import pytest
 
 from OpenGLContext import renderoptions
 from OpenGLContext.render import api as render_api
-from OpenGLContext.testing import drivercull, gl_env, glfwteardown
+from OpenGLContext.testing import drivercull, gl_env, glfwteardown, tiers
 from OpenGLContext.testing.desktopgl import DesktopGLImported, desktop_gl_forbidden, forbid_desktop_gl, refusal_message
 
 # Before anything here imports OpenGL, because the platform module is chosen at
@@ -158,10 +169,28 @@ def performance_skip_reason(description: GLDescription | None,
         return '%s asks for no performance tests on this run' % (PERFORMANCE_TESTS,)
     if description is None:
         return 'there is no GL here to measure'
-    if description.software:
-        return ('%s rasterises on the CPU, so what it takes to draw a frame is '
-                'not what this measures' % (description.renderer,))
+    reason = cpu_rasteriser_reason(description)
+    if reason is not None:
+        return '%s, so what it takes to draw a frame is not what this measures' % (reason,)
     return None
+
+
+def cpu_rasteriser_reason(description: GLDescription | None) -> str | None:
+    """That ``description``'s renderer rasterises on the CPU, as a reason to skip, or ``None`` where it does not.
+
+    ``None`` is also the answer where there is no description, so a test on a machine that could not be asked
+    runs and fails on what it cannot draw.
+    """
+    if description is not None and description.software:
+        return '%s rasterises on the CPU' % (description.renderer,)
+    return None
+
+
+def skip_without_gpu(why: str) -> None:
+    """Skip the running test where the run's GL rasterises on the CPU; ``why`` says what needed the GPU."""
+    reason = cpu_rasteriser_reason(describe_gl())
+    if reason is not None:
+        pytest.skip('%s: %s' % (reason, why))
 
 
 #: How a ``gl_context`` marker's keywords are spelled in the environment. A
@@ -267,6 +296,21 @@ def pytest_addoption(parser: Any) -> None:
         '--numpy-errors', choices=NUMPY_ERROR_ACTIONS, default=None,
         help='what a floating-point error in NumPy does during each test; '
              'overrides the numpy_errors ini setting')
+    parser.addoption(
+        '--tier', choices=list(tiers.TIERS), default='full',
+        help='run the tests of a tier, chosen from the cost table: canary (about a '
+             'minute), commit (about fifteen minutes across ten workers) or full')
+    parser.addoption(
+        '--tier-costs', default=None, metavar='PATH',
+        help='the cost table --tier chooses from; tests/test-costs.json under '
+             'the root directory by default')
+    parser.addoption(
+        '--tier-seed', type=int, default=0,
+        help='which sample of the tests past the cheap ones a tier takes')
+    parser.addoption(
+        '--record-costs', default=None, metavar='PATH',
+        help='write what each test of the run cost to this table, keeping the '
+             'entries of tests the run did not run')
 
 
 def numpy_errors(config: Any) -> NumpyErrorAction | None:
@@ -366,6 +410,10 @@ def pytest_configure(config: Any) -> None:
         % (PERFORMANCE_TESTS,))
     config.addinivalue_line(
         'markers',
+        'gpu(why): needs a GPU for the reason given; skipped where the run\'s '
+        'GL rasterises on the CPU')
+    config.addinivalue_line(
+        'markers',
         'gl_context(profile=..., backend=..., **options): this test is about '
         'one kind of context and no other. The options are set for the test '
         'and put back afterwards, and it is skipped where this machine cannot '
@@ -381,6 +429,13 @@ def pytest_configure(config: Any) -> None:
         'markers',
         'serial: measures against the clock, so it needs the machine to '
         'itself; run these alone with -m serial after a -m "not serial" pass')
+    chosen = tiers.tier(config.getoption('tier', 'full') or 'full')
+    if chosen is not None:
+        config.pluginmanager.register(TierChooser(chosen, tier_costs_path(config), config.getoption('tier_seed', 0) or 0),
+                                      'openglcontext-tier-chooser')
+    recording = config.getoption('record_costs', None)
+    if recording and not hasattr(config, 'workerinput'):
+        config.pluginmanager.register(CostRecorder(str(recording)), 'openglcontext-cost-recorder')
     # Before any fixture runs, because what it settles is what happens when the
     # first window closes.  Only where this run makes GLFW windows: a run on an
     # offscreen backend frees nothing through GLFW, and asking would spend a
@@ -403,6 +458,14 @@ def pytest_configure(config: Any) -> None:
     # A handler that raises fails the test that runs it, rather than being logged.
     os.environ.setdefault('OPENGLCONTEXT_PHYSICS_HANDLER_ERRORS', 'raise')
     _start_open_audit(config)
+
+
+@pytest.hookimpl(tryfirst=True, optionalhook=True)
+def pytest_xdist_make_scheduler(config: Any, log: Any) -> Any:
+    """A ``--dist loadgroup`` run's scheduler: :mod:`OpenGLContext.testing.groups`."""
+    from OpenGLContext.testing import groups
+
+    return groups.scheduler_for(config, log)
 
 
 @pytest.hookimpl(wrapper=True)
@@ -443,6 +506,60 @@ def pytest_terminal_summary(terminalreporter: Any, config: Any) -> None:
     skipped = getattr(config, '_desktop_gl_skips', 0)
     if skipped:
         terminalreporter.write_line('%d skipped because they import desktop OpenGL, which this run refuses' % skipped)
+
+
+def tier_costs_path(config: Any) -> str:
+    """The cost table ``--tier`` chooses from: ``--tier-costs``, or ``tests/test-costs.json`` under the root directory."""
+    named = config.getoption('tier_costs', None)
+    return str(named) if named else os.path.join(str(config.rootpath), 'tests', 'test-costs.json')
+
+
+class TierChooser:
+    """Deselects what a ``--tier`` leaves out, from what is left once ``-m`` and ``-k`` have deselected theirs."""
+
+    def __init__(self, chosen: tiers.Tier, path: str, seed: int) -> None:
+        self.chosen, self.path, self.seed = chosen, path, seed
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_collection_modifyitems(self, config: Any, items: list) -> None:
+        table = tiers.read_costs(self.path)
+        kept = set(tiers.choose([item.nodeid for item in items], table, budget=self.chosen.budget,
+                                cheap=self.chosen.cheap, dearest=self.chosen.dearest, seed=self.seed))
+        left = [item for item in items if item.nodeid not in kept]
+        if left:
+            config.hook.pytest_deselected(items=left)
+            items[:] = [item for item in items if item.nodeid in kept]
+
+
+class CostRecorder:
+    """The seconds of each test of a ``--record-costs`` run, by phase (:func:`~OpenGLContext.testing.tiers.split_setup`).
+
+    Registered in the process that reports the run: a worker of a parallel run sends its reports there. The table is written
+    every ``every`` seconds of ``clock`` as tests finish, and once more as the run ends, so a run that hangs or is killed keeps
+    the costs of the tests it finished.
+    """
+
+    def __init__(self, path: str, *, every: float = 60.0, clock: Callable[[], float] = time.monotonic) -> None:
+        self.path = path
+        self.every = every
+        self.clock = clock
+        self.phases: dict[str, dict[str, float]] = {}
+        self.written = clock()
+
+    def pytest_runtest_logreport(self, report: Any) -> None:
+        self.phases.setdefault(report.nodeid, {})[report.when] = float(report.duration)
+        if report.when == 'teardown' and self.clock() - self.written >= self.every:
+            self.write()
+
+    def pytest_sessionfinish(self, session: Any) -> None:
+        self.write()
+
+    def write(self) -> None:
+        """Merge the costs measured so far into the table at :attr:`path`."""
+        self.written = self.clock()
+        if self.phases:
+            spent, overheads = tiers.split_setup(self.phases)
+            tiers.write_costs(self.path, spent, overheads=overheads, merge=True)
 
 
 def pytest_unconfigure(config: Any) -> None:
@@ -564,21 +681,26 @@ def ngg_culling() -> str:
 
 
 def pytest_collection_modifyitems(config: Any, items: list) -> None:
-    """Skip the ``performance`` tests where the renderer cannot answer them.
+    """Skip the ``performance`` and ``gpu`` tests where the renderer cannot answer them.
 
-    The reason is worked out once, and only where something is marked: a suite
-    with no performance tests in it should not open a probe window to discover
-    that it has none.
+    The renderer is asked only where something is marked: a suite with no such
+    tests in it should not open a probe window to discover that it has none.
     """
-    marked = [item for item in items if item.get_closest_marker('performance')]
-    if not marked:
+    measured = [item for item in items if item.get_closest_marker('performance')]
+    drawn = [(item, marker) for item in items if (marker := item.get_closest_marker('gpu'))]
+    if not measured and not drawn:
         return
-    reason = performance_skip_reason(describe_gl())
-    if reason is None:
-        return
-    skip = pytest.mark.skip(reason=reason)
-    for item in marked:
-        item.add_marker(skip)
+    description = describe_gl()
+    reason = performance_skip_reason(description) if measured else None
+    if reason is not None:
+        skip = pytest.mark.skip(reason=reason)
+        for item in measured:
+            item.add_marker(skip)
+    software = cpu_rasteriser_reason(description) if drawn else None
+    if software is not None:
+        for item, marker in drawn:
+            why = marker.args[0] if marker.args else 'the test needs a GPU'
+            item.add_marker(pytest.mark.skip(reason='%s: %s' % (software, why)))
 
 
 #: What collection changed, if anything, so a test can say which module did it.

@@ -1,12 +1,12 @@
 """Screen-space bounce light on WebGPU: the search, the filter and the correction of one view's frames.
 
-The draws of :class:`~OpenGLContext.passes.screenspacegi.ScreenSpaceGI`, in WGSL, on the G-buffer of :mod:`OpenGLContext.passes.webgpugbuffer`
+The draws of :class:`~OpenGLContext.passes.screenspacegi.ScreenSpaceGI`, in Slang, on the G-buffer of :mod:`OpenGLContext.passes.webgpugbuffer`
 and the colour of the frame before (:class:`~OpenGLContext.passes.webgpuframehistory.WebGPUFrameHistory`):
 
-1. ``shaders/ssgi_trace.wgsl`` searches two screen-space slices through each pixel at half the scene's size, and gathers the colour the
+1. ``shaders/slang/ssgi_trace.slang`` searches two screen-space slices through each pixel at half the scene's size, and gathers the colour the
    surfaces it sees had a frame ago.
-2. ``shaders/ssgi_resolve.wgsl`` filters the estimates, radiance and coverage together, and blends them with the frame before.
-3. ``shaders/ssgi_apply.wgsl`` replaces the covered share of the image-based diffuse light by the seen colour times the surface's diffuse
+2. ``shaders/slang/ssgi_resolve.slang`` filters the estimates, radiance and coverage together, and blends them with the frame before.
+3. ``shaders/slang/ssgi_apply.slang`` replaces the covered share of the image-based diffuse light by the seen colour times the surface's diffuse
    colour, and leaves the rest for ambient occlusion to scale.
 
 A frame with no frame before it gathers nothing. A pixel no lit draw wrote (surface class 0) is left as it was.
@@ -19,7 +19,6 @@ import numpy as np
 
 from OpenGLContext.passes import webgpuscene
 from OpenGLContext.passes.screenspacegi import DEFAULT_RADIUS, NEW_FRAME
-from OpenGLContext.passes.shadersource import wgsl_label, wgsl_source
 from OpenGLContext.passes.webgpuframehistory import WebGPUFrameHistory
 from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
@@ -30,22 +29,22 @@ __all__ = ['BLOCK_BYTES', 'DEFAULT_RADIUS', 'WebGPUGI', 'block']
 #: The bytes of the uniform block the draws read: two matrices and three vectors.
 BLOCK_BYTES = 2 * 64 + 3 * 16
 
-_PREFIX = ('fullscreen.wgsl', 'octahedral.wgsl', 'gbuffer_view.wgsl')
 _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
 
 
 def block(projection: np.ndarray, eye_to_previous: np.ndarray, size: tuple[int, int], traced: tuple[int, int], radius: float,
-          number: int, usable: bool) -> bytes:
+          number: int, usable: bool, scales_specular: bool = False) -> bytes:
     """The uniform block of a frame ``size`` pixels across and high whose estimates are ``traced`` of it.
 
     ``projection`` is the row-vector matrix the frame was drawn with, ``eye_to_previous`` takes the eye of this frame to the clip of
-    the frame before, and ``usable`` says that there is one.
+    the frame before, and ``usable`` says that there is one.  ``scales_specular`` says the estimates are traced, and scale the image-based
+    specular light by the diffuse light they found over the environment's.
     """
     matrix = np.asarray(projection, dtype=np.float64)
-    return (webgpuscene.matrix_bytes(np.linalg.inv(matrix)) + webgpuscene.matrix_bytes(eye_to_previous) + np.array([
+    return (webgpuscene.matrix_bytes(webgpuscene.inverse_of(matrix)) + webgpuscene.matrix_bytes(eye_to_previous) + np.array([
         (radius, float(number % 64), 1.0 if usable else 0.0, NEW_FRAME),
         (1.0 / size[0], 1.0 / size[1], 1.0 / traced[0], 1.0 / traced[1]),
-        (matrix[0][0], matrix[1][1], 0.0, 0.0)], dtype=np.float32).tobytes())
+        (matrix[0][0], matrix[1][1], 1.0 if scales_specular else 0.0, 0.0)], dtype=np.float32).tobytes())
 
 
 class WebGPUGI:
@@ -55,13 +54,12 @@ class WebGPUGI:
         self._device = device
         self.history = history
         rgba = TextureFormat.RGBA16_FLOAT
-        trace, resolve, apply = ((*_PREFIX, 'ssgi_%s.wgsl' % name) for name in ('trace', 'resolve', 'apply'))
-        self._trace = ScreenPass(device, wgsl_source(*trace), 'trace_fragment', (rgba,), (DEPTH, COLOUR, COLOUR, SAMPLED), BLOCK_BYTES,
-                                 label=wgsl_label(*trace), filter='linear')
-        self._resolve = ScreenPass(device, wgsl_source(*resolve), 'resolve_fragment', (rgba,), (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED),
-                                   BLOCK_BYTES, label=wgsl_label(*resolve), filter='linear')
-        self._apply = ScreenPass(device, wgsl_source(*apply), 'apply_fragment', (rgba, rgba),
-                                 (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), BLOCK_BYTES, label=wgsl_label(*apply))
+        self._trace = ScreenPass(device, 'ssgi_trace', 'trace_fragment', (rgba,), (DEPTH, COLOUR, COLOUR, SAMPLED), BLOCK_BYTES,
+                                 filter='linear')
+        self._resolve = ScreenPass(device, 'ssgi_resolve', 'resolve_fragment', (rgba,), (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED),
+                                   BLOCK_BYTES, filter='linear')
+        self._apply = ScreenPass(device, 'ssgi_apply', 'apply_fragment', (rgba, rgba, rgba),
+                                 (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), BLOCK_BYTES)
         self._size: Optional[tuple[int, int]] = None
         self._textures: dict[str, Texture] = {}
         self._write = 0
@@ -71,7 +69,7 @@ class WebGPUGI:
             return
         width, height = size
         half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
-        sizes = {'traced': half, 'filtered0': half, 'filtered1': half, 'corrected': size, 'diffuse': size}
+        sizes = {'traced': half, 'filtered0': half, 'filtered1': half, 'corrected': size, 'diffuse': size, 'specular': size}
         self._textures = {name: self._device.create_texture(*extent, TextureFormat.RGBA16_FLOAT, _USAGE) for name, extent in sizes.items()}
         for each in (self._trace, self._resolve, self._apply):
             each.release()
@@ -80,12 +78,12 @@ class WebGPUGI:
 
     def apply(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
               model_view: np.ndarray, radius: float = DEFAULT_RADIUS, number: int = 0,
-              ambient_diffuse: Optional[Texture] = None) -> tuple[Texture, Texture]:
-        """Record the bounce light: ``scene`` with it gathered, and the image-based diffuse light it leaves uncovered.
+              ambient_diffuse: Optional[Texture] = None, ambient_specular: Optional[Texture] = None) -> tuple[Texture, Texture, Texture]:
+        """Record the bounce light: ``scene`` with it gathered, and the image-based diffuse and specular light it leaves uncovered.
 
         ``projection`` is what the frame was drawn with and ``model_view`` the camera's world-to-eye matrix, in the row-vector
-        convention, without jitter. ``ambient_diffuse`` is the diffuse light to replace where it is not the G-buffer's. Both textures
-        answered are valid until the next call.
+        convention, without jitter. ``ambient_diffuse`` and ``ambient_specular`` are the image-based light where it is not the G-buffer's;
+        the specular light is passed on as it is. The textures answered are valid until the next call.
         """
         size = gbuffer.size
         self._fit(size)
@@ -100,11 +98,19 @@ class WebGPUGI:
                                                    previous_colour if previous_colour is not None else scene), clear=(0.0,) * 4)
         self._resolve.run(frame, (written,), packed, (depth, gbuffer.normal, gbuffer.surface, traced, previous), clear=(0.0,) * 4)
         probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
-        corrected, diffuse = self._textures['corrected'], self._textures['diffuse']
-        self._apply.run(frame, (corrected, diffuse), packed,
-                        (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, written), clear=(0.0,) * 4)
+        reflected = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
+        corrected, diffuse, specular = self._textures['corrected'], self._textures['diffuse'], self._textures['specular']
+        self._apply.run(frame, (corrected, diffuse, specular), packed,
+                        (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, written, reflected), clear=(0.0,) * 4)
         self._write = 1 - self._write
-        return corrected, diffuse
+        return corrected, diffuse, specular
+
+    def debug_textures(self) -> dict[str, Texture]:
+        """The trace, the filtered result, the corrected colour and the diffuse light left uncovered, by name, for :mod:`~OpenGLContext.passes.webgpudebug`."""
+        if not self._textures:
+            return {}
+        return {'traced': self._textures['traced'], 'filtered': self._textures['filtered%d' % (1 - self._write)],
+                'corrected': self._textures['corrected'], 'diffuse': self._textures['diffuse']}
 
     def release(self) -> None:
         """Give back the targets; the next call makes them again."""

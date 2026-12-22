@@ -207,6 +207,7 @@ class TestBloomWrapDefensive:
         monkeypatch.setattr(bloom, 'bloom_enabled', lambda _source=None: True)
         p = CompatPass.__new__(CompatPass)
         p.context = _Window(64, 64)
+        p.paths = {}      # the frame it asks the probe grids' convergence of has no grids
         assert p._begin_bloom() is False
         assert p._bloom_active is False
 

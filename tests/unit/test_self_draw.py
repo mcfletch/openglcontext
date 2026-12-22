@@ -4,17 +4,18 @@ The record (:mod:`OpenGLContext.passes.selfdraw`) is held while nothing it was m
 replayed by the lit pass. These tests hold it to the picture ``Shape.Render`` draws, to every input it is
 made from, to what a still frame asks of GL and to what a shape costs.
 """
-import sys
+
+import gc
 
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import shapedraw
+from OpenGLContext.passes import shapedraw, shapestate
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.memo import check_memo_inputs
-from OpenGLContext.testing.scaling import check_scaling
+from OpenGLContext.testing.scaling import check_scaling, python_calls
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.testing.stillframe import counting_gl
 from tests.unit.frame_costs import counting
@@ -171,20 +172,37 @@ def test_a_still_frame_makes_nothing_and_draws_each_shape_once():
     assert calls['glDrawArrays'] + calls['glMultiDrawArrays'] >= count
 
 
-def _python_calls(work):
-    """How many Python functions ``work`` calls"""
-    count = [0]
+def _steady_frame_calls(context):
+    """How many Python functions a frame drawn after one that changed nothing calls
 
-    def profile(_frame, event, _argument):
-        if event == 'call':
-            count[0] += 1
+    Cache holders that drop or clear move :func:`~OpenGLContext.passes.shapestate.generation`, and the
+    garbage collector drops them wherever an earlier test's objects happen to be collected, in the
+    middle of this test among them. The next frame then makes the state of every shape again, which
+    is a cost of that change and not of a shape in a still frame. A reading that saw the generation
+    move is taken again.
+    """
+    for _ in range(5):
+        context.OnDraw(force=1)
+        gc.collect()
+        stamp = shapestate.generation()
+        # A collection inside the counted frame runs weakref callbacks, which are calls too.
+        gc.disable()
+        try:
+            calls = python_calls(lambda: context.OnDraw(force=1))
+        finally:
+            gc.enable()
+        if shapestate.generation() == stamp:
+            return calls
+    raise AssertionError('the generation of the shapes\' state moved in every one of five frames')
 
-    sys.setprofile(profile)
-    try:
-        work()
-    finally:
-        sys.setprofile(None)
-    return count[0]
+
+def test_a_reading_of_a_frame_is_not_one_that_follows_a_change_to_the_shapes_state():
+    with scene_context(_field(20), size=(96, 96), instancing=False) as context:
+        for _ in range(3):
+            context.OnDraw(force=1)
+        still = _steady_frame_calls(context)
+        shapestate._moved()  # noqa: SLF001 what the collection of another holder does
+        assert _steady_frame_calls(context) == still
 
 
 def test_a_point_or_line_set_costs_a_bounded_number_of_python_calls_a_frame():
@@ -198,7 +216,7 @@ def test_a_point_or_line_set_costs_a_bounded_number_of_python_calls_a_frame():
             context.OnDraw(force=1)
 
         def work():
-            sizes[n] = _python_calls(lambda: context.OnDraw(force=1))
+            sizes[n] = _steady_frame_calls(context)
             return sizes[n]
         return work
 
@@ -335,7 +353,7 @@ def test_a_text_costs_a_bounded_number_of_python_calls_a_frame():
             context.OnDraw(force=1)
 
         def work():
-            sizes[n] = _python_calls(lambda: context.OnDraw(force=1))
+            sizes[n] = _steady_frame_calls(context)
             return sizes[n]
         return work
 

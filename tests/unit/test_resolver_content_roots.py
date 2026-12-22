@@ -79,14 +79,24 @@ def test_the_outermost_of_nested_roots_bounds_a_reference(tree, declared):
     assert found.endswith('brick.png')
 
 
+def link(target, name):
+    """A symbolic link ``name`` to ``target``; the test is skipped where the process may not make one (Windows without the privilege)."""
+    try:
+        os.symlink(target, name)
+    except OSError as error:
+        if getattr(error, 'winerror', None) != 1314:
+            raise
+        pytest.skip('this process does not hold the privilege to create a symbolic link (WinError 1314)')  # noqa: OGC221 only WinError 1314 gets here; every other error is re-raised
+
+
 def test_a_link_leading_out_of_a_root_is_refused(tree, declared):
-    os.symlink(tree / 'secret.txt', tree / 'content' / 'textures' / 'leak.txt')
+    link(tree / 'secret.txt', tree / 'content' / 'textures' / 'leak.txt')
     with pytest.raises(IOError):
         resolver.contain(str(tree / 'content' / 'levels'), '../textures/leak.txt')
 
 
 def test_a_root_named_through_a_link(tree):
-    os.symlink(tree / 'content', tree / 'linked')
+    link(tree / 'content', tree / 'linked')
     resolver.add_content_root(str(tree / 'linked'))
     try:
         found = resolver.contain(str(tree / 'linked' / 'levels'), '../textures/brick.png')

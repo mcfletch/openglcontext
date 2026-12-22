@@ -287,7 +287,7 @@ _FACES = np.array([
 def _icosphere(facets: int) -> tuple[np.ndarray, np.ndarray]:
     """A unit sphere as a subdivided icosahedron: even facets, no poles."""
     points = list(_CORNERS / np.linalg.norm(_CORNERS, axis=1, keepdims=True))
-    faces = [tuple(face) for face in _FACES]
+    faces = [(int(a), int(b), int(c)) for a, b, c in _FACES]
     for _round in range(facets):
         middles: dict[tuple[int, int], int] = {}
         split = []
@@ -379,7 +379,8 @@ def _clamp(value: float) -> float:
 def _smoothstep(low: float, high: float, value: np.ndarray) -> np.ndarray:
     """The usual smooth 0-to-1 ramp between two thresholds."""
     step = np.clip((value - low) / max(high - low, 1e-9), 0.0, 1.0)
-    return step * step * (3.0 - 2.0 * step)
+    eased: np.ndarray = step * step * (3.0 - 2.0 * step)
+    return eased
 
 
 def _mesh(points: np.ndarray, faces: np.ndarray, seed: int,

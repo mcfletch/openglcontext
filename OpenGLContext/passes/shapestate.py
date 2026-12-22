@@ -28,13 +28,17 @@ from typing import Any, Optional
 
 from pydispatch import dispatcher
 from vrml import cache, protofunctions
+from vrml.vrml97 import nodetypes
 from vrml.weaklist import WeakRefs
 
-__all__ = ('BY_VIEW', 'ShapeState', 'STATE_KEY', 'all_columnar', 'all_shapes', 'changed_since', 'neutral', 'derived', 'walk_effects', 'environment_changed', 'environment_stamp', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
-           'touched', 'watch', 'watch_signal', 'NodeWatch', 'node_watch', 'WATCH_KEY', 'Look', 'LOOK_KEY', 'look_of', 'PLAIN_SORT_KEY')
+__all__ = ('BY_VIEW', 'depend_on_field', 'ShapeState', 'STATE_KEY', 'all_columnar', 'all_shapes', 'changed_since', 'neutral', 'derived', 'walk_effects', 'environment_changed', 'environment_stamp', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
+           'touched', 'volume_is_read', 'watch', 'watch_signal', 'NodeWatch', 'node_watch', 'WATCH_KEY', 'Look', 'LOOK_KEY', 'look_of', 'PLAIN_SORT_KEY')
 
 #: The key a shape's state is held under in vrml's cache.
 STATE_KEY = 'shape.state'
+
+#: The key a node's bounding volume is held under in vrml's cache (:mod:`OpenGLContext.scenegraph.boundingvolume`).
+VOLUME_KEY = 'boundingVolume'
 
 #: Moved by :func:`environment_changed`; a state made under another value is made again.
 _environment = 0
@@ -123,33 +127,61 @@ class _Holder(cache.CacheHolder):
     def _named(self) -> Optional[weakref.ref[Any]]:
         return self.client if self.key == STATE_KEY else None
 
+    def _counts(self) -> bool:
+        """Whether clearing this holder is a change to what a table is made from; a node's volume is that where :func:`volume_is_read` says so"""
+        if self.key != VOLUME_KEY:
+            return True
+        node = self.client()
+        return node is None or volume_is_read(node)
+
     def depend(self, node: Any, field: Any = None) -> None:
         """Depend on ``field`` of ``node`` through the node's one connection (:class:`NodeWatch`), in place of three of its own"""
         if field is None:
             super().depend(node, None)
             return
-        if isinstance(field, bytes):
-            field = field.decode('utf-8')
-        if isinstance(field, str):
-            try:
-                field = protofunctions.getField(node, field)
-            except AttributeError:
-                stood = protofunctions.stands_for(node)
-                if stood is node:
-                    raise
-                node, field = stood, protofunctions.getField(stood, field)
-        watching = node_watch(node)
-        for signal in ('set', 'del', 'route'):
-            watching.subscribe(self, (signal, field))
+        depend_on_field(self, node, field)
 
     def clear(self, signal: Any = None, sender: Any = None) -> None:
         super().clear(signal, sender)
-        _moved(self._named())
+        if self._counts():
+            _moved(self._named())
 
     def __call__(self, signal: Any = None, sender: Any = None) -> Optional[int]:
         dropped = super().__call__(signal, sender)
-        _moved(self._named())
+        if self._counts():
+            _moved(self._named())
         return dropped
+
+
+def volume_is_read(node: Any) -> bool:
+    """Whether a table of a frame is made from the bounding volume of ``node``
+
+    The walk and the batches are made from the volumes of the shapes. The volume of a grouping node follows the matrices and children below
+    it, and nothing a frame holds is read from it, so an animated Transform leaves every table as it was: the walk finds the shapes under it
+    moved through their own matrices.
+    """
+    return not isinstance(node, nodetypes.Grouping) or isinstance(node, nodetypes.Rendering)
+
+
+def depend_on_field(holder: Any, node: Any, field: Any) -> None:
+    """Clear ``holder`` when ``field`` of ``node``, a field or its name, is set, deleted or routed to, through the node's one connection (:class:`NodeWatch`)
+
+    A holder that depends on a node's every field, or on the fields of many nodes that many holders share, connects the dispatcher once for
+    each node and not three times for each field of each holder.
+    """
+    if isinstance(field, bytes):
+        field = field.decode('utf-8')
+    if isinstance(field, str):
+        try:
+            field = protofunctions.getField(node, field)
+        except AttributeError:
+            stood = protofunctions.stands_for(node)
+            if stood is node:
+                raise
+            node, field = stood, protofunctions.getField(stood, field)
+    watching = node_watch(node)
+    for signal in ('set', 'del', 'route'):
+        watching.subscribe(holder, (signal, field))
 
 
 def touched(signal: Any = None, sender: Any = None) -> None:  # noqa: ARG001 a pydispatch receiver
@@ -417,12 +449,15 @@ class ShapeState:
     coordinates. ``transmissive`` says whether the appearance's material
     transmits light, which the transmission pass draws, and ``scatters``
     whether it scatters light beneath its surface, and ``casts`` whether the
-    shape is drawn into the shadow maps. ``look`` is what its appearance
+    shape is drawn into the shadow maps, ``shadow_only`` whether it is in them
+    and out of the frame (``Shape.shadowOnly``), ``rays`` whether it is in a
+    ray scene (``Shape.visibleToRays``) and ``proxied`` whether a ``RayProxy`` casts its
+    traced shadow (``Shape.shadowByProxy``). ``look`` is what its appearance
     answers for every shape that holds it (:class:`Look`).
     """
 
-    __slots__ = ('batch', 'by_view', 'casts', 'drawing', 'environment', 'look', 'origin', 'probes', 'scatters',
-                 'sort_fixed', 'transmissive')
+    __slots__ = ('batch', 'by_view', 'casts', 'drawing', 'environment', 'look', 'origin', 'probes', 'proxied', 'rays', 'scatters',
+                 'shadow_only', 'sort_fixed', 'transmissive')
 
     def __init__(self, shape: Any) -> None:
         self.environment = _environment
@@ -445,6 +480,9 @@ class ShapeState:
         self.transmissive = look.transmissive
         self.scatters = look.scatters
         self.casts = _casts(shape)
+        self.shadow_only = bool(getattr(shape, 'shadowOnly', False))
+        self.rays = bool(getattr(shape, 'visibleToRays', True))
+        self.proxied = bool(getattr(shape, 'shadowByProxy', False))
 
     def batched(self, kind: Hashable, shape: Any, compute: Callable[[Any], tuple[Any, bool]]) -> tuple[Any, bool]:
         """The ``(key, instanceable)`` ``compute`` answers for ``shape``, kept under ``kind``

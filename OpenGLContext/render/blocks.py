@@ -11,7 +11,7 @@ from __future__ import annotations
 from OpenGLContext.render.device import UniformField, UniformStruct, UniformType
 from OpenGLContext.render.uniforms import LOCAL_BINDINGS, BlockRegistry
 
-__all__ = ['MATERIAL', 'MAX_INSTANCE_MATERIALS', 'MATERIAL_WORDS', 'VIEW_BINDING', 'view_block_registry', 'SKELETON', 'CULL', 'PARTICLE', 'BACKDROP', 'FACES', 'SPLAT', 'GROUND', 'LIGHTS', 'MAX_LIGHTS', 'IBL', 'ROUTE', 'VEG', 'OIT_COMPOSE', 'BLOOM', 'TAA', 'AO', 'HIZ', 'SSR', 'SSGI', 'CLIP', 'DISPLAY', 'FOG', 'MAX_CLIP_PLANES', 'OVERLAY', 'PASS', 'REGISTRY', 'SKY']
+__all__ = ['MATERIAL', 'MAX_INSTANCE_MATERIALS', 'MATERIAL_WORDS', 'VIEW_BINDING', 'view_block_registry', 'SKELETON', 'CULL', 'PARTICLE', 'BACKDROP', 'FACES', 'SPLAT', 'GROUND', 'LIGHTS', 'MAX_LIGHTS', 'CLUSTERS', 'IBL', 'ROUTE', 'VEG', 'OIT_COMPOSE', 'BLOOM', 'TAA', 'AO', 'HIZ', 'SSR', 'SSGI', 'CLIP', 'DISPLAY', 'FOG', 'MAX_CLIP_PLANES', 'OVERLAY', 'PASS', 'REGISTRY', 'SKY']
 
 #: Binding 1 is the material block and 2 the multiview table, which their passes bind and
 #: declare in GLSL; binding 0 is not used.  The blocks below from 3 up are shared: every program
@@ -88,8 +88,22 @@ LIGHTS = REGISTRY.define('LightBlock', 8, [
     UniformField('lightCutOffAngle', _F, count=MAX_LIGHTS),
     UniformField('lightIntensity', _F, count=MAX_LIGHTS),
     UniformField('lightAmbientIntensity', _F, count=MAX_LIGHTS),
+    UniformField('lightFacing', _F, count=MAX_LIGHTS),
     UniformField('sceneAmbient', UniformType.VEC3),
     UniformField('lightsOff', _I),
+])
+
+#: Where the lights of a scene with more than ``MAX_LIGHTS`` are listed, read by every
+#: program compiled with ``CLUSTERED_LIGHTS`` (``_clusters_inc.glsl``).
+CLUSTERS = REGISTRY.define('ClusterBlock', 9, [
+    UniformField('gridFromEye', UniformType.MAT4),
+    UniformField('eyeFromGrid', UniformType.MAT4),
+    UniformField('clusterLow', UniformType.IVEC4),
+    UniformField('clusterHigh', UniformType.IVEC4),
+    UniformField('clusterBits', UniformType.IVEC4),
+    UniformField('clusterBase', UniformType.IVEC4),
+    UniformField('clusterScale', UniformType.VEC4),
+    UniformField('localLightsOff', UniformType.IVEC4),
 ])
 
 #: What the pass in progress asks of every program that includes ``_oit_inc.glsl``.

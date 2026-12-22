@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.5,<2"]
+build-backend = "maturin"
+
+[project]
+name = "opengl-render-core"
+version = "0.0.1"
+description = "The native loop of OpenGLContext's device pass: views over the static shapes' columns."
+license = "BSD-3-Clause"
+requires-python = ">=3.10"
+dependencies = ["numpy"]
+
+[tool.maturin]
+module-name = "opengl_render_core"

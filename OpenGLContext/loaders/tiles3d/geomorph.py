@@ -30,7 +30,8 @@ def morphed_positions(fine: np.ndarray, parent: np.ndarray, factor: float) -> np
     """Lerp vertex positions from `fine` toward `parent` by `factor` (0..1)."""
     fine = np.asarray(fine, dtype="f4")
     parent = np.asarray(parent, dtype="f4")
-    return (fine * (1.0 - factor) + parent * factor).astype("f4")
+    morphed: np.ndarray = (fine * (1.0 - factor) + parent * factor).astype("f4")
+    return morphed
 
 
 def parent_heightfield(height_fn: HeightFn, x0: float, x1: float, z0: float,

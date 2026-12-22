@@ -26,9 +26,9 @@ def test_picked_click_reaches_an_on_demand_application(interactive_runner):
         {'type': 'wait', 'duration': 8.0},
         {'type': 'mousebutton', 'x': 200, 'y': 200, 'button': 0, 'state': 1,
          'pick': True},
-        # Long enough that a click waiting for an unrelated redraw would be seen
-        # to be waiting, and short enough to keep the test quick.
-        {'type': 'wait', 'duration': 4.0},
+        # Until the handler has run: a click that waits for an unrelated redraw never
+        # comes, and a slow machine (a run under coverage tracing) is given the time.
+        {'type': 'wait_for_output', 'text': CLICK_MARKER, 'timeout': 40.0},
     ]
 
     result = interactive_runner(

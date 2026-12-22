@@ -160,6 +160,30 @@ class TestSettleCaptureWaitsForTheResolve:
         assert [shot.tick() for _ in range(3)] == [False, False, False]
         assert shot.tick() is True
 
+    def test_it_waits_for_the_shapes_the_pass_is_still_preparing(self, monkeypatch, tmp_path):
+        class Preparing(self.Context):
+            def __init__(self, shapes):
+                super().__init__([0])
+                self.shapes = list(shapes)
+
+            def shapesPreparing(self):
+                return self.shapes.pop(0) if len(self.shapes) > 1 else self.shapes[0]
+
+        shot, saved = self.capturing(monkeypatch, tmp_path, Preparing([200, 40, 0]))
+        assert [shot.tick() for _ in range(2)] == [False, False]
+        assert shot.tick() is True
+        assert len(saved) == 1
+
+    def test_the_context_is_marked_as_waiting_on_a_settled_capture_until_it_is_taken(self, monkeypatch, tmp_path):
+        context = self.Context([2, 1, 0])
+        shot, _saved = self.capturing(monkeypatch, tmp_path, context)
+        assert context.settlingCapture is True
+        marks = []
+        while not shot.tick():
+            marks.append(context.settlingCapture)
+        assert marks == [True, True]
+        assert context.settlingCapture is False
+
     def test_a_context_that_has_no_count_is_not_waited_on(self, monkeypatch, tmp_path):
         shot, saved = self.capturing(monkeypatch, tmp_path, object())
         assert shot.tick() is True

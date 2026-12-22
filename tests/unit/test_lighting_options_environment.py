@@ -17,10 +17,24 @@ SETTINGS = {
     'ambientOcclusion': ('gtao', 'OPENGLCONTEXT_AO'),
     'ambientOcclusionRadius': (1.5, 'OPENGLCONTEXT_AO_RADIUS'),
     'screenSpaceGI': (True, 'OPENGLCONTEXT_SSGI'),
+    'rayTracedGI': (True, 'OPENGLCONTEXT_RAY_GI'),
+    'rayTracedGIRange': (12.0, 'OPENGLCONTEXT_RAY_GI_RANGE'),
+    'rayTracedGIRays': (3, 'OPENGLCONTEXT_RAY_GI_RAYS'),
+    'rayTracedGIIntensity': (2.0, 'OPENGLCONTEXT_RAY_GI_INTENSITY'),
+    'rayTracedGICell': (2.5, 'OPENGLCONTEXT_RAY_GI_CELL'),
+    'rayTracedGIReference': (4, 'OPENGLCONTEXT_RAY_GI_REFERENCE'),
+    'rayTracedGIFar': (9.0, 'OPENGLCONTEXT_RAY_GI_FAR'),
     'screenSpaceReflections': (True, 'OPENGLCONTEXT_SSR'),
     'ssrMaxRoughness': (0.25, 'OPENGLCONTEXT_SSR_MAX_ROUGHNESS'),
     'probeGrid': (False, 'OPENGLCONTEXT_PROBE_GRID'),
+    'sceneProbeGrid': (True, 'OPENGLCONTEXT_SCENE_PROBE_GRID'),
     'debugView': ('shadow', 'OPENGLCONTEXT_DEBUG_VIEW'),
+    'qualityLadder': (True, 'OPENGLCONTEXT_QUALITY_LADDER'),
+    'qualityTarget': (9.5, 'OPENGLCONTEXT_QUALITY_TARGET_MS'),
+    'levelDetail': (0.5, 'OPENGLCONTEXT_LEVEL_DETAIL'),
+    'litShadingRate': ('2x1', 'OPENGLCONTEXT_LIT_SHADING_RATE'),
+    'vertexLighting': ('cutouts', 'OPENGLCONTEXT_VERTEX_LIGHTING'),
+    'shadowReads': ('eager', 'OPENGLCONTEXT_SHADOW_READS'),
 }
 
 
@@ -51,7 +65,9 @@ def test_a_field_somebody_wrote_outranks_the_variable(name):
     if isinstance(value, bool):
         other = not value
     elif isinstance(value, str):
-        other = 'off'
+        other = renderoptions.CHOICES[name][0]
+    elif isinstance(value, int):
+        other = value + 1
     else:
         other = value + 0.25
     with renderoptions.scoped_env({variable: text(value)}):

@@ -283,15 +283,27 @@ def build_parser(prog: str = 'oglc-view') -> argparse.ArgumentParser:
                         help='force shadows on/off (default: on)')
     parser.add_argument('--lights', choices=['auto', 'on', 'off'],
                         help="default light rig: auto (add only if the file has none), "
-                             "on (always add), off (never add)")
+                             "on (always add), off (never add, and no headlight)")
     parser.add_argument('--point-light', dest='point_lights', action=_Accumulate,
                         type=_parse_point_light, metavar='X,Y,Z[,CANDELA]',
                         help='add a warm point light at X,Y,Z (world space, as '
                              '--eye), beside the rig or the file\'s own lights; '
                              'CANDELA is its intensity (default 40, about a 40 W '
                              'bulb). Repeat for more lamps')
+    parser.add_argument('--rays', action='store_true',
+                        help='draw with traced shadows, reflections and bounce light (global illumination): '
+                             'Vulkan, on a device with ray queries, unless --api names another API')
     parser.add_argument('--ibl-intensity', type=float, metavar='SCALE',
                         help='scale the analytic-sky ambient/IBL contribution')
+    parser.add_argument('--sun-light', action='store_true',
+                        help="light with the --environment panorama's sun as a directional light "
+                             "that casts shadows, and the sky without it as the image-based light")
+    parser.add_argument('--mirror', dest='mirrors', action=_Accumulate, metavar='MATERIAL',
+                        help='make the flat surfaces of the glTF material named MATERIAL mirrors '
+                             'of the scene, as a "mirror" OGLC_hook on it would. Repeat for more')
+    parser.add_argument('--exposure', type=float, metavar='SCALE',
+                        help='draw a glTF scene at this camera exposure (a multiplier on its '
+                             'light) in place of the one its light meter sets')
     parser.add_argument('--environment', metavar='PREFIX|HDR|NAME',
                         help='image-based environment: a cubemap face prefix '
                              '(<PREFIX>{RT,LF,UP,DN,FR,BK}.jpg), an equirectangular '
@@ -310,6 +322,9 @@ def build_parser(prog: str = 'oglc-view') -> argparse.ArgumentParser:
     parser.add_argument('--sse', type=float, metavar='PIXELS',
                         help='streamed datasets: max screen-space error in '
                              'pixels; lower = more detail (default 16)')
+    parser.add_argument('--target-fps', dest='target_fps', type=float, metavar='FPS',
+                        help='streamed datasets: hold this frame rate by raising the screen-space error (up to 4 times '
+                             '--sse) while frames are slower than it, and lowering it again when they are well within it')
     parser.add_argument('--memory', type=int, metavar='MiB',
                         help='streamed datasets: resident tile memory budget '
                              '(default 512)')
@@ -345,7 +360,7 @@ def build_parser(prog: str = 'oglc-view') -> argparse.ArgumentParser:
                         help='auto-frame camera height as a fraction of the model '
                              'radius (default 0.22)')
     parser.add_argument('--tilt', type=float, metavar='RADIANS',
-                        help='auto-frame downward camera tilt in radians (default 0.10)')
+                        help='auto-frame camera rotation about X in radians; negative looks down (default -0.10)')
     parser.add_argument('--eye', type=_parse_vec3, metavar='X,Y,Z',
                         help='explicit camera position (world space); with --look-at '
                              'this bypasses auto-framing (e.g. an interior shot)')

@@ -20,4 +20,9 @@ def list_glu_extensions() -> list[bytes]:
     if not bool(gluGetString):
         return []
     names: list[bytes] = gluGetString(GLU_EXTENSIONS).split()
+    # Microsoft's GLU answers an empty string and leaves INVALID_ENUM in the context's error flag, which the next checked GL call would raise.
+    # An implementation holds one flag of each kind, so a few reads empty them; the bound covers a lost context, which reports its error on every read.
+    for _ in range(8):
+        if GL.glGetError() == GL.GL_NO_ERROR:
+            break
     return names

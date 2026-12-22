@@ -2,7 +2,7 @@
 
 The lines are the node's own (:meth:`~OpenGLContext.multiview.grid.Grid.linesFor` and ``vertices``: world-space segments with a colour at each end,
 the heavy lines in their own), worked out for the view of the part being drawn, and drawn as one list of lines under the part's camera, depth tested
-and written, in the order of the opaque shapes.  ``shaders/grid.wgsl`` fogs and displays their colours as the GL line program does.  A frame with no
+and written, in the order of the opaque shapes.  ``shaders/slang/grid.slang`` fogs and displays their colours as the GL line program does.  A frame with no
 view, or a view whose style asks for no grid, draws nothing.
 """
 from __future__ import annotations
@@ -13,31 +13,21 @@ import numpy as np
 
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import webgpunodes, webgpuscene
-from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, CompareFunction, DepthState, Device, Pipeline,
     PrimitiveTopology, RenderPassEncoder, ShaderStages, VertexAttribute, VertexFormat, VertexLayout,
 )
+from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 
 __all__ = ['GridDrawer']
 
-#: The bytes of ``GridBlock`` in ``grid.wgsl``: the model-view, the clip matrix and the display.
+#: The bytes of ``GridBlock`` in ``grid.slang``: the model-view, the clip matrix and the display.
 GRID_BYTES = 2 * 64 + webgpunodes.DISPLAY_BYTES
 _GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),)
 #: A vertex: a position and a colour.
 _LAYOUT = VertexLayout(24, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X3, 12, 1)))
-
-_SHADER: Optional[str] = None
-
-
-def shader_source() -> str:
-    """The WGSL of the grid, read once."""
-    global _SHADER
-    if _SHADER is None:
-        _SHADER = wgsl_source('layer_display.wgsl', 'grid.wgsl')
-    return _SHADER
 
 
 class GridDrawer(NodeDrawer):
@@ -56,7 +46,7 @@ class GridDrawer(NodeDrawer):
         if found is None:
             state = PipelineState(topology=PrimitiveTopology.LINE_LIST, depth=DepthState(True, CompareFunction.LESS))
             found = self._pipelines[key] = self.device.create_pipeline(pipelines.description(
-                state, shader=shader_source(), vertex_entry='grid_vertex', fragment_entry='grid_fragment', vertex_layouts=(_LAYOUT,),
+                state, program=slang.module_program(self.device, 'grid', vertex='grid_vertex', fragment='grid_fragment'), vertex_layouts=(_LAYOUT,),
                 bind_groups=(_GROUP,), color_format=target.color_format, depth_format=target.depth_format))
         return found
 

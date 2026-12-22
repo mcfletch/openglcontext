@@ -28,7 +28,7 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-__all__ = ['FillStyle', 'HATCH_SPACING', 'LineStyle', 'PATTERNS', 'PointSize',
+__all__ = ['FillStyle', 'HATCH_SPACING', 'LineStyle', 'MESH_POINT_SIZE', 'ONE_PIXEL', 'PATTERNS', 'PointSize',
            'fill_style', 'hatch_stipple', 'line_style', 'on_hatch', 'point_size',
            'stipple']
 
@@ -136,10 +136,18 @@ class PointSize:
         return min(max(size, self.minimum), self.maximum)
 
 
-def point_size(properties: Any) -> PointSize:
-    """The size a `PointProperties` node (or None) draws points at"""
+#: A point one pixel wide, which a point set with no `PointProperties` is drawn at.
+ONE_PIXEL = PointSize()
+
+#: The size of a mesh's points (glTF's ``POINTS``) where no `PointProperties` is
+#: applied: 120 pixels over the distance, from 2 to 12, as ``pbr.vert`` has it.
+MESH_POINT_SIZE = PointSize(120.0, 2.0, 12.0, (0.0, 1.0, 0.0))
+
+
+def point_size(properties: Any, unset: PointSize = ONE_PIXEL) -> PointSize:
+    """The size a `PointProperties` node draws points at; `unset` where there is none or it is not applied"""
     if not _applied(properties):
-        return PointSize()
+        return unset
     a, b, c = (float(value) for value in properties.attenuation)
     return PointSize(float(properties.pointSizeScaleFactor),
                      float(properties.pointSizeMinValue),

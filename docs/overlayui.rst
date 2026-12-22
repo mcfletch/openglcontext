@@ -222,12 +222,18 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - Frames between draws of each cascade beyond the nearest. 1 draws every cascade
        every frame.
      - ``OPENGLCONTEXT_SHADOW_FAR_INTERVAL``
+   * - ``layeredCubeShadows``
+     - bool
+     - Draw the instanced casters of a point light with a radius into all six faces of its cube map with one instanced
+       draw, where the driver writes a layer from the vertex stage. On by default.
+     - ``OPENGLCONTEXT_LAYERED_CUBE_SHADOWS``
    * - ``maximumLights``
-     - int, 0–8
-     - Lights bound in one frame, the headlight among them. The shader's own
-       limit still applies. Of more lights than that, the directional ones bind
-       first and then the nearest to the camera.
-     - —
+     - int, 0–1024
+     - The most lights a frame is shaded by, the headlight among them
+       (default 1024). Above 8 the PBR renderer lists the point and spot lights
+       by place (:ref:`many-lights`); at 8 or fewer, the directional lights are
+       bound first and then the nearest to the camera.
+     - ``OPENGLCONTEXT_MAXIMUM_LIGHTS``
    * - ``bloom``
      - bool
      - HDR bloom post-process.
@@ -310,11 +316,36 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - Write the opaque surfaces' depth before lighting them, so a covered
        fragment never runs the lit shader. See :ref:`depth-prepass`.
      - ``OPENGLCONTEXT_DEPTH_PREPASS``
+   * - ``depthPrepassCutouts``
+     - bool
+     - With ``depthPrepass``, write the depth of the alpha-masked surfaces too, by a program that ends after the alpha test. See :ref:`depth-prepass`.
+     - ``OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS``
+   * - ``depthPrepassAuto``
+     - bool
+     - Choose among no pre-pass, the opaque pre-pass and the opaque and cutout pre-pass by timing each. See :ref:`depth-prepass-auto`.
+     - ``OPENGLCONTEXT_DEPTH_PREPASS_AUTO``
+   * - ``vertexLighting``
+     - choice
+     - Evaluate the lights and shadow reads of alpha-masked shapes (``cutouts``) or every opaque shape (``all``) at the vertices. See :ref:`vertex-lit`.
+     - ``OPENGLCONTEXT_VERTEX_LIGHTING``
+   * - ``shadowReads``
+     - choice
+     - Read a light's shadow map in the light walk (``lazy``) or every slot's before it (``eager``); ``auto`` follows the driver. See :ref:`shadow-reads`.
+     - ``OPENGLCONTEXT_SHADOW_READS``
+   * - ``opaqueDepthBlit``
+     - bool
+     - Copy the opaque depth that volumes and order-independent transparency read by a depth blit. See :ref:`opaque-depth`.
+     - ``OPENGLCONTEXT_OPAQUE_DEPTH_BLIT``
    * - ``meshPool``
      - bool
      - Keep a streamed world's static meshes in shared buffers and draw runs of them in one call. See
        :ref:`mesh-pool`.
      - ``OPENGLCONTEXT_MESH_POOL``
+   * - ``drawRuns``
+     - bool
+     - Draw neighbouring pooled meshes of the opaque pass with one multi-draw call, each draw reading its matrices from a
+       table. Acts where ``meshPool`` is on. See :ref:`draw-runs`.
+     - ``OPENGLCONTEXT_DRAW_RUNS``
    * - ``temporalVisibility``
      - bool
      - Leave undrawn the static shapes that put no pixel on screen in the frames before, drawing each again at intervals to

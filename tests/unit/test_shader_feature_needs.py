@@ -4,6 +4,8 @@ The answer is read without GL and agrees with the program's own conditions: a pa
 needed wherever its code in the fragment shader can change what a fragment looks like.
 A part that is not needed can be compiled out of the program the draw is made with.
 """
+import types
+
 import numpy as np
 import pytest
 from PIL import Image
@@ -15,6 +17,7 @@ from OpenGLContext.passes.shaderfeatures import (
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
+from OpenGLContext.scenegraph.lightmap import Lightmap
 from OpenGLContext.scenegraph.multitexture import MultiTexture
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -70,8 +73,25 @@ class TestWhatAMaterialNeeds:
                                     occlusionTexture=_texture(), emissiveTexture=_texture())
         assert appearance_needs(Appearance(material=material)) == frozenset()
 
-    def test_iridescence_and_anisotropy_are_not_parts_of_their_own(self):
-        assert appearance_needs(_appearance(iridescence=1.0, anisotropyStrength=0.5)) == frozenset()
+    @pytest.mark.parametrize('field, value', [
+        ('iridescence', 1.0), ('anisotropyStrength', 0.5), ('retroreflection', 0.3),
+        ('diffuseTransmission', 0.4), ('attenuationDistance', 2.0)])
+    def test_a_material_that_sets_an_extension_lobe_needs_the_extension_lobes(self, field, value):
+        assert appearance_needs(_appearance(**{field: value})) == {'extension-lobes'}
+
+    def test_a_material_with_every_lobe_at_rest_needs_none_of_them(self):
+        assert appearance_needs(_appearance(
+            iridescence=0.0, anisotropyStrength=0.0, retroreflection=0.0, diffuseTransmission=0.0)) == frozenset()
+
+    def test_an_absorption_of_infinite_distance_is_none(self):
+        from OpenGLContext.passes.pbrpass import NO_ATTENUATION
+        assert appearance_needs(_appearance(attenuationDistance=NO_ATTENUATION)) == frozenset()
+
+    def test_a_vrml97_material_needs_the_phong_equation(self):
+        assert appearance_needs(Appearance(material=basenodes.Material(diffuseColor=(0.2, 0.4, 0.6)))) == {'phong'}
+
+    def test_a_physical_material_does_not_need_the_phong_equation(self):
+        assert 'phong' not in appearance_needs(_appearance(baseColor=(0.2, 0.4, 0.6)))
 
     def test_a_clearcoat_needs_the_clearcoat_lobe(self):
         assert appearance_needs(_appearance(clearcoat=0.8)) == {'clearcoat'}
@@ -101,8 +121,41 @@ class TestWhatAMaterialNeeds:
                              texture=MultiTexture(texture=[_texture(), _texture()]))
         assert appearance_needs(layered) == {'texture-layers', 'extension-textures'}
 
+    def test_a_lightmap_needs_the_lightmap_part_before_its_pictures_have_loaded(self):
+        material = PhysicalMaterial(lightmap=Lightmap(texture=ImageDataTexture()))
+        assert appearance_needs(Appearance(material=material)) == {'lightmap'}
+
+    def test_a_lightmap_texture_needs_the_lightmap_part(self):
+        assert appearance_needs(_appearance(lightmapTexture=_texture())) == {'lightmap'}
+
+    def test_an_x3d_material_with_an_ambient_texture_needs_the_lightmap_part(self):
+        # X3D's ambientTexture is read through the lightmap's sampler.
+        from OpenGLContext import lighting
+        lighting.use('x3d')
+        try:
+            material = basenodes.Material(ambientTexture=_texture())
+            assert 'lightmap' in appearance_needs(Appearance(material=material))
+            assert 'lightmap' not in appearance_needs(Appearance(material=basenodes.Material()))
+            appearance = Appearance(material=basenodes.Material())
+            assert 'lightmap' not in appearance_needs(appearance)
+            appearance.material.ambientTexture = _texture()
+            assert 'lightmap' in appearance_needs(appearance)
+        finally:
+            lighting.use('auto')
+
     def test_a_material_that_scatters_needs_the_scatter_buffer(self):
         assert appearance_needs(_appearance(multiscatterColor=(0.5, 0.2, 0.1))) == {'volume-scatter'}
+
+    def test_an_alpha_masked_appearance_needs_the_alpha_test(self):
+        assert 'alpha-test' in appearance_needs(Appearance(material=PhysicalMaterial(), alphaMode='MASK'))
+
+    @pytest.mark.parametrize('mode', ['OPAQUE', 'BLEND', 'AUTO'])
+    def test_an_appearance_that_is_not_masked_needs_no_alpha_test(self, mode):
+        assert 'alpha-test' not in appearance_needs(Appearance(material=PhysicalMaterial(), alphaMode=mode))
+
+    def test_an_appearance_with_fill_properties_needs_the_alpha_test(self):
+        appearance = types.SimpleNamespace(material=PhysicalMaterial(), fillProperties=object())
+        assert 'alpha-test' in shaderfeatures.compute_needs(appearance)
 
     def test_the_back_faces_material_counts(self):
         both = Appearance(material=PhysicalMaterial(), backMaterial=PhysicalMaterial(sheenColor=(1.0, 1.0, 1.0)))
@@ -128,7 +181,14 @@ class TestWhatAShapeNeedsBeyondItsMaterial:
 
     def test_water_is_a_mirror_whatever_its_material(self):
         water = basenodes.Shape(geometry=_mesh(waveStyle=WaterStyle()), appearance=_appearance())
-        assert shape_needs(water) == {'planar-reflection'}
+        assert shape_needs(water) == {'planar-reflection', 'water'}
+
+    def test_a_surface_with_a_wave_style_needs_the_water_ripple(self):
+        water = basenodes.Shape(geometry=_mesh(waveStyle=WaterStyle()), appearance=_appearance())
+        assert 'water' in shape_needs(water)
+
+    def test_a_surface_with_no_wave_style_does_not(self):
+        assert 'water' not in shape_needs(basenodes.Shape(geometry=_mesh(), appearance=_appearance()))
 
     def test_a_plain_shape_needs_none(self):
         assert shape_needs(basenodes.Shape(geometry=_mesh(), appearance=_appearance())) == frozenset()
@@ -157,8 +217,12 @@ class TestWhatAFrameAddsForEveryDraw:
     def test_a_frame_with_nothing_special_adds_nothing(self):
         assert frame_needs() == frozenset()
 
-    def test_environment_zones_need_the_zone_probes(self):
-        assert frame_needs(environment_zones=True) == {'zone-probes'}
+    def test_environment_zones_need_the_zone_probes_and_the_loops_over_a_draws_zones(self):
+        assert frame_needs(environment_zones=True) == {'zone-probes', 'zone-loops'}
+
+    def test_a_zone_with_a_probe_of_its_own_adds_the_reads_of_it(self):
+        assert frame_needs(environment_zones=True, own_zone_probes=True) == {'zone-probes', 'zone-loops', 'zone-own-probes'}
+        assert frame_needs(own_zone_probes=True) == frozenset()
 
     def test_texture_projectors_need_the_layer_samplers_and_the_maps_their_slots_use(self):
         assert frame_needs(projectors=True) == {'texture-layers', 'extension-textures'}
@@ -179,10 +243,26 @@ class TestTheAnswerFollowsEveryInputItIsMadeFrom:
             ('material.clearcoatTexture', lambda: setattr(material, 'clearcoatTexture', _texture())),
             ('material.clearcoatTexture, cleared', lambda: setattr(material, 'clearcoatTexture', None)),
             ('material.multiscatterColor', lambda: setattr(material, 'multiscatterColor', (0.5, 0.5, 0.5))),
+            ('material.iridescence', lambda: setattr(material, 'iridescence', 0.7)),
+            ('material.iridescence, cleared', lambda: setattr(material, 'iridescence', 0.0)),
+            ('material.anisotropyStrength', lambda: setattr(material, 'anisotropyStrength', 0.7)),
+            ('material.anisotropyStrength, cleared', lambda: setattr(material, 'anisotropyStrength', 0.0)),
+            ('material.retroreflection', lambda: setattr(material, 'retroreflection', 0.7)),
+            ('material.retroreflection, cleared', lambda: setattr(material, 'retroreflection', 0.0)),
+            ('material.diffuseTransmission', lambda: setattr(material, 'diffuseTransmission', 0.7)),
+            ('material.diffuseTransmission, cleared', lambda: setattr(material, 'diffuseTransmission', 0.0)),
+            ('material.attenuationDistance', lambda: setattr(material, 'attenuationDistance', 3.0)),
+            ('material.attenuationDistance, cleared', lambda: setattr(material, 'attenuationDistance', 0.0)),
+            ('material.lightmap', lambda: setattr(material, 'lightmap', Lightmap(texture=ImageDataTexture()))),
+            ('material.lightmap, cleared', lambda: setattr(material, 'lightmap', None)),
+            ('appearance.material, a VRML97 Material', lambda: setattr(appearance, 'material', basenodes.Material())),
+            ('appearance.material, a physical one again', lambda: setattr(appearance, 'material', material)),
             ('appearance.texture', lambda: setattr(appearance, 'texture', MultiTexture(texture=[_texture()]))),
             ('appearance.texture, cleared', lambda: setattr(appearance, 'texture', None)),
             ('appearance.material', lambda: setattr(appearance, 'material', other)),
             ('appearance.material, put back', lambda: setattr(appearance, 'material', material)),
+            ('appearance.alphaMode', lambda: setattr(appearance, 'alphaMode', 'MASK')),
+            ('appearance.alphaMode, cleared', lambda: setattr(appearance, 'alphaMode', 'OPAQUE')),
             ('appearance.backMaterial', lambda: setattr(appearance, 'backMaterial', other)),
             ('appearance.backMaterial, cleared', lambda: setattr(appearance, 'backMaterial', None)),
         ], fresh=lambda: shaderfeatures.compute_needs(appearance))

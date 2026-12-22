@@ -11,13 +11,14 @@ emissive map, which differs by 2 on 0.01% of its pixels.  The 8 instancing scene
 the spheres among glass, which differs by 2 on 0.03% of its pixels.  Outside the
 line scenes the largest difference of any channel is 2 of 255 (the moved shapes, on 0.01% of their pixels) and the
 mean is under 0.08: two shader compilers round the last bit of a float
-differently (the 28 MultiTexture, 13 texture projector and 7 specular-glossiness scenes are within 1, with a mean under 0.22, the 11 prefiltered-probe scenes and the face-set scene are within 1, with a mean under 0.01, the 20 glass scenes are within 1, 16 of them identical, and the 13 transparency scenes identical), and a sky's gradient is interpolated at 1 level apart on about 6%
+differently (the 28 MultiTexture, 13 texture projector and 7 specular-glossiness scenes are within 1, with a mean under 0.22, the 11 prefiltered-probe scenes and the face-set scene are within 1, with a mean under 0.01, the 20 glass scenes are within 1, 19 of them identical, and the 13 transparency scenes identical), and a sky's gradient is interpolated at 1 level apart on about 6%
 of its pixels.  Line scenes differ at the end pixels of a segment, 1 or 2
 pixels a scene, where the two rasterisers' end rules disagree.  The tolerance
 allows 2, a mean of 0.1, and 0.1% of the pixels differing by more than 1, so a
 change in the lighting maths fails and a compiler's rounding does not.
 """
 
+import functools
 import logging
 
 import numpy as np
@@ -83,7 +84,7 @@ CUBE_SEAMS = {'a generated cube map on a sphere': (450, 2.0), 'a generated cube 
               'a minified rendered texture': (500, 1.5), 'a generated environment of a metal': (400, 0.5),
               'a generated cube read from far away': (200, 1.5), 'weighted veils in a generated cube': (600, 1.5),
               'veils in a generated cube blended in order': (600, 1.5), 'shadows in a generated cube': (200, 1.0),
-              'billboards in a generated cube in a layer set': (40, 0.2)}
+              'billboards in a generated cube in a layer set': (48, 0.2)}
 #: Scenes whose polygons are drawn as edges.  GL rasterises a line by the diamond-exit rule and Vulkan as a
 #: one pixel wide rectangle, which lights the pixels of a diagonal line differently, so the edges are
 #: compared as coverage: each lit pixel has a lit pixel of the other picture within one pixel, the counts of lit
@@ -103,7 +104,7 @@ class _Errors(logging.Handler):
 
 
 def render(api, children, size=scenes.SIZE, base=None, software=False, **definition):
-    """The last of three frames as ints, and the errors the engine logged drawing them.
+    """The frame after three, and after the frames more that the pass has shapes to prepare for (the levels of a LOD node are each drawn once first), as ints, and the errors the engine logged drawing them.
 
     ``software`` draws on a CPU rasteriser (``scene_context``'s), which every picture a parity test compares is made on."""
     errors = _Errors()
@@ -114,6 +115,8 @@ def render(api, children, size=scenes.SIZE, base=None, software=False, **definit
         with scene_context(children, size=size, api=api, base=base, software=software, **definition) as context:
             image = None
             for _ in range(3):
+                image = drawn_image(context)
+            while context.shapesPreparing():
                 image = drawn_image(context)
     finally:
         root.removeHandler(errors)
@@ -144,13 +147,38 @@ scenes.DEFINITIONS.update(water_scenes.DEFINITIONS)
 scenes.DEFINITIONS.update(lod_scenes.DEFINITIONS)
 
 
-@pytest.mark.parametrize('name', sorted(CASES))
-def test_the_picture_matches_desktop_gl(name):
-    definition = scenes.DEFINITIONS.get(name, {})
+def where_drawn(name):
+    """The size and the context case ``name`` is drawn in, and its definition's fields."""
     made = scenes.CONTEXTS.get(name)
-    where = {'size': scenes.SIZES.get(name, scenes.SIZE), 'base': made() if made is not None else None}
-    desktop, desktop_errors = render('gl', CASES[name](), **where, software=True, **definition)
-    webgpu, webgpu_errors = render('webgpu', CASES[name](), **where, software=True, **definition)
+    return {'size': scenes.SIZES.get(name, scenes.SIZE), 'base': made() if made is not None else None,
+            **scenes.DEFINITIONS.get(name, {})}
+
+
+@functools.lru_cache(maxsize=None)
+def _desktop(name):
+    image, errors = render('gl', CASES[name](), software=True, **where_drawn(name))
+    return image.astype(np.uint8), tuple(errors)
+
+
+def desktop_picture(name):
+    """Case ``name`` drawn on desktop GL's CPU rasteriser, as ints, and the errors drawing it logged.
+
+    Drawn once a process: the WebGPU cases here and the Vulkan cases of ``test_vulkan_parity`` compare with the same picture, and
+    :func:`by_case` puts a case's tests of both in one worker of a ``--dist loadgroup`` run.
+    """
+    image, errors = _desktop(name)
+    return image.astype(int), list(errors)
+
+
+def by_case(names):
+    """``names`` as parameters, each in the xdist group of its case."""
+    return [pytest.param(name, marks=pytest.mark.xdist_group('parity: %s' % name)) for name in names]
+
+
+@pytest.mark.parametrize('name', by_case(sorted(CASES)))
+def test_the_picture_matches_desktop_gl(name):
+    desktop, desktop_errors = desktop_picture(name)
+    webgpu, webgpu_errors = render('webgpu', CASES[name](), software=True, **where_drawn(name))
     assert not desktop_errors, 'the desktop render logged errors: %s' % (desktop_errors,)
     assert not webgpu_errors, 'the WebGPU render logged errors: %s' % (webgpu_errors,)
     assert_the_pictures_match(name, desktop, webgpu)

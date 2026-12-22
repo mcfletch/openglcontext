@@ -117,7 +117,7 @@ class TestWhichVariantAShapeIsDrawnWith:
         owner, shader = Owner(), Shader()
         owner._environmentZones = (object(),)
         VariantSelection.for_pass(owner, shader, picking=False).variant_of(_shape())
-        assert shader.asked == [frozenset({'zone-probes'})]
+        assert shader.asked == [frozenset({'zone-probes', 'zone-loops'})]
 
     def test_a_set_of_parts_is_asked_once(self):
         shader = Shader()

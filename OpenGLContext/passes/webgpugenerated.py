@@ -16,8 +16,8 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGLContext.passes import shadowmath, webgpuglass, webgpuoit
-from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
+from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.render.device import (
     BindingKind, BindingLayout, Device, Frame, Pipeline, SamplerBinding, ShaderStages, Texture, TextureBinding,
@@ -32,16 +32,6 @@ _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
 
 #: The depth of a picture is read as a grey picture of 16-bit floats, which a sampler filters.
 DEPTH_PICTURE_FORMAT = TextureFormat.RGBA16_FLOAT
-
-_SHADER: Optional[str] = None
-
-
-def shader_source() -> str:
-    """The WGSL of the passes a generated texture takes after it is drawn, read once."""
-    global _SHADER
-    if _SHADER is None:
-        _SHADER = wgsl_source('generated.wgsl')
-    return _SHADER
 
 
 class FixedCamera:
@@ -93,7 +83,7 @@ class CubeTarget:
             return
         if self._pipeline is None:
             self._pipeline = self.device.create_pipeline(pipelines.description(
-                PipelineState(), shader=shader_source(), vertex_entry='face_vertex', fragment_entry='face_downsample_fragment',
+                PipelineState(), program=slang.module_program(self.device, 'generated', vertex='face_vertex', fragment='face_downsample_fragment'),
                 bind_groups=(self.GROUP,), color_format=self.color.format))
         for level in range(1, self.color.mip_levels):
             group = self._groups.get(level)
@@ -172,7 +162,7 @@ class PictureTarget:
             return
         if self._pipeline is None:
             self._pipeline = self.device.create_pipeline(pipelines.description(
-                PipelineState(), shader=shader_source(), vertex_entry='screen_vertex', fragment_entry='depth_fragment',
+                PipelineState(), program=slang.module_program(self.device, 'generated', vertex='screen_vertex', fragment='depth_fragment'),
                 bind_groups=((BindingLayout(2, BindingKind.DEPTH_TEXTURE, ShaderStages.FRAGMENT),),), color_format=DEPTH_PICTURE_FORMAT))
             self._group = self.device.create_bind_group(self._pipeline, 0, [TextureBinding(2, self.depth)])
         with frame.render_pass(self.grey(), None) as encoder:

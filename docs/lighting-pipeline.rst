@@ -37,9 +37,23 @@ resolves with the same history rules:
   the frames before it. The history itself is linear HDR.
 - Each frame enters at the weight 1 / (frames of history, to 16), so an edge pixel of a still image
   moves by up to about one twelfth of its range from frame to frame.
+- A scene or history sample that is not finite is black, and colours are clamped to 65000, so a NaN or an
+  infinity in one frame (a glint lit past the range of a half float) is one pixel and not a pixel that stays.
+  This is the Slang resolve of the WebGPU and Vulkan devices.
 
 The image shown is the resolve's, tone-mapped as the frame is; the resolve turns on the same linear
 HDR target bloom uses, so the lit passes write linear light whenever either option is on.
+
+.. _temporal-camera-cut:
+
+A camera that is put somewhere rather than moved there drops the history. ``ViewPlatform.cut()`` says so and
+``ViewPlatform.cuts`` counts the calls: the engine makes one when a viewpoint is bound with no gliding transition
+(the first, and any whose ``NavigationInfo`` transition is ``TELEPORT``), when ``oglc-view --walk-route`` places the
+camera at the route's start and when a looping ``oglc-showcase`` path starts again. A program that places the camera
+itself (a teleport, a respawn, a cut to another camera) calls it after the move. The next frame resolves with no history
+(``FramePlan.reset_reason`` is ``'camera cut'``), and on WebGPU and Vulkan the screen-space passes and the water
+give up the frame before as well. On those devices a shape that moves farther in a frame than 16 times its size (at least 16 units) was placed
+and not moved, so it has no motion that frame.
 
 .. _temporal-upscaling:
 
@@ -52,9 +66,9 @@ Temporal upscaling
 
 ``taau`` draws the scene at ``renderScale`` of the window's width and height, rounded to whole pixels
 and never less than one, and the resolve brings the picture to the window's size. ``renderScale`` runs
-from 0.5 to 1.0. 0.667, 0.588 and 0.5 are the quality, balanced and performance presets, which draw
+from 0.25 to 1.0. 0.667, 0.588 and 0.5 are the quality, balanced and performance presets, which draw
 44, 35 and 25 per cent of the window's pixels. The jitter cycle grows with the square of the ratio, from 8 offsets
-at 1.0 to 32 at 0.5, and each offset is in pixels of the scene.
+at 1.0 to 32 at 0.5 and below, and each offset is in pixels of the scene.
 
 Each pixel of the window gathers the scene's samples around it, weighted by a Gaussian of the distance
 from the pixel's centre to the sample's centre where the jitter put it. The Gaussian's standard
@@ -153,8 +167,9 @@ Dynamic resolution
 
    ContextDefinition(temporalAA='taau', renderScale=1.0, dynamicResolution=True)
 
-``dynamicResolution`` (environment ``OPENGLCONTEXT_DYNAMIC_RESOLUTION``) moves the scale among 0.5, 0.588,
-0.667, 0.8 and 1.0 by the GPU's frame time, and ``renderScale`` is the largest it uses. It acts on ``taau``
+``dynamicResolution`` (environment ``OPENGLCONTEXT_DYNAMIC_RESOLUTION``) moves the scale among 0.25, 0.35, 0.5, 0.588,
+0.667, 0.8 and 1.0 by the GPU's frame time, and ``renderScale`` is the largest it uses. The two steps
+below 0.5 are for a GPU that cannot hold the target at half size; a frame at 0.25 is drawn on a sixteenth of the window's pixels. It acts on ``taau``
 frames. The pass times the world's draw and the resolve with a ``GpuTimer``, which reads each answer a frame or
 two late, and gives the controller (``OpenGLContext.passes.dynamicresolution.DynamicResolution``) the milliseconds
 with the scale they were drawn at:
@@ -162,12 +177,22 @@ with the scale they were drawn at:
 - The scale goes down after 3 readings in a row over the target, to the largest step the reading predicts under
   the target, taking the cost to follow the square of the scale.
 - The scale goes up one step after 30 readings in a row at which the next step is predicted under 85 per cent of the target.
+- A climb that is taken back within 120 readings (4 times the 30) doubles the readings the next climb waits for, up to 32 times as many, and a
+  climb that lasts longer ends the waiting. A scene whose frame costs more at one step than the square of the scale predicts is climbed into
+  less and less often, where each climb is a change of resolution.
 - A reading taken at another scale than the current one is left out.
 - A change of scale drops the history and makes the scene target again.
 
 The target is 15 milliseconds, ``driver.target_milliseconds`` on ``pass.temporalDriver()``. The
 milliseconds are the world's draw and the resolve, which leaves out the shadow maps, the mirror views and the overlay.
 A driver or context with no timer queries reads nothing, and the scale stays at ``renderScale``.
+
+On an ``api='vulkan'`` context with ``qualityLadder`` on, the ladder's controller moves the scale from the whole frame's GPU time, and
+lowers other settings before the scale (:ref:`vulkan-quality-ladder`). The scale follows the frame time there without
+``dynamicResolution`` being on, unless it is assigned or named in the environment.
+
+An OpenGL context with ``qualityLadder`` on moves the scale the same way, from the world's GPU time, aimed at ``qualityTarget`` where
+that is set and at 15 milliseconds otherwise. A frame read back for a capture or a recording is drawn at ``renderScale``.
 
 Drawing on demand
 ~~~~~~~~~~~~~~~~~
@@ -176,7 +201,8 @@ A window that draws only when something changes still has to draw the frames a h
 When a resolved frame ends, the pass tells the context how many more frames a still camera wants
 (``context.framesToConverge()``) and requests the next one, so a camera that stops is drawn that many more
 times and then no more. The count starts again at a frame whose camera matrices differ from the frame before, and at
-any reset of the history. ``context.wantsMoreFrames()`` answers True while any are wanted, which keeps an offscreen loop
+any reset of the history; a context with ``rayTracedGI`` also wants the 400 frames its bounce light takes to gather
+after the ray scene last changed (:ref:`vulkan-ray-gi`). ``context.wantsMoreFrames()`` answers True while any are wanted, which keeps an offscreen loop
 drawing, and a :ref:`settled capture <capture-your-own>` waits for 0. A
 window that records video draws a frame every tick and needs nothing added.
 
@@ -226,7 +252,8 @@ Ambient occlusion
 under overhangs and at the foot of walls, where the sky and the environment cannot reach. It works from
 the frame's depth and from a G-buffer the lit pass writes beside the colour (normal, roughness,
 metallic, surface class, and the image-based diffuse and specular light each surface reflects before
-occlusion). Direct light is not occluded.
+occlusion). Direct light is not occluded. On the Vulkan and WebGPU passes the diffuse light occluded includes what a translucent
+surface takes from behind, wherever the environment lights its front.
 
 - The search is ground-truth ambient occlusion (Jimenez et al., 2016): two screen-space slices through
   each pixel, six steps each way, at half the frame's resolution. It gives the visible fraction of the
@@ -248,6 +275,8 @@ Limits:
   else. Transparent surfaces, particles and other draws with a program of their own are not occluded; they do occlude, since their depth is in the frame's depth.
 - Clearcoat, sheen, transmission and the light of lamps and the sun are not occluded.
 - A window of several views is drawn without it.
+- The search sees what is on screen. On ``api='vulkan'``, :ref:`traced ambient occlusion <vulkan-ray-occlusion>`
+  sees what is out of view as well.
 - While the option is on, mouse picking uses the region render path in place of the id attachment.
 - The lit programs are compiled with the G-buffer outputs while the option is on, and compile again when
   it changes.
@@ -266,7 +295,7 @@ G-buffer as ambient occlusion, and the colour of the frame before.
   steps and takes single steps near a surface. A hit behind a surface by more than 0.5 m is the ray passing under
   it. A ray that comes back towards the camera or leaves the screen is a miss.
 - The colour is the previous frame's, finished and before bloom and tone mapping, taken where the hit was a
-  frame ago. A mirror facing a mirror gains a bounce a frame. Each sample's luminance is clamped at 32, so a
+  frame ago (on a device with volumetric fog, the lit colour before the medium is applied). A mirror facing a mirror gains a bounce a frame. Each sample's luminance is clamped at 32, so a
   bright sample does not grow through the frame to frame loop.
 - The rays are filtered with their coverage, radiance and coverage together, over a radius that grows with
   roughness and is bounded by depth, normal and roughness, and blended with the frame before within the range
@@ -282,7 +311,8 @@ Limits:
 - The first frame, a frame after a window resize and a frame after a failure have no previous colour and take
   no reflections.
 - A shape that moves is reflected where it was a frame ago.
-- Only what is on screen is reflected. A ray that leaves it falls back to the probe.
+- Only what is on screen is reflected. A ray that leaves it falls back to the probe. On ``api='vulkan'``,
+  :ref:`traced reflections <vulkan-ray-reflections>` show what is out of view.
 - Rays are not shared between neighbouring pixels.
 - The same limits on what writes the G-buffer apply as for ambient occlusion.
 
@@ -362,12 +392,47 @@ before, as the reflections do.
   estimates are filtered with their coverage and blended with the frame before.
 - Where they cover a pixel, they replace that share of its image-based diffuse light, by the colour seen times the
   surface's diffuse colour. The rest of the environment's light stays, and ambient occlusion scales it when that is on.
+  On the Vulkan and WebGPU passes the diffuse colour is the factor that multiplies the environment's irradiance in the
+  surface's ambient light: the base colour less the metal share, the occlusion map, the clear coat's attenuation and
+  less the share of the surface's diffuse light that comes from behind it (``diffuseTransmission``). The light a translucent
+  surface takes from behind is replaced too, by the light seen in front of it times the brightness of the light from behind
+  over that from in front, so a surface covered on both sides loses both. A surface the environment lights from behind and not
+  in front keeps the light from behind, as does the light from behind over twice the light in front.
 - The estimate is a gather over what is on screen and not an integral over the hemisphere, so the light it adds is
   smaller than a lightmap's or a ray tracer's for the same room.
 
 Limits: the first frame and a frame after a resize gather nothing; only what is on screen lends light; a surface that
 moves lends its colour from where it was a frame ago; and the same limits on what writes the G-buffer apply as for
 ambient occlusion. While the G-buffer is written, its attachment 1 holds the diffuse colour in place of object ids.
+
+On GL, light that comes from off the screen, from a surface that glows or from the far side of a room, is the scene
+probe grid's (``sceneProbeGrid``, :ref:`probegrid-scene`): a grid over the scene's box captured a few probes a frame,
+which lights the diffuse term where it covers a surface. The screen-space bounce light adds the detail of what is on
+screen to it.
+
+.. _ray-traced-gi:
+
+Traced bounce light
+-------------------
+
+On ``api='vulkan'`` with ray queries, ``rayTracedGI`` (environment ``OPENGLCONTEXT_RAY_GI``) takes the place of
+``screenSpaceGI``: rays from each surface gather the diffuse light of what is on screen and of what is out of view, so an
+interior is lit by the light that reaches it and not by an even ambient term. It reads the G-buffer and the colour of the frame
+before, as the screen-space bounce light does, and the frame's ray scene as traced reflections do.
+
+- Rays are traced against the ray scene from half the pixels of a half-size target each frame. A hit the screen showed a frame ago takes the colour it had; any other hit is lit where it is met, and
+  the light it receives from the surfaces about it is read from an irradiance cache of probes about the camera. The rays are
+  filtered and accumulated over frames.
+- A ray that reaches nothing within ``rayTracedGIRange`` (metres, default 30) brings the environment. A surface that nothing
+  covers is lit exactly as the lit colour's environment term lights it without the option, so that the exposure of what is open to
+  the sky does not change; a surface that something covers has less of the environment and more of what stands around it.
+- It replaces the image-based diffuse light of the lit colour. The diffuse light left for ambient occlusion to scale is none
+  where a ray was traced, so the occlusion of the diffuse light is part of the bounce light and is not applied twice.
+- ``rayTracedGIIntensity`` multiplies the light gathered (default 1).
+- A scene lit by glowing surfaces wants ``emissiveLights`` on: a small bright emitter is met by few rays, and the surfaces about it
+  show that as grain unless it is a lamp.
+
+Its fields, what it costs and what it leaves out are in :ref:`vulkan-ray-gi`.
 
 .. _debug-view:
 
@@ -404,6 +469,10 @@ Phong surfaces and unlit ones draw as they do with ``off``. Screen-space passes 
 occlusion, reflections, bounce light, temporal resolve) still run over the view, so switch them off to read the
 terms alone.
 
+The code of the views is part of the lit program only while a view other than ``off`` is named. Naming one, or
+returning to ``off``, compiles the lit programs again at the next frame, so a frame drawn as the scene is runs a program
+without it.
+
 .. _lighting-lab:
 
 Demo
@@ -435,11 +504,11 @@ The environment variables and their defaults are in :doc:`environment`.
      - ``off``, ``taa`` or ``taau``.
    * - ``renderScale``
      - 1.0
-     - The fraction of the window's width and height a ``taau`` scene is drawn at, 0.5 to 1.0; the largest
+     - The fraction of the window's width and height a ``taau`` scene is drawn at, 0.25 to 1.0; the largest
        scale ``dynamicResolution`` uses.
    * - ``dynamicResolution``
      - off
-     - Move the scale among 0.5, 0.588, 0.667, 0.8 and 1.0 by the GPU's frame time.
+     - Move the scale among 0.25, 0.35, 0.5, 0.588, 0.667, 0.8 and 1.0 by the GPU's frame time.
    * - ``textureLodBias``
      - 0
      - Added to ``log2(renderScale)``, the bias material textures are sampled with; in ``taa`` it is the
@@ -453,6 +522,10 @@ The environment variables and their defaults are in :doc:`environment`.
    * - ``screenSpaceGI``
      - off
      - Diffuse bounce light gathered from what is on screen.
+   * - ``rayTracedGI``
+     - off
+     - Diffuse bounce light traced by ray query (``api='vulkan'``), with ``rayTracedGIRange`` (30 m),
+       ``rayTracedGIRays`` (1 to 16 a traced pixel), ``rayTracedGIIntensity`` (1) and ``rayTracedGIReference`` (0). See :ref:`vulkan-ray-gi`.
    * - ``screenSpaceReflections``
      - off
      - Reflections traced in the depth buffer.

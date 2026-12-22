@@ -76,12 +76,18 @@ class TestWhatItIsMadeOf:
         assert len(mesh.indices) > 0
 
     def test_a_flowing_style_moves_it(self) -> None:
-        course = _straight()
-        now = np.asarray(water_ribbon(course, width=6.0, style=CHOPPY,
+        """A ribbon draws the waves its rungs and its width can carry: a narrow one, with a rung every half metre, carries a choppy swell."""
+        course = _straight(points=161)
+        now = np.asarray(water_ribbon(course, width=0.5, style=CHOPPY,
                                       when=0.0).positions)
-        later = np.asarray(water_ribbon(course, width=6.0, style=CHOPPY,
+        later = np.asarray(water_ribbon(course, width=0.5, style=CHOPPY,
                                         when=1.0).positions)
         assert not np.allclose(now[:, 1], later[:, 1])
+
+    def test_a_ribbon_too_coarse_for_the_swell_is_flat_rather_than_aliased(self) -> None:
+        """Rungs ten metres apart and a width of six cannot hold a swell of a few metres, which would alias into a longer wave that is not there."""
+        mesh = water_ribbon(_straight(), width=6.0, style=CHOPPY, when=1.0)
+        assert float(np.ptp(np.asarray(mesh.positions)[:, 1] - np.linspace(8.0, 0.0, 9).repeat(2))) < 0.05
 
     def test_still_water_in_a_channel_stays_where_it_is(self) -> None:
         course = _straight()

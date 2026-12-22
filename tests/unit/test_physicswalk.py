@@ -186,6 +186,69 @@ class TestAvailableEverywhere:
 
 # -- switching between the avatar and the free-fly camera --------------------
 
+class TestNearPlaneWhileWalking:
+    """The near plane stays inside the capsule, so a wall that stops the avatar is never cut away by it."""
+
+    @pytest.mark.parametrize('fov', [45.0, 60.0, 90.0, 110.0])
+    def test_the_corners_of_the_plane_are_inside_the_default_radius(self, fov):
+        radius = 0.3
+        near = physicswalk.walk_near_plane(radius, fov, aspect=16.0 / 9.0)
+        corner = near * np.sqrt(1.0 + np.tan(np.radians(fov) / 2.0) ** 2 * (1.0 + (16.0 / 9.0) ** 2))
+        assert corner <= 0.5 * radius + 1e-9
+
+    def test_a_wider_window_does_not_bring_the_corners_out(self):
+        near = physicswalk.walk_near_plane(0.3, 60.0, aspect=32.0 / 9.0)
+        assert near * np.sqrt(1.0 + np.tan(np.radians(30.0)) ** 2 * (1.0 + (32.0 / 9.0) ** 2)) <= 0.3
+
+    def test_walking_pulls_a_far_near_plane_in_and_flying_restores_it(self):
+        host = _started()
+        host.platform = ViewPlatform(near=2.0)
+        host.enablePhysics(True)
+        radius = host.physicsPlatform.managed.capabilities.radius
+        assert host.platform.frustum[2] < radius
+        host.enablePhysics(False)
+        assert host.platform.frustum[2] == 2.0
+
+    def test_a_near_plane_already_inside_is_left_alone(self):
+        host = _started()
+        host.platform = ViewPlatform(near=0.01)
+        host.enablePhysics(True)
+        assert host.platform.frustum[2] == 0.01
+
+
+class TestWalkPace:
+    """The walking modes' speeds follow the pace of the zone the avatar stands in."""
+
+    def _host(self):
+        from OpenGLContext.move.modes import walk_fly_modes
+        from OpenGLContext.scenegraph.zone import ZoneWalkPace
+        host = _started()
+        host.contextDefinition = ContextDefinition(navigation=Navigation(modes=walk_fly_modes(1.0)))
+        host.enablePhysics(True)
+        zone = Zone(shapeType='box', size=(1000.0, 1000.0, 1000.0))
+        zone.settings = [ZoneWalkPace(factor=0.5)]
+        matrix = np.identity(4)
+        from OpenGLContext.scenegraph.zone import placed_zones
+        host.walkPaceZones = placed_zones([(zone, matrix)])
+        return host
+
+    def test_walking_in_a_pace_zone_slows_the_walking_modes(self):
+        host = self._host()
+        walking = [mode for mode in host.contextDefinition.navigation.movingModes() if getattr(mode, 'walkSpeed', 0.0)]
+        outdoors = [mode.walkSpeed for mode in walking]
+        for _ in range(120):
+            host.paceWalk(0.05)
+        assert walking and [mode.walkSpeed for mode in walking] == pytest.approx([speed * 0.5 for speed in outdoors])
+
+    def test_a_scene_with_no_pace_zone_leaves_the_speeds_alone(self):
+        host = _started()
+        host.contextDefinition = ContextDefinition(navigation=Navigation(modes=physicswalk.walk_fly_modes(1.0)))
+        host.enablePhysics(True)
+        before = [getattr(mode, 'walkSpeed', None) for mode in host.contextDefinition.navigation.movingModes()]
+        host.paceWalk(1.0)
+        assert before == [getattr(mode, 'walkSpeed', None) for mode in host.contextDefinition.navigation.movingModes()]
+
+
 class TestEnableAndDisable:
     def test_enabling_hands_the_camera_to_the_avatar(self):
         host = _started()

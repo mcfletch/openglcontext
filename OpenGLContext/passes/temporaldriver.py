@@ -46,6 +46,9 @@ class TemporalDriver:
         self.target_milliseconds = TARGET_MILLISECONDS
         #: The render scale's controller while ``dynamicResolution`` is on and the frame is ``taau``, else None.
         self.dynamic: Optional[DynamicResolution] = None
+        #: Whether the quality ladder runs and gives :attr:`dynamic` its readings, in place of the pass's own measurement.  The scale then
+        #: follows the frame time as the ladder's last step, unless ``dynamicResolution`` was assigned or named by the shell.
+        self.governed = False
         #: Makes the object that blends a frame into the history; the GL one unless a test gives another.
         self._make_resolve = make_resolve
         self._resolver: Any = None
@@ -54,6 +57,8 @@ class TemporalDriver:
         #: Whether the last frame begun was one that is resolved, which the count of frames still wanted describes.
         self._resolved = False
         self._view_projection: Optional[np.ndarray] = None
+        #: The camera's :attr:`~OpenGLContext.move.viewplatform.ViewPlatform.cuts` as the frame before saw it.
+        self._cuts = 0
         self._jittering = False
         self._drawn: Optional[np.ndarray] = None
         self._warned: set[str] = set()
@@ -61,21 +66,47 @@ class TemporalDriver:
         self._scenes = 0
 
     # -- configuration -----------------------------------------------------
-    def configure(self, source: Any) -> None:
-        """Read the options from the context definition ``source`` finds."""
+    def configure(self, source: Any, read_back: Optional[bool] = None) -> None:
+        """Read the options from the context definition ``source`` finds.
+
+        A pass whose ladder of settings is the quality ladder's own (the Vulkan pass) sets :attr:`governed` itself. Where ``read_back`` is given,
+        a ``taau`` frame is governed by ``qualityLadder`` as :meth:`govern_by_ladder` says, ``read_back`` being whether the frame is a capture or
+        a recording.
+        """
         mode = renderoptions.option_choice(source, 'temporalAA')
         if mode not in temporalaa.MODES:
             mode = 'off'
+        if mode == 'taau' and read_back is not None:
+            self.govern_by_ladder(source, read_back)
         scale = min(1.0, max(temporalaa.MIN_SCALE, float(renderoptions.option_number(source, 'renderScale'))))
-        if mode == 'taau' and renderoptions.option_flag(source, 'dynamicResolution'):
+        if mode == 'taau' and self._follows_frame_time(source):
             if self.dynamic is None or self.dynamic.steps[-1] != scale:
-                self.dynamic = DynamicResolution(self.target_milliseconds, ceiling=scale)
+                self.dynamic = DynamicResolution(self.target_milliseconds, ceiling=scale, floor=min(scale, temporalaa.MIN_SCALE))
             self.dynamic.target = self.target_milliseconds
             scale = self.dynamic.scale
         else:
             self.dynamic = None
         self.plan.configure(mode, scale)
         self.plan.lod_bias = float(renderoptions.option_number(source, 'textureLodBias'))
+
+    def govern_by_ladder(self, source: Any, read_back: bool = False) -> None:
+        """Let ``qualityLadder`` of ``source`` move the render scale by the GPU's time, as it does where the pass has a ladder of settings too.
+
+        A frame that is ``read_back`` (a capture, a recording) is drawn at the scale the definition names.  ``qualityTarget``, where
+        the application or the shell set it, is the time aimed at.
+        """
+        self.governed = renderoptions.option_flag(source, 'qualityLadder') and not read_back
+        if self.governed:
+            if renderoptions.was_set(source, 'qualityTarget', 'OPENGLCONTEXT_QUALITY_TARGET_MS'):
+                self.target_milliseconds = float(renderoptions.option_number(source, 'qualityTarget'))
+            else:
+                self.target_milliseconds = TARGET_MILLISECONDS
+
+    def _follows_frame_time(self, source: Any) -> bool:
+        """Whether the scale follows the GPU's time: ``dynamicResolution`` says so, or the quality ladder runs and nothing says otherwise."""
+        if renderoptions.option_flag(source, 'dynamicResolution'):
+            return True
+        return self.governed and not renderoptions.was_set(source, 'dynamicResolution', 'OPENGLCONTEXT_DYNAMIC_RESOLUTION')
 
     def observe_gpu(self, milliseconds: float, scale: float) -> None:
         """Give the controller one reading of the GPU's time for a frame drawn at ``scale``, if there is one."""
@@ -125,8 +156,10 @@ class TemporalDriver:
         fov = float(frustum[0]) if frustum else 0.0
         current = np.asarray(view.modelproj, dtype='d')
         previous = self._view_projection
-        moved = previous is None or previous.shape != current.shape or not np.allclose(previous, current, rtol=0, atol=1e-9)
-        planned = self.plan.begin_frame(size, fov, 'one', self._scene_number(scene), moved=moved)
+        moved = previous is None or previous.shape != current.shape or not bool((np.abs(previous - current) <= 1e-9).all())
+        cuts = int(getattr(view.camera, 'cuts', 0))
+        cut, self._cuts = cuts != self._cuts, cuts
+        planned = self.plan.begin_frame(size, fov, 'one', self._scene_number(scene), cut=cut, moved=moved)
         self._frame = planned
         self._view_projection = current
         self._jittering = True

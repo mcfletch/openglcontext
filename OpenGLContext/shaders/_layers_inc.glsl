@@ -57,8 +57,15 @@
 #define LAYER_FUNCTION_COMPLEMENT             1
 #define LAYER_FUNCTION_ALPHA_REPLICATE        2
 
-// How many layers this draw combines; 0 is no chain.
+// How many layers this draw combines; 0 is no chain. A program compiled without USE_TEXTURE_LAYERS combines none.
+#ifndef USE_TEXTURE_LAYERS
+#define USE_TEXTURE_LAYERS 1
+#endif
+#if USE_TEXTURE_LAYERS
 uniform int textureLayerCount;
+#else
+const int textureLayerCount = 0;
+#endif
 // Each layer, packed: x the kind (bits 0-1), the coordinate (2-4), the 2D set
 // (5) and the generator's mode (6-9); y the colour mode (0-4) and the alpha
 // mode (5-9); z the source (0-1) and the function (2-3); w the 2D slot.
@@ -153,8 +160,7 @@ bool textureLayered(vec3 diffuse, float alpha, vec3 specular, bool linear,
     vec4 factor = linear ? vec4(sRGBToLinear(textureLayerFactor.rgb), textureLayerFactor.a)
                          : textureLayerFactor;
     vec4 current = start;
-    for (int i = 0; i < MAX_TEXTURE_LAYERS; ++i) {
-        if (i >= textureLayerCount) break;
+    for (int i = 0; i < textureLayerCount; ++i) {
         ivec4 info = textureLayer[i];
         int source = info.z & 3;
         vec4 arg1;

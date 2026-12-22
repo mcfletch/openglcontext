@@ -135,7 +135,10 @@ its last frame and sets ``track.finished``.
 Blending is computed per node and per animated property, so masks, layer
 weights and cross-fades combine without depending on each other.
 ``mixer.apply()`` poses the model without advancing time, for a capture or a
-paused game.
+paused game. ``mixer.apply(adjust)`` calls ``adjust(pose)`` with the blended
+translation, rotation and scale arrays (one row per rig slot, indexed through
+``mixer.rig.slot_of``) before the pose is written and skinned, so a turned head
+or a hand placed on a prop is edited into the pose in place.
 
 ``mixer.reset()`` stops every layer at once and restores the rest pose. Use it
 when a character respawns. A dead character holds its death pose until
@@ -611,12 +614,22 @@ would alone. Cross-fades, masked layers and additive layers all batch. A
 crowd's result is not an approximation of ``model.update(dt)``: it is the same
 arithmetic with an extra figure axis, and the tests check that the two agree.
 
+A crowd blended on a WebGPU or Vulkan device keeps, from one frame to the next,
+the palette range each mesh of its figures reads and the bits of each layer's
+mask: a frame whose figures and palette ranges are those of the frame before
+asks no mesh for its range and works out no mask again.
+
 On a WebGPU context the figures of a crowd are one instanced draw (and one instanced draw into each shadow map), made from columns the pass keeps:
 each figure's world matrix, material record, first joint of its range of the joint palette, and the box its shadow is culled by. A frame whose figures
 are the shapes of the frame before, in the same state, reads each moved path's matrix, writes the poses that changed as one block of the palette and
 makes the records as arrays, which is 5 or 6 Python calls for each figure however the figures are posed. A figure that is given a scoped light
 or a generated texture, and a frame with picking, a LocalFog, ClipPlanes or zones, is drawn as a draw of its own.
 :ref:`The WebGPU section of the render API page <webgpu-crowd-columns>` has the details.
+
+On a Vulkan device that makes multi-draws the figures are held by the pass's store of static shapes instead: each figure's mesh is on a shared page with
+its joints and weights, and the figures of a page whose maps are in the table of textures and whose material mappings and culling agree are one
+multi-draw in each pass, whatever their meshes and textures (the hero path's 121 figures are 11).  A frame asks a held figure nothing but where its transform moved it, since the pose is written into the joint palette by the crowd's compute
+pass.  :ref:`The Vulkan page <vulkan-static-store>` has the details, and ``OPENGLCONTEXT_STORED_FIGURES=0`` draws them as crowds.
 
 A lighter mesh at range
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -640,6 +653,16 @@ joint palette, because they receive the same matrices.
 A level whose skeleton does not match the model's, joint name for joint name,
 is **refused** with a warning and ``add_level`` returns False. A coarse mesh
 posed by the wrong bones looks worse than the fine mesh drawn at a distance.
+
+The parts of the coarse level are paired with the model's by the name of the
+skinned mesh node (``body``, ``hair``, ``boots``). A coarse export that leaves a
+part out, as a hair mesh painted into the scalp at range, takes the part out of
+the far level: the figure draws it up close and not at all beyond ``distance``.
+A coarse part with no counterpart in the model refuses the level. Where the
+nodes have no distinct names the parts pair in order, and the levels must have
+as many. The parts that stand where the first part stands, which is every part
+of an export from one armature, are chosen for by one ``LOD`` node under the
+first part's node; a part placed elsewhere keeps an ``LOD`` node of its own.
 
 A crowd that walks about
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -814,9 +837,290 @@ near changes as they walk:
                    (float('inf'), 4.0)))  # beyond that, four
 
 ``crowd.groups`` is the number of runs of arithmetic the last update took, one
-for each set of figures doing the same kind of work. It shows whether the
+for each set of figures doing the same kind of work, or 1 where the device blended
+every figure in one pass. It shows whether the
 crowd is batching: 150 figures in 3 runs pay the setup cost 3 times, and in
 150 runs they pay it 150 times.
+
+.. _characters-population:
+
+A population of people
+~~~~~~~~~~~~~~~~~~~~~~
+
+``OpenGLContext.character.population.Population`` is what a scene holds for people who each do something: stand and breathe, talk, sit,
+walk a pavement or ride a road. It takes a model and the node that places it, and gives each figure a clip, a point in that clip and
+a rate of its own, so that no two are in step. It poses them through
+:class:`~OpenGLContext.character.crowd.Crowd` and moves the walkers with :class:`~OpenGLContext.character.routes.Walkers`; the figures
+it holds may be of any build, since it keeps one crowd for each (figures with the same joints at rest and the same inverse bind
+matrices share one; ``build_key`` is the key).
+
+.. code-block:: python
+
+   from OpenGLContext.character.animationlod import AnimationLOD
+   from OpenGLContext.character.population import Population
+   from OpenGLContext.character.routes import Route
+
+   population = Population(routes=[Route.rounded([(0, 0), (0, -30), (12, -30)], radius=2.0)],
+                           lod=AnimationLOD(), ground=terrain_height)
+   population.add_idle(model, node, 'Idle_Talking_Loop', offset=0.7, rate=0.96,
+                       overlays={'phone': ('Phone_Ear', ('rightUpperArm',))})
+   population.add_walker(other, other_node, 0, walk='Walk_Loop', idle='Idle_Loop', stride=1.03, pace=1.35, lane=0.5)
+   ...
+   context.animate(lambda dt: population.update(dt, eye, view, mode=context))    # once a frame
+
+``add_idle`` plays a clip on the figure's base layer from ``offset`` seconds at ``rate`` times its speed. ``overlays`` are further
+layers, each a clip over the bones named and everything below them, at full weight. ``add_walker`` puts a figure on a route; ``stride``
+is the speed the walk clip carries the body at, which ``gaitmeasure.measure_stride`` reads from the clip, and ``pace`` is the speed the
+figure walks at. A figure's clock is ``offset + rate * clock``, so a figure that was left alone is at the right point of its clip when it is
+posed again. ``population.advance(seconds)`` runs the walkers forward and poses every figure once, for a still.
+
+Routes and walkers
+^^^^^^^^^^^^^^^^^^
+
+A ``Route`` is a line on the ground (x and z, or the centreline of a ``RoadCourse``), open or closed. ``Route.rounded`` cuts each corner
+with an arc of a given radius. ``route.sample(stations)`` gives the places and headings at distances along it, ``route.nearest(point)``
+the station and the side a point is on, and ``route.clearance(discs)`` the least distance from the line to the edge of any
+``(x, z, radius)``.
+
+``Walkers`` holds every figure on the routes as arrays with a figure axis, and ``step(dt)`` moves them all at once, in the native
+core of ``native/render_core`` where it is installed and in NumPy where it is not (``OPENGLCONTEXT_NATIVE=off``): 120 walkers take
+0.013 ms natively and 0.47 ms in NumPy.
+
+* A figure's feet and the ground go by together. The walk clip plays at ``pace / stride``, the walk is mixed in at a weight ``moving``
+  that eases from 0 to 1 over ``fade`` seconds, and the body is moved at ``pace * moving`` in every step, including the steps in which it
+  speeds up, slows down or is held back. ``tests/test_cast.py`` of openglcontext-raytrace-demo measures the soles of the roster's figures against the ground
+  while they walk and holds them to under 30 per cent of the walking speed.
+* Figures going one way along a route do not pass through each other: a figure walks at the speed the gap to the one ahead allows
+  (0.7 m of gap is kept, and a figure more than 3.7 m behind is not held back). Figures going opposite ways keep to their own right-hand
+  lanes, ``lane`` metres from the line.
+* At the end of an open route a figure slows to a stop, waits for a time drawn from ``pause``, turns on the spot at ``turn_rate`` and
+  walks back, crossing to its new side at ``side_rate`` metres a second. A route made with ``ends='wrap'`` starts the figure again at its
+  other end, for a street longer than the scene. A closed route goes round.
+* Heading is measured from +Z, as ``Wander``'s is; ``Population(facing=math.pi)`` turns the node for a model that faces -Z at rest.
+* A population answers questions about its rows: ``is_driven(row)`` and ``driven_rows()`` for the figures a route moves,
+  ``walker_of(row)`` for a figure's index in ``population.walkers`` (-1 for none), ``is_carried(row)`` for a rider moved by its
+  vehicle, and ``track(row)`` for the base-layer track the figure's clip plays on.
+
+Level of detail
+^^^^^^^^^^^^^^^
+
+A pose costs the same for a figure a pixel tall as for one that fills the screen. ``AnimationLOD`` gives each figure a rate in poses a
+second from its distance to the eye, and ``PoseSchedule`` says which figures are due in a frame from those rates:
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Distance from the eye
+     - Poses a second
+   * - under 12 m
+     - every frame
+   * - 12 to 30 m
+     - 30
+   * - 30 to 60 m
+     - 15
+   * - 60 to 110 m
+     - 7.5
+   * - beyond 110 m
+     - none, the figure keeps its pose
+
+The bands are ``AnimationLOD(bands=((metres, rate), ...), radius=, margin=)``. A figure the view does not reach is not posed either:
+``ViewCone.from_camera`` (or ``from_platform`` for a ``ViewPlatform``) makes the six planes of the camera's view, a figure is tested by
+a sphere of ``radius`` metres at its middle, and ``margin`` metres (3 by default) let it out of the view before it freezes, so a
+figure walking into the picture is already moving. The figures that are due are spread over the frames by a phase each, so figures at
+one rate do not pose in one frame, and figures a long frame left behind are due again a quarter of a period to a period later by that phase, so they stay spread.  ``PoseSchedule(budget=n)`` caps the poses of a frame at ``n``, nearest first, with the figures it
+leaves out nearer to the next frame's choice.
+
+A figure that is not due costs nothing in Python: its clock, its place and its heading are rows of arrays, and only the figures that are
+due are visited, to set the time and weight of their tracks and the place of their node. A node is written only where its place or heading
+differs from what it was last written with. A frozen figure's palette is not written and its pose version does not move, so the pass
+that draws it finds nothing changed (a shadow map holding it is not drawn again for it). The joint matrices a mesh's bounds are
+worked out from are refreshed on the processor when a figure is first posed and then every ``bounds_interval`` seconds (4) it is posed.
+At most ``bounds_budget`` figures (2) are refreshed in one update, the ones that have waited longest first; a figure posed for the
+first time is always refreshed.
+
+On a device the crowds of one ``update`` dispatch their skeleton passes into one frame that is submitted once
+(``gpuskeleton.skeleton_batch``).  On a WebGPU or Vulkan device the crowds whose rigs are laid out alike (figures of
+other builds on one skeleton) are blended, composed and written to the palette by one set of dispatches: each crowd's
+blend is put off to the end of the batch, and one skeleton holding every crowd's clips, rest pose and skins end to end
+runs them together, each figure posed from its own build's rest (``webgpuskeleton._Merged``).  The hero path of
+``oglc-showcase`` poses the figures of about seven builds a frame with one set of dispatches. ``Crowd.update(dt, mode=, members=, bounds=)`` takes the figures to pose, so that a caller that has
+chosen them pays for those and no others.
+
+On a WebGPU or Vulkan device a population holds the blend of all the crowds of one rig layout as one set of tables
+(``crowd.JoinedCrowds``): a row per track with its clip, time and weight, a row per layer and a span of layers per figure. The tables are
+made when a figure joins or the clips a figure plays change, and in a frame the population writes the due figures' clip times and walk
+weights into them as columns and dispatches them once per rig layout, so no figure's mixer is read. A crowd whose tables cannot be joined
+with the others of its layout keeps tables of its own. On OpenGL each crowd has its own tables (``Crowd.play_tables`` and
+``Crowd.pose_tables``). A rider's pedals are an additive layer, so on a WebGPU or Vulkan device its time and weight are columns too, from
+the distance its vehicle has gone; on OpenGL a rider is posed from its mixer. A figure whose bounds are being refreshed is posed from its
+mixer on every API.
+
+Cost
+^^^^
+
+Measured on a Radeon 8060S through Mesa, offscreen at 960 by 540 drawn from half that with temporal upscaling, traced shadows, reflections and
+occlusion, two shadow cascades and bloom: figures of the roster's twelve builds (10,000 triangles each, 57 or 58 joints, 5 or 6 skinned
+meshes), half of them walkers on routes and half playing idle or sitting clips, 90 frames after warm-up, the best of three runs (the card
+was shared, and a run that met another process's work is several times slower). *Update* is ``Population.update`` through the wait for its
+dispatches; *draw* is the CPU time of the frame's draw call, which holds the pass's work for the figures.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Figures
+     - Posed each frame
+     - Update (ms)
+     - Draw, still (ms)
+     - Draw, animated (ms)
+   * - 12, level of detail
+     - 2.9
+     - 1.1
+     - 5.1
+     - 6.3
+   * - 12, all every frame
+     - 12
+     - 2.0
+     - 5.1
+     - 6.9
+   * - 54, level of detail
+     - 11.5
+     - 2.3
+     - 5.5
+     - 11.4
+   * - 54, all every frame
+     - 54
+     - 4.5
+     - 5.5
+     - 12.9
+   * - 150, level of detail
+     - 27.5
+     - 3.6
+     - 5.3
+     - 14.2
+   * - 150, all every frame
+     - 150
+     - 9.3
+     - 5.3
+     - 17.9
+
+The camera looks along a line of figures 4 to 100 metres off. The device's compute passes take 0.05 to 0.3 ms from the last write to the end of the
+frame at every count, so the update is the processor's cost of choosing the figures, setting their tracks and recording their dispatches.
+The level of detail halves the update at 12 figures, and takes a 150-figure crowd's from 9.3 ms to 3.6. The draw column is the pass's: a still
+scene's walk is kept from frame to frame and the frame's draws are recorded once, and a frame in which any palette changes is planned
+again, for the shadow maps that hold the skinned figures and the instanced groups they are drawn in (a group for each mesh of each build: 66 for 54
+figures). That work follows the number of groups and figures, and is the same whether one figure is posed or all of them.
+
+A crowd in a street
+^^^^^^^^^^^^^^^^^^^
+
+``tests/helpers/_crowd_street_harness.py`` measures a population in a lamp-lit street, offscreen, on GL and on Vulkan::
+
+    python tests/helpers/_crowd_street_harness.py vulkan 200 40 size=3840x2160 levels=DIR level_distance=12
+
+The street is 120 metres of lane between two rows of houses with 60 point lamps (two of them, near the camera, cast shadows), a moon
+with cascaded shadows, and the slice settings of the hero town (volumetric fog, weather, bloom, temporal upscaling from half the size,
+screen-space reflections, traced occlusion). The figures are the roster's twelve builds, 60 percent of them walking two lanes and the rest
+idle, with the pose rate of ``AnimationLOD``. The roster is the ``.glb`` files in ``<application data>/OpenGLContext/showcase/figures``,
+which the showcase writes. A machine without that folder gets a synthetic rig of 57 joints and 4096 vertices (``figures=synthetic`` asks for
+it), whose numbered joints have no humanoid skeleton for ``gaitmeasure`` to sample, so its walkers take a fixed stride of 1.3 metres a
+second. The report's ``provenance`` gives ``figures`` (``roster`` or ``synthetic``) and ``stride`` (``measured``, ``fixed`` or ``none``). ``levels=DIR`` gives each build the coarser mesh of the same name in ``DIR``
+(``level_distance`` metres off, 1,000 triangles against 10,000). The report gives the update and the CPU time of the draw, the sustained
+frame time with the wait for the device, the GPU time of the frame, and for GL the CPU time of each stage. ``capture=FILE.npy`` saves the
+last frame, which is how two builds of the engine are compared by what they draw. ``profile=FILE`` writes a ``cProfile`` of the timed frames.
+
+Measured at 3840 by 2160 drawn from half that, on a Radeon 8060S (RADV for Vulkan, radeonsi for GL), 1,000-triangle levels past 12 metres, the
+frame in milliseconds:
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Figures
+     - GL frame
+     - GL stages: shadows, opaque
+     - Vulkan frame
+     - Vulkan GPU
+   * - 0
+     - 5.1
+     - 0.3, 0.8
+     - 4.5
+     - 4.0
+   * - 50
+     - 20.0
+     - 8.6, 7.2
+     - 6.9
+     - 4.4
+   * - 100
+     - 23.5
+     - 11.2, 6.8
+     - 8.2
+     - 4.9
+   * - 200
+     - 35.3
+     - 17.8, 9.6
+     - 12.4
+     - 5.2
+   * - 300
+     - 49.3
+     - 25.6, 12.6
+     - 17.4
+     - 5.5
+   * - 400
+     - 67.0
+     - 35.3, 17.4
+     - 23.4
+     - 5.8
+   * - 1000
+     - 149.0
+     - 85.9, 36.5
+     - 64.9
+     - 7.3
+
+The GPU is not what limits either API at these counts: the GPU time of a frame is under 11 ms at 1,000 figures. The frame is the main thread's.
+On Vulkan each figure past the first hundred costs about 0.045 ms of the main thread, spread over the figure's
+level choice, pose, placement and shadow planning; 60 frames a second holds to about 280 figures. On GL the first figures cost the most: with
+nothing moving the shadow maps of the lamps and the street are kept, and a walking figure makes the casters change each frame, so the maps are
+drawn again. Past that each figure costs 0.13 ms (the instanced draws of a build's meshes into each shadow view and the lit pass), and 60 frames
+a second holds to about 35 figures.
+
+The mesh of 10,000 triangles for every figure costs the GPU about 2 ms more at 200 figures (Vulkan 7.3 ms of GPU time against 5.2, GL 8.6
+against 7.0) and the main thread nothing.
+
+Past a light's radius nothing is lit, so a point light's cube is drawn from the casters inside the radius and is drawn again only
+when one of them moves or changes pose; a crowd far from the lamp leaves its cube as it is.
+
+.. _characters-figure-table:
+
+The Vulkan pass keeps its stored figures as columns, so the per-frame questions of a crowd (which figures were posed, which moved, which
+shadow casters need new bounds) are answered for every figure at once rather than by asking each mesh.  ``SKIN_STATE``
+(``OpenGLContext.scenegraph.skinstate``) holds each skinned mesh's pose count and its computed-on-the-GPU flag in two arrays,
+written by ``set_skin_matrices``, ``skin_from_gpu`` and ``release_skin_palette``; a mesh's ``skin_slot`` is its row.  The static store's
+``figures()`` lists the stored figures with their slots, and the pass compares the pose counts of all of them with the counts it last
+posed from in one array comparison.  The shadow casters of the figures take their world matrices from the store's column and key
+on the bytes of the world and count columns.
+
+Where ``opengl_render_core`` is installed, the corners of every figure's box in the world and the test of each box against each shadow
+frustum run in the native core (``world_corners`` and ``boxes_inside``); both give exactly the numbers of the NumPy code that serves as
+the fallback where the core is absent or ``OPENGLCONTEXT_NATIVE=off``.
+
+Clips made in code
+^^^^^^^^^^^^^^^^^^
+
+``OpenGLContext.character.proclips`` makes clips for what a file's clips do not carry. ``constant_pose(model, name, {bone: quaternion})``
+holds joints at rotations, played over a mask of them at full weight (a hand held to the ear), and ``swing(model, name, {bone: (axis,
+amplitude, phase)}, period)`` is a loop of joints turning about axes, played on an additive layer over the pose beneath (legs pedalling).
+Both register the clip on the model's mixer, where a crowd reads it with the clips of the file. A crowd reads the clips of its first
+figure, so a clip made for one figure is made for every figure of its build.
+
+Riders
+^^^^^^
+
+``population.add_rider(model, node, base=, pedal=, legs=, wheels=, ...)`` seats a figure on a vehicle. The pedals turn once for each
+``metres_a_turn`` of travel and stop when the vehicle does, and each wheel node turns about x by the distance over its radius. With
+``route=`` the vehicle is ridden along it at ``pace``; without one something else moves the node (a ``PositionInterpolator``, say) and the
+speed is read from where the node goes.
 
 .. _characters-demo:
 
@@ -1051,6 +1355,10 @@ setting) deforms the vertices on the CPU instead. The CPU path is the
 reference the shader path is tested against, and it is used on a driver with
 no texture unit free for the palette.
 
+The Vulkan and WebGPU vertex shaders carry a normal by the cofactor of the blended joint matrix's 3 by 3 part, which is its inverse
+transpose up to a scale, so a joint scaled unevenly (stretching a limb along one axis) turns the normal as it turns the surface.
+Tangents are carried by the matrix itself.
+
 Because the shader does the skinning, the vertex arrays of a skinned mesh hold
 the **rest pose** for the life of the context. To get the posed vertices, for
 example to measure a reach or to test a pose, call:
@@ -1079,7 +1387,8 @@ Where the driver has compute shaders (``ARB_compute_shader``, which many GL
 the GPU. Each frame it uploads the pose, 48 bytes per joint, and two
 dispatches write the palettes into the buffer the skinning shader reads.
 Nothing is read back. ``OPENGLCONTEXT_GPU_SKELETON=0`` keeps this work in
-numpy, as happens on a driver without compute shaders. The two results agree
+numpy, as happens on a driver without compute shaders, and for a rig with a joint that is a matrix (a sheared or
+mirrored ``MatrixTransform``), which the pose of translation, rotation and scale cannot carry. The two results agree
 to single precision, which is the precision the palette is stored in.
 
 The **clips** can be sampled on the GPU as well. For a figure playing plain
@@ -1087,15 +1396,20 @@ clips with nothing attached to its joints, the whole pose is computed there
 from the keyframes. The clips are uploaded once, and each frame sends only
 what each figure is playing: a clip, a time and a weight per track, sixteen
 bytes. 250 figures then cost about a millisecond of CPU time together. All
-three glTF interpolation modes are supported, including cubic spline. A
-figure doing more than plain clips (a masked or additive layer, morph weights,
-or an attachment whose transform is read) is blended in numpy instead, with
-the same result, more slowly. ``OPENGLCONTEXT_GPU_BLEND=0`` blends every
-figure in numpy.
+three glTF interpolation modes are supported, including cubic spline, as are
+cross-fades and masked layers. The WebGPU and Vulkan blend also applies
+additive layers; on OpenGL a figure with an additive layer is blended in numpy.
+So is a figure whose clips drive morph weights, with the same result, more
+slowly. ``OPENGLCONTEXT_GPU_BLEND=0`` blends every figure in numpy.
 
-On a WebGPU context (``api='webgpu'``) the same work runs in WGSL compute
-passes (``shaders/pose_blend.wgsl``, ``skeleton_world.wgsl``,
-``skeleton_palette.wgsl``) over the same tables and with the same dispatches,
+A device blends the figures of an update in one pass whatever each is playing, since the blend reads each figure's layers and tracks from tables: the
+figures of a crowd that walk, stand and play a layer of their own are one set of tables, one compute pass and one submission, not one of each for every
+kind of work.  A figure whose joints the scene reads is posed in a set of its own, a crowd that cannot be blended together is asked again after
+``Crowd.TOGETHER_PAUSE`` (30) updates, and an update that refreshes the joint matrices the bounds are made from is posed set by set.
+
+On a WebGPU context (``api='webgpu'``) and a Vulkan one (``api='vulkan'``) the
+same work runs in the device's compute passes (``shaders/slang/pose_blend.slang``,
+``skeleton_world.slang``, ``skeleton_palette.slang``) over the same tables and with the same dispatches,
 and the palettes are written into the device's joint palette, the storage
 buffer the skinned vertex stage reads (:ref:`webgpu-skinning`). A crowd is
 given the context in ``update(dt, mode=context)``, as on GL, and chooses the

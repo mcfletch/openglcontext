@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Collection
 from typing import TYPE_CHECKING, Optional, cast
 
 from OpenGLContext.loaders.resolver import (
@@ -135,7 +136,8 @@ def load_gltf(source: "bytes | bytearray | str | None" = None,
               pointer_time: Optional[float] = None,
               base_dir: Optional[str] = None,
               document: Optional[SharedDocument] = None,
-              pool: Optional[MaterialPool] = None) -> GLTFScene:
+              pool: Optional[MaterialPool] = None,
+              clips: Optional[Collection[str]] = None) -> GLTFScene:
     """Load a glTF/GLB from bytes, a file path, or (with base_url) relative refs.
 
     ``base_dir`` says where a document handed over as *bytes* came from, so its
@@ -152,18 +154,22 @@ def load_gltf(source: "bytes | bytearray | str | None" = None,
     ``pool`` is a :class:`~OpenGLContext.loaders.gltf.pool.MaterialPool` the documents of one dataset are loaded through: a material
     one of them has already named is the same appearance in the next.
 
+    ``clips`` names the animations to build; the keyframes of the others are never read. A library of
+    a hundred clips of which a game plays three loads in the time of the three. ``None`` builds
+    every animation, and a name the document does not have builds nothing.
+
     ``pointer_time`` bakes KHR_animation_pointer channels at that animation time
     (seconds) into the static scene (None => the bind/initial state)."""
     if document is not None:
         return _build_scene(document.gltf, document._resolver(),
-                            pointer_time=pointer_time, pool=pool)
+                            pointer_time=pointer_time, pool=pool, clips=clips)
     if source is None:
         raise TypeError('load_gltf needs a source or a document to build from')
     data, base_dir = _source_bytes(source, max_resource_bytes, base_dir)
     g = _decode_document(data)
     resolver = Resolver(base_url=base_url, base_dir=base_dir,
                          max_resource_bytes=max_resource_bytes)
-    return _build_scene(g, resolver, pointer_time=pointer_time, pool=pool)
+    return _build_scene(g, resolver, pointer_time=pointer_time, pool=pool, clips=clips)
 
 
 def load_gltf_url(url: str, cache_dir: Optional[str] = None,

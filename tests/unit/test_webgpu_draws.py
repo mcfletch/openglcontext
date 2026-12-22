@@ -7,7 +7,7 @@ instance, indirect, several draws, and meshes. A topology WebGPU does not have i
 import numpy as np
 import pytest
 
-from OpenGLContext.backends.webgpu.draws import PassDraws
+from OpenGLContext.backends.common.passdraws import PassDraws
 from OpenGLContext.render.device import (
     BufferUsage, DeviceUnavailable, IndexFormat, PipelineDescription, PrimitiveTopology, SourceProgram,
     TextureFormat, TextureUsage, VertexAttribute, VertexFormat, VertexLayout, VertexStep,
@@ -226,6 +226,15 @@ class TestIndirect:
             bound(pass_, positions, shifted, indices)
             draws.draw_indirect(PrimitiveTopology.TRIANGLE_LIST, indexed=IndexFormat.UINT32, buffer=command)
         assert drawn(device, LAYOUTS, record) == {'upper right'}
+
+    def test_each_command_of_a_multi_draw_is_recorded(self, device, pair):
+        positions, shifted = pair(ALL)
+        commands = device.create_buffer(BufferUsage.INDIRECT, data=np.array([3, 1, 0, 0, 3, 1, 9, 0], dtype=np.uint32))
+
+        def record(draws, pass_):
+            bound(pass_, positions, shifted)
+            draws.multi_draw_indirect(PrimitiveTopology.TRIANGLE_LIST, 2, buffer=commands)
+        assert drawn(device, LAYOUTS, record) == {'lower left', 'upper right'}
 
     def test_an_indirect_draw_names_its_buffer(self, device, pair):
         positions, shifted = pair(TWO)

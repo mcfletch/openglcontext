@@ -518,6 +518,22 @@ timeout = 300
 argv = ["-m", "OpenGLContext.bin.mirrors_demo"]
 
 [[image]]
+id = "demos/fog_demo"
+out = "images/demos/fog_demo.jpg"
+size = [1280, 720]
+licence = "BSD-3-Clause"
+credit = "oglc-fog-demo"
+alt = "A dark hall of red brick and pale half columns with a checkered marble floor, in a warm haze, where a shaft of orange sunlight from a window ends in a bright patch on the floor"
+caption = "<code>oglc-fog-demo</code>: the low sun comes through a window of the hall into a haze, and the glazing bars lay their shadow in the shaft."
+producer = "command"
+cwd = "openglcontext"
+harness = "auto-exit"
+frames = 40
+timeout = 300
+env = { OPENGLCONTEXT_API = "vulkan", OPENGLCONTEXT_RAY_SHADOWS = "1" }
+argv = ["-m", "OpenGLContext.bin.fog_demo"]
+
+[[image]]
 id = "demos/water_demo"
 out = "images/demos/water_demo.jpg"
 size = [1100, 680]

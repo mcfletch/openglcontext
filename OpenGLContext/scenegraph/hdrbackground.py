@@ -15,7 +15,7 @@ geometry, so the background and the objects lit by it share one response.
 import logging
 import os
 import weakref
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 import numpy as np
 from OpenGLContext.render import compat as render_compat
@@ -37,6 +37,9 @@ from OpenGLContext.render.device import (
 from OpenGLContext.scenegraph import bindable
 from OpenGLContext.loaders import background
 from OpenGLContext.render import draws
+
+if TYPE_CHECKING:
+    from OpenGLContext.loaders import panoramasun
 
 
 #: How the panorama is sampled: smooth, wrapping around the horizon and clamped at the poles.
@@ -134,20 +137,38 @@ def _drop_context_resources() -> None:
         compiled._drop_render_data(key, delete=delete)
 
 
-def _free_render_data(render_data: Any) -> None:
-    """Delete the GL objects of one compiled skybox (texture, cube VBOs, VAO).
+class _Skybox(NamedTuple):
+    """The GL objects one context draws a node's sky with."""
+    #: The panorama as it is drawn behind the scene.
+    texture: Any
+    vertices: Any
+    indices: Any
+    #: The program, shared by every node drawing in the context, and its attribute locations.
+    program: Any
+    locations: dict[str, int]
+    vao: Any
+    #: The sky without its sun, which a capture draws, or None without ``sunLight``; and the split it was made from.
+    sky: Any
+    split: Any
+
+
+def _free_render_data(render_data: Optional[_Skybox]) -> None:
+    """Delete the GL objects of one compiled skybox (textures, cube VBOs, VAO).
 
     The program is left alone: it is shared between every node drawing in that
     context. Must run on the GL thread with the owning context current, so a
     decode-thread env change queues its stale data rather than deleting here."""
     if not render_data:
         return
-    tex, vert_vbo, index_vbo, program, locations, vao = render_data
-    try:
-        tex.delete()
-    except Exception as err:
-        log.debug("HDR skybox texture teardown: %s", err)
-    for buffer in (vert_vbo, index_vbo):
+    for texture in (render_data.texture, render_data.sky):
+        if texture is None:
+            continue
+        try:
+            texture.delete()
+        except Exception as err:
+            log.debug("HDR skybox texture teardown: %s", err)
+    vao = render_data.vao
+    for buffer in (render_data.vertices, render_data.indices):
         try:
             buffer.delete()
         except Exception as err:
@@ -163,6 +184,9 @@ class _HDRBackground(object):
 
     url = HDRURLField('url')
     exposure = field.newField('exposure', 'SFFloat', 1, 1.0)
+    #: Take the panorama's sun out of the light it registers (:mod:`OpenGLContext.loaders.panoramasun`): the scene is lit by
+    #: the sky without it, and :meth:`sunLightNode` is the sun as a directional light.
+    sunLight = field.newField('sunLight', 'SFBool', 1, False)
     bound = bindable.bound_field()
 
     # Load-thread / render-thread contract for _equirect and _render_data:
@@ -185,10 +209,49 @@ class _HDRBackground(object):
     # pairs belonging to whichever context is current.
     _stale_render_data: Optional[list[Any]] = None
 
+    # The panorama the sun was looked for in and what was found, None where it had no sun; replaced in one store.
+    _split: Optional[tuple[np.ndarray, Optional['panoramasun.SunSplit']]] = None
+
     @property
     def panorama(self) -> Optional[np.ndarray]:
-        """The decoded ``(H, W, 3)`` linear float32 panorama, or None before it has loaded"""
-        return self._equirect
+        """The ``(H, W, 3)`` linear float32 panorama the scene is lit and reflected by, or None before it has loaded.
+
+        The decoded panorama, or with ``sunLight`` the sky without its sun where it has one.  The sky drawn behind the scene is the
+        decoded panorama either way.
+        """
+        split = self.sunSplit()
+        return self._equirect if split is None else split.sky
+
+    def sunSplit(self) -> Optional['panoramasun.SunSplit']:
+        """The loaded panorama's sun and the sky without it, or None without ``sunLight``, before it loads or where it has no sun"""
+        image = self._equirect
+        if image is None or not self.sunLight:
+            return None
+        found = self._split
+        if found is None or found[0] is not image:
+            from OpenGLContext.loaders import panoramasun
+            found = self._split = (image, panoramasun.split_sun(image))
+        return found[1]
+
+    @property
+    def sun(self) -> Optional['panoramasun.Sun']:
+        """The panorama's sun, or None (:meth:`sunSplit`)"""
+        split = self.sunSplit()
+        return None if split is None else split.sun
+
+    def sunLightNode(self, intensity: float = 1.0, shadows: bool = True) -> Any:
+        """The sun as a ``DirectionalLight``, or None where there is no sun.
+
+        Its intensity is the sun's illuminance times ``intensity``, the scale the image-based light is drawn at
+        (``iblIntensity``), so the sun and the sky keep the share of the light they have in the panorama.  The application adds
+        it to its scene.
+        """
+        sun = self.sun
+        if sun is None:
+            return None
+        from OpenGLContext.scenegraph.basenodes import DirectionalLight
+        return DirectionalLight(direction=tuple(float(-v) for v in sun.direction), color=sun.colour,
+                                intensity=sun.illuminance * float(intensity), shadows=shadows)
 
     # -- loading -----------------------------------------------------------
     def loadBackground(self, url: Any, contexts: Any = ()) -> Any:
@@ -217,6 +280,19 @@ class _HDRBackground(object):
             return self.setImage(image, contexts)
         log.warning("HDR background: no usable url in %s", urls)
 
+    @staticmethod
+    def prepare(image: Any) -> np.ndarray:
+        """The panorama ``image`` as the array :meth:`setImage` installs, with what a Vulkan or WebGPU frame reads of it made ready.
+
+        Safe on any thread: it touches no GL and no scenegraph.  A frame that installs the returned array with :meth:`setImage` then finds the
+        environment light's mip chain and mean radiance made, where it would make them itself on the thread that draws.
+        """
+        from OpenGLContext.passes import webgpuibl
+
+        pixels = np.ascontiguousarray(image, dtype=np.float32)
+        webgpuibl.prepare_panorama(pixels)
+        return pixels
+
     def setImage(self, image: Any, contexts: Any = ()) -> Any:
         """Install a decoded ``(H, W, 3)`` float panorama (or None to clear).
 
@@ -240,7 +316,7 @@ class _HDRBackground(object):
             if stale is None:
                 stale = self._stale_render_data = []
             stale.extend(compiled.items())
-        ibl.set_equirect_env(self._equirect, owner=self)
+        ibl.set_equirect_env(self.panorama, owner=self)
         for c_reference in contexts:
             c = c_reference()
             if c is not None:
@@ -265,7 +341,7 @@ class _HDRBackground(object):
         return compiled
 
     #: Compiled skybox objects, one entry per GL context this node has drawn in.
-    _render_data: dict[Optional[contextresources.ContextKey], tuple] = {}
+    _render_data: dict[Optional[contextresources.ContextKey], _Skybox] = {}
 
     def _drop_render_data(self, key: Optional[contextresources.ContextKey],
                           delete: bool = True) -> None:
@@ -275,22 +351,20 @@ class _HDRBackground(object):
         if compiled is not None and delete:
             _free_render_data(compiled)
 
-    def compile(self, mode: Any = None) -> Optional[tuple[Any, ...]]:
-        """Build (once) the float panorama texture + cube VBOs + VAO for the skybox."""
+    def compile(self, mode: Any = None) -> Optional[_Skybox]:
+        """Build (once) the float panorama texture + cube VBOs + VAO for the skybox, and with ``sunLight`` a texture of the sky without
+        its sun, which a capture draws."""
         if self._equirect is None:
             return None
-        arr = self._equirect
-        h, w = arr.shape[0], arr.shape[1]
-        tex = resources.new_texture()
-        self._upload_panorama(tex, arr, w, h)
-        tex.set_sampling(PANORAMA_SAMPLING)
-        tex.unbind()
+        tex = self._panorama_texture(self._equirect)
+        split = self.sunSplit()
+        sky_tex = None if split is None else self._panorama_texture(split.sky)
 
         vert_vbo = resources.array_buffer(_CUBE_VERTICES)
         index_vbo = resources.array_buffer(_CUBE_INDICES, BufferUsage.INDEX)
         vao = resources.create_vertex_array()
         program, locations = self._compile_shader()
-        compiled = (tex, vert_vbo, index_vbo, program, locations, vao)
+        compiled = _Skybox(tex, vert_vbo, index_vbo, program, locations, vao, sky_tex, split)
         if type(self)._render_data is self._render_data:
             # First compile for this node: give it a mapping of its own rather
             # than writing into the class's empty default.
@@ -298,6 +372,14 @@ class _HDRBackground(object):
         self._render_data[contextresources.context_key()] = compiled
         _compiled_nodes.add(self)
         return compiled
+
+    def _panorama_texture(self, panorama: np.ndarray) -> Any:
+        """A texture of the ``(H, W, 3)`` linear ``panorama``, sampled as the sky is."""
+        tex = resources.new_texture()
+        self._upload_panorama(tex, np.ascontiguousarray(panorama, dtype=np.float32), panorama.shape[1], panorama.shape[0])
+        tex.set_sampling(PANORAMA_SAMPLING)
+        tex.unbind()
+        return tex
 
     def _upload_panorama(self, tex: Any, arr: np.ndarray, w: int, h: int) -> None:
         """Upload the panorama to the 2D texture ``tex``, float if the GPU supports it.
@@ -346,11 +428,22 @@ class _HDRBackground(object):
         self._drain_stale_render_data()   # free GL objects a prior env change queued
         if self._equirect is None:
             return 0
-        render_data = (self._render_data.get(contextresources.context_key())
-                       or self.compile(mode))
+        key = contextresources.context_key()
+        render_data = self._render_data.get(key)
+        if render_data is not None and render_data.split is not self.sunSplit():
+            # ``sunLight`` was set since the sky was made.
+            self._drop_render_data(key)
+            render_data = None
+        if render_data is None:
+            render_data = self.compile(mode)
         if render_data is None:
             return 0
-        tex, vert_vbo, index_vbo, program, locations, vao = render_data
+        tex, vert_vbo, index_vbo, program, locations, vao = render_data[:6]
+        # A capture holds the light of surfaces (ZonesMixin.capturingLight): linear radiance, and the sky without a sun that lights
+        # them as a directional light.
+        capturing = bool(getattr(mode, 'capturingLight', False))
+        if capturing and render_data.sky is not None:
+            tex = render_data.sky
 
         if clear:
             render_targets.clear(color=(0.0, 0.0, 0.0, 1.0), depth=1.0, stencil=0)
@@ -373,7 +466,7 @@ class _HDRBackground(object):
         sky = uniforms.shared_blocks().state(blocks.SKY)
         sky.set('mvpMatrix', mvp)
         sky.set('skyExposure', float(self._effective_exposure(mode)) * shown.exposure)
-        sky.set('hdrOutput', 1 if getattr(mode, '_bloom_active', False) else 0)
+        sky.set('hdrOutput', 1 if capturing or getattr(mode, '_bloom_active', False) else 0)
         sky.commit()
 
         vao.attribute(locations['aPosition'], vert_vbo, VertexFormat.FLOAT32X3)
@@ -425,6 +518,9 @@ class HDRBackground(_HDRBackground, binding.Bindable, nodetypes.Background, node
             OpenEXR ``.exr`` panorama (the latter with ``OpenGLContext[exr]``);
             the first that decodes is used. Loaded asynchronously and cached.
         exposure -- SFFloat multiplier on the sky's brightness (default 1.0).
+        sunLight -- SFBool: the panorama's sun is taken out of the light it
+            registers, and :meth:`sunLightNode` answers it as a directional
+            light (default FALSE).
         set_bind, isBound, bindTime -- X3D's binding (:mod:`vrml.x3d.binding`):
             the background on top of its scene's stack is the one drawn.
 

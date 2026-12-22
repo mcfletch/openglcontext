@@ -25,9 +25,9 @@ class TestTheDefinition:
         finally:
             renderoptions.reset_env_cache()
 
-    def test_an_unknown_api_names_all_three(self):
-        with pytest.raises(ValueError, match='gl, gles, webgpu'):
-            Context.resolveDefinition(api='vulkan')
+    def test_an_unknown_api_names_the_registered_ones(self):
+        with pytest.raises(ValueError, match='gl, gles, webgpu, vulkan'):
+            Context.resolveDefinition(api='metal')
 
 
 class TestWhatItCombinesWith:
@@ -36,6 +36,7 @@ class TestWhatItCombinesWith:
         assert Context.chooseWindowSystem(Context.resolveDefinition(api='webgpu')) == 'webgpu'
 
     def test_it_replaces_an_offscreen_default_a_context_class_pinned(self):
+        pytest.importorskip('OpenGL.EGL', reason='PyOpenGL has no EGL library to bind to on this platform', exc_type=ImportError)
         from OpenGLContext.eglcontext import EGLContext
 
         definition = EGLContext.resolveDefinition(api='webgpu')

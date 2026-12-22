@@ -143,6 +143,29 @@ class TestPrecision:
         )
         assert out.index('   comment */') < out.index('precision highp float;')
 
+    def test_a_declaration_in_a_branch_that_is_not_taken_does_not_hold_the_defaults(self):
+        text = ('#version 330 core\n#define SOLID 0\n#if SOLID\nuniform float amount;\n#endif\n'
+                'in vec4 p;\n')
+        out = lines(ShaderDialect.for_device(device('OpenGL ES 3.2')).translate(text))
+        assert out.index('precision highp float;') < out.index('#if SOLID')
+
+    def test_the_numbers_after_defaults_put_before_a_branch_are_the_authors(self):
+        text = '#version 330 core\n#if 0\nuniform float amount;\n#endif\nin vec4 p;\n'
+        out = lines(ShaderDialect.for_device(device('OpenGL ES 3.2')).translate(text))
+        number = int(out[out.index('#if 0') - 1].split()[1])
+        assert number == 2
+
+    def test_a_branch_that_asks_for_an_extension_keeps_the_defaults_inside_it(self):
+        text = ('#version 330 core\n#ifdef WITH_IT\n#extension GL_OES_foo : enable\n'
+                'uniform float amount;\n#endif\n')
+        out = lines(ShaderDialect.for_device(device('OpenGL ES 3.2')).translate(text))
+        assert out.index('#extension GL_OES_foo : enable') < out.index('precision highp float;')
+
+    def test_the_defaults_come_before_a_branch_that_closes_before_the_first_declaration_too(self):
+        text = '#version 330 core\n#ifndef A\n#define A 1\n#endif\nin vec4 p;\n'
+        out = lines(ShaderDialect.for_device(device('OpenGL ES 3.2')).translate(text))
+        assert out.index('#endif') < out.index('precision highp float;') < out.index('in vec4 p;')
+
     def test_the_precision_is_chosen_by_the_dialect(self):
         dialect = ShaderDialect.for_device(device('OpenGL ES 3.2'), precision='mediump')
         assert 'precision mediump float;' in dialect.translate(FRAGMENT)

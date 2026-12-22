@@ -32,6 +32,8 @@ Two measures:
     The number the work returns: how many objects it touched, how many
     records it built. A count is the same on every machine, so it needs no
     marker, and is the better measure where the work can report one.
+    :func:`python_calls` counts the Python functions a piece of work calls,
+    which any work can report.
 
 Linear work at ``factor`` 4 costs about 4 times as much; work that does not
 depend on the scene's size costs about the same; work that grows as the
@@ -40,12 +42,15 @@ should have and the next one up, with room for the noise a clock has.
 """
 from __future__ import annotations
 
+import gc
+import sys
 import time
 from dataclasses import dataclass
+import collections
 from collections.abc import Callable
 from typing import Any, Literal
 
-__all__ = ['Scaling', 'ScalingExceeded', 'check_scaling', 'measure_scaling']
+__all__ = ['Scaling', 'ScalingExceeded', 'check_scaling', 'measure_scaling', 'python_call_sites', 'python_calls', 'IMPORT_SYSTEM']
 
 Measure = Literal['time', 'count']
 
@@ -79,6 +84,53 @@ class Scaling:
         return ('%d objects cost %.6g%s and %d cost %.6g%s: %.2f times as much'
                 % (self.sizes[0], self.costs[0], unit, self.sizes[1],
                    self.costs[1], unit, self.ratio))
+
+
+#: Where the import machinery runs Python: importlib's own frames, and the hook PySide6 puts on every ``import``
+#: statement of a program that holds it.  The calls made there are the program's, not the work's.
+IMPORT_SYSTEM = ('<frozen importlib', 'shibokensupport')
+
+
+def python_calls(work: Callable[[], Any], *, c_calls: bool = False) -> int:
+    """How many functions ``work`` calls: Python functions, and functions written in C where ``c_calls`` asks.
+
+    The total of :func:`python_call_sites`, with the same calls left out.
+    """
+    return sum(python_call_sites(work, c_calls=c_calls).values())
+
+
+def python_call_sites(work: Callable[[], Any], *, c_calls: bool = False) -> collections.Counter[str]:
+    """How many times ``work`` calls each function, by ``file:name`` (a function written in C by its name, where ``c_calls`` asks).
+
+    The import machinery's calls (:data:`IMPORT_SYSTEM`) are not counted, so the count is the same whatever the process
+    imported before.  Nor are the calls a garbage collection makes while the work runs: the finalizers of objects that
+    anything before the work left in a cycle.
+    """
+    sites: collections.Counter[str] = collections.Counter()
+    collecting = False
+    events = ('call', 'c_call') if c_calls else ('call',)
+
+    def counting(frame: Any, event: str, argument: Any) -> None:
+        code = frame.f_code
+        if event not in events or collecting or code is collection.__code__ or code.co_filename.startswith(IMPORT_SYSTEM):
+            return
+        if event == 'call':
+            sites['%s:%s' % (code.co_filename, code.co_qualname)] += 1
+        else:
+            sites[getattr(argument, '__qualname__', repr(argument))] += 1
+
+    def collection(phase: str, _info: dict[str, int]) -> None:
+        nonlocal collecting
+        collecting = phase == 'start'
+
+    gc.callbacks.append(collection)
+    sys.setprofile(counting)
+    try:
+        work()
+    finally:
+        sys.setprofile(None)
+        gc.callbacks.remove(collection)
+    return sites
 
 
 def _counts(works: list[Callable[[], Any]]) -> list[float]:

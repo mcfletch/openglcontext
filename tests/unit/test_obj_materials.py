@@ -201,6 +201,8 @@ class TestTextures:
 
     def test_a_name_in_the_wrong_case_finds_the_file(self, model: str, tmp_path: Path) -> None:
         png(tmp_path / 'Maps' / 'Brick.PNG')
+        if (tmp_path / 'maps' / 'brick.png').exists():
+            pytest.skip('this file system ignores case, so the name as written finds the file')
         material = physical(build(model, 'newmtl m\nmap_Kd maps/brick.png\n'))
         assert material.baseTexture.url[0].endswith('Maps/Brick.PNG')
 

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import time
 from types import MappingProxyType
 from collections.abc import Hashable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Optional
@@ -30,6 +31,7 @@ from vrml.x3d import nodes as x3dnodes
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes.disposal import PassResources, let_go
+from OpenGLContext.passes.lightchoice import GROUP_SHIFT
 from OpenGLContext.passes import lightscope
 from OpenGLContext.render import state as render_state
 from OpenGLContext.passes.zonelayers import (
@@ -50,6 +52,10 @@ __all__ = ['ENVIRONMENT_SCOPE_BIT', 'ZonesMixin']
 #: The bit of the lit program's ``lightsOff`` set for a draw outside a scoped
 #: EnvironmentLight's group (``ENVIRONMENT_SCOPE_BIT`` in pbr.frag).
 ENVIRONMENT_SCOPE_BIT = 24
+
+
+#: How many sets of hidden nodes have their path masks kept.
+ZONE_MASKS = 8
 
 
 class _ObjectZones:
@@ -131,9 +137,7 @@ class ZonesMixin(PassResources):
         matrix: Any
         _reflection_lookups: Mapping[Any, Any]
         _shadow_fit: Optional[tuple[np.ndarray, float]]
-        @property
-        def _directional_memo(self) -> dict[Any, Any]: ...
-
+        def captureShadowMaps(self) -> contextlib.AbstractContextManager[None]: ...
         def renderFrameShadows(self, frames: Sequence[Any], active: Any) -> None: ...
         def shadowFrames(self, frames: Sequence[Any]) -> list[Any]: ...
         def applyViewFrame(self, frame: Any, gl: bool = True) -> None: ...
@@ -188,8 +192,24 @@ class ZonesMixin(PassResources):
     _probeTarget: Optional[CaptureTarget] = None
     _probeAtlas: Any = None
     _probeRequests: Optional[list[Any]] = None
+    #: The seconds the last frame's capture draws took each, until a grid's updater takes it.
+    _probeServeCost: Optional[float] = None
     #: The zone whose probe is being drawn, while it is.
     _zoneCapturing: Any = None
+    #: True while a capture draws the scene's background: what a capture holds is the light surfaces are lit and reflected by, so a
+    #: sky is drawn in linear radiance, and without the sun the scene is lit by as a directional light.
+    capturingLight: bool = False
+    #: Whether the frame's own shadow maps are drawn after the captures being drawn now (:meth:`shadowsAround`).
+    _frameShadowsPending: bool = False
+    #: The glow cut-off of the captures being drawn (:meth:`~OpenGLContext.passes.pbrpass.PBRShaderProgram.set_glow_cutoff`): a probe
+    #: grid's with ``emissiveLights`` on, 0 for every other.
+    captureGlowCutoff: float = 0.0
+
+    def applyCaptureGlow(self, shader: Any, capturing: bool = True) -> None:
+        """Tell ``shader`` the glow cut-off of the capture being drawn, or 0 where ``capturing`` is False and the frame is drawn"""
+        setter = getattr(shader, 'set_glow_cutoff', None)
+        if setter is not None:
+            setter(self.captureGlowCutoff if capturing else 0.0)
     _zoneLighting: Any = None
     _probeLost = 0
     #: Image-based lights given a layer and not yet uploaded into it.
@@ -233,6 +253,7 @@ class ZonesMixin(PassResources):
         let_go(self, '_probeTarget')
         let_go(self, '_probeAtlas')
         self._probeRequests = None
+        self._zoneMasks = self._zoneLevels = None
         super().disposeResources()
 
     # -- once a frame --------------------------------------------------------
@@ -333,7 +354,7 @@ class ZonesMixin(PassResources):
         if any(kept is not None and len(kept) > self.KEPT_LIMIT
                for kept in (self._zoneObjects, self._zoneGroups)):
             self._forgetObjects()
-        bound = tuple(self.boundLights)
+        bound = tuple(self.boundLights) + tuple(getattr(self, 'lightGroups', ()))
         if not _same(bound, self._boundLightsSeen):
             # Which light is in which slot decides the mask and nothing else,
             # so the objects keep their zones and only remake their masks.
@@ -371,8 +392,7 @@ class ZonesMixin(PassResources):
             held = objects[id(path)]
         if held.slots != self._slotVersion:
             held.slots = self._slotVersion
-            held.mask = (zonelayers.light_mask(held.lights, self.boundLights,
-                                               self._controlledLights)
+            held.mask = (self._lightMask(held.lights)
                          if self._controlledLights or self._lightZones else 0)
         if held.reach is not None and held.reach.limited:
             cell = self._zoneCell
@@ -391,6 +411,16 @@ class ZonesMixin(PassResources):
                 held.pack = zonelayers.pack_reach(held.reach, layers)
             held.version = self._probeVersion
         return held.pack, held.mask
+
+    def _lightMask(self, decision: tuple[frozenset[Any], bool]) -> int:
+        """The lights `decision` switches off: a bit a slot, and from
+        :data:`~OpenGLContext.passes.lightchoice.GROUP_SHIFT` up a bit for each
+        group of the lights listed by cell"""
+        mask = zonelayers.light_mask(decision, self.boundLights, self._controlledLights)
+        groups = getattr(self, 'lightGroups', ())
+        if groups:
+            mask |= zonelayers.light_mask(decision, groups, self._controlledLights) << GROUP_SHIFT
+        return mask
 
     def _current(self, held: Optional['_ObjectZones'], tmatrix: Any, bvolume: Any) -> bool:
         """Whether ``held`` still answers for an object placed by ``tmatrix``, bounded by ``bvolume``.
@@ -483,8 +513,7 @@ class ZonesMixin(PassResources):
             held = _ObjectZones(path, matrix, bounds, self._zoneEpoch, cell, kept, found)
             if lit:
                 held.lights = zonelayers.light_decision(lighting[index])
-                held.mask = zonelayers.light_mask(held.lights, self.boundLights,
-                                                  self._controlledLights)
+                held.mask = self._lightMask(held.lights)
             held.slots = self._slotVersion
             if bounded[index]:
                 x, y, z = centres[index].tolist()
@@ -560,6 +589,11 @@ class ZonesMixin(PassResources):
         if not self._zones:
             self._applyLightsOff(shader, scope, program)
             return
+        pack, mask = self._zonesOf(path, tmatrix, bvolume)
+        self._applyZoneState(shader, pack, mask | scope, program)
+
+    def _zonesOf(self, path: Any, tmatrix: Any, bvolume: Any) -> tuple[Optional[ZonePack], int]:
+        """The pack of the zones reaching an object and the lights it is outside the scope of, for a pass that has zones"""
         objects = self._zoneObjects
         held = None
         if objects is not None:
@@ -573,10 +607,16 @@ class ZonesMixin(PassResources):
                          and held.cell != self._zoneCell)):
             # The common case -- an object that has not moved since its zones
             # were packed -- in as few steps as it can be.
-            pack, mask = held.pack, held.mask
-        else:
-            pack, mask = self.zoneState(path, tmatrix, bvolume)
-        self._applyZoneState(shader, pack, mask | scope, program)
+            return held.pack, held.mask
+        return self.zoneState(path, tmatrix, bvolume)
+
+    def zoneKey(self, path: Any, tmatrix: Any, bvolume: Any) -> Hashable:
+        """What :meth:`applyZones` would hand the program for an object: equal for two objects given the same zones and lights off"""
+        scope = self.lightScopes.mask(path)
+        if not self._zones:
+            return scope
+        pack, mask = self._zonesOf(path, tmatrix, bvolume)
+        return (None if pack is None else pack.key, mask | scope)
 
     def applyZonesToGroup(self, shader: Any, members: Sequence[Any],
                           program: Any = None, *, key: Hashable) -> None:
@@ -601,16 +641,25 @@ class ZonesMixin(PassResources):
         if clip is not None:
             clip(shader, None, None)
         if not self._zones:
-            scope = 0
-            if self.lightScopes:
-                for record in members:
-                    scope |= self.lightScopes.mask(record[4])
-            self._applyLightsOff(shader, scope, program)
+            self._applyLightsOff(shader, self._groupScope(members), program)
             return
         if len(members) == 1:
             record = members[0]
             self.applyZones(shader, record[4], record[2], record[3], program)
             return
+        pack, mask = self._groupZoneState(members, key)
+        self._applyZoneState(shader, pack, mask, program)
+
+    def _groupScope(self, members: Sequence[Any]) -> int:
+        """The lights that are off for the shapes of an instanced group: the scoped lights none of its members is inside the scope of"""
+        scope = 0
+        if self.lightScopes:
+            for record in members:
+                scope |= self.lightScopes.mask(record[4])
+        return scope
+
+    def _groupZoneState(self, members: Sequence[Any], key: Hashable) -> tuple[Optional[ZonePack], int]:
+        """The zone pack and the lights off for an instanced group of two or more members, from the box round all of them"""
         groups = self._zoneGroups
         if groups is None:
             groups = self._zoneGroups = {}
@@ -627,8 +676,17 @@ class ZonesMixin(PassResources):
             held = (matrices, bounds, _GroupBox(low, high), np.identity(4))
             groups[key] = held
         _matrices, _bounds, box, where = held
-        pack, mask = self.zoneState(box, where, box)
-        self._applyZoneState(shader, pack, mask, program)
+        return self.zoneState(box, where, box)
+
+    def groupZoneKey(self, members: Sequence[Any], key: Hashable) -> Hashable:
+        """What :meth:`applyZonesToGroup` hands the program for an instanced group: equal for two groups given the same zones and lights off"""
+        if not self._zones:
+            return self._groupScope(members)
+        if len(members) == 1:
+            record = members[0]
+            return self.zoneKey(record[4], record[2], record[3])
+        pack, mask = self._groupZoneState(members, key)
+        return (None if pack is None else pack.key, mask)
 
     def _applyZoneState(self, shader: Any, pack: Optional[ZonePack], mask: int,
                         program: Any) -> None:
@@ -662,6 +720,14 @@ class ZonesMixin(PassResources):
                      'the camera, chosen again as it moves', message)
 
     # -- probes --------------------------------------------------------------
+    def environmentZonesHaveProbes(self) -> bool:
+        """Whether a zone of the frame lights from a probe of its own: an image-based light or a capture"""
+        for placed in self._environmentZones:
+            setting = placed.setting(ENVIRONMENT)
+            if isinstance(getattr(setting, 'light', None), ImageBasedLight) or bool(getattr(setting, 'capture', False)):
+                return True
+        return False
+
     def zoneProbeLayer(self, zone: PlacedZone) -> float:
         """Which probe layer ``zone``'s environment reads this frame.
 
@@ -845,17 +911,22 @@ class ZonesMixin(PassResources):
             renderoptions.env_number_once('OPENGLCONTEXT_ZONE_CAPTURE_FACES',
                                           FACES_PER_FRAME, integer=True)))))
 
-    def requestMirrorProbe(self, centre: Sequence[float], size: int = 256, depth: bool = False) -> Any:
+    def requestMirrorProbe(self, centre: Sequence[float], size: int = 256, depth: bool = False, faces_per_serve: int = 6,
+                           glow_cutoff: float = 0.0) -> Any:
         """Ask for a capture of the scene from ``centre``, in the world, as the six faces of a probe.
 
         Returns a :class:`~OpenGLContext.passes.mirrorprobecapture.ProbeRequest`, answered by the
         frame that draws it, which is the next one: its ``faces`` are the ``(6, size, size, 3)`` array
         of linear radiance, or None while it is waiting; ``failed`` is True where drawing raised. With
         ``depth`` the request's ``depth`` is each face's depth as well
-        (:class:`~OpenGLContext.passes.zoneprobes.DepthCapture`).
+        (:class:`~OpenGLContext.passes.zoneprobes.DepthCapture`). A request with ``depth`` is drawn ``faces_per_serve`` faces
+        to a frame, so a capture is spread over the frames the budget of a frame holds. Where ``glow_cutoff`` is above 0, a material
+        whose emissive colour times its strength reaches it in a channel is drawn without its glow (a probe grid's capture with
+        ``emissiveLights`` on).
         """
         from OpenGLContext.passes.mirrorprobecapture import ProbeRequest
-        request = ProbeRequest((float(centre[0]), float(centre[1]), float(centre[2])), int(size), wants_depth=bool(depth))
+        request = ProbeRequest((float(centre[0]), float(centre[1]), float(centre[2])), int(size), wants_depth=bool(depth),
+                               faces_per_serve=int(faces_per_serve), glow_cutoff=float(glow_cutoff))
         if self._probeRequests is None:
             self._probeRequests = []
         self._probeRequests.append(request)
@@ -877,8 +948,12 @@ class ZonesMixin(PassResources):
         self.updateProbeGrids(frames)
         if self._probeRequests:
             from OpenGLContext.passes import mirrorprobecapture
-            mirrorprobecapture.serve(self, self._probeRequests, frames, lighting, self.probeGridCaptureLimit())
+            served = mirrorprobecapture.serve(self, self._probeRequests, frames, lighting, self.probeGridCaptureLimit())
             self._probeRequests[:] = [request for request in self._probeRequests if not request.settled]
+            finished = [request.seconds for request in served if request.settled]
+            if finished:
+                # a capture drawn over several frames costs the sum of them
+                self._probeServeCost = sum(finished) / len(finished)
         probe = getattr(self, '_ibl_probe', None)
         signature = (None if lighting is None else lighting[0], probe,
                      None if probe is None else (probe.arrayed, probe.ready))
@@ -1011,7 +1086,10 @@ class ZonesMixin(PassResources):
 
         A frame's cascades are fitted to one camera's view, and a cube capture looks every way from a point the
         camera was moved to, so a surface behind the camera or beside it would take the sun with no shadow. Inside the
-        block the cascades are nested cubes about the mean of ``centres``, out to the farthest caster.
+        block the cascades are nested cubes about the mean of ``centres``, out to the farthest caster, drawn into the
+        captures' own depth array (:meth:`~OpenGLContext.passes.shadowmixin.ShadowMapMixin.captureShadowMaps`), so the
+        frame's maps are left as they are. Where the frame's own maps are still to be drawn (``_frameShadowsPending``),
+        they are not drawn here as the block ends.
         """
         if not getattr(self, 'use_shadows', False):
             yield
@@ -1019,18 +1097,22 @@ class ZonesMixin(PassResources):
         points = np.asarray(centres, dtype='d').reshape(-1, 3)
         middle = points.mean(axis=0)
         self._shadow_fit = (middle, float(np.linalg.norm(points - middle, axis=1).max()))
-        self._directional_memo.clear()
         try:
-            self.renderFrameShadows(self.shadowFrames(frames), self.activeFrame)
-            yield
+            with self.captureShadowMaps():
+                self.renderFrameShadows(self.shadowFrames(frames), self.activeFrame)
+                yield
         finally:
             self._shadow_fit = None
-            self._directional_memo.clear()
-            self.renderFrameShadows(self.shadowFrames(frames), self.activeFrame)
+            if not self._frameShadowsPending:
+                self.renderFrameShadows(self.shadowFrames(frames), self.activeFrame)
 
     def drawCubeFaces(self, target: CaptureTarget, centre: Any, faces: Sequence[int],
                       frames: Sequence[Any], lighting: Any, whole: bool,
-                      zone: Any = None, depth: Any = None) -> bool:
+                      zone: Any = None, depth: Any = None, shadows: bool = True) -> bool:
+        """:meth:`_drawCubeFaces` with the directional shadows fitted about ``centre``, or with those in force where
+        ``shadows`` is False: a caller drawing several cubes in one :meth:`shadowsAround` of all their centres."""
+        if not shadows:
+            return self._drawCubeFaces(target, centre, faces, frames, lighting, whole, zone, depth)
         with self.shadowsAround([centre], frames):
             return self._drawCubeFaces(target, centre, faces, frames, lighting, whole, zone, depth)
 
@@ -1086,6 +1168,7 @@ class ZonesMixin(PassResources):
                 self.setupViewLighting(view, lighting, fitted=False)
                 shader.use(lit=True)
                 shader.set_hdr_output(True)
+                self.applyCaptureGlow(shader)
                 PBRMesh.reset_draw_state(self)
                 self.shaderRenderOpaque(records, None)
                 if depth is not None:
@@ -1096,6 +1179,7 @@ class ZonesMixin(PassResources):
             PBRMesh.reset_draw_state(self)
             shader.use(lit=True)
             shader.set_hdr_output(bool(getattr(self, '_bloom_active', False)))
+            self.applyCaptureGlow(shader, False)
             self._zoneCapturing = None
             self._probeVersion += 1
             self._reflection_lookups = lookups if lookups is not None else {}
@@ -1105,19 +1189,23 @@ class ZonesMixin(PassResources):
         return True
 
     def drawCubeBatch(self, centres: Sequence[Any], size: int, frames: Sequence[Any],
-                      lighting: Any) -> Optional[np.ndarray]:
+                      lighting: Any, depths: Optional[Sequence[Any]] = None, faces: Sequence[int] = range(6)) -> Optional[np.ndarray]:
+        """:meth:`_drawCubeBatch` with the directional shadows fitted about ``centres`` (:meth:`shadowsAround`)"""
         with self.shadowsAround(centres, frames):
-            return self._drawCubeBatch(centres, size, frames, lighting)
+            return self._drawCubeBatch(centres, size, frames, lighting, depths, faces)
 
     def _drawCubeBatch(self, centres: Sequence[Any], size: int, frames: Sequence[Any],
-                       lighting: Any) -> Optional[np.ndarray]:
-        """The scene seen from each of ``centres``, drawn many faces to a submission: ``(N, 6, size, size, 3)`` radiance.
+                       lighting: Any, depths: Optional[Sequence[Any]] = None, faces: Sequence[int] = range(6)) -> Optional[np.ndarray]:
+        """The scene seen from each of ``centres``, drawn many faces to a submission: ``(N, len(faces), size, size, 3)`` radiance, the cube's six where ``faces`` is not narrowed.
 
         The faces are views of one shared submission (:meth:`renderShared`), each in a tile of an atlas,
         as many to a submission as the driver has viewports, so the scene is walked once for sixteen faces
         where :meth:`drawCubeFaces` walks it for each. The radiance is as the pass writes it, the
-        camera's exposure not divided out. None where nothing could be drawn or the driver cannot share a
-        submission across views; the caller then draws a cube at a time.
+        camera's exposure not divided out. ``depths``, where given, holds one entry for each centre: a
+        :class:`~OpenGLContext.passes.zoneprobes.DepthCapture` given the planes of the projection and each
+        face's depth, read from its tile, or None for a centre that wants none; the depth of a ``faces`` that begins at
+        face 0 replaces what the capture held and any other ``faces`` adds to it. None where nothing could be
+        drawn or the driver cannot share a submission across views; the caller then draws a cube at a time.
         """
         from OpenGLContext import frustum as frustummodule
         from OpenGLContext.multiview.strategy import MultiviewCapabilities, ViewFrame
@@ -1139,8 +1227,14 @@ class ZonesMixin(PassResources):
         gathered = self.frameGather()
         near, far = self._captureDepth(template)
         projection = shadowmath.cube_projection(near, far)
-        jobs = [(index, face) for index in range(len(centres)) for face in range(6)]
-        out = np.zeros((len(centres), 6, size, size, 3), dtype=np.float32)
+        wanted = list(depths) if depths is not None else [None] * len(centres)
+        for depth in wanted:
+            if depth is not None:
+                depth.near, depth.far = float(near), float(far)
+                if faces[0] == 0:
+                    depth.faces.clear()
+        jobs = [(index, place, face) for index in range(len(centres)) for place, face in enumerate(faces)]
+        out = np.zeros((len(centres), len(faces), size, size, 3), dtype=np.float32)
         active = self.activeFrame
         lookups = getattr(self, '_reflection_lookups', None)
         try:
@@ -1152,7 +1246,7 @@ class ZonesMixin(PassResources):
             for start in range(0, len(jobs), limit):
                 part = jobs[start:start + limit]
                 batch = []
-                for slot, (index, face) in enumerate(part):
+                for slot, (index, _place, face) in enumerate(part):
                     view = shadowmath.cube_face_view(centres[index], face)
                     modelproj = np.dot(view, projection)
                     rect = ((slot % columns) * size, (slot // columns) * size, size, size)
@@ -1166,13 +1260,19 @@ class ZonesMixin(PassResources):
                 if not self._drawCubeViews(atlas, batch, lighting, template):
                     return None
                 image = np.asarray(atlas.texture.read(0, floats=True), dtype=np.float32)[..., :3]
-                for slot, (index, face) in enumerate(part):
+                distances = (atlas.target.read_depth(0, 0, *atlas.size)
+                             if any(wanted[index] is not None for index, _place, _face in part) else None)
+                for slot, (index, place, _face) in enumerate(part):
                     x, y = (slot % columns) * size, (slot // columns) * size
-                    out[index, face] = image[y:y + size, x:x + size]
+                    out[index, place] = image[y:y + size, x:x + size]
+                    depth = wanted[index]
+                    if depth is not None and distances is not None:
+                        depth.faces.append(distances[y:y + size, x:x + size].copy())
         finally:
             PBRMesh.reset_draw_state(self)
             shader.use(lit=True)
             shader.set_hdr_output(bool(getattr(self, '_bloom_active', False)))
+            self.applyCaptureGlow(shader, False)
             self._probeVersion += 1
             self._reflection_lookups = lookups if lookups is not None else {}
             self.clearPlanarReflection()
@@ -1250,6 +1350,7 @@ class ZonesMixin(PassResources):
                 self.setupViewLighting(frame.modelView, lighting, fitted=False)
                 shader.use(lit=True)
                 shader.set_hdr_output(True)
+                self.applyCaptureGlow(shader)
                 PBRMesh.reset_draw_state(self)
                 self.shaderRenderOpaque(records, None)
             completed = True
@@ -1279,14 +1380,22 @@ class ZonesMixin(PassResources):
         self.matrix = np.dot(rotation,
                              path.transformMatrix(translate=0, scale=0, rotate=1))
         background = path[-1]
-        if hasattr(background, 'RenderShader'):
-            background.RenderShader(mode=self, clear=True)
-        else:
-            background.Render(mode=self, clear=True)
+        self.capturingLight = True
+        try:
+            if hasattr(background, 'RenderShader'):
+                background.RenderShader(mode=self, clear=True)
+            else:
+                background.Render(mode=self, clear=True)
+        finally:
+            self.capturingLight = False
 
     # -- what the camera sees ------------------------------------------------
     #: The nodes zones hide from the view being culled.
     _zoneHidden: frozenset[Any] = frozenset()
+    #: :meth:`zoneShown`'s masks, by the hidden set each was made for: the walk's nodes and a bool for each path.
+    _zoneMasks: Optional[dict[frozenset[Any], tuple[Any, np.ndarray]]] = None
+    #: :meth:`zoneShownLevels`' last answer, with the path generation and hidden set it was made for.
+    _zoneLevels: Optional[tuple[tuple[int, frozenset[Any]], list[Any]]] = None
 
     def zoneHiddenAt(self, point: Optional[Any]) -> frozenset[Any]:
         """The nodes the zones hide from a camera at ``point``.
@@ -1300,12 +1409,37 @@ class ZonesMixin(PassResources):
             return frozenset()
         return zonelayers.hidden_nodes(self._zones, lambda: self.zoneWeightsAt(point))
 
-    def zoneVisible(self, path: Any) -> bool:
-        """Whether no node of ``path`` is hidden from the view being culled."""
+    def zoneShown(self, gathered: Any) -> Optional[np.ndarray]:
+        """A bool for each path of ``gathered``, False where a hidden node is on it, or None where nothing is hidden.
+
+        A mask is kept for each set of hidden nodes, so a camera that stays where it is, or crosses back and
+        forth over a zone's surface, asks about no path again until the walk is of other paths.
+        """
         hidden = self._zoneHidden
         if not hidden:
-            return True
-        return not any(node in hidden for node in path)
+            return None
+        masks = self._zoneMasks
+        if masks is None:
+            masks = self._zoneMasks = {}
+        held = masks.pop(hidden, None)
+        if held is None or held[0] is not gathered.nodes:
+            held = (gathered.nodes, np.fromiter(map(hidden.isdisjoint, gathered.paths), bool, len(gathered.paths)))
+        masks[hidden] = held
+        while len(masks) > ZONE_MASKS:
+            del masks[next(iter(masks))]
+        return held[1]
+
+    def zoneShownLevels(self, paths: Sequence[Any], hidden: frozenset[Any], generation: int) -> Sequence[Any]:
+        """Those of ``paths`` with no node of ``hidden`` on them.
+
+        ``generation`` is the pass's count of changes to its paths; the answer is kept until it or ``hidden`` changes.
+        """
+        if not hidden:
+            return paths
+        held = self._zoneLevels
+        if held is None or held[0] != (generation, hidden):
+            held = self._zoneLevels = ((generation, hidden), [path for path in paths if hidden.isdisjoint(path)])
+        return held[1]
 
     def mirrorsZoned(self) -> bool:
         """Whether any zone has a say over which mirrors draw a reflection."""

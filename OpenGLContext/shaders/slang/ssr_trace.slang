@@ -1,0 +1,88 @@
+// Screen-space reflections at half resolution, one ray a pixel: ssr_trace.frag in Slang (passes/webgpureflections.py).
+// The ray is a GGX visible-normal sample (Heitz 2018) reflected about the surface, traced through the nearest-depth
+// pyramid (Uludag, GPU Pro 5), and the colour is the previous frame's, taken where the hit was a frame ago. The output is
+// the radiance multiplied by the coverage in rgb, and the coverage in alpha: 1 for a hit, 0 for a miss, fading over the edge
+// of the screen.
+//
+// Pixels, `uv` and the pyramid's rows are counted from the bottom as _gbuffer_view.slang says; the previous frame's textures
+// are read with their rows turned over.
+
+[[vk::binding(0, 1)]] DepthTexture2D scene_depth;
+[[vk::binding(1, 1)]] Texture2D<float4> g_normal;
+[[vk::binding(2, 1)]] Texture2D<float4> g_surface;
+[[vk::binding(3, 1)]] Texture2D<float4> pyramid;
+[[vk::binding(4, 1)]] Texture2D<float4> previous_colour;
+[[vk::binding(5, 1)]] Texture2D<float4> previous_depth;
+[[vk::binding(6, 1)]] SamplerState linear_sampler;
+
+#include "_fullscreen.slang"
+#include "_gbuffer_view.slang"
+#include "_ssr.slang"
+#include "_gradient_noise.slang"
+
+static const float PI = 3.14159265;
+
+#include "_visible_normal.slang"
+#include "_ssr_march.slang"
+
+[shader("fragment")]
+float4 trace_fragment(Screen input) : SV_Target {
+    int2 extent = depth_size();
+    int half_height = (extent.y + 1) / 2;
+    int2 pixel = int2(int(input.clip.x), half_height - 1 - int(input.clip.y)) * 2;
+    float4 surface = g_surface.Load(int3(flip_row(pixel), 0));
+    float kind = surface.b * 255.0;
+    float roughness = surface.r;
+    float depth = depth_at(pixel);
+    if (ssr.history.x < 0.5 || kind < 0.5 || kind > 4.5 || depth >= 1.0 || roughness > ssr.params.x) return float4(0.0);
+    float3 n = view_normal_at(pixel);
+    float3 p = view_position(ssr.inverse_projection, (float2(pixel) + 0.5) * ssr.sizes.xy, depth);
+    float3 incident = normalize(p);
+
+    float2 frag_pos = float2(input.clip.x, float(half_height) - input.clip.y);
+    float3 r = sample_reflection(incident, n, roughness, frag_pos, ssr.params.z);
+    if (dot(r, n) <= 0.0) return float4(0.0);
+
+    // The ray as a segment on the screen, from the surface to where it leaves the reach or the near plane.
+    float3 start3 = p + n * 0.01 * max(-p.z, 1.0);
+    float reach = ssr.params.w;
+    if (r.z > 0.0) reach = min(reach, max(-start3.z - 0.05, 0.0) / r.z);
+    float3 s0 = screen_of(start3);
+    float3 s1 = screen_of(start3 + r * reach);
+    float3 d = s1 - s0;
+    // The ray comes towards the camera or lies in the plane of the screen.
+    if (d.z <= 1e-7 || reach <= 0.0) return float4(0.0);
+
+    int iterations = int(min(ssr.history.y, float(MAX_ITERATIONS)));
+    float3 ray;
+    bool found = march_pyramid(s0, s1, iterations, ray);
+    if (!found) return float4(0.0);
+
+    // A hit behind a surface by more than its thickness is the ray passing under it.
+    int2 hit_pixel = clamp(int2(ray.xy * float2(extent)), int2(0), extent - int2(1));
+    float surface_depth = depth_at(hit_pixel);
+    if (eye_distance(min(ray.z, 0.999999)) - eye_distance(surface_depth) > ssr.params.y) return float4(0.0);
+
+    // The colour the hit had a frame ago.
+    float3 hit_eye = view_position(ssr.inverse_projection, ray.xy, surface_depth);
+    float4 before = mul(ssr.eye_to_previous, float4(hit_eye, 1.0));
+    float2 previous_uv = before.xy / before.w * 0.5 + 0.5;
+    if (before.w <= 0.0 || any(previous_uv < float2(0.0)) || any(previous_uv > float2(1.0))) return float4(0.0);
+    // What was at that place a frame ago must be the surface the hit is on, or the hit is something that has
+    // since moved or been uncovered.
+    // The frame before's depth is its pyramid's first level, whose rows run from the bottom.
+    float2 texture_uv = float2(previous_uv.x, 1.0 - previous_uv.y);
+    uint width, height;
+    previous_depth.GetDimensions(width, height);
+    int2 depth_extent = int2(int(width), int(height));
+    float depth_then = previous_depth.Load(int3(clamp(int2(previous_uv * float2(depth_extent)), int2(0), depth_extent - int2(1)), 0)).r;
+    float depth_now = before.z / before.w * 0.5 + 0.5;
+    if (depth_then < 1.0 && abs(eye_distance(min(depth_now, 0.999999)) - eye_distance(depth_then)) > ssr.params.y) return float4(0.0);
+    float3 radiance = previous_colour.SampleLevel(linear_sampler, texture_uv, 0.0).rgb;
+    // Bright samples are clamped so a firefly does not compound through the frame to frame loop.
+    float luminance = dot(radiance, float3(0.2126, 0.7152, 0.0722));
+    radiance = radiance * min(1.0, 32.0 / max(luminance, 1e-4));
+    float2 edge = min(ray.xy, 1.0 - ray.xy);
+    float coverage = smoothstep(0.0, 0.08, min(edge.x, edge.y));
+    return float4(radiance * coverage, coverage);
+}

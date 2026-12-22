@@ -1,0 +1,955 @@
+{
+ "compiler": "2026.24",
+ "digest": "d0a03efbf678c9115afac4a59a932fcb2797a9b956397eb34428cbb5ecd6263d",
+ "modules": {
+  "ao_apply": {
+   "constants": []
+  },
+  "ao_resolve": {
+   "constants": []
+  },
+  "bloom": {
+   "constants": []
+  },
+  "fog_apply": {
+   "constants": []
+  },
+  "fog_inject+RAYS=0": {
+   "constants": []
+  },
+  "fog_inject+RAYS=1": {
+   "constants": []
+  },
+  "fog_integrate": {
+   "constants": []
+  },
+  "generated": {
+   "constants": []
+  },
+  "grid": {
+   "constants": []
+  },
+  "gtao": {
+   "constants": []
+  },
+  "hiz": {
+   "constants": []
+  },
+  "ibl": {
+   "constants": []
+  },
+  "light_bin": {
+   "constants": []
+  },
+  "light_grid": {
+   "constants": []
+  },
+  "light_select": {
+   "constants": [
+    [
+     "HALF",
+     10,
+     "uint"
+    ]
+   ]
+  },
+  "mirrors": {
+   "constants": []
+  },
+  "oit": {
+   "constants": []
+  },
+  "overlay": {
+   "constants": []
+  },
+  "particles": {
+   "constants": []
+  },
+  "pbr_lit+BLOCKERS=0+LAYERS=0+RAY_SHADOWS=0+TABLE=0": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=0+LAYERS=0+RAY_SHADOWS=0+TABLE=1": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=0+LAYERS=0+RAY_SHADOWS=1+TABLE=0": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=0+LAYERS=0+RAY_SHADOWS=1+TABLE=1": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=0+LAYERS=1+RAY_SHADOWS=0+TABLE=0": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=0+LAYERS=1+RAY_SHADOWS=0+TABLE=1": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=0+LAYERS=1+RAY_SHADOWS=1+TABLE=0": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=0+LAYERS=1+RAY_SHADOWS=1+TABLE=1": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=1+LAYERS=0+RAY_SHADOWS=0+TABLE=0": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=1+LAYERS=0+RAY_SHADOWS=0+TABLE=1": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=1+LAYERS=0+RAY_SHADOWS=1+TABLE=0": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=1+LAYERS=0+RAY_SHADOWS=1+TABLE=1": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=1+LAYERS=1+RAY_SHADOWS=0+TABLE=0": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=1+LAYERS=1+RAY_SHADOWS=0+TABLE=1": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=1+LAYERS=1+RAY_SHADOWS=1+TABLE=0": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=1+LAYERS=1+RAY_SHADOWS=1+TABLE=1": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
+    ]
+   ]
+  },
+  "pose_blend": {
+   "constants": []
+  },
+  "present": {
+   "constants": []
+  },
+  "rain": {
+   "constants": []
+  },
+  "ray_pose": {
+   "constants": []
+  },
+  "rt_gi": {
+   "constants": []
+  },
+  "rt_gi_guide": {
+   "constants": []
+  },
+  "rt_gi_links": {
+   "constants": []
+  },
+  "rt_gi_resolve": {
+   "constants": []
+  },
+  "rt_reflect": {
+   "constants": []
+  },
+  "rt_shadow_filter": {
+   "constants": []
+  },
+  "rt_shadow_mask": {
+   "constants": []
+  },
+  "rt_shadow_sampled": {
+   "constants": []
+  },
+  "rtao": {
+   "constants": []
+  },
+  "screen_apply": {
+   "constants": []
+  },
+  "skeleton_palette": {
+   "constants": []
+  },
+  "skeleton_world": {
+   "constants": []
+  },
+  "splats": {
+   "constants": []
+  },
+  "ssgi_apply": {
+   "constants": []
+  },
+  "ssgi_resolve": {
+   "constants": []
+  },
+  "ssgi_trace": {
+   "constants": []
+  },
+  "ssr_apply": {
+   "constants": []
+  },
+  "ssr_resolve": {
+   "constants": []
+  },
+  "ssr_trace": {
+   "constants": []
+  },
+  "taa_compute": {
+   "constants": []
+  },
+  "taa_resolve": {
+   "constants": []
+  },
+  "terrain": {
+   "constants": []
+  },
+  "transmission": {
+   "constants": []
+  },
+  "vegetation": {
+   "constants": []
+  },
+  "vegetation_cull": {
+   "constants": []
+  },
+  "water": {
+   "constants": [
+    [
+     "SHEET_FLAGS",
+     0,
+     "uint"
+    ]
+   ]
+  },
+  "water_depth": {
+   "constants": []
+  },
+  "water_vertex": {
+   "constants": []
+  }
+ }
+}

@@ -180,8 +180,13 @@ def _ext_dispersion(ext: dict, add: AddTexture, values: DocumentValues) -> dict:
 def _ext_specular(ext: dict, add: AddTexture, values: DocumentValues) -> dict:
     add('specular', _info(ext.get('specularTexture')))          # .a
     add('specularColor', _info(ext.get('specularColorTexture')))  # .rgb
+    # The colour factor is not limited to 1 (25 lifts a dielectric's 0.04 reflectance to a mirror's 1), and a colour field is: the
+    # factor is held as a colour up to 1 and the strength that multiplies it.
+    factor = tuple(float(c) for c in ext.get('specularColorFactor', [1, 1, 1]))
+    strength = max(1.0, *factor)
     return {'specular': _factor(values, ext, 'specularFactor', 1.0, minimum=0.0, maximum=1.0),
-            'specularColor': tuple(ext.get('specularColorFactor', [1, 1, 1]))}
+            'specularColor': tuple(c / strength for c in factor),
+            'specularStrength': strength}
 
 
 def _ext_clearcoat(ext: dict, add: AddTexture, values: DocumentValues) -> dict:

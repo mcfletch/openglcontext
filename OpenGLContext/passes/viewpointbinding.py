@@ -168,6 +168,7 @@ def bind_scene_viewpoint(context: Any) -> None:
         view.moveTo(view_path, context, first=True)
         _remember(view, platform)
         _mark_bound(context, sg, view, 'FIRST', 0.0, None)
+        _cut(platform)
         return
     position = np.array(platform.position, 'd')
     retained = getattr(previous, 'retainUserOffsets', False) and previous in _authored
@@ -184,6 +185,7 @@ def bind_scene_viewpoint(context: Any) -> None:
         placed(view)
     _mark_bound(context, sg, view, kind, seconds, position)
     if kind == 'TELEPORT':
+        _cut(platform)
         return
     move = ViewpointTransition(position, orientation, platform.position,
                                platform.quaternion, systemtime.systemTime(), seconds, kind)
@@ -191,6 +193,13 @@ def bind_scene_viewpoint(context: Any) -> None:
     platform.setPosition(position[:3])
     platform.setOrientation(orientation)
     _ask_for_frame(context)
+
+
+def _cut(platform: Any) -> None:
+    """Tell the camera it was put at a viewpoint rather than moved there (:meth:`~OpenGLContext.move.viewplatform.ViewPlatform.cut`)."""
+    cut = getattr(platform, 'cut', None)
+    if cut is not None:
+        cut()
 
 
 def viewpoint_name(view: Any) -> str:

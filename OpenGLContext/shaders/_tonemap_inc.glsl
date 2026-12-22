@@ -26,6 +26,17 @@ layout(std140) uniform DisplayBlock {
     int frameHdr;
 };
 
+// The curve a program is compiled for, where the including shader names one (the lit program does, for the display of the frame it
+// draws); -1 reads `toneMapping`, so every curve and its inverse are in the program.
+#ifndef TONE_CURVE
+#define TONE_CURVE -1
+#endif
+#if TONE_CURVE < 0
+#define toneSelected toneMapping
+#else
+#define toneSelected TONE_CURVE
+#endif
+
 // Whether the frame's colours are encoded to sRGB as they are written
 bool frameLinear() {
     return colorSpace != 0;
@@ -69,32 +80,32 @@ vec3 toneKhronosNeutral(vec3 color) {
 
 // `x` through the curve `toneMapping` names
 vec3 toneCurve(vec3 x) {
-    if (toneMapping == 1) return toneAcesNarkowicz(x);
-    if (toneMapping == 2) return toneAcesHill(x);
-    if (toneMapping == 3) return toneAcesHill(x / 0.6);
-    if (toneMapping == 4) return toneKhronosNeutral(x);
+    if (toneSelected == 1) return toneAcesNarkowicz(x);
+    if (toneSelected == 2) return toneAcesHill(x);
+    if (toneSelected == 3) return toneAcesHill(x / 0.6);
+    if (toneSelected == 4) return toneKhronosNeutral(x);
     return x;
 }
 
 // The colour toneCurve takes to `y`, for y in [0, 1]
 vec3 untoneCurve(vec3 y) {
     y = clamp(y, 0.0, 1.0);
-    if (toneMapping == 1) {
+    if (toneSelected == 1) {
         const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
         y = min(y, vec3(1.0 - 1e-6));
         vec3 qa = c * y - a, qb = d * y - b, qc = e * y;
         return (-qb - sqrt(max(qb * qb - 4.0 * qa * qc, 0.0))) / (2.0 * qa);
     }
-    if (toneMapping == 2 || toneMapping == 3) {
+    if (toneSelected == 2 || toneSelected == 3) {
         vec3 f = clamp(inverse(ACES_OUTPUT) * y, 0.0, 1.0);
         vec3 qa = 1.0 - 0.983729 * f;
         vec3 qb = 0.0245786 - 0.4329510 * f;
         vec3 qc = -(0.000090537 + 0.238081 * f);
         vec3 v = (-qb + sqrt(max(qb * qb - 4.0 * qa * qc, 0.0))) / (2.0 * qa);
         vec3 x = inverse(ACES_INPUT) * v;
-        return toneMapping == 3 ? x * 0.6 : x;
+        return toneSelected == 3 ? x * 0.6 : x;
     }
-    if (toneMapping == 4) {
+    if (toneSelected == 4) {
         y = min(y, vec3(1.0 - 1e-6));
         float newPeak = max(y.r, max(y.g, y.b));
         vec3 color = y;

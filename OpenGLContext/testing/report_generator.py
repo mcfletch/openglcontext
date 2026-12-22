@@ -467,6 +467,10 @@ class TestReportGenerator:
     def _generate_images_section(self, test: dict[str, Any], embed_images: bool) -> str:
         """Generate the images comparison section.
 
+        Each of the row's ``companions`` (another baseline of the same view, a dict
+        of ``label``, ``image``, ``diff_image`` and ``stats``) is a column after
+        those, and its difference and statistics are in the collapsed details.
+
         Renders up to four columns. When an ``upstream_image`` (another
         renderer's picture of the same scene) is present the primary
         ``reference_image`` is labelled "Our Reference" and the upstream image
@@ -499,6 +503,8 @@ class TestReportGenerator:
 
         self._image_box = _image_box   # reused by the diff-details section
         images = [_image_box(label, test.get(key)) for label, key in columns]
+        images += [_image_box(html.escape(str(companion.get('label') or 'Beside')), companion.get('image'))
+                   for companion in test.get('companions') or ()]
         return f'<div class="image-comparison">{"".join(images)}</div>'
 
     def _generate_diff_details(self, test: dict[str, Any], embed_images: bool) -> str:
@@ -510,7 +516,8 @@ class TestReportGenerator:
         stats_rows = self._stats_rows(test)
         stderr = (test.get('stderr') or '').strip()
         stdout = (test.get('stdout') or '').strip()
-        if not (diff_path or stats_rows or stderr or stdout):
+        companions = test.get('companions') or ()
+        if not (diff_path or stats_rows or stderr or stdout or companions):
             return ''
         parts = []
         if diff_path and image_box is not None:
@@ -518,6 +525,14 @@ class TestReportGenerator:
                          % image_box('Difference', diff_path))
         if stats_rows:
             parts.append('<div class="stats"><table>%s</table></div>' % stats_rows)
+        for companion in companions:
+            label = html.escape(str(companion.get('label') or 'Beside'))
+            if companion.get('diff_image') and image_box is not None:
+                parts.append('<div class="image-comparison">%s</div>'
+                             % image_box('Difference from %s' % label, companion['diff_image']))
+            rows = self._stats_rows({'comparison_stats': companion.get('stats')})
+            if rows:
+                parts.append('<div class="stats"><h4>Against %s</h4><table>%s</table></div>' % (label, rows))
         for label, text in (('Standard Error', stderr), ('Standard Output', stdout)):
             if text:
                 parts.append('<div class="output-section"><h4>%s</h4>'

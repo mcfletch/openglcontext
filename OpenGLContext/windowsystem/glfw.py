@@ -31,6 +31,7 @@ from OpenGLContext.events.glfwevents import (
     GLFWMouseMoveEvent,
 )
 from OpenGLContext.events.mouseevents import WHEEL_DOWN, WHEEL_UP
+from OpenGLContext.windowsystem import pixelsize
 from OpenGLContext.windowsystem.base import SharedContext, WindowSystem, wantsVSync
 
 if TYPE_CHECKING:
@@ -245,6 +246,8 @@ class GLFWWindowSystem(WindowSystem):
         monitor = fullscreenMonitor(definition)
         if monitor is not None:
             width, height = self.fillMonitor(monitor)
+        elif definition.sizeInPixels:
+            width, height = pixelsize.toolkit_size((width, height), pixelsize.monitor_scale(glfw))
         # Desktop GL asks once.  ES asks for the highest version and works down,
         # since a driver that has 3.1 refuses a request for 3.2.
         window = None
@@ -260,6 +263,8 @@ class GLFWWindowSystem(WindowSystem):
             raise DeviceUnavailable(
                 "Failed to create a GLFW window for api=%r" % (str(definition.api),))
         self.window = window
+        if monitor is None and definition.sizeInPixels:
+            pixelsize.fit(glfw, window, [int(i) for i in definition.size])
         # Whatever held the thread is let go of first: a thread another window
         # system's context is holding is refused.  See
         # Context.releaseForeignContext.

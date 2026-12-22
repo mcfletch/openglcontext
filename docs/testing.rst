@@ -306,6 +306,17 @@ tests the machine can run.
    profiling the software rasteriser itself. ``=0`` skips them on any
    renderer, which suits a shared or throttled machine. Any other value is
    an error.
+``gpu``
+   The test needs a GPU, for the reason the marker gives:
+   ``@pytest.mark.gpu('the decoder gives GPU buffers')``. It is skipped where
+   the run's GL rasterises on the CPU, with the renderer and that reason. A
+   test that can do part of its work there calls
+   ``OpenGLContext.testing.plugin.skip_without_gpu(why)`` before the part that
+   cannot: the glTF conformance views and the scripts of
+   ``tests/test_all_scripts.py`` draw on either, and skip the comparison with a
+   picture drawn on a GPU. The ray-traced conformance views and the views of the
+   research-pack scenes skip before they render, since a CPU rasteriser takes
+   longer to draw one than the test timeout allows.
 ``no_desktop_gl``
    The test imports no desktop OpenGL module, for a test of the OpenGL ES
    path. An import of ``OpenGL.GL``, ``OpenGL.GLU`` or ``OpenGL.GLUT`` fails it,
@@ -348,12 +359,17 @@ time one more object adds. That check is marked ``performance`` as well as
 for the measurements.
 
 ``tests/unit/test_python_calls_per_shape.py`` counts the Python function calls one more shape adds to a frame (still
-camera, moved camera, drawn through ``Shape.Render``) and holds each to a budget. Three rules keep the count the same
+camera, moved camera, drawn through ``Shape.Render``) and holds each to a budget. Four rules keep the count the same
 on every machine and in every order of tests:
 
+- Calls made by a garbage collection while the work runs are not counted: they are the finalizers of objects an
+  earlier test left in a cycle.
 - Calls made by the import machinery are not counted. Once a process has imported PySide6, every ``import`` statement
   runs 5 calls of PySide6's own, so a test that ran a Qt test first would add them to the frames. A second test counts
-  the ``import`` statements a shape runs, which is none.
+  the ``import`` statements a shape runs, which is none. ``OpenGLContext.testing.scaling.python_calls(work)`` is the
+  count, with these calls left out; ``c_calls=True`` counts the functions written in C as well.
+  ``python_call_sites(work)`` is the same count by function, a ``Counter`` keyed ``file:name``, for an assertion
+  whose failure names the calls.
 - A particle emitter in the scene has no rate. An emitter with a rate emits where the time since the last frame is long
   enough for a particle, and the calls of an emission land in one of the two frames the count is the difference of.
 - A function a shape runs imports at the top of its module. A statement inside the function is a count of calls of its
@@ -366,13 +382,84 @@ the code that was loaded. Files edited while a run is in progress give a run of 
 are not in the code at either revision. Run the suite from a checkout no one is editing: a ``git worktree`` of the
 commit, with ``PYTHONPATH`` set to it so that the editable install does not import the main checkout.
 
+.. _testing-tiers:
+
+Tiers: how much of the suite a run takes
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``--tier`` runs a part of the suite chosen from what each test costs:
+
+``canary``
+   About a minute in one process. The cheapest test of each file, so every
+   module is imported and something in it runs, and a sample of the rest.
+``commit``
+   About fifteen minutes across ten workers. Every test that costs half a
+   second or less, each file's cheapest test, and a sample of the rest, most
+   of which draw a scene on two graphics APIs or against a baseline. The
+   sample takes no test whose recorded cost is over a minute (``Tier.dearest``):
+   the views that settle a probe grid take minutes each, and the full run
+   draws them all.
+``full``
+   Every test. The default.
+
+.. code-block:: bash
+
+   python -m pytest tests/unit -m "not serial" --tier canary
+   python -m pytest tests/unit -m "not serial" --tier commit -n 10 --dist loadgroup
+
+``-n`` and ``--dist loadgroup`` come from ``pytest-xdist`` (the ``dev`` extra
+installs it) and spread the tests over worker processes one test at a time, so
+the large parametrised files share the workers. A test marked
+``xdist_group(name)`` goes to the worker of the other tests of its group: the
+WebGPU and Vulkan parity cases of one scene are a group, and draw the scene's
+desktop GL picture once between them. The ``serial`` tests still run alone,
+after the rest.
+
+A worker that dies, from a crash or from ``pytest-timeout`` ending its process,
+fails the test it was running, and the run goes on: the plugin schedules a
+``loadgroup`` run with :mod:`OpenGLContext.testing.groups`, which gives the
+replacement worker the rest of the dead one's group and does not run the test
+it died in again.
+
+A tier is chosen from what is left once ``-m`` and ``-k`` have deselected
+theirs, and in three steps, as far as its budget reaches: every test at or
+under its cheap limit; each file's cheapest test not yet chosen, cheapest
+files first; then the rest in an order fixed by a hash of each test's id.
+``--tier-seed N`` takes another sample of that rest, so runs with different
+seeds cover more of the expensive tests between them.
+
+The costs are in ``tests/test-costs.json``: the seconds a recorded run spent
+on each test, its setup, call and teardown together. A test of 0.1 seconds or
+more has an entry of its own, and the cheaper tests of a file share one, their
+mean. A new test costs its file's mean until it is recorded, and a test of a
+file the table does not know costs 0.05 seconds.
+
+A module or class fixture is set up by the first test that asks for it. The
+setup a test spent above its file's median is the file's overhead, kept in the
+table's ``overheads`` section and paid once by the first test a tier chooses
+from that file, so a file whose tests share an expensive fixture is costed as
+it runs. Record the table again after
+a change that adds expensive tests or makes tests much faster or slower:
+
+.. code-block:: bash
+
+   python -m pytest tests/unit -m "not serial" -n 10 --dist loadgroup --record-costs tests/test-costs.json
+
+``--record-costs PATH`` keeps the entries of the tests a run did not run, so a
+run of a few files updates theirs. It writes the table once a minute as tests
+finish and again as the run ends, so a run stopped part way keeps what it
+measured. ``--tier-costs PATH`` chooses from another
+table. The tiers and their budgets are :data:`OpenGLContext.testing.tiers.TIERS`.
+
 Continuous integration
 ~~~~~~~~~~~~~~~~~~~~~~
 
 Continuous integration runs on Mesa's llvmpipe on a Linux runner under
 ``xvfb-run``, which is free for a public repository. GitHub's macOS runners
 have no accelerated renderer, so there is no macOS job; GitHub's GPU runners
-are billed per minute for all repositories.
+are billed per minute for all repositories. The comparisons with pictures drawn
+on a GPU, and the ``gpu`` and ``performance`` tests, are skipped there and run
+on a developer's machine.
 
 .. code-block:: bash
 
@@ -457,6 +544,19 @@ the two:
 A child process started this way gets the machine's variables, the run's
 configuration, the settings of the running test's marker, and whatever the
 call adds. It gets nothing a previous test left behind.
+
+Each test of ``tests/unit`` has a cache directory of its own
+(``XDG_CACHE_HOME``, and ``LOCALAPPDATA`` on Windows), empty when it starts,
+so :mod:`OpenGLContext.diskcache` finds nothing an earlier test stored. The
+GL and Vulkan drivers keep the shaders they compile under the same
+variables, so before the directory moves the suite names the drivers' own
+caches where they already are: ``MESA_SHADER_CACHE_DIR`` for Mesa's drivers
+(llvmpipe, lavapipe, RADV and the rest) and ``__GL_SHADER_DISK_CACHE_PATH``
+for NVIDIA's (``gl_env.driver_caches()``), and ``OPENGLCONTEXT_PROGRAM_CACHE``
+for the programs the engine links (:ref:`program-binaries`). The drivers in the suite's
+processes and in their children then reuse what earlier runs compiled,
+which on the CPU rasterisers is most of what drawing a scene costs. A
+suite of an application's own that moves its cache directory does the same.
 
 .. _testing-es-only:
 
@@ -581,7 +681,10 @@ machine has no such adapter.  A test that asserts something about the software a
 blends by default there, or that a probe is analytic) names it in the definition
 (``webgpuAdapter='software'``), because the default adapter is a GPU where the machine has one.  Outside pytest,
 ``OpenGLContext.testing.glcontext.webgpu_device()`` is the same device as a context
-manager, and ``webgpu_unavailable(prefer)`` answers why there is none.
+manager, and ``webgpu_unavailable(prefer)`` answers why there is none. The probe it makes is
+closed and collected before the call returns: a device left for the garbage collector is released
+later, possibly while another device on the OpenGL backend is current, and wgpu's OpenGL backend
+aborts the process when a release finds the adapter's EGL context in use.
 
 A window system that presents to a real window is tested against GLFW's native
 surface in ``tests/unit/test_webgpu_glfw_real_window.py``, skipped unless
@@ -693,6 +796,10 @@ loop starts and run no simulation.
 Time in a capture
 ~~~~~~~~~~~~~~~~~
 
+``oglc-gltf-regression --rays`` draws at least 600 frames and waits no wall-clock
+time before reading the picture, since the traced view chooses its rays by
+frame number.
+
 A capture counts frames, not seconds. A scene animated by the wall clock
 reaches a different point on a fast machine than on a slow one. Under
 ``OPENGLCONTEXT_AUTO_EXIT_FRAMES`` the engine's time source is a
@@ -714,8 +821,13 @@ it can. Scripts that update their scene there are listed in
 ``RANDOMIZED_SCRIPTS`` in ``tests/test_all_scripts.py`` and are checked only
 for their exit status.
 
+.. _reference-images:
+
 Reference images
 ~~~~~~~~~~~~~~~~
+
+The images are drawn on a GPU. On a CPU rasteriser the suite renders each view
+and skips its comparison.
 
 The reference images are in ``tests/reference_images``, a git submodule
 pointing at the ``openglcontext-reference-images`` repository. The images
@@ -738,12 +850,112 @@ as its report shows them, the new baselines; it draws nothing itself. A scene
 whose ``SceneSpec`` sets ``shadows`` is captured with shadow maps; every other
 scene is captured without them. Set
 ``OPENGLCONTEXT_GLTF_BASELINE`` to use a copy stored elsewhere.
+A capture pins ``OPENGLCONTEXT_IBL`` and ``OPENGLCONTEXT_TRANSMISSION`` to
+``full``, as it pins three shadow cascades: on a CPU rasteriser (llvmpipe,
+lavapipe) their ``auto`` is the analytic sky and blended glass, which no baseline
+shows.
+
+Vulkan has baselines of its own in ``gltf_baseline/vulkan/``, the same layout,
+since it draws every view with passes and shaders of its own.
+``oglc-gltf-regression --api vulkan`` draws the views on Vulkan and compares
+them with those; ``--api vulkan --bless`` makes them from the renders drawn on
+Vulkan and writes nothing in desktop GL's folder, and a render is blessed only
+as the API it was drawn with (each render's JSON names it, with the device it
+was drawn on). The report of a Vulkan run shows desktop GL's baseline in a
+column beside each render, and the verdict line ends with how much of the frame
+differs from it (``desktop GL 0.35% differ``); that comparison is for review and
+never fails the run. A view with no Vulkan baseline is ``UNBASELINED``, with the
+command that makes it. The suite compares every view drawn on Vulkan with its
+Vulkan baseline in ``test_view_matches_baseline_on_vulkan``, and fails a view
+that has none.
+
+A view drawn on Vulkan without rays has no bounce light. The scenes that ask for a probe grid on desktop GL
+(``SceneSpec.probe_grid``) are drawn with ``OPENGLCONTEXT_EMISSIVE_LIGHTS`` on, so the glowing shapes that light them light
+the raster picture too, unshadowed. ``test_gltf_baselines_not_blank`` fails any baseline that is mostly black or mostly white;
+a light test dark by design, or a view with a known defect, is listed in the test with its reason.
+
+``scripts/quality_cycle.py TAG [VIEW ...]`` draws a set of views on Vulkan raster, Vulkan rays and desktop GL (``MODES=vk``
+for one), prints each picture's mean luma and its share of black and white pixels with ``BLACK`` or ``WHITE`` where it is mostly one,
+and writes a contact sheet. A raster view takes about two seconds, so it serves as the loop for a change to how a scene is lit.
+
+The ray-traced view has baselines of its own in ``gltf_baseline/vulkan_rays/``.
+``oglc-gltf-regression --rays`` draws, on Vulkan, the scenes whose ``SceneSpec``
+sets ``rays``, with the raster pass's traced shadows, reflections and bounce
+light and with glowing surfaces made into lights
+(``OPENGLCONTEXT_RAY_SHADOWS``, ``OPENGLCONTEXT_RAY_REFLECTIONS``,
+``OPENGLCONTEXT_RAY_GI`` and ``OPENGLCONTEXT_EMISSIVE_LIGHTS``; see
+:doc:`vulkan`). It cannot be combined with ``--api gl``. ``--rays --bless``
+blesses only renders whose JSON records ``"rays": true``, and a raster
+``--bless`` leaves them. The suite compares each such view in
+``test_ray_traced_view_matches_baseline``, and holds it to the Vulkan
+tolerances and waivers.
+
+The roster's rendering research scenes (``Research*``) are members of the
+``openglcontext/gltf-research-scenes`` content pack, a 1.3 GB release of 31
+scenes made for rendering research
+(`gltf-research-scenes <https://github.com/ErfanMo77/gltf-research-scenes>`__).
+A run that draws one installs the pack first if it is not installed, as
+``oglc-view --pack`` does, and the report shows the picture each scene was
+published with (most drawn with Blender's Cycles) in the upstream column.
+Each is shot from its own camera and drawn in the ray-traced view as well. A
+scene is lit and tone mapped as its published picture was, by the
+``reference_render`` of its ``conversion.yaml``: the Khronos PBR Neutral curve
+at the picture's exposure (``SceneSpec.tone_mapping`` and ``exposure``, passed
+to the viewer as ``OPENGLCONTEXT_TONE_MAPPING`` and ``--exposure``),
+and the panorama it was rendered in, a member of the pack, at the picture's
+strength (``environment`` and ``environment_intensity``). A panorama's sun is
+drawn as a directional light that casts shadows, and the sky without it as the
+image-based light (``sun_light``, the viewer's ``--sun-light``). Each is
+captured with its shadows, since its picture is path traced, and with no light
+but its own (``lights='off'``): the viewer's default rig is not added to a
+document with no punctual lights. A scene rendered with no environment is drawn
+against black with no image-based light, lit by its glowing surfaces alone.
+Desktop GL has no traced bounce light, so each scene is drawn there with a
+light-probe grid over it (``SceneSpec.probe_grid``, passed to the viewer as
+``OPENGLCONTEXT_SCENE_PROBE_GRID``; :ref:`probegrid-scene`), and its capture
+waits for the grid's light to settle.
+Each scene keeps its source's
+licence. The two whose terms restrict their use, ``sss-dragon`` (the Stanford
+3D Scanning Repository's research terms) and ``transparent-machines``
+(Beeple's project terms), have no committed baseline.
+
+What a glTF view is held to is in ``OpenGLContext.testing.gltfconformance``, which the
+suite and the command both read, so a view has one standing under both:
+
+* ``TOLERANCES`` - scenes whose frame differs between drivers by more than the
+  general 2% of pixels (a pixel differs when a channel is more than 8 apart), each
+  with its percentage and the reason beside it.
+* ``VULKAN_TOLERANCES`` - scenes, or single views by slug (``Parthenon__cam06``), whose
+  frame differs between Vulkan devices by more than the general tolerance. A run drawn
+  on Vulkan is held to these and to the general tolerance, against the Vulkan
+  baselines, and not to ``TOLERANCES``, which are differences between desktop GL
+  drivers.
+* ``WAIVERS`` - scenes whose glTF feature is not implemented. The suite marks them
+  ``xfail``; the command compares them and reports the difference as ``WAIVED``
+  without failing the run.
+* ``VULKAN_WAIVERS`` - scenes Vulkan draws short of the feature they show, waived
+  on Vulkan only and given no Vulkan baseline; a Vulkan run reports each as
+  ``WAIVED`` and shows it beside desktop GL's baseline.
+
+The command prints one line per view as it is drawn (``DREW``, which says the
+viewer wrote an image and nothing about how it compares) and, once the report is
+built, one verdict line per view: ``MATCH``, ``REGRESSED``, ``WAIVED``,
+``UNBASELINED`` or ``ERROR``, with the percentage of the frame that differs
+and the percentage allowed. A run ends with the counts of each, and exits 1 where any
+view regressed or failed to draw. A baseline directory with no images in it
+(a checkout without the reference-images submodule) fails the run: nothing was
+compared, and ``--first-run`` says that the baselines are yet to be made from
+the run's renders (``oglc-x3d-regression`` takes it too). ``--tolerance`` is the least a view is held to, so a scene's own tolerance
+raises it and never lowers it; ``--api vulkan`` selects the Vulkan baselines and
+tolerances, with ``--report-only`` and ``--bless`` as with a drawing run.
+
 ``x3d_baseline/`` holds the same for Web3D's X3D examples, one PNG and one
 JSON record per document, which ``oglc-x3d-regression`` compares against
 (``OPENGLCONTEXT_X3D_BASELINE`` for a copy elsewhere).
 
-Without the submodule the tests still run. A view with no reference image is
-reported as having none; it does not fail.
+Without the submodule the unit suite still runs: its glTF conformance tests skip, naming the
+repository, and ``oglc-gltf-regression`` fails with the directory it found empty. A view with no
+reference image among the others is reported as ``UNBASELINED`` and does not fail.
 
 .. _teardown:
 
@@ -955,7 +1167,12 @@ image-based lighting to ``analytic``; ``environment`` sets further
 ``OPENGLCONTEXT_*`` values for the block and puts the old ones back, and any
 other keyword is a ``ContextDefinition`` field. ``context.OnDraw(force=1)``
 draws a frame, and ``drawn_image(context)`` draws one and returns it as a
-top-down ``(H, W, 3)`` array. The ``scene_context`` fixture skips the test
+top-down ``(H, W, 3)`` array. ``settled_image(context)`` draws frames until
+the context wants no more (``shapesPreparing()`` and ``framesToConverge()``
+are 0) and returns the last, for a scene the pass makes over several frames
+(:ref:`vulkan-build-pace`) or a ``temporalAA`` history; it raises
+``AssertionError`` after ``limit`` frames, 600 by default; a scene with ``rayTracedGI`` wants 400 frames of its bounce light after its ray scene is built
+(:ref:`vulkan-ray-gi`), on top of the frames the build takes, so a test of one names a ``limit`` that allows for both. The Vulkan and WebGPU pass builds in slices of wall-clock time, so the number of frames before a scene is whole depends on the machine's load; the ``built_at_once`` fixture of ``tests/unit`` lifts the slices, for a test whose picture settles over frames after the scene is whole. The ``scene_context`` fixture skips the test
 where no core-profile context can be made.
 
 .. _testing-software-rasteriser:
@@ -970,6 +1187,13 @@ not ask), and WebGPU on the software adapter (``OPENGLCONTEXT_WEBGPU_ADAPTER=sof
 block, which outranks an adapter the definition or the run's environment names).  Where the run's
 GL is a CPU rasteriser already, desktop GL is drawn as it would be without the keyword.
 
+The CPU rasterisers are Mesa's: llvmpipe for GL and lavapipe for WebGPU and Vulkan (the
+``mesa-vulkan-drivers`` package on Debian and Ubuntu).  The tests that compile GLSL for Vulkan
+need ``glslangValidator`` (``glslang-tools``).  The tests of the guide's pass listings need
+the native recorder, ``pip install ./native/render_core`` (a Rust build), and skip without it.  The glTF baselines are in the
+``tests/reference_images`` submodule, which ``git submodule update`` brings to the commit this
+checkout records.
+
 A test that compares the pictures of two APIs asks for it on both sides, so that the comparison is
 between two devices of one class.  A GPU's driver draws a few pixels of a picture differently from
 another driver and from a CPU rasteriser: where a point sprite lands, which side of a zone's edge a
@@ -981,10 +1205,26 @@ own) and draw both pictures with ``software=True``; ``test_webgpu_backends.py`` 
 with the desktop GL that draws as it does.
 
 ``glcontext.software_unavailable(api)`` answers why a machine cannot, or ``None``, and
-``api_unavailable(api, software=True)`` asks it before the profile; a skip says so.  Desktop GL has a
+``api_unavailable(api, software=True)`` asks it before the profile; a skip says so.  The Vulkan and WebGPU
+adapter variables outrank the adapter a call asks for, so ``vulkan_unavailable(prefer='software')`` under
+``OPENGLCONTEXT_VULKAN_ADAPTER=nvidia`` finds the GPU and answers ``None``.  A test that needs a CPU device
+asks ``software_unavailable``, which asks under the environment ``software_settings`` gives the scene, and
+skips on a machine whose only devices are GPUs; a test that prefers the CPU rasteriser and can run on any
+device asks ``vulkan_unavailable(prefer='software')`` or ``webgpu_unavailable('software')`` and runs on the
+GPU the variable names.  The probes remember an answer for each adapter asked for and each value of the adapter
+variable and ``LIBGL_ALWAYS_SOFTWARE``, so a test that sets the variable gets the answer for it.  Desktop GL has a
 CPU device only on an EGL display, so Windows and macOS skip these comparisons when their desktop GL is a GPU,
 with that reason.  ``glcontext.software_settings(api)`` is the definition fields and
 environment the keyword adds, for a test that makes its context another way.
+
+A Vulkan test of buffers, uploads or the audit does not assume that a buffer is host-visible: on a discrete card
+a buffer that is not staging or read-back memory is reached by copies, and a stream buffer is reached in place only
+where the card has resizable BAR.  Such a test takes the memory layout the device places its buffers by from the ``MEMORY``
+parameters of ``glcontext.VULKAN_MEMORY`` (the device's own, ``window`` and ``resizable``, which
+``VulkanDevice.create(memory=...)`` gives any device) so that it runs the same paths on a machine whose memory is shared
+with the host.  A test that writes a buffer in place uses a staging buffer (``BufferUsage.COPY_SRC``), which is
+host memory on every layout; a test that counts submissions waits for the device first, since reading a buffer the host
+cannot reach is a submission of its own.
 
 A picture whose pixels come from a hash (an X3D noise generator, the start of a volume's ray in its
 step) is the same on a GPU and on a CPU rasteriser, because the hash is made of integer arithmetic; a
@@ -1170,6 +1410,23 @@ about 4 microseconds an open that reaches a checked module; over the engine's
 unit suite the difference is inside the run-to-run spread. OpenGLContext's
 suite runs with ``fail``, and its ``pyproject.toml`` lists which modules open
 files and why.
+
+.. _testing-vehicle:
+
+A car to drive
+~~~~~~~~~~~~~~
+
+``OpenGLContext.testing.vehicle`` makes a :ref:`car <gltf-vehicles>` in code,
+with every vehicle extension and no meshes, so it loads with no GL context and
+no model file. ``car_document()`` returns the glTF JSON, to edit as a test
+needs, and ``glb()`` packs it:
+
+.. code-block:: python
+
+   from OpenGLContext.loaders.gltf.vehicle import load_vehicle
+   from OpenGLContext.testing.vehicle import car_document, glb
+
+   model = load_vehicle( glb( car_document() ) )
 
 .. _audio-testing-calls:
 

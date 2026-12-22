@@ -1,4 +1,5 @@
 """``oglc-x3d-sound``: the X3D sound scene, with no window and with a silent device."""
+import importlib.util
 import os
 
 import numpy as np
@@ -102,6 +103,8 @@ def test_a_meter_with_nothing_analysed_is_at_rest(tmp_path):
     assert scene.node('Bar0').scale[1] == pytest.approx(0.05)
 
 
+@pytest.mark.skipif(importlib.util.find_spec('miniaudio') is None,
+                    reason='miniaudio decodes the clips the demo plays (pip install omi_audio[playback])')
 def test_it_is_heard_and_the_meter_rises(demo):
     """Drawn with a silent device: the pass drives the graph, the mix is pulled here."""
     refused = profile_unavailable('core')

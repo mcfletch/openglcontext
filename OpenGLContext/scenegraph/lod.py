@@ -29,7 +29,7 @@ from vrml.vrml97 import basenodes, nodetypes
 
 from vrml import cache
 
-from OpenGLContext.scenegraph import boundingvolume
+from OpenGLContext.scenegraph import boundingvolume, unattached
 from OpenGLContext.scenegraph.grouping import of_types
 from OpenGLContext.scenegraph.switch import SWITCH_CHANGE_SIGNAL
 
@@ -109,6 +109,18 @@ def viewer_for(camera: Any, modelview: Any, projection: Any) -> Viewer:
     if frustum is not None:
         return Viewer(modelview, viewer_tangent(frustum[0]))
     return Viewer(modelview, 1.0 / scale)
+
+
+def at_scale(viewer: Viewer, scale: float) -> Viewer:
+    """``viewer`` as a frame drawn at ``scale`` of the window's size sees it, for choosing levels of detail.
+
+    A level is chosen by the share of the window an object covers, and a frame drawn at ``scale`` has ``scale`` times as many pixels across
+    that share, so an object covers fewer pixels and a coarser level shows the same error. The view's tangent grows by ``1 / scale``,
+    which divides every coverage by it.
+    """
+    if scale >= 1.0 or scale <= 0.0:
+        return viewer
+    return viewer._replace(tangent=viewer.tangent / scale)
 
 
 def finest(levels: Sequence[int]) -> int:
@@ -571,7 +583,8 @@ def level_generation() -> int:
 
 def _levels_changed(*_args: Any, **_named: Any) -> None:
     global _level_changes
-    _level_changes += 1
+    if not unattached.is_building():
+        _level_changes += 1
 
 
 def watch_level_field(owner: type, name: str) -> None:

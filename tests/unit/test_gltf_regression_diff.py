@@ -6,6 +6,7 @@ suite, not here."""
 import argparse
 import json
 import os
+import signal
 import subprocess
 import types
 import tracemalloc
@@ -182,8 +183,9 @@ class TestRenderView:
 
     def _patch(self, monkeypatch, recorder, stdout='CAPTURE_STATS load_seconds=1.0 fps=42\n',
                returncode=0, stderr=''):
-        def fake_run(cmd, **_kw):
+        def fake_run(cmd, **kw):
             recorder['cmd'] = cmd
+            recorder['env'] = kw.get('env')
             return types.SimpleNamespace(stdout=stdout, returncode=returncode, stderr=stderr)
         monkeypatch.setattr(R.subprocess, 'run', fake_run)
         monkeypatch.setattr(R.os.path, 'exists', lambda _p: True)
@@ -197,6 +199,27 @@ class TestRenderView:
         cmd = rec['cmd']
         assert '--no-cameras' in cmd and '--capture' in cmd and 'o.png' in cmd
         assert '--size' in cmd and '800x600' in cmd
+
+    def test_a_view_is_drawn_with_the_api_it_is_asked_for(self, monkeypatch):
+        rec = {}
+        self._patch(monkeypatch, rec)
+        R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, 'offscreen')
+        assert 'OPENGLCONTEXT_API' not in rec['env']
+        R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, 'offscreen', 'vulkan')
+        assert rec['env']['OPENGLCONTEXT_API'] == 'vulkan' and rec['env']['OPENGLCONTEXT_BACKEND'] == 'vulkan'
+
+    def test_a_view_on_a_software_rasteriser_draws_the_probe_and_the_refraction(self, monkeypatch):
+        """``auto`` draws the analytic sky and blended glass on a CPU rasteriser, which no baseline shows."""
+        rec = {}
+        self._patch(monkeypatch, rec)
+        monkeypatch.setenv('OPENGLCONTEXT_IBL', 'analytic')
+        R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, 'offscreen', 'vulkan')
+        assert rec['env']['OPENGLCONTEXT_IBL'] == 'full'
+        assert rec['env']['OPENGLCONTEXT_TRANSMISSION'] == 'full'
+
+    def test_the_command_takes_an_api(self):
+        assert R.build_parser().parse_args(['--api', 'vulkan']).api == 'vulkan'
+        assert R.build_parser().parse_args([]).api is None
 
     def test_explicit_eye_and_look_at_are_passed_for_an_interior_shot(self, monkeypatch):
         rec = {}
@@ -220,6 +243,30 @@ class TestRenderView:
                       None, 'm.glb', 'o.png', (800, 600), 8, 0.5)
         assert '--environment' in rec['cmd'] and '--ibl-intensity' in rec['cmd']
 
+    @pytest.mark.parametrize('api, rays, lit', [(None, False, True), ('gl', False, True), ('vulkan', False, True), ('vulkan', True, False)])
+    def test_a_scene_with_a_probe_grid_is_lit_by_one_unless_its_bounce_light_is_traced(self, monkeypatch, api, rays, lit):
+        """Desktop GL and the raster views of Vulkan have no traced bounce light: a scene that asks for a probe grid is drawn there with
+        sceneProbeGrid."""
+        rec = {}
+        self._patch(monkeypatch, rec)
+        R.render_view(self._spec(probe_grid=True), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, api=api, rays=rays)
+        assert (rec['env'].get('OPENGLCONTEXT_SCENE_PROBE_GRID') == '1') is lit
+        R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, api=api, rays=rays)
+        assert 'OPENGLCONTEXT_SCENE_PROBE_GRID' not in rec['env']
+
+    @pytest.mark.parametrize('probe_grid, seconds', [(False, R.RENDER_TIMEOUT), (True, R.PROBE_GRID_TIMEOUT)])
+    def test_a_view_settling_a_probe_grid_is_given_longer(self, monkeypatch, probe_grid, seconds):
+        given = []
+
+        def slow(cmd, **kw):
+            given.append(kw['timeout'])
+            raise subprocess.TimeoutExpired(cmd, kw['timeout'])
+        monkeypatch.setattr(R.subprocess, 'run', slow)
+        ok, stats = R.render_view(self._spec(probe_grid=probe_grid), None, 'm.glb', 'o.png', (800, 600), 8, 0.5)
+        assert given == [seconds] and seconds > 0
+        assert ok is False and stats == {'error': 'timed out after %d seconds' % seconds}
+        assert R.PROBE_GRID_TIMEOUT > R.RENDER_TIMEOUT
+
     def test_animated_scene_pins_the_animation_time(self, monkeypatch):
         rec = {}
         self._patch(monkeypatch, rec)
@@ -236,7 +283,7 @@ class TestRenderView:
         assert ok is False and stats == {'error': 'timed out after 120 seconds'}
 
     def test_a_viewer_killed_after_its_capture_failed(self, monkeypatch):
-        self._patch(monkeypatch, {}, returncode=-6, stderr='Fatal Python error: Aborted\n')
+        self._patch(monkeypatch, {}, returncode=-int(signal.SIGABRT), stderr='Fatal Python error: Aborted\n')
         ok, stats = R.render_view(self._spec(), None, 'm.glb', 'o.png',
                                   (800, 600), 8, 0.5)
         assert ok is False
@@ -353,7 +400,7 @@ class TestRenderScenes:
         monkeypatch.setattr(R, 'resolve_model_url',
                             lambda _spec, _parth: ('https://x/Duck.glb', True))
 
-        def fake_render(_spec, _camera, _model, out, _size, _frames, _delay, _env):
+        def fake_render(_spec, _camera, _model, out, _size, _frames, _delay, _env, _api=None, rays=False):
             _png(out, (10, 20, 30))          # leave a render on disk
             return True, {'load_seconds': 1.0}
         monkeypatch.setattr(R, 'render_view', fake_render)
@@ -410,7 +457,7 @@ class TestBuildReportAndRun:
         report = str(tmp_path / 'report.html')
         n = R.build_report(out_dir, base_dir, report, RR.DEFAULT_TOLERANCE,
                            RR.DIFF_THRESHOLD)
-        assert n == (0, 0) and os.path.exists(report)
+        assert (n.regressions, n.errors) == (0, 0) and os.path.exists(report)
 
     def test_diverging_baseline_counts_as_a_regression(self, monkeypatch, tmp_path):
         monkeypatch.setattr(R.gltf, 'cache_reference_screenshot', lambda _scene: None)
@@ -422,7 +469,7 @@ class TestBuildReportAndRun:
         report = str(tmp_path / 'report.html')
         n = R.build_report(out_dir, base_dir, report, RR.DEFAULT_TOLERANCE,
                            RR.DIFF_THRESHOLD)
-        assert n == (1, 0)
+        assert (n.regressions, n.errors) == (1, 0)
 
     def test_upstream_screenshot_failure_does_not_break_the_report(
             self, monkeypatch, tmp_path):
@@ -435,8 +482,8 @@ class TestBuildReportAndRun:
         os.makedirs(base_dir)
         _png(os.path.join(base_dir, 'Duck.png'), (40, 40, 40))
         report = str(tmp_path / 'r.html')
-        assert R.build_report(out_dir, base_dir, report, RR.DEFAULT_TOLERANCE,
-                              RR.DIFF_THRESHOLD) == (0, 0)
+        counts = R.build_report(out_dir, base_dir, report, RR.DEFAULT_TOLERANCE, RR.DIFF_THRESHOLD)
+        assert (counts.regressions, counts.errors) == (0, 0)
         assert os.path.exists(report)
 
     def test_missing_baseline_is_skipped_not_failed(self, monkeypatch, tmp_path):
@@ -446,7 +493,7 @@ class TestBuildReportAndRun:
         report = str(tmp_path / 'report.html')
         n = R.build_report(out_dir, str(tmp_path / 'empty'), report,
                            RR.DEFAULT_TOLERANCE, RR.DIFF_THRESHOLD)
-        assert n == (0, 0)                               # no baseline -> skip, not fail
+        assert (n.regressions, n.errors, n.unbaselined) == (0, 0, 1)   # no baseline -> skip, not fail
 
     def test_stages_external_baseline_and_upstream_into_the_report_bundle(
             self, monkeypatch, tmp_path):
@@ -495,7 +542,7 @@ class TestBuildReportAndRun:
         report = str(tmp_path / 'r.html')                              # + no render png
         n = R.build_report(str(out_dir), str(tmp_path / 'b'), report,
                            RR.DEFAULT_TOLERANCE, RR.DIFF_THRESHOLD)
-        assert n == (0, 1) and os.path.exists(report)                  # an error, not a regression
+        assert (n.regressions, n.errors) == (0, 1) and os.path.exists(report)                  # an error, not a regression
 
     def test_full_run_renders_then_reports(self, monkeypatch, tmp_path):
         monkeypatch.setattr(R.gltf, 'cache_reference_screenshot', lambda _scene: None)

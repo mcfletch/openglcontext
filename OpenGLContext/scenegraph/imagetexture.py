@@ -386,11 +386,20 @@ URL_LOG_LENGTH = 96
 
 
 def brief(url: Any) -> str:
-    """A URL, or each of several, cut to :data:`URL_LOG_LENGTH` for a log line"""
+    """A URL, or each of several, cut to :data:`URL_LOG_LENGTH` for a log line.
+
+    A ``data:`` URL keeps its start, which names the type.  Any other keeps its start and its end, so that a long path still names
+    its file.
+    """
     if not isinstance(url, (bytes, str)):
         return '[%s]' % ', '.join(brief(entry) for entry in url)
     text = url.decode('utf-8', 'replace') if isinstance(url, bytes) else url
-    return text if len(text) <= URL_LOG_LENGTH else text[:URL_LOG_LENGTH] + '...'
+    if len(text) <= URL_LOG_LENGTH:
+        return text
+    if text.startswith('data:'):
+        return text[:URL_LOG_LENGTH] + '...'
+    head = URL_LOG_LENGTH // 3
+    return text[:head] + '...' + text[head - URL_LOG_LENGTH:]
 
 
 def _is_data_url(url: Any) -> bool:

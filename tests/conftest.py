@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -233,6 +234,36 @@ def event_sender():
         sender.close()
 
 
+class _Output:
+    """A child's stdout and stderr, read as it writes, so that a test can wait for a line of it."""
+
+    def __init__(self, proc):
+        self.proc = proc
+        self.chunks = {'stdout': [], 'stderr': []}
+        self.threads = [threading.Thread(target=self._read, args=(name, stream), daemon=True)
+                        for name, stream in (('stdout', proc.stdout), ('stderr', proc.stderr))]
+        for thread in self.threads:
+            thread.start()
+
+    def _read(self, name, stream):
+        for line in iter(stream.readline, b''):
+            self.chunks[name].append(line)
+
+    def text(self, name):
+        return b''.join(self.chunks[name]).decode(errors='replace')
+
+    def wait_for(self, text, timeout):
+        """Wait until the child has written ``text`` to its stdout, has exited, or ``timeout`` seconds have passed."""
+        deadline = time.time() + timeout
+        while text not in self.text('stdout') and self.proc.poll() is None and time.time() < deadline:
+            time.sleep(0.05)
+
+    def finish(self):
+        for thread in self.threads:
+            thread.join(timeout=10.0)
+        return self.text('stdout'), self.text('stderr')
+
+
 @pytest.fixture
 def interactive_runner(event_sender):
     """Run an interactive test with event injection.
@@ -249,7 +280,8 @@ def interactive_runner(event_sender):
 
         Args:
             script_path: Path to the test script
-            events: List of events to send (include 'wait' events for timing)
+            events: List of events to send (include 'wait' events for timing, and
+                'wait_for_output' events with the 'text' the child is to print)
             env: Environment variables
             timeout: Maximum execution time
 
@@ -297,23 +329,28 @@ def interactive_runner(event_sender):
                     duration=time.time() - start_time,
                 )
 
+            output = _Output(proc)
+
             # Send events
             for event in events:
                 if event.get('type') == 'wait':
                     sender.wait(event.get('duration', 0.5))
+                elif event.get('type') == 'wait_for_output':
+                    output.wait_for(event['text'], event.get('timeout', 30.0))
                 else:
                     sender.send_event(event)
 
             # Send exit and wait
             sender.send_exit()
-            stdout, stderr = proc.communicate(timeout=timeout)
+            proc.wait(timeout=timeout)
+            stdout, stderr = output.finish()
             duration = time.time() - start_time
 
             return SubprocessResult(
                 script=script_path.name,
                 returncode=proc.returncode,
-                stdout=stdout.decode() if stdout else '',
-                stderr=stderr.decode() if stderr else '',
+                stdout=stdout,
+                stderr=stderr,
                 timed_out=False,
                 duration=duration,
             )

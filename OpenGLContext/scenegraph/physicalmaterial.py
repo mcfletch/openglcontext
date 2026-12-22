@@ -222,6 +222,10 @@ class PhysicalMaterial(ChannelMaterial, xite.PhysicalMaterial):
     #: `clearcoatNormalTexture.scale`; X_ITE's clearcoat node has no such
     #: field, so it is the material's own.
     clearcoatNormalScale = field.newField('clearcoatNormalScale', 'SFFloat', 1, 1.0)
+    #: Where the surface's diffuse light is worked out: ``auto`` leaves it to the context's ``vertexLighting``, ``vertex`` has
+    #: it made at the vertices and interpolated, and ``pixel`` at each fragment whatever the context says.
+    #: See docs/renderpasses.rst#vertex-lit
+    lighting = field.newField('lighting', 'SFString', 1, 'auto')
     sheenColor = ExtensionValue('sheenColor')
     sheenRoughness = ExtensionValue('sheenRoughness')
     ior = ExtensionValue('ior')
@@ -278,6 +282,10 @@ class PhysicalMaterial(ChannelMaterial, xite.PhysicalMaterial):
     #: Whether `COLOR_0` is light baked when the world was built rather than a
     #: tint: added as emission, with the surface keeping its own colour.
     bakedLight = field.newField('bakedLight', 'SFBool', 1, False)
+    #: Whether the scene's ``Weather`` wets the material: its darkening, its
+    #: lowered roughness, its water film and its puddles.  False for a surface
+    #: that stays dry, such as a lit sign or a metal under a canopy.
+    wettable = field.newField('wettable', 'SFBool', 1, True)
     #: A `PlanarReflector`: every surface drawn with this material mirrors the
     #: scene in its own plane. Without one a smooth surface reflects the
     #: environment probe.

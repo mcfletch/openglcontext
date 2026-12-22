@@ -25,9 +25,10 @@ This module has no GL. ``shaders/_probegrid_inc.glsl`` is the same arithmetic fo
 """
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Iterable, Sequence
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
@@ -39,7 +40,7 @@ __all__ = [
     'LUMINANCE', 'ProbeLayout', 'ProbeSchedule',
     'bake_capture', 'buried_probes', 'chebyshev_visibility', 'cube_directions', 'evaluate', 'irradiance_coefficients', 'project_cube',
     'depth_to_distance', 'project_visibility', 'sample_irradiance', 'sh_basis', 'sh_volume',
-    'specular_normalisation', 'texel_solid_angles', 'visibility_atlas', 'visibility_lookup', 'visibility_tile',
+    'specular_normalisation', 'texel_solid_angles', 'visibility_atlas', 'visibility_lookup', 'visibility_tile', 'visibility_weights',
 ]
 
 #: Texels on a side of a probe's visibility tile, the one-texel border included.
@@ -112,9 +113,32 @@ def texel_solid_angles(size: int) -> np.ndarray:
     return angles
 
 
+@functools.lru_cache(maxsize=8)
 def cube_directions(size: int) -> np.ndarray:
-    """The unit direction at the centre of each texel of a cube, ``(6, size, size, 3)``, faces in GL order."""
-    return np.stack([imagebasedlight.face_directions(face, int(size)) for face in range(6)])
+    """The unit direction at the centre of each texel of a cube, ``(6, size, size, 3)``, faces in GL order.
+
+    The array is shared by every call with the size and is read-only.
+    """
+    found = np.stack([imagebasedlight.face_directions(face, int(size)) for face in range(6)])
+    found.setflags(write=False)
+    return found
+
+
+class _CaptureTables(NamedTuple):
+    """What a capture of one size is projected with: nothing in it depends on the capture's texels."""
+
+    #: Each texel's nine spherical-harmonic basis values times its solid angle, ``(6 N N, 9)``.
+    basis: np.ndarray
+
+
+@functools.lru_cache(maxsize=4)
+def _capture_tables(size: int) -> _CaptureTables:
+    """The tables a cube ``size`` texels on a side is projected with, made once for the size."""
+    directions = cube_directions(size).reshape(-1, 3)
+    angles = np.broadcast_to(texel_solid_angles(size), (6, size, size)).reshape(-1)
+    basis = sh_basis(directions) * angles[:, None]
+    basis.setflags(write=False)
+    return _CaptureTables(basis)
 
 
 def project_cube(faces: np.ndarray) -> np.ndarray:
@@ -124,13 +148,9 @@ def project_cube(faces: np.ndarray) -> np.ndarray:
     :func:`irradiance_coefficients` is what a probe stores.
     """
     values = np.asarray(faces, dtype='d')[..., :3]
-    size = values.shape[1]
-    weights = texel_solid_angles(size)
-    found = np.zeros((9, 3))
-    directions = cube_directions(size)
-    for face in range(6):
-        basis = sh_basis(directions[face]) * weights[..., None]
-        found += np.einsum('rci,rcn->in', basis, values[face])
+    # einsum and not a matrix product: a product this large is split across BLAS threads, which then spin for a tenth of a second
+    # after it and keep every core busy for as long as captures keep arriving.
+    found: np.ndarray = np.einsum('ni,nj->ij', _capture_tables(values.shape[1]).basis, values.reshape(-1, 3), optimize=False)
     return found
 
 
@@ -160,10 +180,14 @@ class ProbeLayout:
 
     ``center`` and ``size`` are the box in the world; ``counts`` is how many probes lie along each
     axis. The probes sit on the box's faces, ``size / (count - 1)`` apart, and an axis with one probe
-    puts it at the centre. Probe ``(i, j, k)`` is number ``i + nx * (j + ny * k)``.
+    puts it at the centre. Probe ``(i, j, k)`` is number ``i + nx * (j + ny * k)``. ``margin`` is how
+    far in metres past the box the grid still lights fully, before its coverage fades.
     """
 
-    def __init__(self, center: Sequence[float], size: Sequence[float], counts: Sequence[int]) -> None:
+    def __init__(self, center: Sequence[float], size: Sequence[float], counts: Sequence[int], margin: float = 0.0) -> None:
+        self.margin = float(margin)
+        if not (math.isfinite(self.margin) and self.margin >= 0.0):
+            raise ValueError('a probe grid\'s margin is a distance of 0 or more, not %r' % (margin,))
         self.counts = (int(counts[0]), int(counts[1]), int(counts[2]))
         if min(self.counts) < 1:
             raise ValueError('a probe grid has at least one probe along each axis, not %r' % (tuple(counts),))
@@ -186,13 +210,13 @@ class ProbeLayout:
 
     @property
     def box_minimum(self) -> np.ndarray:
-        """The corner of the box the grid covers with the least coordinates."""
-        return np.asarray(self.center - 0.5 * self.size)
+        """The corner of the box the grid covers with the least coordinates: the probes' box and the margin."""
+        return np.asarray(self.center - 0.5 * self.size - self.margin)
 
     @property
     def box_maximum(self) -> np.ndarray:
-        """The corner of the box the grid covers with the greatest coordinates."""
-        return np.asarray(self.center + 0.5 * self.size)
+        """The corner of the box the grid covers with the greatest coordinates: the probes' box and the margin."""
+        return np.asarray(self.center + 0.5 * self.size + self.margin)
 
     @property
     def fade(self) -> float:
@@ -286,7 +310,8 @@ def chebyshev_visibility(distance: np.ndarray, mean: np.ndarray, mean_squared: n
     denominator = variance + gap * gap
     with np.errstate(divide='ignore', invalid='ignore'):
         bound = np.where(denominator > 0.0, variance / np.where(denominator > 0.0, denominator, 1.0), 1.0)
-    return np.where(d <= m, 1.0, bound)
+    visible: np.ndarray = np.where(d <= m, 1.0, bound)
+    return visible
 
 
 def _tile_directions() -> np.ndarray:
@@ -296,23 +321,35 @@ def _tile_directions() -> np.ndarray:
     return np.asarray(normalcoding.decode(np.stack([x, y], axis=-1).reshape(-1, 2))).reshape(TILE_INTERIOR, TILE_INTERIOR, 3)
 
 
+@functools.lru_cache(maxsize=8)
+def visibility_weights(size: int) -> np.ndarray:
+    """The weight of each texel of a cube of ``size`` texels a face in each texel of a visibility record, ``(36, 6 * size * size)``.
+
+    Solid angle times the cosine to the power 50 between the texel's direction and the record texel's; made once for
+    a size, and not writable, since every probe of that size shares it.
+    """
+    directions = cube_directions(size).reshape(-1, 3)
+    angles = np.broadcast_to(texel_solid_angles(size), (6, size, size)).reshape(-1)
+    tile = _tile_directions().reshape(-1, 3)
+    weights: np.ndarray = np.maximum(tile @ directions.T, 0.0) ** _VISIBILITY_POWER * angles
+    weights /= weights.sum(axis=1, keepdims=True)
+    weights.flags.writeable = False
+    return weights
+
+
 def project_visibility(distances: np.ndarray) -> np.ndarray:
     """A probe's visibility record from the distance to the nearest surface along each texel of a cube.
 
     ``distances`` is ``(6, N, N)``. Returns ``(6, 6, 2)`` by ``[row, column]``: each octahedral texel
     holds the mean distance and the mean squared distance of the cube's texels around its direction,
-    weighted by solid angle and by the cosine to the power 50.
+    weighted by solid angle and by the cosine to the power 50 (:func:`visibility_weights`).
     """
     values = np.asarray(distances, dtype='d')
-    size = values.shape[1]
-    directions = cube_directions(size).reshape(-1, 3)
-    angles = np.broadcast_to(texel_solid_angles(size), (6, size, size)).reshape(-1)
     flat = values.reshape(-1)
-    tile = _tile_directions().reshape(-1, 3)
-    weights = np.maximum(tile @ directions.T, 0.0) ** _VISIBILITY_POWER * angles
-    total = weights.sum(axis=1)
-    mean = (weights @ flat) / total
-    second = (weights @ (flat * flat)) / total
+    weights = visibility_weights(values.shape[1])
+    # einsum and not a matrix product, as in project_cube: a product of this size is split across BLAS threads
+    mean = np.einsum('ij,j->i', weights, flat, optimize=False)
+    second = np.einsum('ij,j->i', weights, flat * flat, optimize=False)
     return np.stack([mean, second], axis=-1).reshape(TILE_INTERIOR, TILE_INTERIOR, 2)
 
 
@@ -433,14 +470,20 @@ def bake_capture(radiance: np.ndarray, distances: np.ndarray) -> tuple[np.ndarra
             visibility_tile(project_visibility(metres)))
 
 
-def specular_normalisation(grid_diffuse: np.ndarray, probe_diffuse: np.ndarray, coverage: Any = 1.0) -> np.ndarray:
+def specular_normalisation(grid_diffuse: np.ndarray, probe_diffuse: np.ndarray, coverage: Any = 1.0,
+                           direct: Optional[np.ndarray] = None) -> np.ndarray:
     """The factor a probe's reflection is scaled by where a grid knows the diffuse light there.
 
     The ratio of the grid's diffuse light to the probe's own, by luminance, held between 0 and 1, eased in by
     ``coverage``: a dark corner stops reflecting the bright room its probe was captured in. A probe with no
-    diffuse light of its own is left as it is. ``grid_diffuse`` and ``probe_diffuse`` are RGB, ``(..., 3)``.
+    diffuse light of its own is left as it is. ``direct`` is the light the point and spot lights give the
+    point, as E / pi like the grid's: the probes do not see those lights, and a room lit by them (the glowing
+    shapes of ``emissiveLights`` among them) is as bright as the light they give. ``grid_diffuse``,
+    ``probe_diffuse`` and ``direct`` are RGB, ``(..., 3)``.
     """
     grid = np.asarray(grid_diffuse, dtype='d') @ LUMINANCE
+    if direct is not None:
+        grid = grid + np.asarray(direct, dtype='d') @ LUMINANCE
     probe = np.asarray(probe_diffuse, dtype='d') @ LUMINANCE
     with np.errstate(divide='ignore', invalid='ignore'):
         ratio = np.where(probe > _NORMALISATION_FLOOR, np.clip(grid / np.maximum(probe, _NORMALISATION_FLOOR), 0.0, 1.0), 1.0)
@@ -515,21 +558,32 @@ class ProbeSchedule:
         near = np.linalg.norm(self.positions - np.asarray(point, dtype='d'), axis=1) <= float(radius)
         self._dirty |= near
 
-    def batch(self, camera: Sequence[float], lights: Sequence[Sequence[float]] = ()) -> list[int]:
+    def captured(self, indices: Iterable[int]) -> None:
+        """Count the probes ``indices`` captured, as a batch counts the ones it answers."""
+        for index in indices:
+            self._dirty[int(index)] = False
+            self._age[int(index)] = 0
+
+    def batch(self, camera: Sequence[float], lights: Sequence[Sequence[float]] = (),
+              limit: Optional[int] = None) -> list[int]:
         """The probes to capture this frame, nearest first, and the frame counted.
 
         Nearness is the distance to the camera or to the nearest of ``lights``, whichever is less;
-        equal distances go to the lower index. No more than ``per_frame`` are answered, and each
-        is counted captured.
+        equal distances go to the lower index; probes wanted by :meth:`request` and probes not yet captured
+        come before those only due again by their age. No more than ``per_frame`` are answered, or ``limit``
+        where that is fewer, and each is counted captured.
         """
         self._age += 1
+        count = self.per_frame if limit is None else max(1, min(self.per_frame, int(limit)))
         wanted = np.flatnonzero(self._wanted())
         if not len(wanted):
             return []
         sources = np.atleast_2d(np.asarray([camera, *lights], dtype='d'))
         points = self.positions[wanted]
         nearest = np.min(np.linalg.norm(points[:, None, :] - sources[None, :, :], axis=2), axis=1)
-        chosen = wanted[np.lexsort((wanted, nearest))[:self.per_frame]]
+        # A probe asked for (never captured, or a light moved by it) comes before one that is only due again by its age.
+        asked = ~self._dirty[wanted]
+        chosen = wanted[np.lexsort((wanted, nearest, asked))[:count]]
         self._dirty[chosen] = False
         self._age[chosen] = 0
         return [int(i) for i in chosen]

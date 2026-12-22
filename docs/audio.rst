@@ -702,7 +702,8 @@ it, each context has one engine, opened the first time it is asked for.
 switched off. ``audioscene.attach(context, engine)`` gives a context an engine
 made elsewhere, on a device of the caller's choosing (a silent
 ``omi_audio.device.NullDevice`` for a server or a test), and closes any engine
-the context had; ``audioscene.close(context)`` releases it.
+the context had; ``audioscene.close(context)`` releases it, and so does closing
+the context (:meth:`Context.closeServices`).
 
 .. list-table::
    :widths: auto

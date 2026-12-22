@@ -122,7 +122,7 @@ docs = ["sphinx>=7", "furo", "sphinxcontrib-mermaid", "pyyaml"]
 # tests/unit/test_obj_trimesh.py compares OBJ reading with. omi_physics, which
 # tests/unit/test_physics_cooking.py compares the hull and decomposition with
 # where it is installed, is not here: it is deprecated and the workspace installs it.
-dev = ["OpenGLContext[all,docs]", "pytest", "pytest-cov", "pytest-html", "pytest-timeout", "psutil", "ruff", "mypy", "trimesh", "pip", "tomli; python_version < '3.11'"]
+dev = ["OpenGLContext[all,docs]", "pytest", "pytest-cov", "pytest-html", "pytest-timeout", "pytest-xdist", "psutil", "ruff", "mypy", "trimesh", "pip", "tomli; python_version < '3.11'"]
 
 [project.scripts]
 oglc-test = "OpenGLContext.bin.gltest:main"
@@ -134,7 +134,13 @@ oglc-gltf-regression = "OpenGLContext.bin.gltf_regression:main"
 oglc-x3d-regression = "OpenGLContext.bin.x3d_regression:main"
 oglc-ui-demo = "OpenGLContext.bin.ui_demo:main"
 oglc-mirrors = "OpenGLContext.bin.mirrors_demo:main"
+oglc-raytrace = "OpenGLContext.bin.raytrace_demo:main"
 oglc-lighting-lab = "OpenGLContext.bin.lighting_lab:main"
+oglc-forecourt = "OpenGLContext.bin.forecourt:main"
+oglc-fog-demo = "OpenGLContext.bin.fog_demo:main"
+oglc-weather-demo = "OpenGLContext.bin.weather_demo:main"
+oglc-water-demo = "OpenGLContext.bin.water_demo:main"
+oglc-gi-demo = "OpenGLContext.bin.gi_demo:main"
 oglc-audio-demo = "OpenGLContext.bin.audio_demo:main"
 oglc-physics-events = "OpenGLContext.bin.physics_events_demo:main"
 oglc-ragdoll = "OpenGLContext.bin.ragdoll_demo:main"
@@ -200,7 +206,10 @@ OpenGLContext = [
     # declarations and this ships them.
     "scenegraph/*.pyi",
     "shaders/*.vert", "shaders/*.frag", "shaders/*.geom", "shaders/*.comp", "shaders/*.glsl",
+    "shaders/slang/*.slang", "shaders/compiled/*",
     "shaders/*.wgsl",
+    # Vulkan GLSL, each with the SPIR-V compiled from it.
+    "shaders/vulkan/*",
     "resources/environment/*.jpg",
     # The X3D documents `oglc-x3d`, `oglc-x3d-nurbs`, `oglc-x3d-shaders`,
     # `oglc-x3d-particles`, `oglc-x3d-rigidbody`, `oglc-x3d-sound`,
@@ -347,15 +356,24 @@ warn_unused_ignores = true
 ignore_missing_imports = false
 
 # Packages that ship neither inline types nor stubs: optional toolkits and
-# loaders, and the workspace's ttfquery and pyopengl-video, which have no
-# py.typed.
+# loaders, the workspace's ttfquery and pyopengl-video, which have no
+# py.typed, opengl_render_core, the compiled accelerator of native/render_core
+# that the render passes use where it is installed, and opengl_people, which
+# the showcase's figure generator imports when asked to make its figures.
 [[tool.mypy.overrides]]
 module = [
     "DracoPy", "OpenEXR", "PyInstaller", "PyInstaller.*", "fontTools", "fontTools.*",
-    "psutil", "pygame", "pygame.*", "pygltflib", "pygltflib.*", "pyopengl_video",
-    "pyopengl_video.*", "resourcepackage", "scipy", "scipy.*", "ttfquery", "ttfquery.*",
+    "opengl_people", "opengl_people.*", "opengl_render_core", "psutil", "pygame", "pygame.*",
+    "pygltflib", "pygltflib.*", "pyopengl_video", "pyopengl_video.*", "resourcepackage",
+    "scipy", "scipy.*", "ttfquery", "ttfquery.*",
     "wgpu", "wgpu.*", "win32con", "win32ui", "wx", "wx.*",
 ]
+ignore_missing_imports = true
+
+# pytest-xdist, whose group scheduler OpenGLContext.testing.groups subclasses,
+# is in the dev extra and not in what the typecheck environment installs.
+[[tool.mypy.overrides]]
+module = ["xdist", "xdist.*"]
 ignore_missing_imports = true
 
 # numpy arithmetic is typed to return ``Any`` in the shipped stubs, so
@@ -432,8 +450,13 @@ open_audit_sanctioned = [
     "OpenGLContext.loaders.resolver",
     "OpenGLContext.contentpacks",
     "OpenGLContext.atomicfiles",
+    "OpenGLContext.diskcache",  # its entries, in the user's cache directory
     "OpenGLContext.loaders.hdr",
     "OpenGLContext.loaders.hdri",
+    # the engine's Vulkan shader sources, and the temporary files its compiler reads
+    "OpenGLContext.backends.vulkan.shaders",
+    # the engine's Slang sources and what they are built into, and the temporary files slangc writes
+    "OpenGLContext.render.slang",
     "OpenGLContext.testing",
     # Programs, tools and the files their user names: the command line, a
     # screenshot, a recording, a session journal, the user's settings.
@@ -445,6 +468,7 @@ open_audit_sanctioned = [
     "OpenGLContext.stalltrace",
     "OpenGLContext.telemetry",
     "OpenGLContext.video",
+    "OpenGLContext.viewer.camerapath",  # the path file the user names
     "OpenGLContext.viewer.walkroute",   # the route file the user names with --walk-route
     "OpenGLContext.userpaths",
     "OpenGLContext.contextconfig",
@@ -460,6 +484,7 @@ open_audit_sanctioned = [
     "OpenGLContext.passes.ibl",
     "OpenGLContext.scenegraph.audio",
     "OpenGLContext.scenegraph.instancedgl",
+    "OpenGLContext.scenegraph.lettering",   # the TrueType face the caller names
     "OpenGLContext.scenegraph.terrain.ground",
     "OpenGLContext.scenegraph.terrain.heightfield",
     "OpenGLContext.scenegraph.text._toolsfont",
@@ -551,6 +576,7 @@ loader = [
     "OpenGLContext/scenegraph/vegetation/cover.py",
     "OpenGLContext/contentpacks/catalog.py",
     "OpenGLContext/contentpacks/pack.py",
+    "OpenGLContext/contentpacks/vehicles.py",
     "OpenGLContext/move/bindingstore.py",
     "OpenGLContext/events/synthetic.py",
     "OpenGLContext/telemetry/replay.py",

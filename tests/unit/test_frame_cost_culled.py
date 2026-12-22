@@ -164,6 +164,7 @@ def test_a_collected_shape_is_not_named():
     for each in shapes:
         shapestate.state_of(each)
     del each
+    gc.collect()  # what earlier tests left to collect moves the generation too
     mark = shapestate.generation()
     scroll(shapes[3], 7)
     shapes.pop()

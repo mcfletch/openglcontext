@@ -120,15 +120,76 @@ def test_a_grid_kept_fresh_fills_itself_a_few_probes_a_frame():
     node = grid(probesPerFrame=2)
     with scene_context(room() + [node], size=(48, 48)) as context:
         history = []
-        for _ in range(14):
+        for _ in range(8):
             drawn_image(context)
             history.append(node.filled)
         assert not history[0] and history[-1]
         assert node.coefficients[:, 0].min() > 0.2
         version = node.version
-        for _ in range(4):
-            drawn_image(context)
+        drawn_image(context)
         assert node.version > version
+
+
+def test_a_grid_that_has_settled_in_a_still_room_captures_one_probe_in_a_while_and_a_moved_lamp_starts_it_again():
+    node = grid(probesPerFrame=2)
+    lamp = PointLight(location=(0, 2.0, 0), intensity=2.0, radius=20)
+    with scene_context(room()[:-1] + [lamp, node], size=(48, 48)) as context:
+        for _ in range(40):
+            drawn_image(context)
+        assert context.framesToConverge() == 0
+        version = node.version
+        for _ in range(probegridbake.REFRESH_FRAMES * 2):
+            drawn_image(context)
+        assert node.version - version <= 2
+        lamp.location = (1.0, 2.0, 0.0)
+        version = node.version
+        for _ in range(5):
+            drawn_image(context)
+        assert node.version - version >= 4
+        assert context.framesToConverge() > 0
+
+
+def test_the_probes_of_a_frame_share_one_fit_of_the_suns_shadows(monkeypatch):
+    """A frame capturing several probes draws the sun's cascades about them once, and its own cascades back once."""
+    from OpenGLContext.passes._flat import FlatPass  # noqa: PLC0415 GL
+    from OpenGLContext.scenegraph.basenodes import DirectionalLight  # noqa: PLC0415 GL
+    drawn = []
+    shadows = FlatPass.renderFrameShadows
+
+    def counted(self, *args, **named):
+        drawn.append('fitted' if self._shadow_fit is not None else 'frame')
+        return shadows(self, *args, **named)
+
+    monkeypatch.setattr(FlatPass, 'renderFrameShadows', counted)
+    node = grid(probesPerFrame=4)
+    with scene_context(room() + [DirectionalLight(direction=(0.3, -1.0, 0.2)), node], size=(48, 48)) as context:
+        drawn_image(context)
+        drawn.clear()
+        drawn_image(context)
+    assert drawn.count('fitted') == 1, drawn
+
+
+def test_frames_capturing_a_grids_probes_leave_the_frames_own_shadow_maps_as_they_are():
+    """The captures' cascades are drawn into a depth array of their own, so the frame's hold while the camera and the casters do."""
+    from OpenGLContext.passes import renderpass  # noqa: PLC0415 GL
+    from OpenGLContext.scenegraph.basenodes import DirectionalLight  # noqa: PLC0415 GL
+    node = grid(probesPerFrame=2)
+    sun = DirectionalLight(direction=(0.3, -1.0, 0.2), shadows=True)
+    with scene_context(room() + [sun, node], size=(48, 48), shadows=True) as context:
+        for _ in range(6):
+            context.OnDraw(force=1)
+        assert node.filled
+        flat = renderpass.current_pass()
+        drawn = []
+        real = flat._renderDepth
+        flat._renderDepth = lambda *args, **named: drawn.append(flat._shadow_fit is None) or real(*args, **named)
+        version = node.version
+        for _ in range(3):
+            context.OnDraw(force=1)
+        del flat._renderDepth
+    assert node.version > version
+    assert drawn.count(False) >= 3
+    assert drawn.count(True) == 0
 
 
 def test_a_grid_with_no_rate_is_not_captured():
@@ -195,3 +256,87 @@ def test_a_world_that_streams_in_is_brought_to_the_grid_before_probes_are_judged
     assert not result.buried.any()
     assert node.coefficients[:, 0].min() > 0.2
     assert seen[0] == pytest.approx((0.0, 0.0, 0.0))
+
+
+def _captured(context, flat, centres, batch):
+    """The requests for ``centres``, each wanting depth, served ``batch`` to a frame."""
+    flat.captureBatch = batch
+    requests = [flat.requestMirrorProbe(centre, SIZE, depth=True) for centre in centres]
+    for _ in range(2 * len(centres)):
+        context.OnDraw(force=1)
+        if all(request.settled for request in requests):
+            break
+    flat.captureBatch = 1
+    return requests
+
+
+def test_probes_that_want_depth_are_drawn_together_and_agree_with_one_at_a_time(monkeypatch):
+    """A frame's probe captures are drawn many faces to a walk of the scene, their depth read from the same tiles."""
+    from OpenGLContext.passes import renderpass  # noqa: PLC0415 GL
+    from OpenGLContext.passes._flat import FlatPass  # noqa: PLC0415 GL
+    centres = [(-1.0, -1.0, -1.0), (1.0, 0.5, 1.0), (0.0, 1.0, -2.0)]
+    with scene_context(room(), size=(48, 48)) as context:
+        context.OnDraw(force=1)
+        flat = renderpass.current_pass()
+        if flat.settleMultiview() not in ('geometry', 'vertex') or flat.layered:
+            pytest.skip('this driver draws no shared submission across views')
+        alone = _captured(context, flat, centres, batch=1)
+        walks = []
+        one_at_a_time = FlatPass._drawCubeFaces
+
+        def counted(self, *args, **named):
+            walks.append(args[1])
+            return one_at_a_time(self, *args, **named)
+
+        monkeypatch.setattr(FlatPass, '_drawCubeFaces', counted)
+        together = _captured(context, flat, centres, batch=len(centres))
+    assert walks == []
+    for single, shared in zip(alone, together):
+        assert shared.faces is not None and shared.depth is not None and not shared.failed
+        assert (shared.depth.near, shared.depth.far) == (single.depth.near, single.depth.far)
+        assert shared.depth.stacked().shape == (6, SIZE, SIZE)
+        np.testing.assert_allclose(shared.depth.stacked(), single.depth.stacked(), atol=1e-3)
+        # The walls meet along lines where two surfaces are at one depth, and which of them a texel there
+        # shows follows the order of the draws, which a shared submission changes: a line of a face at most.
+        apart = np.abs(shared.faces - single.faces).max(axis=-1) > 0.02 * float(single.faces.max())
+        assert apart.sum(axis=(1, 2)).max() <= SIZE, apart.sum(axis=(1, 2))
+        assert np.median(np.abs(shared.faces - single.faces)) < 1e-3
+
+
+def test_probes_drawn_together_take_the_light_of_the_grid_they_are_in():
+    """A shared draw is made with programs holding every part, so a filled grid lights it as it lights a draw alone."""
+    from OpenGLContext.passes import renderpass  # noqa: PLC0415 GL
+    centres = [(-1.0, -1.0, -1.0), (1.0, 0.5, 1.0), (0.0, 1.0, -2.0)]
+    node = grid()
+    with scene_context(room() + [node], size=(48, 48)) as context:
+        probegridbake.bake_probe_grid(context, node, size=SIZE, bounces=1, frames_before=0)
+        context.OnDraw(force=1)
+        flat = renderpass.current_pass()
+        if flat.settleMultiview() not in ('geometry', 'vertex') or flat.layered:
+            pytest.skip('this driver draws no shared submission across views')
+        alone = _captured(context, flat, centres, batch=1)
+        together = _captured(context, flat, centres, batch=len(centres))
+    for single, shared in zip(alone, together):
+        assert shared.faces.mean() == pytest.approx(single.faces.mean(), rel=0.02)
+        assert np.median(np.abs(shared.faces - single.faces)) < 1e-3
+
+
+def test_a_frame_that_captures_a_probe_draws_the_shadow_maps_once_for_the_capture_and_once_for_itself():
+    """The capture's maps are drawn about the probe before the frame's own, which are then drawn once."""
+    from OpenGLContext.passes import renderpass
+    from OpenGLContext.scenegraph.basenodes import DirectionalLight
+    with scene_context(room() + [DirectionalLight(direction=(0.3, -1.0, 0.2), shadows=True)], size=(48, 48), shadows=True) as context:
+        context.OnDraw(force=1)
+        flat = renderpass.current_pass()
+        drawn = []
+        real = flat.renderFrameShadows
+        flat.renderFrameShadows = lambda *args, **named: drawn.append(1) or real(*args, **named)
+        context.OnDraw(force=1)
+        alone = len(drawn)
+        drawn.clear()
+        request = flat.requestMirrorProbe((0.0, 0.0, 0.0), SIZE)
+        context.OnDraw(force=1)
+        del flat.renderFrameShadows
+    assert request.settled
+    assert alone == 1
+    assert len(drawn) == 2

@@ -134,6 +134,7 @@ def test_desktop_gl_with_no_binding_is_an_unavailable_api():
 
 
 def test_a_context_that_prefers_es_falls_back_to_desktop_gl_where_es_will_not_import():
+    pytest.importorskip('OpenGL.EGL', reason='PyOpenGL has no EGL library to bind to on this platform', exc_type=ImportError)
     refused = api_unavailable('gl')
     if refused:
         pytest.skip(refused)

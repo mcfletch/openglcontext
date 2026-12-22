@@ -46,7 +46,7 @@ class WebGPUBackend:
         return getattr(context, '_webgpuPass', None)
 
     def gpu_skeleton(self, mode: Any, parents: Any, joints_per_figure: int) -> Any:
-        """``(skeleton, palette)`` of WGSL compute passes for the context ``mode`` is or belongs to; None where it could not be built."""
+        """``(skeleton, palette)`` of compute passes for the context ``mode`` is or belongs to; None where it could not be built."""
         from OpenGLContext.character.webgpuskeleton import WebGPUSkeleton
 
         return WebGPUSkeleton.for_context(mode, parents, joints_per_figure)
@@ -56,7 +56,7 @@ class WebGPUBackend:
         raise DeviceUnavailable('a WebGPU context has no GL-family driver report; ask its device')
 
     def draws(self, encoder: Any) -> Any:
-        """The draw verbs and meshes, recording into ``encoder``, a render pass; see :mod:`OpenGLContext.backends.webgpu.draws`."""
-        from OpenGLContext.backends.webgpu.draws import PassDraws
+        """The draw verbs and meshes, recording into ``encoder``, a render pass; see :mod:`OpenGLContext.backends.common.passdraws`."""
+        from OpenGLContext.backends.common.passdraws import PassDraws
 
         return PassDraws(encoder)

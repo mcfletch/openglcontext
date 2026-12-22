@@ -27,23 +27,24 @@ from __future__ import annotations
 import abc
 import enum
 import re
-from collections.abc import Mapping, Sequence
+import weakref
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from typing import Any, Optional, Protocol
+from typing import Any, NamedTuple, Optional, Protocol, TypeVar, Union
 
 import numpy as np
 
 __all__ = [
-    'ALL_LAYERS', 'APIUnavailable', 'Attachment', 'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
+    'ALL_LAYERS', 'APIUnavailable', 'AccelerationBinding', 'Attachment', 'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
     'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'ColorOps', 'CompareFunction',
     'ComputePassEncoder', 'ComputePipelineDescription', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
-    'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'GpuTimer', 'IndexFormat', 'LoadOp',
-    'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PrimitiveTopology', 'Program',
-    'ProgramDescription', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
+    'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'GpuTimer', 'IndexFormat', 'JoinedRayGeometry', 'LoadOp',
+    'MESH_ROW_WIDTH', 'MeshDraw', 'MeshPlan', 'MeshSet', 'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PosedRayGeometry', 'PrimitiveTopology', 'Program',
+    'ProgramDescription', 'RayBlock', 'RayColumns', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'RUN_ROW_WIDTH', 'Sampler',
     'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages', 'SourceProgram',
     'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Swizzle', 'TargetIncomplete', 'Texture', 'TextureBinding',
-    'TextureDescription', 'TextureDimension', 'TextureFormat', 'TextureKind', 'TextureTarget', 'TextureUsage',
+    'TextureDescription', 'TextureDimension', 'TextureFormat', 'TextureKind', 'TextureTableBinding', 'TextureTarget', 'TextureUsage',
     'UniformBlockLayout', 'UniformField', 'UniformSlot', 'UniformStruct', 'UniformType', 'VertexAttribute', 'VertexFormat',
     'VertexLayout', 'VertexStep', 'WrapMode',
 ]
@@ -515,11 +516,15 @@ class BindingKind(enum.Enum):
 
     ``STORAGE`` is a buffer a shader reads and ``STORAGE_READ_WRITE`` one it also writes.
     ``TEXTURE_UNFILTERABLE`` is a texture a shader reads texel by texel, a 32-bit float one.
+    ``STORAGE_TEXTURE`` is a texture of :attr:`TextureUsage.STORAGE`, given as a :class:`TextureBinding`, that a compute
+    shader writes texel by texel; the shader declares the texture's format.  A Vulkan device binds one, a WebGPU device
+    does not.
     """
 
     UNIFORM = 'uniform'
     STORAGE = 'storage'
     STORAGE_READ_WRITE = 'storage-read-write'
+    STORAGE_TEXTURE = 'storage-texture'
     TEXTURE = 'texture'
     TEXTURE_ARRAY = 'texture-array'
     TEXTURE_3D = 'texture-3d'
@@ -531,6 +536,10 @@ class BindingKind(enum.Enum):
     DEPTH_CUBE_ARRAY = 'depth-cube-array'
     SAMPLER = 'sampler'
     COMPARISON_SAMPLER = 'comparison-sampler'
+    #: A :class:`RayScene`, which shaders trace rays against.
+    ACCELERATION_STRUCTURE = 'acceleration-structure'
+    #: An array of 2D colour textures a shader picks from by an index, filled by a :class:`TextureTableBinding`.
+    TEXTURE_TABLE = 'texture-table'
 
 
 class UniformType(enum.Enum):
@@ -897,12 +906,14 @@ class ShaderStageSource:
     """The source of one stage: its ``text`` in the language the device takes, and its ``entry`` point.
 
     GLSL stages are separate texts whose entry is ``main``.  A WGSL module holds every stage in one
-    text and each stage names its entry point.
+    text, and a SPIR-V module every stage in one ``spirv``, which a stage given as SPIR-V has in place
+    of text; each stage names its entry point.
     """
 
     stage: ShaderStage
     text: str
     entry: str = 'main'
+    spirv: bytes = b''
 
 
 @dataclass(frozen=True)
@@ -911,6 +922,17 @@ class ProgramDescription:
 
     stages: tuple[ShaderStageSource, ...]
     label: str = ''
+    #: ``(name, id, type)`` of each constant the stages take by number (:mod:`~OpenGLContext.render.slang`);
+    #: empty where the source names its constants itself.
+    constant_ids: tuple[tuple[str, int, str], ...] = ()
+
+    def numbered(self, constants: Mapping[str, float]) -> list[tuple[int, float, str]]:
+        """``(id, value, type)`` of each of ``constants``; ``ValueError`` naming one the program has not."""
+        known = {name: (number, kind) for name, number, kind in self.constant_ids}
+        missing = sorted(set(constants) - set(known))
+        if missing:
+            raise ValueError('the program %s has no constant %s' % (self.label, ', '.join(missing)))
+        return [(known[name][0], value, known[name][1]) for name, value in sorted(constants.items())]
 
     def __post_init__(self) -> None:
         kinds = [item.stage for item in self.stages]
@@ -943,15 +965,17 @@ class SourceProgram:
     description: ProgramDescription
 
     @classmethod
-    def of(cls, text: str, vertex: Optional[str] = None, fragment: Optional[str] = None,
-           compute: Optional[str] = None, label: str = '') -> SourceProgram:
+    def of(cls, text: Union[str, bytes], vertex: Optional[str] = None, fragment: Optional[str] = None,
+           compute: Optional[str] = None, label: str = '',
+           constant_ids: tuple[tuple[str, int, str], ...] = ()) -> SourceProgram:
         """The program of ``text``, whose entry points are named for the stages it has: ``vertex`` and ``fragment`` for a draw, ``compute`` for a dispatch.
 
         ``label`` names the text in a compile error.  ``ValueError`` where the stages are not a program (see :class:`ProgramDescription`).
         """
         stages = [(ShaderStage.VERTEX, vertex), (ShaderStage.FRAGMENT, fragment), (ShaderStage.COMPUTE, compute)]
         return cls(ProgramDescription(
-            tuple(ShaderStageSource(stage, text, entry) for stage, entry in stages if entry is not None), label))
+            tuple(ShaderStageSource(stage, '', entry, text) if isinstance(text, bytes) else ShaderStageSource(stage, text, entry)
+                  for stage, entry in stages if entry is not None), label, constant_ids))
 
 
 @dataclass(frozen=True)
@@ -959,18 +983,23 @@ class BindingLayout:
     """One slot of a bind group a pipeline reads.
 
     A ``dynamic`` buffer binding takes an offset at each draw, so one buffer holds every draw's block.
+    ``count`` is how many textures a ``TEXTURE_TABLE`` slot holds, at most the device's
+    :attr:`~Device.texture_table_size`; every other slot holds one thing.
     """
 
     index: int
     kind: BindingKind
     visibility: ShaderStages
     dynamic: bool = False
+    count: int = 1
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, BindingKind):
             raise TypeError('a binding kind is a BindingKind, not %r' % (self.kind,))
         if not isinstance(self.visibility, ShaderStages):
             raise TypeError('binding visibility is a set of ShaderStages, not %r' % (self.visibility,))
+        if self.count < 1 or (self.count > 1 and self.kind is not BindingKind.TEXTURE_TABLE):
+            raise ValueError('a %s slot holds one thing and a texture table one or more, not %d' % (self.kind.value, self.count))
 
 
 @dataclass(frozen=True)
@@ -1137,6 +1166,240 @@ class TextureBinding:
     levels: Optional[tuple[int, int]] = None
 
 
+@dataclass(frozen=True, eq=False)
+class RayGeometry:
+    """Triangles rays can meet: ``(N, 3)`` positions and ``(T, 3)`` indices, in their own frame.
+
+    A device builds what it traces them with once, and keeps it while this object is.
+    """
+
+    positions: np.ndarray
+    indices: np.ndarray
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, 'positions', np.ascontiguousarray(self.positions, dtype=np.float32).reshape(-1, 3))
+        object.__setattr__(self, 'indices', np.ascontiguousarray(self.indices, dtype=np.uint32).reshape(-1, 3))
+        if not len(self.indices):
+            raise ValueError('a geometry has at least one triangle')
+        if int(self.indices.max()) >= len(self.positions):
+            raise ValueError('an index of the geometry names no position')
+
+
+@dataclass(frozen=True, eq=False)
+class PosedRayGeometry(RayGeometry):
+    """Triangles whose positions the device writes: ``indices`` into the positions of three floats that ``vertices`` holds from position ``first``.
+
+    ``vertices`` is a buffer of :meth:`RayScene.posed_buffer`, which a compute pass writes (a skinned figure's pose); ``positions`` are
+    the positions at rest, which say how many there are.  A scene builds the structure of the geometry from what the buffer holds when it is
+    first placed, and :meth:`RayScene.refit` makes it again over what the buffer holds then.
+    """
+
+    vertices: Buffer = field(kw_only=True)
+    first: int = field(default=0, kw_only=True)
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.first < 0:
+            raise ValueError('the first position of a posed geometry is at least 0, not %d' % (self.first,))
+        held = self.vertices.size // 12
+        if self.first + len(self.positions) > held:
+            raise ValueError('a buffer that holds %d positions has none past %d for %d from %d' % (held, held - 1, len(self.positions), self.first))
+
+
+class JoinedRayGeometry:
+    """Two :class:`RayGeometry` or more, in one frame, that a device builds one structure over and one placement places.
+
+    Rays meet it faster than the same parts placed one by one where the parts overlap.  A shader tells which part a ray met by the
+    geometry index of the hit, the part's place in ``parts``; the primitive index counts the triangles of that part.
+    """
+
+    __slots__ = ('parts', '__weakref__')
+
+    def __init__(self, parts: Sequence[RayGeometry]) -> None:
+        found = tuple(parts)
+        if len(found) < 2:
+            raise ValueError('a joined geometry has two parts or more')
+        if any(isinstance(part, PosedRayGeometry) for part in found):
+            raise ValueError('a posed geometry is placed by itself')
+        self.parts = found
+
+
+@dataclass(frozen=True, eq=False)
+class RayPlacement:
+    """A :class:`RayGeometry` or :class:`JoinedRayGeometry` placed in the world by the row-vector 4x4 ``transform``.
+
+    ``data`` (24 bits) is what a shader reads of the placement a ray hits. ``mask`` (8 bits) says which rays meet it:
+    those whose own mask shares a bit with it.  A ``masked`` placement is not opaque: a ray query offers each of its triangles
+    as a candidate, which the shader commits or passes over (an alpha-tested leaf card); any other placement is opaque and its
+    triangles commit as they are met.
+    """
+
+    geometry: RayGeometry | JoinedRayGeometry
+    transform: np.ndarray
+    data: int = 0
+    mask: int = 0xFF
+    masked: bool = False
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.data < 1 << 24:
+            raise ValueError('the data of a placement is 24 bits, not %d' % (self.data,))
+        if not 0 <= self.mask <= 0xFF:
+            raise ValueError('the mask of a placement is 8 bits, not %d' % (self.mask,))
+
+
+class RayBlock:
+    """Placements that a scene keeps what it made of while it is given the same block again.
+
+    A caller whose scene is mostly placements that do not change from frame to frame makes one block of them, and gives it to
+    :meth:`RayScene.set` beside the few that do.  Where some of them arrive or leave, :meth:`extended` makes the block that follows
+    from this one, and a scene that holds what it made of this one makes only what arrived.
+    """
+
+    __slots__ = ('added', 'parent', 'placements', 'removed', '__weakref__')
+
+    def __init__(self, placements: Sequence['RayPlacement']) -> None:
+        self.placements = tuple(placements)
+        #: The block this one was extended from, held weakly, and the placements it adds to that block's and takes from them; None and empty for a
+        #: block made whole.
+        self.parent: Optional[weakref.ref[RayBlock]] = None
+        self.added: tuple[RayPlacement, ...] = ()
+        self.removed: tuple[RayPlacement, ...] = ()
+
+    def __len__(self) -> int:
+        return len(self.placements)
+
+    def extended(self, added: Sequence['RayPlacement'], removed: Sequence['RayPlacement']) -> 'RayBlock':
+        """The block of this block's placements but ``removed``, with ``added`` after them.
+
+        ``removed`` are placements of this block, by identity; ``ValueError`` where one is not.
+        """
+        held = dict.fromkeys(self.placements)
+        for each in removed:
+            if each not in held:
+                raise ValueError('a placement removed from a block is one of its placements')
+            del held[each]
+        made = RayBlock([*held, *added])
+        made.parent, made.added, made.removed = weakref.ref(self), tuple(added), tuple(removed)
+        return made
+
+
+class RayColumns:
+    """Placements whose geometry, mask and data stay while their places are written in place, one 4x4 row-vector transform each.
+
+    A caller whose scene holds placements that move every frame (a swaying tree, a car) makes one set of columns for as long as the placements
+    stay as they are and writes the places of the frame with :meth:`place`, which names whether any differs from the places it holds.  A scene
+    given the columns by :meth:`RayScene.set` writes the instance records of the placements from the arrays, with no object made for any of them.
+    """
+
+    __slots__ = ('data', 'geometries', 'masked', 'masks', 'transforms', 'version', '__weakref__')
+
+    def __init__(self, geometries: Sequence['RayGeometry | JoinedRayGeometry'], masks: Sequence[int] | np.ndarray, data: Sequence[int] | np.ndarray,
+                 masked: Sequence[bool] | np.ndarray | None = None) -> None:
+        count = len(geometries)
+        if len(masks) != count or len(data) != count or (masked is not None and len(masked) != count):
+            raise ValueError('every placement has one geometry, one mask, one datum and one masked flag')
+        self.geometries = tuple(geometries)
+        self.masks = np.asarray(masks, dtype=np.int64)
+        self.data = np.asarray(data, dtype=np.int64)
+        if count and (self.data.min() < 0 or self.data.max() >= 1 << 24):
+            raise ValueError('the data of a placement is 24 bits')
+        if count and (self.masks.min() < 0 or self.masks.max() > 0xFF):
+            raise ValueError('the mask of a placement is 8 bits')
+        self.masked = np.zeros(count, dtype=bool) if masked is None else np.asarray(masked, dtype=bool)
+        #: The places written last, ``(n, 4, 4)`` float32 (each one the identity before it is written), and how many writes changed them.
+        self.transforms = np.tile(np.eye(4, dtype=np.float32), (count, 1, 1))
+        self.version = 0
+
+    def __len__(self) -> int:
+        return len(self.geometries)
+
+    def place(self, transforms: np.ndarray) -> bool:
+        """Write the places of the placements, ``(n, 4, 4)``; True where any differs from the places held."""
+        found = np.asarray(transforms, dtype=np.float32).reshape(-1, 4, 4)
+        if found.shape != self.transforms.shape:
+            raise ValueError('there are %d placements and %d places' % (len(self), len(found)))
+        if np.array_equal(found, self.transforms):
+            return False
+        self.transforms[...] = found
+        self.version += 1
+        return True
+
+
+class RayScene(abc.ABC):
+    """Geometry placed in the world, which shaders trace rays against through an :class:`AccelerationBinding`."""
+
+    #: The seconds one :meth:`set` may spend making the structures of geometry that has none yet, counted from the first it makes; None for no limit.  A placement whose
+    #: structure is not made in time is left out of the scene and counted in :attr:`pending`, and a later :meth:`set` makes it.
+    build_seconds: Optional[float] = None
+    #: How many placements of the last :meth:`set` were left out for want of their structures.
+    pending = 0
+    #: Counts the changes of what the scene holds, whether or not they make it another structure.
+    version = 0
+
+    def built(self, geometry: JoinedRayGeometry) -> bool:
+        """Whether the structure of ``geometry`` is made, so that a :meth:`set` that places it makes none."""
+        return False
+
+    def prepare(self, geometries: Sequence[JoinedRayGeometry]) -> int:
+        """Make the structures of ``geometries`` ahead of a :meth:`set` that places them, within :attr:`build_seconds`; how many are left to make.
+
+        A scene that builds no joined geometry makes none.
+        """
+        return len(geometries)
+
+    @abc.abstractmethod
+    def set(self, placements: Sequence[RayPlacement], fixed: Optional[RayBlock] = None, moving: Optional[RayColumns] = None) -> bool:
+        """Place the scene's geometry: those of ``fixed``, those of ``moving`` and then ``placements``; True where the scene is another structure than it was, after which bind groups naming the scene are made again.
+
+        :attr:`version` counts every change of what the scene holds.  A ``fixed`` block :meth:`RayBlock.extended` from the block the scene was
+        last set with may be placed by making only what it adds; the order of the instances of a scene is not part of what it holds.
+        """
+
+    def compact(self) -> int:
+        """Copy the structures of geometry the scene has built into the room they need, where the device can say how much that is; how many were copied.
+
+        The device is asked what room a structure needs after it is built, and answers once the work that builds it has run, so a structure is copied by a
+        call some frames after the one that built it.  The scene holds the same geometry afterwards and :attr:`version` is as it was.
+        """
+        return 0
+
+    def posed_buffer(self, count: int) -> Buffer:
+        """A storage buffer of ``count`` positions of three floats, which a compute pass writes and :class:`PosedRayGeometry` is built from."""
+        raise DeviceUnavailable('%s builds no posed geometry' % (type(self).__name__,))
+
+    def refit(self, geometries: Sequence[PosedRayGeometry], rebuild: Sequence[PosedRayGeometry] = ()) -> None:
+        """Make the structures of the posed ``geometries`` again over the positions their buffers hold now, keeping each one's tree of triangles,
+        and build those of ``rebuild`` anew; the next :meth:`set` builds the scene over them, whatever it places.
+
+        A geometry the scene has not placed is built by the :meth:`set` that places it.  The work runs ahead of the next frame, after what
+        the device was given before it, so a compute pass submitted before this call has written the positions.
+        """
+        raise DeviceUnavailable('%s builds no posed geometry' % (type(self).__name__,))
+
+
+@dataclass(frozen=True)
+class AccelerationBinding:
+    """A :class:`RayScene`, as it is set, in slot ``index`` of a bind group."""
+
+    index: int
+    scene: RayScene
+
+
+@dataclass(frozen=True)
+class TextureTableBinding:
+    """The textures of the table in slot ``index`` of a bind group, at the places a shader reads them by.
+
+    A table given fewer textures than its slot's ``count`` reads the first in the places left over.
+    """
+
+    index: int
+    textures: tuple[Texture, ...]
+
+    def __post_init__(self) -> None:
+        if not self.textures:
+            raise ValueError('a texture table is given at least one texture')
+
+
 @dataclass(frozen=True)
 class SamplerBinding:
     """A sampler in slot ``index`` of a bind group."""
@@ -1203,6 +1466,8 @@ class Texture(abc.ABC):
     width: int
     height: int
     format: TextureFormat
+    #: What the texture was made to be used as.
+    usage: TextureUsage
     #: The array layers, or 0 for a plain 2D texture.
     layers: int
     #: Whether a bind group presents the layers as cube maps, six to a cube, in the order +x, -x, +y, -y, +z, -z.
@@ -1253,6 +1518,17 @@ class RenderPassEncoder(abc.ABC):
     def set_scissor(self, x: int, y: int, width: int, height: int) -> None:
         """Write nothing outside the rectangle ``(x, y, width, height)`` of the target, counted in pixels from its top left."""
 
+    def set_shading_rate(self, width: int, height: int) -> None:
+        """Run the fragment stage once for each ``width`` by ``height`` pixels of the draws from here.
+
+        Which pixels a triangle covers and the depth test stay pixel by pixel, and the one colour is written to each pixel covered.  A
+        fragment stage that discards does so for every pixel of its block.  A pass starts at 1 by 1.  A device with
+        :attr:`Device.coarse_shading` takes 2 by 1 and 2 by 2; :class:`DeviceUnavailable` is raised for a rate other than 1 by 1
+        where it has not.
+        """
+        if (width, height) != (1, 1):
+            raise DeviceUnavailable('this device shades every pixel')
+
     @abc.abstractmethod
     def set_pipeline(self, pipeline: Pipeline) -> None:
         """Draw with ``pipeline`` from here."""
@@ -1292,6 +1568,112 @@ class RenderPassEncoder(abc.ABC):
     @abc.abstractmethod
     def draw_indirect(self, buffer: Buffer, offset: int = 0, indexed: bool = False) -> None:
         """Draw with the arguments held in an ``INDIRECT`` buffer at byte ``offset``: four 32-bit words, or five where ``indexed``."""
+
+    def draw_runs(self, shared: Sequence[tuple[int, BindGroup, Sequence[int]]],
+                  runs: Sequence[tuple['RunPlan', int, Buffer, int, int]]) -> None:
+        """Bind and draw each of ``runs``: ``(plan, mapping offset, indirect buffer, byte offset of its records, record count)``.
+
+        ``shared`` are the bind groups every run reads, ``(index, group, dynamic offsets)``, bound each time the pipeline
+        changes.  Each run binds the group of its plan at index 1 with the mapping offset as its dynamic offset, then
+        the plan's vertex buffers (its vertices, its extras and the joints and weights of a skinned run, each that it has in the
+        next slot) and index buffer, and makes its multi-draw.  A device records them in one command where it can.
+        """
+        current = None
+        for plan, mapping_offset, indirect, at, count in runs:
+            if plan.pipeline is not current:
+                current = plan.pipeline
+                self.set_pipeline(current)
+                for index, group, offsets in shared:
+                    self.set_bind_group(index, group, offsets)
+            self.set_bind_group(1, plan.group, (mapping_offset,))
+            self.set_vertex_buffer(0, plan.vertices)
+            if plan.extras is not None:
+                self.set_vertex_buffer(1, plan.extras)
+            if plan.skin is not None:
+                self.set_vertex_buffer(1 if plan.extras is None else 2, plan.skin)
+            self.set_index_buffer(plan.indices)
+            self.draw_indexed_indirect_many(indirect, at, count)
+
+    def draw_run_rows(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], plans: Sequence['RunPlan'], rows: np.ndarray,
+                      indirect: Buffer) -> None:
+        """Draw the rows of ``rows`` (``(n, RUN_ROW_WIDTH)`` integers), one multi-draw each, in order, as :meth:`draw_runs` draws.
+
+        A row is the position of the run's plan in ``plans``, the list of ``shared`` groups it reads, the mapping offset, and the byte offset and
+        number of its records in the ``indirect`` buffer.  A device records them in one command where it can.
+        """
+        found: list[tuple[RunPlan, int, Buffer, int, int]] = []
+        listed = -1
+        for plan, wanted, mapping_offset, at, count in rows.tolist():
+            if wanted != listed and found:
+                self.draw_runs(shared[listed], found)
+                found = []
+            listed = wanted
+            found.append((plans[plan], mapping_offset, indirect, at, count))
+        if found:
+            self.draw_runs(shared[listed], found)
+
+    def draw_meshes(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], draws: Sequence['MeshDraw']) -> None:
+        """Bind and draw each of ``draws``, one indexed draw of a mesh each, in order.
+
+        ``shared[draw.shared]`` are the bind groups the draw reads besides its own, ``(index, group, dynamic offsets)``, bound each time the
+        pipeline or the list changes.  Each draw binds the group of its plan at index 1 with its offsets, the plan's vertex buffers from slot 0
+        and its index buffer.  A device records them in one command where it can.
+        """
+        current: Optional[Pipeline] = None
+        listed = -1
+        for draw in draws:
+            plan = draw.plan
+            if plan.pipeline is not current or draw.shared != listed:
+                if plan.pipeline is not current:
+                    current = plan.pipeline
+                    self.set_pipeline(current)
+                listed = draw.shared
+                for index, group, offsets in shared[listed]:
+                    self.set_bind_group(index, group, offsets)
+            self.set_bind_group(1, plan.group, draw.offsets)
+            for slot, buffer in enumerate(plan.buffers):
+                self.set_vertex_buffer(slot, buffer)
+            self.set_index_buffer(plan.indices)
+            self.draw_indexed(draw.index_count, draw.instances, draw.first_instance, first_index=draw.first_index, base_vertex=draw.base_vertex)
+
+    def draw_mesh_rows(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], plans: Sequence['MeshPlan'], rows: np.ndarray) -> None:
+        """Draw the rows of ``rows`` (``(n, MESH_ROW_WIDTH)`` integers), one indexed draw each, in order, as :meth:`draw_meshes` draws.
+
+        A row is the position of the draw's plan in ``plans``, the list of ``shared`` groups it reads, how many dynamic offsets its group has (0 to 2) and the
+        two offsets, then its index count, instance count, first index, base vertex and first instance.  A device records them in one command where it can.
+        """
+        draws = [MeshDraw(plans[row[0]], row[1], tuple(row[3:3 + row[2]]), row[5], row[6], row[7], row[8], row[9]) for row in rows.tolist()]
+        self.draw_meshes(shared, draws)
+
+    def draw_mesh_set(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], meshes: 'MeshSet', members: np.ndarray,
+                      first_offset: int, stride: int) -> None:
+        """Draw the templates of ``meshes`` named by ``members``, one indexed draw each, in order, as :meth:`draw_meshes` draws.
+
+        The draw at position ``i`` reads the object block of its group at the dynamic offset ``first_offset + i * stride``.
+        ``shared[k]`` are the groups the templates whose ``shared`` is ``k`` read.  A device records them in one command where it can.
+        """
+        args = meshes.args
+        draws = [MeshDraw(meshes.plans[member], int(meshes.shared[member]), (first_offset + position * stride,),
+                          int(args[member, 0]), 1, int(args[member, 1]), int(args[member, 2]), 0)
+                 for position, member in enumerate(members.tolist())]
+        self.draw_meshes(shared, draws)
+
+    def begin_occlusion(self, queries: 'OcclusionQueries', index: int) -> None:
+        """Count into query ``index`` of ``queries`` the samples the draws from here pass the depth test with."""
+        raise DeviceUnavailable('this device has no occlusion queries')
+
+    def end_occlusion(self, queries: 'OcclusionQueries', index: int) -> None:
+        """Stop counting into query ``index`` of ``queries``."""
+        raise DeviceUnavailable('this device has no occlusion queries')
+
+    def draw_indexed_indirect_many(self, buffer: Buffer, offset: int, count: int) -> None:
+        """Make ``count`` indexed draws from the five-word records packed end to end in ``buffer`` from byte ``offset``.
+
+        A record is the index count, instance count, first index, base vertex and first instance of a draw.  One
+        command on a device whose :attr:`~Device.multi_draw` is True, a command a record on the others.
+        """
+        for number in range(count):
+            self.draw_indirect(buffer, offset + 20 * number, indexed=True)
 
 
 class ComputePassEncoder(abc.ABC):
@@ -1364,13 +1746,145 @@ class GpuTimer(abc.ABC):
         """Collect the outstanding measurement, waiting for the GPU, and return at once where there is none."""
 
 
+@dataclass(eq=False)
+class RunPlan:
+    """What a run of draws binds that does not change from frame to frame: see :meth:`RenderPassEncoder.draw_runs`."""
+
+    pipeline: Pipeline
+    group: BindGroup
+    vertices: Buffer
+    extras: Optional[Buffer]
+    indices: Buffer
+    #: The frame of the pass that last drew the plan.
+    used: int = 0
+    #: What a device keeps of the plan, made for itself.
+    prepared: Any = None
+    #: The joints and weights of a run of skinned meshes, bound after ``extras``; None for meshes that are not skinned.
+    skin: Optional[Buffer] = None
+    #: The number a device that records runs natively registered the plan under.
+    registered: Optional[int] = None
+    #: What a frame that draws the plan keeps alive, which a device that records natively has made once.
+    resources: Any = None
+
+
+@dataclass(eq=False)
+class MeshPlan:
+    """What a draw of a mesh binds that does not change from frame to frame: see :meth:`RenderPassEncoder.draw_meshes`."""
+
+    pipeline: Pipeline
+    #: The group at index 1.
+    group: BindGroup
+    #: The vertex buffers, from slot 0.
+    buffers: tuple[Buffer, ...]
+    indices: Buffer
+    #: What the bind groups every draw of the plan shares are kept by in a pass.
+    shared_key: Any = None
+    #: Whether the group at index 1 has the draw's maps and its mapping block, whose offset follows the object block's.
+    mapped: bool = True
+    #: The frame of the pass that last drew the plan.
+    used: int = 0
+    #: What a device keeps of the plan, made for itself.
+    prepared: Any = None
+    #: The number a device that records sets of meshes natively registered the plan under.
+    registered: Optional[int] = None
+    #: What a frame that draws the plan keeps alive, which a device that records natively has made once.
+    resources: Any = None
+
+
+#: The columns of a row of :meth:`RenderPassEncoder.draw_mesh_rows`.
+MESH_ROW_WIDTH = 10
+#: The columns of a row of :meth:`RenderPassEncoder.draw_run_rows`.
+RUN_ROW_WIDTH = 5
+
+
+class MeshDraw(NamedTuple):
+    """One draw of :meth:`RenderPassEncoder.draw_meshes`: the plan, which list of shared groups it reads, the dynamic offsets of its group and its arguments."""
+
+    plan: MeshPlan
+    shared: int
+    offsets: tuple[int, ...]
+    index_count: int
+    instances: int
+    first_index: int
+    base_vertex: int
+    first_instance: int
+
+
+@dataclass(eq=False)
+class MeshSet:
+    """The meshes a pass draws once each from a table of templates, for :meth:`RenderPassEncoder.draw_mesh_set`.
+
+    Template ``t`` is drawn with ``plans[t]``, reads the shared groups listed at ``shared[t]``, and draws ``args[t]`` = index count, first
+    index and base vertex.  A set is made once for the casters of a frame and drawn by each shadow map that sees some of them.
+    """
+
+    plans: tuple[MeshPlan, ...]
+    #: For each template, the index of the list of shared groups it reads.
+    shared: np.ndarray
+    #: ``(n, 3)`` int32: index count, first index and base vertex of each template.
+    args: np.ndarray
+    #: What a device keeps of the set, made for itself, and a weak reference to the frame whose resources the set has been given to keep alive.
+    prepared: Any = None
+    kept_in: Any = None
+
+
+class OcclusionQueries(abc.ABC):
+    """Whether any sample passed the depth test in each of a run of draws, read a frame or more late.
+
+    Made by :meth:`Device.create_occlusion_queries`.  A frame measures it while it is :attr:`idle`:
+    :meth:`Frame.reset_occlusion` before its passes, :meth:`RenderPassEncoder.begin_occlusion` and
+    :meth:`~RenderPassEncoder.end_occlusion` about each query's draws, and :meth:`Frame.resolve_occlusion` after.
+    :meth:`poll` collects the answer with no wait, once the GPU has finished the frame.
+    """
+
+    #: How many queries there are.
+    count: int
+    #: For each query of the newest answer, whether anything passed; None before the first.
+    seen: Optional[tuple[bool, ...]] = None
+    #: How many answers have been read; 0 before the first.
+    reading = 0
+    #: The ``tag`` the newest answer's frame was resolved with.
+    tag: Any = None
+
+    @property
+    @abc.abstractmethod
+    def idle(self) -> bool:
+        """Whether no answer is outstanding, so that the next frame may measure."""
+
+    @abc.abstractmethod
+    def poll(self) -> None:
+        """Collect the outstanding answer if the GPU has finished it, without waiting."""
+
+    @abc.abstractmethod
+    def wait(self) -> None:
+        """Collect the outstanding answer, waiting for the GPU, and return at once where there is none."""
+
+
 class Frame(abc.ABC):
     """The commands recorded for one submission."""
 
-    def compute_pass(self) -> AbstractContextManager[ComputePassEncoder]:
+    def abandon(self) -> None:
+        """Give up a frame that will not be submitted: its commands are dropped, and a timer or occlusion query it was to measure is free to measure the next frame.
+
+        The Vulkan device does this for a frame that is collected without being submitted (a frame whose recording raised), at the next :meth:`Device.begin_frame`.
+        A device with nothing outstanding for a frame that is dropped leaves this as it is.
+        """
+        return None
+
+    def reset_occlusion(self, queries: OcclusionQueries) -> None:
+        """Ready ``queries`` to be measured by the passes recorded after this."""
+        raise DeviceUnavailable('this device has no occlusion queries')
+
+    def resolve_occlusion(self, queries: OcclusionQueries, used: int, tag: Any = None) -> None:
+        """Make the first ``used`` queries of ``queries`` an answer, read once the frame is submitted; ``tag`` is kept with it."""
+        raise DeviceUnavailable('this device has no occlusion queries')
+
+    def compute_pass(self, writes: Sequence[Texture] = ()) -> AbstractContextManager[ComputePassEncoder]:
         """A compute pass of this frame, as a ``with`` block that yields its :class:`ComputePassEncoder`.
 
-        A buffer a compute pass writes can be read by a render pass recorded after it.  A device with no compute
+        A buffer or texture a compute pass writes can be read by a render pass recorded after it.  ``writes`` names the
+        textures the pass writes: the pass is recorded the same whatever they are, and a log of the frame's passes
+        (:mod:`OpenGLContext.debug.passlog`) gives the pass the size and format of the first.  A device with no compute
         raises :class:`DeviceUnavailable`.
         """
         raise DeviceUnavailable('this device has no compute passes')
@@ -1452,6 +1966,10 @@ class Surface(abc.ABC):
     def capabilities(self) -> SurfaceCapabilities:
         """The formats and present modes this surface supports."""
 
+    #: The extent the textures were given by :meth:`configure`, where the platform fixes a window's and it is not the size asked for; None
+    #: where they are the size asked for.  A frame is drawn at this extent: a frame of another size is copied texel for texel and cut off.
+    extent: Optional[tuple[int, int]] = None
+
     @abc.abstractmethod
     def configure(self, format: TextureFormat, size: tuple[int, int], present_mode: str) -> None:
         """Make the textures the surface hands out ``format``, ``size`` pixels, presented in ``present_mode``."""
@@ -1469,6 +1987,9 @@ class Surface(abc.ABC):
         """Let the surface go."""
 
 
+_Kept = TypeVar('_Kept')
+
+
 class Device(abc.ABC):
     """A graphics device: makes resources, records frames, submits them."""
 
@@ -1478,6 +1999,8 @@ class Device(abc.ABC):
     description: str
     #: Whether the adapter is a CPU rasteriser.
     software: bool = False
+    #: What :mod:`~OpenGLContext.render.slang` translates a module to for this device: ``wgsl`` or ``spirv``.
+    shader_language: str = 'wgsl'
     #: The multiple a dynamic uniform offset has to be.
     uniform_alignment: int
     #: The most bytes of one storage buffer a bind group can show a shader.
@@ -1488,6 +2011,46 @@ class Device(abc.ABC):
     texture_stage_limit: int = 16
     #: Whether a shader can read one texel of a depth texture without a sampler, which wgpu's OpenGL backend cannot.
     depth_texel_reads: bool = True
+    #: Whether shaders trace rays against a :class:`RayScene` (ray queries).
+    ray_queries: bool = False
+    #: The most textures a ``TEXTURE_TABLE`` slot holds, indexed by any value a shader computes; 0 where the device binds no table.
+    texture_table_size: int = 0
+    #: Whether :meth:`generate_mipmaps` makes a texture's mip levels on the device.
+    generates_mipmaps: bool = False
+    #: Whether :meth:`RenderPassEncoder.draw_indexed_indirect_many` is one command, whose records may name a first instance.
+    multi_draw: bool = False
+    #: Whether :meth:`RenderPassEncoder.set_shading_rate` takes a rate other than 1 by 1.
+    coarse_shading: bool = False
+
+    #: What :meth:`kept` holds, by key; None until something is kept.
+    _kept: Optional[dict[Hashable, Any]] = None
+
+    def kept(self, key: Hashable, make: Callable[[], _Kept]) -> _Kept:
+        """What ``make()`` made for ``key`` on this device: made at the first ask, and let go of by :meth:`close`.
+
+        For an object of the device's own resources that every pass drawing on the device shares.  The device holds it,
+        rather than a table keyed on the device, since such an object holds the device and would keep a table's key alive.
+        """
+        kept = self._kept
+        if kept is None:
+            kept = self._kept = {}
+        try:
+            found: _Kept = kept[key]
+        except KeyError:
+            found = kept[key] = make()
+        return found
+
+    def has_kept(self, key: Hashable) -> bool:
+        """Whether :meth:`kept` holds something for ``key``."""
+        return self._kept is not None and key in self._kept
+
+    def release_kept(self) -> None:
+        """Let go of what :meth:`kept` holds, calling the ``release`` of each object that has one; :meth:`close` calls it."""
+        kept, self._kept = self._kept, None
+        for held in (kept or {}).values():
+            release = getattr(held, 'release', None)
+            if release is not None:
+                release()
 
     @property
     def lost(self) -> Optional[str]:
@@ -1549,13 +2112,38 @@ class Device(abc.ABC):
     def create_bind_group(self, pipeline: Pipeline, index: int, entries: Sequence[Any]) -> BindGroup:
         """Group ``index`` of ``pipeline`` filled with ``entries``, which are bindings."""
 
+    def update_texture_table(self, group: BindGroup, index: int, places: Mapping[int, Texture]) -> BindGroup:
+        """``group`` with the texture of each place of ``places`` in the table of slot ``index``, a texture by its position in the table.
+
+        The group itself where no frame still reads it, and otherwise a copy of it that has the new textures, so that
+        a frame in flight, or one being recorded that has bound the group, reads what it was recorded with.  A device
+        with a :attr:`texture_table_size` of 0 has no tables to update.
+        """
+        raise NotImplementedError('%s binds no texture tables' % type(self).__name__)
+
     @abc.abstractmethod
     def begin_frame(self) -> Frame:
         """Start recording commands."""
 
     @abc.abstractmethod
-    def submit(self, frame: Frame) -> None:
-        """Run what ``frame`` recorded."""
+    def submit(self, frame: Frame, *, counted: bool = True) -> None:
+        """Run what ``frame`` recorded.
+
+        A device that limits how far the host runs ahead of it counts each submission among the frames in flight and makes the host wait for
+        the oldest when there are too many.  ``counted`` False leaves a submission out of that count, for work that is not a frame of the
+        picture, so that it does not make the host wait for a picture the host has not started.  The scene's frame is counted.  Not counted
+        are the submissions of the skin palette (the poses of the frame and the copy that fills a grown buffer), of a crowd's skeleton
+        compute passes and of a window's present copy, which the frame they belong to paces.
+        """
+
+    def submit_with_next(self, frame: Frame) -> None:
+        """Run what ``frame`` recorded no later than the next submission, and before what is submitted or written after it.
+
+        The frame is not one of the picture (it is submitted as :meth:`submit` does with ``counted`` False) and what the next
+        submission reads is written by it: the skeleton and ray-geometry compute passes.  A device that can runs it inside
+        the next submission, which spares the host a submission of its own; a read of what it wrote, or a wait for the device, runs it.
+        """
+        self.submit(frame, counted=False)
 
     @abc.abstractmethod
     def read_texture(self, texture: Texture, layer: int = 0, level: int = 0,
@@ -1566,10 +2154,27 @@ class Device(abc.ABC):
         8-bit formats read as ``uint8``, float formats as ``float32`` and 32-bit integer formats as ``uint32``.
         """
 
+    def generate_mipmaps(self, texture: Texture) -> None:
+        """Fill every mip level of ``texture`` below the first, in every layer, each from the level above through a linear filter.
+
+        The levels are made ahead of the next frame submitted, from what has been written to level 0 by then.
+        :class:`DeviceUnavailable` where :attr:`generates_mipmaps` is False; ``ValueError`` for a 3D or a depth
+        texture, or one of a format the device cannot filter into.
+        """
+        raise DeviceUnavailable('this device makes no mip levels')
+
+    def create_ray_scene(self) -> RayScene:
+        """A scene for shaders to trace rays against; :class:`DeviceUnavailable` where :attr:`ray_queries` is False."""
+        raise DeviceUnavailable('this device traces no rays')
+
+    def create_occlusion_queries(self, count: int) -> Optional[OcclusionQueries]:
+        """``count`` occlusion queries, or None where the device has none."""
+        return None
+
     def create_timer(self) -> Optional[GpuTimer]:
         """A timer for the GPU time of a stretch of a frame, or None where the adapter has no timestamp queries."""
         return None
 
     @abc.abstractmethod
     def close(self) -> None:
-        """Release the device; later use raises :class:`DeviceClosed`."""
+        """Release the device and what :meth:`kept` holds (:meth:`release_kept`); later use raises :class:`DeviceClosed`."""

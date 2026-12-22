@@ -12,7 +12,7 @@ from tests.unit.test_screen_space_gi_frame import SIZE, floor_pixels, floor_redn
 
 
 @pytest.fixture(autouse=True)
-def webgpu_is_available():
+def webgpu_is_available(built_at_once):
     reason = api_unavailable('webgpu')
     if reason:
         pytest.skip(reason)

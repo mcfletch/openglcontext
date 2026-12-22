@@ -11,7 +11,7 @@ import pytest
 
 import pygltflib
 
-from OpenGLContext.character.crowd import Crowd
+from OpenGLContext.character.crowd import Crowd, Member
 from OpenGLContext.character.model import CharacterModel
 from OpenGLContext.loaders.gltf import load_gltf, parse_gltf
 from tests.unit._character_assets import character_glb, skinned_bar_glb
@@ -252,3 +252,207 @@ class TestNotPosingEveryone:
             crowd.update(1 / 30.0)
 
         assert track.time == pytest.approx(1.0, abs=1e-6)
+
+
+class TestTheSkeletonComputedOnTheGPU:
+    def test_a_rig_with_a_joint_that_is_a_matrix_is_posed_on_the_processor(self, document, monkeypatch):
+        """The compute shader composes joints from translation, rotation and scale, so a sheared or mirrored joint it cannot take is left to the processor."""
+        from OpenGLContext.character import gpuskeleton
+
+        made = []
+        monkeypatch.setattr(gpuskeleton, 'skeleton_for', lambda *arguments: made.append(arguments))
+        crowd = Crowd()
+        crowd.add(_figure(document))
+        crowd._mode = object()  # noqa: SLF001 what a pass hands the crowd with the frame
+        layout = crowd._layout  # noqa: SLF001 the rig the crowd poses
+        assert layout is not None and not layout._any_baked  # noqa: SLF001 the rig's own flag
+        layout._any_baked = True  # noqa: SLF001 one joint is a matrix
+        assert crowd._compute_skeleton() is None  # noqa: SLF001 the call under test
+        assert made == []
+        layout._any_baked = False  # noqa: SLF001 the rig's own flag
+        crowd._compute_skeleton()  # noqa: SLF001 the call under test
+        assert len(made) == 1
+
+
+class TestFiguresBlendedTogether:
+    """Figures doing different things are one blend on the device, and a crowd that cannot be blended so is not asked again for a while."""
+
+    @staticmethod
+    def figures(count):
+        from types import SimpleNamespace
+
+        def mixer(tracks):
+            layer = SimpleNamespace(tracks=[SimpleNamespace(weight=1.0) for _ in range(tracks)], weight=1.0, mask=None, additive=False,
+                                    _settle=lambda dt: None)
+            return SimpleNamespace(layers=[layer], writable_slots=lambda: [])
+
+        crowd = Crowd()
+        for number in range(count):
+            crowd.members.append(Member(mixer(1 + number % 2)))
+        return crowd
+
+    def test_figures_of_different_signatures_are_blended_in_one_call_where_the_device_can(self, monkeypatch):
+        crowd = self.figures(6)
+        blended, posed = [], []
+        monkeypatch.setattr(Crowd, '_blend_on_gpu', lambda self, group, read_joints=True: blended.append((len(group), read_joints)) or True)
+        monkeypatch.setattr(Crowd, '_pose_group', lambda self, group: posed.append(len(group)))
+        assert crowd.update(0.0, bounds=False) == 6
+        assert blended == [(6, False)] and not posed and crowd.groups == 1
+
+    def test_a_refreshed_bounds_pose_is_made_set_by_set(self, monkeypatch):
+        crowd = self.figures(6)
+        posed = []
+        monkeypatch.setattr(Crowd, '_blend_on_gpu', lambda self, group, read_joints=True: pytest.fail('blended together'))
+        monkeypatch.setattr(Crowd, '_pose_group', lambda self, group: posed.append(len(group)))
+        crowd.update(0.0, bounds=True)
+        assert sorted(posed) == [3, 3] and crowd.groups == 2
+
+    def test_a_crowd_the_device_could_not_blend_together_is_posed_set_by_set_and_asked_again_after_a_pause(self, monkeypatch):
+        crowd = self.figures(6)
+        asked, posed = [], []
+        monkeypatch.setattr(Crowd, '_blend_on_gpu', lambda self, group, read_joints=True: asked.append(len(group)) or False)
+        monkeypatch.setattr(Crowd, '_pose_group', lambda self, group: posed.append(len(group)))
+        for _ in range(Crowd.TOGETHER_PAUSE + 2):
+            crowd.update(0.0, bounds=False)
+        assert asked == [6, 6] and len(posed) == 2 * (Crowd.TOGETHER_PAUSE + 2)
+
+    def test_a_figure_whose_joints_are_read_keeps_the_sets_apart(self, monkeypatch):
+        crowd = self.figures(4)
+        crowd.members[0].mixer.writable_slots = lambda: [3]
+        posed = []
+        monkeypatch.setattr(Crowd, '_blend_on_gpu', lambda self, group, read_joints=True: pytest.fail('blended together'))
+        monkeypatch.setattr(Crowd, '_pose_group', lambda self, group: posed.append(len(group)))
+        crowd.update(0.0, bounds=False)
+        assert sorted(posed) == [2, 2]
+
+
+def test_a_mesh_given_the_palette_reserves_its_range_without_asking_for_the_context_s(monkeypatch):
+    from types import SimpleNamespace
+
+    from OpenGLContext.scenegraph import skinning
+    from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+
+    monkeypatch.setattr(skinning, 'ranges_for', lambda mode: pytest.fail('the palette was asked for'))
+    mesh = SimpleNamespace(skin_on_gpu=True, _skin_from_gpu=False, _skin_slot=-1)
+    palette = SimpleNamespace(reserve=lambda owner, joints: (owner, joints) == (mesh, 5) and 7)
+    assert PBRMesh.skin_from_gpu(mesh, object(), 5, palette) == 7
+    assert mesh._skin_from_gpu is True
+    assert PBRMesh.skin_from_gpu(SimpleNamespace(skin_on_gpu=False), object(), 5, palette) is None
+
+
+class TestTheRangesOfAGroupKeptFromFrameToFrame:
+    """``Crowd._palette_targets`` keeps where each mesh reads its joints while the group, the palette and its ranges, and every mesh's claim stand."""
+
+    @staticmethod
+    def crowd(count=3):
+        from types import SimpleNamespace
+
+        palette = SimpleNamespace(stamp=1, buffer=object(), asked=[])
+
+        def reserve(owner, joints):
+            palette.asked.append(owner)
+            return 10 * owner.number
+
+        palette.reserve = reserve
+        crowd = Crowd()
+        meshes = []
+        for number in range(count):
+            mesh = SimpleNamespace(number=number + 1, skin_on_gpu=True, _skin_from_gpu=False, skin_is_computed=False)
+
+            def skin_from_gpu(mode, joints, given, mesh=mesh):
+                mesh._skin_from_gpu = mesh.skin_is_computed = True
+                return given.reserve(mesh, joints)
+
+            mesh.skin_from_gpu = skin_from_gpu
+            meshes.append(mesh)
+            skin = SimpleNamespace(meshes=[mesh])
+            crowd.members.append(Member(SimpleNamespace(_skin_plans=[(skin, np.arange(4), np.eye(4)[None], 0)])))
+        crowd._skeleton = SimpleNamespace(describe_skins=lambda plans: None, skin_counts=[4])
+        crowd._palette, crowd._mode = palette, None
+        return crowd, palette, meshes
+
+    def test_a_second_frame_of_the_same_group_asks_no_mesh(self):
+        crowd, palette, _meshes = self.crowd()
+        first = crowd._palette_targets(crowd.members)
+        assert [base for *_rest, base in first] == [10, 20, 30] and len(palette.asked) == 3
+        assert crowd._palette_targets(list(crowd.members)) is first
+        assert len(palette.asked) == 3
+
+    @pytest.mark.parametrize('change', ['group', 'stamp', 'palette', 'claim', 'mesh'])
+    def test_each_input_changed_finds_the_ranges_again(self, change):
+        from types import SimpleNamespace
+
+        crowd, palette, meshes = self.crowd()
+        crowd._palette_targets(crowd.members)
+        group = crowd.members
+        if change == 'group':
+            group = crowd.members[:2]
+        elif change == 'stamp':
+            palette.stamp += 1
+        elif change == 'palette':
+            crowd._palette = SimpleNamespace(stamp=palette.stamp, reserve=palette.reserve, asked=palette.asked)
+        elif change == 'claim':
+            meshes[1].skin_is_computed = False          # the mesh's claim was let go
+        else:
+            later = SimpleNamespace(number=9, skin_on_gpu=True, _skin_from_gpu=False, skin_is_computed=False)
+            later.skin_from_gpu = lambda mode, joints, given: given.reserve(later, joints)
+            crowd.members[2].mixer._skin_plans[0][0].meshes.append(later)     # a level of the figure made later
+        asked = len(palette.asked)
+        found = crowd._palette_targets(group)
+        assert len(palette.asked) == asked + len(group) + (change == 'mesh')
+        assert len(found) == len(group) + (change == 'mesh')
+
+    def test_a_palette_with_no_stamp_is_asked_every_frame(self):
+        crowd, palette, _meshes = self.crowd()
+        del palette.stamp
+        crowd._palette_targets(crowd.members)
+        crowd._palette_targets(crowd.members)
+        assert len(palette.asked) == 6
+
+
+def test_the_bits_of_a_mask_are_worked_out_once_for_the_crowd():
+    from types import SimpleNamespace
+
+    from OpenGLContext.character.crowd import _MaskTable
+
+    asked = []
+    layer = SimpleNamespace(mask=frozenset({1, 2}), slot_mask=lambda layout: asked.append(layout) or np.array([False, True, True, False]))
+    known = {}
+    first = _MaskTable('rig', 1, known)
+    assert first.index(layer) == 0.0
+    second = _MaskTable('rig', 1, known)
+    assert second.index(layer) == 0.0 and len(asked) == 1
+    assert np.array_equal(second.rows(), [[0b110]])
+    other = SimpleNamespace(mask=frozenset({3}), slot_mask=lambda layout: asked.append(layout) or np.array([False, False, False, True]))
+    assert second.index(other) == 1.0 and len(asked) == 2
+    assert _MaskTable('rig', 2, known).index(layer) == 0.0 and len(asked) == 3, 'another width is worked out again'
+
+
+def test_the_same_targets_are_packed_once_and_another_list_or_skin_layout_again():
+    from OpenGLContext.character.gpuskeleton import SkeletonCompute
+
+    class Skeleton(SkeletonCompute):
+        def _upload(self, name, data):
+            pass
+
+        def run(self, pose, targets, palette_buffer, count=0):
+            return False
+
+        def _blend_ready(self):
+            return False
+
+        def blend(self, tracks, layers, spans, masks=None):
+            return False
+
+        def release(self):
+            pass
+
+    skeleton = Skeleton(8)
+    skeleton.skin_offsets, skeleton.skin_counts = [0], [4]
+    targets = [(0, 0, 2, 16), (1, 0, 2, 20)]
+    first = skeleton._pack_targets(targets)
+    assert first[0].tolist() == [[0, 0, 4, 16], [1, 0, 4, 20]] and first[1].tolist() == [2, 2] and first[2] == 4
+    assert skeleton._pack_targets(targets) is first
+    assert skeleton._pack_targets(list(targets)) is not first
+    skeleton.skin_counts = [6]
+    assert skeleton._pack_targets(targets)[0].tolist() == [[0, 0, 6, 16], [1, 0, 6, 20]]

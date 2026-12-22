@@ -4,6 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from omi_audio import AudioEngine
+from omi_audio.device import NullDevice
+from OpenGLContext.audio import scene as audioscene
 from OpenGLContext import context as context_module
 from OpenGLContext.audio.manager import Audio
 from OpenGLContext.contextdefinition import ContextDefinition
@@ -318,3 +321,13 @@ def test_a_handler_for_one_body_counts_as_a_receiver(ctx, clock):
     assert not manager.hasReceivers()
     ctx.addEventHandler('physics-hit', body=body, function=listener.OnHit)
     assert manager.hasReceivers()
+
+
+def test_closing_releases_the_engine_the_scene_s_sounds_opened(ctx):
+    """A scene with sound nodes gets an engine of its own, which holds a device and its thread."""
+    given = AudioEngine(device=NullDevice(sample_rate=8000))
+    audioscene.attach(ctx, given)
+
+    ctx.closeServices()
+
+    assert audioscene.existing_engine(ctx) is None

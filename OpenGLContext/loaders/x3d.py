@@ -45,6 +45,7 @@ EXTENSION_NODES = {
     'Teapot': ('OpenGLContext.scenegraph.teapot', 'Teapot'),
     'HDRBackground': ('OpenGLContext.scenegraph.hdrbackground', 'HDRBackground'),
     'Lightmap': ('OpenGLContext.scenegraph.lightmap', 'Lightmap'),
+    'Weather': ('OpenGLContext.scenegraph.weather', 'Weather'),
 }
 
 #: How each problem's severity is logged.

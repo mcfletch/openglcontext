@@ -21,6 +21,25 @@ class TestFindParthenonMissing:
         assert gltf_demos.find_parthenon(start=str(tmp_path)) is None
 
 
+class TestFindParthenonNamed:
+    def test_the_environment_names_a_build_outside_the_sibling_directories(self, tmp_path, monkeypatch):
+        # A git worktree is not beside the parthenon project, so the sibling lookup finds nothing there.
+        build = tmp_path / 'built.glb'
+        build.write_bytes(b'glTF')
+        monkeypatch.setenv('OPENGLCONTEXT_PARTHENON', str(build))
+        assert gltf_demos.find_parthenon() == str(build)
+
+    def test_a_name_with_no_file_behind_it_is_not_taken(self, tmp_path, monkeypatch):
+        monkeypatch.setenv('OPENGLCONTEXT_PARTHENON', str(tmp_path / 'absent.glb'))
+        assert gltf_demos.find_parthenon() != str(tmp_path / 'absent.glb')
+
+    def test_a_search_from_a_directory_does_not_consult_the_environment(self, tmp_path, monkeypatch):
+        build = tmp_path / 'built.glb'
+        build.write_bytes(b'glTF')
+        monkeypatch.setenv('OPENGLCONTEXT_PARTHENON', str(build))
+        assert gltf_demos.find_parthenon(start=str(tmp_path / 'elsewhere')) is None
+
+
 class TestResolveSourceLocalPath:
     def test_non_sentinel_source_is_treated_as_local(self):
         spec = SceneSpec('Custom', source='/models/custom.glb')

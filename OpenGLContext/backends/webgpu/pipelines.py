@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from typing import Optional
 
 from OpenGLContext.render.device import (
-    BindingLayout, CompareFunction, DepthState, DeviceUnavailable, PipelineDescription, PrimitiveTopology, SourceProgram,
+    BindingLayout, CompareFunction, DepthState, DeviceUnavailable, PipelineDescription, PrimitiveTopology, Program, SourceProgram,
     TextureFormat, VertexLayout,
 )
 from OpenGLContext.render.state import ColorMask, PipelineState
@@ -30,12 +30,13 @@ OVERWRITE_DEPTH = PipelineState(depth=DepthState(True, CompareFunction.ALWAYS))
 
 
 def description(
-    state: PipelineState, *, shader: str, vertex_entry: str, fragment_entry: Optional[str],
+    state: PipelineState, *, shader: str = '', vertex_entry: str = '', fragment_entry: Optional[str] = None,
+    program: Optional[Program] = None,
     vertex_layouts: Sequence[VertexLayout] = (), bind_groups: Sequence[Sequence[BindingLayout]] = (),
     color_format: Optional[TextureFormat] = TextureFormat.RGBA8_UNORM, depth_format: Optional[TextureFormat] = None,
     extra_color_formats: Sequence[TextureFormat] = (), constants: Optional[Mapping[str, float]] = None, label: str = '',
 ) -> PipelineDescription:
-    """The pipeline of ``state`` with the entry points of ``shader``, drawing into the formats given.
+    """The pipeline of ``state`` with ``program``, or the entry points of the WGSL ``shader``, drawing into the formats given.
 
     ``color_format`` None is a depth-only pass.  A state with a depth test and no ``depth_format`` has
     no depth buffer to test against, and the device ignores it; a pass with a depth buffer and a state with no depth test
@@ -50,6 +51,7 @@ def description(
     if depth_format is None and state.depth is not None:
         state = state.but(depth=None)
     made = state.pipeline(
-        SourceProgram.of(shader, vertex_entry, fragment_entry, label=label), vertex_layouts, bind_groups,
+        program if program is not None else SourceProgram.of(shader, vertex_entry, fragment_entry, label=label),
+        vertex_layouts, bind_groups,
         () if color_format is None else (color_format, *extra_color_formats), depth_format)
     return dataclasses.replace(made, constants=dict(constants)) if constants else made

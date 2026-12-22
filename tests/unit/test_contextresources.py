@@ -448,3 +448,60 @@ class TestEntriesInEveryContext:
         current['context'] = 'third'
         assert sorted(entries['a'] for entries in kept.in_every_context(owner)) == [1, 2]
         assert kept.entries(owner) == {}          # asking made none for the third
+
+
+class TestHandingOverNames:
+    """A context that ends and leaves what it made to one that shares its objects."""
+
+    def table(self, shared):
+        deleted = []
+        names = contextresources.ContextNames('_held_%d' % id(deleted), deleted.append, shared=shared)
+        return names, deleted
+
+    def filed(self, names, monkeypatch, context, owner, key, name):
+        monkeypatch.setattr(contextresources, 'context_key', lambda: context)
+        names.entries(owner)[key] = name
+
+    def test_shared_names_pass_to_the_heir(self, monkeypatch):
+        names, deleted = self.table(shared=True)
+        gone, heir = contextresources.key_for(1), contextresources.key_for(2)
+
+        class Owner:
+            pass
+
+        owner, collected = Owner(), Owner()
+        self.filed(names, monkeypatch, gone, owner, 'a', 11)
+        self.filed(names, monkeypatch, heir, owner, 'a', 12)
+        self.filed(names, monkeypatch, gone, collected, 'b', 13)
+        del collected
+        gc.collect()
+        contextresources.hand_over(gone, heir)
+        assert deleted == []
+        names.collect(heir)
+        assert deleted == [13]
+        assert [sorted(entries.values()) for entries in names.in_every_context(owner)] == [[11, 12]]
+
+    def test_names_that_are_not_shared_are_forgotten(self, monkeypatch):
+        names, deleted = self.table(shared=False)
+        gone, heir = contextresources.key_for(3), contextresources.key_for(4)
+
+        class Owner:
+            pass
+
+        owner = Owner()
+        self.filed(names, monkeypatch, gone, owner, 'a', 21)
+        contextresources.hand_over(gone, heir)
+        names.collect(heir)
+        assert deleted == [] and names.in_every_context(owner) == []
+
+    def test_with_no_heir_everything_is_forgotten(self, monkeypatch):
+        names, deleted = self.table(shared=True)
+        gone = contextresources.key_for(5)
+
+        class Owner:
+            pass
+
+        owner = Owner()
+        self.filed(names, monkeypatch, gone, owner, 'a', 31)
+        contextresources.hand_over(gone, None)
+        assert deleted == [] and names.in_every_context(owner) == []

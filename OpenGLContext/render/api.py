@@ -2,11 +2,11 @@
 
 An API is a :class:`~OpenGLContext.plugins.RenderAPI` naming the dotted path of
 its :class:`~OpenGLContext.render.backend.Backend` class.  The engine registers
-``gl``, ``gles`` and ``webgpu``; a distribution registers another in the
+``gl``, ``gles``, ``webgpu`` and ``vulkan``; a distribution registers another in the
 ``openglcontext.renderapis`` entry-point group::
 
     [project.entry-points."openglcontext.renderapis"]
-    vulkan = "oglc_vulkan:VulkanBackend"
+    metal = "oglc_metal:MetalBackend"
 
 Nothing is imported until :func:`for_api` is asked for the name, and a backend
 whose package will not import raises

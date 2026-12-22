@@ -22,18 +22,22 @@ bake the same surfaces into a model.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from collections.abc import Sequence
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from types import ModuleType
 
 __all__ = [
     'GOLD', 'COPPER', 'STEEL', 'BRONZE', 'SILVER', 'Maps', 'tileable_noise',
     'fbm', 'marble', 'checkered_marble', 'marble_tiles', 'tiles', 'brick', 'plaster',
     'sandstone', 'wood',
     'brushed_metal', 'knurled', 'normal_map', 'to_srgb', 'images', 'pbr_material',
-    'Geometry', 'panel', 'polygon', 'block', 'prism', 'cylinder', 'sphere', 'moved',
+    'MapRecipe', 'recipe', 'prefetch',
+    'Geometry', 'geometry_arrays', 'geometry_from', 'panel', 'polygon', 'block', 'prism', 'cylinder', 'sphere', 'moved',
     'placed', 'merge', 'shape',
 ]
 
@@ -339,8 +343,92 @@ def images(maps: Maps, relief: float = 2.0) -> tuple[np.ndarray, np.ndarray, np.
             eight(normal_map(maps.height, relief)))
 
 
-def pbr_material(maps: Maps, relief: float = 2.0, **factors: Any) -> Any:
-    """A :class:`~OpenGLContext.scenegraph.physicalmaterial.PhysicalMaterial` wearing ``maps``.
+class MapRecipe:
+    """The call that makes a surface's maps, so that what it makes is kept on disk between runs.
+
+    ``function(*args, **kwargs)`` returns :class:`Maps`.  The three 8-bit images :func:`pbr_material` makes of them are stored
+    in the user's cache directory (:mod:`OpenGLContext.diskcache`), under a key made of the function's name, the arguments, the
+    relief and a fingerprint of the source of the function's module, of this module and of the modules in ``depends``.  A run
+    that finds the key reads the images from one file where it would run the generator; editing a module the generator is
+    made of, or naming another argument, makes another key.  ``depends`` lists the modules the function calls that are not
+    its own, since only those named are part of the key.  The arguments are numbers, strings, bytes, tuples, lists, dicts and
+    NumPy arrays; anything else raises ``TypeError`` when the key is made.  ``extra`` is more of the key, for what the
+    function reads that is neither an argument nor a module: the file of a font, with its size and date, is one.
+    """
+
+    def __init__(self, function: Callable[..., Maps], args: Sequence[Any] = (), kwargs: dict[str, Any] | None = None,
+                 depends: Sequence[ModuleType | str] = (), extra: Any = ()) -> None:
+        self.function = function
+        self.args = tuple(args)
+        self.kwargs = dict(kwargs or {})
+        self.depends = tuple(depends)
+        self.extra = extra
+
+    def maps(self) -> Maps:
+        """The maps, made by calling the function."""
+        return self.function(*self.args, **self.kwargs)
+
+    def key(self, relief: float = 2.0) -> str:
+        """The key the images of this recipe at ``relief`` are stored under."""
+        import sys
+
+        from OpenGLContext import diskcache
+
+        own = sys.modules[self.function.__module__]
+        return diskcache.key_of('surface-images', self.function.__module__, self.function.__qualname__, self.args, self.kwargs, float(relief), self.extra,
+                                diskcache.fingerprint(own, sys.modules[__name__], *self.depends))
+
+    def images(self, relief: float = 2.0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """``(base colour, metallic-roughness, normal)`` as :func:`images` gives them, read from the cache where they are there."""
+        from OpenGLContext import diskcache
+
+        def make() -> diskcache.Entry:
+            made = images(self.maps(), relief)
+            return diskcache.Entry(dict(zip(_IMAGE_NAMES, made, strict=True)))
+
+        found = diskcache.default('surfaces').fetch(self.key(relief), make).arrays
+        return found['base'], found['packed'], found['normal']
+
+    def store(self, relief: float = 2.0) -> None:
+        """Make the images and store them where they are not stored, without keeping them."""
+        from OpenGLContext import diskcache
+
+        cache = diskcache.default('surfaces')
+        key = self.key(relief)
+        if key not in cache:
+            cache.store(key, diskcache.Entry(dict(zip(_IMAGE_NAMES, images(self.maps(), relief), strict=True))))
+
+
+_IMAGE_NAMES = ('base', 'packed', 'normal')
+
+
+def recipe(function: Callable[..., Maps], *args: Any, **kwargs: Any) -> MapRecipe:
+    """A :class:`MapRecipe` of ``function(*args, **kwargs)``, whose key stands for the function's own module and this one."""
+    return MapRecipe(function, args, kwargs)
+
+
+def prefetch(recipes: Iterable[MapRecipe], relief: float = 2.0, workers: int | None = None) -> None:
+    """Make and store the images of ``recipes`` at ``relief`` on ``workers`` threads (four, or the processors there are), for those not stored.
+
+    The generators spend their time in NumPy, which runs beside other threads, so a scene that lists the surfaces it will
+    wear before it makes the materials has them made at the rate of the cores it has.  :func:`pbr_material` then finds each
+    in the cache.  A cache that keeps nothing (:func:`OpenGLContext.diskcache.disable`) makes nothing here.
+    """
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+
+    from OpenGLContext import diskcache
+
+    if not diskcache.default('surfaces').enabled:
+        return
+    wanted = max(1, workers if workers is not None else min(4, os.cpu_count() or 1))
+    with ThreadPoolExecutor(max_workers=wanted) as pool:
+        for outcome in [pool.submit(each.store, relief) for each in recipes]:
+            outcome.result()
+
+
+def pbr_material(maps: Maps | MapRecipe, relief: float = 2.0, **factors: Any) -> Any:
+    """A :class:`~OpenGLContext.scenegraph.physicalmaterial.PhysicalMaterial` wearing ``maps``, which may be a :class:`MapRecipe`.
 
     ``factors`` are the material's own fields; a factor multiplies its map,
     so the maps say what the surface is and a factor below 1 scales it down.
@@ -350,7 +438,7 @@ def pbr_material(maps: Maps, relief: float = 2.0, **factors: Any) -> Any:
     from OpenGLContext.scenegraph.imagedata import ImageDataTexture
     from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 
-    base, packed, normal = images(maps, relief)
+    base, packed, normal = maps.images(relief) if isinstance(maps, MapRecipe) else images(maps, relief)
     settings: dict[str, Any] = dict(baseColor=(1.0, 1.0, 1.0), metallic=1.0, roughness=1.0)
     settings.update(factors)
     return PhysicalMaterial(
@@ -379,6 +467,16 @@ class Geometry(NamedTuple):
     texcoords: np.ndarray
     tangents: np.ndarray
     indices: np.ndarray
+
+
+def geometry_arrays(name: str, geometry: Geometry) -> dict[str, np.ndarray]:
+    """``geometry``'s arrays keyed ``'<name>.<field>'``, to go in an entry of :mod:`OpenGLContext.diskcache` beside other geometries' under other names."""
+    return {'%s.%s' % (name, field): np.asarray(getattr(geometry, field)) for field in Geometry._fields}
+
+
+def geometry_from(arrays: Mapping[str, np.ndarray], name: str) -> Geometry:
+    """The :class:`Geometry` that :func:`geometry_arrays` made ``arrays`` from under ``name``; ``KeyError`` where an array is missing."""
+    return Geometry(*(arrays['%s.%s' % (name, field)] for field in Geometry._fields))
 
 
 def _down(texcoords: np.ndarray) -> np.ndarray:

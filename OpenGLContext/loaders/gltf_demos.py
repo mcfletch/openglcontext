@@ -1,7 +1,8 @@
 """Canonical per-scene metadata for the glTF demos.
 
 One table, `DEMO_SCENES`, describes every non-trivial glTF demo we render: the
-Khronos sample models plus the local Parthenon build. It is the single source of
+Khronos sample models, the rendering research scenes of a content pack
+(`RESEARCH_PACK`), and the local Parthenon build. It is the single source of
 truth shared by
 
 * the browser demo (`OpenGLContext.bin.gltf_demo`) -- for the facing yaw and
@@ -21,6 +22,7 @@ from dataclasses import dataclass
 from collections.abc import Iterator
 from typing import Any, Optional
 
+from OpenGLContext import renderoptions
 from OpenGLContext.loaders import resolver
 
 
@@ -30,14 +32,20 @@ class SceneSpec:
 
     name: str                       # Khronos sample name, or a local id (Parthenon)
     source: Optional[str] = None    # None => Khronos sample by name; else a local
-                                    # path or an http(s) URL to fetch
+                                    # path or an http(s) URL to fetch; with `pack`,
+                                    # the member of the pack that is the scene
+    pack: Optional[str] = None      # content pack key (OpenGLContext/packs.json) the
+                                    # scene, its environment and its reference are in
+    reference: Optional[str] = None  # member of `pack`: the picture the scene was
+                                     # published with, shown as the upstream image
+    reference_label: str = ''       # what drew `reference`, heading its column
     yaw: float = 0.0                # facing rotation about +Y (radians)
     # Default to a level, straight-on camera centred on the model. A raised camera
     # with a small fixed tilt (the old 0.22/0.10) does NOT aim at the centre, so it
     # looked above the model and cropped its bottom edge across most scenes; a hero
     # scene that wants a 3/4 look sets its own elevation/tilt.
     elevation: float = 0.0          # camera height as a fraction of the model radius
-    tilt: float = 0.0               # downward camera tilt (radians)
+    tilt: float = 0.0               # camera rotation about X (radians); negative looks down
     margin: float = 1.05            # fit factor; SMALLER => the model fills MORE of the frame
     # 'sky' (lit gradient) | 'cube' (env skybox) | 'none' (black); '' is no opinion,
     # leaving each tool its own default -- the sky for a capture, black for the
@@ -47,7 +55,15 @@ class SceneSpec:
     environment: Optional[str] = None  # cube-env face set: None => outdoor 'pimbackground';
                                        # 'studio' => the neutral studio set (bright grey
                                        # backdrop + softboxes) that the Khronos material
-                                       # references use for metals/glass/anisotropy
+                                       # references use for metals/glass/anisotropy;
+                                       # with `pack`, an .hdr member of the pack
+    environment_intensity: Optional[float] = None  # the environment's light as a multiple of
+                                                   # its file's; None => the runner's own
+    tone_mapping: str = ''          # the tone curve (renderoptions' names); '' => the engine's
+    exposure: Optional[float] = None  # the camera exposure the frame is drawn at; None => the light meter's
+    lights: str = ''                # the viewer's --lights: '' => its default rig where the file has no lights; 'off' => none
+    sun_light: bool = False         # the environment panorama's sun drawn as a directional light (the viewer's --sun-light)
+    mirrors: tuple[str, ...] = ()   # materials, by name, whose flat surfaces mirror the scene (the viewer's --mirror)
     cameras: tuple[int, ...] = ()   # () => one auto-framed view; else baked-camera indices
     eye: Optional[tuple[float, float, float]] = None      # explicit camera position
     look_at: Optional[tuple[float, float, float]] = None  # + target => interior shot
@@ -57,6 +73,10 @@ class SceneSpec:
     upstream: bool = True           # a Khronos reference screenshot exists for comparison
     anim_time: Optional[float] = None  # pin animation to this time (s) for a posed,
                                        # deterministic capture; None => bind pose
+    rays: bool = False              # also drawn in the ray-traced view
+                                    # (oglc-gltf-regression --rays)
+    probe_grid: bool = False        # on desktop GL, lit by a light-probe grid over the
+                                    # scene (sceneProbeGrid): the bounce light of GL
     description: str = ''
     # A conformance fixture rather than something worth looking at: a bare
     # triangle, a sparse accessor, a grid of texture-transform cells. Set from
@@ -80,6 +100,12 @@ class SceneSpec:
         this rather than from a roster of its own.
         """
         return bool(self.background) and self.background != 'none'
+
+    def in_pack(self, member: str) -> str:
+        """``member`` of this scene's pack, as ``KEY#member``: the form
+        ``oglc-view --pack`` and :func:`OpenGLContext.viewer.source.open_pack`
+        take"""
+        return '%s#%s' % (self.pack, member)
 
     def camera_ids(self) -> list[Optional[int]]:
         """The camera selectors to render: the baked indices, or a single None
@@ -108,6 +134,73 @@ PARTHENON_RELATIVE = ('../parthenon/parthenon.glb', '../../parthenon/parthenon.g
 #: published rather than vendored into a BSD tree.
 XR_PUBLISHER_EXAMPLE_SCENE = (
     'https://xrpublisher.com/wp-content/uploads/2022/02/ExampleScene-26.glb')
+
+
+#: The content pack (``OpenGLContext/packs.json``) the research scenes are
+#: members of: 31 scenes made for rendering research, each converted to glTF
+#: with the picture it was published with.
+RESEARCH_PACK = 'openglcontext/gltf-research-scenes'
+
+#: The directory of the pack the scenes are under.
+RESEARCH_ROOT = 'gltf_research_scenes/scenes'
+
+#: What drew each research scene's reference picture, where it is not Blender's Cycles.
+_RESEARCH_RENDERERS = {'cornell-caustic': 'PBRT (SPPM)'}
+
+#: The research scenes whose reference picture is named other than for the scene.
+_RESEARCH_PICTURES = {'cornell-caustic': 'cornell-caustic_pbrt-sppm.png'}
+
+#: The environment each research scene's reference was rendered in, as its ``conversion.yaml``
+#: records it under ``reference_render``: the panorama, a member of the pack, and its strength.
+#: A scene not named here was rendered with no environment, lit by its own lights alone; the
+#: spaceship's world is a uniform grey (0.3), which is drawn as black.
+_RESEARCH_WORLDS = {
+    'bmw-m6': ('common/sunflowers_environment.hdr', 1.0),
+    'breakfast-room': ('breakfast-room/gltf/breakfast_room_environment.hdr', 1.0),
+    'classroom': ('classroom/gltf/classroom_environment.hdr', 1.0),
+    'classroom2': ('common/sunflowers_environment.hdr', 8.0),
+    'house': ('house/gltf/house_environment.hdr', 1.0),
+    'living-room': ('common/sunflowers_environment.hdr', 13.004234),
+    'material-testball': ('common/sunflowers_environment.hdr', 1.181245),
+    'pontiac-gto': ('pontiac-gto/gltf/pontiac_gto_environment.hdr', 1.5),
+    'teapot': ('common/sunflowers_environment.hdr', 1.181245),
+    'vintage-car': ('common/sunflowers_environment.hdr', 0.7014),
+}
+
+#: The exposure of a research scene's reference where it is not 1.
+_RESEARCH_EXPOSURES = {'pontiac-gto': 1.25}
+
+
+def _research(directory: str, document: str = '', **kw: Any) -> SceneSpec:
+    """A research scene: the ``<name>_extended.glb`` (or `document`) in `directory`
+    of the research pack, shot from its own camera, lit and tone mapped as the
+    picture it was published with was (Khronos PBR Neutral, the exposure and the
+    environment its ``conversion.yaml`` records, the environment's sun as a light
+    that casts shadows, and no light but the scene's own), lit on desktop GL by a
+    probe grid over the scene for its bounce light, and compared with that
+    picture."""
+    stem = directory.replace('-', '_')
+    folder = '%s/%s/gltf' % (RESEARCH_ROOT, directory)
+    name = 'Research' + ''.join(part.capitalize() for part in directory.split('-'))
+    world = _RESEARCH_WORLDS.get(directory)
+    if world is None:
+        kw.setdefault('background', 'none')
+    else:
+        kw.setdefault('background', 'cube')
+        kw['environment'] = '%s/%s' % (RESEARCH_ROOT, world[0])
+        kw['environment_intensity'] = world[1]
+    kw.setdefault('sun_light', world is not None)
+    kw.setdefault('lights', 'off')
+    kw.setdefault('shadows', True)
+    kw.setdefault('probe_grid', True)
+    kw.setdefault('tone_mapping', 'khr_pbr_neutral')
+    kw.setdefault('exposure', _RESEARCH_EXPOSURES.get(directory, 1.0))
+    picture = _RESEARCH_PICTURES.get(directory, directory + '.png')
+    return SceneSpec(
+        name, source='%s/%s' % (folder, document or stem + '_extended.glb'), pack=RESEARCH_PACK,
+        reference='%s/%s' % (folder, picture),
+        reference_label=_RESEARCH_RENDERERS.get(directory, 'Cycles'),
+        cameras=(0,), upstream=False, rays=True, **kw)
 
 
 def _cube(name: str, **kw: Any) -> SceneSpec:
@@ -286,7 +379,7 @@ DEMO_SCENES: tuple[SceneSpec, ...] = (
           description='Brass lamp; reflects the env (its own bulb only lights the '
                       'shade), so render against the image-cube, not black.'),
     SceneSpec('MaterialsVariantsShoe'),
-    SceneSpec('MorphPrimitivesTest', margin=0.95),
+    SceneSpec('MorphPrimitivesTest', margin=0.95, elevation=0.9, tilt=-0.6),
     SceneSpec('MorphStressTest', margin=0.95, anim_time=0.5),
     _studio('MosquitoInAmber'),
     SceneSpec('MultiUVTest', margin=0.95),
@@ -380,7 +473,7 @@ DEMO_SCENES: tuple[SceneSpec, ...] = (
     SceneSpec('Triangle', margin=0.95, description='The minimal single triangle.'),
     SceneSpec('TriangleWithoutIndices', margin=0.95,
               description='Single triangle, non-indexed.'),
-    SceneSpec('TwoSidedPlane', margin=0.95, description='Double-sided plane.'),
+    SceneSpec('TwoSidedPlane', margin=0.95, elevation=0.9, tilt=-0.6, description='Double-sided plane.'),
     # -- published elsewhere: fetched by URL, no upstream reference ---------
     SceneSpec('XRPublisherExampleScene', source=XR_PUBLISHER_EXAMPLE_SCENE,
               background='sky', upstream=False, cameras=(0,),
@@ -388,6 +481,39 @@ DEMO_SCENES: tuple[SceneSpec, ...] = (
                           'colliders and audio emitters. Shot from its own camera '
                           'because the terrain is ~700 units across, so a fit of '
                           'the whole model renders the village as a speck.'),
+    # -- rendering research scenes: a content pack, each from its own camera,
+    # compared with the picture it was published with; those lit by a sun are
+    # drawn with its shadows -------------------------------------------------
+    _research('bathroom', mirrors=('Mirror',), description='A bathroom with a wooden vanity, lit through its window.'),
+    _research('bathroom2', mirrors=('Mirror',), description='A second bathroom: basins, a bath and a wooden counter.'),
+    _research('bmw-m6', description='A car in white paint on a dark floor.'),
+    _research('breakfast-room',
+              description='A breakfast room: daylight through blinds, pendant lamps.'),
+    _research('classroom', description='A classroom in daylight.'),
+    _research('classroom2', document='classroom2.glb',
+              description='A second classroom in low sun, published as one document.'),
+    _research('coffee-maker', description='A coffee maker: orange plastic, metal and a glass jug.'),
+    _research('cornell-box', description='The Cornell box, lit from its ceiling.'),
+    _research('crown', description='A jewelled crown: gold and gemstones.'),
+    _research('dragon', description='The Stanford dragon as a white statue on a plinth.'),
+    _research('house',
+              description='A house under a clear sky, from outside.'),
+    _research('kitchen', description='A kitchen interior.'),
+    _research('lamp', description='A desk lamp lit by its own bulb.'),
+    _research('living-room', mirrors=('Mirror',), description='A living room interior.'),
+    _research('living-room-2', description='A second living room interior.'),
+    _research('material-testball', description='The material test ball.'),
+    _research('modern-hall', description='A modern hall with a floating staircase.'),
+    _research('pontiac-gto', description='A Pontiac GTO on a dark floor.'),
+    _research('spaceship', description='A spaceship of chrome and red glass.'),
+    _research('staircase', description='A wooden staircase through an arched doorway.'),
+    _research('teapot', description='A teapot on a checkered floor.'),
+    _research('veach-ajar', description="Veach's room: teapots on a table, lit through a door ajar."),
+    _research('veach-bidir',
+              description="Veach's bidirectional test: a room lit by lamps aimed at its walls."),
+    _research('veach-mis',
+              description="Veach's multiple-importance test: four plates of rising gloss, four lights."),
+    _research('vintage-car', description='A vintage car on a dark floor.'),
     # -- local Parthenon: every baked camera, no upstream reference --------
     SceneSpec('Parthenon', source='@parthenon', background='sky', upstream=False,
               cameras=(0, 1, 2, 3, 4, 5, 6, 7, 8, 9), shadows=True,
@@ -465,6 +591,10 @@ _BY_NAME = {s.name: s for s in DEMO_SCENES}
 ENV_BACKGROUND_MODELS = frozenset(
     s.name for s in DEMO_SCENES if s.needs_lit_backdrop)
 
+#: The scenes named to be drawn against black, with no environment: what their own lights make is the whole picture, and
+#: the sky light of a browser would wash it pale.
+SELF_LIT_MODELS = frozenset(s.name for s in DEMO_SCENES if s.background == 'none')
+
 #: The scenes drawn with HDR bloom: the emissive ones, whose reference shows a glow.
 BLOOM_MODELS = frozenset(s.name for s in DEMO_SCENES if s.bloom)
 
@@ -493,10 +623,16 @@ def find_parthenon(start: Optional[str] = None) -> Optional[str]:
     """Absolute path to a local Parthenon ``.glb``, or None if not present.
 
     Looked up relative to the OpenGLContext repo root so the demo/regression
-    tools find the sibling ``parthenon`` project without configuration.
+    tools find the sibling ``parthenon`` project without configuration. A
+    checkout that is not beside that project, a git worktree for one, names
+    the file in ``OPENGLCONTEXT_PARTHENON``; a search from `start` reads only
+    the directories beside it.
     """
     import os
     if start is None:
+        named = renderoptions.env_text('OPENGLCONTEXT_PARTHENON')
+        if named and os.path.exists(named):
+            return os.path.abspath(named)
         # .../OpenGLContext/loaders/gltf_demos.py -> repo root is three up.
         start = os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(__file__))))
@@ -516,9 +652,13 @@ def resolve_source(spec: SceneSpec, parthenon: Optional[str] = None) -> tuple[Op
     http(s) `source` is returned unchanged for the caller to fetch, which is how
     a scene published outside the Khronos catalogue joins the roster without
     being vendored into the tree. The Parthenon sentinel `'@parthenon'` resolves
-    to the local ``.glb`` path (or None if the build is absent), and any other
-    `source` is a local path.
+    to the local ``.glb`` path (or None if the build is absent). A scene in a
+    content pack resolves to ``KEY#member`` for the caller to open with
+    :func:`OpenGLContext.viewer.source.open_pack`, which fetches the pack where
+    it is not installed. Any other `source` is a local path.
     """
+    if spec.pack is not None and spec.source is not None:
+        return spec.in_pack(spec.source), False
     if spec.source is None:
         return spec.name, False
     if spec.source == '@parthenon':

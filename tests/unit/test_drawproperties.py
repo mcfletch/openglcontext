@@ -64,6 +64,17 @@ def test_no_point_properties_is_the_nominal_size():
     assert size.at(5) == 1.0
 
 
+@pytest.mark.parametrize('distance, pixels', [(1, 12.0), (30, 4.0), (1000, 2.0)])
+def test_a_meshs_points_with_no_point_properties_shrink_with_distance_as_pbr_vert_draws_them(distance, pixels):
+    size = drawproperties.point_size(None, drawproperties.MESH_POINT_SIZE)
+    assert size.at(distance) == pixels
+
+
+def test_point_properties_size_a_meshs_points_in_place_of_its_own_size():
+    points = x3d.PointProperties(pointSizeScaleFactor=3, pointSizeMaxValue=3, pointSizeMinValue=3)
+    assert drawproperties.point_size(points, drawproperties.MESH_POINT_SIZE).at(100) == 3.0
+
+
 def test_an_attenuation_reaching_zero_is_the_largest_size():
     size = drawproperties.point_size(x3d.PointProperties(
         attenuation=(0, 0, 0), pointSizeScaleFactor=2, pointSizeMaxValue=6))

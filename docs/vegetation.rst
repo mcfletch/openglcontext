@@ -96,6 +96,13 @@ Most of the cost of a four-kilometre forest is in the far cards, so
 - neither - the cards are chosen by distance only. Use this for an orbiting or
   top-down view.
 
+Choosing again reads every tree in the table, which in a forest of hundreds of
+thousands takes longer than a frame has. ``background=True``, given to the field
+or set on it, chooses on a worker thread: the last set stays drawn and the first
+``update`` after the next one is ready shows it. The first set, and the one after
+``replant()`` or ``lit_by()``, are chosen at once. Leave it off for a capture that
+has to come out the same twice.
+
 The margin around the view grows with distance. A frustum plane meets the
 ground in a straight line, and cutting the cards exactly at the view shows a
 straight edge in the forest whenever the view and the selection disagree
@@ -219,6 +226,17 @@ blocks, and one waits for another only for a block that other is scattering at t
 moment.
 
 The scatter is the expensive half of the work and makes no GL calls.
+A control map says where cover grows a texel at a time, which over a large
+landscape is wider than a lane. ``vegetation.roadside.RoadClearance`` keeps
+plants off a road by its own line: given each road's centreline and the metres
+either side to clear, it is a ``holes`` mask. ``either()`` joins it to another,
+such as the mouths of tunnels:
+
+.. code-block:: python
+
+   from OpenGLContext.scenegraph.vegetation.roadside import RoadClearance, either
+   cover.holes = either(tunnel_mouths, RoadClearance([(centreline, 6.0)], closed=True))
+
 ``GroundCover(..., background=True)`` runs it on a worker thread
 (``vegetation.streaming.BackgroundCompute``): ``update`` hands the near scatter (the
 geometry and the cards) and the far scatter to two workers and stages what they
@@ -391,7 +409,7 @@ Vegetation on WebGPU
 ``api='webgpu'`` draws ``InstancedMeshLOD``, ``InstancedClumps`` and ``InstancedBillboards``
 (:ref:`webgpu-vegetation`), so a ``VegetationField`` and a ``GroundCover`` are drawn there as on GL.
 WebGPU has compute, so the cull is always the GPU's: a compute pass
-(``shaders/vegetation_cull.wgsl``) keeps the instances in view and the ``disc`` and counts them in an
+(``shaders/slang/vegetation_cull.slang``) keeps the instances in view and the ``disc`` and counts them in an
 indirect draw command, as ``veg_cull.comp`` does on GL. ``OPENGLCONTEXT_GPU_CULL`` does not apply.
 A node whose ``cull`` is False draws its whole set from the staged buffer.
 
@@ -653,6 +671,64 @@ corridor plus a crown's width. `OpenGLContext-editor
 <https://github.com/mcfletch/openglcontext-editor>`__ applies this rule when it
 bakes a world (``ProceduralWorld.outside_the_clearing``). :doc:`Roads <roads>`
 describes the road itself.
+
+.. _vegetation-wind:
+
+Wind
+----
+
+``OpenGLContext.scenegraph.vegetation.wind`` leans and sways plants in the wind of the scene's :doc:`Weather <weather>`
+(``windDirection`` and ``windSpeed``). A plant is built as groups, and each group that sways is a ``Transform`` the wind turns about a pivot:
+the trunk about its base, a crown about the top of the trunk, each ring of a palm's fronds about its own pivot. The turns nest, so the trunk
+bends in two stages, and the rays that give shadows, reflections and bounce light meet the plant where it is drawn, because a rotation of a
+group is what a ray scene follows exactly.
+
+.. code-block:: python
+
+   from OpenGLContext.scenegraph.vegetation.wind import WindSway
+
+   sway = WindSway(weather, rate=24.0, reach=70.0)
+   lean = Transform(translation=base, children=[tree])       # the trunk's turn, about its base
+   sway.add(lean, (x, z), stiffness=2.4)
+   sway.add(crown, (x, z), stiffness=1.7, yaw=tree_yaw)      # the crown's turn, about the top of the trunk
+   context.animate(lambda step: sway.update(systemtime.systemTime(), eye))
+
+``add(transform, position, stiffness, yaw=0.0, pivot=(0, 0, 0))`` takes the group, the ground place (x, z) its sway is worked from, a
+stiffness (a plant of 2 leans half as far as one of 1) and the turn about +Y of the frame the group is in; ``update(seconds, eye)`` sets the
+groups' rotations. A group is set when the wind has moved it by 0.0005 radians since it was set, no more than ``rate`` times a second (24 by
+default), and only within ``reach`` metres of ``eye`` where ``reach`` is given. The groups take turns: each is set at its own offset within a
+period of ``1 / rate`` seconds, spread evenly over the groups, so a frame sets the groups that fall due in it, about ``rate`` over the frame
+rate of the whole, and no frame sets them all. The first call sets every group, and so does ``update(seconds, eye, every=True)``, which a still
+for a picture of the scene uses. A scene with no ``Weather`` has still air.
+
+What the sway is, in :func:`~OpenGLContext.scenegraph.vegetation.wind.sway`:
+
+- The wind's speed and a gust: a pattern of two waves that crosses the ground (a wave of 30 m and 17 s), which makes the wind at a plant
+  between 0.4 and 1 times its speed.
+- A plant of stiffness 1 leans 0.011 radians for each metre a second of the wind that reaches it, along the wind (a palm of stiffness 1.6 in a wind of
+  5 m/s leans 1.5 degrees on average and 3 at most, and in 11 m/s 3 and 6), and sways along it by 45 per cent of that and across it by 35 per cent at its
+  own natural frequency, 0.39 to 0.45 Hz, and phase, both from its place.
+- Every rate is a whole number of turns in 1,024 seconds, the period the weather's clock wraps at, so there is no step in the motion where it wraps.
+
+``sway(position, time, wind, stiffness)`` answers the rotation vectors (``(n, 3)``, radians) of any number of plants and
+``rotations_about(rotations, pivots)`` their row-vector matrices, for a program that moves plants its own way. The limit is the rate and the
+size of the groups: each group that moves is a shape the static store moves (:ref:`vulkan-static-store`) and a change of the ray scene. The 122 groups of
+``oglc-garden`` at 24 Hz, 50 of them in a frame at 60 frames a second, cost 1.4 ms of a frame to set and 2.0 ms to place, and the ray scene's moving set is made
+again when a group comes within ``reach`` or rests, which takes 1.6 ms for 440 entries; leaves flutter with no motion of their own, and grass, flowers and
+shrubs do not sway.
+
+.. _vegetation-rays:
+
+In the ray scene
+----------------
+
+On ``api='vulkan'`` with ray tracing, the near trees of an ``InstancedMeshLOD`` stand in the ray scene as proxy meshes: each species' parts
+(``species_parts``) at each row of the near set, with the picture of the part alpha tested at the cutout the layer's own shader uses (0.33).
+The proxies are placed again when the near set is staged or the node's matrix changes, and no more often, so a still camera costs nothing and
+the instanced draw itself is unchanged. The node's trees then cast traced shadows with the shapes of the scene and show in reflections
+and the bounce light, and are left out of the shadow maps of a traced frame. Ground cover (``InstancedClumps``, ``InstancedBillboards``) and the
+far impostors are not in the ray scene. A leaf with light behind it glows where its material has ``diffuseTransmission``
+(:ref:`vulkan-foliage-rays`).
 
 Demos and source
 ----------------

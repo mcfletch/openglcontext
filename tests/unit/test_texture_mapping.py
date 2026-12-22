@@ -282,3 +282,22 @@ def test_a_transform_3d_moves_a_2d_maps_s_and_t():
     flat = transform_matrix(x3d.TextureTransform(translation=(0.5, 0.25), scale=(2, 1)))
     assert np.allclose(found, flat)
     assert np.allclose(found, [[2, 0, 1.0], [0, 1, 0.25]])
+
+
+def test_the_mappings_of_appearances_that_share_a_material_share_its_connection_to_the_dispatcher(monkeypatch):
+    """A node is connected to the dispatcher once however many holders watch its fields, and a field set clears each of them."""
+    from pydispatch import dispatcher
+    from vrml import cache
+
+    material = PhysicalMaterial(baseColor=(0.4, 0.5, 0.6))
+    appearances = [Appearance(material=material) for _ in range(20)]
+    connected = []
+    original = dispatcher.connect
+    monkeypatch.setattr(dispatcher, 'connect', lambda *given, **named: connected.append(given) or original(*given, **named))
+    for each in appearances:
+        texture_mapping(each, None)
+    assert len(connected) <= 3 * len(appearances) + 3
+    holders = [cache.CACHE.getHolder(each, texturemapping._KEY) for each in appearances]
+    assert all(held.data is not None for held in holders)
+    material.roughness = 0.2
+    assert all(held.data is None for held in holders)

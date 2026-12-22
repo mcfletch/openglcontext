@@ -226,6 +226,12 @@ class PictureCache(object):
         width, height = image.size
         return width, height, ImageOps.flip(image).tobytes()
 
+    @property
+    def pending(self) -> int:
+        """How many pictures were asked for and are not yet on the card: being decoded, or waiting for :meth:`pump`."""
+        with self._lock:
+            return len(self._working) + len(self._decoded)
+
     def waitForPending(self, timeout: float = 5.0) -> bool:
         """Block until nothing is being decoded.  For tests and for teardown.
 

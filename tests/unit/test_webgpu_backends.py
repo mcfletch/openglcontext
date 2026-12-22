@@ -72,9 +72,13 @@ OPENGL_GAPS = {
     'volume behind an opaque box': 'the march stops at an opaque surface by reading the depth texture texel by texel',
 }
 GAPS = {(spec, name): reason for spec in ('hardware:opengl', 'software:opengl') for name, reason in OPENGL_GAPS.items()}
-#: Pairings and scenes that differ with the driver and not with wgpu: llvmpipe's OpenGL has no 32-bit float colour target, which the
-#: scatter buffer is, and a newer Mesa may have one, so the case does not insist on the difference.
-DRIVER_GAPS = {('software:opengl', 'two spheres that scatter'): 'the scatter buffer is rgba32float and this driver cannot render to it'}
+#: Pairings and scenes that differ with the driver and not with wgpu: llvmpipe's OpenGL and some hardware Mesa drivers (Intel
+#: iris) have no 32-bit float colour target, which the scatter buffer is, and a newer Mesa may have one, so the case does not
+#: insist on the difference.
+DRIVER_GAPS = {
+    (spec, 'two spheres that scatter'): 'the scatter buffer is rgba32float and this driver cannot render to it'
+    for spec in ('software:opengl', 'hardware:opengl')
+}
 
 SUITES = {
     'parity': (parity.CASES, scenes.DEFINITIONS, scenes.SIZES, scenes.CONTEXTS),
@@ -112,6 +116,15 @@ class Slack(NamedTuple):
 STRICT = Slack(0, 0, 0.0, 0.0)
 SOFTWARE_OPENGL = Slack(2, 2, 0.3, 0.02)
 HARDWARE = Slack(22, 32, 0.3, 0.06)
+#: The pairings and scenes with a slack of their own.  Two vendors round a smooth gradient a level or two apart over much of
+#: a frame: on the hidden zone an NVIDIA GPU differs from llvmpipe by no channel more than 2, on 22% of the pixels by 2.
+#: Desktop GL measures a glass sphere's volume thickness against its back faces, which narrows the glass along the rim; the
+#: WebGPU shaders use the declared thickness, so the rim of ``clear glass`` differs by up to 69 levels over about 27 pixels.
+GLASS_RIM = Slack(72, 32, 0.3, 0.02)
+SCENE_SLACK = {
+    ('hardware:vulkan', 'a zone that hides a shape from inside'): Slack(22, 32, 0.6, 0.25),
+    **{(spec, 'clear glass'): GLASS_RIM for spec in BACKENDS},
+}
 
 
 def slack_of(spec):
@@ -168,9 +181,10 @@ def the_adapters():
 
 
 def refusal(spec):
-    """Why this machine has no adapter for ``spec``, naming the adapters it does have, or ``None``."""
+    """Why this machine has no device for ``spec``, or ``None``: no such adapter, naming the adapters it does have, or one that makes no device."""
     from OpenGLContext.renderapi.webgpu.device import choose_adapter
     from OpenGLContext.render.device import DeviceUnavailable
+    from OpenGLContext.testing.glcontext import webgpu_unavailable
 
     try:
         import wgpu
@@ -179,7 +193,7 @@ def refusal(spec):
         return 'the wgpu package is not installed: %s' % (err,)
     except DeviceUnavailable as err:
         return 'no %s adapter: %s' % (spec, str(err).split('adapters: ', 1)[-1].split('.  Name ', 1)[0])
-    return None
+    return webgpu_unavailable(spec)
 
 
 @pytest.fixture(autouse=True)
@@ -260,7 +274,7 @@ def test_the_picture_matches_desktop_gl(spec, suite, name, desktop_pictures, req
     place, definition = where(suite, name)
     picture, errors = parity.render('webgpu', cases[name](), **place, webgpuAdapter=spec, **definition)
     assert not errors, 'the WebGPU render on %s logged errors: %s' % (spec, errors)
-    assert_within(name, desktop_pictures[key], picture, tolerance_of(suite, name), slack_of(spec))
+    assert_within(name, desktop_pictures[key], picture, tolerance_of(suite, name), SCENE_SLACK.get((spec, name), slack_of(spec)))
 
 
 def test_a_definition_names_the_adapter_a_context_draws_on():

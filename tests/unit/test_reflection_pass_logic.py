@@ -11,7 +11,7 @@ import pytest
 from tests.unit.test_reflection_planner import _frame, _mirror
 
 from OpenGLContext.contextdefinition import ContextDefinition
-from OpenGLContext.passes import reflection
+from OpenGLContext.passes import reflection, reflectionpass
 from OpenGLContext.passes.reflectionpass import ReflectionsMixin
 from OpenGLContext.passes.reflectionatlas import FILL
 from OpenGLContext.passes.reflectionplanner import (
@@ -188,6 +188,8 @@ class _Gathered:
     """A frame's walk with one mirror in it."""
 
     paths = (object(),)
+    #: The mirror's shape, which names no probe.
+    nodes = (object(),)
 
 
 def _failing_pass():
@@ -299,13 +301,19 @@ class _LitProgram(_Program):
         pass
 
 
+@pytest.fixture(autouse=True)
+def _no_flush_of_a_context(monkeypatch):
+    """The passes here draw nothing, so there is no context for the flush after the mirrors to reach."""
+    monkeypatch.setattr(reflectionpass.render_resources, 'flush', lambda: None)
+
+
 def _drawing_pass(records, **fields):
     """A pass whose scene is ``records``' mirrors, drawing nothing on the GPU."""
     effects = ReflectionsMixin()
     effects.context = _Context(ContextDefinition(**fields))
     effects.multiviewStrategy = 'vertex'
     effects.shader_program = _LitProgram()
-    gathered = types.SimpleNamespace(paths=[record[4] for record in records])
+    gathered = types.SimpleNamespace(paths=[record[4] for record in records], nodes=[record[5] for record in records])
     effects.frameGather = lambda: gathered
     effects.sceneMirrors = lambda: np.arange(len(records))
     effects.activeFrame = None

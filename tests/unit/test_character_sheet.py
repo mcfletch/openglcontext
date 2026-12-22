@@ -121,14 +121,19 @@ class TestDrawingOne:
     way to see what it actually produces.
     """
 
-    def test_writes_a_sheet_per_clip_and_an_index(self, tmp_path):
+    @pytest.mark.parametrize('windowing', [None, 'offscreen'], ids=['as-configured', 'offscreen'])
+    def test_writes_a_sheet_per_clip_and_an_index(self, tmp_path, windowing):
+        """Offscreen there is no user to wait for, and the loop draws the cells for as long as the tool asks."""
         model = tmp_path / 'figure.glb'
         model.write_bytes(character_glb())
         out = tmp_path / 'sheets'
+        environment = dict(os.environ)
+        if windowing:
+            environment['OPENGLCONTEXT_BACKEND'] = windowing
         finished = subprocess.run(
             [sys.executable, '-m', 'OpenGLContext.bin.character_sheet',
              str(model), '--out', str(out), '--phases', '2', '--size', '64x64'],
-            capture_output=True, text=True, timeout=180)
+            capture_output=True, text=True, timeout=180, env=environment)
         assert finished.returncode == 0, finished.stderr[-2000:]
         written = sorted(path.name for path in out.iterdir())
         assert written == ['figure-kick.png', 'figure-overview.png',

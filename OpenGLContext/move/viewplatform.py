@@ -95,6 +95,8 @@ class ViewPlatform(object):
     quaternion: Quaternion
     #: The orthographic window projected through, or None for the frustum.
     window: Optional[Window] = None
+    #: How many times the camera was put somewhere other than where it was moving to (:meth:`cut`).
+    cuts: int = 0
 
     def __init__(
         self,
@@ -210,6 +212,14 @@ class ViewPlatform(object):
             )
         else:
             self.position = array(position, "d")
+
+    def cut(self) -> None:
+        """Say the camera was put somewhere it did not move to: a viewpoint bound with no transition, a teleport, the start of a looped path.
+
+        What is kept from frame to frame (the temporal anti-aliasing's history, the filtered reflections, occlusion and bounce
+        light) shows another view after a cut, and is dropped on the next frame; :attr:`cuts` counts the calls.
+        """
+        self.cuts += 1
 
     def setOrientation(
         self, orientation: Sequence[float] | Quaternion

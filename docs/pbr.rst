@@ -287,7 +287,10 @@ material turns one on by setting its properties.
 Emissive glow is part of the basic model. Set ``emissiveColor`` for a surface
 that gives off its own light, and raise ``emissiveStrength`` above 1 to make it
 brighter than white. With bloom on (``OPENGLCONTEXT_BLOOM=1``, off by
-default), those areas spread a glow. Where the driver cannot build or
+default), those areas spread a glow. With ``emissiveLights`` on
+(``OPENGLCONTEXT_EMISSIVE_LIGHTS=1``) a surface glowing at
+``emissiveLightThreshold`` or more also lights what is about it
+(:ref:`gl-emissive-lights`). Where the driver cannot build or
 composite the bloom targets, the failure is logged once and frames are drawn
 without bloom from then on.
 
@@ -295,7 +298,57 @@ without bloom from then on.
 
 On software rasterizers, or with ``OPENGLCONTEXT_TRANSMISSION=blend``, glass
 uses alpha blending instead of refraction. The variable takes ``auto`` (the
-default), ``full``, ``blend`` or ``off``.
+default), ``full``, ``blend`` or ``off``. In ``full``, glass refracts a copy of
+the opaque picture, read back as light: the tone curve and the exposure the
+picture was drawn with are taken out before the glass tints it. A frame drawn
+for bloom or the screen-space lighting copies it in half floats, so a bright
+light behind glass stays brighter than white through it.
+
+.. _pbr-volume-thickness:
+
+Volume thickness
+~~~~~~~~~~~~~~~~
+
+A material with a volume (``KHR_materials_volume``) tints the light through it
+by Beer-Lambert absorption over its ``thickness``, ``attenuationColor`` being
+the colour white light has after ``attenuationDistance`` metres, and bends it
+over the same distance. ``thickness`` is in the shape's own units and is scaled
+by its transform; ``thicknessTexture`` (green channel) scales it across the
+surface, and 0 is a thin-walled surface with no volume.
+
+With ``full`` transmission the thickness is also measured, on OpenGL, OpenGL ES,
+WebGPU and Vulkan. Before the glass is lit, the transmissive shapes are drawn
+again, front faces culled, into a target the size of the backdrop that keeps the
+nearest back face at each pixel. Each glass fragment
+reads the nearest back face behind it there and is drawn with the smaller of its
+declared thickness and its distance to that face:
+
+- a closed thin shell (a canopy, a bulb, a pane modelled as a slab) is drawn
+  with the thickness of its wall;
+- a solid (a lens, an egg, a block) is drawn with its depth along the view, or
+  the declared thickness where that is less;
+- where nothing behind the fragment was recorded, or the nearest back face is
+  in front of it (another piece of glass nearer the eye), and on a back-facing
+  fragment, the declared thickness is used.
+
+The measured distance is to the nearest back face, so an open mesh (a single
+sheet, a bowl without a closed wall) measures to whatever back face lies behind
+it and keeps its declared thickness wherever that is greater. A file that
+declares the thickness of a thin pane as the size of the pane draws as the
+pane's real thickness. In ``blend`` mode glass is drawn with the declared
+thickness.
+
+The back faces are read through a binding the glass shares with another map, so
+that they add no texture to the fragment stage, and a glass draw that uses that
+map keeps its declared thickness. On OpenGL and OpenGL ES they are a depth
+texture read through the lightmap's sampler: a lightmapped glass draw, or one
+whose texture layers or Phong specular map take that sampler, keeps its declared
+thickness, and so does a frame the depth program cannot draw for (one with clip
+planes, with several views drawn at once, or drawn as points or lines). On
+WebGPU and Vulkan they are read in the binding of the scatter buffer: glass
+whose material scatters light beneath its surface keeps its declared thickness,
+and glass that ``ClipPlanes`` clip is not drawn as back faces
+(:ref:`webgpu-transmission`).
 
 Where Materials Come From
 -------------------------
@@ -488,7 +541,10 @@ Surface basics:
        the view
    * - ``specular`` / ``specularColor`` / ``specularStrength``
      - 1.0 / (1,1,1) / 1.0
-     - strength and tint of the non-metal highlight; ``specularStrength``
+     - weight and tint of the non-metal reflection: ``specular`` (glTF's
+       ``specularFactor``) scales the reflectance at every angle, so 0 is a
+       surface that reflects nothing and is only diffuse; ``specularColor``
+       tints the reflectance at normal incidence, and ``specularStrength``
        multiplies the tint, which may then exceed 1
 
 Optional lobes, each off at 0:
@@ -521,7 +577,9 @@ Optional lobes, each off at 0:
      - how see-through the surface is (glass, water)
    * - ``thickness``
      - 0.0
-     - volume thickness, for tinting transmitted light
+     - volume thickness in the shape's own units, for tinting and bending
+       transmitted light; glass may be drawn thinner where it measures less
+       (:ref:`pbr-volume-thickness`)
    * - ``attenuationColor`` / ``attenuationDistance``
      - (1,1,1) / 1000000
      - colour that light picks up passing through the volume, and over what
@@ -607,7 +665,9 @@ from behind, and each fragment's distance from the eye
 (:mod:`~OpenGLContext.passes.scatter`). Each of their fragments then reads 55
 samples of that buffer around it and adds them, weighted by the Burley
 diffusion profile over the distance between the two points, times
-``diffuseTransmissionColor``. The profile reaches ``attenuationDistance``
+``diffuseTransmissionColor`` and ``multiscatterColor`` over the single-scatter
+albedo the buffer was written with, so that light leaving a thick medium has
+its ``multiscatterColor``. The profile reaches ``attenuationDistance``
 times ``multiscatterColor`` in each channel, so a scattering material wants a
 ``VolumeMaterialExtension`` with a distance set. The light scattered many
 times leaves the back lobes. Samples are taken from any scattering shape the
@@ -628,7 +688,8 @@ Texture maps are the ``...Texture`` fields described above. Each map varies
 its property across the surface (see :ref:`Texture Maps <maps>` above). Where
 a map and a factor both exist, they are multiplied. The mapping labels and
 ``lightmapStrength`` are described under :ref:`bakedlight` and
-:ref:`animated-surfaces`.
+:ref:`animated-surfaces`. ``wettable`` (true by default) says whether the scene's ``Weather`` wets the
+material (:ref:`weather-dry`).
 
 .. rst-class:: technical
 
@@ -730,6 +791,9 @@ light the composite turns into that colour.
 ``shaders/_tonemap_inc.glsl``, and ``display(context)`` answers the curve,
 exposure and colour space a frame is drawn with.
 
+The lit programs hold the one curve the frame's display names and its inverse; changing the curve (``toneMapping`` of the context, or a scene whose
+``auto`` resolves to another) compiles them again. ``scripts/shader_cost.py --tone`` sizes a program with one curve.
+
 .. _shading:
 
 Shading
@@ -784,6 +848,76 @@ Lighting the Scene
 The PBR renderer lights surfaces in two ways at once: with direct lights (sun,
 lamps, spotlights) and with the surrounding environment.
 
+.. _many-lights:
+
+Many lights
+~~~~~~~~~~~
+
+A scene may have up to 1024 lights, and each surface is lit by every point and
+spot light that reaches it, wherever the camera is. A light's reach is its
+``radius`` in X3D and VRML97, or its ``range`` on a ``KHR_lights_punctual``
+light. The shader divides the world into cells, lists for each cell the lamps
+that reach it, and shades a pixel by the list for its cell. The cost of a pixel
+follows the number of lamps that reach the cell it is in, so give each lamp the
+shortest reach that looks right.
+
+.. code-block:: python
+
+   lamps = [PointLight(location=(x, 2.5, z), radius=6.0, color=(1.0, 0.8, 0.5))
+            for x in range(-40, 41, 8) for z in range(-40, 41, 8)]
+
+The GPU time of the lit pass is the number of lamps that reach each pixel times
+about 50 microseconds a 1920 by 1080 frame (Radeon 8060S). In a field of 400
+shapes 30 m across, 64 point lamps of 22 m reach take 3.4 ms of GPU time, and 64 of
+4 m reach take 0.13 ms; a lamp that reaches no pixel of a shape costs that shape
+nothing. ``scripts/scene_sweep.py run --scenes lights/point64,lights/point64-near``
+measures both. The 8 lamps nearest the camera are read from uniforms and the rest
+from the lists; 16 lamps take 1.46 ms of CPU time a frame where one lamp takes 0.83.
+
+X3D's default ``radius`` is 100, which in a room-sized scene is every lamp
+reaching every pixel. A glTF light with no ``range`` reaches everywhere.
+
+A scene with more than 8 lights compiles the shaders that read the lists the
+first time it is drawn. ``maximumLights`` (``OPENGLCONTEXT_MAXIMUM_LIGHTS``,
+default 1024) caps how many lights are shaded: directional and shadowed ones
+first, then, of the rest, those that matter most to the camera: a light's
+strength (its intensity times its brightest colour channel) over the square of
+its distance. The choice is made again once the camera has moved a quarter of
+the way to the nearest light left out. At 8 or fewer, the lights nearest the
+camera are bound and no lists are made.
+
+A light is read from its node once, and again when one of its ``color``,
+``intensity``, ``ambientIntensity``, ``location``, ``direction``, ``attenuation``,
+``radius``, ``beamWidth`` or ``cutOffAngle`` is set or a transform above it moves.
+Only that light's row of the lists is rewritten and uploaded, so lamps that flicker
+cost in proportion to the lamps that flicker, and a scene whose lights do not
+change does no work for them. The lists are made again when a light moves or
+changes its reach; setting any other field of a light (``on``, ``global``,
+``shadows``), or adding or removing one, makes the set of lights again. A flicker
+does not draw a shadow map again.
+
+:doc:`Zones <zones>` and a light's ``global`` field switch listed lamps on and
+off for each object as they do other lights. A scene may combine them in 128
+different ways; lamps past that are switched as the 128th combination is.
+
+The limits:
+
+* Directional lights and lights with a shadow map are not listed. There are 8
+  places for them, the headlight's among them, and 4 shadow maps (8 with cube-map arrays)
+  (:doc:`shadows`), given to the directional lights first and then in scene
+  order.
+* Particles, volume rendering and the X3D shader nodes are lit by 8 lights:
+  the directional and shadowed ones, then the lamps nearest the camera.
+* The VRML97 renderer (``renderer='vrml97'``), the compatibility profile and
+  the WebGPU renderer light a scene with 8 lights.
+* The lists take one texture unit of the fragment shader. A driver with none to
+  spare binds the 8 lamps nearest the camera and logs a warning. On a driver
+  with 32 units, the program compiled with every optional part has no unit
+  left for volume scatter.
+* A light's array fields are read when they are assigned. After changing one
+  in place (``light.location[0] = 2``), assign it (``light.location =
+  light.location``).
+
 .. _environment-lighting:
 
 Environment Lighting (Reflections and Ambient)
@@ -802,6 +936,12 @@ and the spotlight's shadow stays visible. A scene with no lights is lit by the
 studio and the default headlight alone, and the studio keeps its full strength.
 An environment the scene supplies -- an ``HDRBackground``, an
 ``ImageBasedLight`` or a glTF image-based light -- lights at its own strength.
+:func:`OpenGLContext.scenegraph.dusksky.dusk_panorama` paints a sky for an ``HDRBackground`` in code: an equirectangular
+float image in linear radiance, with a graded dusk (indigo overhead, purple through the middle, a pink and orange glow about the
+point where the sun went down, with values above 1 there), cloud lit from below and, as ``night`` goes from 0 to 1, a darker sky with
+stars. ``HDRBackground(image=dusk_panorama(2048, night=0.0))`` draws it and lights the scene with it; ``setImage`` with another
+panorama changes the time of day. ``brightness`` scales the sky, and the same ``seed`` makes the same sky.
+
 Three environment variables adjust the built-in one:
 
 - ``OPENGLCONTEXT_IBL_INTENSITY`` - scales the environment and ambient
@@ -829,6 +969,118 @@ The visible sky is exposure-scaled and
 tone-mapped in the same way as lit geometry, so the sky and the lit surfaces
 match. A ``CubeBackground`` of six LDR JPEG faces is cheaper, but it does not
 light the scene.
+
+.. _pbr-panorama-sun:
+
+The sun of a panorama
+~~~~~~~~~~~~~~~~~~~~~
+
+A photographed sky holds much of its light in its sun: the sunflowers panorama
+of the glTF research scenes holds half of it within a degree of the sun. In the
+image-based light that sun casts no shadow, and a traced ray finds it so seldom
+that its light arrives as scattered bright samples. With ``sunLight`` set, an
+``HDRBackground`` lights the scene with the sky without its sun, and
+``sunLightNode(intensity)`` returns the sun as a ``DirectionalLight`` that casts
+shadows, or None where the panorama has no sun, for the application to add to
+its scene:
+
+.. code-block:: python
+
+   sky = HDRBackground(sunLight=True, image=pixels)
+   sun = sky.sunLightNode(intensity=1.0)    # the context's iblIntensity
+   scene.children.append(sky)
+   if sun is not None:
+       scene.children.append(sun)
+
+The light's intensity is the sun's illuminance, in the panorama's units, times
+``intensity``, which is the scale the image-based light is drawn at; the sun
+and the sky then keep the shares of the light they have in the panorama. The
+sky drawn behind the scene keeps its sun. A capture of the scene from a point (a
+light-probe grid's probes, a zone's probe, a mirror probe) is light that
+surfaces are lit and reflected by, so it draws the sky without its sun, in
+linear radiance whatever the frame's tone curve. ``sunSplit()`` and ``sun`` give the
+sun found (:class:`~OpenGLContext.loaders.panoramasun.Sun`: its direction,
+illuminance, colour and angular radius) and the sky left.
+
+:func:`OpenGLContext.loaders.panoramasun.split_sun` does the finding. A source is
+a sun where its brightest texel is 100 times the panorama's median luminance or
+more, where the texels that bright within 3 degrees of it hold 90 per cent of
+the bright light within 9 degrees, and where it gives a plane facing it at least
+10 per cent of the light the whole panorama does. A bright strip of studio
+lights or a bright horizon is not one, and a panorama with no sun is used as it
+is. Its texels are filled with the mean of the sky between 3 and 6 degrees from
+it. Finding the sun of a 2048-texel-wide panorama takes about 0.15 s, on the
+thread that installs the image.
+
+.. _pbr-dusk-sky:
+
+A generated sky
+~~~~~~~~~~~~~~~
+
+``OpenGLContext.scenegraph.dusksky`` makes a panorama for an ``HDRBackground`` from NumPy, with no file:
+
+.. code-block:: python
+
+   from OpenGLContext.scenegraph import dusksky
+   from OpenGLContext.scenegraph.hdrbackground import HDRBackground
+
+   sky = HDRBackground(image=dusksky.panorama_for('dusk', 2048, sun_azimuth=0.7), exposure=1.0)
+
+``dusk_panorama(width, ...)`` returns ``(width // 2, width, 3)`` float32 radiance, linear, with values above 1 in the glow. The columns run
+round the horizon from -z toward +x, so the picture is a function of direction and the same ``seed`` makes the same sky.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Argument
+     - Default
+     - Meaning
+   * - ``sun_azimuth``
+     - 0.35
+     - The sun's direction round the horizon, in radians from -z toward +x.
+   * - ``sun_elevation``
+     - -2
+     - The sun's height in degrees above the horizon; below it where negative.
+   * - ``night``
+     - 0
+     - 0 to 1: lowers the sun a further 14 degrees as it goes from 0 to 1, which darkens the sky from dusk to night.
+   * - ``cloud``
+     - 0.55
+     - The share of the sky that cloud covers, 0 to 1.
+   * - ``overcast``
+     - 0
+     - 0 to 1: how far a low cloud deck covers the sky. The wisps of ``cloud`` thin out as it rises, and at 1 the whole sky above the horizon
+       is the deck.
+   * - ``haze``
+     - 0.3
+     - The thickness of the air near the horizon, 0 to 1. More widens the bright band and softens it.
+   * - ``stars``
+     - True
+     - Show the stars once the sun is 6 degrees below the horizon; they are at full strength from 14.
+   * - ``brightness``
+     - 1
+     - A multiple of the whole sky.
+   * - ``seed``
+     - 7
+     - Places the cloud and the stars.
+
+With the sun 10 degrees or more above the horizon the sky is a day sky with the sun's disc in it. From the horizon down it is the
+twilight: a thin band of orange on the horizon, pink above it and purple above that, brightest toward the sun's azimuth, with a pink belt over a dark
+band opposite the sun. The cloud is a fractal layer lit from below on the sun's side: its thin edges glow, and its thick middles
+stay dark. An ``overcast`` sky is a deck instead: broad soft patches of thicker and thinner grey-violet cloud, with no edges and
+no clear sky between, lit from below by the horizon's glow so that it is brightest at the horizon and darker overhead, and grey in
+daylight. The deck is the sky of rain; :ref:`weather-sky` keeps a background's panorama in step with a ``Weather``'s ``overcast``. The sun is below the horizon at dusk and has no disc. ``panorama_for`` takes one of ``day``, ``dusk``, ``late`` and ``night``
+(``dusksky.TIMES``) and changes to the arguments above. ``irradiance(panorama, normal)`` is the light a surface facing ``normal`` receives
+from the panorama, and ``view_of(panorama, azimuth)`` a picture of it as a camera sees it, tone-mapped.
+
+.. figure:: images/dusksky-strip.jpg
+   :alt: Four views of the generated sky toward the sun: a pale blue day sky with the sun's glare, a dusk sky with an orange band on the horizon under pink and purple cloud, a late dusk with the band lower and fainter, and a dark blue night sky with a few stars
+
+   ``panorama_for`` at ``day``, ``dusk``, ``late`` and ``night``, looking toward the sun.
+
+The panorama lights the scene as every environment does, so the surfaces that face the band are lit warm and those that face away from it are not.
+The Fog's haze beyond the volumetric grid takes its colour from the same panorama (:ref:`vulkan-aerial-perspective`).
 
 The environment is the bound background's. While another background is
 bound, an ``HDRBackground`` that is switched off neither lights nor is

@@ -17,6 +17,7 @@ The history also says whether any shape moved on its own, apart from the camera,
 """
 from __future__ import annotations
 
+import itertools
 from collections.abc import Hashable, Sequence
 from typing import Optional
 
@@ -29,8 +30,13 @@ class MotionHistory:
     """The modelviews and the projection of the frame before the one being drawn."""
 
     def __init__(self) -> None:
-        self._before: dict[Hashable, np.ndarray] = {}
-        self._now: dict[Hashable, np.ndarray] = {}
+        #: Each key's row in the stack of the modelviews of the frame before, and in the frame's own, which
+        #: is the chunks asked for so far one after another.
+        self._before: dict[Hashable, int] = {}
+        self._now: dict[Hashable, int] = {}
+        self._before_stack = np.zeros((0, 4, 4), np.float32)
+        self._chunks: list[np.ndarray] = []
+        self._rows = 0
         self._placements_before: dict[Hashable, np.ndarray] = {}
         self._placements_now: dict[Hashable, np.ndarray] = {}
         self._projection_before: Optional[np.ndarray] = None
@@ -49,6 +55,8 @@ class MotionHistory:
         ``view`` is the camera's matrix, which tells a shape's own motion from the camera's.
         """
         self._before, self._now = self._now, {}
+        self._before_stack = np.concatenate(self._chunks) if self._chunks else np.zeros((0, 4, 4), np.float32)
+        self._chunks, self._rows = [], 0
         self._placements_before, self._placements_now = self._placements_now, {}
         self.frame += 1
         self._projection_before, self._projection_now = self._projection_now, np.asarray(projection, dtype='d')
@@ -76,15 +84,14 @@ class MotionHistory:
         """
         current = np.asarray(matrices, dtype=np.float32).reshape(len(keys), 4, 4)
         result = current.copy()
-        before = self._before
-        seen = []
-        for row, key in enumerate(keys):
-            held = before.get(key)
-            if held is not None:
-                result[row] = held
-                seen.append(row)
-            self._now[key] = current[row]
-        if seen and not self.moved:
+        rows = np.fromiter(map(self._before.get, keys, itertools.repeat(-1)), dtype=np.intp, count=len(keys))
+        seen = np.flatnonzero(rows >= 0)
+        if len(seen):
+            result[seen] = self._before_stack[rows[seen]]
+        self._now.update(zip(keys, range(self._rows, self._rows + len(keys))))
+        self._chunks.append(current.copy())
+        self._rows += len(keys)
+        if len(seen) and not self.moved:
             self.moved = self._moved_on_its_own(current[seen], result[seen])
         return result
 

@@ -135,7 +135,7 @@ class TestEditingIsOnACopy:
         lights = screen.find('maximumLights')
         lights.key('<left>', (0, 0, 0))
         screen.find('apply').activate()
-        assert context.contextDefinition.maximumLights == 7
+        assert context.contextDefinition.maximumLights == 1020
 
 
 class TestMovementSubPage:

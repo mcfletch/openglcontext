@@ -1,6 +1,6 @@
-"""The render pass of a ``api='webgpu'`` context.
+"""The raster pass of an ``api='webgpu'`` or ``api='vulkan'`` context.
 
-:class:`WebGPUPass` draws a context's scenegraph through its WebGPU device.  It
+:class:`WebGPUPass` draws a context's scenegraph through its window system's :class:`~OpenGLContext.render.device.Device`.  It
 takes everything it can from the GL pass's own Python so a scene means the same
 here: the camera is the context's view platform, the lights are recorded by
 :func:`~OpenGLContext.passes.shaderpass.configure_light_from_node`, a material's
@@ -20,8 +20,9 @@ The environment is the analytic sky or, with ``ibl`` of ``full``, a prefiltered 
 scene's image-based light, a panorama, a face set or the studio (:mod:`~OpenGLContext.passes.webgpuibl`).
 
 Transmissive materials (``transmission`` and the volume's thickness, attenuation and dispersion)
-refract a copy of the opaque picture, as the GL pass's ``transmission`` mode ``full`` does, or blend
-in ``blend`` (:mod:`~OpenGLContext.passes.webgpuglass`).
+refract a copy of the opaque picture, as the GL pass's ``transmission`` mode ``full`` does, through a thickness
+measured against the back faces of the glass where that is less than the declared one, or blend in ``blend``
+(:mod:`~OpenGLContext.passes.webgpuglass`).
 
 Transparent surfaces are drawn as the GL pass draws them: order-independently where the definition's
 ``orderIndependentTransparency`` is on (:mod:`~OpenGLContext.passes.webgpuoit`), else blended back to front.
@@ -54,46 +55,55 @@ What it does not draw: the pieces of ``docs/renderapi.rst#webgpu-gaps`` and the 
 from __future__ import annotations
 
 import contextlib
+import time
 from types import SimpleNamespace
 import functools
+import itertools
 import hashlib
+import struct
 import operator
 import logging
 import os
 import collections
 import weakref
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
 from typing import Any, NamedTuple, Optional, Union, cast
 
 import numpy as np
 
-from OpenGLContext import frustum, lighting, renderoptions
+from OpenGLContext import frustum, gcpacing, lighting, renderoptions
 from OpenGLContext.passes import (
-    clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory)
+    clipscope, glowlights, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
+    shadowcascades, webgpucrowd, webgpurays, webgpurayfigures, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpuscreenapply, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightbin, webgpulightstore, webgpuemitters, webgpuweather, webgpucasters)
+from OpenGLContext.passes import webgpuquality
 from OpenGLContext.passes import zonelayers
+from OpenGLContext.passes import webgpufog
+from OpenGLContext.passes import bloomkernel
+from OpenGLContext.scenegraph.skinstate import SKIN_STATE
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
-from OpenGLContext.passes.shadersource import SHADER_DIR, conditioned, wgsl_label, wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
-from OpenGLContext.backends.webgpu.draws import PassDraws
+from OpenGLContext.backends.common.passdraws import PassDraws
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, BlendState, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode,
-    DepthState, Device, DeviceUnavailable, Frame, FrontFace, GpuTimer, IndexFormat, Pipeline, PrimitiveTopology,
-    RenderPassEncoder, Sampler, SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
+    DepthState, Device, DeviceUnavailable, Frame, FrontFace, GpuTimer, IndexFormat, MESH_ROW_WIDTH, MeshPlan, MeshSet, OcclusionQueries, Pipeline, PrimitiveTopology, RUN_ROW_WIDTH, RunPlan,
+    RenderPassEncoder, Sampler, SamplerBinding, ShaderStages, SourceProgram, Texture, TextureBinding, TextureFormat, TextureUsage,
     VertexLayout,
 )
+from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
-from OpenGLContext.passes import webgputext
-from OpenGLContext.passes import quality
+from OpenGLContext.passes import webgpuparticles, webgputext
+from OpenGLContext.passes import fogvolume, quality
+from OpenGLContext.passes import priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpustore, webgpuwatch, webgpuwater
+from OpenGLContext.scenegraph.particleswarm import swarms_of
 from OpenGLContext.passes.renderstats import RenderStats
-from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, texturemapping
+from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, rayproxy, texturemapping
 from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers
 from OpenGLContext.scenegraph.textureprojector import projector_matrix
 from OpenGLContext.scenegraph.physicalmaterial import two_sided
 from OpenGLContext.scenegraph.lightmap import lightmap_strength
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
-from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+from OpenGLContext.scenegraph.pbrmesh import LINE_LOOP, LINE_STRIP, LINES, POINTS, PBRMesh
 from vrml.x3d import binding
 from vrml.x3d import nodes as x3dnodes
 from vrml.x3d.scene import X3DScene
@@ -102,26 +112,21 @@ log = logging.getLogger(__name__)
 
 __all__ = ['WebGPUPass']
 
-_SHADERS: dict[tuple[bool, bool], str] = {}
+#: The Slang module of the lit surface, which also draws the backgrounds, lines, points, shadow casters, picks, G-buffer and motion.
+LIT_MODULE = 'pbr_lit'
 
 
-#: The files the lit surface's module is joined from, and what names it in a compile error.
-SHADER_FILES = ('pbr_lit.wgsl', 'brdf_terms.wgsl', 'octahedral.wgsl')
-SHADER_LABEL = wgsl_label(*SHADER_FILES)
-
-
-def shader_source(layers: bool = True, blockers: bool = True) -> str:
-    """The WGSL of the lit surface, read once for each choice of ``layers`` and ``blockers``.
+def lit_defines(layers: bool = True, blockers: bool = True, rays: bool = False, tabled: bool = False) -> dict[str, int]:
+    """The definitions of the variant of :data:`LIT_MODULE` for a choice of ``layers``, ``blockers``, ``rays`` and ``tabled``.
 
     With ``layers`` false the module has no texture layer bindings and a chain reads white, for a device whose stages
     bind fewer than :data:`LIT_TEXTURES` textures (:func:`layers_fit`).  With ``blockers`` false a soft spot shadow
     filters over a fixed radius where the module would search the shadow map for the blockers, for a device that cannot
-    read a depth texture texel by texel.
+    read a depth texture texel by texel.  With ``rays`` its lights' shadows are traced
+    (:mod:`~OpenGLContext.passes.webgpurayshadows`), which Vulkan alone has.  With ``tabled`` the maps are read from a table of
+    textures (:mod:`~OpenGLContext.passes.webgpumaptable`), which Vulkan alone binds.
     """
-    key = (layers, blockers)
-    if key not in _SHADERS:
-        _SHADERS[key] = conditioned(wgsl_source(*SHADER_FILES), {'LAYERS': int(layers), 'BLOCKERS': int(blockers)})
-    return _SHADERS[key]
+    return {'LAYERS': int(layers), 'BLOCKERS': int(blockers), 'RAY_SHADOWS': int(rays), 'TABLE': int(tabled)}
 
 
 #: The sampled textures the lit pipelines bind to the fragment stage: 13 in the object group, the shadow maps' 2 and the environment's 7.
@@ -151,7 +156,9 @@ def lit_groups(group: tuple[BindingLayout, ...], layers: bool) -> tuple[BindingL
     return tuple(each for each in group if each.index not in LAYER_BINDINGS)
 
 
-FRAME_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),)
+#: The frame's bind group: the view's ``Frame`` block, the lights of the frame and the tile lists of the views that have them.
+FRAME_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
+               BindingLayout(4, BindingKind.STORAGE, ShaderStages.FRAGMENT), BindingLayout(5, BindingKind.STORAGE, ShaderStages.FRAGMENT))
 #: The motion pass's frame group: the frame block, the table of the matrices of the draws that moved, the joint palette of the frame before
 #: and the model-view each instance of an instanced draw had.
 MOTION_FRAME_GROUP = (*FRAME_GROUP, *webgpumotion.FRAME_BINDINGS)
@@ -204,8 +211,13 @@ INSTANCED_OBJECT_GROUP = (
     *OBJECT_GROUP[2:],
     BindingLayout(14, BindingKind.STORAGE, ShaderStages.GRAPHICS),
 )
+#: The same for the static store's draws on a device with a table of textures: the maps are the table's, whose group
+#: (:data:`~OpenGLContext.passes.webgpumaptable.TABLE_GROUP`) is the pipeline's last.
+TABLED_OBJECT_GROUP = tuple(each for each in INSTANCED_OBJECT_GROUP if each.index not in range(2, 2 + len(webgpuscene.MAP_CHANNELS)))
 #: A skinned shape of placements also reads the joint palette.
 SKINNED_INSTANCED_OBJECT_GROUP = (*INSTANCED_OBJECT_GROUP, BindingLayout(30, BindingKind.STORAGE, ShaderStages.VERTEX))
+#: So does a run of the static store's skinned figures whose maps are the table's.
+SKINNED_TABLED_OBJECT_GROUP = (*TABLED_OBJECT_GROUP, BindingLayout(30, BindingKind.STORAGE, ShaderStages.VERTEX))
 #: A shadow caster drawn instanced reads the matrix of each instance from a table.
 SHADOW_INSTANCED_GROUP = (BindingLayout(15, BindingKind.STORAGE, ShaderStages.VERTEX),)
 SKINNED_SHADOW_INSTANCED_GROUP = (*SHADOW_INSTANCED_GROUP, BindingLayout(30, BindingKind.STORAGE, ShaderStages.VERTEX))
@@ -239,19 +251,15 @@ POST_IMAGE_GROUP = (
     BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
     BindingLayout(2, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
 )
-#: Bytes of one post-process block: settings, direction and bounds, four floats each.
-POST_BYTES = 48
-
-_BLOOM_SHADER: Optional[str] = None
+#: Bytes of one post-process block: settings, direction and bounds, four floats each, and the blur's rows of taps.
+POST_BYTES = 48 + 16 * bloomkernel.MAX_ROWS
 
 
-def bloom_source() -> str:
-    """The WGSL of the bloom chain, read once."""
-    global _BLOOM_SHADER
-    if _BLOOM_SHADER is None:
-        with open(os.path.join(SHADER_DIR, 'bloom.wgsl'), encoding='utf-8') as handle:
-            _BLOOM_SHADER = handle.read()
-    return _BLOOM_SHADER
+def post_block(settings: Sequence[float], direction: Sequence[float], bounds: Sequence[float],
+               taps: Optional[np.ndarray] = None) -> np.ndarray:
+    """The floats of one post-process block (``Post`` of ``bloom.slang``): its settings, direction and bounds, and the blur's rows of taps."""
+    reads = np.zeros((bloomkernel.MAX_ROWS, 4), dtype=np.float32) if taps is None else taps
+    return np.concatenate([np.array([settings, direction, bounds], dtype=np.float32), reads])
 
 
 class _Bloom:
@@ -265,8 +273,37 @@ class _Bloom:
         self.size = (width, height)
         self.half = (max(1, width // 2), max(1, height // 2))
         self.scene = device.create_texture(width, height, HDR_FORMAT, usage) if with_scene else None
-        self.ping = (device.create_texture(*self.half, HDR_FORMAT, usage),
-                     device.create_texture(*self.half, HDR_FORMAT, usage))
+        self.ping = (device.create_texture(*self.half, HDR_FORMAT, usage), device.create_texture(*self.half, HDR_FORMAT, usage))
+        #: Whether a compute shader writes the bright pass, as the temporal resolve does on a SPIR-V device.
+        self.storage = webgputemporal.computes(device)
+        #: The target of the bright pass, which the blur reads first: a texture with storage usage where the resolve writes it, ``ping[0]`` where a draw does.
+        self.bright = device.create_texture(*self.half, HDR_FORMAT, usage | TextureUsage.STORAGE) if self.storage else self.ping[0]
+        #: The half-size target the last composite read the glow from, None before one has.
+        self.glow: Optional[Texture] = None
+
+
+def picture_texture(device: Device, pictures: Sequence[np.ndarray], mips: bool, layers: int = 0, cube: bool = False,
+                    counted: Optional[webgpurays.AlphaCounts] = None) -> Texture:
+    """A device texture holding ``pictures``, one a layer and all of one size, with every mip level where ``mips``.
+
+    The levels are made by the device where it makes them, and by :func:`~OpenGLContext.passes.webgpuscene.mip_chain` where it does not.  ``counted`` is the
+    alpha of the first picture where it was counted ahead (:func:`~OpenGLContext.passes.webgpurays.count_alpha`).
+    """
+    height, width = pictures[0].shape[:2]
+    levels = max(width, height).bit_length() if mips else 1
+    made = device.create_texture(width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+                                 layers=layers, cube=cube, mip_levels=levels)
+    for layer, picture in enumerate(pictures):
+        if levels > 1 and not device.generates_mipmaps:
+            for level, data in enumerate(webgpuscene.mip_chain(picture)):
+                made.write(data, level=level, layer=layer)
+        else:
+            made.write(picture, layer=layer)
+    if levels > 1 and device.generates_mipmaps:
+        device.generate_mipmaps(made)
+    if not layers and not cube:
+        webgpurays.note_alpha(made, pictures[0], counted)
+    return made
 
 
 def color_format_of(texture: Texture) -> TextureFormat:
@@ -282,9 +319,21 @@ def texel_bounds(size: tuple[int, int]) -> tuple[float, float, float, float]:
 class _Mesh:
     """A geometry's vertices on the device, with the arrays they were made from."""
 
+    #: Where the mesh is on a shared page (:mod:`~OpenGLContext.passes.webgpumeshpool`), None for a mesh with buffers of its own.
+    pooled: Optional[webgpumeshpool.Range] = None
+    #: What is added to each index of a draw, and the first index drawn: the mesh's place on its page.
+    base_vertex = first_index = 0
+    #: The numbers of the meshes made, one each: a shadow map's draw names its mesh by it, which holds no reference to the mesh.
+    _TOKENS = itertools.count(1)
+    #: The vertices as a ray hit reads them, made ahead of the frame, which the ray scene takes once.
+    hit_rows: Optional[np.ndarray] = None
+    #: Whether the vertices are the points or the line segments of a ``PBRMesh``, drawn from the buffers as they come and shaded as triangles are.
+    shaded_stream = False
+
     def __init__(self, device: Device, arrays: Any, packed: Optional[tuple] = None, skin: Optional[bytes] = None,
-                 fog: Optional[np.ndarray] = None, estimate: bool = True) -> None:
+                 fog: Optional[np.ndarray] = None, estimate: bool = True, pooled: Optional[webgpumeshpool.Range] = None) -> None:
         self.arrays = arrays
+        self.token = next(_Mesh._TOKENS)
         #: Whether a mesh with no tangents is given estimated ones, as GL's procedural meshes are; a ``PBRMesh`` is not.
         self.estimate = estimate
         #: A FogCoordinate's depth for each vertex, which is part of the second vertex buffer; None for a mesh with none.
@@ -294,17 +343,108 @@ class _Mesh:
         self._skin_buffer: Optional[Buffer] = None
         data, self.vertex_count, self.indices = packed or webgpuscene.vertex_data(arrays)
         self.index_count = 0 if self.indices is None else len(self.indices)
-        # The triangles are also read as storage by a draw of lines or points.
-        self.vertices = device.create_buffer(BufferUsage.VERTEX | BufferUsage.STORAGE, data=data)
-        self.index_buffer = (None if self.indices is None else device.create_buffer(
-            BufferUsage.INDEX | BufferUsage.STORAGE, data=self.indices))
+        self._own: Optional[tuple[Buffer, Buffer]] = None
+        if pooled is None:
+            # The triangles are also read as storage by a draw of lines or points.
+            self.vertices = device.create_buffer(BufferUsage.VERTEX | BufferUsage.STORAGE, data=data)
+            self.index_buffer = (None if self.indices is None else device.create_buffer(
+                BufferUsage.INDEX | BufferUsage.STORAGE, data=self.indices))
+        else:
+            self.pooled, self.base_vertex, self.first_index = pooled, pooled.base_vertex, pooled.first_index
+            self.vertices, self.index_buffer = pooled.page.vertices, pooled.page.indices
         self._device = device
         self._extras: Optional[Buffer] = None
+        #: The second buffer's bytes where they were made ready, until the buffer is made of them.
+        self._extras_data: Optional[bytes] = None
         self._corners: Optional[np.ndarray] = None
+        self._sphere: Optional[tuple[float, float, float, float]] = None
+        self._box: Optional[tuple[float, float, float, float, float, float]] = None
+        self._surface: Optional[np.ndarray] = None
         #: The positions of a mesh of lines, points or a background's quads, which has no arrays to take them from:
         #: the first three floats of each vertex of the packed data.
         self._positions = (None if arrays is not None or packed is None
                            else np.frombuffer(packed[0], dtype=np.float32).reshape(self.vertex_count, -1)[:, :3])
+
+    def sphere(self, volume: Any = None) -> tuple[float, float, float, float]:
+        """The centre and radius of a sphere that holds the mesh's vertices; a radius too large to leave the mesh out of any view where it has none to measure.
+
+        ``volume`` is a bounding volume of the mesh's geometry where one is kept (the loader makes it), which is read in place of the vertices.
+        """
+        found = self._sphere
+        if found is None and volume is not None:
+            try:
+                corners = np.asarray(volume.getPoints(), dtype=np.float64).reshape(-1, 4)[:, :3]
+            except (AttributeError, ValueError):
+                corners = None
+            if corners is not None and len(corners):
+                low, high = corners.min(axis=0), corners.max(axis=0)
+                centre = (low + high) / 2.0
+                radius = float(np.linalg.norm(high - low) / 2.0)
+                if np.isfinite(centre).all() and np.isfinite(radius):
+                    found = self._sphere = (float(centre[0]), float(centre[1]), float(centre[2]), radius)
+                    self._box = _box_of(centre, (high - low) / 2.0)
+        if found is None:
+            positions = None if self.arrays is None else self.arrays.attributes.get('POSITION')
+            found = (0.0, 0.0, 0.0, 1e30)
+            if positions is not None and len(positions):
+                points = np.asarray(positions, dtype=np.float64).reshape(-1, 3)
+                low, high = points.min(axis=0), points.max(axis=0)
+                centre = (low + high) / 2.0
+                radius = float(np.linalg.norm(high - low) / 2.0)
+                if np.isfinite(centre).all() and np.isfinite(radius):
+                    found = (float(centre[0]), float(centre[1]), float(centre[2]), radius)
+                    self._box = _box_of(centre, (high - low) / 2.0)
+            self._sphere = found
+        return found
+
+    def box(self, volume: Any = None) -> tuple[float, float, float, float, float, float]:
+        """The centre and then the half-extents of the box that holds the mesh's vertices, from the same bounds as :meth:`sphere`; zeros where there are none."""
+        self.sphere(volume)
+        return self._box or (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+    def surface(self) -> np.ndarray:
+        """The area of the mesh's triangles and the sum of their area vectors (:func:`~OpenGLContext.passes.webgpuemitters.surface_of`); zeros for a
+        mesh with no triangles to read, which a glowing shape then lights as its box does."""
+        if self._surface is None:
+            positions = None if self.arrays is None else self.arrays.attributes.get('POSITION')
+            self._surface = np.zeros(4) if positions is None else webgpuemitters.surface_of(positions, self.arrays.indices)
+        return self._surface
+
+    @classmethod
+    def of(cls, device: Device, ready: 'webgpuprepare.Triangles') -> '_Mesh':
+        """The mesh of a ``PBRMesh``'s triangles made ready before the frame."""
+        made = cls(device, ready.arrays, ready.packed, estimate=False)
+        made._extras_data, made._corners, made.hit_rows = ready.extras, ready.corners, ready.hit
+        return made
+
+    @classmethod
+    def in_pool(cls, device: Device, pool: webgpumeshpool.DeviceMeshPool, arrays: Any,
+                ready: 'Optional[webgpuprepare.Triangles]', skin: Optional[bytes] = None, estimate: bool = False) -> '_Mesh':
+        """The mesh of a static ``PBRMesh``'s ``arrays``, or of a skinned mesh with the joints and weights ``skin``, on a page of ``pool``, or with
+        buffers of its own where no page holds it."""
+        packed = ready.packed if ready is not None else webgpuscene.vertex_data(arrays)
+        extras = ready.extras if ready is not None else webgpuscene.vertex_extras(arrays, None, estimate)
+        found = None if packed[2] is None else pool.add(packed[0], extras, packed[2], skin)
+        made = cls(device, arrays, packed, skin=skin, estimate=estimate, pooled=found)
+        if found is None:
+            made._extras_data = extras
+        else:
+            made._extras = found.page.extras
+            made._skin_buffer = found.page.skin
+        if ready is not None:
+            made._corners, made.hit_rows = ready.corners, ready.hit
+        return made
+
+    def line_buffers(self) -> tuple[Buffer, Buffer]:
+        """The vertex and index buffers a draw of the triangles' edges or corners reads as storage, from their first."""
+        if self.pooled is None:
+            assert self.index_buffer is not None
+            return self.vertices, self.index_buffer
+        if self._own is None:
+            data, _count, indices = webgpuscene.vertex_data(self.arrays)
+            self._own = (self._device.create_buffer(BufferUsage.STORAGE, data=data),
+                         self._device.create_buffer(BufferUsage.STORAGE, data=indices))
+        return self._own
 
     def corners(self) -> Optional[np.ndarray]:
         """The eight corners of the box that holds the vertices, ``(8, 3)``; None for a mesh with neither arrays nor positions."""
@@ -318,8 +458,9 @@ class _Mesh:
     def extras(self) -> Buffer:
         """The tangents and second coordinate set, made when a draw first reads them."""
         if self._extras is None:
+            data, self._extras_data = self._extras_data, None
             self._extras = self._device.create_buffer(
-                BufferUsage.VERTEX, data=webgpuscene.vertex_extras(self.arrays, self.fog, self.estimate))
+                BufferUsage.VERTEX, data=data or webgpuscene.vertex_extras(self.arrays, self.fog, self.estimate))
         return self._extras
 
     def skin_buffer(self) -> Buffer:
@@ -381,6 +522,10 @@ class _Resources:
     shapes that read the same ones share a bind group.
     """
 
+    #: Whether the object is the shell of tabled draws: samplers, extension maps and layers, with no textures of its own
+    #: because the table holds them (:class:`~OpenGLContext.passes.webgpumaptable.MapTable`).
+    tabled = False
+
     def __init__(self, textures: tuple, samplers: tuple, extension: tuple, layers: _Layers) -> None:
         self.textures = textures
         self.samplers = samplers
@@ -393,6 +538,42 @@ class _Resources:
 class _Draw:
     """One shape ready to draw this frame."""
 
+    #: Whether the draw is one of the surfaces a view's prepass drew, which the shadow mask is traced for.
+    prepassed = False
+    #: The shape of a mirror's surface, whose visibility the colour pass counts; None for any other draw.
+    reflecting: Any = None
+    #: For a run of the static store: what its draws share (its key and winding), which its :class:`RunPlan` is made for.
+    run_key: Optional[tuple] = None
+    #: Whether the draw is what a shape of the static store casts, which the ray scene takes from the store's entries.
+    stored_caster = False
+    #: The column of the static store's entry a stored caster is the draw of; -1 for any other draw.
+    slot = -1
+    #: The :attr:`_Static.token` of the static a draw of a shape is made from, or the token of the mesh a shadow map's draw draws, which its
+    #: :class:`~OpenGLContext.render.device.MeshPlan` is kept by; None for a draw with neither.
+    #: A token and not the static: a draw kept by a pass does not keep the shape's mesh alive.
+    token: Optional[int] = None
+    #: Whether the draw is of a shape that is in the shadow maps and out of the frame: it is a caster and nothing else.
+    shadow_only = False
+    #: Whether the draw's shape is in the ray scene (``Shape.visibleToRays``).
+    rays = True
+    #: Whether the draw is what a figure of the static store casts, which a frame whose figures are in the ray scene poses there (:func:`_traced_figure`).
+    posed_rays = False
+    #: Whether a ``RayProxy`` casts the draw's shadow where shadows are traced (``Shape.shadowByProxy``): the shape is then in no map of such a frame.
+    proxied = False
+    #: For a run of the static store: whether its shapes are alpha-masked, which keeps them out of a depth pass.
+    cutout = False
+    #: Whether the draw reads its maps from the table of textures (:class:`~OpenGLContext.passes.webgpumaptable.MapTable`).
+    tabled = False
+
+    @property
+    def lit_stream(self) -> bool:
+        """Whether the draw is a ``PBRMesh``'s lines or points shaded with their material: it binds what a mesh's draw binds."""
+        return self.kind in ('line', 'point') and self.resources is not None
+
+    #: For a run of pooled meshes drawn in one call: its indirect records, ``(n, 5)`` words, and where they and the
+    #: same records last first are in the frame's indirect buffer.  None for a draw of one mesh.
+    parts: Optional[np.ndarray] = None
+    parts_at = parts_back_at = 0
     #: Whether the draw is glass, drawn after the opaque draws and over their picture, and whether a blended
     #: draw goes through the targets of order-independent transparency, as against blending in order.
     glass = False
@@ -414,10 +595,16 @@ class _Draw:
     skin: Any = None
     #: Whether ClipPlanes clip the draw, which a shadow map's draw of the shape then is too.
     clipped = False
+    #: Whether a fragment of the draw may be discarded (an alpha mask, an unfilled fill or a clip plane), so that its depth is not its
+    #: triangles' and a pass that wants its depth or its motion runs the fragment stage of the lit surface to find out.  A draw made from
+    #: shapes whose materials say they discard nothing has it False.
+    discards = True
     #: Whether the draw is of a mirror, which reads a reflection of the atlas.
     mirror = False
     #: Whether the draw is water, which its vertex stage moves by the wave of its state, a shadow map's draw of it as well.
     waved = False
+    #: The geometry of a draw of water: its ``waveStyle`` and ``wave_time``, which the traced water of :mod:`~OpenGLContext.passes.webgpuwater` reads.
+    wave: Any = None
     #: How far the wave moves a draw of water above and below its sheet (``webgpustate.wave_reach``), which a shadow map's culling box allows for.
     reach = 0.0
     #: What its fragment stage reads of the state it carries (``webgpustate.shader_features``), which its pipeline is compiled for.
@@ -432,6 +619,9 @@ class _Draw:
     movers: Optional[webgpumotion.Movers] = None
     #: Whether an instanced draw stands for this shape's draw, which the motion pass then draws as part of the instanced draw.
     grouped = False
+    #: For a run of the static store: whether its shapes moved lately, and where they are in the entries of the view, in the order of its records.
+    dynamic = False
+    members: Optional[np.ndarray] = None
     #: For a draw of the motion pass that draws an instanced draw again: that draw, whose records and first instance it shares, and the model-view
     #: each instance had a frame ago.
     source: Optional['_Draw'] = None
@@ -469,6 +659,9 @@ class _Draw:
         #: What it was made from, for a draw of a shape: the material half of its block, its model-view,
         #: the placements of an InstancedShape, and the key shapes that draw alike share.
         self.tail = b''
+        #: For lit points, what follows the matrices in the block a shadow map's or a pick's pass draws them with, which holds their size
+        #: (:func:`~OpenGLContext.passes.webgpuscene.point_tail`); ``tail`` holds the material in its place.
+        self.square_tail: Optional[bytes] = None
         self.model_view: Optional[np.ndarray] = None
         self.placements: Optional[np.ndarray] = None
         self.group_key: Any = None
@@ -478,10 +671,21 @@ class _Draw:
         self.instances = 1
         self.first_instance = 0
         self.instance_blocks = b''
+        #: For the instanced draw of a crowd: the world matrix of each of its figures.
+        self.ray_worlds: Optional[np.ndarray] = None
 
     def instancePlacements(self) -> Optional[np.ndarray]:
         """The placements the shape stands for, or None for a shape of one draw: what the instancing module counts by."""
         return self.placements
+
+    def again(self) -> '_Draw':
+        """A draw with every field of this one, for a pass that draws it again with a few of them changed.
+
+        What ``copy.copy`` returns, at a tenth of its cost: a frame asks this of each run of the shapes that moved.
+        """
+        made = object.__new__(type(self))
+        made.__dict__.update(self.__dict__)
+        return made
 
 
 class _PickBatch(NamedTuple):
@@ -509,6 +713,283 @@ class _Found:
         self.paths = paths
 
 
+#: The seconds a frame spends making the statics of shapes it has not drawn before, once it has made :data:`STATIC_FREE` of them: the shapes of
+#: a tile that arrives are drawn over the frames that follow, not in one.  The free ones are made while the frame has spent less than
+#: :data:`STATIC_FREE_SECONDS`, so shapes that cost a frame milliseconds each are not made sixteen to a frame.
+STATIC_SECONDS = 0.004
+#: The passes of a new panorama's environment probe a frame submits where the frame already has a probe to light with: about 4 ms of
+#: recording of the 85 or so a panorama takes.
+PROBE_STEP_PASSES = 8
+STATIC_FREE = 16
+STATIC_FREE_SECONDS = 0.008
+#: The seconds a frame spends on the statics of new shapes, after the first it makes, where it has other work for what arrived: it takes the
+#: shapes made since the last such frame into the static store (:data:`HOLD_EVERY`), or the ray scene has meshes it has not taken in.
+STATIC_BUSY_SECONDS = 0.0
+#: The same for the frames before the pass has drawn all of the shapes it was first given, when no frame time is kept for what is already
+#: on screen: a loading phase builds in slices of at least this many seconds, and holds what it has built in each frame.  Where the rest of a
+#: frame takes longer than that, a slice is as long as the rest, up to :data:`LOADING_STRETCH` times this, so that a scene which takes long
+#: to draw spends half of its load building (:class:`_LoadingPace`).
+LOADING_SECONDS = 0.05
+LOADING_STRETCH = 5
+LOADING_FREE = 1
+#: A shape new to a store that holds some is held on every this-many frames, so that what is made of the whole set (the shape walk, the ray
+#: block, the shadow casters) is made again once for a tile's shapes and not for each one as its static is made.
+HOLD_EVERY = 8
+
+
+class _LoadingPace:
+    """The seconds each frame of a loading phase builds for: as long as the rest of the frame before took, within
+    :data:`LOADING_SECONDS` and :data:`LOADING_STRETCH` times that."""
+
+    def __init__(self) -> None:
+        self._began: Optional[float] = None
+        self._built = 0.0
+
+    def seconds(self, now: float) -> float:
+        """The slice of a frame whose walk starts at ``now``, in the seconds of :func:`time.perf_counter`."""
+        rest = 0.0 if self._began is None else now - self._began - self._built
+        self._began, self._built = now, 0.0
+        return max(LOADING_SECONDS, min(rest, LOADING_STRETCH * LOADING_SECONDS))
+
+    def built(self, seconds: float) -> None:
+        """Say how long the frame has spent building, which is not part of the rest of it."""
+        self._built = seconds
+
+
+def _budget_of_a_frame(frame: int, stored: int, rays_behind: bool) -> '_BuildBudget':
+    """The budget of frame number ``frame`` after the loading phase, with ``stored`` shapes in the static store and ``rays_behind`` saying the
+    ray scene left meshes of the last frame to be taken in."""
+    if stored and (rays_behind or not frame % HOLD_EVERY):
+        return _BuildBudget(STATIC_SECONDS, STATIC_FREE, busy=True)
+    return _BuildBudget(STATIC_SECONDS, STATIC_FREE)
+
+
+class _BuildBudget:
+    """The time a frame may spend making statics: what is spent, and how many shapes were left for a later frame.
+
+    Half of it is for the shapes that have a static to remake (a field of them was set) and half for the shapes that have none, so that a
+    scene whose fields are set each frame does not spend all of it on the shapes it asks about first.
+    """
+
+    def __init__(self, seconds: float, free: int, busy: bool = False) -> None:
+        self.seconds, self.free = seconds, free
+        #: Whether new shapes have :data:`STATIC_BUSY_SECONDS` after the first.
+        self.busy = busy
+        self.built = [0, 0]
+        self.spent = [0.0, 0.0]
+        self.deferred = 0
+        #: How many of the deferred shapes have no static at all, so are not in the frame.
+        self.unbuilt = 0
+
+    def another_view(self) -> '_BuildBudget':
+        """The budget of another view of the same frame, a mirror's: what this one has spent is spent for both, and each counts the shapes
+        it leaves."""
+        other = _BuildBudget(self.seconds, self.free, self.busy)
+        other.built, other.spent = self.built, self.spent
+        return other
+
+    def patience(self, remake: bool = False) -> Optional[float]:
+        """The seconds the frame may wait for a shape's pictures and triangles: all it takes for the first static it makes of a kind, so that
+        a frame makes progress, and what is left of its slice after."""
+        part = 1 if remake else 0
+        if self.built[part] < 1:
+            return None
+        return max(0.0, self.seconds * (0.5 if remake else 1.0) - self.spent[part])
+
+    def waited(self, seconds: float, remake: bool = False) -> None:
+        """Count ``seconds`` spent waiting for a shape that was then left for a later frame."""
+        self.spent[1 if remake else 0] += seconds
+        self.deferred += 1
+        if not remake:
+            self.unbuilt += 1
+
+    def allows(self, remake: bool = False) -> bool:
+        """Whether another static may be made now, a new shape's or a remade one's; counts the shape left for a later frame where not.
+
+        The first of each kind is always made, so that a frame makes progress; the free ones after it are made while the time spent is under
+        :data:`STATIC_FREE_SECONDS`, and any more while it is under the budget.
+        """
+        part = 1 if remake else 0
+        share = 0.5 if remake else 1.0
+        built, spent = self.built[part], self.spent[part]
+        if self.busy and not remake:
+            within = spent < STATIC_BUSY_SECONDS
+        else:
+            within = (built < self.free * share and spent < STATIC_FREE_SECONDS * share) or spent < self.seconds * share
+        if built < 1 or within:
+            return True
+        self.deferred += 1
+        if not remake:
+            self.unbuilt += 1
+        return False
+
+    def spend(self, seconds: float, remake: bool = False) -> None:
+        part = 1 if remake else 0
+        self.built[part] += 1
+        self.spent[part] += seconds
+
+
+def same_pairs(shapes: Sequence[Any], pairs: Sequence[Any], flat: tuple[Any, ...]) -> bool:
+    """Whether ``shapes``, ``(shape, path)`` pairs as many as ``pairs``, name the same shapes at the same paths in the same order, by identity.
+
+    ``flat`` is the shapes and paths of ``pairs`` end to end.  A walk that is kept gives its frames the same pair objects, which are compared
+    without being opened; pairs made again are compared by what they hold.
+    """
+    return all(map(operator.is_, shapes, pairs)) or all(map(operator.is_, itertools.chain.from_iterable(shapes), flat))
+
+
+class _Settled:
+    """What a walk of a view's shapes found while nothing the store's shapes are drawn from changed.
+
+    A later frame over the same shapes, with the same shapes hidden and drawn from the crowds' columns, in the same structure and with the count of
+    changes where this left it, has the same entries: ``stored`` are the store's, ``known`` by shape, and ``rest`` the shapes the walk must still ask each frame.  What is not a field being
+    set (a picture that arrives in a texture node, a morph target's weights, a source a cube map is read from) is looked at each frame in the
+    statics of the entries ``watching`` names, and every :attr:`REASK` frames the shapes are asked again whatever the frames showed.
+    """
+
+    def __init__(self, shapes: list, hidden: Any, changed: int, structure: tuple[int, int], stored: list, known: dict, rest: list,
+                 worlds: list, bounded: bool, watching: Callable[[], Iterable[Any]], drawn: frozenset = frozenset(),
+                 shared: frozenset = frozenset()) -> None:
+        self.shapes, self.hidden, self.changed, self.structure = shapes, hidden, changed, structure
+        #: The shapes of ``shapes`` at more than one path, which the store does not hold.
+        self.shared = shared
+        #: The shapes drawn from the crowds' columns, which the walk leaves out of ``stored`` and ``rest``.
+        self.drawn = drawn
+        #: The shapes and their paths, each pair's two end to end, which a frame's own are compared with by identity.
+        self.flat = tuple(itertools.chain.from_iterable(shapes))
+        self.stored, self.known, self.rest, self.worlds, self.bounded = stored, known, rest, worlds, bounded
+        self.watching = watching
+        #: How many frames this answered.
+        self.age = 0
+        #: What the entries of ``stored`` cast, made when first asked for.
+        self.casters: Optional[list[Any]] = None
+        #: What the frames over this walk ask of every entry, kept so that they ask once: the store's generation and the answer for each question
+        #: (:meth:`token`), the entries of a kind (:meth:`among`, with the entries as a set) and their columns (:meth:`slots`).
+        self._among: dict[str, tuple[int, list[Any]]] = {}
+        self._tokens: dict[str, tuple[int, tuple[int, ...]]] = {}
+        self._members: Optional[frozenset[Any]] = None
+        self._slots: Optional[np.ndarray] = None
+
+    def token(self, name: str, generation: int, wanted: Callable[[Any], Any]) -> tuple[int, ...]:
+        """The identities of the entries ``wanted`` is true of, which stand for the set they are: asked of the entries once for each ``generation`` of the store, as the walk is kept."""
+        held = self._tokens.get(name)
+        if held is None or held[0] != generation:
+            held = self._tokens[name] = (generation, tuple(itertools.compress(map(id, self.stored), map(wanted, self.stored))))  # noqa: OGC131 the entries are held by the walk
+        return held[1]
+
+    def among(self, name: str, generation: int, found: Callable[[], Iterable[Any]]) -> list[Any]:
+        """The entries ``found()`` gives, the store's of the kind ``name``, that this walk holds, in its order: asked once for each
+        ``generation`` of the store.  The list is the walk's, which a caller does not change."""
+        held = self._among.get(name)
+        if held is None or held[0] != generation:
+            members = self._members
+            if members is None:
+                members = self._members = frozenset(self.stored)
+            held = self._among[name] = (generation, [entry for entry in found() if entry in members])
+        return held[1]
+
+    def slots(self) -> np.ndarray:
+        """The column of each entry of the walk, in its order."""
+        found = self._slots
+        if found is None:
+            found = self._slots = np.fromiter((entry.slot for entry in self.stored), np.int64, len(self.stored))
+        return found
+
+    REASK = 600
+    #: The share of a walk's shapes that may differ from this walk's for :meth:`patched` to answer, and how many more matrices than shapes it keeps.
+    PATCHED = 0.25
+    MATRICES = 2
+
+    def holds(self, shapes: list, hidden: Any, changed: int, structure: tuple[int, int], drawn: frozenset = frozenset()) -> bool:
+        """Whether the walk of ``shapes`` now is what this one walked, with ``drawn`` the shapes the crowds' columns drew."""
+        if (changed != self.changed or structure != self.structure or len(shapes) != len(self.shapes) or hidden != self.hidden
+                or not (drawn is self.drawn or drawn == self.drawn)
+                or self.age >= self.REASK or not all(entry.static.current() for entry in self.watching())):
+            return False
+        if same_pairs(shapes, self.shapes, self.flat):
+            self.age += 1
+            return True
+        return False
+
+    def patched(self, shapes: list, hidden: Any, changed: int, drawn: frozenset = frozenset()) -> Optional['_Patch']:
+        """What the walk of ``shapes`` shares with this one where a few of its shapes differ (a LOD node changed its level), or None.
+
+        The shapes this walk had that ``shapes`` has not, or has at another path, leave the entries; those ``shapes`` has that this walk had not are
+        the ``walk`` the frame still asks.  Nothing is answered for a walk that differs in more than :attr:`PATCHED` of its shapes, one the store
+        was made from something else for, or one that keeps more than :attr:`MATRICES` matrices a shape.
+        """
+        if (changed != self.changed or hidden != self.hidden or drawn != self.drawn or self.age >= self.REASK or len(self.worlds) > self.MATRICES * len(shapes) + 16
+                or not all(entry.static.current() for entry in self.watching())):
+            return None
+        arrived = _missing_from(shapes, self.shapes)
+        left = _missing_from(self.shapes, shapes)
+        if len(left) + len(arrived) > self.PATCHED * len(shapes):
+            return None
+        leaving = _paths_by_shape(left)
+        known = dict(self.known)
+        gone = set()
+        for shape, paths in leaving.items():
+            for path in paths if shape in self.shared else (None,):
+                if (entry := known.pop(shape if path is None else (shape, id(path)), None)) is not None:  # noqa: OGC131 the walk holds the path
+                    gone.add(entry)
+        rest = [each for each in self.rest if each[0] not in leaving or not _is_in(each, leaving)]
+        return _Patch(list(itertools.filterfalse(gone.__contains__, self.stored)), known, rest, list(self.worlds), arrived, self.bounded,
+                      self.shared)
+
+
+_SHAPE, _PATH = operator.itemgetter(0), operator.itemgetter(1)
+
+
+def _shared_shapes(pairs: Sequence[tuple[Any, Any]]) -> frozenset:
+    """The shapes ``pairs``, ``(shape, path)``, have at more than one path."""
+    return frozenset(shape for shape, count in collections.Counter(map(_SHAPE, pairs)).items() if count > 1)
+
+
+def _contents(pairs: Sequence[tuple[Any, Any]]) -> Iterator[tuple[int, int]]:
+    """The identities of the shape and the path of each of ``pairs``."""
+    return zip(map(id, map(_SHAPE, pairs)), map(id, map(_PATH, pairs)), strict=True)
+
+
+def _missing_from(pairs: Sequence[tuple[Any, Any]], others: Sequence[tuple[Any, Any]]) -> list[tuple[Any, Any]]:
+    """Those of ``pairs`` whose shape ``others`` have not got at that path, in their order; shapes and paths are compared by identity.
+
+    A kept walk gives its frames the same pair objects, which are set aside without being opened; only a pair that is not among
+    ``others`` is looked for by what it holds.
+    """
+    held = set(map(id, others))
+    unlike = list(itertools.compress(pairs, map(operator.not_, map(held.__contains__, map(id, pairs)))))
+    if not unlike:
+        return unlike
+    same = set(_contents(unlike)).intersection(_contents(others))
+    return [each for each in unlike if (id(each[0]), id(each[1])) not in same]  # noqa: OGC131 pairs and others hold the objects
+
+
+def _paths_by_shape(pairs: Iterable[tuple[Any, Any]]) -> dict[Any, list[Any]]:
+    """The paths a walk's shapes are at, by shape: a shape used under several parents is at several."""
+    found: dict[Any, list[Any]] = {}
+    for shape, path in pairs:
+        found.setdefault(shape, []).append(path)
+    return found
+
+
+def _is_in(pair: tuple[Any, Any], paths: dict[Any, list[Any]]) -> bool:
+    """Whether the shape of ``pair`` is at its path in ``paths``."""
+    return any(path is pair[1] for path in paths.get(pair[0], ()))
+
+
+class _Patch(NamedTuple):
+    """What a walk keeps of the one before it: the entries it still has, by shape and in a list, the shapes it must still ask each frame, the matrices
+    held for the paths, the shapes to ask now, and whether every shape it kept has bounds."""
+
+    stored: list
+    known: dict
+    rest: list
+    worlds: list
+    walk: list
+    bounded: bool
+    shared: frozenset
+
+
 class _Static:
     """What a shape draws with that does not change from frame to frame, kept until a field it was made from does.
 
@@ -516,12 +997,23 @@ class _Static:
     for a shape that draws nothing on WebGPU.  ``tail`` is the material half of the object block.
     """
 
+    #: The numbers of the statics made, one each: a draw names its static by it, which holds no reference to the static.
+    _TOKENS = itertools.count(1)
+
     def __init__(self, device: Device, kind: str) -> None:
         self.device = device
         self.kind = kind
+        self.token = next(_Static._TOKENS)
+        #: The points of the shape's bounding volume as the shadow plan reads them (``webgpushadow.entry_arrays``): None until asked, False where it offers none.
+        self.caster_points: Any = None
         self.mesh: Optional[_Mesh] = None
         self.tail = b''
+        #: As :attr:`_Draw.square_tail`.
+        self.square_tail: Optional[bytes] = None
         self.resources: Optional[_Resources] = None
+        #: Where a run of the static store reads its maps from the table: the resources it binds in place of ``resources``, and the
+        #: static's row of the table, which ``tail`` names.  None for a static that is not tabled.
+        self.shell: Optional[_Resources] = None
         self.mapping: Optional[bytes] = None
         self.extras = False
         #: What two shapes share when one instanced draw can draw them both, or None for a shape that draws alone.
@@ -533,10 +1025,30 @@ class _Static:
         self.weighted = False
         #: The draw of the back faces with the appearance's back material, where it has one and the geometry is not solid.
         self.back: Optional[_Static] = None
+        #: Whether the material is alpha-masked: its fragments are discarded below a cut-off, so that its depth is not its triangles'.
+        self.cutout = False
+        #: Whether a fragment may be discarded: an alpha mask, or a fill that is not filled.
+        self.discards = False
+        #: A mesh with morph targets and the :attr:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh.deform_version` this was made at; None for any other shape.
+        self.deformed: Optional[tuple[PBRMesh, int]] = None
+        #: The shape's bounding volume where it has one with points, and whether it has, which lets the frame's projection be trimmed.
+        self.volume: Any = None
         #: Whether the shape has a bounding volume, which lets the frame's projection be trimmed.
         self.bounded = False
         #: Whether the shape is drawn into the shadow maps (``shadowmath.casts_shadow``), which a field of it or of its material changes.
         self.casts = True
+        #: The tail the static store holds for the shape where its draws read their maps from the table of textures: ``tail`` with the
+        #: shape's row of the table (:func:`~OpenGLContext.passes.webgpumaptable.with_row`) in its state slot.  A draw of one shape reads
+        #: ``tail``, whose state slot is the table of states'.
+        self.stored_tail: Optional[bytes] = None
+        #: Whether the shape is in the shadow maps and out of the frame (``Shape.shadowOnly``): it is no colour, G-buffer, pick or ray-hit draw.
+        self.shadow_only = False
+        #: Whether the shape is in the ray scene (``Shape.visibleToRays``).
+        self.rays = True
+        #: Whether the shape is a skinned mesh that is in the ray scene where the frame poses figures there (``rayTracedFigures``).
+        self.posed_rays = False
+        #: Whether a ``RayProxy`` casts the shape's shadow where shadows are traced (``Shape.shadowByProxy``): it is then in no map of such a frame.
+        self.proxied = False
         #: The geometry, where it is water: its ``waveStyle`` and ``wave_time`` move it in the vertex stage.
         self.wave: Any = None
         #: The vector that draws the shape as an octahedral impostor's card (``webgpustate.card_row``), None for a shape that is not one.
@@ -565,8 +1077,14 @@ class _Static:
         #: None for a shape that needs a draw of its own.
         self.crowd_key: Any = None
 
+    def waits(self) -> bool:
+        """Whether the static is made of something that can arrive or change with no field being set: a picture a texture node has not yet, a mesh that morphs, a source read each frame."""
+        return self.deformed is not None or bool(self.sources) or any(image is None for _node, image in self.pictures)
+
     def current(self) -> bool:
-        """Whether every texture is the picture it was made with."""
+        """Whether every texture is the picture it was made with, and a morphing mesh is as deformed as it was."""
+        if self.deformed is not None and self.deformed[0].deform_version != self.deformed[1]:
+            return False
         for node, image in self.pictures:
             if image is not getattr(node, 'image', None):
                 return False
@@ -577,6 +1095,47 @@ class _Static:
 
 
 _STATIC_KEY = 'webgpu.shape'
+class _GroupTable(dict):
+    """Bind groups by key, and the :class:`~OpenGLContext.render.device.RunPlan` of each run of draws made from them, which go when the table is cleared."""
+
+    def __init__(self, *given: Any) -> None:
+        super().__init__(*given)
+        self.plans: dict[tuple, Union[RunPlan, MeshPlan]] = {}
+        #: Counts the times the table was cleared, which what is made of its plans is kept for as long as it is the same.
+        self.epoch = 0
+
+    def clear(self) -> None:
+        super().clear()
+        self.plans.clear()
+        self.epoch += 1
+
+    def let_go(self, asked: dict[tuple, int], oldest: int) -> None:
+        """Remove the groups asked for no later than frame ``oldest`` and the plans last used no later than it, keeping the table, its epoch and the rest.
+
+        ``asked`` is each group's last frame and loses the keys removed.  What a pass made of the groups that remain stays valid, so a caster set is not made again.
+        """
+        for key in [key for key in self if asked.get(key, oldest) <= oldest]:
+            del self[key]
+            asked.pop(key, None)
+        for key in [key for key, plan in self.plans.items() if plan.used <= oldest]:
+            del self.plans[key]
+
+
+#: The mirror surfaces a frame counts the visibility of at most.
+SIGHT_QUERIES = 16
+#: The frames a bind group nothing asks for is kept: a view drawn every few frames asks for its groups every few frames.
+GROUP_FRAMES = 16
+#: Where a context's cache keeps what was uploaded of a texture node's picture, until its image is set.
+_PICTURE_KEY = 'webgpu.picture'
+
+
+class _Picture(NamedTuple):
+    """The texture made of a node's picture: the device it is on, the picture's ``(width, height)``, and whether it has mips."""
+
+    device: Device
+    size: tuple[int, int]
+    mips: bool
+    texture: Texture
 
 #: A draw that has no material of its own (a background) reads white factors.
 _PLAIN_FACTORS = {'base_color': (1.0, 1.0, 1.0), 'emissive': (0.0, 0.0, 0.0), 'metallic': 0.0, 'roughness': 1.0}
@@ -588,6 +1147,239 @@ def _placed_worlds(draw: _Draw) -> Iterable[np.ndarray]:
     if draw.placements is None:
         return (world,)
     return list(np.matmul(np.asarray(draw.placements, dtype=np.float64).reshape(-1, 4, 4), world))
+
+
+#: Whether an entry of the static store is in the ray scene, and whether it casts a shadow, asked of each entry of a frame in C.
+_IN_RAYS = operator.attrgetter('static.rays')
+_SKIN_VERSION = operator.attrgetter('skin.skin_version')
+_COMPUTED = operator.attrgetter('skin_is_computed')
+_CASTS = operator.attrgetter('static.casts')
+_MESH = operator.attrgetter('mesh')
+_WORLD = operator.attrgetter('world')
+_SLOT = operator.attrgetter('slot')
+#: The frames a shadow caster stands still before it is one of the steady columns again.
+STILL_FRAMES = 30
+
+
+class _PosedCasting:
+    """The skinned entries among ``entries`` that cast, as the columns of the store and the slots of their meshes, with the box of each one's pose in its own space
+    and the pose count it was made for (:meth:`WebGPUPass.stored_caster_arrays`)."""
+
+    def __init__(self, entries: list[webgpustore.Entry]) -> None:
+        casting = [entry for entry in entries if entry.static.casts]
+        self.entries = entries
+        self.skins = [entry.static.skin for entry in casting]
+        self.slots = np.fromiter((entry.slot for entry in casting), np.int64, len(casting))
+        self.skin_slots = SKIN_STATE.slots(self.skins)
+        self.versions = np.full(len(casting), -1, dtype=np.int64)
+        self.local = np.zeros((len(casting), 8, 3))
+
+
+class _LampFacts(NamedTuple):
+    """What a frame works out of its lamps that their nodes' fields and the rows' slots decide: the slots that cast a ray of their own, the scoped
+    lights by slot with the ancestors they light under, and the light node bound to each of the first slots."""
+
+    key: tuple[int, int]
+    dedicated: int
+    scoped: tuple[tuple[int, Any], ...]
+    slot_lights: tuple[Any, ...]
+    #: The lights that cast a shadow and the side of the maps they ask for.
+    casting: tuple[Any, ...]
+    resolution: int
+    #: The position in the lamps of each light that casts a shadow.
+    casting_at: tuple[int, ...] = ()
+
+
+class _CastFigures:
+    """The casters of the static store's posed figures among ``casters`` and the others, each in their order, with the columns of the figures
+    and the slots of their meshes: made once for as long as the list ``casters`` is the same one, which the walk keeps while it answers frames."""
+
+    def __init__(self, casters: list[_Draw]) -> None:
+        self.casters = casters
+        self.figures = [each for each in casters if each.stored_caster and each.skin is not None]
+        self.others = casters if not self.figures else [each for each in casters if not (each.stored_caster and each.skin is not None)]
+        self.slots = np.fromiter((each.slot for each in self.figures), np.int64, len(self.figures))
+        self.skin_slots = SKIN_STATE.slots([each.skin for each in self.figures])
+
+
+def _split_figures(casters: list[_Draw]) -> tuple[list[_Draw], list[_Draw]]:
+    """The casters of the static store's posed figures among ``casters``, and the others, each in their order."""
+    split = _CastFigures(casters)
+    return split.figures, split.others
+
+
+def _rays_meet(draw: _Draw) -> bool:
+    """Whether rays meet the caster ``draw``: triangles where its arrays put them, not posed or waved by their vertex stage, of a shape that is in the ray scene."""
+    return draw.kind == 'mesh' and draw.skin is None and not draw.waved and draw.rays
+
+
+class _ProxyPlaces:
+    """The ray proxies of a frame as part of the token of its fixed placements: equal where each is drawn with the same materials at the same matrix."""
+
+    __slots__ = ('placed',)
+    __hash__ = None  # type: ignore[assignment]  # compared as part of a token, never a key
+
+    def __init__(self, proxies: Sequence[tuple['_Static', np.ndarray]]) -> None:
+        self.placed = tuple(part for static, world in proxies for part in (static, static.tail, static.mapping, static.resources, world))
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _ProxyPlaces) and len(other.placed) == len(self.placed) and all(map(operator.is_, other.placed, self.placed))
+
+
+class _OthersKey:
+    """The key of the part of a frame's fixed ray placements that is not a shape of the static store: its ray proxies and the proxies of layer nodes."""
+
+    __slots__ = ()
+
+
+def _ray_parts(stored: Sequence[webgpustore.Entry], proxies: Sequence[Any], stand_ins: Sequence[tuple['_Static', np.ndarray]], materials: bool,
+               others: _OthersKey, threshold: float = 0.0) -> webgpurays.FixedParts:
+    """The fixed placements of a frame's ray scene as parts: each shape of the store that stands still, keyed by its entry, the entry's
+    :attr:`~OpenGLContext.passes.webgpustore.Entry.serial` and ``threshold``, and the ray proxies of layer nodes (``proxies``) and of ``RayProxy`` nodes
+    (``stand_ins``) as one part keyed by ``others``.  Reflections show the stand-ins with their materials where ``materials``.  A shape of the store
+    that glows at ``threshold`` (``emissiveLights``) is a caster that does not shadow the lights of glowing shapes."""
+    keys: list[Hashable] = [(entry, entry.serial, threshold) for entry in stored if entry.static.rays and not entry.dynamic]
+    keys.append(others)
+
+    def casters(key: Hashable) -> Iterable[webgpurays.Caster]:
+        if key is others:
+            return itertools.chain((item for found in proxies for item in found.items()),
+                                   ((static.mesh, world, None) for static, world in stand_ins if static.casts))
+        entry = cast(tuple, key)[0]
+        return (_stored_caster(entry, threshold),) if entry.static.casts else ()
+
+    def seen(key: Hashable) -> Iterable[webgpurays.Shown]:
+        if key is others:
+            return itertools.chain((item for found in proxies for item in found.items()), _proxy_placements(stand_ins, materials))
+        entry = cast(tuple, key)[0]
+        if entry.seen is None:
+            entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
+        return ((entry.static.mesh, entry.world, entry.seen),)
+
+    return webgpurays.FixedParts(keys, casters, seen)
+
+
+def _proxy_placements(proxies: Sequence[tuple['_Static', np.ndarray]], materials: bool) -> Iterator[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]:
+    """What reflections show of the ray proxies, each with its material where ``materials``, or what occlusion alone meets."""
+    for static, world in proxies:
+        yield static.mesh, world, webgpurays.HitMaterial(static.tail, static.mapping, static.resources) if materials else None
+
+
+def _caster_material(draw: _Draw) -> Optional[webgpurays.HitMaterial]:
+    """The material of the caster ``draw`` where it is alpha-masked, for the alpha test of the rays that meet it; None where it is opaque."""
+    if draw.resources is None or len(draw.tail) < 64 or struct.unpack_from('f', draw.tail, 60)[0] <= 0.0:
+        return None
+    return webgpurays.HitMaterial(draw.tail, draw.mapping, draw.resources)
+
+
+def _stored_caster(entry: webgpustore.Entry, threshold: float = 0.0) -> tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial], bool]:
+    """``(mesh, world, material, glows)`` of a shape of the static store that casts, the material where it is alpha-masked, and whether it glows at
+    ``threshold`` (:func:`_tail_glows`)."""
+    glows = _tail_glows(entry.static.tail, threshold)
+    if not entry.static.cutout:
+        return entry.static.mesh, entry.world, None, glows
+    if entry.seen is None:
+        entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
+    return entry.static.mesh, entry.world, entry.seen, glows
+
+
+def _tail_glows(tail: bytes, threshold: float) -> bool:
+    """Whether the material block ``tail`` glows at ``threshold`` (:func:`~OpenGLContext.passes.webgpuemitters.glowing`): its emissive colour, the
+    second vector of the block."""
+    return len(tail) >= 28 and bool(webgpuemitters.glowing(np.frombuffer(tail, np.float32, 3, 16), threshold)[0])
+
+
+def _emits(draw: '_Draw') -> bool:
+    """Whether ``draw`` is one ``emissiveLights`` makes lights of where its material glows: an opaque triangle mesh, drawn, not posed or waved."""
+    return draw.kind == 'mesh' and not (draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None or draw.shadow_only)
+
+
+def _traced_figure(entry: webgpustore.Entry) -> bool:
+    """Whether the figure ``entry`` of the static store is posed in the ray scene of a frame whose figures are there: a skinned mesh of
+    triangles (:func:`~OpenGLContext.passes.webgpurayfigures.rest_of`) that casts and is in the ray scene."""
+    static = entry.static
+    return bool(entry.posed and static.casts and static.posed_rays and webgpurayfigures.rest_of(static) is not None)
+
+
+def _stored_seen(plan: '_Planned') -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
+    """What reflections of the view ``plan`` show of the shapes the static store holds, each with its material."""
+    for entry in plan.stored:
+        if not entry.static.rays:
+            continue
+        if entry.seen is None:
+            entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
+        yield entry.static.mesh, entry.world, entry.seen
+
+
+def _reflected(plan: '_Planned', states: webgpustate.StateTable, stored: bool = True) -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
+    """What reflections of the view ``plan`` show: each opaque triangle mesh that is not posed or waved by its vertex stage, placed, with its material.
+
+    The shapes the static store holds are left out where ``stored`` is false."""
+    for draw in plan.draws_of_shapes:
+        if draw.kind != 'mesh' or draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None or not draw.rays:
+            continue
+        material = webgpurays.HitMaterial(draw.tail, draw.mapping, draw.resources, states.zone_of(draw.tail))
+        for world in _placed_worlds(draw):
+            yield draw.mesh, world, material
+    if stored:
+        yield from _stored_seen(plan)
+    for draw in plan.crowd_draws:
+        if draw.skin is not None:
+            continue
+        assert draw.ray_worlds is not None
+        # Each figure's record is its two matrices and then its material.
+        tail = webgpuscene.OBJECT_BYTES - 2 * 64
+        for number, world in enumerate(draw.ray_worlds):
+            at = number * webgpuscene.OBJECT_BYTES + 2 * 64
+            yield draw.mesh, world, webgpurays.HitMaterial(draw.instance_blocks[at:at + tail], draw.mapping, draw.resources)
+
+
+def _glowing(draws: Iterable['_Draw'], threshold: float) -> Optional[webgpuemitters.Emitters]:
+    """The lights of the meshes among ``draws`` that glow: each opaque triangle mesh that is not posed or waved, whose emissive colour has a channel of at least ``threshold``.
+
+    The emissive colours of the draws are read from their tails together, so that a frame of ten thousand draws makes a light only for the few that glow.
+    """
+    eligible = [draw for draw in draws if _emits(draw)]
+    if not eligible:
+        return None
+    tails = [draw.tail for draw in eligible]
+    if len({len(tail) for tail in tails}) == 1 and len(tails[0]) >= 28:
+        rows = np.frombuffer(b''.join(tails), np.float32).reshape(len(tails), -1)
+        glowing = np.flatnonzero(rows[:, 4:7].max(axis=1) >= threshold)
+    else:
+        glowing = np.flatnonzero([np.frombuffer(tail, np.float32, 3, 16).max() >= threshold for tail in tails])
+    found: list[tuple[Any, np.ndarray, np.ndarray]] = []
+    for number in glowing:
+        draw = eligible[int(number)]
+        emissive = np.frombuffer(draw.tail, np.float32, 3, 16)
+        for world in _placed_worlds(draw):
+            found.append((draw.mesh, world, emissive))
+    if not found:
+        return None
+    boxes = np.array([mesh.box() for mesh, _world, _emissive in found], dtype=np.float64)
+    return webgpuemitters.emitters_of(np.stack([world for _mesh, world, _emissive in found]), boxes[:, :3], boxes[:, 3:],
+                                      np.stack([emissive for _mesh, _world, emissive in found]).astype(np.float64), threshold,
+                                      surfaces=np.stack([mesh.surface() for mesh, _world, _emissive in found]))
+
+
+def _glowing_instances(draws: Iterable['_Draw'], threshold: float) -> Optional[webgpuemitters.Emitters]:
+    """The lights of the shapes drawn as instances among ``draws`` that glow: the records of an unskinned draw hold each instance's place and material."""
+    found: list[Optional[webgpuemitters.Emitters]] = []
+    floats = webgpuscene.OBJECT_BYTES // 4
+    for draw in draws:
+        if draw.skin is not None or draw.ray_worlds is None or draw.instance_blocks is None or not len(draw.ray_worlds):
+            continue
+        records = np.frombuffer(draw.instance_blocks, np.float32).reshape(-1, floats)[:len(draw.ray_worlds)]
+        emissive = records[:, 36:39]
+        glowing = np.nonzero(emissive.max(axis=1) >= threshold)[0]
+        if not len(glowing):
+            continue
+        box = np.array(draw.mesh.box(), dtype=np.float64)
+        worlds = np.asarray(draw.ray_worlds, dtype=np.float64).reshape(-1, 4, 4)[glowing]
+        found.append(webgpuemitters.emitters_of(worlds, np.tile(box[:3], (len(glowing), 1)), np.tile(box[3:], (len(glowing), 1)),
+                                                emissive[glowing].astype(np.float64), threshold,
+                                                surfaces=np.tile(draw.mesh.surface(), (len(glowing), 1))))
+    return webgpuemitters.joined(*found)
 
 
 def _world_of(draw: _Draw) -> np.ndarray:
@@ -630,6 +1422,33 @@ class _CasterBatch(NamedTuple):
     skin: Any
     #: The ``skin_version`` of each figure's pose, which a shadow map drawn from the poses is kept while it is the same; None for figures that are not posed.
     poses: Optional[tuple[int, ...]] = None
+    #: Each figure's emissive colour, ``(n, 3)``, which says the figures that glow (``emissiveLights``); None for figures none of which glows.
+    emissive: Optional[np.ndarray] = None
+
+    def glows(self, threshold: float) -> np.ndarray:
+        """Which figures glow at ``threshold`` (:func:`~OpenGLContext.passes.webgpuemitters.glowing`)."""
+        if self.emissive is None:
+            return np.zeros(len(self.worlds), dtype=bool)
+        return webgpuemitters.glowing(self.emissive, threshold)
+
+
+def _box_of(centre: np.ndarray, half: np.ndarray) -> tuple[float, float, float, float, float, float]:
+    """A box's centre and half-extents as the six floats :meth:`_Mesh.box` answers."""
+    return (float(centre[0]), float(centre[1]), float(centre[2]), float(half[0]), float(half[1]), float(half[2]))
+
+
+class _FigureCasters(NamedTuple):
+    """The shadow casters of the static store's posed figures as one set of columns (:meth:`WebGPUPass.figure_casters`).
+
+    ``casters`` are the draws the columns were made from and ``stamp`` the palette stamp their first joints are of; ``versions`` are the
+    ``skin_version`` of each figure's pose its box ``local`` (``(n, 8, 3)``, in its own space) was made for.
+    """
+
+    casters: list[Any]
+    stamp: int
+    columns: webgpucasters.CasterColumns
+    versions: np.ndarray
+    local: np.ndarray
 
 
 class _Planned:
@@ -648,20 +1467,40 @@ class _Planned:
         self.linear = False
         self.shadows: Optional[webgpushadow.ShadowPlan] = None
         self.shadow_block = bytes(webgpushadow.SHADOWS_BYTES)
+        #: The view's lights as the light buffer and the tile buffer hold them.
+        self.view_lights = webgpulights.ViewLights(webgpulights.rows_of([]))
         #: For each map: the ``Frame`` block its pass reads and its casters.
         self.layer_blocks: list[bytes] = []
         self.layer_draws: list[list[_Draw]] = []
         #: For each map, whether it holds what its draws would draw, so that its pass is left out; and what the memory records once the frame is submitted.
         self.layer_kept: list[bool] = []
         self.shadow_pending: Optional[tuple] = None
-        #: The draws that cast shadows, whether or not the colour pass draws them instanced.
-        self.casters: list[_Draw] = []
+        #: The draws that cast shadows, whether or not the colour pass draws them instanced, other than what the static store's shapes cast, which is listed apart.
+        self.loose_casters: list[_Draw] = []
+        self.stored_casters: list[_Draw] = []
         #: The crowds drawn from a table of figures, which have no draws of their own, and the casters among them.
         self.crowd_casters: list[_CasterBatch] = []
+        #: The casters and crowd casters the shadow maps are drawn from: all of them, or where rays trace the rest, those rays do not meet.
+        self.map_casters: list[_Draw] = []
+        #: ``map_casters`` split into the static store's posed figures and the rest (:class:`_CastFigures`), where the maps are planned.
+        self.cast_figures: Optional[_CastFigures] = None
+        self.cast_others: list[_Draw] = []
+        self.map_crowd_casters: list[_CasterBatch] = []
+        #: The instanced draw of each of those crowds.
+        self.crowd_draws: list[_Draw] = []
+        #: Whether the view's reflections and its ambient occlusion are traced by ray query.
+        self.traced_reflections = False
+        self.traced_occlusion = False
+        #: The draws of water the view shades by ray query after its opaque surfaces are lit (``rayTracedWater``), which none of its steps draws.
+        self.water_draws: list[_Draw] = []
+        #: Whether its diffuse bounce light is traced by ray query too.
+        self.traced_gi = False
         self.crowd_shapes: set[Any] = set()
         #: The part's frame as the layer nodes are given it, and the renderers and paths of those that cast shadows.
         self.node_frame: Any = None
         self.node_casters: list[tuple[webgpunodes.NodeDrawer, Any]] = []
+        #: The layer nodes among the casters whose proxy meshes are in the ray scene.
+        self.proxy_casters: list[tuple[webgpunodes.NodeDrawer, Any]] = []
         self.layer_casters: list[tuple[Any, Any]] = []
         #: The colour the target starts as: transparent black under a Background that is not opaque.
         self.clear = (0.0, 0.0, 0.0, 1.0)
@@ -685,6 +1524,13 @@ class _Planned:
         #: Whether a generated texture's drawing is of the frame's own scene, so that the frame's shadow maps fall on it.
         self.of_frame = False
         self.draws_of_shapes: list[_Draw] = []
+        #: The shapes drawn from the static store, which have no draws of their own, and the kept walk they are the entries of where they are.
+        self.stored: list[webgpustore.Entry] = []
+        self.stored_walk: Optional[_Settled] = None
+        #: The statics of the shapes under the scene's ``RayProxy`` nodes, each with its place in the world: in the ray scene and not drawn.
+        self.ray_proxies: list[tuple[_Static, np.ndarray]] = []
+        #: The store's entry of each shape it holds this frame, by the shape.
+        self.stored_by_shape: dict[Any, webgpustore.Entry] = {}
         self.reads_shadows = True
         self.stack: list[_Planned] = []
         #: The plans that draw the generated textures due this frame, on the plan navigation drives; for one of those,
@@ -714,6 +1560,37 @@ class _Planned:
         self.motion_table = b''
         #: The projection the frame's draws were made with, the jitter of a frame resolved over time included.
         self.clip_projection: np.ndarray = np.identity(4)
+        #: The volumetric fog of the frame (:func:`~OpenGLContext.passes.webgpufog.plan_for`), None where it has none.
+        self.fog: Optional[webgpufog.FogPlan] = None
+
+    @property
+    def casters(self) -> list[_Draw]:
+        """Every draw that casts a shadow."""
+        return self.loose_casters + self.stored_casters
+
+    def kept_walk(self) -> Optional[_Settled]:
+        """The kept walk whose entries ``stored`` are, None where the frame added entries to it or has no walk kept."""
+        walk = self.stored_walk
+        return walk if walk is not None and len(walk.stored) == len(self.stored) else None
+
+    @property
+    def traces_surfaces(self) -> bool:
+        """Whether rays meet the view's surfaces, for its reflections, its occlusion, its water or its bounce light."""
+        return self.traced_reflections or self.traced_occlusion or self.traced_gi or bool(self.water_draws)
+
+    def map_draws(self) -> list[list[_Draw]]:
+        """The draws of each shadow map with a map's single casters one draw each, as a device that records no set of them draws."""
+        return [[draw for each in layer for draw in (each.expanded() if isinstance(each, _CasterRun) else (each,))] for layer in self.layer_draws]
+
+
+def _over_prepass(draws: list[_Draw]) -> list[_Draw]:
+    """``draws`` with those a prepass drew in the reverse of their order, each in a place one of them had.
+
+    The prepass shows the first drawn of the surfaces at one depth, as a colour pass testing ``LESS`` does.  Over its
+    depth the colour pass tests ``LESS_EQUAL`` and shows the last, which in this order is the same surface.
+    """
+    held = reversed([each for each in draws if each.prepassed])
+    return [next(held) if each.prepassed else each for each in draws]
 
 
 def _origin_depth(draw: _Draw) -> float:
@@ -731,6 +1608,7 @@ def _shadow_draw(caster: _Draw, block: bytes) -> _Draw:
     if caster.skin is not None or caster.clipped or caster.waved:
         block = block[:-12] + caster.tail[-12:]
     draw = _Draw(caster.mesh, block, None, 'none', 'ccw', False, 0.0, kind='shadow')
+    draw.token = caster.mesh.token
     draw.skin = caster.skin
     draw.clipped = caster.clipped
     draw.waved = caster.waved
@@ -740,9 +1618,9 @@ def _shadow_draw(caster: _Draw, block: bytes) -> _Draw:
 def _stream_shadow_draw(caster: '_Draw', model_view: np.ndarray) -> '_Draw':
     """``caster``, a draw of lines or points, as a shadow map's pass draws it: placed in the light's view.
 
-    The block keeps the point size rows of the caster's own tail, which a point's quads are sized by.
+    The block has the point size rows a point's quads are sized by, from the caster's own tail or from its ``square_tail``.
     """
-    block = webgpuscene.matrix_bytes(model_view) + bytes(64) + caster.tail
+    block = webgpuscene.matrix_bytes(model_view) + bytes(64) + (caster.square_tail or caster.tail)
     draw = _Draw(caster.mesh, block, None, 'none', 'ccw', False, 0.0, kind='shadow')
     draw.stream = caster.kind
     return draw
@@ -754,9 +1632,60 @@ def _shadow_instances(mesh: _Mesh, records: bytes, count: int, skin: Any = None)
     ``skin`` is a geometry of the mesh where its casters are posed by the joint palette.
     """
     draw = _Draw(mesh, b'', None, 'none', 'ccw', False, 0.0, kind='shadow')
+    draw.token = mesh.token
     draw.instanced, draw.instances, draw.instance_blocks = True, count, records
     draw.skin = skin
     return draw
+
+
+class _CasterRun(_Draw):
+    """A shadow map's draws of the single casters it sees, as one draw: each caster's mesh drawn once, with the object block of its own.
+
+    ``rows`` are the casters of ``columns`` the map sees, ``members`` the template each is drawn as, and ``blocks`` their object blocks,
+    ``stride`` bytes each, which the frame's upload puts in the buffer at :attr:`offset`.
+    """
+
+    def __init__(self, columns: webgpucasters.CasterColumns, seen: webgpucasters.Seen, stride: int) -> None:
+        super().__init__(None, b'', None, 'none', 'ccw', False, 0.0, kind='shadow_set')
+        self.columns = columns
+        self.rows = seen.rows
+        #: The template of ``columns`` each caster is drawn as.
+        self.templates = seen.members
+        self.blocks = seen.blocks
+        self.stride = stride
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    def expanded(self) -> list[_Draw]:
+        """The draws of the casters one at a time, each with its place in the buffer: what a device that records no set draws."""
+        made = []
+        for position, member in enumerate(self.templates.tolist()):
+            template = self.columns.templates[member]
+            at = position * self.stride
+            draw = _Draw(template.mesh, self.blocks[at:at + webgpuscene.OBJECT_BYTES], None, 'none', 'ccw', False, 0.0, kind='shadow')
+            draw.token, draw.skin, draw.clipped, draw.waved = template.token, template.skin, template.clipped, template.waved
+            draw.offset = self.offset + at
+            made.append(draw)
+        return made
+
+
+class _CasterSetPlan:
+    """What a pass made of the templates of a :class:`~OpenGLContext.passes.webgpucasters.CasterColumns` for the state it drew them in."""
+
+    __slots__ = ('drafts', 'epoch', 'meshes', 'pipelines', 'state', 'table', 'used')
+
+    def __init__(self, meshes: MeshSet, drafts: list[_Draw], pipelines: list[Pipeline], state: tuple, table: '_GroupTable') -> None:
+        self.meshes = meshes
+        #: The template each list of shared groups is made for, and the pipeline of each list.
+        self.drafts = drafts
+        self.pipelines = pipelines
+        self.state = state
+        #: The table of bind groups the plans were made with, and how many times it had been cleared.
+        self.table = table
+        self.epoch = table.epoch
+        #: The frame that last drew the set.
+        self.used = -1
 
 
 class WebGPUPass:
@@ -764,7 +1693,7 @@ class WebGPUPass:
 
     #: The attributes ``__init__`` sets and a new device leaves as they are: the context, what the frames cost, the log of what was said and the
     #: controllers that follow the frame rate.  Every other attribute is set by :meth:`_reset_device_state`.
-    PERSISTENT = ('context', 'stats', 'layer_draw_counts', 'shadow_passes_drawn', '_cascade_count', '_frames', '_noted', '_ibl_controller')
+    PERSISTENT = ('context', 'stats', 'layer_draw_counts', 'shadow_passes_drawn', '_cascade_count', '_frames', '_noted', '_ibl_controller', '_quality')
 
     def __init__(self, context: Any) -> None:
         self.context = context
@@ -779,6 +1708,10 @@ class WebGPUPass:
         self._frames = 0
         #: Moves the environment mode between ``full`` and ``analytic`` by the frame rate, for ``ibl`` ``auto``.
         self._ibl_controller: Optional[Any] = None
+        #: The quality ladder (``qualityLadder``), which the settings it may change are read through.
+        self._quality = webgpuquality.QualityPacer()
+        # A streamed world's shapes are read on its loader thread, ahead of the frame that draws them.
+        priming.also_prepare(webgpuprepare.prepare)
         self._reset_device_state()
 
     def _reset_device_state(self) -> None:
@@ -789,6 +1722,8 @@ class WebGPUPass:
         attribute set here is dropped with the device; ``__init__`` sets only :attr:`PERSISTENT`.
         """
         self._device: Optional[Device] = None
+        #: The camera's ``cuts`` as the frame before saw them; None before the first frame.
+        self._cuts_seen: Optional[int] = None
         #: Whether the device binds the texture layers beside the lit pipelines' other textures (:func:`layers_fit`).
         self._fitted: Optional[Device] = None
         self._layers_bound = True
@@ -800,6 +1735,8 @@ class WebGPUPass:
         self._scatter_fits = True
         self._pipelines: dict[tuple, Pipeline] = {}
         self._meshes: 'weakref.WeakKeyDictionary[Any, _Mesh]' = weakref.WeakKeyDictionary()
+        #: The static each shape was last made, which is drawn while the frame's budget defers the shape's rebuild after a field of it was set.
+        self._last_statics: 'weakref.WeakKeyDictionary[Any, _Static]' = weakref.WeakKeyDictionary()
         #: The draws, the shadow casters and the shapes of the crowds the last ``shape_draws`` drew from tables, and the instances they hold.
         self._made_crowds: Optional[tuple] = None
         self._crowd_draws: list[_Draw] = []
@@ -813,6 +1750,8 @@ class WebGPUPass:
         #: The texture and sampler sets of lit draws, held for as long as a shape holds one.
         self._resources: 'weakref.WeakValueDictionary[tuple, _Resources]' = weakref.WeakValueDictionary()
         self._mappings: Optional[Buffer] = None
+        #: The table of textures the static store's draws read their maps from, on a device that has one.
+        self._map_table: Optional[webgpumaptable.MapTable] = None
         #: Meshes by what they hold (:func:`~OpenGLContext.passes.webgpuscene.content_key`), so geometries
         #: with the same triangles draw from one, and the tables of every instance's record the frame uploads.
         self._contents: 'weakref.WeakValueDictionary[tuple, _Mesh]' = weakref.WeakValueDictionary()
@@ -844,16 +1783,18 @@ class WebGPUPass:
         self._frame_buffer: Optional[Buffer] = None
         #: Every draw's object block, one per ``stride`` bytes, in one buffer.
         self._objects: Optional[Buffer] = None
-        self._groups: dict[tuple, BindGroup] = {}
-        #: The groups this frame has asked for, which are the next frame's table.
-        self._used_groups: dict[tuple, BindGroup] = {}
+        self._groups = _GroupTable()
+        #: The frame each group was last asked for in (:meth:`let_go_groups`).
+        self._asked: dict[tuple, int] = {}
         self._frame_stride = 0
         #: The atlas of drawn lines, and the quads of texts already laid out.
         self._pages: Optional[webgputext.TextPages] = None
         self._layouts: 'collections.OrderedDict[tuple, list[tuple[int, _Mesh]]]' = collections.OrderedDict()
         #: The renderers of the layer nodes (terrain, vegetation, ...) by node, what they share by object, and the layer shapes of the frame being planned.
         self._drawers: 'weakref.WeakKeyDictionary[Any, webgpunodes.NodeDrawer]' = weakref.WeakKeyDictionary()
-        self._node_shared = webgpunodes.SharedResources()
+        #: The count of changes to what the static store's shapes are drawn from, and the answers of the last frames' walks of the shapes that it has not moved from.
+        self._changes = webgpuwatch.Changes()
+        self._node_shared = webgpunodes.SharedResources(self._changes)
         self._node_shapes: list[tuple[Any, Any, Any]] = []
         #: Whether the frame being planned has draws of layer nodes, which are the only ones that record compute work.
         self._layered = False
@@ -868,25 +1809,111 @@ class WebGPUPass:
         #: The scene's top-level nodes of the frame being prepared, which a walk starts from again when a level changes.
         self._nodes: Iterable[Any] = ()
         #: What chooses each LOD node's level, the paths it was last given, and a count that moves when they change.
-        self._levels = levelchoice.LevelChoice()
+        self._levels = levelchoice.LevelChoice(warm=True)
         self._levelled: list[Any] = []
+        #: The LOD nodes at those paths, which a shape of one of their levels is drawn alone under until the store holds it.
+        self._level_nodes: frozenset[Any] = frozenset()
+        #: How many shapes the last frame left unbuilt, which the levels' warm-up waits on.
+        self._unbuilt = 0
         self._level_generation = 0
         #: The GPU timer of the mirror views, made when the definition sets a ``reflectionMilliseconds`` and the device can time, and the time
         #: scale the views of the frame being drawn were planned at.
         self._mirror_timer: Optional[GpuTimer] = None
         self._mirror_tag = 1.0
+        self._quality.forget_device()
         self._held_worlds: list = []
         self._viewpoint_keys: list[tuple] = []
         self._viewpoint_paths: list[Any] = []
         #: The shadow maps' depth array, a one-texel one for a frame with none, and the ``Shadows`` block.
         self._maps: Optional[Texture] = None
         self._bloom: Optional[_Bloom] = None
+        #: The colour and depth targets the last frame's colour passes drew into, and whether they are the temporal scene target's.
+        self._drawn_into: Optional[tuple[Texture, Texture, bool]] = None
+        #: The lights, their projection and the rectangle of the last frame's first view, which :func:`~OpenGLContext.passes.webgpudebug.light_counts` bins again.
+        self._view_lights: Optional[tuple[np.ndarray, np.ndarray, tuple[float, float, float, float]]] = None
         #: Temporal anti-aliasing (``temporalAA``), made when the option is first on, and whether the plan being made is the frame's own.
         self._temporal: Optional[webgputemporal.WebGPUTemporal] = None
         self._main_part = False
         #: The G-buffer the last frame wrote for the screen-space passes, None where it wrote none, and whether the pass being encoded writes it.
         self._gbuffer: Optional[webgpugbuffer.GBufferTextures] = None
         self._gbuffering = False
+        self._prepassing = self._masking = self._sighting = self._selecting = self._over_prepass = False
+        #: How many frames a block's record of lights is made once in (``sampleLightsShare``).
+        self._select_share = 1
+        #: Whether a pixel that no block of the selection shows takes the nearest block's record (``sampleLightsNearest``).
+        self._select_nearest = False
+        #: Whether any view of the frame being drawn reads a shadow map (:meth:`upload`).
+        self._mapped = True
+        #: Whether the pass being encoded writes only the depth of the draws that a later pass of the view shows over it (a mirror view's), and
+        #: whether it is a later pass: 1 for a pass of the view after it, 2 for the pass of those draws, which tests ``LESS_EQUAL`` against what
+        #: the first wrote and does not write it.
+        self._depth_only = False
+        #: Whether the depth pass being encoded writes the surfaces' vertex normals, for the shadow pass.
+        self._writing_normals = False
+        self._primed = 0
+        #: Whether the pass being encoded draws the lit surfaces into the frame's colour and the G-buffer at once.
+        self._lit_gbuffer = False
+        self._shadow_mask: Optional[webgpurayshadows.ShadowMask] = None
+        #: The lights the frame's shadow mask traces from the depth alone (``rayTracedMaskLights``).
+        self._depth_lights = webgpurayshadows.MASK_LIGHTS
+        self._sampled_prepass: Optional[Texture] = None
+        self._sampled_shadows: Optional[webgpurayshadows.SampledShadows] = None
+        #: The compute passes that bin the lights of a frame's views into tiles.
+        self._light_bin: Optional[webgpulightbin.LightBin] = None
+        #: The occlusion queries of the mirror surfaces, how many of their answers have been read, and what they found:
+        #: whether anything of each shape showed.  The shapes the frame being encoded counts, None while none are, and
+        #: the camera and places of the last frame that asked for one more to hear of a hidden mirror.
+        self._sight: Optional[OcclusionQueries] = None
+        self._sight_read = 0
+        self._sighted: 'weakref.WeakKeyDictionary[Any, bool]' = weakref.WeakKeyDictionary()
+        self._counting: Optional[list[Any]] = None
+        self._sighting = False
+        self._sight_asked: Optional[tuple[bytes, list]] = None
+        #: The shared pages of the static meshes, and the frame's indirect records, on a device that makes multi-draws.
+        self._pool: Optional[webgpumeshpool.DeviceMeshPool] = None
+        #: The palette's :attr:`~OpenGLContext.passes.webgpuskin.SkinPalette.stamp` the stored figures' first joints were last found under.
+        self._posed_stamp = -1
+        #: The static pooled shapes held as columns, and those the last ``shape_draws`` drew from them with their runs' draws.
+        self._store = webgpustore.StaticStore()
+        #: Whether the pass has yet to draw a frame with all the shapes it was given, which it builds in longer slices (:data:`LOADING_SECONDS`),
+        #: and the threads that read ahead of it while it has.
+        self._loading = True
+        self._loading_pace = _LoadingPace()
+        #: The number of the last frame that made statics and what it may spend on them (:meth:`build_budget`).
+        self._frame_budget: Optional[tuple[int, _BuildBudget]] = None
+        #: The number of the last frame whose ray scene left meshes for a later one.
+        self._rays_behind: Optional[int] = None
+        self._ahead: Optional[webgpuprepare.Ahead] = None
+        #: The nodes bound to the context, and the walk they were found by.
+        self._bound: weakref.WeakSet[Any] = weakref.WeakSet()
+        self._bound_at: Optional[tuple[int, int]] = None
+        #: The frame the store was last told began, and the settled walk the last view's entries were found by.
+        self._store_frame = -1
+        self._stored_snapshot: Optional[_Settled] = None
+        #: The mirror cache and water state the last frame's mirrors were found under, its shapes and paths end to end, and the mirrors.
+        self._mirrors_found: Optional[tuple[Any, tuple[bool, bool], list[Any], tuple[Any, ...], tuple[Any, ...]]] = None
+        #: The meshes, worlds and columns of the shadow casters that stand still, what the columns were made under, and for each caster how many frames it has stood
+        #: still (up to :data:`STILL_FRAMES`) and whether it is in the columns.
+        self._steady_casters: Optional[tuple[tuple[bool, int], list[Any], list[Any], webgpucasters.CasterColumns, np.ndarray, np.ndarray]] = None
+        #: The casters of the static store's figures as columns, with the casters and the palette stamp they were made from, and each figure's pose version and box.
+        self._figure_casters: Optional[_FigureCasters] = None
+        #: The store's casters a traced frame's maps hold, with the list of casters they were chosen from (:meth:`stored_map_casters`).
+        self._stored_map_casters: Optional[tuple[list[_Draw], bool, list[_Draw]]] = None
+        #: The figures of a plan among the entries of the store that cast, with the boxes of their poses (:meth:`stored_caster_arrays`).
+        self._posed_casting: Optional[_PosedCasting] = None
+        #: The store's casters split into figures and the rest, with the list they were split from (:meth:`cast_figures`).
+        self._cast_figures: Optional[_CastFigures] = None
+        #: The columns of the entries that moved lately, with what they were made for.
+        self._moving_slots: Optional[tuple[tuple, np.ndarray]] = None
+        #: What the fixed placements of the ray scene hold besides the shapes of the store, with the key of the part they are while they are the same.
+        self._ray_others: Optional[tuple[tuple, _OthersKey]] = None
+        self._stored: list[webgpustore.Entry] = []
+        #: The column of each of :attr:`_stored`.
+        self._stored_slots = np.zeros(0, dtype=np.int64)
+        self._stored_runs: list[_Draw] = []
+        self._indirect: Optional[Buffer] = None
+        #: Whether the G-buffer pass being encoded is of a view whose reflections are traced.
+        self._weighing = False
         #: The motion of the shapes that move on their own in a frame resolved over time: each shape's place a frame ago, the texture the motion
         #: pass draws into, the table of the matrices it reads, and whether the pass being encoded is that pass.
         self._shape_motion = webgpumotion.ShapeHistory()
@@ -898,10 +1925,20 @@ class WebGPUPass:
         #: Screen-space reflections (``screenSpaceReflections``), made when the option is first on, and why this device cannot trace them.
         self._reflections: Optional[webgpureflections.WebGPUReflections] = None
         self._reflections_reason: Optional[str] = None
+        #: The one draw that applies both where the reflections and the occlusion are on and no bounce light is added between them.
+        self._screen_apply: Optional[webgpuscreenapply.WebGPUScreenApply] = None
         #: Bounce light (``screenSpaceGI``), and the frame before, which it and the reflections shade with.
         self._bounce: Optional[webgpugi.WebGPUGI] = None
+        self._traced_bounce: Optional[webgpuraygi.WebGPURayGI] = None
         self._frame_history: Optional[webgpuframehistory.WebGPUFrameHistory] = None
+        #: Volumetric fog (``volumetricFog``), made when a frame first has it.
+        self._fog: Optional[webgpufog.WebGPUFog] = None
         self._screen_frames = 0
+        #: Water shaded by ray query (``rayTracedWater``), made when a frame first has some, and whether the frame being planned shades its water so.
+        self._water: Optional[webgpuwater.TracedWater] = None
+        self._water_traced = False
+        #: Whether the frame traces its reflections, so that a mirror is reflected by the trace (whose hits have the frame's bounce light) and is no mirror view.
+        self._mirrors_traced = False
         #: Why this device writes no G-buffer, or None where it can.
         self._screen_space_reason: Optional[str] = None
         self._post_buffer: Optional[Buffer] = None
@@ -921,6 +1958,8 @@ class WebGPUPass:
         #: and the textures a draw binds where there is no probe.
         self._probe: Optional[webgpuibl.Probe] = None
         self._probe_failed: Optional[webgpuibl.EnvironmentSource] = None
+        #: The probe being drawn over several frames while ``_probe`` lights them.
+        self._probe_build: Optional[webgpuibl.ProbeBuild] = None
         self._source: Optional[webgpuibl.EnvironmentSource] = None
         self._source_key: Optional[tuple] = None
         self._source_light: Any = None
@@ -932,6 +1971,11 @@ class WebGPUPass:
         self._transmission_mode: Optional[str] = None
         self._backdrop: Optional[webgpuglass.Backdrop] = None
         self._reading_backdrop: Optional[webgpuglass.Backdrop] = None
+        #: The back faces of the glass for a target of its size, the ones the glass of the colour pass being encoded measures its thickness
+        #: against, and whether the pass being encoded draws them.
+        self._back_faces: Optional[webgpuglass.BackFaces] = None
+        self._reading_back_faces: Optional[webgpuglass.BackFaces] = None
+        self._back_facing = False
         #: The bitmap font's glyph quads of the frame, and the size of the part being planned.
         self._bitmap_text: Optional[webgputext.BitmapText] = None
         self._part_size = (1, 1)
@@ -950,6 +1994,12 @@ class WebGPUPass:
         self._zones = webgpuzones.FrameZones()
         self._zone_states = webgpustate.StateTable(webgpuzones.ZONE_BYTES)
         self._zone_buffer: Optional[Buffer] = None
+        #: The lights of the frame and the tile lists of its views (:mod:`~OpenGLContext.passes.webgpulightstore`), made with the first frame.
+        self._light_store: Optional[webgpulightstore.LightStore] = None
+        #: The scene's lamps as rows of the light buffer, kept from frame to frame.
+        self._lamp_table = webgpuscene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
+        self._lamp_facts: Optional[_LampFacts] = None
+        self._lamp_objects: Optional[tuple[tuple[int, int], list[Any]]] = None
         #: Which layer of the probe each zone's environment is in, the cube each capturing zone is drawn into, the zone being captured
         #: now, the cubes the probe's arrays are made to hold, and the nodes the zones hide from the frame's camera.
         self._zone_layers: Optional[webgpuzones.ProbeLayers] = None
@@ -974,11 +2024,25 @@ class WebGPUPass:
         self._incomplete: set[Any] = set()
         self._mirror_states = webgpustate.StateTable(webgpumirrors.MIRROR_BYTES)
         self._mirror_buffer: Optional[Buffer] = None
-        self._mirror_cache: Optional[tuple[int, list[tuple[Any, Any]], list[bool]]] = None
+        self._mirror_cache: Optional[tuple[int, 'weakref.WeakKeyDictionary[Any, bool]']] = None
         self._stack_mirrors: list[_Planned] = []
         self._no_atlas: Optional[Texture] = None
         self._reading_atlas: Optional[Texture] = None
         self._cull: Optional[np.ndarray] = None
+        #: The counts of the signals of the nodes on the paths of the LOD nodes and of the zones, which say whether any of them moved or was set.
+        self._level_stamp = self._changes.stamp()
+        self._zone_stamp = self._changes.stamp()
+        #: The layer nodes with their emitters gathered into swarms, kept while none of the emitters was edited.
+        self._swarm_hold = webgpuparticles.HeldSwarms(self._changes)
+        self._settled: list[_Settled] = []
+        #: What the static store's shapes cast, as arrays: the token of the set of entries it was made for, and the arrays.
+        self._stored_arrays: Optional[tuple[Any, Optional[tuple[np.ndarray, np.ndarray]]]] = None
+        #: The world points and box of each shadow caster, kept while the caster stays where it is (:class:`~OpenGLContext.passes.webgpushadow.CasterRows`).
+        self._caster_rows = webgpushadow.CasterRows()
+        #: The frame number, the store's entry of each shape found for it and the matrices asked, which the views of the frame share.
+        self._frame_entries: Optional[tuple[int, dict[Any, webgpustore.Entry], list[Any]]] = None
+        #: The planes of the frustum of the view being prepared, outside which the static store's shapes are left out; None for none left out.
+        self._view_planes: Optional[np.ndarray] = None
         self._sources: Optional[tuple[Any, Any, Any, bool]] = None
         #: What turns the Billboards of each layer, and of the scene's own, holding what each was last turned for.
         self._facings: 'weakref.WeakKeyDictionary[Any, billboard.Facing]' = weakref.WeakKeyDictionary()
@@ -1012,12 +2076,226 @@ class WebGPUPass:
         #: scope of an EnvironmentLight whose ``global`` is false.
         self._scopes = lightscope.ScopeMasks()
         self._environment_scope = lightscope.ScopeMasks()
+        #: Whether this frame's shadows are traced (``rayTracedShadows`` on a device with ray queries), what the rays of
+        #: a frame meet, the block traced shadows are drawn with, and the lights of the main view that cast.
+        self._traced = False
+        self._scene_rays: Optional[webgpurays.FrameRays] = None
+        self._proxy_shapes = rayproxy.ProxyShapes()
+        #: Whether this frame's traced shadows have the store's figures in the ray scene (``rayTracedFigures``), and what poses them there.
+        self._traced_figures = False
+        self._figure_rays: Optional[webgpurayfigures.FigureRays] = None
+        #: Whether the material of each ``Mapping`` block seen lets light through, kept for the frames after.
+        self._through: dict[bytes, bool] = {}
+        #: The static store's generation and size the last answer for it was made at, and the answer.
+        self._through_stored: tuple[tuple[int, int], bool] = ((-1, -1), False)
+        self._rays: Optional[webgpurayshadows.RayShadows] = None
+        self._ray_mask = 0
+        #: Whether the context has the ``weather`` option on, which compiles the wet surface into the lit pipelines.
+        self._weathered = False
 
-    def shader_source(self) -> str:
-        """The lit surface's WGSL, as this pass's device takes it."""
-        return shader_source(self._layers_bound, self._depth_loads)
+    def weather_block(self, walked: Any) -> bytes:
+        """The ``weather`` words of the frame block: the scene's ``Weather`` where the context has the option on, else zeros."""
+        from OpenGLContext.events import systemtime  # noqa: PLC0415 kept with its use
+
+        found = webgpuweather.weather_of(walked.layers) if self._weathered else None
+        return webgpuweather.frame_block(found, systemtime.systemTime())
+
+    def lit_program(self, device: Device, vertex: str, fragment: Optional[str] = None, tabled: bool = False) -> SourceProgram:
+        """The lit surface's program with the entry points named, in the variant this pass's device takes."""
+        return slang.module_program(device, LIT_MODULE, vertex=vertex, fragment=fragment,
+                                    defines=lit_defines(self._layers_bound, self._depth_loads, self._traced, tabled))
 
     # -- the frame ----------------------------------------------------------
+    @staticmethod
+    def traced_shadows(context: Any, device: Device) -> bool:
+        """Whether the frames of ``context`` on ``device`` trace their shadows."""
+        return (device.ray_queries
+                and renderoptions.flag(context, 'rayTracedShadows', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_SHADOWS', False))
+                and renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)))
+
+    def traced_figures(self, context: Any) -> bool:
+        """Whether the traced shadows of ``context``'s frames have the static store's figures in the ray scene: none once posing them failed."""
+        return (renderoptions.flag(context, 'rayTracedFigures', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_FIGURES', True))
+                and (self._figure_rays is None or not self._figure_rays.failed))
+
+    @staticmethod
+    def traced_reflections(context: Any, device: Device) -> bool:
+        """Whether the frames of ``context`` on ``device`` trace their reflections."""
+        return (webgpurayreflections.supported(device)
+                and renderoptions.flag(context, 'rayTracedReflections',
+                                       renderoptions.env_flag_once('OPENGLCONTEXT_RAY_REFLECTIONS', False)))
+
+    @staticmethod
+    def traced_occlusion(context: Any, device: Device) -> bool:
+        """Whether the frames of ``context`` on ``device`` trace their ambient occlusion."""
+        return device.ray_queries and renderoptions.flag(context, 'rayTracedOcclusion',
+                                                         renderoptions.env_flag_once('OPENGLCONTEXT_RAY_OCCLUSION', False))
+
+    @staticmethod
+    def traced_water(context: Any, device: Device) -> bool:
+        """Whether the frames of ``context`` on ``device`` shade their water by ray query."""
+        return webgpuwater.supported(device) and renderoptions.flag(
+            context, 'rayTracedWater', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_WATER', False))
+
+    @staticmethod
+    def traced_gi(context: Any, device: Device) -> bool:
+        """Whether the frames of ``context`` on ``device`` trace their bounce light."""
+        return webgpurayreflections.supported(device) and renderoptions.option_flag(context, 'rayTracedGI')
+
+    def scene_rays(self, device: Device) -> webgpurays.FrameRays:
+        """What the rays of a frame meet, made when a frame first traces any."""
+        if self._scene_rays is None:
+            alpha = renderoptions.ray_alpha_mode()
+            self._scene_rays = webgpurays.FrameRays(device, white=self.white(device), alpha_tests=alpha != 'off', alpha_thinned=alpha in ('thinned', 'coarse'),
+                                                    joined=renderoptions.env_flag_once('OPENGLCONTEXT_RAY_JOIN', True))
+        return self._scene_rays
+
+    def upload_rays(self, device: Device, planned: '_Planned') -> None:
+        """The ray scene of the frame: the triangle meshes that are not posed or waved by their vertex stage (:func:`_rays_meet`).
+
+        The casters are placed for the rays of shadows, and where the frame's reflections or occlusion are traced,
+        the opaque surfaces for those, with the material each is drawn with where reflections show it.
+        """
+        main = (planned.stack or [planned])[0]
+        rays = self.scene_rays(device)
+        # The shapes made into lights (emissiveLights) cast no shadow of those lights.
+        threshold = self.lamp_threshold(self.context)
+        single: Iterable[webgpurays.Caster] = (
+            (draw.mesh, world, _caster_material(draw), _emits(draw) and _tail_glows(draw.tail, threshold))
+            for draw in main.loose_casters if _rays_meet(draw) for world in _placed_worlds(draw))
+        stored = main.stored
+        materials = bool(main.traced_reflections or main.traced_gi or main.water_draws)
+        # The shapes that moved lately are placed from columns whose places the frame writes, the others by the token's frames: a move changes no token.
+        # Layer nodes that cast (instanced tree meshes) stand in the ray scene as proxy meshes, placed once for as long as their near set is the same,
+        # and the shapes under RayProxy nodes for as long as each is drawn the same at the same place.
+        proxies = [found for drawer, path in main.proxy_casters if (found := drawer.ray_proxies(path)) is not None]
+        stand_ins = main.ray_proxies
+        # The fixed placements are in parts: each shape of the store by itself, so that a tile that arrives or leaves is the work of its own shapes.
+        others = (_ProxyPlaces(stand_ins), materials, *proxies)
+        if self._ray_others is None or self._ray_others[0] != others:
+            self._ray_others = (others, _OthersKey())
+        fixed = webgpurays.Fixed.in_parts(
+            (self._store.generation, self.stored_token(main, 'rays', _IN_RAYS), threshold, *others),
+            functools.partial(_ray_parts, stored, proxies, stand_ins, materials, self._ray_others[1], threshold))
+        # Shapes drawn as one instanced batch are held apart, as columns of their places.
+        batched = ((batch.mesh, world, None, bool(glows)) for batch in main.crowd_casters if batch.skin is None
+                   for world, glows in zip(batch.worlds, batch.glows(threshold), strict=True))
+        seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]] = None
+        if materials:
+            seen = _reflected(main, self._states, stored=False)
+        elif main.traced_occlusion:
+            seen = ((mesh, world, None) for mesh, world, _material in _reflected(main, self._states, stored=False))
+        figures, posed = self.posed_rays(device, main, rays)
+        refit = ((), ()) if posed is None else (posed.refitted, posed.rebuilt)
+        rays.loading(self._loading)
+        rays.update(itertools.chain(single, batched), seen, fixed, self.moved_rays(main, materials, seen is not None, figures, posed, threshold), refit)
+        if rays.scene.pending or rays.waiting:
+            self._rays_behind = self._frames
+            self.request_redraw()
+        if self._traced:
+            if self._rays is None:
+                self._rays = webgpurayshadows.RayShadows(rays)
+            self._depth_lights = min(max(int(renderoptions.number(self.context, 'rayTracedMaskLights', renderoptions.env_number_once(
+                'OPENGLCONTEXT_RAY_MASK_LIGHTS', webgpurayshadows.MASK_LIGHTS))), 0), webgpurayshadows.MASKED_LIGHTS)
+            self._select_share = self._quality.number(self.context, 'sampleLightsShare', 1)
+            self._select_nearest = self._quality.flag(self.context, 'sampleLightsNearest', False)
+            self._rays.update(self._ray_mask, self._frames, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse', self._depth_lights,
+                              shared=self._select_share > 1)
+
+    def posed_rays(self, device: Device, main: '_Planned', rays: webgpurays.FrameRays
+                   ) -> tuple[list[webgpustore.Entry], Optional[webgpurayfigures.Posed]]:
+        """The figures of the static store a frame whose figures are in the ray scene poses there (:func:`_traced_figure`), and their posed geometries,
+        written for the frame; none where the frame's figures are in the maps.  A failure to pose them leaves them to the maps from the next frame on."""
+        if not self._traced_figures:
+            return [], None
+        figures = self.ray_figures(main)
+        if not figures:
+            return [], None
+        if self._figure_rays is None or self._figure_rays.scene is not rays.scene:
+            self._figure_rays = webgpurayfigures.FigureRays(device, rays.scene)
+        posed = self._figure_rays.pose(figures, self.skin_palette())
+        if posed is None:
+            self.request_redraw()
+            return [], None
+        return figures, posed
+
+    def moved_rays(self, main: '_Planned', materials: bool, shown: bool, figures: Sequence[webgpustore.Entry] = (),
+                   posed: Optional[webgpurayfigures.Posed] = None, threshold: float = 0.0) -> Optional[webgpurays.Moved]:
+        """The shapes of the static store that moved lately, as the ray scene places them: each one's mesh and material are the same while the set of them is, and its place is a row of the store's column.
+
+        ``materials`` says that reflections show each with its material, ``shown`` that rays that are not shadows meet them at all.  The
+        ``figures`` follow them, each a caster of its geometry of ``posed``.  A shape that glows at ``threshold`` casts no shadow of the lights of
+        glowing shapes.
+        """
+        moving = [entry for entry in self.moving_entries(main) if entry.static.rays]
+        if not moving and posed is None:
+            return None
+        store = self._store
+        geometries = () if posed is None else tuple(posed.geometries)
+        token = (store.generation, tuple(map(id, moving)), tuple(map(id, figures)), geometries, materials, shown, threshold)  # noqa: OGC131 the plan holds the entries
+        held = self._moving_slots
+        if held is None or held[0] != token:
+            held = self._moving_slots = (token, np.fromiter((entry.slot for entry in itertools.chain(moving, figures)), np.int64, len(moving) + len(figures)))
+        slots = held[1]
+
+        def entries() -> list[webgpurays.MovedEntry]:
+            found = []
+            for entry in moving:
+                static = entry.static
+                if entry.seen is None and (static.cutout or (shown and materials)):
+                    entry.seen = webgpurays.HitMaterial(static.tail, static.mapping, static.resources)
+                found.append(webgpurays.MovedEntry(static.mesh, bool(static.casts), entry.seen if static.cutout else None, entry.seen if materials else None,
+                                                   glows=_tail_glows(static.tail, threshold)))
+            for entry, geometry in zip(figures, geometries, strict=True):
+                static = entry.static
+                if entry.seen is None and static.cutout:
+                    entry.seen = webgpurays.HitMaterial(static.tail, static.mapping, static.resources)
+                found.append(webgpurays.MovedEntry(static.mesh, True, entry.seen if static.cutout else None, None, posed=geometry))
+            return found
+
+        return webgpurays.Moved(token, entries, lambda: store.worlds_at(slots))
+
+    def _translucent(self, main: '_Planned') -> bool:
+        """Whether a surface of the frame has diffuse transmission, which the shadow mask then traces the light's side of.
+
+        What the static store holds is looked at when its shapes change, the other draws each frame.
+        """
+        stored_key = (self._store.generation, len(main.stored))
+        if self._through_stored[0] != stored_key:
+            self._through_stored = (stored_key, any(self._lets_light_through(entry.static.mapping) for entry in main.stored))
+        return self._through_stored[1] or any(self._lets_light_through(draw.mapping) for draw in main.draws_of_shapes)
+
+    def _lets_light_through(self, mapping: Optional[bytes]) -> bool:
+        """Whether the material of the ``Mapping`` block ``mapping`` has diffuse transmission, kept for the next time it is asked."""
+        if mapping is None:
+            return False
+        known = self._through.get(mapping)
+        if known is None:
+            known = self._through[mapping] = webgpurays.transmission_word(mapping) != 0
+        return known
+
+    def ray_proxy_statics(self, device: Device, walked: Any) -> list[tuple[_Static, np.ndarray]]:
+        """The shapes under the walk's ``RayProxy`` nodes that are triangle meshes, each with what it is drawn with and its place in the world."""
+        found = []
+        for shape, shape_path in self._proxy_shapes.of(walked.ray_proxies):
+            try:
+                static = self.static_for(device, shape)
+            except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
+                log.exception('the shape %r could not be prepared for WebGPU', shape)
+                continue
+            if static is not None and static.kind == 'mesh' and static.skin is None and static.wave is None:
+                # The path's cached matrix, the same array until a transform above the shape is set.
+                found.append((static, shape_path.transformMatrix()))
+        return found
+
+    def traced_frame(self, device: Device, plan: '_Planned') -> webgpurayreflections.TracedFrame:
+        """What the reflections of the main view ``plan`` are traced with."""
+        irradiance, prefilter, _table, sampler = self.environment_probe(device)
+        assert self._zone_buffer is not None and self._light_store is not None
+        return webgpurayreflections.TracedFrame(
+            self.scene_rays(device), plan.frame_block, self._ray_mask, irradiance, prefilter, sampler, self._zone_buffer,
+            self._light_store.lights, self._frames, self._light_store.tiles, plan.view_lights.rows)
+
     def __call__(self, context: Any) -> bool:
         """Draw the context's frame; False where there was none to draw.
 
@@ -1037,8 +2315,16 @@ class WebGPUPass:
 
     def _begin_encoding(self) -> None:
         """Put the flags that say what the pass being encoded is where a frame starts, whatever the frame before did."""
-        self._hdr = self._scattering = self._gbuffering = self._moving = False
+        self._hdr = self._scattering = self._gbuffering = self._weighing = self._moving = False
+        self._prepassing = self._masking = self._selecting = self._over_prepass = False
+        self._depth_only = self._lit_gbuffer = self._writing_normals = self._back_facing = False
+        self._primed = 0
+        #: The shadow mask the colour passes being encoded read, None while none are.
+        self._mask_read: Optional[Texture] = None
+        #: The filtered sampled shadows the surfaces of the prepass read, None where the frame has none.
+        self._sampled_read: Optional[Texture] = None
         self._reading_depth = self._reading_backdrop = self._reading_scatter = self._reading_atlas = None
+        self._reading_back_faces = None
         self._shadow_slot = self._shadow_off_slot
 
     def draw_frame(self, context: Any, device: Device) -> bool:
@@ -1050,13 +2336,29 @@ class WebGPUPass:
             self._fit(device)
         self._layered = False
         self._begin_encoding()
+        self._traced = self.traced_shadows(context, device)
+        self._traced_figures = self._traced and self.traced_figures(context)
+        self._weathered = webgpuweather.enabled(context)
+        self._ray_mask = 0
+        # Lights are merged where there are lamps and no traced shadows: with them a pixel shades a selection, whose cost does not follow the number.
+        unmerged = self._traced or self.lamp_threshold(context) <= 0.0
+        self._quality.begin(context, device, None if self._temporal is None else self._temporal.driver, loading=self.unmade() > 0,
+                            without=({'emissiveMergeDistance'} if unmerged else set()) | (set() if self._levelled else {'levelDetail'}))
         planned = self.prepare(context)
+        # Read by the developer overlay.
+        context.renderStats = self.stats
+        self.stats.qualityRung = self._quality.rung
+        self.stats.renderScale = 1.0 if self._temporal is None else float(self._temporal.driver.plan.effective_scale)
         self.upload(device, planned)
-        self._used_groups = {}
+        if self._traced or (planned.stack or [planned])[0].traces_surfaces:
+            self.upload_rays(device, planned)
         frame = device.begin_frame()
+        self._quality.start(frame)
+        self.bin_lights(device, frame, planned)
+        self.begin_sight(device, frame, planned.stack or [planned])
         maps = self.shadow_maps(device, planned.shadows)
         cubes = self.shadow_cubes(device, planned.shadows)
-        self.layer_draw_counts = [len(layer_draws) for layer_draws in planned.layer_draws]
+        self.layer_draw_counts = [sum(len(each) if isinstance(each, _CasterRun) else 1 for each in layer_draws) for layer_draws in planned.layer_draws]
         self.shadow_passes_drawn = planned.layer_kept.count(False) if planned.layer_kept else len(planned.layer_draws)
         mapped = len(planned.shadows.layers) if planned.shadows is not None else 0
         stack = planned.stack or [planned]
@@ -1127,9 +2429,12 @@ class WebGPUPass:
             if chain is not None:
                 assert chain.scene is not None
                 target = chain.scene
+        prepassed = self.prepasses(device, stack)
+        self._drawn_into = (target, depth, scene is not None)
+        mask = self.encode_prepass(device, frame, stack[0], depth, maps, cubes) if prepassed else None
         first = True
         for plan in stack:
-            self._reading_backdrop = None
+            self._reading_backdrop = self._reading_back_faces = None
             self._reading_scatter = None
             self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
             rect = self.part_rect(plan, target)
@@ -1150,11 +2455,13 @@ class WebGPUPass:
                 finally:
                     self._scattering = False
                 self._reading_scatter = scattered
-            for step in plan.steps:
+            for index, step in enumerate(plan.steps):
                 if step.kind == 'backdrop':
-                    backdrop = self.backdrop_for(device, target.width, target.height)
+                    backdrop = self.backdrop_for(device, target.width, target.height, webgpuglass.backdrop_format(target.format))
                     backdrop.record(frame, target)
                     self._reading_backdrop = backdrop
+                    glass = plan.steps[index + 1].draws if index + 1 < len(plan.steps) else []
+                    self._reading_back_faces = self.encode_back_faces(device, frame, plan, glass, target, rect, maps, cubes)
                     continue
                 if step.kind == 'weighted':
                     targets = self.oit_targets(device, target.width, target.height)
@@ -1165,22 +2472,51 @@ class WebGPUPass:
                 else:
                     sampling = step.kind == 'sampled'
                     self._reading_depth = depth if sampling else None
+                    self._over_prepass = prepassed
+                    self._masking, self._mask_read, self._sampled_read = prepassed and self._traced, mask, self._sampled_prepass if prepassed else None
+                    self._selecting = prepassed and self._traced and plan.view_lights.selects
                     try:
+                        draws = _over_prepass(step.draws) if prepassed else step.draws
+                        lit = [each for each in draws if each.prepassed and each.kind == 'mesh'] if prepassed and first else []
+                        if lit:
+                            # The surfaces the prepass drew are drawn in a pass of their own, which writes the G-buffer; what is drawn
+                            # ahead of the last of them is in the pass before it and the rest, with what blends over them, after.
+                            last = max(index for index, each in enumerate(draws) if each.prepassed and each.kind == 'mesh')
+                            before = [each for each in draws[:last] if not (each.prepassed and each.kind == 'mesh')]
+                            after = [each for each in draws[last + 1:]]
+                        else:
+                            before, after = draws, []
                         with begin_pass(frame, target, depth, clear=stack[0].clear if first else None,
-                                        keep_depth=not first, rect=rect, depth_read_only=sampling) as encoder:
-                            self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
+                                        keep_depth=prepassed or not first, rect=rect, depth_read_only=sampling) as encoder:
+                            self.encode(device, encoder, before, plan.frame_slot, maps, cubes, backwards=prepassed)
+                        if lit:
+                            self.encode_lit_gbuffer(device, frame, plan, target, depth, lit, maps, cubes, rect, True)
+                            if after:
+                                with begin_pass(frame, target, depth, clear=None, keep_depth=True, rect=rect) as encoder:
+                                    self.encode(device, encoder, after, plan.frame_slot, maps, cubes, backwards=prepassed)
                     finally:
                         self._reading_depth = None
+                        self._masking, self._mask_read, self._sampled_read = False, None, None
+                        self._selecting = self._over_prepass = False
                 first = False
-        self._reading_backdrop = None
+        self._reading_backdrop = self._reading_back_faces = None
         self._reading_scatter = None
+        self.encode_sight(device, frame, stack, target, depth, maps, cubes)
         self._shadow_slot = self._shadow_off_slot
+        gbuffer = self.encode_gbuffer(device, frame, planned, depth, maps, cubes, prepassed=prepassed) if planned.screen_space else None
+        self.encode_water(device, frame, planned, target, depth, mask, None if gbuffer is None else gbuffer.surface, webgpuwater.options_of(context))
         corrected = None
-        if planned.screen_space:
-            gbuffer = self.encode_gbuffer(device, frame, planned, depth, maps, cubes)
+        if gbuffer is not None:
             corrected = self.encode_screen_space(context, device, frame, planned, target, depth, gbuffer)
         else:
-            self.release_screen_space()
+            self.release_screen_space(keep_gbuffer=prepassed)
+        unfogged = None
+        if planned.fog is not None:
+            unfogged = corrected if corrected is not None else target
+            corrected = self.encode_fog(device, frame, planned, unfogged, depth, maps, cubes)
+        elif self._fog is not None:
+            self._fog.release()
+            self._fog = None
         picks = self.pick_targets(device, target.width, target.height) if planned.pick_events and self._can_pick else None
         reading = None
         if picks is not None:
@@ -1202,19 +2538,27 @@ class WebGPUPass:
             reading = picks.copy_out(frame, [webgpupick.pick_point(event) for event in planned.pick_events])
         if chain is not None:
             shown = None
+            bright: Optional[Texture] = None
             if scene is not None:
                 assert self._temporal is not None
-                shown = self._temporal.resolve(frame, scene, corrected, self.encode_motion(device, frame, planned, depth, maps, cubes))
+                from OpenGLContext.passes.bloom import BloomPass
+                glow = (chain.bright, BloomPass.THRESHOLD) if planned.glow and chain.storage else None
+                shown = self._temporal.resolve(frame, scene, corrected, self.encode_motion(device, frame, planned, depth, maps, cubes), glow=glow)
+                bright = self._temporal.glowed if shown is not None else None
                 if self._skin is not None:
                     self.motion_buffers(device).keep(frame, self._skin)
             if self._temporal is not None:
                 self._temporal.stop_timing(frame)
             image = shown or corrected or (scene.color if scene is not None else chain.scene)
-            self.remember_frame(frame, planned, image)
-            self.encode_bloom(device, frame, chain, system.color, planned, image)
+            self.remember_frame(frame, planned, image, unfogged)
+            self.encode_bloom(device, frame, chain, system.color, planned, image, bright)
         self.encode_overlay(context, frame, system.color)
-        self._groups = self._used_groups
+        self.end_sight(frame, (planned.stack or [planned])[0])
+        if self._frames % GROUP_FRAMES == 0:
+            self.let_go_groups()
+        self._quality.stop(frame, 1.0 if self._temporal is None else self._temporal.driver.plan.effective_scale)
         device.submit(frame)
+        gcpacing.collect_between_frames()
         self.remember_shadows(planned)
         if reading is not None and picks is not None:
             self.queue_picks(context, reading, planned, picks.size)
@@ -1226,13 +2570,33 @@ class WebGPUPass:
         context.presentFrame()
         return True
 
+    def unmade(self) -> int:
+        """How many shapes, levels of detail and ray structures are still to be made."""
+        pending = 0 if self._scene_rays is None else self._scene_rays.scene.pending
+        return self._unbuilt + self._levels.warming + pending
+
+    def rays_settling(self) -> bool:
+        """Whether what the frame's rays meet is still being made: shapes the pass has not made, which the ray scene has not been given, or ray structures."""
+        rays = self._scene_rays
+        return rays is not None and bool(self.unmade() or rays.waiting)
+
     def ask_for_convergence(self, context: Any) -> None:
-        """Tell the context how many more frames a still camera wants for the history to converge, and ask for the next one if any."""
+        """Tell the context how many more frames a still camera wants for the history to converge, and how many shapes and ray structures are still to be made; ask for the next frame if either is more than 0."""
+        pending = 0 if self._scene_rays is None else self._scene_rays.scene.pending
+        preparing = getattr(context, 'notePreparing', None)
+        if preparing is not None:
+            preparing(self.unmade())
         wanted = self._temporal.converging() if self._temporal is not None else 0
+        if self._occlusion is not None:
+            wanted = max(wanted, self._occlusion.converging)
+        if self._reflections is not None:
+            wanted = max(wanted, self._reflections.converging)
+        if self._traced_bounce is not None:
+            wanted = max(wanted, self._traced_bounce.converging)
         note = getattr(context, 'noteConvergence', None)
         if note is not None:
             note(wanted)
-        if wanted > 0:
+        if wanted > 0 or pending > 0:
             trigger = getattr(context, 'triggerRedraw', None)
             if trigger is not None:
                 trigger(0)
@@ -1242,7 +2606,7 @@ class WebGPUPass:
         pending = planned.shadow_pending
         if pending is None:
             return
-        lit_by, made_of, plan, block, blocks, keys, maps, cubes = pending
+        lit_by, made_of, made, plan, block, blocks, keys, maps, cubes = pending
         memory = self._shadow_memory
         memory.shadowed()
         mapped = len(plan.layers)
@@ -1251,7 +2615,7 @@ class WebGPUPass:
         if plan.faces:
             memory.commit('cubes', cubes, keys[mapped:])
         memory.last = webgpushadow.KeptShadows(lit_by, made_of, plan, block, blocks, keys)
-        memory.casters = keys[0][0]
+        memory.casters = made
 
     @staticmethod
     def part_rect(plan: '_Planned', target: Texture) -> Optional[tuple[int, int, int, int]]:
@@ -1276,10 +2640,43 @@ class WebGPUPass:
         self._hdr = True
         self._reading_atlas = atlas.kept
         self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
-        for step in plan.steps:
-            with frame.render_pass(atlas.color, atlas.depth, clear=None, keep_depth=True) as encoder:
-                encoder.set_area(*plan.tile)
-                self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
+        traced, self._traced = self._traced, self._traced and renderoptions.env_flag_once('OPENGLCONTEXT_MIRROR_RAYS', True)
+        try:
+            for step in plan.steps:
+                draws = step.draws
+                # Where each fragment traces rays, the surfaces of the static store that are not masked have their depth written first, so
+                # that each pixel is shaded once, by the draw that shows.
+                primed = [each for each in draws if each.run_key is not None and not each.cutout] if self._traced else []
+                if primed:
+                    self._depth_only = True
+                    try:
+                        with frame.render_pass(None, atlas.depth, clear=None, keep_depth=True) as encoder:
+                            encoder.set_area(*plan.tile)
+                            self.encode(device, encoder, primed, plan.frame_slot, maps, cubes)
+                    finally:
+                        self._depth_only = False
+                    for each in primed:
+                        each.prepassed = True
+                    draws = _over_prepass(draws)
+                    # The surfaces the prepass drew are drawn in a pass of their own that does not write the depth; what is drawn ahead of the
+                    # last of them is in the pass before it, and the rest after.
+                    last = max(index for index, each in enumerate(draws) if each.prepassed)
+                    passes = [(1, [each for each in draws[:last] if not each.prepassed], False),
+                              (2, [each for each in draws if each.prepassed], True), (1, draws[last + 1:], False)]
+                else:
+                    passes = [(0, draws, False)]
+                for primed_state, those, read_only in passes:
+                    if not those:
+                        continue
+                    self._primed = primed_state
+                    try:
+                        with frame.render_pass(atlas.color, atlas.depth, clear=None, keep_depth=True, depth_read_only=read_only) as encoder:
+                            encoder.set_area(*plan.tile)
+                            self.encode(device, encoder, those, plan.frame_slot, maps, cubes)
+                    finally:
+                        self._primed = 0
+        finally:
+            self._traced = traced
         self._hdr = False
         self._reading_atlas = None
         self._shadow_slot = self._shadow_off_slot
@@ -1297,13 +2694,13 @@ class WebGPUPass:
 
     def encode_fill(self, device: Device, encoder: RenderPassEncoder, frame_slot: int) -> None:
         """Draw the fill colour of the frame block ``frame_slot`` and the far depth over the area the pass draws into."""
-        from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
+        from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
         color = HDR_FORMAT if self._hdr else COLOR_FORMAT
         key = ('fill', color)
         if key not in self._pipelines:
             self._pipelines[key] = device.create_pipeline(pipelines.description(
-                pipelines.OVERWRITE_DEPTH, shader=self.shader_source(), vertex_entry='depth_reset_vertex', fragment_entry='fill_fragment',
+                pipelines.OVERWRITE_DEPTH, program=self.lit_program(device, 'depth_reset_vertex', 'fill_fragment'),
                 bind_groups=(FRAME_GROUP,), color_format=color, depth_format=DEPTH_FORMAT))
         pipeline = self._pipelines[key]
         frames = self._frame_buffer
@@ -1311,7 +2708,7 @@ class WebGPUPass:
         encoder.set_pipeline(pipeline)
         encoder.set_bind_group(0, self.group_for(
             device, pipeline, 0, ('fill-frame', color),
-            lambda: [BufferBinding(0, frames, size=webgpuscene.FRAME_BYTES)], self._used_groups),
+            lambda: self.frame_bindings(frames)),
             offsets=(frame_slot * self._frame_stride,))
         encoder.draw(3)
 
@@ -1321,7 +2718,7 @@ class WebGPUPass:
         key = ('depth-reset', depth.format)
         if key not in self._pipelines:
             self._pipelines[key] = device.create_pipeline(pipelines.description(
-                pipelines.OVERWRITE_DEPTH, shader=self.shader_source(), vertex_entry='depth_reset_vertex', fragment_entry=None, color_format=None,
+                pipelines.OVERWRITE_DEPTH, program=self.lit_program(device, 'depth_reset_vertex'), color_format=None,
                 depth_format=depth.format))
         with begin_pass(frame, None, depth, keep_depth=True, rect=rect) as encoder:
             encoder.set_pipeline(self._pipelines[key])
@@ -1338,14 +2735,42 @@ class WebGPUPass:
         """The scatter buffer ``draw`` reads: the frame's for an opaque or glass draw of a colour pass, an empty one for the rest.
 
         The blended draws, the pick draws and the scatter pass itself read none, as the GL pass binds the buffer only
-        while it draws the opaque and transmissive shapes.
+        while it draws the opaque and transmissive shapes.  Glass that measures its thickness (:func:`~OpenGLContext.passes.webgpuglass.measures`)
+        reads the back faces of the frame's glass in its place.
         """
-        if self._reading_scatter is not None and not draw.blended and not draw.pick and not self._scattering:
+        if self._scattering or self._back_facing:
+            pass
+        elif webgpuglass.measures(draw):
+            # The binding holds back faces for such a draw, the empty buffer where there are none to read.
+            if self._reading_back_faces is not None:
+                return self._reading_back_faces.color
+        elif self._reading_scatter is not None and not draw.blended and not draw.pick:
             return self._reading_scatter.color
         if self._no_scatter is None:
             self._no_scatter = webgpuscatter.empty_buffer(device)
             self._groups.clear()
         return self._no_scatter
+
+    def encode_back_faces(self, device: Device, frame: Frame, plan: '_Planned', glass: Sequence[_Draw], target: Texture,
+                          rect: Optional[tuple[int, int, int, int]], maps: Texture, cubes: Texture) -> Optional[webgpuglass.BackFaces]:
+        """Draw the back faces of the draws of ``glass`` into the back faces of ``target``'s size, within ``rect``; the back faces drawn into, or None.
+
+        None where none of the draws has back faces to measure (:func:`~OpenGLContext.passes.webgpuglass.back_face_draws`) or the device cannot
+        render to the target's format, and the glass then keeps its declared thickness.
+        """
+        drawn = webgpuglass.back_face_draws(glass)
+        if not drawn or not self._scatter_fits:
+            return None
+        if self._back_faces is None or self._back_faces.size != (target.width, target.height):
+            self._back_faces = webgpuglass.BackFaces(device, target.width, target.height)
+            self._groups.clear()
+        self._back_facing = True
+        try:
+            with begin_pass(frame, self._back_faces.color, self._back_faces.depth, clear=webgpuglass.BackFaces.CLEAR, rect=rect) as encoder:
+                self.encode(device, encoder, drawn, plan.frame_slot, maps, cubes)
+        finally:
+            self._back_facing = False
+        return self._back_faces
 
     def pick_targets(self, device: Device, width: int, height: int) -> webgpupick.Targets:
         """The pick target for a frame of this size, made again when it changes."""
@@ -1471,6 +2896,11 @@ class WebGPUPass:
             self.deliver_batch(batch._replace(read=webgpupick.PickRead(None, [False] * len(batch.events))))
 
 
+    @property
+    def quality_ladder(self) -> webgpuquality.QualityPacer:
+        """The quality ladder of the pass (``qualityLadder``), whose ``target_milliseconds`` an application may set."""
+        return self._quality
+
     def note(self, key: str, message: str, level: int = logging.INFO) -> None:
         """Say once that something the scene asks for is not drawn."""
         if key not in self._noted:
@@ -1516,6 +2946,7 @@ class WebGPUPass:
         quality.use(*quality.chosen(context))
         nodes = self._nodes = scene.renderedChildren() if scene is not None else context.renderedChildren()
         walked = self._scene_walk.walked(nodes)
+        self.bind_nodes()
         self.stats.reset()
         self._states.reset()
         self._zone_states.reset()
@@ -1525,6 +2956,12 @@ class WebGPUPass:
         self._picking = bool(context.getPickEvents())
         window = context.windowsystem.drawableSize()
         parts = webgpuparts.frame_parts(context, walked, self._part_state, window)
+        self._water_traced = parts is None and self.traced_water(context, device)
+        self._mirrors_traced = (parts is None and self.traced_reflections(context, device)
+                                and self._screen_space_reason is None and self._reflections_reason is None)
+        if not webgpuwater.supported(device) and renderoptions.flag(
+                context, 'rayTracedWater', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_WATER', False)):
+            self.note('ray-water', 'rayTracedWater is off: %s traces no rays over a table of textures' % (device.description,))
         bound = None
         if parts is None:
             # A frame of one part draws the generated textures before its camera is bound, from the one the last frame left.
@@ -1535,7 +2972,8 @@ class WebGPUPass:
             walked, bound = self.stage_stack(context, scene, walked, parts, window)
         self.upload_waiting_lights()
         generated = self.plan_generated(context, scene, walked, parts)
-        captures = self.plan_zone_captures(context, scene, walked) + generated
+        zone_captures = self.plan_zone_captures(context, scene, walked)
+        captures = zone_captures + generated
         if parts is None:
             navigation = self.bind_cameras(context, scene, walked)
             walked = self.level_walk(walked, None, window)
@@ -1547,6 +2985,7 @@ class WebGPUPass:
             planned = self.prepare_part(context, scene, walked, None, navigation, window)
             self.shade_mirror_views(planned, mirror_views)
             self.shade_mirror_views(planned, [each for each in generated if each.of_frame])
+            self.shade_mirror_views(planned, zone_captures)
             captures = captures + mirror_views
         else:
             if self.temporal_wanted(context):
@@ -1558,6 +2997,7 @@ class WebGPUPass:
             planned = self.prepare_stack(context, scene, walked, parts, window, bound)
             self.shade_mirror_views(planned, self._stack_mirrors)
             self.shade_mirror_views(planned, [each for each in generated if each.of_frame])
+            self.shade_mirror_views(planned, zone_captures)
             captures = captures + self._stack_mirrors
         planned.generated_plans = captures
         planned.pick_events = self.pick_events(context)
@@ -1569,6 +3009,17 @@ class WebGPUPass:
                 paths.extend(found)
             planned.pick_paths = paths
         return planned
+
+    def bind_nodes(self) -> None:
+        """Bind the nodes of the scene that are bound to the context that draws them (a TimeSensor that polls the clock, a KeySensor) once each, where the walk was made again."""
+        found = self._scene_walk.generation
+        if found == self._bound_at:
+            return
+        self._bound_at = found
+        for node in self._scene_walk.bindable:
+            if node not in self._bound:
+                self._bound.add(node)
+                node.bind(self.context)
 
     def plan_generated(self, context: Any, scene: Any, walked: Any, parts: Optional[list[webgpuparts.Part]] = None) -> list['_Planned']:
         """The plans of the generated textures the last frame asked for: six faces of a cube, or a picture, each.
@@ -1727,7 +3178,15 @@ class WebGPUPass:
             viewers.append(lod.viewer_for(platform, model_view, projection))
         if len(self._levelled) != len(walked.levelled) or any(a is not b for a, b in zip(self._levelled, walked.levelled, strict=True)):
             self._levelled, self._level_generation = list(walked.levelled), self._level_generation + 1
-        if not self._levels.choose(walked.levelled, viewers, self._level_generation):
+            self._level_nodes = frozenset(path[-1] for path in self._levelled)
+            self._level_stamp.forget()
+            for path in self._levelled:
+                self._level_stamp.watch_path(path)
+        self._levels.warm = self._loading
+        scale = 1.0 if self._temporal is None else float(self._temporal.driver.plan.effective_scale)
+        scale *= self._quality.measure(self.context, 'levelDetail', 1.0)
+        viewers = [lod.at_scale(viewer, scale) for viewer in viewers]
+        if not self._levels.choose(walked.levelled, viewers, self._level_generation, ready=not self._unbuilt, motion=self._level_stamp.count):
             return walked
         return self._scene_walk.walked(self._nodes)
 
@@ -1820,6 +3279,25 @@ class WebGPUPass:
                 scope.enter_context(webgpuparts.camera_context(part, window))
             return self._prepare_part(context, scene, walked, part, navigation, window, platform, shadows, reads_shadows)
 
+    def lamp_facts(self, lamps: list, slots: dict[int, int]) -> _LampFacts:
+        """The facts of ``lamps`` that no camera moves (:class:`_LampFacts`), made again where the lamp table made its rows again or a light's field was set."""
+        key = (self._lamp_table.epoch, webgpushadow.lights_generation())
+        held = self._lamp_facts
+        if held is not None and held.key == key:
+            return held
+        limit = webgpulights.SCOPED_LIGHTS
+        slot_lights: list[Any] = [None] * limit
+        for lamp, slot in slots.items():
+            if slot < limit:
+                slot_lights[slot] = lamps[lamp][0]
+        scoped = tuple((slots[slot], ancestors) for slot, ancestors in lightscope.scoped_lights([path for _node, path, _matrix in lamps])
+                       if slots.get(slot, limit) < limit)
+        casting_at = tuple(at for at, (node, _path, _matrix) in enumerate(lamps) if getattr(node, 'shadows', True))
+        casting = tuple(lamps[at][0] for at in casting_at)
+        resolution = shadowmath.per_light_shadow_resolution(list(casting), webgpushadow.DEFAULT_RESOLUTION)
+        held = self._lamp_facts = _LampFacts(key, webgpurayshadows.casting_mask(lamps, slots), scoped, tuple(slot_lights), casting, resolution, casting_at)
+        return held
+
     def _prepare_part(self, context: Any, scene: Any, walked: Any, part: Optional[webgpuparts.Part], navigation: Any,
                       window: tuple[int, int], platform: Any, shadows: bool, reads_shadows: bool) -> '_Planned':
         device = self._device
@@ -1829,6 +3307,9 @@ class WebGPUPass:
         size = window if part is None else (part.rect[2], part.rect[3])
         self._part_size = (int(size[0]), int(size[1]))
         shown = tonemapping.display(context, scene)
+        # A glTF scene whose lights are in absolute units has a metered exposure, which the lit surfaces are scaled by; the sky
+        # applies it itself (HDRBackground._effective_exposure).
+        lit_exposure = shown.exposure * float(getattr(context, 'gltf_exposure', 1.0))
         chosen = renderoptions.choice(context, 'lighting', renderoptions.default_lighting())
         lighting.use(chosen)
         x3d_lit = lighting.scene_x3d_lit(scene, chosen)
@@ -1837,34 +3318,34 @@ class WebGPUPass:
         if part is not None and part.view.style.wireframe:
             self._wire = 'line'
         ambient = webgpuscene.scene_ambient(context, x3d_lit)
-        lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), model_view))
-                 for node, path in walked.lights][:webgpuscene.MAX_LIGHTS]
-        headlight = (webgpuscene.has_headlight(len(lamps), x3d_lit, navigation)
-                     and len(lamps) < webgpuscene.MAX_LIGHTS)
-        slots: dict[int, int] = {}
-        lights = webgpuscene.light_records(lamps, headlight, slots)
+        lamps = [(node, path, None) for node, path in walked.lights]
+        headlight = webgpuscene.has_headlight(len(lamps), x3d_lit, navigation, renderoptions.choice(context, 'headlight', 'auto'))
+        lights, slots = self._lamp_table.rows(walked.lights, headlight, model_view)
+        shadowing = renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True))
+        facts = self.lamp_facts(lamps, slots)
+        dedicated = facts.dedicated
+        if self._traced:
+            webgpurayshadows.mark_sampled(lamps, slots, lights, dedicated)
+        if self._main_part and shadowing:
+            self._ray_mask = dedicated
         # A light whose ``global`` is false lights only the descendants of its parent: each draw is told the lights it is outside.
         projector_block, projector_scopes = self.projectors(device, walked)
-        self._scopes = lightscope.ScopeMasks(tuple(
-            (slots[slot], ancestors)
-            for slot, ancestors in lightscope.scoped_lights([path for _node, path, _matrix in lamps]) if slot in slots
-        ) + projector_scopes)
+        self._scopes = lightscope.ScopeMasks(facts.scoped + projector_scopes)
         sky = self.environment(context, shown.document, bool(lamps), model_view, walked)
         self._environment_scope = self.environment_scopes(walked)
-        glow = renderoptions.flag(context, 'bloom', renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False))
+        glow = renderoptions.flag(context, 'bloom', renderoptions.env_flag_once('OPENGLCONTEXT_BLOOM', False))
         main, self._main_part = self._main_part, False
         fog = webgpuscene.fog_parameters(binding.current_path([p for _n, p in walked.fogs]))
         fill = None if part is None or not (part.layer is None or part.layer.bottom) else part.view.style.clear_colour()
         sky_draws = [] if fill is not None else self.background_draws(device, walked, model_view, shown.exposure)
 
         self._flip_winding = part is not None and part.clip == 'flipped'
-        slot_lights: list[Any] = [None] * webgpuscene.MAX_LIGHTS
-        for lamp, slot in slots.items():
-            slot_lights[slot] = lamps[lamp][0]
+        slot_lights = facts.slot_lights
         self._sources = self.local_sources(walked)
         self._zones.view(model_view, slot_lights)
         if not self._capturing:
             self._hidden = self._zones.hidden_at(self._zones.camera_point()) if self._zones else frozenset()
+        self._view_planes = webgpustore.frustum_planes(model_view, projection)
         draws = self.shape_draws(device, walked.shapes, model_view)
         crowd_draws, crowd_casters, crowd_shapes, crowd_used = self._crowd_draws, self._crowd_casters, self._crowd_shapes, self._crowd_used
         for layer, path in walked.layers:
@@ -1880,6 +3361,7 @@ class WebGPUPass:
         resolved_at: Optional[tuple[int, int]] = None
         clip_projection = projection
         if main and not self._capturing:
+            self.note_camera_cut(context, platform)
             resolved_at = self.begin_temporal(context, scene, platform, projection, model_view, window)
             if resolved_at is not None:
                 assert self._temporal is not None
@@ -1887,22 +3369,54 @@ class WebGPUPass:
                 self._temporal.end()
         options = self.screen_space_options(context) if main and not self._capturing else (False, False, False)
         screen_space = any(options)
-        bloom = self._capture_hdr or glow or resolved_at is not None or screen_space
+        emitted = self.emissive_lights(context, draws, crowd_draws)
+        if emitted is not None:
+            apart = self._quality.measure(context, 'emissiveMergeDistance', 0.0)
+            if apart > 0.0:
+                emitted = emitted.merged_beyond(np.linalg.inv(np.asarray(model_view, dtype=np.float64))[3, :3], apart)
+        emitted_rows = None if emitted is None else emitted.rows(model_view, sampled=self._traced)
+        fogged = None
+        if main and not self._capturing and webgpufog.supported(device):
+            fogged = webgpufog.plan_for(context, device, walked, lights, headlight, self._ray_mask, lit_exposure, model_view, projection, clip_projection,
+                                        more=emitted_rows, sky=webgpufog.sky_for(self._lit_by, walked), rays=self._traced,
+                                        halos=self._quality.number(context, 'volumetricFogHaloLights', fogvolume.HALO_LIGHTS))
+        if fogged is not None:
+            fog = webgpufog.NO_FOG
+        shades_water = main and not self._capturing and self._water_traced and any(webgpuwater.eligible(each) for each in draws)
+        bloom = self._capture_hdr or glow or resolved_at is not None or screen_space or fogged is not None or shades_water
         target_size = window if resolved_at is None else resolved_at
+        frame_clip = (webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped'
+                      else webgpuscene.webgpu_clip(clip_projection))
+        frame_view = (0.0, 0.0, 0.0, 0.0) if part is None else webgpuparts.area_of(part, window[1])
         frame_block = webgpuscene.pack_frame(
-            webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(clip_projection),
-            lights, ambient, shown.exposure,
+            frame_clip,
+            lights, ambient, lit_exposure,
             tonemapping.operator_code(shown.operator),
             tonemapping.color_space_code(shown.color_space) != 0,
             document=shown.document, fog=fog, viewport=size,
             ibl=sky[0], eye_to_world=sky[1], hdr=bloom, x3d=webgpuscene.x3d_shading(shaded, shown.color_space),
-            projectors=projector_block, view=(0.0, 0.0, 0.0, 0.0) if part is None else webgpuparts.area_of(part, window[1]),
-            target=target_size, fill=fill or (0.0, 0.0, 0.0, 0.0), lod_bias=0.0 if resolved_at is None else self._temporal_bias())
+            projectors=projector_block, view=frame_view,
+            target=target_size, fill=fill or (0.0, 0.0, 0.0, 0.0), lod_bias=0.0 if resolved_at is None else self._temporal_bias(),
+            more_lights=0 if emitted is None else len(emitted), weather=self.weather_block(walked))
+        view_lights = webgpulights.view_lights(
+            lights, frame_clip, webgpuscene.frame_area(frame_view, target_size),
+            more=emitted_rows, select_from=int(renderoptions.number(context, 'sampleLightsFrom', renderoptions.env_number_once(
+                'OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', webgpulights.SELECT_FROM))),
+            on_device=webgpulightbin.supported(device))
         opaque: list[_Draw] = []
         glass: list[_Draw] = []
         blended: list[_Draw] = []
         casters: list[_Draw] = []
+        water: list[_Draw] = []
         for each in draws:
+            if each.shadow_only:
+                if each.caster:
+                    casters.append(each)
+                continue
+            if shades_water and webgpuwater.eligible(each):
+                # Water that is shaded by ray query lets the light through to what is under it, and casts no shadow.
+                water.append(each)
+                continue
             if each.glass:
                 glass.append(each)
             elif each.blended:
@@ -1914,34 +3428,57 @@ class WebGPUPass:
         # Glass is drawn farthest first by where its origin is, ahead of the blended draws.
         glass.sort(key=_origin_depth)
         blended.sort(key=lambda d: d.depth)
-        opaque = crowd_draws + self.collapse(device, opaque, crowd_used)
+        stored, stored_runs = self._stored, self._stored_runs
+        planned_stored_casters = self.stored_casters(stored)
+        opaque = crowd_draws + self.collapse(device, opaque, crowd_used + len(stored)) + stored_runs
+        if not self._node_shapes:
+            self._swarm_hold.clear()
         node_frame = None if not self._node_shapes else webgpunodes.NodeFrame(
             device, np.asarray(model_view, dtype=np.float64), np.asarray(projection, dtype=np.float64),
             webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(clip_projection),
-            shown.exposure, tonemapping.operator_code(shown.operator), tonemapping.color_space_code(shown.color_space) != 0,
+            lit_exposure, tonemapping.operator_code(shown.operator), tonemapping.color_space_code(shown.color_space) != 0,
             shown.document,
             fog if binding.current_path([p for _n, p in walked.fogs]) is not None else instancedgl.DEFAULT_FOG,
-            size if resolved_at is None else resolved_at, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=lights,
+            size if resolved_at is None else resolved_at, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=webgpulights.strongest_rows(lights, webgpuscene.LAYER_LIGHTS),
             window_height=target_size[1],
             origin=(0, 0) if part is None else (int(part.rect[0]), int(part.rect[1])), scopes=self._scopes, clips=self._clips, view=None if part is None else part.view,
-            fog_bound=binding.current_path([p for _n, p in walked.fogs]) is not None)
+            fog_bound=binding.current_path([p for _n, p in walked.fogs]) is not None, weather=self._weathered,
+            sky_light=webgpuibl.mean_radiance(None if self._lit_by is None else self._lit_by.source))
         layered = self.node_draws(device, node_frame) if node_frame is not None else []
         solid = sky_draws + opaque + [each for each in layered if not each.blended]
         blended.extend(each for each in layered if each.blended)
         blended.sort(key=lambda d: d.depth)
         planned = _Planned(solid + glass + blended, frame_block)
+        if node_frame is not None:
+            node_frame.lighting = self._lighting_of(planned)
+        planned.view_lights = view_lights
         planned.steps = self.plan_steps(solid, glass, blended)
         planned.part = part
         planned.fill = fill is not None
+        planned.clear = self.solid_background(walked, planned.clear, shown, bloom)
         planned.model_view = model_view
         planned.projection = projection
-        planned.draws_of_shapes = draws
-        planned.casters = casters
+        planned.draws_of_shapes = [each for each in draws if not each.shadow_only]
+        planned.stored = stored
+        planned.stored_walk = self._stored_snapshot
+        planned.ray_proxies = self.ray_proxy_statics(device, walked) if walked.ray_proxies else []
+        planned.stored_by_shape = self._frame_entries[1] if self._frame_entries is not None else {}
+        planned.loose_casters = casters
+        planned.stored_casters = planned_stored_casters
         planned.crowd_casters = crowd_casters
+        planned.crowd_draws = crowd_draws
+        planned.traced_reflections = options[1] and self.traced_reflections(context, device)
+        planned.water_draws = sorted(water, key=lambda d: -d.depth)
+        planned.traced_occlusion = options[0] and self.traced_occlusion(context, device)
+        planned.traced_gi = options[2] and self.traced_gi(context, device)
         planned.crowd_shapes = crowd_shapes
         planned.node_frame = node_frame
         planned.node_casters = [(drawer, path) for shape, path, node in self._node_shapes
                                 if (drawer := self.drawer_of(device, node)) is not None and drawer.casts and shadowmath.casts_shadow(shape)]
+        if self._traced:
+            # What a layer node stands for in the ray scene is met by the rays of the surfaces, and is not drawn into the maps.
+            planned.proxy_casters = [each for each in planned.node_casters if each[0].ray_proxies(each[1]) is not None]
+            planned.node_casters = [each for each in planned.node_casters if each not in planned.proxy_casters]
         #: The layer nodes among them that are not the geometry of a shape: the shapes' casters are in the walk's own list.
         planned.layer_casters = [(node, path) for shape, path, node in self._node_shapes
                                  if shape is node and any(drawer.node is node for drawer, _path in planned.node_casters)]
@@ -1953,7 +3490,7 @@ class WebGPUPass:
             self.note('scatter', 'the device cannot render to %s: materials that scatter light beneath their surface are drawn without it'
                       % (webgpuscatter.COLOR_FORMAT.value,), logging.WARNING)
             planned.scatter_draws = []
-        self.stats.shapes += len(draws) + len(crowd_shapes)
+        self.stats.shapes += len(draws) + len(crowd_shapes) + len(stored)
         self.stats.opaque += len(opaque)
         self.stats.transparent += len(blended)
         self.stats.draws += len(opaque) + len(glass) + len(blended)
@@ -1962,7 +3499,8 @@ class WebGPUPass:
         planned.screen_space = screen_space
         planned.screen_space_options = options
         planned.clip_projection = clip_projection
-        if screen_space:
+        planned.fog = fogged
+        if screen_space or (main and self._traced and not self._capturing):
             planned.gbuffer_draws = [each for each in opaque if each.kind == 'mesh' and each.wire is None]
             planned.gbuffer_draws += [each for each in layered if each.kind == 'node' and each.node.gbuffer and not each.blended]
         planned.scene_size = resolved_at
@@ -2004,7 +3542,8 @@ class WebGPUPass:
             poses.extend(group.movers.poses)
             worlds.append(group.movers.worlds)
         found = self._shape_motion.step(tokens, np.concatenate(worlds), model_view, projection, poses)
-        if not found.rows or found.camera is None:
+        runs = [each for each in planned.draws if each.dynamic]
+        if found.camera is None or not (found.rows or runs):
             return
         place = 0
         for row in found.rows:
@@ -2014,31 +3553,50 @@ class WebGPUPass:
             made = _Draw(draw.mesh, draw.block, draw.resources, draw.cull, draw.front_face, False, draw.depth,
                          kind='mesh', mapping=draw.mapping, extras=draw.extras)
             made.skin, made.features, made.first_instance, made.wire = draw.skin, draw.features, place, draw.wire
+            made.token, made.discards = draw.token, draw.discards
             planned.motion_draws.append(made)
             place += 1
         first = len(singles)
+        # What each group's instances had a frame ago is worked out for all of them together: one product and one conversion.
+        before = np.ascontiguousarray(np.matmul(found.then, np.asarray(found.camera, dtype=np.float64)), dtype=np.float32) if groups else None
         for group in groups:
             assert group.movers is not None
             end = first + len(group.movers.tokens)
             if found.changed[first:end].any():
-                planned.motion_draws.append(self.instanced_motion_draw(group, found.then[first:end], found.camera))
+                assert before is not None
+                planned.motion_draws.append(self.instanced_motion_draw(
+                    group, found.then[first:end], found.camera, before[first:end].tobytes() if group.movers.placements is None else None))
             first = end
+        for run in runs:
+            planned.motion_draws.append(self.stored_motion_draw(run, found.camera))
         planned.motion_table = webgpumotion.table(webgpuscene.webgpu_clip(projection), webgpuscene.webgpu_clip(found.projection),
                                                   found.model_views[:place])
 
+    def stored_motion_draw(self, run: _Draw, camera: np.ndarray) -> _Draw:
+        """The motion pass's draw of the run ``run`` of shapes that moved lately: its records and indirect records are the colour pass's, and each
+        instance has the model-view it had a frame ago, with ``camera`` the model-view of the camera of that frame."""
+        assert run.members is not None
+        slots = self._stored_slots[np.asarray(run.members, dtype=np.intp)]
+        made = run.again()
+        made.source, made.prepassed, made.dynamic = run, False, False
+        made.before = webgpuscene.matrix_bytes(np.matmul(self._store.before(slots), np.asarray(camera, dtype=np.float64)))
+        return made
+
     @staticmethod
-    def instanced_motion_draw(group: _Draw, then: np.ndarray, camera: np.ndarray) -> _Draw:
+    def instanced_motion_draw(group: _Draw, then: np.ndarray, camera: np.ndarray, before: Optional[bytes] = None) -> _Draw:
         """The motion pass's draw of the instanced draw ``group``: its records are the ones the colour pass reads, and each instance has the model-view it had a frame ago.
 
-        ``then`` is the world transform each shape ``group`` stands for had a frame ago and ``camera`` the model-view of that frame.
+        ``then`` is the world transform each shape ``group`` stands for had a frame ago and ``camera`` the model-view of that frame.  ``before`` is
+        the model-views as the records are, where the caller has worked them out with those of other groups.
         """
         assert group.movers is not None
         made = _Draw(group.mesh, b'', group.resources, group.cull, group.front_face, False, group.depth,
                      kind='mesh', mapping=group.mapping, extras=group.extras)
         made.instanced, made.instances = True, group.instances
         made.skin, made.features = group.skin, group.features
+        made.token, made.discards = group.token, group.discards
         made.source = group
-        made.before = webgpumotion.instance_bytes(group.movers, then, camera)
+        made.before = before if before is not None else webgpumotion.instance_bytes(group.movers, then, camera)
         return made
 
     def pose_stamp(self, skin: Any) -> object:
@@ -2055,15 +3613,26 @@ class WebGPUPass:
 
         An option the device cannot apply says why once and is drawn as off.
         """
-        wanted = (renderoptions.option_choice(context, 'ambientOcclusion') != 'off',
-                  renderoptions.option_flag(context, 'screenSpaceReflections'),
-                  renderoptions.option_flag(context, 'screenSpaceGI'))
-        reasons = (self._screen_space_reason, self._screen_space_reason or self._reflections_reason, self._screen_space_reason)
+        device = self._device
+        assert device is not None
+        wanted = (renderoptions.option_choice(context, 'ambientOcclusion') != 'off' or self.traced_occlusion(context, device),
+                  renderoptions.option_flag(context, 'screenSpaceReflections') or self.traced_reflections(context, device),
+                  renderoptions.option_flag(context, 'screenSpaceGI') or self.traced_gi(context, device))
+        reasons = (self._screen_space_reason, self._screen_space_reason or self._reflections_reason,
+                   self._screen_space_reason or (self._reflections_reason if self.traced_gi(context, device) else None))
         names = (('ambient-occlusion', 'ambientOcclusion'), ('screen-space-reflections', 'screenSpaceReflections'),
                  ('screen-space-gi', 'screenSpaceGI'))
         for on, reason, (key, name) in zip(wanted, reasons, names):
             if on and reason is not None:
                 self.note(key, '%s is off: %s' % (name, reason))
+        if not webgpurayreflections.supported(device) and renderoptions.flag(
+                context, 'rayTracedReflections', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_REFLECTIONS', False)):
+            self.note('ray-reflections', 'rayTracedReflections is off: %s traces no rays over a table of textures' % (device.description,))
+        if renderoptions.option_flag(context, 'rayTracedGI') and not webgpurayreflections.supported(device):
+            self.note('ray-gi', 'rayTracedGI is off: %s traces no rays over a table of textures' % (device.description,))
+        if not device.ray_queries and renderoptions.flag(
+                context, 'rayTracedOcclusion', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_OCCLUSION', False)):
+            self.note('ray-occlusion', 'rayTracedOcclusion is off: %s traces no rays' % (device.description,))
         occlusion, reflections, bounce = (on and reason is None for on, reason in zip(wanted, reasons))
         return occlusion, reflections, bounce
 
@@ -2071,6 +3640,21 @@ class WebGPUPass:
     def temporal_wanted(context: Any) -> bool:
         """Whether the definition asks for ``temporalAA``."""
         return renderoptions.option_choice(context, 'temporalAA') in ('taa', 'taau')
+
+    def note_camera_cut(self, context: Any, platform: Any) -> None:
+        """Give up what the frames before left the screen-space passes and the water when the camera was cut (``ViewPlatform.cut``).
+
+        Their histories were drawn from another view; they are made again from this frame.
+        """
+        if platform is None:
+            platform = getattr(context, 'getViewPlatform', lambda: None)()
+        cuts = int(getattr(platform, 'cuts', 0))
+        seen, self._cuts_seen = self._cuts_seen, cuts
+        if seen is None or seen == cuts:
+            return
+        self.release_screen_space(keep_gbuffer=True)
+        if self._water is not None:
+            self._water.reset()
 
     def begin_temporal(self, context: Any, scene: Any, platform: Any, projection: np.ndarray, model_view: np.ndarray,
                        window: tuple[int, int]) -> Optional[tuple[int, int]]:
@@ -2084,6 +3668,7 @@ class WebGPUPass:
             if not self.temporal_wanted(context):
                 return None
             self._temporal = webgputemporal.WebGPUTemporal(device, self.note)
+            self._temporal.readable = self.keeps_targets
         if self._picking:
             if self.temporal_wanted(context):
                 self.note('temporal-picks', 'a frame with pointer events is drawn without temporalAA')
@@ -2120,7 +3705,9 @@ class WebGPUPass:
         """The draws of the frame's layer nodes (terrain, vegetation, ...), each made by its renderer."""
         made: list[_Draw] = []
         self._layered = True
-        for _shape, path, node in self._node_shapes:
+        clips = frame.clips
+        scope = clips.reaching if clips else None
+        for _shape, path, node in self._swarm_hold.gather(swarms_of(self, changes=self._changes), self._node_shapes, scope):
             drawer = self.drawer_of(device, node)
             if drawer is None:
                 continue
@@ -2158,7 +3745,7 @@ class WebGPUPass:
         fogs = localfog.local_fogs(walked.local_fogs)
         self._clips = self._clips.following(walked.clip_planes)
         grid = lightgrid.bound_grid(walked.light_grids)
-        if self._zones.place(walked.zones) and self._zone_layers is not None:
+        if self._zones.place(walked.zones, self._zone_stamp) and self._zone_layers is not None:
             self._zone_layers.keep(self._zones.zones)
         if not fogs and not self._clips and grid is None and not self._zones.active and not self._reading_lookups:
             return None
@@ -2211,6 +3798,22 @@ class WebGPUPass:
     def projector_texture(self, device: Device) -> Texture:
         """The array of the projectors' pictures, or a one-texel stand-in while no projector has cast."""
         return self._projector_images if self._projector_images is not None else self.white_array(device)
+
+    def _lighting_of(self, planned: _Planned) -> Callable[[], Optional[tuple[bytes, Buffer, Buffer]]]:
+        """:attr:`~OpenGLContext.passes.webgpunodes.NodeFrame.lighting` for the view ``planned``.
+
+        The plan holds the frame it is asked through, so the answer refers to the plan weakly: a frame's plan is freed
+        when the frame is done, with nothing left for the garbage collector.
+        """
+        held = weakref.ref(planned)
+
+        def lighting() -> Optional[tuple[bytes, Buffer, Buffer]]:
+            plan, store = held(), self._light_store
+            if plan is None or store is None:
+                return None
+            return plan.frame_block, store.lights, store.tiles
+
+        return lighting
 
     def plan_steps(self, solid: list[_Draw], glass: list[_Draw], blended: list[_Draw]) -> list[_Step]:
         """The colour passes that draw a frame: ``solid`` first, then the glass, then the blended draws.
@@ -2289,7 +3892,8 @@ class WebGPUPass:
             if draw.kind != 'mesh':
                 # Lines and points: the id goes in the block, since a point's instance index is its place in the set.
                 ident = offset + len(paths) if draw.pickable else webgpupick.NOTHING
-                made = _Draw(draw.mesh, webgpuscene.with_pick_id(draw.block, ident), None, 'none', 'ccw', False,
+                block = draw.block if draw.square_tail is None else draw.block[:-len(draw.square_tail)] + draw.square_tail
+                made = _Draw(draw.mesh, webgpuscene.with_pick_id(block, ident), None, 'none', 'ccw', False,
                              draw.depth, kind=draw.kind)
                 made.pick = True
                 picks.append(made)
@@ -2326,16 +3930,30 @@ class WebGPUPass:
         if not renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)):
             memory.unshadowed()
             return
-        casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
-        if not casting or not (planned.casters or planned.node_casters or planned.crowd_casters):
+        planned.map_casters, planned.map_crowd_casters = planned.loose_casters + planned.stored_casters, planned.crowd_casters
+        stored_cast = planned.stored_casters
+        loose_cast = planned.loose_casters
+        if self._traced:
+            # Surfaces trace the casters rays meet, and read maps of the rest; no layer node's draw samples a map.  The shapes the
+            # static store holds are triangles where their arrays put them, which rays meet unless they say they are not in the ray scene.
+            loose_cast = [draw for draw in planned.loose_casters if not _rays_meet(draw) and not draw.proxied]
+            stored_cast = self.stored_map_casters(planned.stored_casters, self._traced_figures)
+            planned.map_casters = loose_cast + stored_cast
+            planned.map_crowd_casters = [batch for batch in planned.crowd_casters if batch.skin is not None]
+        planned.cast_figures = self.cast_figures(stored_cast)
+        planned.cast_others = loose_cast + planned.cast_figures.others
+        facts = self._lamp_facts
+        assert facts is not None, 'the lamps are asked of before the shadows are planned'
+        casting = facts.casting
+        if not casting or not (planned.map_casters or planned.node_casters or planned.map_crowd_casters):
             memory.unshadowed()
             return
-        resolution = shadowmath.per_light_shadow_resolution(casting, webgpushadow.DEFAULT_RESOLUTION)
+        resolution = facts.resolution
         cascades = self.shadow_cascades(context)
         soft = renderoptions.flag(context, 'shadowsSoft', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS_SOFT', False))
         distance = renderoptions.number(context, 'shadowDistance', 0.0)
         settings = (resolution, cascades, soft, distance, self.instancing_enabled(), self.instance_minimum())
-        lit_by = self.shadow_lamps(lamps, casting, model_view, projection, settings)
+        lit_by = self.shadow_lamps(lamps, model_view, projection, settings)
         made_of = self.shadow_casters(planned)
         kept = memory.last
         unchanged = kept is not None and memory.casters is not None and made_of.same(kept.casters)
@@ -2345,7 +3963,7 @@ class WebGPUPass:
             planned.layer_kept = [True] * len(keys)
             planned.layer_draws = [[] for _ in keys]
             planned.layer_blocks = list(kept.layer_blocks)
-            planned.shadow_pending = (lit_by, made_of, plan, kept.block, kept.layer_blocks, keys, *self.shadow_textures(plan))
+            planned.shadow_pending = (lit_by, made_of, memory.casters, plan, kept.block, kept.layer_blocks, keys, *self.shadow_textures(plan))
             return
         made = memory.casters if unchanged and memory.casters is not None else webgpushadow.CasterSet(made_of)
         boxes: list[list[np.ndarray]] = []
@@ -2353,15 +3971,27 @@ class WebGPUPass:
         def crowd_boxes() -> list[np.ndarray]:
             """The world boxes of the crowds' casters, made once and only where the maps are fitted or drawn."""
             if not boxes:
-                boxes.append([webgpuscene.world_corners(each.local(), each.worlds) for each in planned.crowd_casters])
+                boxes.append(webgpuscene.world_corners_of([(each.local(), each.worlds) for each in planned.map_crowd_casters]))
             return boxes[0]
 
+        policy = webgpushadow.map_policy(traced=self._traced, node_casters=bool(planned.node_casters))
         if made.arrays is webgpushadow._UNSET:
-            loose = [each for each in walked.shapes if each[0] not in planned.crowd_shapes] if planned.crowd_shapes else walked.shapes
-            made.arrays = webgpushadow.caster_arrays(
-                webgpushadow.caster_records([*loose, *planned.layer_casters], _TextMode(context)), crowd_boxes())
+            if policy.reach_only:
+                # The maps hold these casters and no others, so they are what the maps are fitted to and what a light's reach is tested against.
+                if made.drawn is webgpushadow._UNSET:
+                    made.drawn = self.shadow_casting(planned, crowd_boxes())
+                made.arrays = webgpushadow.box_arrays([made.drawn[2], *(columns.boxes for columns in made.drawn[1])])
+            else:
+                known = planned.stored_by_shape
+                loose = [each for each in walked.shapes if each[0] not in planned.crowd_shapes and each[0] not in known
+                         and (each[0], id(each[1])) not in known]  # noqa: OGC131 the walk holds the path
+                made.arrays = webgpushadow.join_arrays(
+                    self.stored_caster_arrays(planned),
+                    webgpushadow.caster_arrays(webgpushadow.caster_records([*loose, *planned.layer_casters], _TextMode(context)), crowd_boxes(),
+                                               rows=self._caster_rows))
         plan = webgpushadow.plan_shadows(
-            lamps, (), model_view, projection, arrays=made.arrays,
+            lamps, (), model_view, projection, arrays=made.arrays, needed=made.arrays[1] if policy.reach_only and made.arrays is not None else None,
+            previous=None if kept is None else kept.plan, candidates=facts.casting_at,
             resolution=resolution, cascades=settings[1], soft=soft, distance=distance,
             view_planes=lambda: frustum.Frustum.fromViewingMatrix(np.dot(model_view, projection).astype('f'), normalize=1).planes)
         if not plan.layers and not plan.faces:
@@ -2371,20 +4001,103 @@ class WebGPUPass:
         planned.shadow_block = webgpushadow.pack_shadows(plan, model_view)
         maps, cubes = self.shadow_textures(plan)
         size = self._part_size
-        keys = [(made, np.asarray(layer.view, dtype=np.float64).tobytes(), np.asarray(layer.projection, dtype=np.float64).tobytes(), size,
-                 faces, plan.cube_resolution if faces else plan.resolution)
-                for faces, layers in ((False, plan.layers), (True, plan.faces)) for layer in layers]
+        steady = moving = None
+        if policy.reach_only or not planned.node_casters:
+            # The first set of columns is the casters that are one draw each of a mesh at a place; the others, and the lines and points, are what moves.
+            # A frame whose maps are all of the shapes in the columns (no layer node casts) keeps a map that sees none of what moves.
+            if made.drawn is webgpushadow._UNSET:
+                made.drawn = self.shadow_casting(planned, crowd_boxes())
+            steady, streams = made.drawn[1][0], made.drawn[2]
+            moving = np.concatenate([*(each.boxes for each in made.drawn[1][1:]), streams])
+        keys = webgpushadow.map_keys(plan, made, size, steady, moving)
         mapped = len(plan.layers)
         planned.layer_kept = memory.kept('maps', maps, keys[:mapped]) + memory.kept('cubes', cubes, keys[mapped:])
         self.shadow_layer_draws(planned, plan, crowd_boxes, made)
-        planned.shadow_pending = (lit_by, made_of, plan, planned.shadow_block, planned.layer_blocks, keys, maps, cubes)
+        planned.shadow_pending = (lit_by, made_of, made, plan, planned.shadow_block, planned.layer_blocks, keys, maps, cubes)
+
+    def cast_figures(self, stored: list[_Draw]) -> _CastFigures:
+        """``stored``, the draws of what the static store's shapes cast, split into the posed figures and the rest; kept while the list is the one a kept walk holds."""
+        held = self._cast_figures
+        if held is None or held.casters is not stored:
+            held = self._cast_figures = _CastFigures(stored)
+        return held
+
+    def stored_map_casters(self, casters: list[_Draw], figures: bool) -> list[_Draw]:
+        """The casters of the static store, ``casters``, that rays do not meet and no proxy stands for: what a traced frame's maps hold of them.
+        Where ``figures`` is true the figures posed in the ray scene (:attr:`_Draw.posed_rays`) are met by rays as well.
+
+        A caster's ``rays``, ``posed_rays`` and ``proxied`` are those of its entry, so the answer is kept while the list is the one a kept walk holds.
+        """
+        held = self._stored_map_casters
+        if held is None or held[0] is not casters or held[1] != figures:
+            held = self._stored_map_casters = (
+                casters, figures, [draw for draw in casters if not draw.rays and not draw.proxied and not (figures and draw.posed_rays)])
+        return held[2]
+
+    def stored_token(self, plan: '_Planned', name: str, wanted: Callable[[Any], Any]) -> tuple[int, ...]:
+        """The identities of the entries of ``plan`` that ``wanted`` is true of: kept with the walk the entries were found by while it answers frames, else made."""
+        walk = plan.kept_walk()
+        if walk is not None:
+            return walk.token(name, self._store.generation, wanted)
+        stored = plan.stored
+        return tuple(itertools.compress(map(id, stored), map(wanted, stored)))  # noqa: OGC131 the plan holds the entries
+
+    def moving_entries(self, plan: '_Planned') -> list[webgpustore.Entry]:
+        """The entries of ``plan`` that moved lately, in the order of their columns."""
+        walk = plan.kept_walk()
+        if walk is not None:
+            return walk.among('moving', self._store.generation, self._store.dynamic_entries)
+        return sorted((entry for entry in plan.stored if entry.dynamic), key=operator.attrgetter('slot'))
+
+    def posed_entries(self, plan: '_Planned') -> list[webgpustore.Entry]:
+        """The entries of ``plan`` that are skinned figures (:attr:`~OpenGLContext.passes.webgpustore.Entry.posed`)."""
+        walk = plan.kept_walk()
+        if walk is not None:
+            return walk.among('posed', self._store.generation, self._store.posed_entries)
+        return [entry for entry in plan.stored if entry.posed]
+
+    def ray_figures(self, plan: '_Planned') -> list[webgpustore.Entry]:
+        """The figures of ``plan`` that are posed in its ray scene (:func:`_traced_figure`)."""
+        walk = plan.kept_walk()
+        if walk is not None:
+            store = self._store
+            return walk.among('traced', store.generation, lambda: filter(_traced_figure, store.posed_entries()))
+        return [entry for entry in plan.stored if _traced_figure(entry)]
+
+    def stored_caster_arrays(self, plan: '_Planned') -> Optional[tuple[np.ndarray, np.ndarray]]:
+        """The world points and boxes of what the shapes of the static store cast.
+
+        The entries that stand still are made again only where the set of entries changes, the entries that moved lately each time.
+        """
+        stored = plan.stored
+        token = (self._store.generation, self.stored_token(plan, 'casts', _CASTS))
+        held = self._stored_arrays
+        if held is None or held[0] != token:
+            records = [(None, None, entry.world, entry.static.volume, None, entry)
+                       for entry in stored if not entry.dynamic and entry.static.casts and entry.static.volume is not None]
+            held = self._stored_arrays = (token, webgpushadow.caster_arrays(records, rows=self._caster_rows))
+        plain = [entry for entry in self.moving_entries(plan) if entry.static.casts and entry.static.volume is not None]
+        # A figure casts from the box of its pose.
+        entries = self.posed_entries(plan)
+        held_figures = self._posed_casting
+        if held_figures is None or held_figures.entries is not entries:
+            held_figures = self._posed_casting = _PosedCasting(entries)
+        figures = None
+        if len(held_figures.slots):
+            versions = SKIN_STATE.versions[held_figures.skin_slots]
+            stale = np.flatnonzero(versions != held_figures.versions)
+            if len(stale):
+                held_figures.local[stale] = np.asarray(self.posed_boxes([held_figures.skins[row] for row in stale.tolist()]))
+                held_figures.versions[stale] = versions[stale]
+            figures = webgpushadow.box_arrays([webgpuscene.world_corners(held_figures.local, self._store.worlds_at(held_figures.slots))])
+        return webgpushadow.join_arrays(held[1], webgpushadow.entry_arrays(plain) if plain else None, figures)
 
     def shadow_cascades(self, context: Any) -> int:
         """The cascades of a directional light this frame: the definition's ``shadowCascades`` where it names a count, else the frame rate's (:class:`~OpenGLContext.passes.shadowcascades.CascadeCount`).
 
         The frame rate may add a second cascade; the GL pass adds a third and a fourth where the device says it has the memory, which a WebGPU device does not say.
         """
-        pinned = int(renderoptions.number(context, 'shadowCascades', renderoptions.env_number('OPENGLCONTEXT_SHADOW_CASCADES', 0, integer=True)))
+        pinned = int(renderoptions.number(context, 'shadowCascades', renderoptions.env_number_once('OPENGLCONTEXT_SHADOW_CASCADES', 0, integer=True)))
         if pinned:
             return max(1, min(pinned, webgpushadow.MAX_CASCADES))
         counter = getattr(context, 'frameCounter', None)
@@ -2396,22 +4109,36 @@ class WebGPUPass:
         assert device is not None
         return self.shadow_maps(device, plan), self.shadow_cubes(device, plan)
 
-    def shadow_lamps(self, lamps: list, casting: list, model_view: np.ndarray, projection: np.ndarray, settings: tuple) -> webgpushadow.MapInputs:
-        """What the frame's shadow plan is made from besides its casters: the lamps, the camera that cascades are fitted to, and the settings."""
-        objects: list[Any] = []
-        for node, path, _matrix in lamps:
-            objects.append(node)
-            if getattr(node, 'shadows', True):
-                webgpushadow.watch_light(node)
-                objects.append(path.transformMatrix())
+    def shadow_lamps(self, lamps: list, model_view: np.ndarray, projection: np.ndarray, settings: tuple) -> webgpushadow.MapInputs:
+        """What the frame's shadow plan is made from besides its casters: the lamps, the camera that cascades are fitted to, and the settings.
+
+        The lamps' nodes and the matrices of the places of those that cast are made again where the lamp table's rows or places were.
+        """
+        key = (self._lamp_table.epoch, self._lamp_table.placed_version)
+        held = self._lamp_objects
+        if held is not None and held[0] == key:
+            objects = held[1]
+        else:
+            objects = []
+            for node, path, _matrix in lamps:
+                objects.append(node)
+                if getattr(node, 'shadows', True):
+                    webgpushadow.watch_light(node)
+                    objects.append(path.transformMatrix())
+            self._lamp_objects = (key, objects)
         return webgpushadow.MapInputs(objects, [webgpushadow.lights_generation(), settings, model_view.tobytes(), projection.tobytes()])
 
     def shadow_casters(self, planned: '_Planned') -> webgpushadow.MapInputs:
         """What the frame's shadows are cast from: each caster's mesh, world and pose, the crowds, and each layer node's own key."""
         objects: list[Any] = []
-        values: list[Any] = [shapestate.generation(), self.instancing_enabled(), self.instance_minimum()]
+        values: list[Any] = [shapestate.generation(), self.instancing_enabled(), self.instance_minimum(), self._traced]
         dynamic = False
-        for draw in planned.casters:
+        split = planned.cast_figures
+        assert split is not None, 'the maps are planned after the casters are split'
+        if split.figures:
+            # The store's figures by the world each one's column holds and the count of each pose.
+            values += (self._posed_stamp, self._store.worlds_at(split.slots).tobytes(), SKIN_STATE.versions[split.skin_slots].tobytes())
+        for draw in planned.cast_others:
             objects += (draw.mesh, draw.world)
             if draw.skin is not None:
                 objects.append(draw.skin)
@@ -2420,7 +4147,7 @@ class WebGPUPass:
                 dynamic = True
             if draw.placements is not None:
                 values.append(np.asarray(draw.placements, dtype=np.float64).tobytes())
-        for batch in planned.crowd_casters:
+        for batch in planned.map_crowd_casters:
             objects.append(batch.mesh)
             values += (batch.worlds.tobytes(), None if batch.joints is None else batch.joints.tobytes(), batch.poses)
         for drawer, path in planned.node_casters:
@@ -2442,8 +4169,9 @@ class WebGPUPass:
     def shadow_layer_draws(self, planned: '_Planned', plan: webgpushadow.ShadowPlan, crowd_boxes: Callable[[], list[np.ndarray]],
                            made: webgpushadow.CasterSet) -> None:
         """The draws of each of the plan's maps that is to be drawn, and the block each map's draws read."""
-        kept = planned.layer_kept
         maps = self.shadow_layer_list(plan)
+        # A map that holds no caster has no draws: it is the clear of its depth.
+        kept = [holds or layer.empty for holds, (_faces, layer, _clip) in zip(planned.layer_kept, maps, strict=True)]
         for faces, _layer, clip in maps:
             planned.layer_blocks.append(webgpuscene.pack_layer_frame(clip, plan.cube_resolution if faces else plan.resolution))
         planned.layer_draws = [[] for _ in maps]
@@ -2451,19 +4179,19 @@ class WebGPUPass:
             return
         if made.drawn is webgpushadow._UNSET:
             made.drawn = self.shadow_casting(planned, crowd_boxes())
-        streams, placed, batches, single_boxes, stream_boxes = made.drawn
+        streams, column_sets, stream_boxes = made.drawn
+        device = self._device
+        stride = webgpucasters.object_stride(device.uniform_alignment if device is not None else 1)
         for (faces, layer, clip), drawn, holds in zip(maps, planned.layer_draws, kept, strict=True):
             if holds:
                 continue
             view = np.asarray(layer.view, dtype=np.float64)
-            for mesh, worlds, joints, boxes, skin in batches:
-                seen = webgpushadow.inside_frustum(boxes, view, layer.projection)
-                if seen.any():
-                    drawn.append(_shadow_instances(
-                        mesh, webgpuscene.caster_views(worlds[seen], view, None if joints is None else joints[seen]), int(seen.sum()), skin))
-            visible: Iterable[bool] = (webgpushadow.inside_frustum(single_boxes, view, layer.projection) if len(placed) else [])
-            drawn += [_shadow_draw(d, webgpuscene.pack_depth_object(np.dot(world, view)))
-                      for (d, world), seen in zip(placed, visible) if seen]
+            for columns in column_sets:
+                found = columns.seen(view, layer.projection, stride)
+                if found is not None:
+                    drawn.extend(_shadow_instances(mesh, records, count, skin) for mesh, skin, count, records in found.batches)
+                    if len(found.rows):
+                        drawn.append(_CasterRun(columns, found, stride))
             if streams:
                 drawn += [_stream_shadow_draw(d, np.dot(_world_of(d), view)) for d, seen in zip(
                     streams, webgpushadow.inside_frustum(stream_boxes, view, layer.projection)) if seen]
@@ -2471,14 +4199,20 @@ class WebGPUPass:
                 drawn += self.node_shadow_draws(drawer, path, planned.node_frame, view, clip, plan.cube_resolution if faces else plan.resolution)
 
     def shadow_casting(self, planned: '_Planned', crowd_boxes: list[np.ndarray]) -> tuple:
-        """What the casters of a frame are drawn into every map from: the line and point casters and their boxes, the casters drawn singly and at
-        each placement, with their boxes, and the instanced batches (mesh, worlds, first joints, boxes and the geometry that poses them)."""
+        """What the casters of a frame are drawn into every map from: the line and point casters, the casters drawn singly and at each placement and
+        the instanced batches (mesh, worlds, first joints, boxes and the geometry that poses them) as columns
+        (:class:`~OpenGLContext.passes.webgpucasters.CasterColumns`), and the line and point casters' boxes."""
         # Lines and points cast too, as vertices drawn singly; triangles may be drawn instanced.
-        streams = [d for d in planned.casters if d.kind != 'mesh']
-        casters = [d for d in planned.casters if d.kind == 'mesh']
+        assert planned.cast_figures is not None, 'the maps are planned after the casters are split'
+        figures, cast_by_others = planned.cast_figures, planned.cast_others
+        streams = [d for d in cast_by_others if d.kind != 'mesh']
+        casters = [d for d in cast_by_others if d.kind == 'mesh']
         # A clipped caster reads its planes and a waved one its wave, so each is drawn alone.
         alone = [d for d in casters if d.clipped or d.waved]
         casters = [d for d in casters if not d.clipped and not d.waved]
+        # What stands still, a mesh at a place, is made into columns once for as long as the same meshes are at the same places; the rest is made each frame.
+        steady, moved = self.steady_casters([d for d in casters if d.skin is None and d.placements is None])
+        casters = [*(d for d in casters if d.skin is not None or d.placements is not None), *moved]
         groups: list[tuple[Any, list[_Draw]]] = []
         if self.instancing_enabled():
             groups, casters = webgpuscene.caster_groups(casters, self.instance_minimum())
@@ -2498,7 +4232,13 @@ class WebGPUPass:
             batches.append((mesh, worlds, np.repeat([webgpuskin.scope_joint(d.tail) for d in members], counts),
                             webgpuscene.world_corners(np.repeat(self.posed_boxes([d.skin for d in members]), counts, axis=0), worlds),
                             members[0].skin))
-        batches.extend((each.mesh, each.worlds, each.joints, box, each.skin) for each, box in zip(planned.crowd_casters, crowd_boxes, strict=True))
+        # A posed figure that is a crowd of one is a single caster: one draw of a map's set of them records it with the others, where a batch is a draw of its own.
+        lone: list[tuple[_CasterBatch, np.ndarray]] = []
+        for each, box in zip(planned.map_crowd_casters, crowd_boxes, strict=True):
+            if each.skin is not None and each.joints is not None and len(each.worlds) == 1:
+                lone.append((each, box[0]))
+            else:
+                batches.append((each.mesh, each.worlds, each.joints, box, each.skin))
         single_worlds = np.asarray([world for _each, world in placed]).reshape(-1, 4, 4)
         single_boxes = webgpuscene.world_corners(
             np.asarray([webgpustate.raised(d.mesh.corners(), d.reach) if d.reach else d.mesh.corners() if d.skin is None
@@ -2506,7 +4246,108 @@ class WebGPUPass:
         stream_boxes = webgpuscene.world_corners(
             np.asarray([d.mesh.corners() for d in streams]).reshape(-1, 8, 3),
             np.asarray([_world_of(d) for d in streams]).reshape(-1, 4, 4))
-        return streams, placed, batches, single_boxes, stream_boxes
+        # What a map draws of a caster is its mesh in the light's view, which a posed, clipped or waved one reads the rest of its block from: the draws
+        # that differ in nothing else are one template.
+        templates: dict[tuple, _Draw] = {}
+        rows = []
+        for (d, world), box in zip(placed, single_boxes, strict=True):
+            key = (d.mesh, d.skin is not None, d.clipped, d.waved)
+            template = templates.get(key)
+            if template is None:
+                template = templates[key] = _shadow_draw(d, b'')
+            rows.append((template, key, world, box, d.tail if d.skin is not None or d.clipped or d.waved else b''))
+        for each, box in lone:
+            key = (each.mesh, True, False, False)
+            assert each.joints is not None, 'a lone figure is made of a batch that has its first joint'
+            tail = bytes(webgpucasters.TAIL_BYTES - 4) + struct.pack('<f', float(each.joints[0]))
+            template = templates.get(key)
+            if template is None:
+                posed = _Draw(each.mesh, b'', None, 'none', 'ccw', False, 0.0, kind='mesh')
+                posed.skin = each.skin
+                template = templates[key] = _shadow_draw(posed, b'')
+            rows.append((template, key, each.worlds[0], box, tail))
+        column_sets = [steady, webgpucasters.CasterColumns.of(rows, batches)]
+        if figures.figures:
+            column_sets.append(self.figure_casters(figures))
+        return streams, column_sets, stream_boxes
+
+    def figure_casters(self, split: _CastFigures) -> webgpucasters.CasterColumns:
+        """The casters of the static store's posed figures (``split.figures``) as columns: one template for each mesh, the first joint of each figure's range, its world and the box of
+        its pose.
+
+        The columns are made again where the figures or the palette's ranges change (:meth:`pose_stored` gives each caster its first joint then), and a frame
+        writes their worlds and boxes into them in place, the worlds from the store's columns: the box of a figure in its own space is made again where its pose's ``skin_version`` changed.
+        """
+        held = self._figure_casters
+        figures = split.figures
+        if held is None or held.stamp != self._posed_stamp or held.casters is not figures:
+            templates: dict[Any, _Draw] = {}
+            rows = []
+            for d in figures:
+                key = (d.mesh, True, False, False)
+                template = templates.get(key)
+                if template is None:
+                    template = templates[key] = _shadow_draw(d, b'')
+                rows.append((template, key, _world_of(d), np.zeros((8, 3)), d.tail))
+            held = _FigureCasters(figures, self._posed_stamp, webgpucasters.CasterColumns.of(rows), np.full(len(figures), -1, dtype=np.int64),
+                                  np.zeros((len(figures), 8, 3)))
+        columns = held.columns
+        worlds = self._store.worlds_at(split.slots)
+        versions = SKIN_STATE.versions[split.skin_slots]
+        stale = np.flatnonzero(versions != held.versions)
+        if len(stale):
+            held.local[stale] = webgpuskin.posed_corners_of([figures[row].skin for row in stale.tolist()])
+            held.versions[stale] = versions[stale]
+        columns.worlds[:] = worlds
+        columns.boxes[:] = webgpuscene.world_corners(held.local, worlds)
+        self._figure_casters = held
+        return columns
+
+    def steady_casters(self, plain: list[_Draw]) -> tuple[webgpucasters.CasterColumns, list[_Draw]]:
+        """The columns of those of the casters ``plain`` (one draw each of a mesh at a place) that have stood still for :data:`STILL_FRAMES` frames, and the others.
+
+        The columns are kept while the same meshes are at the same places and instancing is as it was.  A caster placed again has another world array (a path's matrix is the
+        same object until it changes), and from then on is one of the casters answered second, made into columns with the frame's moving casters, until it has stood still
+        for the frames again.  The columns are made again where a caster joins or leaves them, so a car that drives past does not make them again each frame.
+        """
+        settings = (self.instancing_enabled(), self.instance_minimum())
+        meshes = list(map(_MESH, plain))
+        worlds = list(map(_WORLD, plain))
+        held = self._steady_casters
+        count = len(plain)
+        quiet = np.full(count, STILL_FRAMES, dtype=np.int32)
+        if held is not None and held[0] == settings and len(held[1]) == count and all(map(operator.is_, held[1], meshes)):
+            moved = np.fromiter(map(operator.is_not, held[2], worlds), dtype=bool, count=count)
+            quiet = np.minimum(np.where(moved, 0, held[4] + 1), STILL_FRAMES).astype(np.int32)
+            still = quiet >= STILL_FRAMES
+            if np.array_equal(still, held[5]):
+                self._steady_casters = (settings, meshes, worlds, held[3], quiet, still)
+                return held[3], list(itertools.compress(plain, ~still))
+        still = quiet >= STILL_FRAMES
+        made = self.steady_columns(list(itertools.compress(plain, still)), settings)
+        self._steady_casters = (settings, meshes, worlds, made, quiet, still)
+        return made, list(itertools.compress(plain, ~still))
+
+    def steady_columns(self, steady: list[_Draw], settings: tuple[bool, int]) -> webgpucasters.CasterColumns:
+        """The shadow columns of the casters ``steady``: those of a mesh that at least ``settings[1]`` share are batches where instancing is on, the rest one row each."""
+        groups: list[tuple[Any, list[_Draw]]] = []
+        singles = steady
+        if settings[0]:
+            groups, singles = webgpuscene.caster_groups(steady, settings[1])
+        batches = []
+        for mesh, members in groups:
+            stacked = np.asarray([_world_of(d) for d in members], dtype=np.float64).reshape(-1, 4, 4)
+            batches.append((mesh, stacked, None, webgpuscene.world_corners(mesh.corners(), stacked), None))
+        boxes = webgpuscene.world_corners(np.asarray([d.mesh.corners() for d in singles]).reshape(-1, 8, 3),
+                                          np.asarray([_world_of(d) for d in singles]).reshape(-1, 4, 4))
+        templates: dict[Any, _Draw] = {}
+        rows = []
+        for d, box in zip(singles, boxes, strict=True):
+            template = templates.get(d.mesh)
+            if template is None:
+                template = templates[d.mesh] = _shadow_draw(d, b'')
+            rows.append((template, (d.mesh, False, False, False), _world_of(d), box, b''))
+        return webgpucasters.CasterColumns.of(rows, batches)
 
     def environment(self, context: Any, document: bool, scene_lit: bool, camera: np.ndarray, walked: Any
                     ) -> tuple[tuple[int, float, float, float], np.ndarray]:
@@ -2540,7 +4381,7 @@ class WebGPUPass:
             context, 'iblStudioFill', renderoptions.env_number('OPENGLCONTEXT_IBL_STUDIO_FILL', ibl.STUDIO_FILL)))
         return ((ibl.MODE_CODE[mode], intensity, ibl.fill_scale(mode, probe, scene_lit, studio),
                  0.0 if probe is None else probe.max_lod),
-                np.linalg.inv(camera))
+                webgpuscene.inverse_of(camera))
 
     def adapted_mode(self, context: Any, requested: str, base: str) -> str:
         """``base``, the mode the definition asks for, as the frame rate lets it be drawn this frame.
@@ -2638,19 +4479,31 @@ class WebGPUPass:
         return webgpuibl.EnvironmentSource('generated', ('generated', drawn, light.version, tuple(light.rotation)), (target.color, light))
 
     def probe_for(self, device: Device, source: webgpuibl.EnvironmentSource) -> Optional[webgpuibl.Probe]:
-        """The probe of ``source``, built on the first frame that asks for it; None where it cannot be built.
+        """The probe of ``source``, started on the first frame that asks for it; None where it cannot be built.
 
-        A build that fails is logged once, and the frame is lit by the analytic sky.
+        Where the frame has no probe, or the source is not a panorama, the build is finished at once.  A panorama that replaces the one a
+        probe was made from is drawn :data:`PROBE_STEP_PASSES` passes a frame, and the previous probe lights the frames until the last
+        pass is submitted.  A build that fails is logged once, and the frame is lit by the analytic sky.
         """
         held = self._probe
         if held is not None and held.source.same_as(source):
+            self._probe_build = None
             return held
         if self._probe_failed is not None and self._probe_failed.same_as(source):
             return None
         try:
-            built = self.fill_layers(device, webgpuibl.build_probe(device, source, self._probe_capacity))
+            build = self._probe_build
+            if build is None or build.layers != self._probe_capacity or not build.source.same_as(source):
+                build = self._probe_build = webgpuibl.ProbeBuild(device, source, self._probe_capacity)
+            made = build.step(PROBE_STEP_PASSES if held is not None and source.kind == 'equirect' else None)
+            if made is None:
+                self.request_redraw()
+                return held
+            self._probe_build = None
+            built = self.fill_layers(device, made)
         except Exception:  # noqa: BLE001 a probe that cannot be built leaves the frame lit by the analytic sky
             log.exception('the environment probe could not be built on WebGPU; the analytic sky stands in')
+            self._probe_build = None
             self._probe_failed = source
             return None
         self._probe = built
@@ -2662,23 +4515,24 @@ class WebGPUPass:
         return [BufferBinding(0, block, size=webgpushadow.SHADOWS_BYTES), TextureBinding(1, maps), SamplerBinding(2, self._samplers['shadow']),
                 TextureBinding(3, cubes)]
 
+    def environment_probe(self, device: Device) -> tuple[Texture, Texture, Texture, Sampler]:
+        """The irradiance and specular cubes, the BRDF table and the sampler of the frame's probe, or one-texel stand-ins where there is none."""
+        probe = self._lit_by
+        if probe is not None:
+            return probe.irradiance, probe.prefilter, probe.brdf, probe.sampler
+        if self._no_probe is None:
+            self._no_probe = webgpuibl.dummy_probe_textures(device)
+            self._groups.clear()
+        if 'environment' not in self._samplers:
+            self._samplers['environment'] = device.create_sampler(filter='linear', wrap='clamp')
+        return self._no_probe[0], self._no_probe[0], self._no_probe[1], self._samplers['environment']
+
     def environment_bindings(self, device: Device, scatter: Texture) -> list[Any]:
         """The bindings of the probe a lit draw reads: the frame's probe, or one-texel stand-ins where there is none.
 
         Then the backdrop, the projectors' pictures, the scatter buffer ``scatter`` (:meth:`scatter_texture`) and the samples it is read by.
         """
-        probe = self._lit_by
-        if probe is not None:
-            irradiance, prefilter, table, sampler = probe.irradiance, probe.prefilter, probe.brdf, probe.sampler
-        else:
-            if self._no_probe is None:
-                self._no_probe = webgpuibl.dummy_probe_textures(device)
-                self._groups.clear()
-            irradiance = prefilter = self._no_probe[0]
-            table = self._no_probe[1]
-            if 'environment' not in self._samplers:
-                self._samplers['environment'] = device.create_sampler(filter='linear', wrap='clamp')
-            sampler = self._samplers['environment']
+        irradiance, prefilter, table, sampler = self.environment_probe(device)
         return [TextureBinding(0, irradiance), TextureBinding(1, prefilter),
                 TextureBinding(2, table), SamplerBinding(3, sampler),
                 TextureBinding(4, self.backdrop_texture(device)),
@@ -2756,6 +4610,22 @@ class WebGPUPass:
         return draws
 
     @staticmethod
+    def solid_background(walked: Any, default: tuple[float, ...], shown: Optional[tonemapping.Display] = None,
+                         hdr: bool = False) -> tuple[float, ...]:
+        """The colour the frame is cleared to: a bound SimpleBackground's ``color``, else ``default``.
+
+        A frame drawn as linear HDR (``hdr``) is cleared to the linear colour that ``shown``'s curve and encoding turn into ``color``.
+        """
+        path = binding.current_path([p for _n, p in walked.backgrounds])
+        node = None if path is None else path[-1]
+        colour = getattr(node, 'color', None)
+        if colour is None or hasattr(node, 'buildSphere') or hasattr(node, 'hasImages') or hasattr(node, '_equirect'):
+            return default
+        if hdr and shown is not None:
+            colour = tonemapping.displayed_to_hdr(colour, shown)
+        return (float(colour[0]), float(colour[1]), float(colour[2]), 1.0)
+
+    @staticmethod
     def background_opacity(node: Any) -> float:
         """How opaque a Background's sky and ground are: 1 less its ``transparency``, in 0 to 1."""
         return float(min(max(1.0 - float(getattr(node, 'transparency', 0.0) or 0.0), 0.0), 1.0))
@@ -2809,7 +4679,8 @@ class WebGPUPass:
             return None
         held = self._panoramas.get(node)
         if held is None or held[0] is not radiance:
-            texels = webgpuscene.half_panorama(radiance)
+            prepared = webgpuibl.prepared_panorama(radiance)
+            texels = webgpuscene.half_panorama(radiance) if prepared is None else prepared.levels[0]
             height, width = texels.shape[:2]
             texture = device.create_texture(
                 width, height, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
@@ -2834,35 +4705,193 @@ class WebGPUPass:
         worlds = []
         hidden = self._hidden
         self._node_shapes = []
+        self._stored, self._stored_runs = [], []
+        self._stored_slots = np.zeros(0, dtype=np.int64)
+        holding = self.stores(device)
         self._crowd_draws, self._crowd_casters, self._crowd_shapes, self._crowd_used = [], [], set(), 0
         drawn = self.crowds_from_columns(device, shapes, camera)
         bounded = self._crowd_rows.bounded if drawn else True
-        for shape, path in shapes:
-            if shape in drawn:
+        # Each shape of the frame is asked of the store: whether it holds an entry made for this place and for the static the shape has now.
+        stored, find, static_of = self._stored, self._store.find, self.context.cache.getData
+        loading = self._loading
+        budget = self.build_budget(loading)
+        if loading:
+            # Up to half of the slice goes to telling the workers what the shapes read, until all of them have been asked.
+            began = time.perf_counter()
+            self.read_ahead(shapes, budget.seconds / 2)
+            budget.spent[0] += time.perf_counter() - began
+        holds_some = len(self._store) > 0
+        # The entries a frame's first view found are the entries of its other views (a mirror's): a shape is asked once a frame.
+        structure = self._scene_walk.generation
+        started = self._changes.generation
+        settled = None
+        if holding:
+            settled = next((each for each in self._settled if each.holds(shapes, hidden, started, structure, drawn)), None)
+        rest: list[tuple[Any, Any]] = []
+        recording = holding
+        #: The matrices of the shapes the store comes to hold in this walk.
+        arrivals: list[Any] = []
+        movers: list[webgpustore.Entry] = []
+        places: list[Any] = []
+        if holding:
+            if self._store_frame != self._frames:
+                self._store_frame = self._frames
+                self._store.begin_frame()
+                self._store.rest(self._frames)
+            # Shapes under a transform that was moved are placed where their paths put them now, which asks nothing of the rest.
+            self.place_moved(self._changes.take_moved())
+        self._stored_snapshot = settled
+        kept = None
+        first_view = self._frame_entries is None or self._frame_entries[0] != self._frames
+        if holding and settled is None and first_view:
+            # A frame that changed a few shapes (a LOD node's level) asks those and keeps the entries of the rest; its other views (a mirror's) read the entries of its first.
+            kept = next((found for each in self._settled if (found := each.patched(shapes, hidden, started, drawn)) is not None), None)
+        # The store holds a shape in one place, so a shape at several paths (a mesh two nodes name) is drawn from its paths.
+        shared = settled.shared if settled is not None else _shared_shapes(shapes) if holding else frozenset()
+        if kept is not None and kept.shared != shared:
+            kept = None     # a shape has come to a second path, or is left at one: the whole walk finds the entries it has now
+        asked: Optional[tuple[int, dict[Any, Any], list[Any]]]
+        if settled is not None:
+            stored.extend(settled.stored)
+            asked = self._frame_entries = (self._frames, settled.known, list(settled.worlds))
+            bounded = bounded and settled.bounded
+            walk: Any = settled.rest
+        elif kept is not None:
+            stored.extend(kept.stored)
+            asked = self._frame_entries = (self._frames, kept.known, kept.worlds)
+            bounded = bounded and kept.bounded
+            walk = [*kept.rest, *kept.walk]
+        else:
+            asked = self._frame_entries
+            if asked is None or asked[0] != self._frames or not holding:
+                asked = self._frame_entries = (self._frames, {}, [])
+            walk = shapes
+        known = asked[1]
+        worlds = asked[2]
+        for shape, path in walk:
+            if drawn and shape in drawn:
                 continue
+            if hidden and any(node in hidden for node in path):
+                worlds.append(path.transformMatrix())
+                continue
+            held_here = holding
+            # A shape at several paths has an entry for each, named by the path's identity (the walk keeps its paths while it is kept).
+            at = path if shape in shared else None
+            held_as: Any = shape if at is None else (shape, id(path))  # noqa: OGC131 the walk holds the path and the entry checks it
+            if held_here:
+                entry = known.get(held_as)
+                if entry is not None:
+                    stored.append(entry)
+                    if not entry.static.bounded:
+                        bounded = False
+                    continue
             matrix = path.transformMatrix()
             worlds.append(matrix)
-            if hidden and any(node in hidden for node in path):
-                continue
+            if held_here:
+                entry = find(shape, at)
+                if entry is not None:
+                    held = entry.static
+                    if static_of(shape, _STATIC_KEY) is held and held.current():
+                        if entry.matrix is not matrix:
+                            # A path made again has a matrix of its own, so the path is looked at where the matrix is another.
+                            if entry.path() is not path:
+                                self._store.attach(entry, path)
+                                self._changes.watch_path(path)
+                            movers.append(entry)
+                            places.append(matrix)
+                        known[held_as] = entry
+                        stored.append(entry)
+                        if not held.bounded:
+                            bounded = False
+                        continue
+            if recording:
+                rest.append((shape, path))
             try:
-                static = self.static_for(device, shape)
+                static = self.static_for(device, shape, budget)
             except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
                 log.exception('the shape %r could not be prepared for WebGPU', shape)
+                continue
+            if static is None:
                 continue
             if static.kind == 'node':
                 if not self.draws_nothing(shape):
                     self._node_shapes.append((shape, path, shape.geometry))
                     bounded = bounded and self.has_bounds(shape)
             elif static.kind != 'none' and not self.draws_nothing(shape):
+                if held_here and self.storable(static, shape):
+                    if entry is None and holds_some and not loading and self._frames % HOLD_EVERY:
+                        if static.skin is not None or (self._level_nodes and any(node in self._level_nodes for node in path)):
+                            # A level that came into view (a figure's, or any shape under a LOD node) is drawn alone until the frame that holds it.
+                            entries.append((shape, static, matrix, path))
+                            bounded = bounded and static.bounded
+                            continue
+                        budget.deferred += 1
+                        budget.unbuilt += 1
+                        continue
+                    assert static.mesh is not None and static.mesh.pooled is not None, 'storable() holds a pooled mesh'
+                    key = (static.mesh.pooled.page, self.run_resources(device, static), static.mapping, static.extras, static.cull,
+                           static.front_face, static.cutout)
+                    tail = None
+                    if static.skin is not None:
+                        base = self.joint_base(static.skin)
+                        if base is None:
+                            # A figure not posed yet is drawn at rest, alone, until it is.
+                            entries.append((shape, static, matrix, path))
+                            bounded = bounded and static.bounded
+                            continue
+                        tail = webgpuskin.joint_scope(static.tail if static.stored_tail is None else static.stored_tail, base)
+                    if entry is not None:
+                        # An entry held anew changes what another view's kept walk made of it, which that count tells it.  A shape the store
+                        # had none of changes nothing a kept walk holds: the walk has it among the shapes it asks again.
+                        self._changes.bump()
+                    entry = self._store.hold(shape, static, matrix, key, path, tail=tail, posed=static.skin is not None, at=at)
+                    if static.skin is not None:
+                        entry.pose_version = self.pose_stamp(static.skin)
+                    known[held_as] = entry
+                    self._stored.append(entry)
+                    self._store.watch(entry, static.waits())
+                    if recording:
+                        rest.pop()
+                    self._changes.watch_path(path)
+                    self._changes.watch(node for node, _image in static.pictures)
+                    arrivals.append(matrix)
+                    bounded = bounded and static.bounded
+                    continue
                 entries.append((shape, static, matrix, path))
                 bounded = bounded and static.bounded
                 for node in static.generated:
                     if self.generated_schedule().request(node, path):
                         self.request_redraw()
+        self._store.move(movers, places, self._frames)
+        if holding:
+            self.pose_stored()
+        if loading and shapes and not budget.deferred and not self._levels.warming:
+            self._loading = False
+            self.stop_reading_ahead()
+        self._unbuilt = budget.unbuilt
+        notice = getattr(self.context, 'notePreparing', None)
+        if notice is not None:
+            notice(budget.unbuilt + self._levels.warming)
+        if loading:
+            self._loading_pace.built(sum(budget.spent))
+        if budget.deferred or self._levels.warming:
+            self.request_redraw()
+        # The walk is kept with the shapes it left for a later frame among those it asks again, so the frames that make a tile's shapes ask
+        # for those and not for the whole scene.  A kept walk is made again where it came to hold more.
+        if holding and self._changes.generation == started and (settled is None or len(self._stored) != len(settled.stored)):
+            latest = _Settled(list(shapes), frozenset(hidden), started, structure, list(self._stored), known, rest,
+                              worlds if settled is None else [*settled.worlds, *arrivals], bounded, self._store.watching, drawn, shared)
+            latest.age = 0 if settled is None else settled.age
+            # A view with the same shapes hidden has its answer replaced, so that shapes it no longer walks are let go.
+            self._settled = [latest, *[each for each in self._settled if each.hidden != latest.hidden][:1]]
         # The scenegraph answers a path's transform from the matrix object it gave last, which
         # it holds weakly: keeping this frame's is what lets the next frame's ask hit.
         self._held_worlds = worlds
         self._bounded = bounded
+        walk = settled if settled is not None and len(settled.stored) == len(self._stored) else None
+        self._stored_slots = np.fromiter(map(_SLOT, self._stored), np.int64, len(self._stored)) if walk is None else walk.slots()
+        self._stored_runs = [self.stored_draw(run, turned)
+                             for run, turned in self._store.runs(self._stored, camera, self._flip_winding, self._view_planes, self._stored_slots)]
         if not entries:
             return []
         if self._sources is not None and self._sources[3]:
@@ -2875,7 +4904,7 @@ class WebGPUPass:
         draws: list[_Draw] = []
         self._made_crowds = None
         taken = self.crowd_batches(entries, heads, mirrors)
-        if self._made_crowds is not None and not drawn:
+        if self._made_crowds is not None and not drawn and not budget.deferred:
             self.record_crowds(device, shapes)
         for index, (shape, static, matrix, path) in enumerate(entries):
             if index in taken:
@@ -2904,6 +4933,185 @@ class WebGPUPass:
                 draws.append(each)
         return draws
 
+    def build_budget(self, loading: bool) -> '_BuildBudget':
+        """What a view of this frame may spend making statics, which its views share."""
+        if self._frame_budget is not None and self._frame_budget[0] == self._frames:
+            return self._frame_budget[1].another_view()
+        if loading:
+            budget = _BuildBudget(self._loading_pace.seconds(time.perf_counter()), LOADING_FREE)
+        else:
+            budget = _budget_of_a_frame(self._frames, len(self._store), self._rays_behind == self._frames - 1)
+        self._frame_budget = (self._frames, budget)
+        return budget
+
+    def read_ahead(self, shapes: list, seconds: float) -> None:
+        """Have the pictures and triangles of a loading view's ``shapes`` made on worker threads
+        (:class:`~OpenGLContext.passes.webgpuprepare.Ahead`), spending ``seconds`` on asking them what they read."""
+        if self._ahead is None:
+            self._ahead = webgpuprepare.Ahead()
+        self._ahead.start(map(_SHAPE, shapes), self._meshes.__contains__, seconds)
+
+    def stop_reading_ahead(self) -> None:
+        if self._ahead is not None:
+            self._ahead.close()
+            self._ahead = None
+
+    def pose_stored(self) -> None:
+        """Keep the static store's skinned figures posed: the poses the CPU holds placed in the palette where they changed, and each record's first joint
+        that of its figure's range where the palette's ranges changed (:attr:`~OpenGLContext.passes.webgpuskin.SkinPalette.stamp`).
+
+        A pose a compute pass writes is in its range already, and a frame in which the ranges are as they were asks nothing of its figure.
+        """
+        figures = self._store.figures()
+        if not len(figures):
+            return
+        palette = self.skin_palette()
+        stamp = palette.stamp
+        renew, self._posed_stamp = stamp != self._posed_stamp, stamp
+        computed = figures.computed()
+        # Where the ranges are as they were, the figures a compute pass poses ask nothing, and those the CPU poses are looked at where their pose count is not the one their record was made for.
+        chosen = range(len(figures)) if renew else np.flatnonzero(~computed & (figures.versions() != figures.posed_at))
+        for index in chosen:
+            entry = figures.entry(int(index))
+            skin = entry.static.skin
+            if computed[index]:
+                entry.pose_version = self._frames
+                base = palette.reserved_base(skin)
+            else:
+                entry.pose_version = skin.skin_version
+                base = self.joint_base(skin)
+            figures.posed_at[index] = entry.pose_version
+            if base is not None:
+                tail = webgpuskin.joint_scope(entry.tail, base)
+                if tail != entry.tail:
+                    self._store.retail(entry, tail)
+
+    def place_moved(self, nodes: list[Any]) -> None:
+        """Place the shapes the static store holds under the transforming ``nodes`` that were moved where their paths put them now.
+
+        A shape's matrix is that of the path to the last transforming node of its path (:meth:`~OpenGLContext.passes.webgpustore.Entry.place`), which
+        is asked once for all the shapes under that node.
+        """
+        if not nodes:
+            return
+        entries: list[webgpustore.Entry] = []
+        matrices: list[Any] = []
+        # Each place's path with its matrix, by the path's identity: the value holds the path.
+        asked: dict[int, tuple[Any, Any]] = {}
+        for entry in self._store.under(nodes):
+            place = entry.place()
+            if place is None:
+                continue
+            found = asked.get(id(place))  # noqa: OGC131 the value holds the path
+            if found is None:
+                found = asked[id(place)] = (place, place.transformMatrix())  # noqa: OGC131 the value holds the path
+            matrix = found[1]
+            if matrix is not entry.matrix:
+                entries.append(entry)
+                matrices.append(matrix)
+        self._store.move(entries, matrices, self._frames)
+
+    def stores(self, device: Device) -> bool:
+        """Whether the view being prepared draws its static pooled shapes from the store: on a device that makes
+        multi-draws, a view in which none of them has a state of its own, and that no pick reads."""
+        sources = self._sources
+        plain = sources is None or (not sources[0] and not sources[1] and sources[2] is None and not sources[3])
+        return (device.multi_draw and plain and not self._picking and self._wire is None
+                and not self._scopes and not self._environment_scope and self.instancing_enabled())
+
+    def storable(self, static: _Static, shape: Any) -> bool:
+        """Whether every view that stores draws ``shape`` alike but for where it is seen from.
+
+        A skinned figure is, its pose being the palette's: its record names the first joint of its range, which the frame keeps
+        (:meth:`pose_stored`).  The store's skinned runs are recorded natively where the native loop binds their joints and weights.
+        """
+        return (static.kind == 'mesh' and static.mesh is not None and static.mesh.pooled is not None
+                and static.group_key is not None and not (static.blended or static.glass or static.scatters
+                or static.mirror or static.fog_depths or static.transmissive)
+                and static.back is None and static.wave is None and static.card is None
+                and (static.skin is None or self.stores_figures())
+                and not static.shadow_only and not static.generated and not hasattr(shape, 'instancePlacements'))
+
+    @staticmethod
+    def stores_figures() -> bool:
+        """Whether the static store holds skinned figures: ``OPENGLCONTEXT_STORED_FIGURES``, on by default."""
+        return renderoptions.env_flag_once('OPENGLCONTEXT_STORED_FIGURES', True)
+
+    def stored_draw(self, run: webgpustore.Run, turned: bool) -> _Draw:
+        """The multi-draw of one run of the store."""
+        _page, resources, mapping, extras, cull, front_face, cutout = run.key
+        draw = _Draw(run.first.static.mesh, b'', resources, cull, webgpuscene.turned_front_face(front_face, turned), False, 0.0,
+                     kind='mesh', mapping=mapping, extras=extras)
+        draw.instanced, draw.instances, draw.instance_blocks, draw.parts = True, len(run.parts), run.blocks, run.parts
+        draw.run_key = (*run.key, turned)
+        draw.tabled = resources.tabled
+        draw.cutout = draw.discards = cutout
+        draw.dynamic, draw.members = run.dynamic, run.members
+        # The figures of a run of skinned meshes are posed from the palette, each from the first joint its record names.
+        draw.skin = run.first.static.skin
+        return draw
+
+    def tabling(self, device: Device) -> bool:
+        """Whether the static store's draws read their maps from a table of textures on ``device``."""
+        return (device.texture_table_size >= webgpumaptable.MAP_TABLE_SIZE + 64 and device.multi_draw
+                and renderoptions.env_flag_once('OPENGLCONTEXT_MAP_TABLE', True))
+
+    def run_resources(self, device: Device, static: _Static) -> _Resources:
+        """What the run of the stored ``static`` binds: its own textures and samplers, or on a device with a table of
+        textures the shell of its samplers, extension maps and layers, its maps being places of the table.
+
+        A static with extension maps or texture layers, or one the table has no room for, binds its own.  Shapes of one
+        shell, whatever their textures, are one run.
+        """
+        held = static.shell
+        resources = static.resources
+        assert resources is not None
+        if held is not None:
+            return held
+        if not self.tabling(device) or resources.layers is not self.no_layers(device) or resources.extension[0] is not self.white_array(device):
+            return resources
+        if self._map_table is None:
+            self._map_table = webgpumaptable.MapTable(device, self.white(device))
+        row = self._map_table.row_for(resources, resources.textures)
+        if row is None:
+            return resources
+        key = ('shell', *resources.samplers, *resources.extension, *resources.layers.textures, *resources.layers.samplers,
+               resources.layers.cube, resources.layers.volume)
+        shell = self._resources.get(key)
+        if shell is None:
+            shell = self._resources[key] = _Resources((), resources.samplers, resources.extension, resources.layers)
+            shell.tabled = True
+        static.shell = shell
+        static.stored_tail = webgpumaptable.with_row(static.tail, row)
+        return shell
+
+    def stored_casters(self, stored: list[webgpustore.Entry]) -> list[_Draw]:
+        """What the entries of ``stored`` cast into a shadow map, kept with the walk the entries were found by while it answers frames."""
+        snapshot = self._stored_snapshot
+        if snapshot is not None and snapshot.casters is not None and len(snapshot.stored) == len(stored):
+            return snapshot.casters
+        made = [self.stored_caster(entry) for entry in stored if entry.static.casts]
+        if snapshot is not None and len(snapshot.stored) == len(stored):
+            snapshot.casters = made
+        return made
+
+    def stored_caster(self, entry: webgpustore.Entry) -> _Draw:
+        """What a stored shape casts into a shadow map, made once for its entry."""
+        if entry.caster is None:
+            static = entry.static
+            turned = bool(np.linalg.det(entry.world[:3, :3]) < 0.0)
+            made = _Draw(static.mesh, b'', static.resources, static.cull, webgpuscene.turned_front_face(static.front_face, turned),
+                         False, 0.0, kind='mesh', mapping=static.mapping, extras=static.extras)
+            made.world, made.caster, made.stored_caster, made.rays = entry.world, True, True, static.rays
+            made.slot = entry.slot
+            made.proxied = static.proxied
+            if entry.posed:
+                # A figure casts in its pose, from the first joint its record names.
+                made.skin, made.tail = static.skin, entry.tail
+                made.posed_rays = _traced_figure(entry)
+            entry.caster = made
+        return cast(_Draw, entry.caster)
+
     def crowd_batches(self, entries: list, heads: list[bytes], mirrors: np.ndarray) -> set[int]:
         """Draw the crowds among ``entries`` from their tables, with no draw of a figure's own; the indices of the entries drawn so.
 
@@ -2916,19 +5124,22 @@ class WebGPUPass:
         """
         if not self.crowds_allowed():
             return set()
+        # A figure the store will hold once it is posed is drawn alone until then.
+        stored = self._device is not None and self.stores(self._device) and self.stores_figures()
         wanted: dict[Any, list[int]] = {}
-        for index, (_shape, static, _matrix, _path) in enumerate(entries):
-            if static.crowd_key is not None and static.kind == 'mesh':
+        for index, (shape, static, _matrix, _path) in enumerate(entries):
+            if static.crowd_key is not None and static.kind == 'mesh' and not (stored and static.skin is not None and self.storable(static, shape)):
                 wanted.setdefault((static.crowd_key, bool(mirrors[index])), []).append(index)
-        minimum = self.instance_minimum()
         taken: set[int] = set()
-        if not any(len(each) >= minimum for each in wanted.values()):
+        fewest = {key: self.crowd_minimum(entries[indices[0]][1]) for key, indices in wanted.items()}
+        if not any(len(indices) >= fewest[key] for key, indices in wanted.items()):
             return taken
         capacity = max(1, self._device.storage_limit // webgpuscene.OBJECT_BYTES) if self._device is not None else 0
         used = self._crowd_used
         made: list[tuple[list[int], bool]] = []
-        for (_key, flipped), indices in wanted.items():
-            if len(indices) < minimum or used + len(indices) > capacity:
+        for key, indices in wanted.items():
+            flipped = key[1]
+            if len(indices) < fewest[key] or used + len(indices) > capacity:
                 continue
             used += len(indices)
             self.crowd_batch(entries, indices, heads, flipped)
@@ -2937,6 +5148,10 @@ class WebGPUPass:
         self._crowd_used = used
         self._made_crowds = (entries, made, used)
         return taken
+
+    def crowd_minimum(self, static: _Static) -> int:
+        """The fewest shapes like ``static`` that are drawn as a crowd: one for a figure posed by a skeleton, whose draw alone costs the frame more than a row of the crowd's columns does, else the instance minimum."""
+        return 1 if static.skin is not None else self.instance_minimum()
 
     def crowds_allowed(self) -> bool:
         """Whether this frame may draw its crowds from a table: none of what makes a draw carry state of its own."""
@@ -2947,7 +5162,7 @@ class WebGPUPass:
         """What the columns of the crowds are made under besides the shapes: the device, the palette's ranges, the winding and the scopes of the lights."""
         palette = self._skin
         return webgpucrowd.stamp_of(device, None if palette is None else (palette.stamp, palette.generation), self._flip_winding,
-                                    self.instance_minimum(), bool(self._scopes) or bool(self._environment_scope))
+                                    self.instance_minimum(), bool(self._scopes) or bool(self._environment_scope), self.stores(device))
 
     def crowds_from_columns(self, device: Device, shapes: list, camera: np.ndarray) -> frozenset:
         """Draw the crowds of the last frame's columns again where the shapes and their states are the same; the shapes drawn so, none where they are not.
@@ -2963,7 +5178,7 @@ class WebGPUPass:
         if not all(group.pose(palette) for group in rows.groups):
             rows.forget()
             return frozenset()
-        blocks = [group.blocks(camera, flag) for group, flag in zip(rows.groups, moved, strict=True)]
+        blocks = webgpucrowd.blocks_of(rows.groups, camera, moved)
         if any(each is None for each in blocks):
             rows.forget()
             return frozenset()
@@ -2981,15 +5196,20 @@ class WebGPUPass:
                      webgpuscene.turned_front_face(first.front_face, group.flipped != self._flip_winding), False, 0.0,
                      kind='mesh', mapping=first.mapping, extras=first.extras)
         draw.instanced, draw.instances = True, len(group)
+        draw.token = first.token
         draw.skin = first.skin
         draw.instance_blocks = blocks
+        draw.ray_worlds = group.worlds
         draw.movers = group.movers(self._frames)
         self._crowd_draws.append(draw)
         self.stats.instanceGroups += 1
         self.stats.instances += len(group)
         if group.casts:
             worlds, joints = group.casters()
-            self._crowd_casters.append(_CasterBatch(first.mesh, worlds, joints, group.boxes, first.skin, group.poses()))
+            emissive = np.ascontiguousarray(group.tails[:, 16:28]).view(np.float32) if group.tails.shape[1] >= 28 else None
+            if emissive is not None and not group.all_cast:
+                emissive = emissive[group.casting]
+            self._crowd_casters.append(_CasterBatch(first.mesh, worlds, joints, group.boxes, first.skin, group.poses(), emissive))
 
     def record_crowds(self, device: Device, shapes: list) -> None:
         """Keep the crowds :meth:`crowd_batches` just drew as columns, where every figure of them is one a frame need ask nothing of again.
@@ -3045,8 +5265,10 @@ class WebGPUPass:
                      webgpuscene.turned_front_face(first.front_face, flipped != self._flip_winding), False, 0.0,
                      kind='mesh', mapping=first.mapping, extras=first.extras)
         draw.instanced, draw.instances = True, len(indices)
+        draw.token = first.token
         draw.skin = first.skin
         draw.instance_blocks = b''.join(blocks)
+        draw.ray_worlds = np.asarray([entries[index][2] for index in indices], dtype=np.float64).reshape(-1, 4, 4)
         draw.movers = webgpumotion.Movers(
             [webgpumotion.token_of(entries[index][3]) for index in indices],
             np.asarray([entries[index][2] for index in indices], dtype=np.float64).reshape(-1, 4, 4),
@@ -3062,7 +5284,8 @@ class WebGPUPass:
             self._crowd_casters.append(_CasterBatch(
                 first.mesh, np.asarray([matrix for _shape, _static, matrix, _path in members], dtype=np.float64),
                 np.asarray(joints, dtype=np.float32) if first.skin is not None else None, local, first.skin,
-                tuple(static.skin.skin_version for static in statics) if first.skin is not None else None))
+                tuple(static.skin.skin_version for static in statics) if first.skin is not None else None,
+                np.array([np.frombuffer(static.tail, np.float32, 3, 16) for static in statics]) if len(first.tail) >= 28 else None))
 
     @staticmethod
     def draws_nothing(shape: Any) -> bool:
@@ -3100,15 +5323,24 @@ class WebGPUPass:
                      webgpuscene.turned_front_face(static.front_face, mirrored != self._flip_winding),
                      static.blended, float(depth), kind=static.kind,
                      mapping=static.mapping, extras=static.extras)
+        made.token = static.token
         made.tail = tail
+        made.square_tail = static.square_tail
         made.model_view = model_view
+        made.shadow_only = static.shadow_only
+        made.rays = static.rays
+        made.proxied = static.proxied
         made.skin = static.skin
         made.clipped = planes is not None and len(planes) > 0
+        made.discards = static.discards or made.clipped
         made.mirror = mirror > 0
+        if static.mirror:
+            made.reflecting = shape
         made.features = features
         made.waved = static.wave is not None
+        made.wave = static.wave
         made.reach = webgpustate.wave_reach(static.wave)
-        made.group_key = static.group_key
+        made.group_key = None if static.mirror else static.group_key
         made.scatters = static.scatters
         if static.glass:
             made.glass = True
@@ -3168,9 +5400,30 @@ class WebGPUPass:
         shapes = walked.shapes
         generation = reflection.mirror_generation()
         held = self._mirror_cache
-        if held is None or held[0] != generation or held[1] != shapes:
-            held = self._mirror_cache = (generation, list(shapes), [reflection.shape_reflector(shape) is not None for shape, _path in shapes])
-        return [pair for pair, flag in zip(shapes, held[2], strict=True) if flag]
+        if held is None or held[0] != generation:
+            held = self._mirror_cache = (generation, weakref.WeakKeyDictionary())
+        # The shapes and paths of a frame that are the objects of the frame before it, and the water's state, have its mirrors.
+        asked = self._mirrors_found
+        traced = (self._water_traced, self._mirrors_traced)
+        if (asked is not None and asked[0] is held and asked[1] == traced and len(asked[2]) == len(shapes)
+                and same_pairs(shapes, asked[2], asked[4])):
+            return list(asked[3])
+        known = held[1]
+        mirrors = []
+        for pair in shapes:
+            flag = known.get(pair[0])
+            if flag is None:
+                flag = known[pair[0]] = reflection.shape_reflector(pair[0]) is not None
+            if flag:
+                mirrors.append(pair)
+        if self._water_traced:
+            # Water shaded by ray query reflects the ray scene: it is no mirror view.
+            mirrors = [pair for pair in mirrors if not getattr(getattr(pair[0], 'geometry', None), 'waveStyle', None)]
+        if self._mirrors_traced:
+            # A frame that traces its reflections reflects its mirrors with the trace; water is reflected by the trace only where it is traced itself.
+            mirrors = [pair for pair in mirrors if getattr(getattr(pair[0], 'geometry', None), 'waveStyle', None)]
+        self._mirrors_found = (held, traced, list(shapes), tuple(mirrors), tuple(itertools.chain.from_iterable(shapes)))
+        return mirrors
 
     def plan_mirror_views(self, context: Any, scene: Any, walked: Any, parts: Optional[list[webgpuparts.Part]],
                           window: tuple[int, int]) -> list['_Planned']:
@@ -3192,6 +5445,69 @@ class WebGPUPass:
         """Leave nothing a mirror would read: each reflects the probe."""
         self._mirror_lookups, self._previous_lookups, self._reading_lookups = {}, {}, {}
         self._incomplete = set()
+
+    def read_sight(self) -> None:
+        """Take in what an earlier frame found of the mirror surfaces' visibility, where its answer has arrived."""
+        queries = self._sight
+        if queries is None:
+            return
+        queries.poll()
+        if queries.reading == self._sight_read or queries.seen is None:
+            return
+        self._sight_read = queries.reading
+        found: dict[Any, bool] = {}
+        for shape, shown in zip(queries.tag, queries.seen, strict=True):
+            found[shape] = found.get(shape, False) or shown
+        self._sighted.update(found)
+
+    def mirror_hidden(self, record: Any) -> bool:
+        """Whether nothing of the mirror surface of ``record`` showed when it was last counted."""
+        return self._sighted.get(record[5]) is False
+
+    def begin_sight(self, device: Device, frame: Frame, plans: list['_Planned']) -> None:
+        """Ready the frame to count what shows of the mirror surfaces the views of ``plans`` draw, where the device can."""
+        self._counting = None
+        if not any(each.reflecting is not None for plan in plans for each in plan.draws):
+            return
+        if self._sight is None:
+            self._sight = device.create_occlusion_queries(SIGHT_QUERIES)
+        if self._sight is not None and self._sight.idle:
+            frame.reset_occlusion(self._sight)
+            self._counting = []
+
+    def encode_sight(self, device: Device, frame: Frame, stack: list['_Planned'], target: Texture, depth: Texture,
+                     maps: Texture, cubes: Texture) -> None:
+        """Count what shows of the mirror surfaces of the views ``stack``: each drawn again against the finished depth, writing nothing."""
+        if self._counting is None:
+            return
+        for plan in stack:
+            surfaces = [each for each in plan.draws if each.reflecting is not None and each.wire is None]
+            surfaces = surfaces[:SIGHT_QUERIES - len(self._counting)]
+            if not surfaces:
+                continue
+            self._shadow_slot = self._shadow_off_slot
+            self._sighting = True
+            try:
+                with begin_pass(frame, None, depth, depth_read_only=True, rect=self.part_rect(plan, target)) as encoder:
+                    self.encode(device, encoder, surfaces, plan.frame_slot, maps, cubes)
+            finally:
+                self._sighting = False
+
+    def end_sight(self, frame: Frame, planned: '_Planned') -> None:
+        """Make an answer of what the frame counted, and ask for one more frame where a hidden mirror was counted and
+        the view or the shapes have changed since the last such, so that a mirror come into sight is drawn."""
+        counted, self._counting = self._counting, None
+        if counted is None or self._sight is None:
+            return
+        frame.resolve_occlusion(self._sight, len(counted), tag=tuple(counted))
+        if not any(self._sighted.get(shape) is False for shape in counted):
+            return
+        view = np.asarray(planned.model_view, dtype=np.float64).tobytes()
+        asked = self._sight_asked
+        if (asked is None or asked[0] != view or len(asked[1]) != len(self._held_worlds)
+                or any(was is not now for was, now in zip(asked[1], self._held_worlds, strict=True))):
+            self._sight_asked = (view, list(self._held_worlds))
+            self.request_redraw()
 
     def measure_mirror_views(self, planner: Any) -> None:
         """Move the planner's time scale by what the mirror views of an earlier frame cost, where the definition sets a ``reflectionMilliseconds``.
@@ -3216,16 +5532,26 @@ class WebGPUPass:
         if timer.milliseconds is not None:
             planner.schedule.measured(timer.milliseconds, target, scale=timer.tag, reading=(timer, timer.reading))
 
+    def rendered_size(self, window: tuple[int, int]) -> tuple[int, int]:
+        """The size a frame of a window ``window`` pixels is drawn at: ``renderScale`` of it where ``temporalAA`` upscales."""
+        if renderoptions.option_choice(self.context, 'temporalAA') != 'taau':
+            return window
+        scale = (float(renderoptions.option_number(self.context, 'renderScale')) if self._temporal is None
+                 else self._temporal.driver.plan.effective_scale)
+        return temporalaa.scaled_size(window, min(1.0, max(temporalaa.MIN_SCALE, scale)))
+
     def mirror_budget(self, window: tuple[int, int]) -> Any:
-        """The most this frame's reflections may cost, from the definition: ``reflectionViews`` mirror views (2 where unset, since each is a draw of the scene) in an atlas of ``reflectionAtlas`` of the window."""
+        """The most this frame's reflections may cost, from the definition: ``reflectionViews`` mirror views (2 where unset, since each is a draw of the scene) in an atlas of ``reflectionAtlas`` of the size the frame is drawn at."""
         from OpenGLContext.passes.reflectionatlas import FILL, atlas_size  # noqa: PLC0415 the GL pass's module
         from OpenGLContext.passes.reflectiontiles import Budget  # noqa: PLC0415 kept with its use
 
         views = int(renderoptions.number(self.context, 'reflectionViews', renderoptions.env_number_once(
             'OPENGLCONTEXT_REFLECTION_VIEWS', 0, integer=True)))
+        # A frame that traces draws each mirror view with rays per fragment, which costs by the pixel: a quarter of the frame's, unless set.
         share = max(0.05, float(renderoptions.number(self.context, 'reflectionAtlas', renderoptions.env_number_once(
-            'OPENGLCONTEXT_REFLECTION_ATLAS', 0.5))))
-        width, height = atlas_size(int(window[0]), int(window[1]), share)
+            'OPENGLCONTEXT_REFLECTION_ATLAS', 0.25 if self._traced else 0.5))))
+        drawn = self.rendered_size(window)
+        width, height = atlas_size(int(drawn[0]), int(drawn[1]), share)
         separate = int(renderoptions.number(self.context, 'reflectionSeparateViews', renderoptions.env_number_once(
             'OPENGLCONTEXT_REFLECTION_SEPARATE_VIEWS', 4, integer=True)))
         return (width, height), Budget(views=views if views > 0 else 2, separate_views=separate, texels=int(width * height * FILL))
@@ -3266,6 +5592,8 @@ class WebGPUPass:
             planner.reset()
             return []
         self.measure_mirror_views(planner)
+        self.read_sight()
+        planner.hidden = self.mirror_hidden
         size, budget = self.mirror_budget(window)
         records = [webgpumirrors.mirror_record(shape, path, path.transformMatrix(), self.bounds_of(shape), np.identity(4)) for shape, path in mirrors]
         if self._base_view is None:
@@ -3296,7 +5624,7 @@ class WebGPUPass:
             return []
         atlas = self._atlas
         if atlas is None or atlas.size != size:
-            from OpenGLContext.windowsystem.webgpu import DEPTH_FORMAT  # noqa: PLC0415 kept with its use
+            from OpenGLContext.windowsystem.devicewindow import DEPTH_FORMAT  # noqa: PLC0415 kept with its use
 
             atlas = self._atlas = webgpumirrors.Atlas(device, size[0], size[1], DEPTH_FORMAT)
             self._groups.clear()
@@ -3340,7 +5668,7 @@ class WebGPUPass:
 
     @staticmethod
     def shade_mirror_views(primary: '_Planned', views: list['_Planned']) -> None:
-        """Let the mirror views, and the drawings of generated textures of the frame's own scene, read the shadow maps the frame's ``primary`` plan made, through their own cameras, as the GL pass's do."""
+        """Let the mirror views, the drawings of generated textures of the frame's own scene and the captures of zones' probes read the shadow maps the frame's ``primary`` plan made, through their own cameras, as the GL pass's do."""
         if primary.shadows is None:
             return
         for view in views:
@@ -3526,7 +5854,7 @@ class WebGPUPass:
         """
         from OpenGLContext.multiview.views import View  # noqa: PLC0415 kept with its use
         from OpenGLContext.passes import shadowmath  # noqa: PLC0415 kept with its use
-        from OpenGLContext.windowsystem.webgpu import DEPTH_FORMAT  # noqa: PLC0415 kept with its use
+        from OpenGLContext.windowsystem.devicewindow import DEPTH_FORMAT  # noqa: PLC0415 kept with its use
 
         layers = self._zone_layers
         device = self._device
@@ -3679,7 +6007,7 @@ class WebGPUPass:
 
     def instancing_enabled(self) -> bool:
         """Whether shapes that draw alike are collapsed: the definition's ``instancing``, else ``OPENGLCONTEXT_INSTANCING``."""
-        return renderoptions.flag(self.context, 'instancing', renderoptions.env_flag('OPENGLCONTEXT_INSTANCING', True))
+        return renderoptions.flag(self.context, 'instancing', renderoptions.env_flag_once('OPENGLCONTEXT_INSTANCING', True))
 
     @staticmethod
     def instance_minimum() -> int:
@@ -3725,7 +6053,47 @@ class WebGPUPass:
             self.stats.instances += count
         order = {draw: index for index, draw in enumerate(draws)}
         singles.sort(key=order.__getitem__)
-        return made + singles
+        return made + self.pooled_runs(singles, capacity - used)
+
+    def pooled_runs(self, draws: list[_Draw], room: int) -> list[_Draw]:
+        """``draws`` with the runs of pooled meshes on one page that bind the same maps made one multi-draw each, in
+        the place of the first.  ``room`` is how many more instance records the frame holds."""
+        runs: dict[tuple, list[_Draw]] = {}
+        for each in draws:
+            if (each.kind == 'mesh' and each.mesh.pooled is not None and each.group_key is not None
+                    and each.placements is None and not each.instanced and not each.blended and not each.glass
+                    and not each.scatters and not each.mirror and each.wire is None):
+                runs.setdefault((each.mesh.pooled.page, each.resources, each.mapping, each.extras, each.cull, each.front_face),
+                                []).append(each)
+        replaced: dict[_Draw, Optional[_Draw]] = {}
+        for members in runs.values():
+            if len(members) < 2 or len(members) > room:
+                continue
+            room -= len(members)
+            replaced[members[0]] = self.pooled_draw(members)
+            replaced.update(dict.fromkeys(members[1:]))
+        if not replaced:
+            return draws
+        found = [replaced.get(each, each) for each in draws]
+        return [each for each in found if each is not None]
+
+    def pooled_draw(self, members: list[_Draw]) -> _Draw:
+        """One draw of the pooled meshes of ``members``, a record each of an indirect multi-draw."""
+        head = members[0]
+        draw = _Draw(head.mesh, b'', head.resources, head.cull, head.front_face, False, head.depth,
+                     kind='mesh', mapping=head.mapping, extras=head.extras)
+        draw.instanced, draw.instances = True, len(members)
+        draw.features = functools.reduce(operator.or_, (member.features for member in members), 0)
+        draw.discards = any(member.discards for member in members)
+        draw.instance_blocks = b''.join(member.block for member in members)
+        parts = np.zeros((len(members), 5), np.uint32)
+        parts[:, 0] = [member.mesh.index_count for member in members]
+        parts[:, 1] = 1
+        parts[:, 2] = [member.mesh.first_index for member in members]
+        parts[:, 3] = [member.mesh.base_vertex for member in members]
+        parts[:, 4] = np.arange(len(members))
+        draw.parts = parts
+        return draw
 
     def instanced_draw(self, members: list[_Draw], count: int) -> _Draw:
         """One draw of ``members``, ``count`` instances counting each placement, in place of a draw each."""
@@ -3733,9 +6101,11 @@ class WebGPUPass:
         draw = _Draw(head.mesh, b'', head.resources, head.cull, head.front_face, False, head.depth,
                      kind='mesh', mapping=head.mapping, extras=head.extras)
         draw.instanced, draw.instances = True, count
+        draw.token = head.token
         draw.scatters = head.scatters
         draw.skin = head.skin
         draw.features = functools.reduce(operator.or_, (member.features for member in members), 0)
+        draw.discards = any(member.discards for member in members)
         draw.instance_blocks = b''.join(
             member.block if member.placements is None
             else webgpuscene.placed_blocks(member.model_view, member.placements, member.tail)
@@ -3747,28 +6117,68 @@ class WebGPUPass:
                 None if all(member.placements is None for member in members) else [member.placements for member in members])
         return draw
 
-    def static_for(self, device: Device, shape: Any) -> _Static:
-        """What ``shape`` draws with: the one made for an earlier frame while no field it was made from has been set."""
+    def static_for(self, device: Device, shape: Any, budget: Optional['_BuildBudget'] = None) -> Optional[_Static]:
+        """What ``shape`` draws with: the one made for an earlier frame while no field it was made from has been set.
+
+        With a ``budget`` that is spent, the static the shape had before a field of it was set, and None for a shape that has had none:
+        the frame draws the shape as it was, or without it, and the next makes it.
+        """
         cache = self.context.cache
         held = cache.getData(shape, _STATIC_KEY)
         if held is not None and held.device is device and held.current():
             return cast(_Static, held)
+        last = self._last_statics.get(shape)
+        if last is not None and not (last.device is device and last.mesh is self._meshes.get(getattr(shape, 'geometry', None))):
+            last = None
+        if budget is not None and not budget.allows(last is not None):
+            return last
+        began = time.perf_counter()
+        if budget is not None and self._ahead is not None and not self._ahead.ready(shape, budget.patience(last is not None)):
+            budget.waited(time.perf_counter() - began, last is not None)
+            return last
         made = self.build_static(device, shape)
-        made.bounded = self.has_bounds(shape)
-        made.casts = shapestate.state_of(shape).casts
-        holder = cache.holder(shape, made, _STATIC_KEY)
+        made.volume = self.volume_of(shape)
+        made.bounded = made.volume is not None
+        state = shapestate.state_of(shape)
+        made.casts, made.shadow_only, made.rays, made.proxied = state.casts, state.shadow_only, state.rays, state.proxied
+        # The ray scene holds triangles where their arrays put them, and a skinned mesh's are where its pose puts them.
+        made.posed_rays = made.rays and made.skin is not None
+        made.rays = made.rays and made.skin is None
+        self._last_statics[shape] = made
+        holder = webgpuwatch.StaticHolder(shape, made, _STATIC_KEY, self._changes, cache)
         shapestate.watch(holder, shape)
+        if budget is not None:
+            budget.spend(time.perf_counter() - began, last is not None)
         return made
+
+    def volume_of(self, shape: Any) -> Any:
+        """``shape``'s bounding volume where it has one with points, else None."""
+        from OpenGLContext.scenegraph import boundingvolume  # noqa: PLC0415 kept with its use
+
+        try:
+            volume = shape.boundingVolume(self)
+            volume.getPoints()
+        except (AttributeError, boundingvolume.UnboundedObject):
+            return None
+        return volume
 
     def has_bounds(self, shape: Any) -> bool:
         """Whether ``shape`` has a bounding volume with points, which is what the GL pass asks of each shape before it trims its projection."""
         from OpenGLContext.scenegraph import boundingvolume  # noqa: PLC0415 kept with its use
 
+        if hasattr(shape, 'worldSphere'):
+            return True     # an emitter always has a reach, and asking its box every frame costs as much as drawing it
         try:
             shape.boundingVolume(self).getPoints()
         except (AttributeError, boundingvolume.UnboundedObject):
             return False
         return True
+
+    def mesh_pool(self, device: Device) -> webgpumeshpool.DeviceMeshPool:
+        """The pages of ``device`` that pooled meshes are on, made with the first."""
+        if self._pool is None:
+            self._pool = webgpumeshpool.DeviceMeshPool(device)
+        return self._pool
 
     def build_static(self, device: Device, shape: Any) -> _Static:
         geometry = shape.geometry
@@ -3776,7 +6186,8 @@ class WebGPUPass:
             return _Static(device, 'text')
         if webgpunodes.drawer_class(geometry) is not None:
             return _Static(device, 'node')
-        arrays = geometry_arrays(geometry)
+        ready = webgpuprepare.take_triangles(geometry)
+        arrays = geometry_arrays(geometry) if ready is None else ready.arrays
         if arrays is None:
             built = self.stream_static(device, shape)
             if built is not None:
@@ -3794,16 +6205,33 @@ class WebGPUPass:
                 mesh = self._meshes[geometry] = _Mesh(device, arrays, skin=skin, fog=fog, estimate=estimate)
             else:
                 # Figures of one build have the same triangles, joints and weights, and share one mesh.
-                key = (webgpuscene.content_key(geometry, arrays), estimate, None if skin is None else webgpuskin.skin_digest(skin))
-                shared = self._contents.get(key)
-                if shared is None:
-                    shared = self._contents[key] = _Mesh(device, arrays, skin=skin, estimate=estimate)
-                mesh = self._meshes[geometry] = shared
+                content = webgpuscene.content_key(geometry, arrays)
+                if content is None and skin is None and device.multi_draw and not estimate and getattr(geometry, 'static', False):
+                    mesh = self._meshes[geometry] = _Mesh.in_pool(device, self.mesh_pool(device), arrays, ready)
+                elif content is None and skin is not None and device.multi_draw:
+                    # A skinned mesh's vertices are those of its rest pose for as long as it lives, so it is on a page of skinned meshes, which the
+                    # static store draws figures from in runs.
+                    mesh = self._meshes[geometry] = _Mesh.in_pool(device, self.mesh_pool(device), arrays, None, skin=skin, estimate=estimate)
+                elif content is None and ready is not None:
+                    mesh = self._meshes[geometry] = _Mesh.of(device, ready)
+                elif content is None:
+                    mesh = self._meshes[geometry] = _Mesh(device, arrays, skin=skin, estimate=estimate)
+                else:
+                    key = (content, estimate, None if skin is None else webgpuskin.skin_digest(skin))
+                    shared = self._contents.get(key)
+                    if shared is None and skin is not None and device.multi_draw:
+                        shared = self._contents[key] = _Mesh.in_pool(device, self.mesh_pool(device), arrays, None, skin=skin, estimate=estimate)
+                    elif shared is None and skin is None and device.multi_draw and not estimate and getattr(geometry, 'static', False):
+                        # The shapes of equal triangles draw from the one range of a page, and those that differ from ranges of the same pages.
+                        shared = self._contents[key] = _Mesh.in_pool(device, self.mesh_pool(device), arrays, ready)
+                    elif shared is None:
+                        shared = self._contents[key] = _Mesh(device, arrays, skin=skin, estimate=estimate)
+                    mesh = self._meshes[geometry] = shared
         appearance = shape.appearance or None
         static = self.mesh_static(device, shape, mesh, arrays, back=False)
         static.mirror = self.is_mirror(shape)
         if (static.group_key is not None and not (static.blended or static.glass or static.scatters or static.mirror or static.fog_depths)
-                and static.card is None and not hasattr(shape, 'instancePlacements')):
+                and static.card is None and not hasattr(shape, 'instancePlacements') and not getattr(shape, 'shadowOnly', False)):
             static.crowd_key = static.group_key
         if static.transmissive:
             static.captured = self.mesh_static(device, shape, mesh, arrays, back=False, transmission='off')
@@ -3827,9 +6255,11 @@ class WebGPUPass:
         geometry = shape.geometry
         static = _Static(device, 'mesh')
         static.mesh = mesh
+        if isinstance(geometry, PBRMesh) and geometry.morph_targets:
+            static.deformed = (geometry, geometry.deform_version)
         appearance = shape.appearance or None
         material = pbrpass.drawn_material(appearance, geometry, back)
-        factors = pbrpass._material_factors(material)
+        factors = webgpuprepare.factors_of(material)
         opacity = self.opacity(appearance)
         maps = self.map_textures(device, material, static)
         mapping = texturemapping.texture_mapping(appearance, geometry)
@@ -3867,6 +6297,8 @@ class WebGPUPass:
         static.tail = webgpuscene.object_tail(
             factors, opacity, mask, 'COLOR_0' in arrays.attributes, lightmap,
             alpha_cutoff=cutoff if alpha_mode == 'MASK' else 0.0)
+        static.cutout = alpha_mode == 'MASK'
+        static.discards = static.cutout or not (fill is None or fill.filled)
         static.blended = routed.blended
         static.glass = routed.glass
         static.scatters = bool(int(factors['flags']) & pbrpass.VOLUME_SCATTER_BIT)
@@ -3913,10 +6345,11 @@ class WebGPUPass:
             self._oit = webgpuoit.Targets(device, width, height)
         return self._oit
 
-    def backdrop_for(self, device: Device, width: int, height: int) -> webgpuglass.Backdrop:
-        """The backdrop for a target of this size, made again when the size changes."""
-        if self._backdrop is None or self._backdrop.size != (width, height):
-            self._backdrop = webgpuglass.Backdrop(device, width, height)
+    def backdrop_for(self, device: Device, width: int, height: int,
+                     format: TextureFormat = webgpuglass.BACKDROP_FORMAT) -> webgpuglass.Backdrop:
+        """The backdrop for a target of this size, in ``format``; made again when either changes."""
+        if self._backdrop is None or self._backdrop.size != (width, height) or self._backdrop.format != format:
+            self._backdrop = webgpuglass.Backdrop(device, width, height, format)
             self._groups.clear()
         return self._backdrop
 
@@ -3933,18 +6366,20 @@ class WebGPUPass:
             node = held.get(channel)
             if getattr(node, 'directional', False):
                 node = None      # only the GL pass's shader decodes a directional lightmap
-            texels = webgpuscene.texture_texels(node) if node else None
-            if texels is None and isinstance(node, x3dnodes.RenderedTexture):
-                picture = self.generated_target(device, node, static)
-                state = webgpuscene.sampler_state(node, picture.size)
-                found[channel] = _Map(picture.texture, self.sampler_for(device, self.depth_sampler(state) if picture.depth_map else state))
-                continue
-            if texels is None:
+            picture = self.picture_of(device, node) if node else None
+            if picture is not None:
+                texture, state, width = picture
+                found[channel] = _Map(texture, self.sampler_for(device, state), width)
+                static.pictures.append((node, getattr(node, 'image', None)))
+            elif isinstance(node, x3dnodes.RenderedTexture):
+                target = self.generated_target(device, node, static)
+                state = webgpuscene.sampler_state(node, target.size)
+                found[channel] = _Map(target.texture, self.sampler_for(device, self.depth_sampler(state) if target.depth_map else state))
+            else:
                 found[channel] = None
-                continue
-            state = webgpuscene.sampler_state(node, (texels.shape[1], texels.shape[0]))
-            found[channel] = _Map(self.texture_for(device, node, texels, state.mips), self.sampler_for(device, state), texels.shape[1])
-            static.pictures.append((node, getattr(node, 'image', None)))
+                if node:
+                    # A picture that comes to a node that has none is found when the node's ``image`` is no longer what it was.
+                    static.pictures.append((node, getattr(node, 'image', None)))
         return found
 
     def resources_for(self, device: Device, maps: dict[str, Optional[_Map]],
@@ -4005,18 +6440,17 @@ class WebGPUPass:
             node = layer.texture
             made = False
             if layer.kind == KIND_2D:
-                texels = webgpuscene.texture_texels(node)
-                if texels is None and isinstance(node, x3dnodes.RenderedTexture):
-                    picture = self.generated_target(device, node, static)
-                    textures[index] = picture.texture
-                    state = webgpuscene.sampler_state(node, picture.size)
-                    samplers[index] = self.sampler_for(device, self.depth_sampler(state) if picture.depth_map else state)
-                    made = True
-                elif texels is not None:
-                    state = webgpuscene.sampler_state(node, (texels.shape[1], texels.shape[0]))
-                    textures[index] = self.texture_for(device, node, texels, state.mips)
+                picture = self.picture_of(device, node)
+                if picture is not None:
+                    textures[index], state, _width = picture
                     samplers[index] = self.sampler_for(device, state)
                     static.pictures.append((node, getattr(node, 'image', None)))
+                    made = True
+                elif isinstance(node, x3dnodes.RenderedTexture):
+                    target = self.generated_target(device, node, static)
+                    textures[index] = target.texture
+                    state = webgpuscene.sampler_state(node, target.size)
+                    samplers[index] = self.sampler_for(device, self.depth_sampler(state) if target.depth_map else state)
                     made = True
             elif layer.kind == KIND_CUBE and cube is blank.cube and isinstance(node, x3dnodes.GeneratedCubeMapTexture):
                 target = self.generated_target(device, node, static)
@@ -4070,7 +6504,7 @@ class WebGPUPass:
         ``static`` is made again with it.  The shape wearing the node asks for it to be drawn
         (:meth:`generated_schedule`).
         """
-        from OpenGLContext.windowsystem.webgpu import DEPTH_FORMAT
+        from OpenGLContext.windowsystem.devicewindow import DEPTH_FORMAT
 
         cube = isinstance(node, x3dnodes.GeneratedCubeMapTexture)
         size: Any = max(1, int(node.size)) if cube else (max(1, int(node.width)), max(1, int(node.height)))
@@ -4098,13 +6532,7 @@ class WebGPUPass:
         held = self._layer_textures.get(node)
         if held is not None and held[0] == key:
             return held[1]
-        chains = [webgpuscene.mip_chain(face) if mips else [face] for face in rgba]
-        side = rgba[0].shape[0]
-        made = device.create_texture(side, side, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
-                                     layers=6, mip_levels=len(chains[0]), cube=True)
-        for layer, chain in enumerate(chains):
-            for level, data in enumerate(chain):
-                made.write(data, level=level, layer=layer)
+        made = picture_texture(device, rgba, mips, layers=6, cube=True)
         self._layer_textures[node] = (key, made)
         return made
 
@@ -4163,21 +6591,19 @@ class WebGPUPass:
                     for channel, (_, texels) in found.items())
         held_array = self._extension_arrays.get(key)
         if held_array is None:
-            chains = [webgpuscene.mip_chain(picture) for picture in pictures]
-            height, width = pictures[0].shape[:2]
-            made = device.create_texture(
-                width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
-                layers=len(pictures), mip_levels=len(chains[0]))
-            for layer, chain in enumerate(chains):
-                for level, data in enumerate(chain):
-                    made.write(data, level=level, layer=layer)
+            made = picture_texture(device, pictures, True, layers=len(pictures))
             held_array = self._extension_arrays[key] = made
         state = webgpuscene.sampler_state(first, tuple(pictures[0].shape[1::-1]))
         return layers, (held_array, self.sampler_for(device, state))
 
     def stream_static(self, device: Device, shape: Any) -> Optional[_Static]:
-        """The static of a shape's lines or points, or None where its geometry is neither."""
+        """The static of a shape's lines or points, or None where its geometry is neither.
+
+        The lines and points of a ``PBRMesh`` are lit (:meth:`mesh_stream_static`); an X3D line set or point set is drawn in its own colours.
+        """
         geometry = shape.geometry
+        if isinstance(geometry, PBRMesh):
+            return self.mesh_stream_static(device, shape)
         solid = webgpuscene.solid_colour(shape)
         if getattr(geometry, '_expand_line_vertices', None) is not None:
             made = webgpuscene.line_vertices(geometry, solid)
@@ -4201,8 +6627,30 @@ class WebGPUPass:
                        'metallic': 0.0, 'roughness': 1.0}
             static.tail = webgpuscene.object_tail(factors, 1.0, False, False)
         else:
-            size = webgpuscene.point_size_of(geometry, getattr(shape.drawnAppearance, 'pointProperties', None))
-            static.tail = webgpuscene.point_tail(size)
+            static.tail = webgpuscene.point_tail(webgpuscene.point_size_of(geometry, getattr(shape.drawnAppearance, 'pointProperties', None)))
+        return static
+
+    def mesh_stream_static(self, device: Device, shape: Any) -> Optional[_Static]:
+        """The static of a ``PBRMesh``'s lines or points (glTF's primitive modes), None for a mesh that has none.
+
+        They are shaded as the mesh's triangles are, with its material, its maps and the light that reaches them; glass is drawn
+        opaque.  A point is a square of the size its ``PointProperties`` gives, or :data:`~OpenGLContext.scenegraph.drawproperties.MESH_POINT_SIZE`.
+        """
+        found = webgpuscene.mesh_stream_arrays(shape.geometry)
+        if found is None:
+            return None
+        kind, arrays = found
+        mesh = _Mesh(device, arrays, estimate=False)
+        mesh.shaded_stream = True
+        static = self.mesh_static(device, shape, mesh, arrays, back=False, transmission='off')
+        static.kind = kind
+        static.cull = 'none'
+        static.group_key = None
+        if kind == 'point':
+            size = drawproperties.point_size(getattr(shape.drawnAppearance, 'pointProperties', None), drawproperties.MESH_POINT_SIZE)
+            assert static.mapping is not None
+            static.mapping = webgpuscene.with_point_size(static.mapping, size)
+            static.square_tail = webgpuscene.point_tail(size)
         return static
 
     def text_draws(self, device: Device, shape: Any, model_view: np.ndarray, head: Optional[bytes] = None,
@@ -4341,31 +6789,49 @@ class WebGPUPass:
             self._white.write(np.full((1, 1, 4), 255, dtype=np.uint8))
         return self._white
 
-    def texture_for(self, device: Device, node: Any, texels: np.ndarray, mips: bool = True) -> Texture:
+    def picture_of(self, device: Device, node: Any) -> Optional[tuple[Texture, webgpuscene.SamplerState, int]]:
+        """The device texture of ``node``'s picture, how it is sampled and the picture's width; None where the node has no pixels.
+
+        The pixels are read when the node's picture is first drawn, when its ``image`` is set, and when its
+        sampling comes to want mips or to want none.
+        """
+        cache = self.context.cache
+        held = cache.getData(node, _PICTURE_KEY)
+        if held is not None and held.device is device:
+            state = webgpuscene.sampler_state(node, held.size)
+            if state.mips == held.mips:
+                return held.texture, state, held.size[0]
+        ready = webgpuprepare.take_picture(node)
+        texels = webgpuscene.texture_texels(node) if ready is None else ready.texels
+        if texels is None:
+            return None
+        size = (texels.shape[1], texels.shape[0])
+        state = webgpuscene.sampler_state(node, size)
+        texture = self.texture_for(device, node, texels, state.mips, None if ready is None else ready.digest, None if ready is None else ready.alpha)
+        cache.holder(node, _Picture(device, size, state.mips, texture), _PICTURE_KEY).depend(node, 'image')
+        webgpuprepare.read(node)
+        return texture, state, size[0]
+
+    def texture_for(self, device: Device, node: Any, texels: np.ndarray, mips: bool = True,
+                    digest: Optional[bytes] = None, counted: Optional[webgpurays.AlphaCounts] = None) -> Texture:
         """``node``'s texture on the device, made again when its texels change.
 
-        With ``mips`` the texture has every mip level, made by :func:`~OpenGLContext.passes.webgpuscene.mip_chain`.  The texels are known
-        by their shape and a digest, so the pass holds no copy of the picture.
+        With ``mips`` the texture has every mip level (:func:`picture_texture`).  The texels are known
+        by their shape and a digest, so the pass holds no copy of the picture; ``digest`` is
+        :func:`~OpenGLContext.passes.webgpuprepare.digest_of` the texels where it has been worked out, and ``counted`` their alpha where that was.
         """
-        key = (texels.shape, hashlib.blake2b(np.ascontiguousarray(texels), digest_size=16).digest())
+        key = (texels.shape, digest or webgpuprepare.digest_of(texels))
         held = self._textures.get(node)
         if held is not None and held[1] == mips and held[0] == key:
             return held[2]
-        made = self.upload_texture(device, texels, mips)
+        made = self.upload_texture(device, texels, mips, counted)
         self._textures[node] = (key, mips, made)
         return made
 
     @staticmethod
-    def upload_texture(device: Device, texels: np.ndarray, mips: bool) -> Texture:
+    def upload_texture(device: Device, texels: np.ndarray, mips: bool, counted: Optional[webgpurays.AlphaCounts] = None) -> Texture:
         """A device texture of ``texels``, with its mip levels where ``mips``."""
-        height, width = texels.shape[:2]
-        levels = webgpuscene.mip_chain(texels) if mips else [texels]
-        made = device.create_texture(
-            width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
-            mip_levels=len(levels))
-        for level, data in enumerate(levels):
-            made.write(data, level=level)
-        return made
+        return picture_texture(device, [texels], mips, counted=counted)
 
     def sampler_for(self, device: Device, state: Optional[webgpuscene.SamplerState]) -> Sampler:
         """The sampler of ``state`` (see :func:`~OpenGLContext.passes.webgpuscene.sampler_state`); repeating and linear for None."""
@@ -4379,11 +6845,19 @@ class WebGPUPass:
 
     # -- drawing ------------------------------------------------------------
     def pipeline(self, device: Device, system: Any, draw: _Draw) -> Pipeline:
+        # The parts of the lit surface the draw's material has no use for are left out of its fragment stage.
+        omitted = webgpumaterial.omissions(draw.mapping) if draw.mapping is not None and not draw.wire and (draw.kind == 'mesh' or draw.lit_stream) else 0
+        # The vertex buffers of a PBRMesh's lines and points are laid out as a mesh's, whichever pass draws them.
+        shaded = getattr(draw.mesh, 'shaded_stream', False)
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
-               draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving)
+               shaded,
+               draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
+               self._traced, self._weighing, self._prepassing, self._over_prepass and draw.prepassed and (1 + (self._masking and self.traced_past_mask)), self._sighting, draw.tabled,
+               (self._depth_only or self._moving) and draw.discards, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer,
+               self._weathered, self._selecting and draw.prepassed and (1 + self._select_nearest), omitted, self._mapped, self._back_facing)
         if key not in self._pipelines:
-            from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
+            from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
             topology = PrimitiveTopology.TRIANGLE_LIST
             lit = False
@@ -4405,15 +6879,15 @@ class WebGPUPass:
                 layouts = (webgpuscene.SKYBOX_LAYOUT,)
                 groups = (FRAME_GROUP, OBJECT_GROUP)
                 depth = DepthState(write=False, compare=CompareFunction.ALWAYS)
-            elif draw.kind == 'line':
+            elif draw.kind == 'line' and not draw.lit_stream:
                 entries = ('line_vertex', 'line_fragment')
-                layouts = (webgpuscene.BACKGROUND_LAYOUT,)
+                layouts = (webgpuscene.VERTEX_LAYOUT if shaded else webgpuscene.BACKGROUND_LAYOUT,)
                 topology = PrimitiveTopology.LINE_LIST
                 # The fragment stage reads the table of states, which every pipeline that has it declares whether or not its draws carry a state.
                 groups = (FRAME_GROUP, CLIPPED_PLAIN_GROUP)
-            elif draw.kind == 'point':
+            elif draw.kind == 'point' and not draw.lit_stream:
                 entries = ('point_vertex', 'line_fragment')
-                layouts = (webgpuscene.POINT_LAYOUT,)
+                layouts = (webgpuscene.SPRITE_VERTEX_LAYOUT if shaded else webgpuscene.POINT_LAYOUT,)
                 groups = (FRAME_GROUP, CLIPPED_PLAIN_GROUP)
             elif draw.kind == 'shadow':
                 entries = ('shadow_instanced_vertex' if draw.instanced else 'shadow_vertex', None)
@@ -4435,11 +6909,11 @@ class WebGPUPass:
                                'shadow_clipped_fragment')
                     groups = (FRAME_GROUP, SKINNED_CLIPPED_PLAIN_GROUP if draw.skin is not None else CLIPPED_PLAIN_GROUP)
                 if draw.stream == 'line':
-                    layouts = (webgpuscene.BACKGROUND_LAYOUT,)
+                    layouts = (webgpuscene.VERTEX_LAYOUT if shaded else webgpuscene.BACKGROUND_LAYOUT,)
                     topology = PrimitiveTopology.LINE_LIST
                 elif draw.stream == 'point':
                     entries = ('shadow_point_vertex', None)
-                    layouts = (webgpuscene.POINT_LAYOUT,)
+                    layouts = (webgpuscene.SPRITE_VERTEX_LAYOUT if shaded else webgpuscene.POINT_LAYOUT,)
                 if draw.stream is not None:
                     # A depth bias is the offset of polygons: GL's polygon offset does not reach a line or a point.
                     depth = DepthState(write=True, compare=CompareFunction.LESS)
@@ -4451,19 +6925,29 @@ class WebGPUPass:
                            'fragment_instanced' if draw.instanced else 'fragment_main')
                 layouts = ((webgpuscene.VERTEX_LAYOUT, webgpuscene.EXTRAS_LAYOUT) if draw.extras
                            else (webgpuscene.VERTEX_LAYOUT,))
-                groups = (FRAME_GROUP, INSTANCED_OBJECT_GROUP if draw.instanced else OBJECT_GROUP, SHADOW_GROUP,
-                          ENVIRONMENT_GROUP)
+                groups = (FRAME_GROUP, TABLED_OBJECT_GROUP if draw.tabled else INSTANCED_OBJECT_GROUP if draw.instanced else OBJECT_GROUP,
+                          SHADOW_GROUP, ENVIRONMENT_GROUP)
                 if draw.skin is not None:
                     entries = ('vertex_skinned_instanced' if draw.instanced else 'vertex_skinned', entries[1])
                     layouts = (webgpuscene.VERTEX_LAYOUT, webgpuscene.EXTRAS_LAYOUT, webgpuskin.SKIN_LAYOUT)
-                    groups = (FRAME_GROUP, SKINNED_INSTANCED_OBJECT_GROUP if draw.instanced else SKINNED_OBJECT_GROUP, SHADOW_GROUP,
-                              ENVIRONMENT_GROUP)
+                    groups = (FRAME_GROUP, SKINNED_TABLED_OBJECT_GROUP if draw.tabled else SKINNED_INSTANCED_OBJECT_GROUP if draw.instanced
+                              else SKINNED_OBJECT_GROUP, SHADOW_GROUP, ENVIRONMENT_GROUP)
                 if draw.wire is not None:
                     # Edges or corners of the triangles, fetched from the mesh's storage.
                     entries = ('vertex_wire_%ss' % draw.wire if draw.skin is None else 'vertex_wire_skinned_%ss' % draw.wire, 'fragment_main')
                     layouts = ()
                     groups = (FRAME_GROUP, WIRE_GROUP if draw.skin is None else SKINNED_WIRE_GROUP, SHADOW_GROUP, ENVIRONMENT_GROUP)
                     topology = PrimitiveTopology.LINE_LIST if draw.wire == 'line' else PrimitiveTopology.POINT_LIST
+                if draw.kind == 'line':
+                    topology = PrimitiveTopology.LINE_LIST
+                elif draw.kind == 'point':
+                    entries = ('vertex_sprite_mapped' if draw.extras else 'vertex_sprite', 'fragment_main')
+                    layouts = ((webgpuscene.SPRITE_VERTEX_LAYOUT, webgpuscene.SPRITE_EXTRAS_LAYOUT) if draw.extras
+                               else (webgpuscene.SPRITE_VERTEX_LAYOUT,))
+                if self._traced:
+                    groups = (*groups, webgpurayshadows.GROUP)
+                if draw.tabled:
+                    groups = (*groups, webgpumaptable.TABLE_GROUP)
 
             blend = BlendState.alpha_over() if draw.blended else None
             extra: tuple[TextureFormat, ...] = ()
@@ -4471,16 +6955,38 @@ class WebGPUPass:
                 # The light the scattering draws take in, and their distance, into the 32-bit buffer.
                 entries = (entries[0], 'fragment_instanced_scatter' if draw.instanced else 'fragment_scatter')
                 blend, color, depth_format = None, webgpuscatter.COLOR_FORMAT, webgpuscatter.DEPTH_FORMAT
-            constants: dict[str, float] = {'FEATURES': float(draw.features)} if lit or (draw.kind in ('line', 'point') and not draw.pick) else {}
+            constants: dict[str, float] = (
+                {'FEATURES': float(draw.features | (omitted if lit else 0))} if lit or (draw.kind in ('line', 'point') and not draw.pick) else {})
+            if lit and self._weathered:
+                constants['WEATHER'] = 1.0
+            if lit and not self._mapped:
+                constants['SHADOW_MAPS'] = 0.0
+            if draw.lit_stream:
+                constants['STREAM'] = 1.0
+            if self._over_prepass and draw.prepassed:
+                # At the depth the prepass left, reading the shadows traced for it where there are any.
+                depth = DepthState(write=not self._lit_gbuffer, compare=CompareFunction.LESS_EQUAL)
+            if self._masking and draw.prepassed:
+                constants['SHADOW_MASK'] = 1.0
+                if self._selecting:
+                    constants['SELECTION'] = 2.0 if self._select_nearest else 1.0
+                if self.traced_past_mask:
+                    constants['PAST_MASK'] = 1.0
             if self._gbuffering:
-                # The surface into the G-buffer's targets, where the colour passes left the depth it is drawn at.
+                # The surface into the G-buffer's targets: at the depth the colour passes left it, or ahead of them in a prepass.
                 entries = (entries[0], webgpugbuffer.INSTANCED_ENTRY if draw.instanced else webgpugbuffer.ENTRY)
                 blend, color, extra = None, webgpugbuffer.FORMATS[0], webgpugbuffer.FORMATS[1:]
-                depth = webgpugbuffer.DEPTH
-                constants.update(webgpugbuffer.CONSTANTS)
+                depth = DepthState(write=True, compare=CompareFunction.LESS) if self._prepassing else webgpugbuffer.DEPTH
+                constants.update(webgpugbuffer.TRACED_CONSTANTS if self._weighing else webgpugbuffer.CONSTANTS)
+            if self._lit_gbuffer and lit:
+                # The surface into the frame's colour and the G-buffer's targets at once, at the depth the prepass left.
+                entries = (entries[0], webgpugbuffer.LIT_INSTANCED_ENTRY if draw.instanced else webgpugbuffer.LIT_ENTRY)
+                extra = webgpugbuffer.FORMATS
+                if self._weighing:
+                    constants.update(webgpugbuffer.LIT_TRACED_CONSTANTS)
             if self._moving:
                 # How far the surface moved since the frame before, in the motion texture, against the depth the colour passes left.
-                entries = webgpumotion.entries(draw.instanced, draw.skin is not None, draw.extras, draw.wire)
+                entries = webgpumotion.entries(draw.instanced, draw.skin is not None, draw.extras, draw.wire, draw.discards)
                 blend, color, extra = None, webgpumotion.FORMAT, ()
                 depth = webgpumotion.DEPTH
                 groups = (MOTION_FRAME_GROUP, *groups[1:])
@@ -4503,26 +7009,121 @@ class WebGPUPass:
             state = PipelineState(
                 topology=topology, cull=CullMode.NONE if draw.wire else CullMode(draw.cull), front_face=FrontFace(draw.front_face),
                 depth=depth, blend=blend)
+            if self._sighting:
+                # Depth tested against what the frame drew, and nothing written: what passes is what shows.
+                entries, color, extra, constants = (entries[0], None), None, (), {}
+                state = PipelineState(
+                    topology=topology, cull=state.cull, front_face=state.front_face,
+                    depth=DepthState(write=False, compare=CompareFunction.LESS_EQUAL))
+            if self._depth_only and lit:
+                # The depth of what a later pass shows over it, the nearest kept: the vertex stage alone, or for a draw that may discard
+                # the fragment stage with no colour to write.  A prepass the shadow pass wants normals from writes them as its colour.
+                color, extra = webgpurayshadows.NORMAL_FORMAT if self._writing_normals else None, ()
+                if draw.discards:
+                    if self._writing_normals:
+                        fragment = webgpurayshadows.CUTOUT_INSTANCED_NORMAL_ENTRY if draw.instanced else webgpurayshadows.CUTOUT_NORMAL_ENTRY
+                    else:
+                        fragment = webgpugbuffer.CUTOUT_INSTANCED_ENTRY if draw.instanced else webgpugbuffer.CUTOUT_ENTRY
+                    entries = (entries[0], fragment)
+                    constants.update(webgpugbuffer.CONSTANTS)
+                else:
+                    entries, constants = (entries[0], webgpurayshadows.NORMAL_ENTRY if self._writing_normals else None), {}
+                state = PipelineState(
+                    topology=topology, cull=state.cull, front_face=state.front_face,
+                    depth=DepthState(write=True, compare=CompareFunction.LESS))
+            elif self._primed and draw.prepassed and lit:
+                state = PipelineState(
+                    topology=topology, cull=state.cull, front_face=state.front_face,
+                    depth=DepthState(write=self._primed == 1, compare=CompareFunction.LESS_EQUAL),
+                    blend=state.blend)
+            if self._back_facing and lit:
+                # The eye-space point of the nearest back face, front faces culled, into the glass's back faces (webgpuglass.BackFaces).
+                entries, constants = (entries[0], 'fragment_back_face'), {}
+                color, extra, depth_format = webgpuscatter.COLOR_FORMAT, (), webgpuscatter.DEPTH_FORMAT
+                state = PipelineState(
+                    topology=topology, cull=CullMode.FRONT, front_face=state.front_face,
+                    depth=DepthState(write=True, compare=CompareFunction.LESS))
             self._pipelines[key] = device.create_pipeline(pipelines.description(
-                state, shader=self.shader_source(), vertex_entry=entries[0], fragment_entry=entries[1],
+                state, program=self.lit_program(device, entries[0], entries[1], draw.tabled),
                 vertex_layouts=layouts, bind_groups=tuple(lit_groups(group, self._layers_bound) for group in groups), color_format=color, depth_format=depth_format,
-                extra_color_formats=extra, constants=constants,
-                label=SHADER_LABEL))
+                extra_color_formats=extra, constants=constants))
         return self._pipelines[key]
 
     def group_for(self, device: Device, pipeline: Pipeline, index: int,
-                  key: tuple, entries: Callable[[], list[Any]], used: dict[tuple, BindGroup]) -> BindGroup:
-        """The bind group of ``key``: the one made for an earlier frame where there is one.
+                  key: tuple, entries: Callable[[], list[Any]]) -> BindGroup:
+        """The bind group of ``key``: the one made for an earlier draw of this frame or a recent one where there is one.
 
         ``entries`` makes the bindings, and is called only where the group is made.
-        What a frame does not ask for is let go: ``used`` is the next frame's
-        table, so a texture that has been replaced is not held by a group.
         """
         group = self._groups.get(key)
         if group is None:
-            group = device.create_bind_group(pipeline, index, entries())
-        used[key] = group
+            group = self._groups[key] = device.create_bind_group(pipeline, index, entries())
+        self._asked[key] = self._frames
         return group
+
+    def let_go_groups(self) -> None:
+        """Forget the bind groups nothing has asked for in :data:`GROUP_FRAMES` frames, so a texture that has been replaced is not held by one."""
+        self._groups.let_go(self._asked, self._frames - GROUP_FRAMES)
+
+    @staticmethod
+    def lamp_threshold(context: Any) -> float:
+        """The emissive channel from which a shape gives lamps (``emissiveLights``), 0 where the option is off."""
+        return glowlights.lamp_threshold(context)
+
+    def emissive_lights(self, context: Any, draws: list['_Draw'], crowd_draws: list['_Draw']) -> Optional[webgpuemitters.Emitters]:
+        """The lights of the shapes that glow (``emissiveLights``): those the static store holds, from its columns, and the frame's other opaque meshes, among them the shapes drawn as instances."""
+        threshold = self.lamp_threshold(context)
+        if threshold <= 0.0:
+            return None
+        return webgpuemitters.joined(self._store.emitters(threshold, self._stored, (self._scene_walk.generation, self._hidden)), _glowing(draws, threshold), _glowing_instances(crowd_draws, threshold))
+
+    def upload_lights(self, device: Device, stack: list['_Planned']) -> None:
+        """Write the lights and tile lists of ``stack``'s views, and tell each view's frame block where they are."""
+        if self._light_store is None:
+            self._light_store = webgpulightstore.LightStore(device)
+            self._groups.clear()
+        store = self._light_store
+        serial = store.serial
+        places = store.write([plan.view_lights for plan in stack])
+        if store.serial != serial:
+            self._groups.clear()
+        for plan, place in zip(stack, places, strict=True):
+            plan.frame_block = webgpuscene.with_light_info(plan.frame_block, *place, seed=self._frames, select_from=plan.view_lights.select_from)
+        first = stack[0]
+        lit = first.view_lights
+        shape = lit.on_device.area if lit.on_device is not None else None
+        if shape is None and lit.tiles is not None:
+            shape = (0.0, 0.0, float(lit.tiles.grid[0] * webgpulights.TILE), float(lit.tiles.grid[1] * webgpulights.TILE))
+        self._view_lights = None if shape is None else (lit.rows, np.asarray(first.clip_projection, dtype=np.float64), shape)
+
+    def bin_lights(self, device: Device, frame: Frame, planned: '_Planned') -> None:
+        """Record the passes that make the tile lists of the views whose lights are binned on the device (:mod:`~OpenGLContext.passes.webgpulightbin`).
+
+        A view that draws a prepass is binned after it, with its depth (:meth:`bin_lights_behind`).
+        """
+        stack = planned.stack or [planned]
+        deferred = stack[0] if self.prepasses(device, stack) else None
+        self._bin_views(device, frame, [plan for plan in planned.generated_plans + stack if plan is not deferred])
+
+    def bin_lights_behind(self, device: Device, frame: Frame, plan: '_Planned', depth: Texture) -> None:
+        """Record the passes that make the tile lists of ``plan``, a view whose opaque ``depth`` its prepass has drawn: a light wholly behind a
+        tile's farthest surface is left out of the tile's list."""
+        self._bin_views(device, frame, [plan], depth)
+
+    def _bin_views(self, device: Device, frame: Frame, plans: list['_Planned'], depth: Optional[Texture] = None) -> None:
+        views = []
+        for plan in plans:
+            tiles = plan.view_lights.on_device
+            if tiles is None:
+                continue
+            first, base = (int(word) for word in np.frombuffer(plan.frame_block, dtype=np.uint32, count=2, offset=webgpuscene.LIGHT_INFO_OFFSET))
+            if base != webgpuscene.NO_TILES:
+                views.append((tiles, first, plan.view_lights.count, base))
+        if views:
+            assert self._light_store is not None
+            if self._light_bin is None:
+                self._light_bin = webgpulightbin.LightBin(device)
+            self._light_bin.run(frame, views, self._light_store.lights, self._light_store.tiles, depth)
 
     def upload(self, device: Device, planned: _Planned) -> None:
         """Write the frame's blocks: every draw's object block, the frame blocks and the shadow block.
@@ -4533,12 +7134,16 @@ class WebGPUPass:
         """
         if self._skin is not None:
             self._skin.flush()
+        if self._map_table is not None:
+            self._map_table.sync()
         align = device.uniform_alignment
         stride = -(-webgpuscene.OBJECT_BYTES // align) * align
         stack = planned.generated_plans + (planned.stack or [planned])
-        lists = [[d for d in each if not d.instanced and d.kind != 'node']
+        lists = [[d for d in each if not d.instanced and d.kind not in ('node', 'shadow_set')]
                  for each in (*(drawn for plan in stack for drawn in (plan.draws, plan.pick_draws, plan.motion_draws)), *planned.layer_draws)]
-        total = sum(len(each) for each in lists)
+        # A shadow map's single casters are one draw whose object blocks are made, a stride apart, as the map is planned.
+        sets = [d for each in planned.layer_draws for d in each if isinstance(d, _CasterRun)]
+        total = sum(len(each) for each in lists) + sum(len(d) for d in sets)
         needed = stride * total
         if total:
             if self._objects is None or self._objects.size < needed:
@@ -4552,15 +7157,22 @@ class WebGPUPass:
                     draw.offset = at
                     blocks[at:at + len(draw.block)] = draw.block
                     at += stride
+            for draw in sets:
+                assert draw.stride == stride, 'a map\'s casters are made for the stride the device binds at'
+                draw.offset = at
+                blocks[at:at + len(draw.blocks)] = draw.blocks
+                at += len(draw.blocks)
             self._objects.write(bytes(blocks))
         self.upload_mappings(device, [d for plan in stack for d in plan.draws + plan.pick_draws + plan.motion_draws])
         self.upload_states(device)
         self._instances = self.upload_instances(
             device, self._instances, [d for plan in stack for d in plan.draws], webgpuscene.OBJECT_BYTES,
             BufferUsage.STORAGE)
+        self.upload_parts(device, [d for plan in stack for d in plan.draws if d.parts is not None])
         self._caster_views = self.upload_instances(
             device, self._caster_views, [d for each in planned.layer_draws for d in each], webgpuscene.CASTER_BYTES,
             BufferUsage.STORAGE)
+        self.upload_lights(device, stack)
         frames = [plan.frame_block for plan in stack] + planned.layer_blocks
         for slot, plan in enumerate(stack):
             plan.frame_slot = slot
@@ -4586,6 +7198,8 @@ class WebGPUPass:
             blocks_packed[slot * self._shadow_stride:slot * self._shadow_stride + len(plan.shadow_block)] = plan.shadow_block
         self._shadow_off_slot = len(stack)
         self._shadow_buffer.write(bytes(blocks_packed))
+        # The lit pipelines of a frame with no shadow map are made without the maps' lookups.
+        self._mapped = any(webgpushadow.holds_maps(plan.shadow_block) for plan in stack)
 
     def upload_states(self, device: Device) -> None:
         """Write the frame's table of states: the draws that have a LocalFog, planes or a baked light index it.
@@ -4637,6 +7251,21 @@ class WebGPUPass:
         held.write(data)
         return held
 
+    def upload_parts(self, device: Device, runs: list[_Draw]) -> None:
+        """Write the indirect records of the multi-draws ``runs``, each in order and last first, once their instances are placed."""
+        if not runs:
+            return
+        parts = [draw.parts for draw in runs]
+        found = [each for each in parts if each is not None]
+        assert len(found) == len(parts), 'a multi-draw has its records'
+        data, offsets = webgpuscene.indirect_records(found, [draw.first_instance for draw in runs])
+        for draw, records, offset in zip(runs, found, offsets, strict=True):
+            draw.parts_at, draw.parts_back_at = offset, offset + webgpuscene.RECORD_BYTES * len(records)
+        if self._indirect is None or self._indirect.size < len(data):
+            self._indirect = device.create_buffer(BufferUsage.INDIRECT, size=max(len(data), 2 * (
+                self._indirect.size if self._indirect else 0)))
+        self._indirect.write(data)
+
     def upload_mappings(self, device: Device, draws: list[_Draw]) -> None:
         """Write the distinct mapping blocks of the frame's lit draws, one to each ``uniform_alignment`` step.
 
@@ -4670,6 +7299,8 @@ class WebGPUPass:
         again and every map with it.
         """
         usage = TextureUsage.RENDER | TextureUsage.SAMPLED
+        if self.keeps_targets:
+            usage |= TextureUsage.COPY_SRC
         if plan is None or not plan.layers:
             if self._no_maps is None:
                 self._no_maps = device.create_texture(1, 1, SHADOW_FORMAT, usage, layers=1)
@@ -4713,32 +7344,183 @@ class WebGPUPass:
         key = ('post', name)
         if key not in self._pipelines:
             self._pipelines[key] = device.create_pipeline(pipelines.description(
-                PipelineState(), shader=bloom_source(), vertex_entry='screen_vertex', fragment_entry=entry,
+                PipelineState(), program=slang.module_program(device, 'bloom', vertex='screen_vertex', fragment=entry),
                 bind_groups=(POST_UNIFORM_GROUP, POST_IMAGE_GROUP), color_format=target))
         return self._pipelines[key]
+
+    @property
+    def keeps_targets(self) -> bool:
+        """Whether the targets the frame is drawn into are copy sources, which :meth:`debug_targets` reads them through: ``OPENGLCONTEXT_DEBUG_TARGETS``."""
+        return renderoptions.env_flag_once('OPENGLCONTEXT_DEBUG_TARGETS', False)
+
+    def debug_targets(self) -> dict[str, Texture]:
+        """The intermediate targets the last frame left, by the names of :data:`~OpenGLContext.passes.webgpudebug.TARGETS`.
+
+        A target is present where its pass ran in the last frame.  ``scene`` and ``scene-depth`` need ``OPENGLCONTEXT_DEBUG_TARGETS=1`` and
+        a frame drawn into the temporal scene target (``temporalAA`` on), where the textures are made copy sources.
+        """
+        found: dict[str, Texture] = {}
+
+        def add(prefix: str, textures: dict[str, Texture]) -> None:
+            found.update({prefix + name: texture for name, texture in textures.items()})
+
+        device = self._device
+        if self._drawn_into is not None and self.keeps_targets and self._drawn_into[2]:
+            found['scene'], found['scene-depth'] = self._drawn_into[0], self._drawn_into[1]
+        if self._maps is not None and self.keeps_targets:
+            found['shadow-maps'] = self._maps
+        if self._shadow_mask is not None:
+            add('shadow-', self._shadow_mask.debug_textures())
+        if self._sampled_shadows is not None:
+            add('sampled-shadows.', self._sampled_shadows.debug_textures())
+        if self._gbuffer is not None:
+            add('gbuffer.', self._gbuffer.debug_textures())
+        if self._motion is not None:
+            found['motion'] = self._motion.texture
+        if device is not None and webgpureflections.has_pair(device):
+            add('hiz.', webgpureflections.hiz_of(device).debug_textures())
+        for prefix, held in (('reflections.', self._reflections), ('occlusion.', self._occlusion), ('screen-apply.', self._screen_apply),
+                             ('gi.', self._bounce), ('ray-gi.', self._traced_bounce), ('fog.', self._fog)):
+            if held is not None:
+                add(prefix, held.debug_textures())
+        if self._oit is not None:
+            found.update({'oit.accumulated': self._oit.accumulated, 'oit.weights': self._oit.weights})
+        if self._temporal is not None:
+            add('temporal.', {name: texture for name, texture in self._temporal.debug_textures().items() if name == 'history'})
+        if self._bloom is not None and self._bloom.glow is not None:
+            found['bloom.glow'] = self._bloom.glow
+        if self._device is not None and self.context.windowsystem.color is not None:
+            found['output'] = self.context.windowsystem.color
+        return found
+
+    def debug_view_lights(self) -> Optional[tuple[np.ndarray, np.ndarray, tuple[float, float, float, float]]]:
+        """The light rows, the projection and the rectangle of the last frame's first view, or None where it had no tiled lights."""
+        return self._view_lights
 
     @property
     def gbuffer_textures(self) -> Optional[webgpugbuffer.GBufferTextures]:
         """The G-buffer the last frame wrote, or None where it wrote none."""
         return self._gbuffer
 
-    def encode_gbuffer(self, device: Device, frame: Frame, plan: _Planned, depth: Texture, maps: Texture, cubes: Texture) -> webgpugbuffer.GBufferTextures:
+    @property
+    def traced_past_mask(self) -> bool:
+        """Whether the frame has more lights with a ray of their own than the shadow mask holds, whose rays the surfaces trace themselves."""
+        return bin(self._ray_mask).count('1') > webgpurayshadows.MASKED_LIGHTS
+
+    @property
+    def mask_reads_normals(self) -> bool:
+        """Whether the frame has more lights with a ray of their own than the shadow mask traces from the depth, so that its prepass writes the
+        surfaces' vertex normals for the rest."""
+        return bin(self._ray_mask).count('1') > self._depth_lights
+
+    def prepasses(self, device: Device, stack: list[_Planned]) -> bool:
+        """Whether the frame of the parts ``stack`` draws its opaque surfaces' depth first, so that each pixel is lit once and writes the G-buffer as it is:
+        a frame of one part whose shadows are traced, for them to be traced once for each surface before the colour passes, or one whose screen-space options
+        want the G-buffer where the definition's ``depthPrepass`` is on."""
+        if not (len(stack) == 1 and stack[0].part is None and any(each.kind == 'mesh' for each in stack[0].gbuffer_draws)
+                and webgpugbuffer.lit_unsupported_reason(device) is None):
+            return False
+        return self._traced or (stack[0].screen_space and renderoptions.flag(self.context, 'depthPrepass', renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS', True)))
+
+    def encode_prepass(self, device: Device, frame: Frame, plan: _Planned, depth: Texture, maps: Texture, cubes: Texture) -> Optional[Texture]:
+        """Record the depth of the opaque lit surfaces of ``plan`` into ``depth``, and the shadows traced for them; the shadow mask, which a frame with no
+        traced shadows has none of.
+
+        The colour pass tests ``LESS_EQUAL`` against this depth, and writes the G-buffer as it shades (:meth:`encode_lit_gbuffer`).
+        """
+        meshes = [each for each in plan.gbuffer_draws if each.kind == 'mesh']
+        normals = None
+        if self._traced:
+            if self._shadow_mask is None:
+                self._shadow_mask = webgpurayshadows.ShadowMask(device)
+            normals = self._shadow_mask.normals_for((depth.width, depth.height)) if self.mask_reads_normals else None
+        self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
+        self._depth_only, self._writing_normals = True, normals is not None
+        try:
+            with begin_pass(frame, normals, depth, clear=None if normals is None else (0.0, 0.0, 0.0, 0.0)) as encoder:
+                self.encode(device, encoder, meshes, plan.frame_slot, maps, cubes)
+        finally:
+            self._depth_only = self._writing_normals = False
+            self._shadow_slot = self._shadow_off_slot
+        for each in meshes:
+            each.prepassed = True
+        self.bin_lights_behind(device, frame, plan, depth)
+        self._sampled_prepass = None
+        if not self._traced:
+            return None
+        assert self._light_store is not None
+        assert self._rays is not None
+        assert self._shadow_mask is not None
+        mask = self._shadow_mask.run(frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights, normals)
+        sampled = bool(plan.view_lights.rows[:, 22].any())
+        if sampled or plan.view_lights.selects:
+            if self._sampled_shadows is None:
+                self._sampled_shadows = webgpurayshadows.SampledShadows(device)
+            self._sampled_prepass = self._sampled_shadows.run(
+                frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights, self._light_store.tiles, sampled,
+                self._select_share, len(plan.view_lights.rows))
+        return mask
+
+    def encode_lit_gbuffer(self, device: Device, frame: Frame, plan: _Planned, target: Texture, depth: Texture, draws: list[_Draw],
+                           maps: Texture, cubes: Texture, rect: Optional[tuple[int, int, int, int]], backwards: bool) -> None:
+        """Draw the opaque lit surfaces ``draws`` into ``target`` and the G-buffer at once, at the depth the prepass left.
+
+        The G-buffer's attachments start the pass cleared: a pixel no opaque lit draw owns keeps surface class 0.  The depth is read-only:
+        the prepass left the depth the pass tests against, and a draw that may write depth is shaded for fragments behind the surface that
+        shows, where one that may not shades each visible pixel once.
+
+        At a ``litShadingRate`` other than 1x1 the surfaces that discard nothing are shaded once for each block of pixels.  A fragment
+        that is discarded takes every pixel of its block with it, and the prepass left depth pixel by pixel, so the others are shaded at
+        every pixel.
+        """
+        gbuffer = self.gbuffer_for(device, (depth.width, depth.height))
+        gbuffer.written += 1
+        self._lit_gbuffer, self._weighing = True, plan.traced_reflections
+        try:
+            with begin_pass(frame, target, depth, clear=None, keep_depth=True, extra_colors=gbuffer.attachments, rect=rect,
+                            depth_read_only=True,
+                            extra_clears=[(0.0, 0.0, 0.0, 0.0)] * len(gbuffer.attachments)) as encoder:
+                rate = self._quality.shading_rate(self.context)
+                if rate != (1, 1) and device.coarse_shading:
+                    encoder.set_shading_rate(*rate)
+                    self.encode(device, encoder, [each for each in draws if not each.discards], plan.frame_slot, maps, cubes,
+                                backwards=backwards)
+                    encoder.set_shading_rate(1, 1)
+                    draws = [each for each in draws if each.discards]
+                elif rate != (1, 1):
+                    self.note('shading-rate', 'litShadingRate is not applied: the device has no fragment shading rate')
+                self.encode(device, encoder, draws, plan.frame_slot, maps, cubes, backwards=backwards)
+        finally:
+            self._lit_gbuffer = self._weighing = False
+
+    def gbuffer_for(self, device: Device, size: tuple[int, int]) -> webgpugbuffer.GBufferTextures:
+        """The G-buffer's textures for a view ``size`` pixels, made again where it changed."""
+        if self._gbuffer is None or self._gbuffer.size != size:
+            self._gbuffer = webgpugbuffer.GBufferTextures(device, size)
+        return self._gbuffer
+
+    def encode_gbuffer(self, device: Device, frame: Frame, plan: _Planned, depth: Texture, maps: Texture, cubes: Texture,
+                       prepassed: bool = False) -> webgpugbuffer.GBufferTextures:
         """The G-buffer pass: the opaque lit draws of ``plan`` drawn again into the G-buffer's targets, against ``depth`` as the colour passes left it.
 
         The textures are those of ``depth``'s size, made again where it changed. A pixel no draw writes stays zero, which is surface class 0.
+        Where the frame was ``prepassed`` its meshes are there already, and the layer nodes' surfaces are added to them.
         """
-        size = (depth.width, depth.height)
-        if self._gbuffer is None or self._gbuffer.size != size:
-            self._gbuffer = webgpugbuffer.GBufferTextures(device, size)
-        gbuffer = self._gbuffer
+        gbuffer = self.gbuffer_for(device, (depth.width, depth.height))
+        gbuffer.written += 1
+        # Testing EQUAL, every surface at the depth the colour passes left writes: in reverse order the last is the one
+        # they drew first, which is the one they show.
+        draws = [each for each in plan.gbuffer_draws if each.kind == 'node'] if prepassed else plan.gbuffer_draws[::-1]
+        if prepassed and not draws:
+            return gbuffer
         self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
-        self._gbuffering = True
+        self._gbuffering, self._weighing = True, plan.traced_reflections
         try:
-            with begin_pass(frame, gbuffer.diffuse_colour, depth, clear=(0.0, 0.0, 0.0, 0.0), extra_colors=gbuffer.attachments[1:],
-                            depth_read_only=True) as encoder:
-                self.encode(device, encoder, plan.gbuffer_draws, plan.frame_slot, maps, cubes)
+            with begin_pass(frame, gbuffer.diffuse_colour, depth, clear=None if prepassed else (0.0, 0.0, 0.0, 0.0),
+                            extra_colors=gbuffer.attachments[1:], depth_read_only=True) as encoder:
+                self.encode(device, encoder, draws, plan.frame_slot, maps, cubes, backwards=not prepassed)
         finally:
-            self._gbuffering = False
+            self._gbuffering = self._weighing = False
             self._shadow_slot = self._shadow_off_slot
         return gbuffer
 
@@ -4759,6 +7541,7 @@ class WebGPUPass:
         for draw in plan.motion_draws:
             if draw.source is not None:
                 draw.first_instance = draw.source.first_instance
+                draw.parts_at, draw.parts_back_at = draw.source.parts_at, draw.source.parts_back_at
                 spans.append((draw.first_instance, draw.before))
         buffers.write_instances(spans)
         if any(draw.skin is not None for draw in plan.motion_draws):
@@ -4793,21 +7576,52 @@ class WebGPUPass:
         corrected: Optional[Texture] = None
         probe_specular: Optional[Texture] = None
         probe_diffuse: Optional[Texture] = None
+        fused = reflections and occlusion and not bounce and webgpuscreenapply.FUSE
+        reflected: Optional[Texture] = None
+        reflected_block = b''
+        max_roughness = float(renderoptions.option_number(context, 'ssrMaxRoughness')) if reflections else 0.0
         if reflections:
             if self._reflections is None:
                 self._reflections = webgpureflections.WebGPUReflections(device, self._frame_history)
-            corrected, probe_specular = self._reflections.apply(
-                frame, lit, depth, gbuffer, plan.clip_projection, plan.model_view,
-                float(renderoptions.option_number(context, 'ssrMaxRoughness')), number=number)
+            reflected_by: Optional[webgpurayreflections.TracedFrame] = None
+            if plan.traced_reflections:
+                # The hits are lit by the cache the bounce light wrote a frame before, which this frame's is written after them.
+                held = self._traced_bounce.held_cache() if bounce and plan.traced_gi and self._traced_bounce is not None else None
+                reflected_by = self.traced_frame(device, plan)._replace(cache=held)
+            reflection_arguments: dict[str, Any] = dict(
+                number=number, traced_frame=reflected_by, share=self._quality.number(context, 'rayTracedReflectionShare', 1),
+                unjittered=plan.projection)
+            if fused:
+                reflected, reflected_block = self._reflections.trace(
+                    frame, lit, depth, gbuffer, plan.clip_projection, plan.model_view, max_roughness, **reflection_arguments)
+            else:
+                corrected, probe_specular = self._reflections.apply(
+                    frame, lit, depth, gbuffer, plan.clip_projection, plan.model_view, max_roughness, **reflection_arguments)
         elif self._reflections is not None:
             self._reflections.release()
             self._reflections = None
-        if bounce:
+        if bounce and plan.traced_gi:
+            if self._traced_bounce is None:
+                self._traced_bounce = webgpuraygi.WebGPURayGI(device, self._frame_history)
+            self.scene_rays(device)
+            corrected, probe_diffuse, probe_specular = self._traced_bounce.apply(
+                frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection, plan.model_view,
+                plan.projection, self.traced_frame(device, plan), not self.rays_settling(),
+                int(renderoptions.option_number(context, 'rayTracedGIRays')),
+                float(renderoptions.option_number(context, 'rayTracedGIRange')),
+                float(renderoptions.option_number(context, 'rayTracedGIIntensity')), number,
+                cell=float(renderoptions.option_number(context, 'rayTracedGICell')),
+                lamps=self.lamp_threshold(context), reference=int(renderoptions.option_number(context, 'rayTracedGIReference')),
+                far=float(renderoptions.option_number(context, 'rayTracedGIFar')), ambient_specular=probe_specular)
+        elif self._traced_bounce is not None:
+            self._traced_bounce.release()
+            self._traced_bounce = None
+        if bounce and not plan.traced_gi:
             if self._bounce is None:
                 self._bounce = webgpugi.WebGPUGI(device, self._frame_history)
-            corrected, probe_diffuse = self._bounce.apply(
+            corrected, probe_diffuse, probe_specular = self._bounce.apply(
                 frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection, plan.model_view,
-                webgpugi.DEFAULT_RADIUS, number)
+                webgpugi.DEFAULT_RADIUS, number, ambient_specular=probe_specular)
         elif self._bounce is not None:
             self._bounce.release()
             self._bounce = None
@@ -4815,51 +7629,124 @@ class WebGPUPass:
             if self._occlusion is None:
                 self._occlusion = webgpuambientocclusion.WebGPUAmbientOcclusion(device)
             radius = float(renderoptions.option_number(context, 'ambientOcclusionRadius'))
-            corrected = self._occlusion.apply(frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection,
-                                              radius, 1.0, number, ambient_specular=probe_specular, ambient_diffuse=probe_diffuse)
+            traced = (webgpurayocclusion.TracedOcclusion(self.scene_rays(device), plan.model_view, plan.projection)
+                      if plan.traced_occlusion else None)
+            share = self._quality.number(context, 'rayTracedOcclusionShare', 1)
+            found: Optional[Texture] = None
+            if fused:
+                assert reflected is not None
+                found = self._occlusion.search(frame, depth, gbuffer, plan.clip_projection, radius, number, traced, share)
+                fused = webgpuscreenapply.can_fuse(reflected, found)
+                if not fused:
+                    assert self._reflections is not None
+                    corrected, probe_specular = self._reflections.correct(frame, lit, depth, gbuffer, reflected, reflected_block)
+            if fused:
+                assert found is not None and reflected is not None
+                if self._screen_apply is None:
+                    self._screen_apply = webgpuscreenapply.WebGPUScreenApply(device)
+                corrected = self._screen_apply.apply(frame, lit, depth, gbuffer, plan.clip_projection, max_roughness,
+                                                     plan.traced_reflections, 1.0, reflected, found)
+            elif found is not None:
+                corrected = self._occlusion.correct(frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection,
+                                                    found, radius, 1.0, number, ambient_specular=probe_specular, ambient_diffuse=probe_diffuse)
+            else:
+                corrected = self._occlusion.apply(frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection,
+                                                  radius, 1.0, number, ambient_specular=probe_specular, ambient_diffuse=probe_diffuse,
+                                                  traced=traced, share=share)
         elif self._occlusion is not None:
             self._occlusion.release()
             self._occlusion = None
+        if not fused and self._screen_apply is not None:
+            self._screen_apply.release()
+            self._screen_apply = None
         return corrected
 
-    def release_screen_space(self) -> None:
-        """Give back what the screen-space options hold: the G-buffer, the passes' targets and the frame before, which a frame with the options off does not use."""
-        self._gbuffer = None
-        for name in ('_occlusion', '_reflections', '_bounce', '_frame_history'):
+    def encode_fog(self, device: Device, frame: Frame, plan: _Planned, lit: Texture, depth: Texture, maps: Texture, cubes: Texture) -> Texture:
+        """The volumetric fog of the frame recorded over the lit colour ``lit``: the colour with the medium's light and transmittance applied.
+
+        A light's visibility in the grid is traced where the frame traces its shadows and read from the shadow maps where it does not.
+        """
+        assert plan.fog is not None
+        if self._fog is None:
+            self._fog = webgpufog.WebGPUFog(device)
+        rays = self.scene_rays(device) if self._traced else None
+        _irradiance, prefilter, _table, sampler = self.environment_probe(device)
+        source = (webgpufog.FogSource(rays=rays, settling=self.rays_settling(), environment=(prefilter, sampler)) if rays is not None
+                  else webgpufog.FogSource(shadows=(plan.shadow_block, maps, cubes), environment=(prefilter, sampler)))
+        return self._fog.apply(frame, lit, depth, plan.fog, source)
+
+    def encode_water(self, device: Device, frame: Frame, plan: _Planned, target: Texture, depth: Texture, mask: Optional[Texture] = None,
+                     surface: Optional[Texture] = None, options: webgpuwater.WaterOptions = webgpuwater.DEFAULT_OPTIONS) -> None:
+        """Record the water of ``plan`` over ``target``, the lit opaque colour of the frame, when it has some; ``mask`` is the frame's shadow mask.
+
+        ``surface`` is the G-buffer's surface attachment of a frame with screen-space passes, which the sheet marks surface class 0 where it covers the bed,
+        and ``options`` what the definition asks of the reflection rays (:func:`~OpenGLContext.passes.webgpuwater.options_of`).
+        """
+        if not plan.water_draws:
+            if self._water is not None:
+                self._water.reset()
+            return
+        if self._water is None:
+            self._water = webgpuwater.TracedWater(device)
+        self._water.run(frame, target, depth, [webgpuwater.sheet_of(each) for each in plan.water_draws], self.traced_frame(device, plan),
+                        plan.model_view, plan.clip_projection, mask, surface, options)
+
+    def release_screen_space(self, keep_gbuffer: bool = False) -> None:
+        """Give back what the screen-space options hold: the passes' targets, the frame before and, unless ``keep_gbuffer``, the G-buffer, which a frame with the options off does not use."""
+        if not keep_gbuffer:
+            self._gbuffer = None
+        for name in ('_occlusion', '_reflections', '_screen_apply', '_bounce', '_traced_bounce', '_frame_history'):
             held = getattr(self, name)
             setattr(self, name, None)
             if held is not None:
                 held.release()
 
-    def remember_frame(self, frame: Frame, plan: _Planned, shown: Optional[Texture]) -> None:
-        """Keep the finished colour of the frame, ``shown`` being the HDR image before the bloom composite, for the passes of the next that read it."""
+    def remember_frame(self, frame: Frame, plan: _Planned, shown: Optional[Texture], unfogged: Optional[Texture] = None) -> None:
+        """Keep the finished colour of the frame, ``shown`` being the HDR image before the bloom composite, for the passes of the next that read it.
+
+        A frame with a medium keeps ``unfogged``, the lit colour the medium was applied to, in the place of ``shown``: what the reflections and the bounce
+        light read from the frame before is then fogged once, by the distance of the pixel they are drawn at.  It is the frame as it was drawn, at the
+        render size and with the jitter of the temporal resolve, which its camera has.
+        """
+        if self._water is not None and plan.water_draws and shown is not None:
+            self._water.remember(frame, shown, np.asarray(plan.model_view, dtype=np.float64) @ np.asarray(plan.projection, dtype=np.float64))
         if self._frame_history is not None and (plan.screen_space_options[1] or plan.screen_space_options[2]) and shown is not None:
-            self._frame_history.remember(frame, shown, np.asarray(plan.model_view, dtype=np.float64) @ np.asarray(plan.projection, dtype=np.float64))
+            if plan.traced_gi and self.rays_settling():
+                # A frame drawn while the ray scene is built was shadowed by part of it, and the rays of the next gather its colour.
+                self._frame_history.reset()
+                return
+            kept, projection = (shown, plan.projection) if unfogged is None else (unfogged, plan.clip_projection)
+            self._frame_history.remember(frame, kept, np.asarray(plan.model_view, dtype=np.float64) @ np.asarray(projection, dtype=np.float64))
 
     def encode_bloom(self, device: Device, frame: Frame, chain: _Bloom, color: Texture,
-                     planned: _Planned, source: Optional[Texture] = None) -> None:
+                     planned: _Planned, source: Optional[Texture] = None, bright: Optional[Texture] = None) -> None:
         """The bright pass, the blur and the composite of the HDR scene into ``color``, as bloom.py does them.
 
         The scene's pixels above the threshold are blurred at half size and added back,
         scaled, before the frame's tone curve and encoding.  ``source`` is the HDR image, the chain's own scene
         target where it is None.  A frame with no glow (``planned.glow`` False) is composited alone, which tone-maps it.
+        ``bright`` is the target of the bright pass where the temporal resolve has written it, which is then not drawn.
         """
         from OpenGLContext.passes.bloom import BloomPass
 
         image = source if source is not None else chain.scene
         assert image is not None, 'the composite reads an HDR image'
-        steps = BloomPass.BLUR_ITERATIONS * 2 if planned.glow else 0
+        iterations, passes = bloomkernel.blur_plan(chain.half, BloomPass.BLUR_ITERATIONS)
+        steps = passes if planned.glow else 0
         align = device.uniform_alignment
         stride = -(-POST_BYTES // align) * align
         full, half = texel_bounds((image.width, image.height)), texel_bounds(chain.half)
         settings = (BloomPass.THRESHOLD, BloomPass.STRENGTH if planned.glow else 0.0, float(planned.tone), 1.0 if planned.linear else 0.0)
+        blur_rows = bloomkernel.taps(iterations)
+        taps = np.zeros((bloomkernel.MAX_ROWS, 4), dtype=np.float32)
+        taps[:len(blur_rows), :2] = blur_rows
         blocks = []
         if planned.glow:
-            blocks.append(np.array([(settings[0], 0, 0, 0), (0, 0, 0, 0), full], dtype=np.float32))
+            blocks.append(post_block((settings[0], 0, 0, 0), (0, 0, 0, 0), full))
             for index in range(steps):
                 direction = (1.0 / chain.half[0], 0.0) if index % 2 == 0 else (0.0, 1.0 / chain.half[1])
-                blocks.append(np.array([settings, (*direction, 0, 0), half], dtype=np.float32))
-        blocks.append(np.array([settings, (0, 0, 0, 0), half], dtype=np.float32))
+                blocks.append(post_block(settings, (*direction, len(blur_rows), 0), half, taps))
+        blocks.append(post_block(settings, (0, 0, 0, 0), half))
         composite_block = len(blocks) - 1
         packed = bytearray(stride * len(blocks))
         for index, block in enumerate(blocks):
@@ -4872,7 +7759,6 @@ class WebGPUPass:
         if 'post' not in self._samplers:
             self._samplers['post'] = device.create_sampler(filter='linear', wrap='clamp')
         sampler = self._samplers['post']
-        used = self._used_groups
 
         def draw(pipeline: Pipeline, target: Texture, image: Texture, glow: Texture,
                  block: int) -> None:
@@ -4880,28 +7766,35 @@ class WebGPUPass:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(
                     device, pipeline, 0, ('post-settings', pipeline),
-                    lambda: [BufferBinding(0, post, size=POST_BYTES)], used),
+                    lambda: [BufferBinding(0, post, size=POST_BYTES)]),
                     offsets=(block * stride,))
                 encoder.set_bind_group(1, self.group_for(
                     device, pipeline, 1, ('post-images', pipeline, image, glow),
                     lambda: [TextureBinding(0, image), SamplerBinding(1, sampler),
-                             TextureBinding(2, glow)], used))
+                             TextureBinding(2, glow)]))
                 encoder.draw(3)
 
         composite = self.post_pipeline(device, 'composite', 'composite_fragment', color_format_of(color))
-        read = 0
+        glow = chain.bright
         if planned.glow:
-            bright = self.post_pipeline(device, 'bright', 'bright_fragment', HDR_FORMAT)
+            if bright is not chain.bright:
+                draw(self.post_pipeline(device, 'bright', 'bright_fragment', HDR_FORMAT), chain.bright, image, image, 0)
             blur = self.post_pipeline(device, 'blur', 'blur_fragment', HDR_FORMAT)
-            draw(bright, chain.ping[0], image, image, 0)
+            first = 1 if chain.bright is chain.ping[0] else 0
             for index in range(steps):
-                draw(blur, chain.ping[1 - read], chain.ping[read], chain.ping[read], 1 + index)
-                read = 1 - read
-        draw(composite, color, image, chain.ping[read], composite_block)
+                written = chain.ping[(first + index) % 2]
+                draw(blur, written, glow, glow, 1 + index)
+                glow = written
+        draw(composite, color, image, glow, composite_block)
+        chain.glow = glow if planned.glow else None
 
     def encode(self, device: Device, encoder: RenderPassEncoder, draws: list[_Draw],
-               frame_index: int, maps: Texture, cubes: Texture) -> None:
-        """Record ``draws`` into ``encoder``: frame block ``frame_index``, each draw's own object block."""
+               frame_index: int, maps: Texture, cubes: Texture, backwards: bool = False) -> None:
+        """Record ``draws`` into ``encoder``: frame block ``frame_index``, each draw's own object block.
+
+        ``backwards`` makes the parts of each multi-draw in the reverse of their order, as ``draws`` are given
+        reversed, so that the surfaces at one depth are met in reverse.
+        """
         if not draws:
             return
         system = self.context.windowsystem
@@ -4909,50 +7802,147 @@ class WebGPUPass:
         assert frames is not None and shadows is not None
         if 'shadow' not in self._samplers:
             self._samplers['shadow'] = device.create_sampler(filter='linear', wrap='clamp', compare='less-equal')
-        used = self._used_groups
         current: Optional[Pipeline] = None
         bound: Optional[_Mesh] = None    # the mesh the pass's vertex and index buffers hold
         verbs = PassDraws(encoder)
+        common: dict[tuple, list[tuple[int, BindGroup, tuple[int, ...]]]] = {}
+        # The runs of the static store are rows in the same way (``RenderPassEncoder.draw_run_rows``): a row of ``runs`` names its plan by its
+        # place in ``run_table``, and the groups it reads by theirs in ``run_lists``.
+        runs: list[int] = []
+        run_table: list[RunPlan] = []
+        run_slots: dict[RunPlan, int] = {}
+        run_lists: list[list[tuple[int, BindGroup, tuple[int, ...]]]] = []
+        run_listed: dict[tuple, int] = {}
+        # Draws of meshes that have a plan are recorded together as rows (see ``RenderPassEncoder.draw_mesh_rows``), each with the groups its
+        # pipeline reads: ``lists`` are those, ``listed`` where each is, ``table`` the plans the rows name and ``slots`` where each is.
+        rows: list[int] = []
+        table: list[MeshPlan] = []
+        slots: dict[MeshPlan, int] = {}
+        lists: list[list[tuple[int, BindGroup, tuple[int, ...]]]] = []
+        listed: dict[tuple, int] = {}
+
+        def record_runs() -> None:
+            if runs:
+                assert self._indirect is not None
+                encoder.draw_run_rows(run_lists, run_table, np.array(runs, dtype=np.int64).reshape(-1, RUN_ROW_WIDTH), self._indirect)
+                runs.clear()
+                run_table.clear()
+                run_slots.clear()
+                run_lists.clear()
+                run_listed.clear()
+
+        def record_meshes() -> None:
+            if rows:
+                encoder.draw_mesh_rows(lists, table, np.array(rows, dtype=np.int64).reshape(-1, MESH_ROW_WIDTH))
+                rows.clear()
+                table.clear()
+                slots.clear()
+                lists.clear()
+                listed.clear()
+
+        meshing = self.MESH_PLANS and device.multi_draw and not self._sighting
+        # What the pass being encoded adds to the key of a draw's plan: the state it is in, and the palette its skinned draws are bound to.
+        flags = self.run_flags()
+        state = (flags, self._weathered, None if self._skin is None else self._skin.buffer)
         for draw in draws:
+            if draw.run_key is not None and not self._sighting:
+                # A run of the static store: its plan is made once, and each frame adds one record to the call that makes them.
+                if rows:
+                    record_meshes()
+                    current = bound = None
+                plan = self._groups.plans.get((draw.run_key, flags, draw.prepassed, None if draw.skin is None else state[2]))
+                if plan is None:
+                    plan = self.run_plan(device, system, draw)
+                assert isinstance(plan, RunPlan)
+                plan.used = self._frames
+                # A tabled run reads the table's group as well as the shared ones.
+                reads_key = ('runs', self.draw_kind(draw), draw.blended, draw.pick, draw.tabled)
+                at = run_listed.get(reads_key)
+                if at is None:
+                    reads = common.get(reads_key)
+                    if reads is None:
+                        reads = common[reads_key] = self.shared_groups(device, plan.pipeline, draw, frames, shadows, maps, cubes, frame_index)
+                    at = run_listed[reads_key] = len(run_lists)
+                    run_lists.append(reads)
+                slot = run_slots.get(plan)
+                if slot is None:
+                    slot = run_slots[plan] = len(run_table)
+                    run_table.append(plan)
+                assert draw.parts is not None
+                runs.extend((slot, at, draw.mapping_offset, draw.parts_back_at if backwards else draw.parts_at, len(draw.parts)))
+                continue
+            if runs:
+                record_runs()
+                current = bound = None
+            if draw.kind == 'shadow_set':
+                assert isinstance(draw, _CasterRun)
+                record_meshes()
+                self.encode_caster_run(device, system, encoder, draw, state if meshing else None, frames, shadows, maps, cubes, frame_index)
+                current = bound = None
+                continue
+            if meshing and draw.token is not None and draw.wire is None and draw.parts is None and draw.stream is None \
+                    and (draw.resources is not None if draw.kind == 'mesh' else draw.kind == 'shadow' and draw.resources is None):
+                made = self.mesh_plan(device, system, draw, state)
+                if made is not None:
+                    found = common.get(made.shared_key)
+                    if found is None:
+                        found = common[made.shared_key] = self.shared_groups(device, made.pipeline, draw, frames, shadows, maps, cubes, frame_index)
+                    at = listed.get(made.shared_key)
+                    if at is None:
+                        at = listed[made.shared_key] = len(lists)
+                        lists.append(found)
+                    made.used = self._frames
+                    mesh = draw.mesh
+                    slot = slots.get(made)
+                    if slot is None:
+                        slot = slots[made] = len(table)
+                        table.append(made)
+                    if made.mapped:
+                        if draw.instanced:
+                            rows.extend((slot, at, 1, draw.mapping_offset, 0, mesh.index_count, draw.instances, mesh.first_index, mesh.base_vertex,
+                                         draw.first_instance))
+                        else:
+                            rows.extend((slot, at, 2, draw.offset, draw.mapping_offset, mesh.index_count, draw.instances, mesh.first_index,
+                                         mesh.base_vertex, draw.first_instance))
+                    elif draw.instanced:
+                        rows.extend((slot, at, 0, 0, 0, mesh.index_count, draw.instances, mesh.first_index, mesh.base_vertex, draw.first_instance))
+                    else:
+                        rows.extend((slot, at, 1, draw.offset, 0, mesh.index_count, draw.instances, mesh.first_index, mesh.base_vertex,
+                                     draw.first_instance))
+                    continue
+            if rows:
+                record_meshes()
+                current = bound = None
             if draw.kind == 'node':
                 draw.node.record(encoder, self.node_target(draw))
                 current = bound = None
                 continue
             pipeline = self.pipeline(device, system, draw)
-            kind = (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
-                    draw.pick, draw.wire, self._scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow', self._gbuffering,
-                    self._moving)
+            kind = self.draw_kind(draw)
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
-                encoder.set_bind_group(0, self.group_for(
-                    device, pipeline, 0, ('frame', kind, self._motion_buffers.bound() if self._moving and self._motion_buffers else None),
-                    functools.partial(self.frame_bindings, frames), used),
-                    offsets=(frame_index * self._frame_stride,))
-                if draw.kind == 'mesh':
-                    encoder.set_bind_group(2, self.group_for(
-                        device, pipeline, 2, ('shadows', kind, maps, cubes),
-                        functools.partial(self.shadow_bindings, shadows, maps, cubes), used),
-                        offsets=(self._shadow_slot * self._shadow_stride,))
-                    probe = self._lit_by
-                    scatter = self.scatter_texture(device, draw)
-                    encoder.set_bind_group(3, self.group_for(
-                        device, pipeline, 3, ('environment', None if probe is None else probe.irradiance,
-                                              None if probe is None else probe.prefilter,
-                                              self.backdrop_texture(device), self.projector_texture(device),
-                                              scatter, self.atlas_texture(device)),
-                        functools.partial(self.environment_bindings, device, scatter), used))
+                # What a pipeline's draws of one kind share is the same for the whole of the pass.
+                found = common.get((pipeline, kind, draw.blended, draw.pick))
+                if found is None:
+                    found = common[(pipeline, kind, draw.blended, draw.pick)] = self.shared_groups(
+                        device, pipeline, draw, frames, shadows, maps, cubes, frame_index)
+                for index, group, group_offsets in found:
+                    encoder.set_bind_group(index, group, group_offsets)
                 current = pipeline
                 bound = None
             self.bind_object(device, encoder, pipeline, draw, kind)
+            counted = None
+            if self._sighting:
+                assert self._sight is not None and self._counting is not None
+                counted = len(self._counting)
+                self._counting.append(draw.reflecting)
+                encoder.begin_occlusion(self._sight, counted)
             if draw.wire is not None:
                 self.draw_wire(verbs, draw)
                 continue
             if draw.mesh is not bound:
-                encoder.set_vertex_buffer(0, draw.mesh.vertices)
-                if draw.extras:
-                    encoder.set_vertex_buffer(1, draw.mesh.extras())
-                if draw.skin is not None:
-                    encoder.set_vertex_buffer(2 if draw.extras else 1, draw.mesh.skin_buffer())
+                for slot, buffer in self.vertex_buffers_of(draw):
+                    encoder.set_vertex_buffer(slot, buffer)
                 if draw.kind in ('mesh', 'shadow', 'background', 'face', 'panorama') and draw.stream is None:
                     assert draw.mesh.index_buffer is not None
                     encoder.set_index_buffer(draw.mesh.index_buffer)
@@ -4961,9 +7951,169 @@ class WebGPUPass:
                 verbs.draw_arrays(PrimitiveTopology.LINE_LIST, draw.mesh.vertex_count)
             elif draw.kind == 'point' or draw.stream == 'point':
                 verbs.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 6, instances=draw.mesh.vertex_count)
+            elif draw.parts is not None:
+                assert self._indirect is not None
+                encoder.draw_indexed_indirect_many(self._indirect, draw.parts_back_at if backwards else draw.parts_at, len(draw.parts))
             else:
                 verbs.draw_elements(PrimitiveTopology.TRIANGLE_LIST, draw.mesh.index_count, IndexFormat.UINT32,
+                                    first_index=draw.mesh.first_index, base_vertex=draw.mesh.base_vertex,
                                     instances=draw.instances, first_instance=draw.first_instance)
+            if counted is not None:
+                assert self._sight is not None
+                encoder.end_occlusion(self._sight, counted)
+        record_runs()
+        record_meshes()
+
+    #: Whether the draws of meshes with a plan are recorded together (:meth:`mesh_plan`); a device that records them in one call is faster for it.
+    MESH_PLANS = True
+
+    def encode_caster_run(self, device: Device, system: Any, encoder: RenderPassEncoder, run: _CasterRun, state: Optional[tuple],
+                          frames: Buffer, shadows: Buffer, maps: Texture, cubes: Texture, frame_index: int) -> None:
+        """Record the draws of ``run``, a shadow map's single casters: in one call where every template has a plan and ``state`` is given (the pass records meshes together), else one at a time."""
+        found = None if state is None else self.caster_set_plan(device, system, run.columns, state)
+        if found is None:
+            self.encode(device, encoder, run.expanded(), frame_index, maps, cubes)
+            return
+        lists = [self.shared_groups(device, pipeline, draft, frames, shadows, maps, cubes, frame_index)
+                 for draft, pipeline in zip(found.drafts, found.pipelines, strict=True)]
+        encoder.draw_mesh_set(lists, found.meshes, run.templates, run.offset, run.stride)
+
+    def caster_set_plan(self, device: Device, system: Any, columns: webgpucasters.CasterColumns, state: tuple) -> Optional[_CasterSetPlan]:
+        """What the pass records the templates of ``columns`` with in ``state``, kept with the columns while the pass's bind groups are those it was made from; None where a template has no plan."""
+        found = columns.resolved
+        table = self._groups
+        # A set no frame drew for GROUP_FRAMES frames has had its plans let go from the table, and is made again.
+        if (found is None or found.table is not table or found.epoch != table.epoch or found.state != state
+                or (found.used >= 0 and self._frames - found.used > GROUP_FRAMES)):
+            plans: list[MeshPlan] = []
+            lists: dict[tuple, int] = {}
+            drafts: list[_Draw] = []
+            pipelines: list[Pipeline] = []
+            index = []
+            for template in columns.templates:
+                made = self.mesh_plan(device, system, template, state)
+                if made is None:
+                    columns.resolved = None
+                    return None
+                at = lists.get(made.shared_key)
+                if at is None:
+                    at = lists[made.shared_key] = len(drafts)
+                    drafts.append(template)
+                    pipelines.append(made.pipeline)
+                plans.append(made)
+                index.append(at)
+            args = np.asarray([(each.mesh.index_count, each.mesh.first_index, each.mesh.base_vertex) for each in columns.templates], dtype=np.int32).reshape(-1, 3)
+            found = columns.resolved = _CasterSetPlan(MeshSet(tuple(plans), np.asarray(index, dtype=np.uint32), args), drafts, pipelines, state, table)
+        if found.used != self._frames:
+            # The plans are kept with the bind groups for as long as a frame has drawn them.
+            found.used = self._frames
+            for each in found.meshes.plans:
+                each.used = self._frames
+        return cast(_CasterSetPlan, found)
+
+    def vertex_buffers_of(self, draw: _Draw) -> list[tuple[int, Buffer]]:
+        """The vertex buffers ``draw`` reads, with the slot of each: its vertices, its tangents and second coordinates, and its joints and weights."""
+        found: list[tuple[int, Buffer]] = [(0, draw.mesh.vertices)]
+        if draw.extras:
+            found.append((1, draw.mesh.extras()))
+        if draw.skin is not None:
+            found.append((2 if draw.extras else 1, draw.mesh.skin_buffer()))
+        return found
+
+    def mesh_plan(self, device: Device, system: Any, draw: _Draw, state: tuple) -> Optional[MeshPlan]:
+        """What the pass being encoded binds for ``draw``, made once for the static it is made from and the ``state`` of the pass; None where the draw is bound by itself.
+
+        The plans go with the bind groups, so a group made again makes them again.
+        """
+        key = ('mesh', draw.kind, draw.token, draw.front_face, draw.features, draw.clipped, draw.waved, draw.skin is not None, draw.prepassed, draw.pick,
+               draw.instanced, draw.glass, draw.weighted, state)
+        found = self._groups.plans.get(key)
+        if isinstance(found, MeshPlan):
+            return found
+        made = self.make_mesh_plan(device, system, draw, None if draw.skin is None else self.skin_palette().buffer)
+        if made is not None:
+            self._groups.plans[key] = made
+        return made
+
+    def make_mesh_plan(self, device: Device, system: Any, draw: _Draw, palette: Optional[Buffer]) -> Optional[MeshPlan]:
+        """The plan of ``draw``: its pipeline, its group at index 1, its vertex and index buffers; None where its slots are not the first few."""
+        buffers = self.vertex_buffers_of(draw)
+        if [slot for slot, _buffer in buffers] != list(range(len(buffers))) or draw.mesh.index_buffer is None:
+            return None
+        pipeline = self.pipeline(device, system, draw)
+        kind = self.draw_kind(draw)
+        group = self.object_group(device, pipeline, draw, kind, palette) if draw.resources is not None else self.bare_group(device, pipeline, draw, kind, palette)
+        assert group is not None
+        made = MeshPlan(pipeline, group, tuple(buffer for _slot, buffer in buffers), draw.mesh.index_buffer, mapped=draw.resources is not None)
+        made.shared_key = (pipeline, kind, draw.blended, draw.pick)
+        return made
+
+
+    def draw_kind(self, draw: _Draw) -> tuple:
+        """What the bind groups of ``draw`` are keyed by besides what they show: the state of the pass and of the draw that makes its pipeline.
+
+        Last is whether the draw reads the back faces of the glass where others read the scatter buffer (:func:`~OpenGLContext.passes.webgpuglass.measures`).
+        """
+        return (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
+                draw.pick, draw.wire, self._scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow', self._gbuffering,
+                self._prepassing, self._over_prepass and draw.prepassed, self._sighting,
+                self._moving, draw.tabled, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer,
+                self._back_facing, webgpuglass.measures(draw))
+
+    def run_flags(self) -> tuple:
+        """What a pipeline of the static store's runs depends on that the pass changes from one of its passes to the next."""
+        return (self._hdr, self._scattering, self._gbuffering, self._moving, self._traced, self._weighing,
+                self._prepassing, self._masking, self._over_prepass, self._masking and self.traced_past_mask, self._selecting, self._sighting, self._depth_only,
+                self._writing_normals, self._primed, self._lit_gbuffer, self._mapped, self._back_facing)
+
+    def run_plan(self, device: Device, system: Any, draw: _Draw) -> RunPlan:
+        """The plan of the run ``draw``, made for the pass being encoded and kept with the bind groups."""
+        pipeline = self.pipeline(device, system, draw)
+        kind = self.draw_kind(draw)
+        resources, mesh = draw.resources, draw.mesh
+        assert resources is not None and self._instances is not None and mesh.index_buffer is not None
+        table = self._instances
+        palette = None if draw.skin is None else self.skin_palette().buffer
+        group = self.group_for(device, pipeline, 1, ('instances', kind, resources, palette),
+                               lambda: self.map_bindings(resources, self.skin_bindings([BufferBinding(14, table)], palette)))
+        made = RunPlan(pipeline, group, mesh.vertices, mesh.extras() if draw.extras else None, mesh.index_buffer,
+                       skin=None if draw.skin is None else mesh.skin_buffer())
+        assert draw.run_key is not None
+        # A palette that grew is another buffer, which a skinned run's plan is made again for.
+        self._groups.plans[(draw.run_key, self.run_flags(), draw.prepassed, palette)] = made
+        return made
+
+    def shared_groups(self, device: Device, pipeline: Pipeline, draw: _Draw, frames: Buffer, shadows: Buffer, maps: Texture,
+                      cubes: Texture, frame_index: int) -> list[tuple[int, BindGroup, tuple[int, ...]]]:
+        """The bind groups every draw of a pass reads under ``pipeline``: the frame, and for a lit draw the shadows, the environment and the rays."""
+        kind = self.draw_kind(draw)
+        found: list[tuple[int, BindGroup, tuple[int, ...]]] = [(0, self.group_for(
+            device, pipeline, 0, ('frame', kind, self._motion_buffers.bound() if self._moving and self._motion_buffers else None),
+            functools.partial(self.frame_bindings, frames)), (frame_index * self._frame_stride,))]
+        if draw.kind == 'mesh' or draw.lit_stream:
+            found.append((2, self.group_for(
+                device, pipeline, 2, ('shadows', kind, maps, cubes),
+                functools.partial(self.shadow_bindings, shadows, maps, cubes)), (self._shadow_slot * self._shadow_stride,)))
+            probe = self._lit_by
+            scatter = self.scatter_texture(device, draw)
+            found.append((3, self.group_for(
+                device, pipeline, 3, ('environment', None if probe is None else probe.irradiance,
+                                      None if probe is None else probe.prefilter,
+                                      self.backdrop_texture(device), self.projector_texture(device),
+                                      scatter, self.atlas_texture(device)),
+                functools.partial(self.environment_bindings, device, scatter)), ()))
+            if self._traced:
+                assert self._rays is not None
+                mask = self._mask_read or self.white(device)
+                second = (self._shadow_mask.second if self._mask_read is not None and self._shadow_mask is not None else None) or self.white(device)
+                sampled = self._sampled_read or self.white(device)
+                found.append((4, self.group_for(
+                    device, pipeline, 4, ('rays', kind, self._rays.serial, mask, sampled, second),
+                    functools.partial(self._rays.bindings, mask, sampled, second)), ()))
+            if draw.tabled:
+                assert self._map_table is not None
+                found.append((5 if self._traced else 4, self._map_table.group(pipeline, 5 if self._traced else 4), ()))
+        return found
 
     def draw_wire(self, verbs: PassDraws, draw: _Draw) -> None:
         """Record a draw of the triangles' edges (``line``) or corners (``point``) of the mesh.
@@ -4981,7 +8131,8 @@ class WebGPUPass:
 
     def frame_bindings(self, frames: Buffer) -> list[Any]:
         """The bindings of group 0: the frame block, and in the motion pass the buffers it reads (:class:`~OpenGLContext.passes.webgpumotion.MotionBuffers`)."""
-        bindings: list[Any] = [BufferBinding(0, frames, size=webgpuscene.FRAME_BYTES)]
+        assert self._light_store is not None
+        bindings: list[Any] = [BufferBinding(0, frames, size=webgpuscene.FRAME_BYTES), *self._light_store.bindings()]
         if self._moving:
             assert self._motion_buffers is not None
             bindings.extend(self._motion_buffers.bindings())
@@ -5011,7 +8162,7 @@ class WebGPUPass:
 
     def node_target(self, draw: _Draw) -> webgpunodes.NodeTarget:
         """The formats of the pass a layer node's draw is recorded into."""
-        from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
+        from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
         if draw.shadow_node:
             return webgpunodes.NodeTarget(None, SHADOW_FORMAT, True)
@@ -5022,54 +8173,72 @@ class WebGPUPass:
                                           extra_formats=(webgpupick.DEPTH_FORMAT,))
         return webgpunodes.NodeTarget(HDR_FORMAT if self._hdr else COLOR_FORMAT, DEPTH_FORMAT, depth=self._reading_depth)
 
-    def bind_object(self, device: Device, encoder: RenderPassEncoder, pipeline: Pipeline,
-                    draw: _Draw, kind: tuple) -> None:
-        """Bind group 1 for ``draw``: its object block, its maps and mapping, or the table of its instances."""
-        used = self._used_groups
+    def object_group(self, device: Device, pipeline: Pipeline, draw: _Draw, kind: tuple, palette: Optional[Buffer]) -> Optional[BindGroup]:
+        """The group at index 1 of a lit ``draw`` that has maps and is not a wireframe: its object block or the table of its instances, and its maps and mapping.
+
+        Its dynamic offsets are the mapping block's alone for an instanced draw, and its object block's and the mapping block's for another.
+        """
         resources = draw.resources
+        if resources is None or draw.wire is not None:
+            return None
         if draw.instanced:
             held = self._caster_views if draw.kind == 'shadow' else self._instances
             assert held is not None
             table: Buffer = held
-            if resources is None:
-                palette = None if draw.skin is None else self.skin_palette().buffer
-                encoder.set_bind_group(1, self.group_for(
-                    device, pipeline, 1, ('instances', kind, palette),
-                    lambda: self.skin_bindings([BufferBinding(15, table)], palette), used))
-                return
-            joints = None if draw.skin is None else self.skin_palette().buffer
-            encoder.set_bind_group(1, self.group_for(
-                device, pipeline, 1, ('instances', kind, resources, joints),
-                lambda: self.map_bindings(resources, self.skin_bindings([BufferBinding(14, table)], joints)), used),
-                offsets=(draw.mapping_offset,))
-            return
+            return self.group_for(
+                device, pipeline, 1, ('instances', kind, resources, palette),
+                lambda: self.map_bindings(resources, self.skin_bindings([BufferBinding(14, table)], palette)))
         objects = self._objects
         assert objects is not None
+        return self.group_for(
+            device, pipeline, 1, ('object', kind, resources, palette),
+            lambda: self.map_bindings(resources, self.skin_bindings(
+                [BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette)))
+
+    def bare_group(self, device: Device, pipeline: Pipeline, draw: _Draw, kind: tuple, palette: Optional[Buffer]) -> BindGroup:
+        """The group at index 1 of a draw that has no maps (a shadow map's, a line's or a point's): its object block or the table of its instances.
+
+        Its dynamic offset is its object block's, and an instanced draw has none.
+        """
+        if draw.instanced:
+            held = self._caster_views if draw.kind == 'shadow' else self._instances
+            assert held is not None
+            table: Buffer = held
+            return self.group_for(
+                device, pipeline, 1, ('instances', kind, palette),
+                lambda: self.skin_bindings([BufferBinding(15, table)], palette))
+        objects = self._objects
+        assert objects is not None
+        states = (self._state_buffer if (draw.clipped or draw.waved) and draw.kind == 'shadow'
+                  or draw.kind in ('line', 'point') and not draw.pick else None)
+        return self.group_for(
+            device, pipeline, 1, ('object', kind, palette, states),
+            lambda: self.skin_bindings([BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette, states))
+
+    def bind_object(self, device: Device, encoder: RenderPassEncoder, pipeline: Pipeline,
+                    draw: _Draw, kind: tuple) -> None:
+        """Bind group 1 for ``draw``: its object block, its maps and mapping, or the table of its instances."""
+        resources = draw.resources
         palette = None if draw.skin is None else self.skin_palette().buffer
         if resources is None:
-            states = (self._state_buffer if (draw.clipped or draw.waved) and draw.kind == 'shadow'
-                      or draw.kind in ('line', 'point') and not draw.pick else None)
-            encoder.set_bind_group(1, self.group_for(
-                device, pipeline, 1, ('object', kind, palette, states),
-                lambda: self.skin_bindings([BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette, states), used),
-                offsets=(draw.offset,))
+            encoder.set_bind_group(1, self.bare_group(device, pipeline, draw, kind, palette), offsets=() if draw.instanced else (draw.offset,))
             return
         if draw.wire is not None:
+            objects = self._objects
+            assert objects is not None
             mesh = draw.mesh
-            assert mesh.index_buffer is not None
+            vertices, corners = mesh.line_buffers()
             encoder.set_bind_group(1, self.group_for(
                 device, pipeline, 1, ('wire', kind, resources, mesh, palette),
                 lambda: self.map_bindings(resources, self.skin_bindings([
                     BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES),
-                    BufferBinding(18, mesh.vertices), BufferBinding(19, mesh.index_buffer)], palette,
-                    wire_skin=None if palette is None else mesh.skin_buffer())),
-                used), offsets=(draw.offset, draw.mapping_offset))
+                    BufferBinding(18, vertices), BufferBinding(19, corners)], palette,
+                    wire_skin=None if palette is None else mesh.skin_buffer()))),
+                offsets=(draw.offset, draw.mapping_offset))
             return
-        encoder.set_bind_group(1, self.group_for(
-            device, pipeline, 1, ('object', kind, resources, palette),
-            lambda: self.map_bindings(resources, self.skin_bindings(
-                [BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette)),
-            used), offsets=(draw.offset, draw.mapping_offset))
+        group = self.object_group(device, pipeline, draw, kind, palette)
+        assert group is not None
+        encoder.set_bind_group(1, group, offsets=(draw.mapping_offset,) if draw.instanced else (draw.offset, draw.mapping_offset))
 
     @staticmethod
     def skin_bindings(bindings: list[Any], palette: Optional[Buffer], states: Optional[Buffer] = None,
@@ -5087,7 +8256,7 @@ class WebGPUPass:
     def map_bindings(self, resources: _Resources, extra: list[Any]) -> list[Any]:
         """The bindings of a lit draw's maps: the mapping block, a texture and a sampler for each map, and ``extra``."""
         assert self._mappings is not None and self._state_buffer is not None and self._zone_buffer is not None and self._mirror_buffer is not None
-        count = len(resources.textures)
+        count = len(webgpuscene.MAP_CHANNELS)
         return [*extra, BufferBinding(1, self._mappings, size=webgpuscene.MAPPING_BYTES),
                 BufferBinding(31, self._state_buffer), BufferBinding(32, self._zone_buffer), BufferBinding(33, self._mirror_buffer),
                 *(TextureBinding(2 + index, texture) for index, texture in enumerate(resources.textures)),
