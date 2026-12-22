@@ -2782,7 +2782,11 @@ The environment is the first of these that exists:
 #. The registered panorama: an ``HDRBackground``'s image, or ``OPENGLCONTEXT_ENV_HDR``.
    It is projected onto the 128 texel faces of an environment cube, with the mip chain
    of the panorama read trilinearly and the chain of the cube made by 2 by 2 box
-   averages.
+   averages.  The panorama's own chain (half floats, box averages down to one texel) and its mean
+   radiance are made on the processor once for the array: ``HDRBackground.prepare(image)`` makes
+   them on the calling thread, so a loader or worker thread can have them made before the frame
+   that installs the panorama, and the build finds them made.  Where none were made ahead, the
+   build makes them, which for a 2048 by 1024 panorama is about 75 ms.
 #. A face set, ``OPENGLCONTEXT_ENV_CUBEMAP``: the six faces ``<prefix>RT``, ``LF``,
    ``UP``, ``DN``, ``FR`` and ``BK`` as 128 texel cubes decoded from sRGB.
 #. The built-in studio: the gradient and soft panels of ``ibl_env.frag``.

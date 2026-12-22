@@ -280,6 +280,19 @@ class _HDRBackground(object):
             return self.setImage(image, contexts)
         log.warning("HDR background: no usable url in %s", urls)
 
+    @staticmethod
+    def prepare(image: Any) -> np.ndarray:
+        """The panorama ``image`` as the array :meth:`setImage` installs, with what a Vulkan or WebGPU frame reads of it made ready.
+
+        Safe on any thread: it touches no GL and no scenegraph.  A frame that installs the returned array with :meth:`setImage` then finds the
+        environment light's mip chain and mean radiance made, where it would make them itself on the thread that draws.
+        """
+        from OpenGLContext.passes import webgpuibl
+
+        pixels = np.ascontiguousarray(image, dtype=np.float32)
+        webgpuibl.prepare_panorama(pixels)
+        return pixels
+
     def setImage(self, image: Any, contexts: Any = ()) -> Any:
         """Install a decoded ``(H, W, 3)`` float panorama (or None to clear).
 
