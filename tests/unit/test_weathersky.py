@@ -69,3 +69,127 @@ def test_the_dusk_panorama_paints_the_overcast_sky_the_weather_asks_for():
     clear = dusksky.dusk_panorama(128, overcast=0.0, stars=False)
     assert not np.array_equal(background._equirect, clear)
     assert math.isfinite(float(background._equirect.mean()))
+
+
+class Workers:
+    """An executor that runs nothing until the test says, so that a paint can be seen to be waiting."""
+
+    def __init__(self):
+        self.queued = []
+
+    def submit(self, function, *arguments):
+        from concurrent.futures import Future
+
+        future = Future()
+        self.queued.append((future, function, arguments))
+        return future
+
+    def run(self):
+        queued, self.queued = self.queued, []
+        for future, function, arguments in queued:
+            try:
+                future.set_result(function(*arguments))
+            except Exception as error:
+                future.set_exception(error)
+
+
+def test_with_workers_a_change_of_cover_keeps_the_sky_until_the_new_one_is_painted():
+    calls = []
+    workers = Workers()
+    weather = Weather(overcast=0.0)
+    background = HDRBackground()
+    sky = WeatherSky(background, weather, painter(calls), levels=2, workers=workers)
+    workers.run()
+    assert sky.sync() is False
+    weather.overcast = 1.0
+    assert sky.sync() is False
+    assert calls == [0.0]
+    assert background._equirect.max() == 0.0
+    workers.run()
+    assert calls == [0.0, 1.0]
+    assert sky.sync() is True
+    assert background._equirect.max() == 1.0
+    assert sky.sync() is False
+
+
+def test_with_workers_the_first_sky_is_the_one_installed_on_construction_even_though_it_is_painted_at_once():
+    calls = []
+    background = HDRBackground()
+    WeatherSky(background, Weather(overcast=1.0), painter(calls), workers=Workers())
+    assert calls == [1.0]
+    assert background._equirect.max() == 1.0
+
+
+def test_warm_paints_every_level_so_that_a_later_change_of_cover_installs_at_once():
+    calls = []
+    workers = Workers()
+    weather = Weather(overcast=0.0)
+    sky = WeatherSky(HDRBackground(), weather, painter(calls), levels=2, workers=workers)
+    sky.warm()
+    workers.run()
+    assert sorted(calls) == [0.0, 0.5, 1.0]
+    weather.overcast = 1.0
+    assert sky.sync() is True
+    assert not workers.queued
+
+
+def test_with_workers_a_repaint_keeps_the_sky_until_the_new_one_is_painted_and_drops_a_sky_painted_before_it():
+    calls = []
+    workers = Workers()
+    weather = Weather(overcast=0.0)
+    background = HDRBackground()
+    sky = WeatherSky(background, weather, painter(calls), levels=2, workers=workers)
+    sky.warm()
+    sky.repaint()
+    assert background._equirect.max() == 0.0
+    workers.run()
+    assert sky.sync() is True
+    assert sky.sync() is False
+    assert calls.count(0.0) == 2
+
+
+def test_a_painter_that_raises_is_raised_where_the_sky_is_asked_for_and_asked_again_afterwards():
+    workers = Workers()
+    weather = Weather(overcast=0.0)
+    fail = [False]
+
+    def paint(overcast):
+        if fail[0]:
+            raise RuntimeError('no sky')
+        return np.zeros((4, 8, 3), np.float32)
+
+    sky = WeatherSky(HDRBackground(), weather, paint, levels=2, workers=workers)
+    fail[0] = True
+    weather.overcast = 1.0
+    sky.sync()
+    workers.run()
+    with pytest.raises(RuntimeError):
+        sky.sync()
+    fail[0] = False
+    assert sky.sync() is False
+    workers.run()
+    assert sky.sync() is True
+
+
+def test_a_thread_pool_paints_off_the_calling_thread_and_the_sky_arrives_on_a_later_sync():
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    painted_on = []
+
+    def paint(overcast):
+        painted_on.append(threading.current_thread())
+        return np.full((4, 8, 3), overcast, np.float32)
+
+    weather = Weather(overcast=0.0)
+    background = HDRBackground()
+    with ThreadPoolExecutor(1) as workers:
+        sky = WeatherSky(background, weather, paint, levels=2, workers=workers)
+        weather.overcast = 1.0
+        deadline = time.monotonic() + 10.0
+        while not sky.sync():
+            assert time.monotonic() < deadline
+            time.sleep(0.005)
+    assert background._equirect.max() == 1.0
+    assert painted_on[-1] is not threading.current_thread()
