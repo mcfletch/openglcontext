@@ -33,7 +33,7 @@ Every ``oglc-gltf`` command-line option applies (``--shadows/--no-shadows``,
 """
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from collections.abc import Sequence
 from typing import Any
 
@@ -66,6 +66,7 @@ class ModelProfile:
     fly: bool = False         # start in free-fly (vs grounded walk) when physics on
     background: str = ''      # '' (black), 'sky', or 'cube' (env cubemap skybox)
     bloom: bool = False        # HDR bloom (emissive glow) -- for emissive-heavy demos
+    self_lit: bool = False     # lit by the file's own lights alone: no sky light, no shadows
 
 
 DEFAULT_PROFILE = ModelProfile()
@@ -109,6 +110,12 @@ for _name in _BLOOM_MODELS:
     MODEL_PROFILES[_name] = ModelProfile(
         yaw=_base.yaw, turntable=_base.turntable, physics=_base.physics,
         fly=_base.fly, background=_base.background, bloom=True)
+
+
+# Models that name a black backdrop and no environment are lit by their own lights alone.
+for _name in gltf_demos.SELF_LIT_MODELS:
+    _base = MODEL_PROFILES.get(_name, DEFAULT_PROFILE)
+    MODEL_PROFILES[_name] = replace(_base, self_lit=True)
 
 
 def default_env_prefix() -> str | None:
@@ -156,6 +163,28 @@ def resolve_background(config: ViewerOptions, name: str) -> Any:
     if prof.background == 'sky':
         return 'sky'
     return getattr(config, '_background_default', config.background)
+
+
+@dataclass(frozen=True)
+class LightingChoice:
+    """The lighting a model asks for in place of what the run chose; None leaves the run's."""
+    ibl: str | None = None
+    shadows: bool | None = None
+
+
+def resolve_lighting(config: ViewerOptions, name: str) -> LightingChoice:
+    """The sky light and shadows a model is drawn with, where its profile overrides the run's.
+
+    A self-lit model has neither: the sky's ambient light washes what its own
+    lights make, and a directional light's shadow map holds the near wall of a
+    hollow shape whose far wall the camera sees. An explicit ``--shadows`` or
+    ``--environment`` is the user's answer and is kept.
+    """
+    if not profile_for(name).self_lit:
+        return LightingChoice()
+    return LightingChoice(
+        ibl=None if config.environment else 'off',
+        shadows=None if config.shadows is not None else False)
 
 
 def demos_first(catalogue: Sequence[Any]) -> list:
@@ -348,8 +377,22 @@ class TestContext(ViewerContext):
         # Bloom is read per frame from the env var, so toggling it per model works.
         renderoptions.set_env('OPENGLCONTEXT_BLOOM',
                               '1' if resolve_bloom(self._ref_current) else '0')
+        self._apply_lighting(resolve_lighting(self.options, self._ref_current))
         ViewerContext.buildScenegraph(self, scene)
         self.overlayText = self._label
+
+    def _apply_lighting(self, choice: LightingChoice) -> None:
+        """Set the context's sky light and shadows to ``choice``, the run's own where it names none.
+
+        The passes read both fields each frame, so the model browsed to next is
+        drawn with its own lighting from its first frame.
+        """
+        definition = self.contextDefinition
+        if definition is None:
+            return
+        run = self.__dict__.setdefault('_run_lighting', (definition.ibl, definition.shadows))
+        definition.ibl = run[0] if choice.ibl is None else choice.ibl
+        definition.shadows = run[1] if choice.shadows is None else choice.shadows
 
     def setupWalking(self) -> None:
         # Enable physics for the *initial* model only if its profile asks for it.

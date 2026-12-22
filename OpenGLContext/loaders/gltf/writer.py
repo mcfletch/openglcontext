@@ -945,6 +945,9 @@ class GLTFWriter:
             block: dict[str, Any] = {}
             for key, (attribute, default) in fields.items():
                 value = getattr(material, attribute, default)
+                if attribute == 'specularColor':
+                    strength = float(getattr(material, 'specularStrength', 1.0))
+                    value = tuple(float(c) * strength for c in value)
                 if attribute in _SENTINEL_INFINITY and (_close(value, 0.0)
                                                         or value >= NO_ATTENUATION):
                     continue
