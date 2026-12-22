@@ -2782,7 +2782,11 @@ The environment is the first of these that exists:
 #. The registered panorama: an ``HDRBackground``'s image, or ``OPENGLCONTEXT_ENV_HDR``.
    It is projected onto the 128 texel faces of an environment cube, with the mip chain
    of the panorama read trilinearly and the chain of the cube made by 2 by 2 box
-   averages.
+   averages.  The panorama's own chain (half floats, box averages down to one texel) and its mean
+   radiance are made on the processor once for the array: ``HDRBackground.prepare(image)`` makes
+   them on the calling thread, so a loader or worker thread can have them made before the frame
+   that installs the panorama, and the build finds them made.  Where none were made ahead, the
+   build makes them, which for a 2048 by 1024 panorama is about 75 ms.
 #. A face set, ``OPENGLCONTEXT_ENV_CUBEMAP``: the six faces ``<prefix>RT``, ``LF``,
    ``UP``, ``DN``, ``FR`` and ``BK`` as 128 texel cubes decoded from sRGB.
 #. The built-in studio: the gradient and soft panels of ``ibl_env.frag``.
@@ -2793,7 +2797,10 @@ document's own lighting turns the studio off and keeps any other environment.  A
 is clamped to 50 for each sample of a convolution, so a panorama's sun that is infinite
 does not give a black probe.  The probe is built on the first frame that asks for it, in
 one submission of 85 passes, and again when the light or its fields, the registered
-panorama or the face set changes.  A build that fails is logged once and the frame is lit
+panorama or the face set changes.  A panorama that replaces the one a probe was made from is
+drawn 8 passes a frame (``PROBE_STEP_PASSES``, about 4 ms of recording) by
+``webgpuibl.ProbeBuild``, and the previous probe lights the frames until the last pass is
+submitted; every other change is drawn in the frame that finds it.  A build that fails is logged once and the frame is lit
 by the analytic sky.  With ``ibl`` ``auto`` on an adapter that would choose ``full``, the mode drops to
 ``analytic`` while the median frame rate of the last frames stays under 45 for 30 frames and climbs back
 after 45 frames over 75 and a cooldown of 60 frames (:class:`OpenGLContext.passes.ibl.IBLController`, which the GL pass

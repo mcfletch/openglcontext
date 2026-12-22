@@ -7,7 +7,8 @@ calls it where it changes the weather (or once a frame; an unchanged level costs
 
 Given ``workers`` (an executor, such as a ``concurrent.futures.ThreadPoolExecutor``) the object paints on them: the sky in force stays until
 the one wanted has been painted, and a ``sync()`` called once a frame installs it on the frame after the painter finishes, so a change of
-weather costs the frame that installs the panorama and not the seconds of painting.  :meth:`WeatherSky.warm` has every level painted ahead of the change.
+weather costs the frame that installs the panorama and not the seconds of painting.  The workers also have the background make ready what its
+environment light reads of the panorama (``HDRBackground.prepare``), so that installing it costs no more than the draws that convolve it.  :meth:`WeatherSky.warm` has every level painted ahead of the change.
 """
 from __future__ import annotations
 
@@ -57,6 +58,12 @@ class WeatherSky:
         """The cover, 0 to 1, that ``level`` paints."""
         return level / self.levels
 
+    def _painted(self, cover: float) -> np.ndarray:
+        """The sky of ``cover``, made on a worker: painted, and prepared by the background where it can be, so that installing it is cheap."""
+        sky = self.paint(cover)
+        prepare = getattr(self.background, 'prepare', None)
+        return sky if prepare is None else np.asarray(prepare(sky))
+
     def _sky(self, level: int) -> np.ndarray | None:
         """The sky of ``level``: painted here, or on the workers where there are some, in which case None until it is painted."""
         if level in self._skies:
@@ -66,7 +73,7 @@ class WeatherSky:
             return self._skies[level]
         future = self._painting.get(level)
         if future is None:
-            future = self._painting[level] = self.workers.submit(self.paint, self.cover_of(level))
+            future = self._painting[level] = self.workers.submit(self._painted, self.cover_of(level))
         if not future.done():
             return None
         del self._painting[level]
@@ -79,7 +86,7 @@ class WeatherSky:
             return
         for level in range(self.levels + 1):
             if level not in self._skies and level not in self._painting:
-                self._painting[level] = self.workers.submit(self.paint, self.cover_of(level))
+                self._painting[level] = self.workers.submit(self._painted, self.cover_of(level))
 
     def sync(self) -> bool:
         """Install the sky of the weather's present cover when it is not the installed one; whether it did.

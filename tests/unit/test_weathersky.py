@@ -193,3 +193,17 @@ def test_a_thread_pool_paints_off_the_calling_thread_and_the_sky_arrives_on_a_la
             time.sleep(0.005)
     assert background._equirect.max() == 1.0
     assert painted_on[-1] is not threading.current_thread()
+
+
+def test_a_sky_painted_on_a_worker_arrives_prepared_for_the_environment_light():
+    from OpenGLContext.passes import webgpuibl
+
+    workers = Workers()
+    weather = Weather(overcast=0.0)
+    background = HDRBackground()
+    sky = WeatherSky(background, weather, painter([]), levels=2, workers=workers)
+    weather.overcast = 1.0
+    sky.sync()
+    workers.run()
+    assert sky.sync() is True
+    assert webgpuibl.prepared_panorama(background._equirect) is not None
