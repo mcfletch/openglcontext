@@ -591,6 +591,10 @@ _BY_NAME = {s.name: s for s in DEMO_SCENES}
 ENV_BACKGROUND_MODELS = frozenset(
     s.name for s in DEMO_SCENES if s.needs_lit_backdrop)
 
+#: The scenes named to be drawn against black, with no environment: what their own lights make is the whole picture, and
+#: the sky light of a browser would wash it pale.
+SELF_LIT_MODELS = frozenset(s.name for s in DEMO_SCENES if s.background == 'none')
+
 #: The scenes drawn with HDR bloom: the emissive ones, whose reference shows a glow.
 BLOOM_MODELS = frozenset(s.name for s in DEMO_SCENES if s.bloom)
 

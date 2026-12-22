@@ -205,6 +205,39 @@ class TestResolveBackgroundCube:
         assert D.resolve_background(cfg, 'Whatever') == 'cube'
 
 
+class TestSelfLitModels:
+    """A model whose own lights are the whole of its lighting is drawn with no sky light and no shadows."""
+
+    def test_directional_light_has_no_sky_light_and_no_shadows(self):
+        cfg = D.demo_config([])
+        assert D.resolve_lighting(cfg, 'DirectionalLight') == D.LightingChoice(ibl='off', shadows=False)
+
+    def test_an_ordinary_model_keeps_what_the_run_chose(self):
+        cfg = D.demo_config([])
+        assert D.resolve_lighting(cfg, 'Duck') == D.LightingChoice(ibl=None, shadows=None)
+
+    def test_a_named_shadow_choice_outranks_the_profile(self):
+        cfg = D.demo_config(['--shadows'])
+        assert D.resolve_lighting(cfg, 'DirectionalLight').shadows is None
+
+    def test_a_named_environment_keeps_the_sky_light(self):
+        cfg = D.demo_config(['--environment', 'studio'])
+        assert D.resolve_lighting(cfg, 'DirectionalLight').ibl is None
+
+    def test_browsing_on_to_another_model_puts_the_run_lighting_back(self, monkeypatch):
+        inst = _inst()
+        inst.options = D.demo_config([])
+        inst._label = ''
+        inst.contextDefinition = types.SimpleNamespace(ibl='full', shadows=True)
+        monkeypatch.setattr(D.ViewerContext, 'buildScenegraph', lambda _self, scene: None)
+        inst._ref_current = 'DirectionalLight'
+        inst.buildScenegraph('SCENE')
+        assert (inst.contextDefinition.ibl, inst.contextDefinition.shadows) == ('off', False)
+        inst._ref_current = 'Duck'
+        inst.buildScenegraph('SCENE')
+        assert (inst.contextDefinition.ibl, inst.contextDefinition.shadows) == ('full', True)
+
+
 class TestBuildAndPhysics:
     def test_build_scenegraph_applies_the_profile_then_delegates(self, monkeypatch):
         inst = _inst()

@@ -126,7 +126,11 @@ a different part of the material model.
 
 The loader carries a list of the Khronos sample models and fetches them on
 demand. ``oglc-gltf-demo`` uses that list to browse the whole sample set with
-the Khronos reference screenshots beside each render.
+the Khronos reference screenshots beside each render. A model the demo table
+gives a black backdrop and no environment (``DirectionalLight``, the point
+light tests) is lit by its own lights alone: the demo draws it with no sky
+light and no shadows, and an explicit ``--environment`` or ``--shadows`` keeps
+what was asked for.
 
 What the loader supports
 ------------------------
@@ -208,6 +212,10 @@ animation:
   ``SpecularGlossinessMaterial`` where the material has no
   ``pbrMetallicRoughness`` (which is drawn in its place where it has one, as
   X_ITE does) and written from one.
+  A ``specularColorFactor`` component above 1, which glTF allows and a full
+  mirror needs on a dielectric (25 x 0.04 reflects everything), loads as a
+  ``specularColor`` held to 1 and a ``specularStrength`` carrying the excess,
+  and is written back as their product.
 
 - Zones - ``OGLC_zone``, this project's own extension: a node marking a region,
   with a shape from ``KHR_implicit_shapes`` (glTF 2.0) or the core ``shapes``

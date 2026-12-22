@@ -267,6 +267,16 @@ class TestAMaterialRoundTrips:
         assert extension in doc['extensionsUsed']
         assert extension in doc['materials'][0]['extensions']
 
+    def test_a_specular_colour_above_1_survives(self):
+        material = PhysicalMaterial(baseColor=(0, 0, 0))
+        material.specularColor = (1.0, 0.5, 0.0)
+        material.specularStrength = 25.0
+        doc = json.loads(_json_chunk(write_glb(_quad_with(material))))
+        written = doc['materials'][0]['extensions']['KHR_materials_specular']['specularColorFactor']
+        assert written == pytest.approx([25.0, 12.5, 0.0])
+        got = _only_shape(_quad_with(material)).appearance.material
+        assert [float(c) * float(got.specularStrength) for c in got.specularColor] == pytest.approx([25.0, 12.5, 0.0], abs=1e-4)
+
     def test_a_default_material_declares_no_extensions(self):
         doc = json.loads(_json_chunk(write_glb(_quad())))
         assert 'extensionsUsed' not in doc

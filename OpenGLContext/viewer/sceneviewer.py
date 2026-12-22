@@ -865,7 +865,13 @@ class SceneViewerMixin( CaptionMixin,
         self.applyCameraPose(pose)
 
     def applyCameraPose(self, pose: framing.CameraPose) -> None:
-        """Move the view platform to a computed pose."""
+        """Move the view platform to a computed pose.
+
+        The pose carries its own clipping planes, so the free-fly near plane a
+        walk was keeping to put back (:meth:`clipForWalking`) belongs to the
+        scene the camera has left.
+        """
+        self._flyNear = None
         self.platform.setFrustum(pose.fov, None, pose.near, pose.far)
         self.platform.setPosition(pose.position)
         if pose.quaternion is not None:

@@ -75,6 +75,32 @@ class TestExtensionHandlers:
         assert abs(mat.diffuseTransmission - 0.7) < 1e-6
 
 
+class TestSpecularColourAboveOne:
+    """KHR_materials_specular's colour factor is not limited to 1: 25 turns a 0.04 dielectric reflectance into a mirror."""
+
+    @pytest.mark.parametrize('factor', [[1.0, 1.0, 0.0], [1.184] * 3, [5.441] * 3, [25.0, 12.5, 0.0]])
+    def test_the_factor_is_kept_whole(self, factor):
+        g = GLTF2()
+        g.materials = [Material(extensions={'KHR_materials_specular': {'specularColorFactor': factor}})]
+        mat = gmat._build_material(g, 0, _R(), {})
+        effective = [float(c) * float(mat.specularStrength) for c in mat.specularColor]
+        assert effective == pytest.approx(factor, abs=1e-5)
+        assert max(float(c) for c in mat.specularColor) <= 1.0
+
+    def test_a_factor_within_1_has_no_strength(self):
+        g = GLTF2()
+        g.materials = [Material(extensions={'KHR_materials_specular': {'specularColorFactor': [0.1, 0.2, 0.3]}})]
+        mat = gmat._build_material(g, 0, _R(), {})
+        assert float(mat.specularStrength) == 1.0
+
+    def test_the_block_a_pass_draws_with_carries_the_factor(self):
+        from OpenGLContext.passes import pbrpass
+        g = GLTF2()
+        g.materials = [Material(extensions={'KHR_materials_specular': {'specularColorFactor': [25.0, 25.0, 25.0]}})]
+        mat = gmat._build_material(g, 0, _R(), {})
+        assert pbrpass._material_factors(mat)['specular_color'] == pytest.approx((25.0, 25.0, 25.0), abs=1e-5)
+
+
 class TestTextureCollector:
     def test_texture_with_no_source_yields_no_holder(self):
         # baseColorTexture points at a texture with no image source -> the holder is
