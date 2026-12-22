@@ -1055,8 +1055,7 @@ class VulkanDevice(Device):
                 shown = []
                 for texture in entry.textures:
                     assert isinstance(texture, VulkanTexture)
-                    shown.append(vk.VkDescriptorImageInfo(
-                        imageView=texture.sampled_view(BindingKind.TEXTURE), imageLayout=texture.resting))
+                    shown.append(texture.table_entry())
                 write.descriptorCount = slot.count
                 write.pImageInfo = shown + shown[:1] * (slot.count - len(shown))
             elif isinstance(entry, AccelerationBinding):
@@ -1132,7 +1131,7 @@ class VulkanDevice(Device):
             writes.append(vk.VkWriteDescriptorSet(
                 dstSet=target, dstBinding=index, dstArrayElement=place, descriptorCount=1,
                 descriptorType=formats.BINDINGS[BindingKind.TEXTURE_TABLE],
-                pImageInfo=[vk.VkDescriptorImageInfo(imageView=texture.sampled_view(BindingKind.TEXTURE), imageLayout=texture.resting)]))
+                pImageInfo=[texture.table_entry()]))
         if writes:
             vk.vkUpdateDescriptorSets(self.handle, len(writes), writes, 0, None)
         self._audit_group(made)
@@ -1441,6 +1440,7 @@ class VulkanTexture(Texture):
         #: The ``VkImageMemoryBarrier`` and the ``VkRenderingAttachmentInfo`` of this image already made, by what they say.
         self.barriers: dict[tuple[Any, ...], Any] = {}
         self.attachments: dict[tuple[Any, ...], Any] = {}
+        self._table_entry: Optional[Any] = None
         self.width, self.height, self.format, self.usage = width, height, format, usage
         self.layers, self.mip_levels, self.cube, self.depth = layers, mip_levels, cube, depth
         self.samples = samples
@@ -1525,6 +1525,12 @@ class VulkanTexture(Texture):
             if self.device.audit is not None:
                 self.device.audit.alias(found, self)
         return found
+
+    def table_entry(self) -> Any:
+        """The ``VkDescriptorImageInfo`` of this texture as a place of a texture table, made once and shared by every group that has the texture in a table."""
+        if self._table_entry is None:
+            self._table_entry = vk.VkDescriptorImageInfo(imageView=self.sampled_view(BindingKind.TEXTURE), imageLayout=self.resting)
+        return self._table_entry
 
     def sampled_view(self, binding: BindingKind, levels: Optional[tuple[int, int]] = None) -> Any:
         """The view a shader reads through a ``binding`` slot: every layer, and ``(first, count)`` of the mips, all where None."""

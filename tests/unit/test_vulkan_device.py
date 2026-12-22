@@ -1196,6 +1196,18 @@ class TestTextureTables:
             picture = draw(device, [(pipeline, quad(0.5, (1, 1, 1, 1)), INDICES, [tint(device, pipeline, (index, 0, 0, 0)), table])])
             assert tuple(picture[4, 4]) == colour, index
 
+    def test_a_texture_in_the_tables_of_many_groups_has_one_descriptor_made(self, device):
+        pipeline = pipeline_of(device, PICKED, table_groups(4))
+        red, green = solid(device, (255, 0, 0, 255)), solid(device, (0, 255, 0, 255))
+        assert red.table_entry() is red.table_entry() and red.table_entry() is not green.table_entry()
+        sampler = device.create_sampler()
+        first = device.create_bind_group(pipeline, 1, [TextureTableBinding(0, (red, green)), SamplerBinding(1, sampler)])
+        second = device.create_bind_group(pipeline, 1, [TextureTableBinding(0, (green, red)), SamplerBinding(1, sampler)])
+        for table, colours in ((first, ((255, 0, 0, 255), (0, 255, 0, 255))), (second, ((0, 255, 0, 255), (255, 0, 0, 255)))):
+            for index, colour in enumerate(colours):
+                picture = draw(device, [(pipeline, quad(0.5, (1, 1, 1, 1)), INDICES, [tint(device, pipeline, (index, 0, 0, 0)), table])])
+                assert tuple(picture[4, 4]) == colour
+
     def test_many_groups_with_and_without_a_table_are_made(self, device):
         pipeline = pipeline_of(device, PICKED, table_groups(1024))
         textures, sampler = (solid(device, (255, 255, 255, 255)),), device.create_sampler()
