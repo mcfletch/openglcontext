@@ -163,6 +163,18 @@ PATHS = [
         ],
     ),
     TutorialPath(
+        'Vulkan',
+        """Vulkan called directly with the 1.3 API: devices, memory and compute, a
+        triangle drawn with dynamic rendering, and a window with a swapchain.""",
+        'vulkan',
+        [
+            'vulkan_instance_and_device',
+            'vulkan_compute',
+            'vulkan_triangle',
+            'vulkan_window',
+        ],
+    ),
+    TutorialPath(
         'Physics',
         """Using the OpenGLContext physics engine to simulate a world.""",
         'physics',

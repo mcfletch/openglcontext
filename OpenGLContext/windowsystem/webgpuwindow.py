@@ -24,16 +24,15 @@ except ImportError:
         "Install with: pip install glfw") from None
 
 import logging
-from collections.abc import Hashable
-from typing import Any, ClassVar, Optional
+from typing import Any, ClassVar, Optional, cast
 
 from OpenGLContext import renderoptions
 from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 from OpenGLContext.renderapi.webgpu.surface import WgpuSurface, canvas_context, release_canvas
 from OpenGLContext.windowsystem import pixelsize, webgpupresent
-from OpenGLContext.windowsystem.base import SharedContext, wantsVSync
 from OpenGLContext.windowsystem.glfw import GLFWWindowSystem
-from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, WebGPUTargets
+from OpenGLContext.windowsystem.presented import PresentedTargets
+from OpenGLContext.windowsystem.webgpu import WebGPUTargets
 
 log = logging.getLogger(__name__)
 
@@ -51,7 +50,7 @@ def window_hints() -> list[tuple[int, int]]:
     return hints
 
 
-class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
+class WebGPUGLFWWindowSystem(PresentedTargets, WebGPUTargets, GLFWWindowSystem):
     """A GLFW window that WebGPU frames are presented into."""
 
     name = 'webgpu-glfw'
@@ -63,7 +62,6 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
     canvasFactory: ClassVar[Any] = staticmethod(canvas_context)
     #: Makes the surface of a window on a device, from ``(device, present_info, canvas)``; a test gives it one made of an offscreen texture.
     surfaceFactory: ClassVar[Any] = WgpuSurface
-    presenter: Optional[webgpupresent.Presenter] = None
 
     # -- lifetime ----------------------------------------------------------
 
@@ -101,30 +99,12 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
             raise
         return True
 
-    def bindDevice(self) -> None:
-        """The surface of the window on the device, a presenter for it, and the surface configured at the size of the targets."""
-        assert self.device is not None
-        surface = self.surfaceFactory(self.device, webgpupresent.present_info(glfw, self.window), self.canvas)
-        self.presenter = webgpupresent.Presenter(self.device, surface, COLOR_FORMAT, wantsVSync(self.definition))
-        self.presenter.configure(self.size)
-        self.followSurface()
-
-    def followSurface(self) -> None:
-        """Draw at the extent the surface was granted where that is not the size asked for.
-
-        A platform that fixes a window's extent gives a swapchain of it, and a frame of another size would be copied into
-        it texel for texel, which shows its top left corner.
-        """
-        presenter = self.presenter
-        if presenter is not None and min(presenter.size) > 0 and presenter.size != self.size:
-            self.makeTargets(*presenter.size)
+    def presentInfo(self) -> dict[str, Any]:
+        return webgpupresent.present_info(glfw, self.window)
 
     def replaceDevice(self) -> Optional[WebGPUDevice]:
         """A new device on an adapter that can present to the window's canvas, with a surface made again for it."""
-        presenter, self.presenter = self.presenter, None
-        if presenter is not None:
-            presenter.close()
-        return super().replaceDevice()
+        return cast('Optional[WebGPUDevice]', super().replaceDevice())
 
     def release(self) -> None:
         """Let the surface, the device and the window go; there is no GL context to tell the caches about."""
@@ -141,48 +121,10 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
             release_canvas(canvas)
         super().abandon()
 
-    def sharedContext(self) -> Optional[SharedContext]:
-        """None: there is no GL context to share."""
-        return None
-
-    # -- current and presenting --------------------------------------------
-
-    def makeCurrent(self) -> Optional[Hashable]:
-        """Nothing to bind: there is no GL context, and so no handle to give."""
-        return None
-
-    def swap(self) -> None:
-        """Present the frame just drawn."""
-        presenter, color = self.presenter, self.color
-        if presenter is not None and color is not None:
-            presenter.present(color)
-
     def isOpen(self) -> bool:
         return self.window is not None and self.device is not None
 
-    def applyVSync(self, definition: Any) -> bool:
-        """Wait for the refresh or not, as ``definition`` says; True where the present mode changed."""
-        presenter = self.presenter
-        return presenter.set_vsync(wantsVSync(definition)) if presenter is not None else False
-
     # -- the window itself ---------------------------------------------------
-
-    def resize(self, width: int, height: int) -> tuple[int, int]:
-        """Draw at the window's new framebuffer size: new targets, and the surface configured again.
-
-        A size with a side of 0, which a minimised window reports, draws nothing and keeps the targets.
-        """
-        presenter = self.presenter
-        if width < 1 or height < 1:
-            if presenter is not None:
-                presenter.resize((0, 0))
-            return self.size
-        if (width, height) != self.size:
-            self.makeTargets(int(width), int(height))
-        if presenter is not None:
-            presenter.resize(self.size)
-            self.followSurface()
-        return self.size
 
     def onFramebufferSize(self, window: Any, width: int, height: int) -> None:
         """A minimised window has no size to draw at; the context hears of the others."""
@@ -196,8 +138,5 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
         the platform fixed another; the targets' size where the window is gone."""
         if not self.window:
             return self.size
-        presenter = self.presenter
-        if presenter is not None and min(presenter.size) > 0:
-            return presenter.size
-        return super().drawableSize()
+        return self.presentedSize() or super().drawableSize()
 
