@@ -1225,6 +1225,65 @@ contributes its finest level, a ``Switch`` the child it shows, and an
 merged: lines, points and geometry defined by parameters (``Box``,
 ``Sphere``) are left out. A piece with no normals is given its surface's own.
 
+.. _gltf-fbx:
+
+Converting an FBX scene
+-----------------------
+
+``scripts/fbx_to_gltf.py`` converts an FBX file to a GLB with a headless Blender (4.x; ``--blender``, ``$BLENDER`` or ``blender`` on the
+path). The loaders read glTF only; FBX scenes from other tools come in through this script.
+
+.. code-block:: bash
+
+   python scripts/fbx_to_gltf.py Scene.fbx Scene.glb
+   python scripts/fbx_to_gltf.py Scene.fbx Scene.glb --texture-dir textures --animations camera --report Scene.report.json
+   oglc-view Scene.glb
+
+Blender imports the FBX and writes the geometry, the node hierarchy, the meshes that several nodes share, the cameras and the lights.
+The script then builds each material again from the images the FBX names, because the FBX importer connects a Phong material to the
+Principled BSDF by name (a specular map into "Specular IOR Level", a metallic of 1), and the glTF exporter would turn that into a
+different material from the one the asset was authored with.
+
+====================  ==========================================================================================================
+FBX input             glTF material
+====================  ==========================================================================================================
+Base colour map       ``baseColorTexture``; a JPEG where the map has no alpha below 250, else a PNG with ``alphaMode`` ``MASK``
+Opacity on material   alpha of ``baseColorFactor``; the material is ``BLEND``
+Normal map            ``normalTexture``; the green channel inverted (``--normal-convention directx``, the default); a two channel
+                      BC5 map gets its blue channel computed
+Specular map          red, green and blue are occlusion, roughness and metalness (``--specular-map orm``, the default):
+                      ``metallicRoughnessTexture``, and ``occlusionTexture`` where the red channel varies
+Emission map          ``emissiveTexture`` with ``emissiveFactor`` 1; ``--emissive-strength`` writes
+                      ``KHR_materials_emissive_strength``
+====================  ==========================================================================================================
+
+A map of one colour becomes a factor and no image. A material whose name ends in ``.DoubleSided``, and every ``MASK`` material, is
+double sided (``--double-sided``). Base colour alpha that is soft is cut at ``--alpha-cutoff`` (0.5), as an alpha-tested renderer does;
+``--soft-alpha blend`` blends it. ``--material-overrides FILE`` takes a JSON object from a regular expression, matched against a
+material's name, to fields merged into that glTF material, which is how glass takes ``KHR_materials_transmission``:
+
+.. code-block:: json
+
+   {"^Glass": {"alphaMode": "OPAQUE", "extensions": {"KHR_materials_transmission": {"transmissionFactor": 1.0},
+                                                      "KHR_materials_ior": {"ior": 1.5}}}}
+
+Textures are decoded with Pillow (DDS in the BC1, BC3 and BC5 forms, TGA, PNG, JPEG) and written as JPEG (``--jpeg-quality``, 90) or
+PNG, scaled to ``--max-texture-size`` where that is set. They are embedded in the GLB, or written to ``--texture-dir`` and referenced by
+relative URI, where scenes that share a texture folder share the converted files. The engine decodes a JPEG or PNG to RGBA8, so a
+texture takes 4 bytes a pixel in video memory (5.3 MB with mipmaps at 2048 by 2048) whatever the file size. A KTX 2 file read through
+:ref:`Basis Universal <gltf-basisu>` uploads in a block-compressed format at a quarter or less of that size; the script does not write one.
+
+The scene's units are metres: the script folds the 0.01 scale the importer puts on the FBX's root objects into the meshes, so no
+node carries a scale. ``--no-bake-scale`` keeps it on the nodes. Cameras lose their node scale and take ``--camera-near`` and
+``--camera-far`` (0, an infinite far plane). ``--light-units`` chooses how Blender writes light power: ``compat`` (the default) is
+watts over 4 pi for point and spot lights and watts per square metre for suns, ``spec`` is photometric (candela and lux at 683
+lumens a watt), ``raw`` the FBX number; ``--light-scale`` multiplies the result. ``--animations`` keeps ``none`` (the default),
+the ``camera`` path or ``all``.
+
+``--report FILE`` writes what the conversion did as JSON: node, mesh, triangle and image counts, the bytes of texture read and
+written, the seconds Blender and the texture conversion took, and each thing dropped or approximated (textures not found,
+materials without a recognised map, bounding box). The same list is printed when the run ends.
+
 .. _gltf-embedding:
 
 Embedding the viewer
