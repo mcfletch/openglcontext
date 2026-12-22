@@ -6,7 +6,7 @@ import pytest
 
 from OpenGLContext.passes.screenspacereflections import NEW_FRAME
 from OpenGLContext.passes.webgpurayreflections import lit_by
-from OpenGLContext.passes.webgpureflections import SETTLED_FRAME, ReflectionSettling
+from OpenGLContext.passes.webgpureflections import CHANGING_FRAME, SETTLED_FRAME, TRACED_MOVING_FRAME, ReflectionSettling
 
 CAMERA = np.identity(4)
 
@@ -19,37 +19,46 @@ def moved(by):
 
 def test_a_view_that_moves_weighs_a_new_frame_enough_to_follow_it():
     settling = ReflectionSettling()
-    weights = [settling.frame(moved(0.1 * number), 0) for number in range(10)]
-    assert weights == [NEW_FRAME] * 10
+    weights = [settling.frame(moved(0.1 * number), 0) for number in range(40)]
+    assert weights[-20:] == [TRACED_MOVING_FRAME] * 20
+
+
+def test_traced_rays_are_averaged_over_more_frames_than_the_screen_space_trace_is():
+    """A traced reflection is a sample of an estimate, which the screen-space march of a frame is not."""
+    assert TRACED_MOVING_FRAME < NEW_FRAME
 
 
 def test_a_still_view_averages_its_frames_evenly_down_to_the_least_weight():
     settling = ReflectionSettling()
     weights = [settling.frame(CAMERA, 0) for _ in range(100)]
-    assert weights[0] == NEW_FRAME
-    assert weights[9] == pytest.approx(0.1)
+    assert weights[0] == 1.0
+    assert weights[19] == pytest.approx(0.05)
     assert weights[-1] == SETTLED_FRAME
     assert all(later <= earlier for earlier, later in zip(weights, weights[1:]))
 
 
-def test_the_first_frames_of_a_still_view_weigh_no_more_than_a_moving_ones():
-    settling = ReflectionSettling()
-    assert max(settling.frame(CAMERA, 0) for _ in range(5)) == NEW_FRAME
+def test_the_first_frames_of_a_view_are_averaged_evenly_whatever_it_does():
+    """A view with no frames before it has no history to hold against: a moving camera and a changing world average as a still view does."""
+    for frame_of in (lambda number: (CAMERA, 0), lambda number: (moved(0.1 * number), 0), lambda number: (CAMERA, number)):
+        settling = ReflectionSettling()
+        weights = [settling.frame(*frame_of(number)) for number in range(8)]
+        assert weights == pytest.approx([1.0 / (number + 1) for number in range(8)])
 
 
-def test_a_change_of_the_ray_scene_starts_the_average_again():
+def test_a_change_of_the_ray_scene_ends_a_still_view_and_holds_the_history_to_the_rays():
     settling = ReflectionSettling()
     for _ in range(50):
         settling.frame(CAMERA, 0)
-    assert settling.frame(CAMERA, 1) == NEW_FRAME
-    assert settling.frame(CAMERA, 1) == NEW_FRAME
+    assert settling.still
+    assert settling.frame(CAMERA, 1) == CHANGING_FRAME
+    assert not settling.still
 
 
 def test_a_move_starts_the_average_again():
     settling = ReflectionSettling()
     for _ in range(50):
         settling.frame(CAMERA, 0)
-    assert settling.frame(moved(1.0), 0) == NEW_FRAME
+    assert settling.frame(moved(1.0), 0) == TRACED_MOVING_FRAME
 
 
 def test_a_still_view_wants_frames_until_a_new_one_weighs_the_least():
@@ -79,7 +88,7 @@ def test_reset_forgets_the_view():
     for _ in range(50):
         settling.frame(CAMERA, 0)
     settling.reset()
-    assert settling.frame(CAMERA, 0) == NEW_FRAME
+    assert settling.frame(CAMERA, 0) == 1.0
 
 
 def test_a_frame_with_no_ray_scene_to_tell_a_change_by_is_never_still():
@@ -106,11 +115,42 @@ def test_a_change_of_the_lights_starts_a_still_view_again() -> None:
     traced = SimpleNamespace(rays=SimpleNamespace(version=3), light_rows=lights)
     settling = ReflectionSettling()
     camera = np.identity(4)
-    for _ in range(5):
+    for _ in range(50):
         settling.frame(camera, lit_by(traced))
     assert settling.still
     dimmed = lights.copy()
     dimmed[1, 4] = 0.5
-    assert settling.frame(camera, lit_by(SimpleNamespace(rays=SimpleNamespace(version=3), light_rows=dimmed))) == NEW_FRAME
+    assert settling.frame(camera, lit_by(SimpleNamespace(rays=SimpleNamespace(version=3), light_rows=dimmed))) == CHANGING_FRAME
     assert not settling.still
     assert lit_by(SimpleNamespace(rays=SimpleNamespace(version=3), light_rows=None)) == (3, None)
+
+
+def test_a_still_camera_over_a_world_that_changes_every_frame_averages_down_to_the_changing_weight():
+    """Cars driving through the ray scene change its version each frame, so a view of the road never counts as still."""
+    settling = ReflectionSettling()
+    weights = [settling.frame(CAMERA, number) for number in range(100)]
+    assert weights[-1] == CHANGING_FRAME
+    assert all(later <= earlier for earlier, later in zip(weights, weights[1:]))
+    assert not settling.still
+
+
+def test_the_changing_weight_is_between_a_moving_views_and_a_still_ones():
+    assert SETTLED_FRAME < CHANGING_FRAME < TRACED_MOVING_FRAME
+
+
+def test_a_camera_that_moves_weighs_the_moving_weight_in_a_world_that_changes_too():
+    settling = ReflectionSettling()
+    for number in range(50):
+        settling.frame(CAMERA, number)
+    assert settling.frame(moved(1.0), 50) == TRACED_MOVING_FRAME
+    assert settling.frame(moved(2.0), 51) == TRACED_MOVING_FRAME
+
+
+def test_a_camera_that_stops_in_a_changing_world_starts_its_average_again():
+    settling = ReflectionSettling()
+    for number in range(50):
+        settling.frame(CAMERA, number)
+    settling.frame(moved(1.0), 50)
+    weights = [settling.frame(moved(1.0), 51 + number) for number in range(40)]
+    assert weights[0] == TRACED_MOVING_FRAME
+    assert weights[-1] == CHANGING_FRAME

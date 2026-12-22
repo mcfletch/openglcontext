@@ -274,8 +274,8 @@ def closed_room():
 def test_a_surface_the_environment_does_not_reach_is_mirrored_without_its_light():
     """With the bounce light traced, a hit takes the light the bounce light's cache holds where it is, as the surface drawn on screen does."""
     options = dict(ibl='analytic', rayTracedGI=True)
-    open_air = drawn(scene(panel(lit_blue())), frames=12, **options)[MIRRORED]
-    enclosed = drawn(scene(panel(lit_blue()), *closed_room()), frames=12, **options)[MIRRORED]
+    open_air = drawn(scene(panel(lit_blue())), frames=18, **options)[MIRRORED]
+    enclosed = drawn(scene(panel(lit_blue()), *closed_room()), frames=18, **options)[MIRRORED]
     assert open_air[2] > 30 and enclosed[2] < 0.3 * open_air[2], (enclosed, open_air)
 
 
