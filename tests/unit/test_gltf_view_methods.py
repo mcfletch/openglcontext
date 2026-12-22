@@ -1035,6 +1035,47 @@ class TestBackgroundNoneIblOff:
         assert os.environ['OPENGLCONTEXT_IBL'] == 'off'
 
 
+class TestRaysOption:
+    _KEYS = ('OPENGLCONTEXT_API', 'OPENGLCONTEXT_RAY_SHADOWS', 'OPENGLCONTEXT_RAY_REFLECTIONS',
+             'OPENGLCONTEXT_RAY_GI', 'OPENGLCONTEXT_EMISSIVE_LIGHTS')
+
+    @pytest.fixture(autouse=True)
+    def _isolate(self, monkeypatch):
+        for key in self._KEYS:
+            monkeypatch.delenv(key, raising=False)
+        yield
+        for key in self._KEYS:
+            os.environ.pop(key, None)
+
+    def _args(self, **named):
+        values = dict(shadows=None, ibl_intensity=None, environment=None,
+                      background='sky', capture=None, api=None, rays=True)
+        values.update(named)
+        return argparse.Namespace(**values)
+
+    def test_rays_draw_with_traced_shadows_reflections_and_bounce_light_on_vulkan(self):
+        args = self._args()
+        V.apply_render_env(args)
+        assert args.api == 'vulkan'
+        for key in self._KEYS[1:]:
+            assert os.environ[key] == '1', key
+
+    def test_a_named_api_is_kept(self):
+        args = self._args(api='webgpu')
+        V.apply_render_env(args)
+        assert args.api == 'webgpu'
+
+    def test_a_variable_the_user_set_is_kept(self, monkeypatch):
+        monkeypatch.setenv('OPENGLCONTEXT_RAY_GI', '0')
+        V.apply_render_env(self._args())
+        assert os.environ['OPENGLCONTEXT_RAY_GI'] == '0'
+
+    def test_without_the_option_nothing_is_set(self):
+        args = self._args(rays=False)
+        V.apply_render_env(args)
+        assert args.api is None and 'OPENGLCONTEXT_RAY_GI' not in os.environ
+
+
 class TestMakeBackgroundHdr:
     def test_cube_background_uses_the_hdr_skybox_when_configured(self, monkeypatch):
         monkeypatch.setenv('OPENGLCONTEXT_ENV_HDR', '/env/studio.hdr')

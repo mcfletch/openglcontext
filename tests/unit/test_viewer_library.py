@@ -175,6 +175,29 @@ class TestWhatIsOnTheShelf:
         assert default_library().entries
 
 
+class TestTheLightingTheRosterRecords:
+    """A scene is shown with the light the roster draws it with: its own lights, the exposure its picture was shot at,
+    the mirrors it names and its shadows, as the regression harness draws it."""
+
+    def _options(self, name):
+        from OpenGLContext.loaders import gltf_demos
+        return module._options_for(gltf_demos.scene_for(name))
+
+    def test_a_research_scene_keeps_its_own_lights_only(self):
+        options = self._options('ResearchBathroom')
+        assert options['lights'] == 'off'
+        assert options['shadows'] is True
+        assert options['exposure'] == 1.0
+
+    def test_a_scene_names_its_mirrors(self):
+        assert self._options('ResearchBathroom')['mirrors'] == ('Mirror',)
+
+    def test_a_scene_that_says_nothing_adds_no_lighting_options(self):
+        options = self._options('Duck')
+        for name in ('lights', 'shadows', 'exposure', 'mirrors', 'sun_light'):
+            assert name not in options, name
+
+
 class TestPreviews:
     def test_pictures_are_filled_in_only_when_asked_for(self, monkeypatch):
         monkeypatch.setattr(module, 'screenshot_urls',

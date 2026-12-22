@@ -109,6 +109,8 @@ class ViewerOptions:
     point_lights: tuple[PlacedLight, ...] = ()
     #: Force shadows on or off; None leaves the renderer's own default.
     shadows: Optional[bool] = None
+    #: Traced shadows, reflections and bounce light, on Vulkan unless ``api`` names another API (``--rays``).
+    rays: bool = False
     #: Scale on the analytic-sky ambient contribution.
     ibl_intensity: Optional[float] = None
     #: The camera exposure a glTF scene is drawn at, in place of the one its light meter sets; None meters it.
