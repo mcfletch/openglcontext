@@ -131,6 +131,11 @@ cover when the cover has moved to another of ``levels`` steps between clear and 
 ``sync()`` makes the check and answers whether it installed a sky; ``repaint()`` forgets the painted skies, for a change in what the function
 reads (the time of day).
 
+Painting a panorama takes seconds. Given ``workers=`` an executor (a ``concurrent.futures.ThreadPoolExecutor``), the painting runs on its
+threads: ``sync()`` and ``repaint()`` return at once, the sky in force stays on screen, and a ``sync()`` called once a frame installs the new one
+on the frame after the painter finishes. The function runs on those threads, so it reads what it needs when it starts and touches no GL.
+``warm()`` has every level painted ahead of the change, so that a later change of cover installs at once.
+
 .. code-block:: python
 
    weather = Weather(wetness=0.5, rainIntensity=0.3, overcast=1.0)
