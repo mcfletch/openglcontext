@@ -8,6 +8,9 @@ two late (:class:`~OpenGLContext.passes.gputimer.GpuTimer`), say the scale is wr
   the reading predicts fits (at least one step, and as many as the overshoot needs);
 * it goes up one step after ``raise_after`` readings in a row at which the next step is predicted to
   take under ``headroom`` of the target;
+* a climb that is taken back within :data:`SURVIVE` times ``raise_after`` readings doubles the readings the next climb waits for, up to
+  :data:`MOST_PATIENCE` times as long, and a climb that lasts longer ends the waiting; a scene on which a step costs more than the prediction says
+  is climbed into less and less often, where each climb would be a resolution change, a temporal history dropped and a frame to build the new targets;
 * a reading is left out when it was taken at a scale other than the current one, which is every
   reading that arrives between a step and the first frame drawn at the new scale.
 
@@ -23,8 +26,14 @@ The controller holds no GL and takes milliseconds from its caller, so a test fee
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Optional
 
-__all__ = ['PRESETS', 'DynamicResolution', 'FrameTimeSteps']
+__all__ = ['MOST_PATIENCE', 'PRESETS', 'SURVIVE', 'DynamicResolution', 'FrameTimeSteps']
+
+#: How many times ``raise_after`` readings a climb must last to end the waiting its being taken back started.
+SURVIVE = 4
+#: How many times ``raise_after`` readings a climb waits for at most, after climbs that were taken back.
+MOST_PATIENCE = 32
 
 #: The scales it steps among: the performance, balanced and quality presets of ``renderScale``, two
 #: steps between quality and the window's size, and two below the performance preset for a GPU that
@@ -51,6 +60,9 @@ class FrameTimeSteps:
         self._over = 0
         self._under = 0
         self._changed = False
+        self._patience = 1
+        #: The readings since the last climb while it may still be taken back, None otherwise.
+        self._since_climb: Optional[int] = None
 
     @property
     def at_top(self) -> bool:
@@ -64,6 +76,10 @@ class FrameTimeSteps:
 
     def take(self, milliseconds: float) -> None:
         """Count one reading of a frame drawn on the current step, and move where the count says to."""
+        if self._since_climb is not None:
+            self._since_climb += 1
+            if self._since_climb > self.raise_after * SURVIVE:
+                self._since_climb, self._patience = None, 1
         if milliseconds > self.target:
             self._under = 0
             self._over += 1
@@ -82,6 +98,11 @@ class FrameTimeSteps:
         """Start the counts of readings in a row again."""
         self._over = self._under = 0
 
+    def restart(self) -> None:
+        """Forget the readings in a row and the climb that may be taken back."""
+        self.forget()
+        self._since_climb = None
+
     def changed(self) -> bool:
         """Whether the step has moved since this was last asked."""
         found, self._changed = self._changed, False
@@ -89,7 +110,7 @@ class FrameTimeSteps:
 
     def _readings_to_climb(self) -> int:
         """The readings in a row with room for the next step up that it takes to go there."""
-        return self.raise_after
+        return self.raise_after * self._patience
 
     def _predicted(self, milliseconds: float, index: int) -> float:
         """What a frame that took ``milliseconds`` on the current step is predicted to take on step ``index``."""
@@ -106,6 +127,12 @@ class FrameTimeSteps:
         index = max(0, min(self._count - 1, index))
         self.forget()
         if index != self._index:
+            if index > self._index:
+                self._since_climb = 0
+            else:
+                if self._since_climb is not None:
+                    self._patience = min(self._patience * 2, MOST_PATIENCE)
+                self._since_climb = None
             self._index = index
             self._changed = True
 
@@ -140,7 +167,7 @@ class DynamicResolution(FrameTimeSteps):
     def reset(self, scale: float) -> None:
         """Hold the step nearest ``scale`` and forget the readings in progress."""
         self._index = min(range(len(self.steps)), key=lambda index: abs(self.steps[index] - scale))
-        self.forget()
+        self.restart()
 
     def _predicted(self, milliseconds: float, index: int) -> float:
         """What a frame that took ``milliseconds`` at the current scale is predicted to take at step ``index``'s."""
