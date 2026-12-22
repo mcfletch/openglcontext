@@ -714,7 +714,11 @@ the log says why once.
 
 The rays, the roughness limit (``ssrMaxRoughness``) and the filter are those of
 the screen-space reflections: one ray a pixel at half resolution. What differs
-is what a ray finds.
+is what a ray finds, and how a reflection ends at the limit: screen-space
+reflections fade to the environment over its last fifth, and traced ones over its
+last twentieth, so that a surface under the limit (a car tyre's coat, at 0.57)
+has what is in the way of its reflection, the floor under it, in place of the
+environment behind that.
 
 A planar mirror (:doc:`reflections`) is reflected by the trace as well, and is
 drawn no mirror view: the trace's hits have the frame's bounce light, which a
@@ -1279,8 +1283,9 @@ How it is drawn, each frame of one view:
   are half floats, and a blend that small moves a texel by less than a half float's step: each is stored rounded down or up at random, so
   that it moves by the blend on average and a still view settles on the mean of its frames (``shaders/slang/_half_rounding.slang``).
 * A pixel more than ``rayTracedGIFar`` metres from the eye sends no ray: it takes the cache's light where it is, to the cache's resolution.
-* The rays are filtered by two draws over their neighbours, the first over the 5 x 5 pixels about a pixel and the second over
-  the 5 x 5 three pixels apart, each weighing a neighbour that was traced by its distance and by its depth and normal against the pixel's.
+* The rays are filtered by three draws over their neighbours: the 5 x 5 pixels about a pixel, the 5 x 5 three pixels apart,
+  and, for a pixel that has gathered fewer than 16 frames of its own, the 5 x 5 seven pixels apart, so that a surface that has just
+  come into view is smooth from its first frame. Each weighing a neighbour that was traced by its distance and by its depth and normal against the pixel's.
   The neighbours' depth and normal are read from a texture of the target's size that a draw of its own makes. The result is accumulated over
   frames, found where the surface was: each of the four texels about that point counts only where the distance in front of the eye it shows is
   within 0.5 per cent of the pixel's, and what one texel of its slant moves the distance by, so that a column does not take the light of the
@@ -1288,6 +1293,8 @@ How it is drawn, each frame of one view:
   lights change, later ones weigh 8 per cent. While they stay as they are the light a surface receives stays too, wherever the camera is:
   the frames go on being averaged evenly down to 1/64, a new one weighing no less than 1/32 while the camera moves and in the first 31
   frames after it stops (``webgpurayfilter.view_weight``). A still view draws up to 64 more frames, over which the grain goes.
+  A pixel also counts the frames its own history holds and averages them evenly until that weighs less than the weights above, so
+  that the light of a surface newly in view settles at the rate its own frames allow.
   The light of the bounces takes longer to gather: ``context.framesToConverge()`` stays above 0 until 400 frames have been drawn since the
   ray scene last changed, so a settled capture and an on-demand window draw the scene lit by its bounces and not by the first of them.
 * The light replaces the image-based diffuse light of the lit colour: the surface's diffuse colour times the light the rays

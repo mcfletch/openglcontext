@@ -1,10 +1,11 @@
-"""One ray a pixel on a flat patch of light, filtered by the two draws of the traced bounce light's filter and accumulated over frames.
+"""One ray a pixel on a flat patch of light, filtered by the first two draws of the traced bounce light's filter and accumulated over frames.
 
 A surface whose light is a fixed share ``light`` of a wall of radiance 1 gives each traced pixel one sample: 1 where the ray finds the wall and 0
 where it leaves (the estimate of ``gi_bounce_estimate``). The pixels are traced in a checkerboard that swaps each frame, as ``trace_fragment``
 of ``rt_gi.slang`` does. ``rt_gi_resolve.slang`` weighs the 5 x 5 pixels about a pixel by their distance (a surface of one plane has no depth or
 normal weights to apply), first with the neighbours 1 pixel apart and then 3 pixels apart, and ``RayFilter`` blends the second draw's result with
 the frames before it with the weight :func:`~OpenGLContext.passes.webgpurayfilter.frame_weight` gives a still view. A flat patch has no edges, so the weights of depth and normal are 1.
+The third draw, ``STRIDES[2]`` apart, takes neighbours only for a pixel of few frames, and is left out here.
 
 Run it with ``python docs/guide/examples/gi_filter.py``.
 """
@@ -68,7 +69,7 @@ def filter_pass(values: Array, valid: NDArray[np.bool_], stride: int) -> tuple[A
 
 
 def filtered_frame(values: Array, valid: NDArray[np.bool_]) -> tuple[Array, Array]:
-    """The two draws of the filter over one frame's samples: the result of the first, and of the second."""
+    """The first two draws of the filter over one frame's samples: the result of the first, and of the second."""
     first, first_valid = filter_pass(values, valid, STRIDES[0])
     second, _found = filter_pass(first, first_valid, STRIDES[1])
     return first, second

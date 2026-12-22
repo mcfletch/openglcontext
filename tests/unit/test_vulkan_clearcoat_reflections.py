@@ -35,9 +35,9 @@ def available(monkeypatch):
     monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
 
 
-def scene(wall, roughness=0.55):
+def scene(wall, roughness=0.55, coat_roughness=0.03, specular=1.0):
     floor = Appearance(material=PhysicalMaterial(baseColor=(0.02, 0.02, 0.02), metallic=0.0, roughness=roughness,
-                                                 clearcoat=1.0, clearcoatRoughness=0.03))
+                                                 clearcoat=1.0, clearcoatRoughness=coat_roughness, specular=specular))
     children = [
         HDRBackground(image=np.full((8, 16, 3), ENVIRONMENT, np.float32)),
         Viewpoint(position=(0.0, 0.6, 6.0), orientation=(1.0, 0.0, 0.0, -math.radians(4.0))),
@@ -51,7 +51,7 @@ def scene(wall, roughness=0.55):
 
 
 def drawn(wall, **definition):
-    with scene_context(scene(wall, definition.pop('roughness', 0.55)), size=SIZE, api='vulkan', software=True, ibl='full',
+    with scene_context(scene(wall, definition.pop('roughness', 0.55), definition.pop('coat_roughness', 0.03), definition.pop('specular', 1.0)), size=SIZE, api='vulkan', software=True, ibl='full',
                        rayTracedReflections=True, temporalAA='off', exposure=1.0, **definition) as context:
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):
@@ -72,3 +72,16 @@ def test_the_agreement_holds_over_a_smooth_base():
     open_sky, walled = drawn(0.0, roughness=0.1), drawn(WALL, roughness=0.1)
     for row in ROWS:
         assert abs(walled[row, 32, 0] - open_sky[row, 32, 0]) < 3.0, (row, walled[row, 32], open_sky[row, 32])
+
+
+def test_a_coat_just_under_the_roughness_limit_reflects_what_its_rays_find():
+    """A coat of roughness 0.57 over a base with no specular light, a car tyre's, under a limit of 0.6: a black wall it faces hides the environment from it as
+    fully as under a limit far above it, where the screen-space fade over the last fifth of the limit would keep most of it."""
+    black = 1e-6
+    coat = dict(roughness=1.0, coat_roughness=0.57, specular=0.0)
+    open_sky = drawn(0.0, **coat)
+    under = drawn(black, ssrMaxRoughness=0.6, **coat)
+    far_under = drawn(black, ssrMaxRoughness=1.0, **coat)
+    for row in ROWS[:2]:
+        assert far_under[row, 32, 0] < open_sky[row, 32, 0] - 6.0, (row, far_under[row, 32], open_sky[row, 32])
+        assert abs(under[row, 32, 0] - far_under[row, 32, 0]) < 3.0, (row, under[row, 32], far_under[row, 32])

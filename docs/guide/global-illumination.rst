@@ -606,7 +606,7 @@ The filter, the history and the correction
 eye of the first pixel of the 2 x 2 block. The distance is 0 in w where that pixel is not a surface the rays are traced for. The filter then reads one texel for each
 neighbour in place of the depth, the normal and the surface class of the G-buffer.
 
-``RayFilter`` (``webgpurayfilter.py``) runs ``rt_gi_resolve.slang`` twice with the strides ``STRIDES = (1, 3)``.
+``RayFilter`` (``webgpurayfilter.py``) runs ``rt_gi_resolve.slang`` three times with the strides ``STRIDES = (1, 3, 7)``.
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/rt_gi_resolve.slang
    :language: hlsl
@@ -618,8 +618,12 @@ neighbour in place of the depth, the normal and the surface class of the G-buffe
 The weight of a tap is :math:`\exp(-(dx^2 + dy^2)/3) \cdot \exp(-d_{\text{plane}} / (0.01 z + 0.01)) \cdot \max(n \cdot n', 0)^{16}`.
 Here :math:`d_{\text{plane}}` is the distance of the neighbour from this pixel's tangent plane, so a floor seen at a slant is one surface.
 :math:`z` is the distance in front of the eye. Only taps that were traced count, and a pixel none of whose neighbours was traced keeps what it had. The first draw
-takes the 5 x 5 pixels about the pixel. The second takes the 5 x 5 pixels three apart, from the first draw's result, and blends with the frame
-before. A tap of the second draw reaches 6 pixels of the half-size target, and 8 with the first draw's reach.
+takes the 5 x 5 pixels about the pixel. The second takes the 5 x 5 pixels three apart, from the first draw's result. A tap of the second
+draw reaches 6 pixels of the half-size target, and 8 with the first draw's reach. The third blends with the frame before, and takes the 5 x 5
+pixels seven apart for a pixel that has gathered fewer than 16 frames of its own, fading them out as the pixel reaches that: a surface that
+has just come into view reaches 22 pixels and is smooth from its first frame. The alpha of the filtered light counts each pixel's frames,
+up to 64, and the pixel averages them evenly until that weighs less than the weight below, so the light of a surface newly in view settles
+at the rate its own frames allow however long the view about it has been gathering.
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpurayfilter.py
    :language: python
