@@ -170,6 +170,16 @@ def _options_for(spec: Any) -> dict[str, Any]:
             options[name] = value
     if spec.background:
         options['background'] = spec.background
+    if spec.lights:
+        options['lights'] = spec.lights
+    if spec.shadows:
+        options['shadows'] = True
+    if spec.exposure is not None:
+        options['exposure'] = float(spec.exposure)
+    if spec.sun_light:
+        options['sun_light'] = True
+    if spec.mirrors:
+        options['mirrors'] = tuple(spec.mirrors)
     if spec.eye is not None:
         options['eye'] = spec.eye
     if spec.look_at is not None:

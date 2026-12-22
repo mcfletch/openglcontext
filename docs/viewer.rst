@@ -311,9 +311,25 @@ of the file it writes. See :ref:`Capturing a frame <capture>`.
 The graphics API
 ~~~~~~~~~~~~~~~~
 
-``--api {gl,gles,webgpu}`` chooses the graphics API the viewer draws with:
-desktop OpenGL, OpenGL ES 3 or WebGPU. Without it the API is
+``--api {gl,gles,webgpu,vulkan}`` chooses the graphics API the viewer draws with:
+desktop OpenGL, OpenGL ES 3, WebGPU or Vulkan. Without it the API is
 ``OPENGLCONTEXT_API``, and desktop OpenGL where that is unset.
+
+``--rays`` draws with traced shadows, traced reflections, traced bounce light
+(global illumination) and the lights of glowing surfaces, on Vulkan unless
+``--api`` names another API. It needs a device with ray queries. An
+environment variable the shell already sets (``OPENGLCONTEXT_RAY_SHADOWS``,
+``OPENGLCONTEXT_RAY_REFLECTIONS``, ``OPENGLCONTEXT_RAY_GI``,
+``OPENGLCONTEXT_EMISSIVE_LIGHTS``) keeps its value, so one of them can be
+turned off for a run:
+
+.. code-block:: bash
+
+   oglc-view scene.glb --rays
+   OPENGLCONTEXT_RAY_GI=0 oglc-view scene.glb --rays
+
+A scene opened from the library is drawn with the lights, exposure, mirrors and
+shadows the demo table records for it.
 
 .. code-block:: bash
 

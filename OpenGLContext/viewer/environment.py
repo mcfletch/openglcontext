@@ -18,7 +18,7 @@ from typing import Any, Optional
 
 from vrml.vrml97 import nodetypes
 
-from OpenGLContext import apioption
+from OpenGLContext import apioption, renderoptions
 from OpenGLContext.scenegraph.background import Background
 from OpenGLContext.scenegraph.light import Light
 from OpenGLContext.scenegraph.walk import reachable
@@ -217,6 +217,23 @@ def _is_hdr_environment(spec: Optional[str]) -> bool:
     return panorama.is_panorama(spec)
 
 
+#: The variables that switch on traced shadows, traced reflections, traced bounce light and the lights of glowing surfaces.
+RAY_VARIABLES = ('OPENGLCONTEXT_RAY_SHADOWS', 'OPENGLCONTEXT_RAY_REFLECTIONS',
+                 'OPENGLCONTEXT_RAY_GI', 'OPENGLCONTEXT_EMISSIVE_LIGHTS')
+
+
+def apply_rays(args: ViewerOptions) -> None:
+    """Draw with every ray option on (``--rays``): Vulkan, unless ``--api`` names another API.
+
+    A variable the environment already sets keeps its value, so one option can
+    still be turned off for the run.
+    """
+    if not getattr(args, 'api', None):
+        args.api = 'vulkan'
+    for name in RAY_VARIABLES:
+        renderoptions.default_env(name, '1')
+
+
 def apply_render_env(args: ViewerOptions) -> None:
     """Translate render-affecting options into the variables the renderer reads.
 
@@ -224,6 +241,8 @@ def apply_render_env(args: ViewerOptions) -> None:
     :mod:`OpenGLContext.renderoptions`), so they are set before a context exists
     rather than carried on the options object.
     """
+    if getattr(args, 'rays', False):
+        apply_rays(args)
     apioption.apply_api(getattr(args, 'api', None))
     if args.shadows is not None:
         os.environ['OPENGLCONTEXT_SHADOWS'] = '1' if args.shadows else '0'

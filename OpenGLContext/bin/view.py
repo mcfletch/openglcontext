@@ -290,6 +290,9 @@ def build_parser(prog: str = 'oglc-view') -> argparse.ArgumentParser:
                              '--eye), beside the rig or the file\'s own lights; '
                              'CANDELA is its intensity (default 40, about a 40 W '
                              'bulb). Repeat for more lamps')
+    parser.add_argument('--rays', action='store_true',
+                        help='draw with traced shadows, reflections and bounce light (global illumination): '
+                             'Vulkan, on a device with ray queries, unless --api names another API')
     parser.add_argument('--ibl-intensity', type=float, metavar='SCALE',
                         help='scale the analytic-sky ambient/IBL contribution')
     parser.add_argument('--sun-light', action='store_true',
