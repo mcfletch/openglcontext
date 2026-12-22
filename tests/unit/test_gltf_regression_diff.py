@@ -217,6 +217,22 @@ class TestRenderView:
         assert rec['env']['OPENGLCONTEXT_IBL'] == 'full'
         assert rec['env']['OPENGLCONTEXT_TRANSMISSION'] == 'full'
 
+    @pytest.mark.parametrize('api, window_system', [('gles', None), ('webgpu', 'webgpu')])
+    def test_an_api_with_no_baselines_of_its_own_draws_for_desktop_gls(self, monkeypatch, api, window_system):
+        rec = {}
+        self._patch(monkeypatch, rec)
+        R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, 'offscreen', api)
+        assert rec['env']['OPENGLCONTEXT_API'] == api
+        if window_system:
+            assert rec['env']['OPENGLCONTEXT_BACKEND'] == window_system
+        assert R.baseline_root_for('root', api) == 'root'
+        assert R.build_parser().parse_args(['--api', api]).api == api
+
+    @pytest.mark.parametrize('api', ['gles', 'webgpu'])
+    def test_desktop_gls_baselines_are_not_made_from_another_api(self, api):
+        with pytest.raises(SystemExit):
+            R.main(['--api', api, '--bless'])
+
     def test_the_command_takes_an_api(self):
         assert R.build_parser().parse_args(['--api', 'vulkan']).api == 'vulkan'
         assert R.build_parser().parse_args([]).api is None

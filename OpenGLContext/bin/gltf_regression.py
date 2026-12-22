@@ -92,6 +92,9 @@ def default_baseline_root() -> str:
 #: of a view is its own and is blessed and compared as such.
 API_BASELINES: dict[str, str] = {'vulkan': 'vulkan'}
 
+#: The APIs drawn through a device, each with a window system of its own name that needs no window.
+DEVICE_APIS = ('vulkan', 'webgpu')
+
 #: The folder beside desktop GL's holding the baselines of the ray-traced view (``--rays``).
 RAYS_BASELINES = 'vulkan_rays'
 
@@ -335,8 +338,8 @@ def render_view(spec: gltf_demos.SceneSpec, camera: int | None, model: str, out:
     if api is not None:
         # The graphics API the view is drawn with; Vulkan has a window system of its own, which draws with no window.
         env['OPENGLCONTEXT_API'] = api
-        if api == 'vulkan':
-            env['OPENGLCONTEXT_BACKEND'] = 'vulkan'
+        if api in DEVICE_APIS:
+            env['OPENGLCONTEXT_BACKEND'] = api
     timeout = PROBE_GRID_TIMEOUT if 'OPENGLCONTEXT_SCENE_PROBE_GRID' in env else RENDER_TIMEOUT
     try:
         proc = subprocess.run(
@@ -643,9 +646,10 @@ def build_parser(prog: str = 'oglc-gltf-regression') -> argparse.ArgumentParser:
         frames_help='frames drawn before the capture')
     p.add_argument('--parthenon', metavar='GLB',
                    help='path to a local Parthenon .glb (default: auto-detect sibling)')
-    p.add_argument('--api', choices=('gl', 'vulkan'), default=None,
+    p.add_argument('--api', choices=('gl', 'gles', 'webgpu', 'vulkan'), default=None,
                    help='the graphics API the views are drawn with (default: the viewer\'s own, desktop GL); '
-                        'Vulkan has baselines of its own, and --bless with it writes those')
+                        'Vulkan has baselines of its own, and --bless with it writes those; gles and webgpu are '
+                        'compared with desktop GL\'s, which --bless does not write from them')
     p.add_argument('--rays', action='store_true',
                    help='draw the ray-traced view on Vulkan: traced shadows, reflections and bounce light, and '
                         'glowing surfaces as lights, for the scenes that ask for it; its baselines are the '
@@ -660,6 +664,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.rays and args.api == 'gl':
         parser.error('--rays draws on Vulkan; it cannot be drawn with --api gl')
+    if args.rays and args.api in ('gles', 'webgpu'):
+        parser.error('--rays draws on Vulkan; it cannot be drawn with --api %s' % args.api)
+    if getattr(args, 'bless', None) is not None and args.api in ('gles', 'webgpu'):
+        parser.error('%s is compared with desktop GL\'s baselines; bless those with --api gl' % args.api)
     return run(args)
 
 

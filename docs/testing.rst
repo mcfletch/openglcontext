@@ -869,6 +869,10 @@ command that makes it. The suite compares every view drawn on Vulkan with its
 Vulkan baseline in ``test_view_matches_baseline_on_vulkan``, and fails a view
 that has none.
 
+``--api gles`` and ``--api webgpu`` draw the views through OpenGL ES or WebGPU and compare them with desktop GL's
+baselines, since neither has baselines of its own. ``--bless`` does not take either, so desktop GL's baselines are only
+ever written from desktop GL.
+
 A view drawn on Vulkan without rays has no bounce light. The scenes that ask for a probe grid on desktop GL
 (``SceneSpec.probe_grid``) are drawn with ``OPENGLCONTEXT_EMISSIVE_LIGHTS`` on, so the glowing shapes that light them light
 the raster picture too, unshadowed. ``test_gltf_baselines_not_blank`` fails any baseline that is mostly black or mostly white;
