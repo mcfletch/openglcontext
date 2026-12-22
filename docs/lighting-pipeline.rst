@@ -177,6 +177,9 @@ with the scale they were drawn at:
 - The scale goes down after 3 readings in a row over the target, to the largest step the reading predicts under
   the target, taking the cost to follow the square of the scale.
 - The scale goes up one step after 30 readings in a row at which the next step is predicted under 85 per cent of the target.
+- A climb that is taken back within 120 readings (4 times the 30) doubles the readings the next climb waits for, up to 32 times as many, and a
+  climb that lasts longer ends the waiting. A scene whose frame costs more at one step than the square of the scale predicts is climbed into
+  less and less often, where each climb is a change of resolution.
 - A reading taken at another scale than the current one is left out.
 - A change of scale drops the history and makes the scene target again.
 

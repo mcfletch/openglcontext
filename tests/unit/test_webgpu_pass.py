@@ -129,12 +129,51 @@ class TestWhatItCannotDraw:
                 held = context._webgpuPass._probe
                 assert held.studio
                 ibl.set_equirect_env(scenes.panorama(16, 32))
-                lit = drawn_image(context)
+                for _ in range(40):
+                    lit = drawn_image(context)
+                    if context._webgpuPass._probe is not held:
+                        break
                 assert context._webgpuPass._probe is not held
                 assert not context._webgpuPass._probe.studio
         finally:
             ibl.set_equirect_env(None)
         assert np.abs(studio.astype(int) - lit.astype(int)).max() > 20
+
+    def test_the_previous_probe_lights_the_frames_a_new_one_is_drawn_over(self):
+        from OpenGLContext.passes import ibl, webgpupass
+
+        try:
+            with scene_context(scenes.probe_of_the_studio(), size=(48, 48), api='webgpu', ibl='full') as context:
+                drawn_image(context)
+                held = context._webgpuPass._probe
+                ibl.set_equirect_env(scenes.panorama(16, 32))
+                drawn_image(context)
+                building = context._webgpuPass._probe_build
+                assert building is not None and context._webgpuPass._probe is held
+                assert building.passes > webgpupass.PROBE_STEP_PASSES
+                frames = 1
+                while context._webgpuPass._probe_build is not None:
+                    drawn_image(context)
+                    frames += 1
+                    assert frames <= building.passes
+                assert frames == -(-building.passes // webgpupass.PROBE_STEP_PASSES)
+                assert context._webgpuPass._probe is not held
+        finally:
+            ibl.set_equirect_env(None)
+
+    def test_an_edited_light_is_drawn_in_the_frame_that_asks_for_it(self):
+        light = scenes.image_light()
+        with scene_context(scenes.probe_spheres(light), size=(48, 48), api='webgpu', ibl='full') as context:
+            drawn_image(context)
+            light.intensity = 2.0
+            drawn_image(context)
+            assert context._webgpuPass._probe.source.data is light
+            assert context._webgpuPass._probe_build is None
+
+    def test_the_first_probe_is_finished_in_the_frame_that_asks_for_it(self):
+        with scene_context(scenes.probe_of_the_studio(), size=(48, 48), api='webgpu', ibl='full') as context:
+            drawn_image(context)
+            assert context._webgpuPass._probe is not None and context._webgpuPass._probe_build is None
 
     def test_an_image_light_that_is_edited_builds_the_probe_again(self):
         light = scenes.image_light()
@@ -149,10 +188,10 @@ class TestWhatItCannotDraw:
     def test_a_probe_that_cannot_be_built_is_logged_once_and_the_analytic_sky_stands_in(self, monkeypatch, caplog):
         from OpenGLContext.passes import webgpuibl
 
-        def refuse(device, source):
+        def refuse(device, source, layers):
             raise RuntimeError('no probe today')
 
-        monkeypatch.setattr(webgpuibl, 'build_probe', refuse)
+        monkeypatch.setattr(webgpuibl, 'ProbeBuild', refuse)
         with caplog.at_level(logging.ERROR, logger='OpenGLContext'):
             failed = drawn(scenes.probe_of_the_studio_and_a_sun(), frames=3, ibl='full')
         assert len([r for r in caplog.records if 'probe could not be built' in r.getMessage()]) == 1
@@ -665,6 +704,24 @@ class TestBackgrounds:
             for _ in range(3):
                 drawn_image(context)
         assert not made
+
+    def test_a_prepared_panorama_is_not_converted_again_to_draw(self, monkeypatch):
+        from OpenGLContext.passes import webgpuscene
+        from OpenGLContext.scenegraph.hdrbackground import HDRBackground
+
+        image = HDRBackground.prepare(scenes.panorama())
+        converted = []
+        real = webgpuscene.half_panorama
+
+        def counting(radiance):
+            converted.append(radiance)
+            return real(radiance)
+
+        monkeypatch.setattr(webgpuscene, 'half_panorama', counting)
+        background = HDRBackground(image=image)
+        with scene_context([scenes.looking_about(), background], size=(32, 32), api='webgpu', ibl='off') as context:
+            drawn_image(context)
+        assert not converted
 
 
 class TestBloom:

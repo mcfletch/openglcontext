@@ -717,6 +717,9 @@ class _Found:
 #: a tile that arrives are drawn over the frames that follow, not in one.  The free ones are made while the frame has spent less than
 #: :data:`STATIC_FREE_SECONDS`, so shapes that cost a frame milliseconds each are not made sixteen to a frame.
 STATIC_SECONDS = 0.004
+#: The passes of a new panorama's environment probe a frame submits where the frame already has a probe to light with: about 4 ms of
+#: recording of the 85 or so a panorama takes.
+PROBE_STEP_PASSES = 8
 STATIC_FREE = 16
 STATIC_FREE_SECONDS = 0.008
 #: The seconds a frame spends on the statics of new shapes, after the first it makes, where it has other work for what arrived: it takes the
@@ -1955,6 +1958,8 @@ class WebGPUPass:
         #: and the textures a draw binds where there is no probe.
         self._probe: Optional[webgpuibl.Probe] = None
         self._probe_failed: Optional[webgpuibl.EnvironmentSource] = None
+        #: The probe being drawn over several frames while ``_probe`` lights them.
+        self._probe_build: Optional[webgpuibl.ProbeBuild] = None
         self._source: Optional[webgpuibl.EnvironmentSource] = None
         self._source_key: Optional[tuple] = None
         self._source_light: Any = None
@@ -4474,19 +4479,31 @@ class WebGPUPass:
         return webgpuibl.EnvironmentSource('generated', ('generated', drawn, light.version, tuple(light.rotation)), (target.color, light))
 
     def probe_for(self, device: Device, source: webgpuibl.EnvironmentSource) -> Optional[webgpuibl.Probe]:
-        """The probe of ``source``, built on the first frame that asks for it; None where it cannot be built.
+        """The probe of ``source``, started on the first frame that asks for it; None where it cannot be built.
 
-        A build that fails is logged once, and the frame is lit by the analytic sky.
+        Where the frame has no probe, or the source is not a panorama, the build is finished at once.  A panorama that replaces the one a
+        probe was made from is drawn :data:`PROBE_STEP_PASSES` passes a frame, and the previous probe lights the frames until the last
+        pass is submitted.  A build that fails is logged once, and the frame is lit by the analytic sky.
         """
         held = self._probe
         if held is not None and held.source.same_as(source):
+            self._probe_build = None
             return held
         if self._probe_failed is not None and self._probe_failed.same_as(source):
             return None
         try:
-            built = self.fill_layers(device, webgpuibl.build_probe(device, source, self._probe_capacity))
+            build = self._probe_build
+            if build is None or build.layers != self._probe_capacity or not build.source.same_as(source):
+                build = self._probe_build = webgpuibl.ProbeBuild(device, source, self._probe_capacity)
+            made = build.step(PROBE_STEP_PASSES if held is not None and source.kind == 'equirect' else None)
+            if made is None:
+                self.request_redraw()
+                return held
+            self._probe_build = None
+            built = self.fill_layers(device, made)
         except Exception:  # noqa: BLE001 a probe that cannot be built leaves the frame lit by the analytic sky
             log.exception('the environment probe could not be built on WebGPU; the analytic sky stands in')
+            self._probe_build = None
             self._probe_failed = source
             return None
         self._probe = built
@@ -4662,7 +4679,8 @@ class WebGPUPass:
             return None
         held = self._panoramas.get(node)
         if held is None or held[0] is not radiance:
-            texels = webgpuscene.half_panorama(radiance)
+            prepared = webgpuibl.prepared_panorama(radiance)
+            texels = webgpuscene.half_panorama(radiance) if prepared is None else prepared.levels[0]
             height, width = texels.shape[:2]
             texture = device.create_texture(
                 width, height, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
