@@ -193,6 +193,12 @@ to 1.3, Classroom, VeachAjar and Bathroom2 at 0.65 to 0.67, LivingRoom 1.37, Dra
 - A still view's reflections average evenly down to 1/32 a frame, without the history clamp (`ReflectionSettling`); the rough wood floor of
   LivingRoom lost its blotches. The reflections' and the occlusion's filters read the frame before a quarter of a texel off, as the bounce
   light's did before `vk-gi2`; they read it where it is.
+- Reflections in a scene with traffic: a car driving through the ray scene changes its version every frame, so the reflections never counted as
+  still and weighed 0.3 a frame, which left rough metal and wet pavement as confetti, worse while the camera moved. `ReflectionSettling` now
+  weighs 1/12 while the camera moves, and averages down to 1/16 where the camera stays over a changing ray scene, keeping the history
+  clamp (on the showcase's station at 1280 by 720, a car roof's temporal standard deviation fell from 1.64 to 1.00 levels and a puddle's from 1.03
+  to 0.54, where the same view with nothing moving gives 0.68 and 0.27). A metal under many lights is shaded by every light that reaches
+  it (`SELECT_SPECULAR`), where a choice among the lights gave it grain.
 - A pixel past `rayTracedGIFar` and a reflection's hit take as their reference probe the heaviest one a ray reaches: the probes above
   Kitchen's ceiling, valid and dark, blacked out the top of its walls.
 - Each probe face traces four rays a frame (0.2 to 0.3 ms more of a 15.4 ms frame on a GeForce RTX 3060 Ti, VeachBidir at 1920 by 1080),

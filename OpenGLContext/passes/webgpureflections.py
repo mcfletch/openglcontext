@@ -42,7 +42,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.state import PipelineState
 
-__all__ = ['BLOCK_BYTES', 'FILTER', 'FORMATS', 'SETTLED_FRAME', 'HiZPair', 'ReflectionSettling', 'WebGPUHiZ', 'WebGPUReflections', 'block', 'has_pair',
+__all__ = ['BLOCK_BYTES', 'CHANGING_FRAME', 'FILTER', 'FORMATS', 'SETTLED_FRAME', 'TRACED_MOVING_FRAME', 'HiZPair', 'ReflectionSettling', 'WebGPUHiZ', 'WebGPUReflections', 'block', 'has_pair',
            'hiz_of', 'unsupported_reason']
 
 #: The bytes of the uniform block the draws read: three matrices and four vectors.
@@ -56,6 +56,14 @@ FILTER = True
 
 #: The least a new frame of the reflections weighs against the frames before it, in a view whose camera and ray scene stay as they are.
 SETTLED_FRAME = 1.0 / 32.0
+
+#: What a new frame of traced reflections weighs while the camera moves: a ray is one sample of a lobe, and a weight of 0.3 leaves the
+#: grain of a rough metal or a wet road visible as confetti.
+TRACED_MOVING_FRAME = 1.0 / 12.0
+
+#: The least a new frame of traced reflections weighs where the camera stays and the ray scene or the lights change, as they do under
+#: a car that drives past: the reflections of what does not move go on averaging while those of what does are held to the rays about them.
+CHANGING_FRAME = 1.0 / 16.0
 
 _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
 
@@ -221,21 +229,32 @@ def hiz_of(device: Device) -> HiZPair:
 class ReflectionSettling:
     """How much a frame of the reflections weighs against the frames before it, and the frames a still view still wants.
 
-    A view whose camera moves, or whose ray scene or lights change, weighs a new frame
-    :data:`~OpenGLContext.passes.screenspacereflections.NEW_FRAME`, enough to
-    follow what changes.  While both stay as they are the frames are averaged
-    evenly, a new one weighing ``1 / (n + 1)`` after ``n`` still frames, down to
-    ``least``: the rays of a rough lobe that now and then find something bright
-    average out only over that many frames.  A frame with no ray scene, whose
-    version is None, is never still: what moves on its screen is not counted.
+    The first frames of a traced view are averaged evenly, a new one weighing ``1 / (n + 1)`` after ``n`` frames, as far as the weights
+    below allow.  Three views of a traced frame are then told apart:
+
+    * A camera that moves weighs a new frame ``traced_moving``, enough to follow what the reflections slide over.
+    * A camera that stays over a ray scene or lights that change weighs it ``1 / (n + 1)`` after ``n`` frames of the camera staying,
+      down to ``changing``; the history is held to the rays about the pixel, which keeps the reflection of what moves from trailing.
+    * A camera, ray scene and lights that all stay average their frames evenly, a new one weighing ``1 / (n + 1)`` after ``n`` still
+      frames, down to ``least``: the rays of a rough lobe that now and then find something bright average out only over that many
+      frames.  The history is then taken as it is.
+
+    A frame with no ray scene, whose version is None, is never still: what moves on its screen is not counted, and it weighs
+    :data:`~OpenGLContext.passes.screenspacereflections.NEW_FRAME` (``moving``).
     """
 
-    def __init__(self, moving: float = NEW_FRAME, least: float = SETTLED_FRAME) -> None:
+    def __init__(self, moving: float = NEW_FRAME, least: float = SETTLED_FRAME, traced_moving: float = TRACED_MOVING_FRAME,
+                 changing: float = CHANGING_FRAME) -> None:
         self.moving = moving
         self.least = least
+        self.traced_moving = traced_moving
+        self.changing = changing
         self._camera: Optional[np.ndarray] = None
         self._version: Optional[Hashable] = None
         self._still = 0
+        self._camera_still = 0
+        #: The frames counted since the view was made or reset.
+        self._age = 0
         self._counted = False
 
     def frame(self, camera: np.ndarray, version: Optional[Hashable]) -> float:
@@ -247,14 +266,24 @@ class ReflectionSettling:
         camera = np.asarray(camera, dtype=np.float64)
         moved = self._camera is None or self._camera.shape != camera.shape or not bool((np.abs(camera - self._camera) <= 1e-7).all())
         self._counted = version is not None
+        self._camera_still = 0 if moved else self._camera_still + 1
+        age, self._age = self._age, self._age + 1
         self._still = 0 if moved or version is None or version != self._version else self._still + 1
         self._camera, self._version = camera, version
-        return min(self.moving, max(self.least, 1.0 / (self._still + 1)))
+        if version is None:
+            return self.moving
+        if self._still:
+            weight = min(self.traced_moving, max(self.least, 1.0 / (self._still + 1)))
+        elif moved:
+            weight = self.traced_moving
+        else:
+            weight = min(self.traced_moving, max(self.changing, 1.0 / (self._camera_still + 1)))
+        return max(weight, 1.0 / (age + 1))
 
     def reset(self) -> None:
         """Forget the view, as releasing the pass does."""
         self._camera = self._version = None
-        self._still = 0
+        self._still = self._camera_still = self._age = 0
         self._counted = False
 
     @property

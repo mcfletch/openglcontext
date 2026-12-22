@@ -784,11 +784,18 @@ Limits of a hit that is shaded where the ray meets it:
   the reflections and the occlusion. A curved coated panel under a sky 3 times as bright as the sheet's differs from the picture with a
   ray for each pixel by under 30 levels (99th percentile 21) over its interior (``tests/unit/test_vulkan_traced_edges.py``). The rays
   carry no hit distance, and the frame before is not rejected where its depth or normal differ.
-* The reflections' filter weighs a new frame 0.3 against the frames before while the camera moves or the ray scene or the lights change.
-  In a view whose camera, ray scene and lights stay as they are, the frames are averaged evenly, a new one weighing 1 / (n + 1) after n still frames, down
-  to 1/32, and the frame before is taken as it is rather than held to the rays about the pixel, which would hold the reflection of a
-  bright light that one ray in a few finds down to the dark of the others. Such a view draws up to 31 more frames for it
-  (``webgpureflections.ReflectionSettling``). The screen-space trace has no ray scene to tell a change on screen by, and its frames
+* The reflections' filter weighs a new frame by what the view does, and holds the frame before to the rays about the pixel unless the
+  view is still. The first frames of a view, after a resize or a reset, are averaged evenly, a new one weighing 1 / (n + 1), as far as the
+  weights below allow:
+
+  * the camera moves: a new frame weighs 1/12;
+  * the camera stays and the ray scene or the lights change (a car driving through the scene changes the ray scene every frame, wherever
+    it is): the frames are averaged evenly, a new one weighing 1 / (n + 1) after n frames of the camera staying, down to 1/16;
+  * the camera, ray scene and lights all stay: the frames are averaged evenly down to 1/32, and the frame before is taken as it is,
+    which would otherwise hold the reflection of a bright light that one ray in a few finds down to the dark of the others. Such a view
+    draws up to 31 more frames for it.
+
+  This is ``webgpureflections.ReflectionSettling``. The screen-space trace has no ray scene to tell a change on screen by, and its frames
   weigh 0.3 each.
 * ``webgpureflections.FILTER`` switches the filter off, for measuring: a rough ground rippled by a normal map under 20 small bright
   bulbs differs from the mean of 32 frames of the same view by 0.75 levels of 255 with the filter and 28 without
