@@ -1610,6 +1610,14 @@ asking the shapes what they read.  A frame builds a shape when its pictures and 
 and for the others only while its slice lasts.  Smaller meshes and pictures are read by the frame, which takes it no longer than handing
 them over would.
 
+Switching an option on or off draws one frame that builds what the new state needs: the pipelines of rasterised shadows when traced
+shadows go off, the ray scene's structures when traced reflections come on, the bounds of every caster.  That frame takes 50 to 160 ms.
+``OpenGLContext.warmup.OptionWarmup`` flips named boolean options of a context definition for a few frames once the scene has loaded
+(``ready``, usually ``not context.shapesPreparing()``) and puts them back, so the first press of the key finds what it needs built;
+``attach(context)`` runs it from the context's animation list and takes it off when the options are back.  In the showcase, with the three
+traced options flipped for two frames, the frame of the first press of the reflections key went from 64 ms to 20 ms and of the shadows
+key from 164 ms to 80 ms at 1280 by 720.  The frames drawn with the options flipped show the other state of each.
+
 .. _vulkan-static-store:
 
 Static meshes in few draws
