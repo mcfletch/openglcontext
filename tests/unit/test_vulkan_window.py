@@ -13,9 +13,9 @@ import sys
 import numpy as np
 import pytest
 
-pytest.importorskip('OpenGL.vk')
+vk = pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
+from OpenGLContext.backends.vulkan.device import VulkanDevice, served_platforms  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.surface import VulkanSurface  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.render.device import DeviceUnavailable, SurfaceLost, TextureFormat, TextureUsage  # noqa: E402 after the skip
@@ -222,3 +222,13 @@ def test_a_context_draws_into_a_glfw_window():
     done = subprocess.run(['xvfb-run', '-a', sys.executable, '-c', IN_A_WINDOW], capture_output=True, text=True,
                           timeout=300, env=environment)
     assert done.stdout.strip().endswith('presented'), done.stderr[-3000:]
+
+
+@pytest.mark.parametrize('driver, served', [
+    (vk.VK_DRIVER_ID_NVIDIA_PROPRIETARY, {'x11', 'wayland'}),
+    (vk.VK_DRIVER_ID_MESA_LLVMPIPE, {'headless', 'x11', 'wayland'}),
+])
+def test_nvidias_driver_is_not_given_a_headless_surface(driver, served):
+    """The loader lists VK_EXT_headless_surface where any driver has it, and NVIDIA's segfaults on the surface."""
+    platforms = served_platforms(frozenset({'headless', 'x11', 'wayland'}), int(driver))
+    assert platforms == served
