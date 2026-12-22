@@ -449,3 +449,36 @@ class TestPreparedPanoramas:
         monkeypatch.setattr(probes, 'float_mip_chain', refused)
         probe = probes.build_probe(device, probes.EnvironmentSource('equirect', ('equirect', 95), pixels))
         assert read(device, probe.irradiance, 0) == pytest.approx(2.0, abs=0.02)
+
+
+class TestAProbeBuiltOverSeveralFrames:
+    @staticmethod
+    def source():
+        pixels = np.random.default_rng(3).uniform(0.1, 4.0, (8, 16, 3)).astype(np.float32)
+        return probes.EnvironmentSource('equirect', ('equirect', 'stepped'), pixels)
+
+    def test_the_passes_are_made_a_few_at_a_time_and_the_probe_arrives_with_the_last(self, device):
+        build = probes.ProbeBuild(device, self.source())
+        steps = 0
+        probe = None
+        while probe is None:
+            probe = build.step(10)
+            steps += 1
+            assert steps <= build.passes
+        assert steps == -(-build.passes // 10) > 1
+
+    def test_the_stepped_probe_is_the_probe_built_at_once(self, device):
+        source = self.source()
+        whole = probes.build_probe(device, source)
+        build = probes.ProbeBuild(device, source)
+        stepped = None
+        while stepped is None:
+            stepped = build.step(7)
+        for layer in range(6):
+            assert read(device, stepped.irradiance, layer) == pytest.approx(read(device, whole.irradiance, layer), abs=1e-3)
+        for level in range(probes.PREFILTER_LEVELS):
+            assert read(device, stepped.prefilter, 2, level) == pytest.approx(read(device, whole.prefilter, 2, level), abs=1e-3)
+        assert read(device, stepped.brdf) == pytest.approx(read(device, whole.brdf), abs=1e-3)
+
+    def test_a_step_with_no_count_finishes_the_probe(self, device):
+        assert probes.ProbeBuild(device, self.source()).step() is not None

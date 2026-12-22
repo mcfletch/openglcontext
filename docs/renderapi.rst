@@ -2797,7 +2797,10 @@ document's own lighting turns the studio off and keeps any other environment.  A
 is clamped to 50 for each sample of a convolution, so a panorama's sun that is infinite
 does not give a black probe.  The probe is built on the first frame that asks for it, in
 one submission of 85 passes, and again when the light or its fields, the registered
-panorama or the face set changes.  A build that fails is logged once and the frame is lit
+panorama or the face set changes.  A panorama that replaces the one a probe was made from is
+drawn 8 passes a frame (``PROBE_STEP_PASSES``, about 4 ms of recording) by
+``webgpuibl.ProbeBuild``, and the previous probe lights the frames until the last pass is
+submitted; every other change is drawn in the frame that finds it.  A build that fails is logged once and the frame is lit
 by the analytic sky.  With ``ibl`` ``auto`` on an adapter that would choose ``full``, the mode drops to
 ``analytic`` while the median frame rate of the last frames stays under 45 for 30 frames and climbs back
 after 45 frames over 75 and a cooldown of 60 frames (:class:`OpenGLContext.passes.ibl.IBLController`, which the GL pass
