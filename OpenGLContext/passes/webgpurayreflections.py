@@ -79,14 +79,57 @@ class TracedFrame(NamedTuple):
     cache: Optional[HeldCache] = None
 
 
-def lit_by(traced: TracedFrame) -> tuple[int, Optional[bytes]]:
+class WorldLights:
+    """A frame's lights with their places and directions in the world, equal to another frame's where no light was moved, turned, changed or added.
+
+    A light's row in the light buffer holds its place in the eye's space, so a camera that moves rewrites every row.  The rows here are taken
+    back to the world, and two are equal within :data:`TOLERANCE`, which the float32 rows of two cameras' eye spaces differ by.
+    """
+
+    __slots__ = ('rows',)
+    #: How far a value of a row may differ, in the row's own units, between two frames of the same lights.
+    TOLERANCE = (1e-4, 1e-3)
+
+    def __init__(self, rows: np.ndarray) -> None:
+        self.rows = rows
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, WorldLights):
+            return NotImplemented
+        return self.rows.shape == other.rows.shape and bool(np.allclose(self.rows, other.rows, rtol=self.TOLERANCE[0], atol=self.TOLERANCE[1]))
+
+    def __hash__(self) -> int:
+        return hash(self.rows.shape)
+
+    @classmethod
+    def of(cls, rows: np.ndarray, eye_to_world: np.ndarray) -> 'WorldLights':
+        """The ``rows`` of the light buffer, in the eye space whose row-vector matrix to the world is ``eye_to_world``, as world-space rows."""
+        from OpenGLContext.passes import webgpulights
+        world = np.array(rows, dtype=np.float64)
+        matrix = np.asarray(eye_to_world, dtype=np.float64)
+        directional = world[:, webgpulights.KIND] == 1
+        for columns in (webgpulights.POSITION, webgpulights.DIRECTION):
+            vectors = world[:, columns]
+            # A directional light's position is the way to the light, which is not a point.
+            homogeneous = np.zeros(len(world)) if columns is webgpulights.DIRECTION else np.where(directional, 0.0, 1.0)
+            world[:, columns] = (np.column_stack([vectors, homogeneous]) @ matrix)[:, :3]
+        return cls(world)
+
+
+def lit_by(traced: TracedFrame, eye_to_world: Optional[np.ndarray] = None) -> tuple[int, Any]:
     """What the traced light of a frame depends on besides the camera: the ray scene's version and the frame's lights.
 
     The answer is equal from frame to frame while neither changes, so the passes that average a still view (the reflections' settling and the
-    bounce light's filter and cache) go on averaging only while the light their hits are lit by stays as it is.
+    bounce light's filter and cache) go on averaging only while the light their hits are lit by stays as it is.  Given ``eye_to_world``, the
+    row-vector matrix from the eye of the frame to the world, the lights are those of the world (:class:`WorldLights`) and a camera that
+    moves does not change them; without it they are the rows of the light buffer, which are in the eye's space.
     """
     rows = traced.light_rows
-    return traced.rays.version, None if rows is None else np.ascontiguousarray(rows).tobytes()
+    if rows is None:
+        return traced.rays.version, None
+    if eye_to_world is None:
+        return traced.rays.version, np.ascontiguousarray(rows).tobytes()
+    return traced.rays.version, WorldLights.of(rows, eye_to_world)
 
 
 def view_block(model_view: np.ndarray, projection: np.ndarray, traced_height: int, casting: int, seed: int = 0,

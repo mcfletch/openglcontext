@@ -303,7 +303,8 @@ class WebGPURayGI:
         window = cache_window(model_view, cell)
         readable = self._window is not None and self._cell == cell
         self._cache_age = self._cache_age + 1 if readable else 0
-        stays = (window.tobytes(), lit_by(traced))
+        lights = lit_by(traced, webgpuscene.inverse_of(model_view))
+        stays = (window.tobytes(), lights)
         self._cache_still = self._cache_still + 1 if readable and stays == self._cache_stays else 0
         self._cache_stays = stays
         self._settling.frame(traced.rays.version, readable)
@@ -351,7 +352,7 @@ class WebGPURayGI:
         self._atlas_write = 1 - self._atlas_write
         guides = self._guides = guide_of(self._device, gbuffer)
         guide = guides.run(frame, depth, gbuffer, projection).shading
-        filtered = self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, lit_by(traced), guide=guide,
+        filtered = self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, lights, guide=guide,
                                     previous_guide=guides.previous.shading if guides.previous is not None else None)
         probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
         reflected = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
@@ -372,7 +373,7 @@ class WebGPURayGI:
         assert self._empty is not None
         guides = self._guides = guide_of(self._device, gbuffer)
         guide = guides.run(frame, depth, gbuffer, projection).shading
-        filtered = self._filter.run(frame, depth, gbuffer, self._empty, projection, model_view, unjittered, lit_by(traced), guide=guide,
+        filtered = self._filter.run(frame, depth, gbuffer, self._empty, projection, model_view, unjittered, lit_by(traced, webgpuscene.inverse_of(model_view)), guide=guide,
                                     previous_guide=guides.previous.shading if guides.previous is not None else None)
         probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
         reflected = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
