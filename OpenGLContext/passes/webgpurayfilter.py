@@ -22,12 +22,15 @@ from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
 from OpenGLContext.render.device import Device, Frame, Texture, TextureFormat, TextureUsage
 
-__all__ = ['FRAME_NUMBERS', 'NEW_FRAME', 'RESOLVE_BYTES', 'SETTLE', 'SETTLED_FRAME', 'Guides', 'RayFilter', 'RayGuide', 'frame_weight', 'guide_of', 'resolve_block']
+__all__ = ['FRAME_NUMBERS', 'NEW_FRAME', 'RESOLVE_BYTES', 'SETTLE', 'SETTLED_FRAME', 'Guides', 'MOVED_FRAME', 'RayFilter', 'RayGuide', 'frame_weight', 'guide_of', 'resolve_block',
+           'view_weight']
 
 #: The bytes of the filter's uniform block: two matrices and two vectors.
 RESOLVE_BYTES = 2 * 64 + 2 * 16
-#: The least a new frame weighs against the frames before it while the camera or the scene changes.
+#: The least a new frame weighs against the frames before it while the scene changes.
 NEW_FRAME = 0.08
+#: The least a new frame weighs while the camera moves over a scene that stays as it is: the light a surface receives is what it was.
+MOVED_FRAME = 1.0 / 32.0
 #: The least a new frame weighs in a view whose camera and scene stay as they are: the light of a room lit by its bounces alone is
 #: grain that averages out over this many frames.
 SETTLED_FRAME = 1.0 / 64.0
@@ -45,7 +48,17 @@ def frame_weight(age: int, still: int) -> float:
     return max(least, 1.0 / (age + 1))
 
 
-_USAGE =TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
+def view_weight(age: int, unchanged: int, still: int, moved: bool) -> float:
+    """What a new frame weighs where the last ``unchanged`` of the ``age`` frames before had the scene it has, and ``still`` the camera too.
+
+    :func:`frame_weight` of the scene, which a camera that moves does not raise past :data:`MOVED_FRAME`; a camera that stops goes on
+    at that weight until its own frames average below it.
+    """
+    floor = MOVED_FRAME if moved else min(MOVED_FRAME, max(SETTLED_FRAME, 1.0 / (still + 1)))
+    return max(frame_weight(age, unchanged), floor)
+
+
+_USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
 
 
 #: The frame numbers the rounding of the history is drawn from, which a float holds exactly.
@@ -167,6 +180,7 @@ class RayFilter:
         self._age = 0
         self._serial: Hashable = 0
         self._still = 0
+        self._unchanged = 0
 
     @property
     def converging(self) -> int:
@@ -188,7 +202,7 @@ class RayFilter:
             self._between = (self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE) if len(self._strides) > 1 else None)
             for each in self._resolves:
                 each.release()
-            self._camera, self._age, self._write = None, 0, 0
+            self._camera, self._age, self._write, self._unchanged = None, 0, 0, 0
 
     def run(self, frame: Frame, depth: Texture, gbuffer: GBufferTextures, samples: Texture, drawn: np.ndarray, model_view: np.ndarray,
             projection: np.ndarray, serial: Hashable, guide: Optional[Texture] = None, previous_guide: Optional[Texture] = None) -> Texture:
@@ -209,8 +223,9 @@ class RayFilter:
         moved = self._camera is None or not bool((np.abs(camera - self._camera) <= 1e-7).all())
         changed = self._serial != serial
         self._still = 0 if moved or changed else self._still + 1
+        self._unchanged = 0 if changed else self._unchanged + 1
         eye_to_previous = None if self._camera is None else eye_to_world @ self._camera
-        weight = frame_weight(self._age, self._still)
+        weight = view_weight(self._age, self._unchanged, self._still, moved)
         size = (depth.width, depth.height)
         source = samples
         for number, stride in enumerate(self._strides):
@@ -232,4 +247,4 @@ class RayFilter:
         for each in self._resolves:
             each.release()
         self._textures = self._between = self._camera = None
-        self._age = self._still = self._write = 0
+        self._age = self._still = self._unchanged = self._write = 0

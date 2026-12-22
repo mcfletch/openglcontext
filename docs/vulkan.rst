@@ -780,23 +780,32 @@ Limits of a hit that is shaded where the ray meets it:
   their roughness are.
 * The upsample of the half-size reflections and occlusion (``_upsample.slang``) weighs a ray by its distance from the pixel's plane and by
   the angle between the two triangles' normals, both found from the depth, so the tilt of a normal map does not make one surface of
-  two. The frame before is held to the mean plus or minus 1.5 standard deviations of the 3 x 3 rays about the pixel, in the filters of
-  the reflections and the occlusion. A curved coated panel under a sky 3 times as bright as the sheet's differs from the picture with a
+  two. The filter of the occlusion holds the frame before to the mean plus or minus 1.5 standard deviations of the 3 x 3 rays about the
+  pixel; the reflections' filter does where the next item says. A curved coated panel under a sky 3 times as bright as the sheet's differs from the picture with a
   ray for each pixel by under 30 levels (99th percentile 21) over its interior (``tests/unit/test_vulkan_traced_edges.py``). The rays
-  carry no hit distance, and the frame before is not rejected where its depth or normal differ.
-* The reflections' filter weighs a new frame by what the view does, and holds the frame before to the rays about the pixel unless the
-  view is still. The first frames of a view, after a resize or a reset, are averaged evenly, a new one weighing 1 / (n + 1), as far as the
+  carry no hit distance.
+* The reflections' filter weighs a new frame by what the view does. Where the camera or the ray scene has changed, the frame before
+  counts only from texels that show the pixel's own surface, as for the bounce light, and is held to the mean and spread of the rays
+  about the pixel as follows:
+
+  * the ray scene or the lights changed: it is held to them. A ray's coverage is 1 for a hit and 0 for a miss, so beside the rays of
+    a rough surface two misses and two hits are counted that the frame did not trace: nine rays that all met something do not show
+    that every ray would;
+  * only the camera moved: a surface of roughness 0.2 or more keeps its history, since it reflects what it did; one under 0.08, a
+    mirror, is held to the rays about the pixel, since its reflection slides with the camera; between the two the history is blended.
+
+  In a still view the frame before is taken as it is. The first frames of a view, after a resize or a reset, are averaged evenly, a new one weighing 1 / (n + 1), as far as the
   weights below allow:
 
   * the camera moves: a new frame weighs 1/12;
   * the camera stays and the ray scene or the lights change (a car driving through the scene changes the ray scene every frame, wherever
     it is): the frames are averaged evenly, a new one weighing 1 / (n + 1) after n frames of the camera staying, down to 1/16;
-  * the camera, ray scene and lights all stay: the frames are averaged evenly down to 1/32, and the frame before is taken as it is,
-    which would otherwise hold the reflection of a bright light that one ray in a few finds down to the dark of the others. Such a view
+  * the camera, ray scene and lights all stay: the frames are averaged evenly down to 1/32, and the frame before is not held to the
+    rays about the pixel, which would hold the reflection of a bright light that one ray in a few finds down to the dark of the others. Such a view
     draws up to 31 more frames for it.
 
   This is ``webgpureflections.ReflectionSettling``. The screen-space trace has no ray scene to tell a change on screen by, and its frames
-  weigh 0.3 each.
+  weigh 0.3 each, and their history is always held to the rays about the pixel.
 * ``webgpureflections.FILTER`` switches the filter off, for measuring: a rough ground rippled by a normal map under 20 small bright
   bulbs differs from the mean of 32 frames of the same view by 0.75 levels of 255 with the filter and 28 without
   (``tests/unit/test_vulkan_reflection_noise.py``).
@@ -1275,9 +1284,10 @@ How it is drawn, each frame of one view:
   The neighbours' depth and normal are read from a texture of the target's size that a draw of its own makes. The result is accumulated over
   frames, found where the surface was: each of the four texels about that point counts only where the distance in front of the eye it shows is
   within 0.5 per cent of the pixel's, and what one texel of its slant moves the distance by, so that a column does not take the light of the
-  wall behind it, and the weights of the texels that count are made to sum to one. The first frames are averaged evenly and later ones weigh 8 per cent. In a view whose camera, ray
-  scene and lights stay as they are, the frames go on being averaged evenly, down to 1/64 (``webgpurayfilter.frame_weight``), and such a view
-  draws up to 64 more frames, over which the grain goes.
+  wall behind it, and the weights of the texels that count are made to sum to one. The first frames are averaged evenly. While the ray scene or the
+  lights change, later ones weigh 8 per cent. While they stay as they are the light a surface receives stays too, wherever the camera is:
+  the frames go on being averaged evenly down to 1/64, a new one weighing no less than 1/32 while the camera moves and in the first 31
+  frames after it stops (``webgpurayfilter.view_weight``). A still view draws up to 64 more frames, over which the grain goes.
   The light of the bounces takes longer to gather: ``context.framesToConverge()`` stays above 0 until 400 frames have been drawn since the
   ray scene last changed, so a settled capture and an on-demand window draw the scene lit by its bounces and not by the first of them.
 * The light replaces the image-based diffuse light of the lit colour: the surface's diffuse colour times the light the rays

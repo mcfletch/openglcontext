@@ -227,3 +227,16 @@ def test_what_a_view_is_lit_by_is_the_same_while_its_camera_moves_over_lights_th
     before = (b'window', lit_by(traced_of(seen_from(rows, first)), np.linalg.inv(first)))
     after = (b'window', lit_by(traced_of(seen_from(rows, second)), np.linalg.inv(second)))
     assert before == after
+
+
+def test_a_move_over_an_unchanged_world_is_told_from_a_change_of_the_world():
+    settling = ReflectionSettling()
+    settling.frame(CAMERA, 0)
+    settling.frame(moved(1.0), 0)
+    assert settling.anchored
+    settling.frame(moved(2.0), 1)
+    assert not settling.anchored
+    settling.frame(moved(2.0), 1)
+    assert settling.still and not settling.anchored
+    settling.frame(moved(3.0), None)
+    assert not settling.anchored

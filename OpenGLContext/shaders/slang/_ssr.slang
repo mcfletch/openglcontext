@@ -12,7 +12,8 @@ struct Ssr {
     float4 history;                // x: 1 where there is a frame before, y: iterations the trace may take, z: the top level of the traversal,
                                    // w: weight of the new frame
     float4 traced;                 // x: 1 where the rays are traced by ray query, which a ray that finds nothing has left the scene, y: 1 where the rays are filtered,
-                                   // z: 1 where half the pixels trace a frame, in a checkerboard, w: 1 where the camera and the ray scene are the frame before's
+                                   // z: 1 where half the pixels trace a frame, in a checkerboard, w: 1 where the camera and the ray scene are the frame before's,
+                                   // 2 where the ray scene is and the camera has moved, 0 where the ray scene changed
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Ssr> ssr;

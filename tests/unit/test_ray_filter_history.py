@@ -120,10 +120,11 @@ def test_a_surface_that_stayed_where_it_was_keeps_its_history(device, module, st
     assert right > 0.6
 
 
+@pytest.mark.parametrize('scene', [2 * HALF, 2 * HALF - 1], ids=['even', 'odd'])
 @MODULES
-def test_a_still_view_keeps_its_light_where_the_rays_put_it(device, module, strides):
+def test_a_still_view_keeps_its_light_where_the_rays_put_it(device, module, strides, scene):
     """Each frame finds the frame before at the centre of the texel its surface was: the light of a still view's rays stays on their texel."""
-    stand_in = device.create_texture(2 * HALF, 2 * HALF, TextureFormat.RGBA16_FLOAT, USAGE)
+    stand_in = device.create_texture(scene, scene, TextureFormat.RGBA16_FLOAT, USAGE)
     identity = np.identity(4)
     marked = np.zeros((HALF, HALF, 4), 'f2')
     marked[..., 3] = 1.0
