@@ -93,8 +93,8 @@ def test_a_pass_writes_its_blocks_to_buffers_in_turn_a_frame_at_a_time():
         rgba = TextureFormat.RGBA16_FLOAT
         usage = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
         size = webgpureflections.BLOCK_BYTES
-        screen = ScreenPass(device, 'ssr_resolve', 'resolve_fragment', (rgba,), (COLOUR, COLOUR, COLOUR, SAMPLED), size, filter='linear')
-        colours = [device.create_texture(8, 8, rgba, usage) for _ in range(4)]
+        screen = ScreenPass(device, 'ssr_resolve', 'resolve_fragment', (rgba,), (COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR), size, filter='linear')
+        colours = [device.create_texture(8, 8, rgba, usage) for _ in range(5)]
         output = device.create_texture(8, 8, rgba, usage)
         blocks = [bytes([number]) * size for number in (7, 9, 11)]
         for each in blocks[:2]:

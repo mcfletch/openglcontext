@@ -278,3 +278,21 @@ def test_the_upscale_script_main_prints_the_sizes(half: Any, capsys: Any, monkey
     out = capsys.readouterr().out
     assert 'window 64x64, scene target 32x32, history 64x64' in out
     assert 'jitter cycle 32 offsets, history of 32 frames, texture mip bias -1.00' in out
+
+
+def test_a_camera_move_over_an_unchanged_world_keeps_most_of_the_ray_filters_history() -> None:
+    weight = webgpurayfilter.view_weight
+    assert weight(500, unchanged=500, still=0, moved=True) == webgpurayfilter.MOVED_FRAME
+    assert webgpurayfilter.SETTLED_FRAME < webgpurayfilter.MOVED_FRAME < webgpurayfilter.NEW_FRAME
+    # stopping does not raise the weight, and the average goes on down
+    assert weight(500, unchanged=500, still=1, moved=False) == webgpurayfilter.MOVED_FRAME
+    assert weight(500, unchanged=500, still=200, moved=False) == webgpurayfilter.SETTLED_FRAME
+
+
+def test_a_change_of_the_world_weighs_a_new_frame_of_the_ray_filter_0_08_whether_the_camera_moves() -> None:
+    for moved in (True, False):
+        assert webgpurayfilter.view_weight(500, unchanged=0, still=0, moved=moved) == webgpurayfilter.NEW_FRAME
+
+
+def test_the_first_frames_of_the_ray_filter_are_averaged_evenly_while_the_camera_moves() -> None:
+    assert [webgpurayfilter.view_weight(age, unchanged=age, still=0, moved=True) for age in range(4)] == [1.0, 0.5, 1 / 3, 0.25]

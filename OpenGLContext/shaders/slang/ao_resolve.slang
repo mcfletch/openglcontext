@@ -15,6 +15,7 @@
 [[vk::binding(4, 1)]] SamplerState linear_sampler;
 
 #include "_fullscreen.slang"
+#include "_history_uv.slang"
 #include "_half_rounding.slang"
 
 struct Resolve {
@@ -112,9 +113,9 @@ float4 resolve_fragment(Screen input) : SV_Target {
 
     float4 before = mul(resolve.eye_to_previous, float4(p, 1.0));
     float2 previous_uv = before.xy / before.w * 0.5 + 0.5;
-    // The point is that of the first pixel of the texel's block of the frame, and the frame before's texel is the block's centre,
-    // so a point is looked for in the frame before half a pixel to the right of, and half a pixel above, where the surface is.
-    float2 before_uv = float2(previous_uv.x + 0.5 * resolve.sizes.x, 1.0 - previous_uv.y - 0.5 * resolve.sizes.y);
+    uint2 held;
+    previous.GetDimensions(held.x, held.y);
+    float2 before_uv = history_uv(previous_uv, resolve.sizes.xy, held);
     if (resolve.history.x > 0.5 && before.w > 0.0 && all(previous_uv >= float2(0.0)) && all(previous_uv <= float2(1.0))
         && same_surface(before_uv, before.w)) {
         float4 earlier = previous.SampleLevel(linear_sampler, before_uv, 0.0);

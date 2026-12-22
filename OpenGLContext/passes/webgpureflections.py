@@ -78,14 +78,15 @@ def unsupported_reason(device: Device) -> Optional[str]:
 
 def block(projection: np.ndarray, eye_to_previous: np.ndarray, size: tuple[int, int], traced: tuple[int, int], max_roughness: float,
           thickness: float, number: int, reach: float, usable: bool, top_level: int, new_frame: float, traced_rays: bool = False,
-          filtered: bool = True, checkerboard: bool = False, still: bool = False) -> bytes:
+          filtered: bool = True, checkerboard: bool = False, still: bool = False, anchored: bool = False) -> bytes:
     """The uniform block of a frame ``size`` pixels across and high whose rays are ``traced`` of it.
 
     ``projection`` is the row-vector matrix the frame was drawn with, ``eye_to_previous`` takes the eye of this frame to the clip of
     the frame before, ``usable`` says that there is one, ``traced_rays`` that the rays are traced by ray query, ``filtered`` that
     the filter runs over them and ``checkerboard`` that half the pixels trace a frame.  ``new_frame`` is the weight of this frame's rays
-    against the frames before, and ``still`` says the camera and the ray scene are the frame before's (:class:`ReflectionSettling`), where
-    the filter takes the frame before as it is rather than held to the rays about the pixel.
+    against the frames before.  ``still`` says the camera and the ray scene are the frame before's (:class:`ReflectionSettling`), where
+    the filter takes the frame before as it is, and ``anchored`` that the ray scene is and the camera has moved, where it keeps the history
+    of a rough surface; otherwise the history is held to the rays about the pixel.
     """
     matrix = np.asarray(projection, dtype=np.float64)
     return (webgpuscene.matrix_bytes(webgpuscene.inverse_of(matrix)) + webgpuscene.matrix_bytes(matrix)
@@ -93,7 +94,7 @@ def block(projection: np.ndarray, eye_to_previous: np.ndarray, size: tuple[int, 
                 (max_roughness, thickness, float(number % 64), reach),
                 (1.0 / size[0], 1.0 / size[1], 1.0 / traced[0], 1.0 / traced[1]),
                 (1.0 if usable else 0.0, float(ITERATIONS), float(top_level), new_frame),
-                (1.0 if traced_rays else 0.0, 1.0 if filtered else 0.0, 1.0 if checkerboard else 0.0, 1.0 if still else 0.0)],
+                (1.0 if traced_rays else 0.0, 1.0 if filtered else 0.0, 1.0 if checkerboard else 0.0, 1.0 if still else 2.0 if anchored else 0.0)],
                dtype=np.float32).tobytes())
 
 
@@ -253,6 +254,7 @@ class ReflectionSettling:
         self._version: Optional[Hashable] = None
         self._still = 0
         self._camera_still = 0
+        self._anchored = False
         #: The frames counted since the view was made or reset.
         self._age = 0
         self._counted = False
@@ -269,6 +271,7 @@ class ReflectionSettling:
         self._camera_still = 0 if moved else self._camera_still + 1
         age, self._age = self._age, self._age + 1
         self._still = 0 if moved or version is None or version != self._version else self._still + 1
+        self._anchored = moved and self._camera is not None and version is not None and version == self._version
         self._camera, self._version = camera, version
         if version is None:
             return self.moving
@@ -284,12 +287,17 @@ class ReflectionSettling:
         """Forget the view, as releasing the pass does."""
         self._camera = self._version = None
         self._still = self._camera_still = self._age = 0
-        self._counted = False
+        self._counted = self._anchored = False
 
     @property
     def still(self) -> bool:
         """Whether the last frame's camera and ray scene were the frame before's."""
         return self._still > 0
+
+    @property
+    def anchored(self) -> bool:
+        """Whether the camera moved in the last frame and the ray scene did not change."""
+        return self._anchored
 
     @property
     def wanted(self) -> int:
@@ -311,7 +319,7 @@ class WebGPUReflections:
         self._trace = ScreenPass(device, 'ssr_trace', 'trace_fragment', (rgba,),
                                  (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR), BLOCK_BYTES, filter='linear')
         self._resolve = ScreenPass(device, 'ssr_resolve', 'resolve_fragment', (rgba,),
-                                   (COLOUR, COLOUR, COLOUR, SAMPLED), BLOCK_BYTES, filter='linear')
+                                   (COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR), BLOCK_BYTES, filter='linear')
         self._apply = ScreenPass(device, 'ssr_apply', 'apply_fragment', (rgba, rgba),
                                  (COLOUR, COLOUR, COLOUR, COLOUR, COLOUR, DEPTH, COLOUR), BLOCK_BYTES)
         #: The rays traced by ray query, made when a frame first asks for them.
@@ -381,7 +389,8 @@ class WebGPUReflections:
         camera = np.asarray(model_view, dtype=np.float64) @ np.asarray(unjittered if unjittered is not None else projection, dtype=np.float64)
         weight = self._settling.frame(camera, lit_by(traced_frame) if traced_frame is not None else None)
         packed = block(projection, found if found is not None else np.identity(4), size, (traced.width, traced.height), max_roughness,
-                       thickness, number, reach, usable, levels, weight, traced_frame is not None, FILTER, checkerboard, self._settling.still)
+                       thickness, number, reach, usable, levels, weight, traced_frame is not None, FILTER, checkerboard, self._settling.still,
+                       self._settling.anchored)
         # With no frame before, the trace stops at its first test and reads neither history texture.
         history = self.history.texture if usable and self.history.texture is not None else scene
         history_depth = earlier if usable and earlier is not None else pyramid
@@ -392,8 +401,10 @@ class WebGPUReflections:
                 self._rays = RayReflections(self._device, BLOCK_BYTES)
             self._rays.run(frame, traced, packed, (depth, gbuffer.normal, gbuffer.surface, history, history_depth),
                            model_view, projection, traced_frame, 2 if checkerboard else 1)
-        guides = guide_of(self._device, gbuffer).run(frame, depth, gbuffer, projection)
-        self._resolve.run(frame, (written,), packed, (guides.shading, guides.surface, traced, previous), clear=(0.0,) * 4)
+        drawn = guide_of(self._device, gbuffer)
+        guides = drawn.run(frame, depth, gbuffer, projection)
+        before = drawn.previous.shading if drawn.previous is not None else guides.shading
+        self._resolve.run(frame, (written,), packed, (guides.shading, guides.surface, traced, previous, before), clear=(0.0,) * 4)
         self._write = 1 - self._write
         return written, packed
 

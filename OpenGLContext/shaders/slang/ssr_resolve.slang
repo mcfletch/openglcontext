@@ -9,13 +9,23 @@
 [[vk::binding(1, 1)]] Texture2D<float4> surfaces;
 [[vk::binding(2, 1)]] Texture2D<float4> traced;
 [[vk::binding(3, 1)]] Texture2D<float4> previous;
-[[vk::binding(4, 1)]] SamplerState linear_sampler;
+// The guide of the frame before, which says whether the surface the frame before shows where a pixel was is the pixel's own.
+[[vk::binding(4, 1)]] Texture2D<float4> previous_guide;
+[[vk::binding(5, 1)]] SamplerState linear_sampler;
 
 #include "_fullscreen.slang"
+#include "_history_uv.slang"
 #include "_ssr.slang"
+#include "_surface_history.slang"
 
 // How many standard deviations of the 3 x 3 rays about a pixel the frame before may stray from their mean.
 static const float HISTORY_SIGMAS = 1.5;
+// The rays taken to have met nothing, and as many taken to have met what the others did, beside those about a pixel of a rough surface:
+// the rays of a rough lobe that all met something do not show that every ray would.
+static const float UNSEEN_RAYS = 2.0;
+// The roughness below which a surface is a mirror, whose ray is the same every frame, and above which its rays are samples of a lobe.
+static const float MIRROR_ROUGHNESS = 0.08;
+static const float LOBE_ROUGHNESS = 0.2;
 
 // The point of the eye space that is `distance` in front of the eye, in the direction of the target's pixel `pixel` (the first of its block of the frame).
 float3 eye_point(int2 pixel, float distance) {
@@ -68,6 +78,7 @@ float4 resolve_fragment(Screen input) : SV_Target {
     float4 mean = float4(0.0);
     float4 moment = float4(0.0);
     float near = 0.0;
+    float hits = 0.0;
     for (int dy = -reach; dy <= reach; dy++) {
         for (int dx = -reach; dx <= reach; dx++) {
             int2 at = clamp(pixel + int2(dx, dy), int2(0), limit);
@@ -90,30 +101,48 @@ float4 resolve_fragment(Screen input) : SV_Target {
                 mean += ray;
                 moment += ray * ray;
                 near += 1.0;
+                hits += ray.a;
             }
         }
     }
-    float4 filtered = float4(0.0);
-    if (total > 1e-5) filtered = sum / total;
-    mean = mean / max(near, 1.0);
+    float4 filtered = total > 0.0 ? sum / total : float4(0.0);
+
+    // How much of a lobe the surface's rays are samples of: 0 for a mirror.
+    float lobe = smoothstep(MIRROR_ROUGHNESS, LOBE_ROUGHNESS, roughness);
+    float4 hit_colour = float4(mean.rgb / max(hits, 1.0), 1.0);
+    float unseen = lobe * UNSEEN_RAYS;
+    float counted = max(near + 2.0 * unseen, 1.0);
+    mean = (mean + unseen * hit_colour) / counted;
+    moment = (moment + unseen * hit_colour * hit_colour) / counted;
 
     // The frame before, found where this surface was.
     float3 p = eye_point(pixel, z);
     float4 before = mul(ssr.eye_to_previous, float4(p, 1.0));
     float2 previous_uv = before.xy / before.w * 0.5 + 0.5;
     if (ssr.history.x > 0.5 && before.w > 0.0 && all(previous_uv >= float2(0.0)) && all(previous_uv <= float2(1.0))) {
-        // The point is that of the first pixel of the texel's block of the frame, and the frame before's texel is the block's centre,
-        // so a point is looked for in the frame before half a pixel to the right of, and half a pixel above, where the surface is.
-        float2 before_uv = float2(previous_uv.x + 0.5 * ssr.sizes.x, 1.0 - previous_uv.y - 0.5 * ssr.sizes.y);
-        float4 earlier = previous.SampleLevel(linear_sampler, before_uv, 0.0);
-        // Where the camera or the scene has changed, the frame before is held to the mean and spread of the 3 x 3 rays about the pixel: what
-        // the surface has changed to is what they say.  In a still view it is the average of the frames so far, which the rays of a rough lobe
-        // that now and then find something bright would hold down to the dark of the many that do not.
-        if (ssr.traced.w < 0.5) {
-            float4 spread = HISTORY_SIGMAS * sqrt(max(moment / max(near, 1.0) - mean * mean, float4(0.0))) + 0.02;
-            earlier = clamp(earlier, mean - spread, mean + spread);
+        uint2 held;
+        previous.GetDimensions(held.x, held.y);
+        float2 before_uv = history_uv(previous_uv, ssr.sizes.xy, held);
+        bool still = ssr.traced.w > 0.5 && ssr.traced.w < 1.5;
+        bool anchored = ssr.traced.w > 1.5;
+        float4 earlier;
+        bool found = true;
+        if (still) {
+            // In a still view the frame before is the average of the frames so far, taken as it is.
+            earlier = previous.SampleLevel(linear_sampler, before_uv, 0.0);
+        } else {
+            float footprint = length(eye_point(pixel + int2(1, 0), z) - p);
+            earlier = history_at(before_uv, before.w, history_tolerance(before.w, footprint, n), 0.0, found);
+            // Where only the camera has moved, a rough surface reflects what it did: its history is kept.  A mirror's reflection
+            // slides with the camera, and anything's changes with the world: there it is held to the mean and spread of the rays
+            // about the pixel.
+            float loose = anchored ? lobe : 0.0;
+            if (found && loose < 1.0) {
+                float4 spread = HISTORY_SIGMAS * sqrt(max(moment - mean * mean, float4(0.0))) + 0.02;
+                earlier = lerp(clamp(earlier, mean - spread, mean + spread), earlier, loose);
+            }
         }
-        filtered = lerp(earlier, filtered, ssr.history.w);
+        if (found) filtered = total > 0.0 ? lerp(earlier, filtered, ssr.history.w) : earlier;
     }
     return filtered;
 }
