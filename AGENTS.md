@@ -1065,6 +1065,9 @@ OpenGLContext/
 │                     # whole-or-nothing entries of NumPy arrays -- no GL -- docs/diskcache.rst
 ├── gpuupload.py      # UploadThread: GL work made on a thread of its own through a
 │                     # context sharing the window's -- docs/loading.rst#background-uploads
+├── warmup.py         # OptionWarmup: boolean options of a definition drawn flipped for a few
+│                     # frames after a scene loads, so the key that switches them draws
+│                     # no first frame of its own -- no GL -- docs/vulkan.rst
 ├── gcpacing.py       # Collecting once and freezing what a loaded program holds, so
 │                     # a full collection is not in a frame -- docs/viewer.rst#viewer-walk-route
 ├── hud.py            # Screen-space layout GUINode/GUIBox use (see ui/)
