@@ -198,6 +198,7 @@ class ProbeGridMixin(PassResources):
     _frameCamera: Any
     requestMirrorProbe: Any
     captureBatch: int
+    captureNear: Optional[float]
     _askForFrame: Any
     frameAnswer: Any
     _probeGridTextures: Optional[ProbeGridTextures] = None
