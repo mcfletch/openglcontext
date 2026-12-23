@@ -25,18 +25,18 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 from vrml import cache
 
-from OpenGLContext.passes import shadowmath, shapestate, webgpuscene, webgpustate
+from OpenGLContext.passes import glowlights, shadowmath, shapestate, webgpuscene, webgpustate
 from OpenGLContext.scenegraph import light as light_module
 
 __all__ = [
     'DEFAULT_CASCADES', 'DEFAULT_RESOLUTION', 'KIND_DIRECTIONAL', 'KIND_POINT', 'KIND_SPOT', 'MAX_CASCADES',
     'MAX_SHADOW_LIGHTS', 'NORMAL_OFFSET', 'SHADOWS_BYTES', 'CasterRows', 'CasterSet', 'KeptShadows', 'MapInputs', 'ShadowLayer', 'ShadowMemory', 'ShadowPlan', 'ShadowSlot',
-    'EMPTY', 'MapPolicy', 'box_arrays', 'boxes_in_reach', 'holds_maps', 'caster_records', 'entry_arrays', 'inside_frusta', 'inside_frustum', 'points_of', 'light_reaches_casters', 'light_reaches_view', 'light_token', 'lights_generation',
+    'EMPTY', 'MapPolicy', 'LampShadows', 'NO_LIGHT', 'lamp_shadows', 'plan_lamps', 'box_arrays', 'boxes_in_reach', 'holds_maps', 'caster_records', 'entry_arrays', 'inside_frusta', 'inside_frustum', 'points_of', 'light_reaches_casters', 'light_reaches_view', 'light_token', 'lights_generation',
     'map_keys', 'map_policy', 'pack_shadows', 'plan_shadows', 'snap_planes', 'unshadowed', 'watch_light',
 ]
 
 #: Lights that cast shadows in one frame, and the cascades of a directional one.
-MAX_SHADOW_LIGHTS = 4
+MAX_SHADOW_LIGHTS = 8
 MAX_CASCADES = 4
 
 #: The most cascades the frame rate gives a directional light (:mod:`~OpenGLContext.passes.shadowcascades`); a device that reports no video memory gets this many on GL as well.
@@ -52,8 +52,11 @@ NORMAL_OFFSET = 0.02
 MAX_LAYERS = MAX_SHADOW_LIGHTS * MAX_CASCADES
 
 #: Size of the ``Shadows`` block: a row of parameters, per-slot rows, a matrix and a bias row per layer, and
-#: two rows (the position and near plane, the far plane and bias) per cube.
-SHADOWS_BYTES = 16 + 16 * MAX_SHADOW_LIGHTS * 3 + 64 * MAX_LAYERS + 16 * MAX_LAYERS + 32 * MAX_SHADOW_LIGHTS
+#: three rows (the position and near plane, the far plane and bias, the source and its reads) per cube.
+SHADOWS_BYTES = 16 + 16 * MAX_SHADOW_LIGHTS * 3 + 64 * MAX_LAYERS + 16 * MAX_LAYERS + 48 * MAX_SHADOW_LIGHTS
+
+#: The light index of a slot whose lamp the view that reads the block has not got.
+NO_LIGHT = 0xFFFF
 
 KIND_SPOT = 0
 KIND_DIRECTIONAL = 1
@@ -78,6 +81,9 @@ class ShadowLayer:
     bias: tuple[float, float, float]
     #: Whether no caster the maps hold is in the light's frustum (decided only where :func:`plan_shadows` is given the casters' boxes): the map is cleared and holds nothing.
     empty: bool = False
+    #: For a face of a lamp's cube (:class:`LampShadows`), the world matrix and the world box corners of the shape the lamp was made
+    #: from, which is left out of the map with every shape that lets light through.
+    home: Optional[tuple[np.ndarray, np.ndarray]] = None
 
 
 @dataclass
@@ -103,6 +109,10 @@ class ShadowSlot:
     near: float = 0.0
     far: float = 0.0
     bias: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    #: For a lamp of a glowing shape, what finds its light in a view's buffer (:meth:`LampShadows.key`), in place of ``light_index``.
+    lamp: Optional[bytes] = None
+    #: The radius of a lamp's source in world units, which its shadow is read across to soften it; 0 for one read.
+    source: float = 0.0
 
 
 @dataclass
@@ -116,6 +126,9 @@ class ShadowPlan:
     cube_resolution: int = DEFAULT_RESOLUTION // 2
     resolution: int = DEFAULT_RESOLUTION
     soft: bool = False
+    #: The reads of a lamp's map across its source (``shadowSourceReads``).
+    source_reads: int = 32
+
     @property
     def cubes(self) -> int:
         """How many point lights have a cube."""
@@ -320,7 +333,8 @@ def map_keys(plan: ShadowPlan, casters: Any, size: Any, steady: Any = None, movi
             keys.append((EMPTY, faces, resolution))
             continue
         held = casters if moves or steady is None or moving is None else steady
-        keys.append((held, np.asarray(layer.view, dtype=np.float64).tobytes(), np.asarray(layer.projection, dtype=np.float64).tobytes(), size, faces, resolution))
+        home = None if layer.home is None else layer.home[0].tobytes() + layer.home[1].tobytes()
+        keys.append((held, np.asarray(layer.view, dtype=np.float64).tobytes(), np.asarray(layer.projection, dtype=np.float64).tobytes(), size, faces, resolution, home))
     return keys
 
 
@@ -708,6 +722,93 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
     return plan
 
 
+#: How far before a facing lamp its shadow is drawn from, as a share of its source's radius.
+SHADOW_STANDOFF = glowlights.SHADOW_STANDOFF
+
+#: How near two boxes or places are, in world units, for one to be the other's.
+SAME_PLACE = 1.0e-4
+
+
+@dataclass
+class LampShadows:
+    """The lamps of glowing shapes that a shadow map may be made for, brightest first: what each is drawn from and what it leaves out."""
+
+    #: Where each lamp is in the world, ``(n, 3)``, and the way it faces (zeros for one that lights every way).
+    position: np.ndarray
+    facing: np.ndarray
+    #: The radius of each lamp's source and how far it reaches, in world units.
+    source: np.ndarray
+    reach: np.ndarray
+    #: The world matrix of each lamp's shape, ``(n, 4, 4)``, and the corners of that shape's box, ``(n, 8, 3)``.
+    world: np.ndarray
+    corners: np.ndarray
+
+    def __len__(self) -> int:
+        return len(self.position)
+
+    def key(self, at: int) -> bytes:
+        """What finds lamp ``at`` among the lamps of another view: where it is and the way it faces."""
+        return np.concatenate([self.position[at], self.facing[at]]).astype(np.float64).tobytes()
+
+
+def lamp_shadows(emitters: Any) -> Optional[LampShadows]:
+    """The lamps of ``emitters`` (:class:`~OpenGLContext.passes.webgpuemitters.Emitters`, brightest first) that are each one shape's; None where there are none."""
+    if emitters is None or emitters.home is None:
+        return None
+    world, box = emitters.homes()
+    chosen = np.flatnonzero(~np.isnan(world[:, 3, 3]))
+    if not len(chosen):
+        return None
+    signs = np.array([[x, y, z] for x in (-1.0, 1.0) for y in (-1.0, 1.0) for z in (-1.0, 1.0)])
+    local = box[chosen, None, :3] + signs[None] * box[chosen, None, 3:]
+    return LampShadows(emitters.position[chosen], emitters.facings()[chosen], emitters.source[chosen], emitters.reaches()[chosen],
+                       world[chosen], webgpuscene.world_corners(local, world[chosen]))
+
+
+def plan_lamps(plan: ShadowPlan, lamps: LampShadows, boxes: np.ndarray, view_planes: Any = None) -> None:
+    """Give the lamps of glowing shapes the cubes the frame's lights have left, the brightest first.
+
+    ``boxes`` are the world boxes of the casters (``(n, 8, 3)`` corners) and ``view_planes`` the planes of the view's frustum, or None for
+    maps read from anywhere.  A lamp takes none where its reach is out of view, or where no caster but its own shape is within its reach.
+    """
+    casters = np.asarray(boxes, dtype=np.float64).reshape(-1, 8, 3)
+    low, high = casters.min(axis=1), casters.max(axis=1)
+    bias_texels = shadowmath.SHADOW_DEPTH_BIAS
+    in_view = np.arange(len(lamps))
+    if view_planes is not None:
+        # shadowmath.sphere_reaches_frustum of every lamp at once.
+        planes = np.asarray(view_planes, dtype=np.float64)
+        in_view = np.flatnonzero(np.all(lamps.position @ planes[:, :3].T + planes[:, 3] >= -lamps.reach[:, None], axis=1))
+    for at in in_view.tolist():
+        if len(plan.slots) >= MAX_SHADOW_LIGHTS:
+            break
+        position = lamps.position[at]
+        radius = float(lamps.reach[at])
+        facing = lamps.facing[at]
+        if facing.any():
+            # A panel stands behind the frame and glazing bars of its window, so its shadow is drawn from a point before it.
+            position = position + SHADOW_STANDOFF * lamps.source[at] * facing
+        gap = np.maximum(low - position, 0.0) + np.maximum(position - high, 0.0)
+        within = np.einsum('ij,ij->i', gap, gap) <= radius * radius
+        home = (lamps.world[at], lamps.corners[at])
+        within &= ~(np.all(np.isclose(low, home[1].min(axis=0), rtol=0.0, atol=SAME_PLACE), axis=1)
+                    & np.all(np.isclose(high, home[1].max(axis=0), rtol=0.0, atol=SAME_PLACE), axis=1))
+        if not within.any():
+            continue
+        near = shadowmath.cube_near(position, low[within], high[within])
+        far = max(near + 0.1, math.sqrt(float(np.einsum('ij,ij->i', casters[within].reshape(-1, 3) - position,
+                                                          casters[within].reshape(-1, 3) - position).max())) * 1.1)
+        projection = shadowmath.cube_projection(near, far)
+        bias = shadowmath.depth_bias_terms(projection, bias_texels, plan.cube_resolution)
+        here = (float(position[0]), float(position[1]), float(position[2]))
+        before = (len(plan.slots), len(plan.layers), len(plan.faces))
+        plan.slots.append(ShadowSlot(KIND_POINT, NO_LIGHT, 1.0, plan.cubes, position=here, near=near, far=far, bias=bias,
+                                     lamp=lamps.key(at), source=float(lamps.source[at])))
+        plan.faces.extend(ShadowLayer(before[0], face, shadowmath.cube_face_view(position, face), projection, bias, home=home)
+                          for face in range(CUBE_FACES))
+        _drop_empty(plan, before, casters[within])
+
+
 def _drop_empty(plan: ShadowPlan, before: tuple[int, int, int], needed: np.ndarray) -> None:
     """Mark the maps a light added since ``before`` (its slots, layers and faces) whose frustum holds none of the boxes ``needed``, and take the light back out where every one is."""
     added = plan.layers[before[1]:] + plan.faces[before[2]:]
@@ -797,7 +898,8 @@ def holds_maps(block: bytes) -> bool:
     return bool(np.frombuffer(block, np.float32, 1)[0] > 0.5)
 
 
-def pack_shadows(plan: ShadowPlan, camera_view: np.ndarray, normal_offset: float = NORMAL_OFFSET) -> bytes:
+def pack_shadows(plan: ShadowPlan, camera_view: np.ndarray, normal_offset: float = NORMAL_OFFSET,
+                 lamp_index: Optional[Callable[[bytes], Optional[int]]] = None) -> bytes:
     """The ``Shadows`` block for ``plan`` seen from the camera ``camera_view``.
 
     Each layer's matrix takes an eye-space position to the light's clip space,
@@ -805,7 +907,8 @@ def pack_shadows(plan: ShadowPlan, camera_view: np.ndarray, normal_offset: float
     offset, texel size, soft), then for each slot its light index, kind,
     intensity and cascade count, its fade range and first layer (the cube of a
     point light), and its splits; then each layer's matrix and its bias terms, then
-    each cube's centre and near plane, and its far plane and bias terms.
+    each cube's centre and near plane, its far plane and bias terms, and the radius of its light's source and the reads across it.
+    ``lamp_index`` gives the light a lamp's slot is for in the view's light buffer, None where the view has not got it.
     """
     camera_view = np.asarray(camera_view, dtype='d')
     params = np.array([[len(plan.slots), normal_offset, 1.0 / max(1, plan.resolution),
@@ -814,7 +917,10 @@ def pack_shadows(plan: ShadowPlan, camera_view: np.ndarray, normal_offset: float
     fades = np.zeros((MAX_SHADOW_LIGHTS, 4), dtype=np.float32)
     splits = np.zeros((MAX_SHADOW_LIGHTS, 4), dtype=np.float32)
     for at, slot in enumerate(plan.slots):
-        info[at] = (slot.light_index, slot.kind, slot.intensity, slot.cascades)
+        index: Optional[int] = slot.light_index
+        if slot.lamp is not None:
+            index = None if lamp_index is None else lamp_index(slot.lamp)
+        info[at] = (NO_LIGHT if index is None else index, slot.kind, slot.intensity, slot.cascades)
         start, end = slot.fade if slot.fade is not None else (0.0, 0.0)
         fades[at] = (start, end, slot.first_layer, 0.0)
         splits[at, :len(slot.splits)] = slot.splits
@@ -825,11 +931,12 @@ def pack_shadows(plan: ShadowPlan, camera_view: np.ndarray, normal_offset: float
         eye_to_clip = shadowmath.shadow_matrix_eye(camera_view, layer.view, layer.projection, camera_inverse)
         matrices[64 * at:64 * (at + 1)] = webgpuscene.matrix_bytes(eye_to_clip)
         biases[at, :3] = layer.bias
-    cubes = np.zeros((2 * MAX_SHADOW_LIGHTS, 4), dtype=np.float32)
+    cubes = np.zeros((3 * MAX_SHADOW_LIGHTS, 4), dtype=np.float32)
     for slot in plan.slots:
         if slot.kind == KIND_POINT:
             cubes[slot.first_layer] = (*slot.position, slot.near)
             cubes[MAX_SHADOW_LIGHTS + slot.first_layer] = (slot.far, *slot.bias)
+            cubes[2 * MAX_SHADOW_LIGHTS + slot.first_layer] = (slot.source, plan.source_reads, 0.0, 0.0)
     block = (params.tobytes() + info.tobytes() + fades.tobytes() + splits.tobytes() + bytes(matrices)
              + biases.tobytes() + cubes.tobytes())
     assert len(block) == SHADOWS_BYTES, (len(block), SHADOWS_BYTES)

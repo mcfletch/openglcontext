@@ -6,22 +6,24 @@ Status: implemented on the branch `device-probe-grid`; the Vulkan research basel
 
 - The device captures have shadow maps of their own (`plan_capture_shadows`). Reading the frame's camera-fitted maps
   left the sun unshadowed outside the view, and Breakfast room's probes held three times desktop GL's light.
-- With shadows on, desktop GL shadows the lamps of `emissiveLights` and the WebGPU raster pass does not, so scenes lit
-  by glowing shapes (Cornell box, Staircase) stay lighter on WebGPU and Vulkan than desktop GL's baselines. With
-  shadows off the two agree: Staircase 1.4% of pixels differ. Shadow maps for those lamps are not part of this plan.
+- The lamps of `emissiveLights` have shadow maps on the device raster passes (branch `device-lamp-shadows`), budgeted as
+  desktop GL budgets them: 8 maps, the scene's lights first.
 - A capture holds the whole background as linear light. A batch of GL cube faces has every tile cleared before any
   background is drawn, since a clear reaches the gutter of the tiles beside it; a device capture is cleared to a bound
   `SimpleBackground`'s colour.
-- Roster against desktop GL's baselines on an AMD 8060S: desktop GL 36 of 36 views match, WebGPU 17 match and 19
-  differ. With the shadows of the lamps switched off in desktop GL, 15 of the 16 research views that differ are within
-  8% of pixels of WebGPU's picture; Classroom 2 differs by 14%.
+- The 25 research views against desktop GL's baselines on an AMD 8060S, with the lamps' shadows: 22 are within 2% on
+  WebGPU and 20 on Vulkan (9 and 8 without them).
+- Over 2% on both: Bathroom (WebGPU 10.09%, Vulkan 21.82%), Classroom 2 (10.54%, 9.28%), Pontiac GTO (2.22%).
+  Over 2% on Vulkan alone: Bathroom 2 (3.51%) and Living room (3.61%), whose mirrors reflect another picture than
+  WebGPU's and desktop GL's.
 
 ## Open
 
+- Vulkan's mirror reflections in Bathroom and Living room.
+- The glasses and bottle on Living room's table are missing on both device APIs.
 - Spaceship's probes hold 17% less light on WebGPU than on desktop GL, with or without lamps and shadows.
 - Classroom 2's probes agree within 3% and its pictures differ in sunlit chair backs and door panels at the edges.
-- Zone probe captures on WebGPU and Vulkan read the frame's camera-fitted shadow maps.
-- Shadow maps for the lamps of `emissiveLights` on the device raster pass.
+
 
 ## The gap
 

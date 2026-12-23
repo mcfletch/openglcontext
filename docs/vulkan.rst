@@ -200,7 +200,7 @@ distinct boxes 51 and 24, ``tests/gallery/gallery.glb`` 2.6 and 1.8,
 Shadow maps of a traced frame
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The surfaces of a traced frame read a shadow map beside their rays for each of the (up to four) lights that have one, and take the darker of the two.
+The surfaces of a traced frame read a shadow map beside their rays for each of the (up to 8) lights that have one, and take the darker of the two.
 The maps hold only the shapes the rays do not meet, so a frame draws a map for a light only where such a shape can shadow what the light
 reaches. The frame's planning (``webgpushadow.map_policy``, ``plan_shadows``, ``map_keys``; no device) decides this:
 
@@ -478,7 +478,7 @@ Limits:
   lights first. Rain is the exception: a streak is lit by the first 16 lights of the list of the tile it is in, which holds the lights of
   the lit surfaces, the glowing shapes' among them. Traced water walks its tile's list too, so a sheet under hundreds of lights costs
   what its tile's lights cost.
-* Shadow maps are made for the first 4 lights that cast, directional lights first; a traced frame skips a light that no shape its maps hold is within reach of (:ref:`vulkan-traced-maps`).
+* Shadow maps are made for the first 8 lights that cast, directional lights first; a traced frame skips a light that no shape its maps hold is within reach of (:ref:`vulkan-traced-maps`).
 * The definition's ``maximumLights`` limits the OpenGL passes; this pass does not read it.
 * A ``ParticleEmitter`` whose reach is outside the view is neither stepped nor drawn, and one under 150 pixels of radius on screen is
   stepped every third frame.
@@ -618,7 +618,7 @@ A light's reach for the tile lists is its ``range``: where that is set from the 
 cutoff, it needs ``NEAR`` of the smallest extent (``webgpuemitters.Emitters.near``) added, since the attenuation is ``1 / (d - r)^2``.
 
 Where ``rayTracedShadows`` is on, the lights are sampled lights (:ref:`vulkan-sampled-shadows`) with soft traced shadows, each ray aimed at
-a point of its light's source. Without it the lights cast no shadow. A glowing shape is placed in the ray scene without the instance-mask bits
+a point of its light's source. Without it, and on WebGPU, they cast into shadow maps (:ref:`device-emissive-shadows`). A glowing shape is placed in the ray scene without the instance-mask bits
 of the casters that do not glow (``webgpurays.DARK_CASTS`` and ``THINNED_DARK_CASTS``), and its lights are marked in the light buffer
 (``LightRecord.glowing``, the ``webgpulights.GLOWS`` flag of the fourth float of the position). The shadow rays toward such a light are
 traced with those bits alone and go the whole way to it, so the shape does not shadow its own light, and every other caster shadows it
@@ -635,6 +635,43 @@ Limits:
   its intensity.
 * A skinned, waved, transparent or crowd shape lights nothing.
 * The lights count with the scene's: a frame with 8 lights and a glowing sign has more than 8, and is tiled.
+
+.. _device-emissive-shadows:
+
+Shadow maps of emissive lights
+""""""""""""""""""""""""""""""
+
+A WebGPU frame, and a Vulkan frame without ``rayTracedShadows``, draws a cube map for each emissive light that a shadow map is left for,
+as desktop GL does (:ref:`gl-emissive-lights`), while ``shadows`` is on:
+
+* A frame has 8 shadow maps. The scene's casting lights have theirs first and the emissive lights take the rest, brightest first. A light
+  whose reach is outside the view takes none, and neither does one with no caster within its reach.
+* A long shape is split into lights only as far as leaves each a map, where the maps left are at least as many as the shapes.
+* A light's map leaves out the shape it was made from and every blended or transmissive shape. Every other shape casts, other glowing
+  shapes among them.
+* The cube is half the side of the frame's shadow maps (1024 texels by default), and is read ``shadowSourceReads`` times (32 by default,
+  :ref:`shadows`) across a disc of the light's source radius, so a panel casts a soft shadow.
+* A facing light's cube is drawn from 0.35 of its source radius before it, so the frame and glazing bars of a window cast no shadow from it.
+* Light-probe and zone captures draw maps of their own, for the brightest lights whether or not they are in view.
+
+A map is drawn again only when its light, or a caster it sees, moves or changes, so a still scene draws none after its first frame. A
+lit pixel in reach of ``n`` shadowed lights costs ``32 n`` depth comparisons at the default reads. A moving caster redraws the faces that
+see it, at most 6 depth passes for each shadowed light. 8 cubes of 1024 texels take 192 MB.
+
+Frame times in milliseconds for a room of glowing boxes at 1920x1080 on a Radeon 8060S, without and with shadows:
+
+=========== =============== ====================== =======================
+Lights      Shadows off     On, nothing moving     On, a caster moving
+=========== =============== ====================== =======================
+1, WebGPU   0.9             1.0                    1.8
+4, WebGPU   0.9             2.5                    4.7
+8, WebGPU   1.0             4.8                    10.0
+1, Vulkan   1.1             1.0                    1.7
+4, Vulkan   1.1             2.8                    4.5
+8, Vulkan   1.4             6.3                    9.7
+=========== =============== ====================== =======================
+
+A light merged with others (``emissiveMergeDistance``, :ref:`vulkan-distant-lights`) has no map.
 
 .. _gl-emissive-lights:
 
@@ -659,14 +696,14 @@ out the glow of the shapes that have lights (:ref:`probegrid-scene`).
 
 The lights cast shadows, with the shape a light is made from left out of its shadow map, since the light sits inside it, and so are
 the shapes whose material has a transmission or a transparency above 0: a window's glass lets its light through, as the rays of the
-Vulkan pass pass through it. Every other shape casts, however near the light it is, as on Vulkan. The Vulkan pass leaves every glowing
-shape out of the shadows of the glowing shapes' lights, where GL leaves out only the shape a light is made from, so on Vulkan one glowing
-shape does not shadow another's light. A light's
+Vulkan pass pass through it. Every other shape casts, however near the light it is, as on Vulkan. The rays of a Vulkan frame with
+``rayTracedShadows`` leave every glowing shape out of the shadows of the glowing shapes' lights, where the shadow maps leave out only the
+shape a light is made from, so in such a frame one glowing shape does not shadow another's light. A light's
 shadow map is read at ``shadowSourceReads`` points (32 by default, :ref:`shadows`) across a disc of its source's radius about each surface it lights, so a window or a ceiling panel
 casts a soft shadow, as the many rays of the Vulkan pass give it. The disc is turned by a different angle at each pixel, so an
 occluder finer than the gap between the reads, such as a blind's slats, shows as fine grain in the light and not as stripes. They are
 listed after the scene's own lights, the most intense first, so where a frame has more lights that cast than shadow maps (at most 4 on
-GL, 8 where the driver has cube-map arrays, :ref:`shadows`), the scene's lights and the brightest glowing shapes have them.
+GL, 8 where the driver has cube-map arrays and 8 on Vulkan and WebGPU, :ref:`shadows`), the scene's lights and the brightest glowing shapes have them.
 
 A long shape is lit by several lights along its length. Where shadows are drawn, a shape is split only as far as leaves every glowing
 light a shadow map beside the scene's own casting lights, so two strip lights with four maps free are two lights each. Where even

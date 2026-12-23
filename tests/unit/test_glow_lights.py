@@ -158,12 +158,21 @@ def box_room():
     return room
 
 
+def available(api):
+    """Skip where ``api`` has no device here."""
+    from OpenGLContext.testing.glcontext import api_unavailable  # noqa: PLC0415 skipped where none
+    if api != 'gl' and api_unavailable(api):
+        pytest.skip(api_unavailable(api))
+
+
+APIS = ['gl', 'webgpu', 'vulkan']
+DEVICE_APIS = ['webgpu', 'vulkan']
+
+
 def floor_light(api, room=None, **definition):
     """The mean linear light of the middle of the room's floor, seen from above."""
-    from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: PLC0415 skipped where none
     from OpenGLContext.testing.scenes import scene_context, settled_image  # noqa: PLC0415 skipped where none
-    if api == 'vulkan' and vulkan_unavailable():
-        pytest.skip(vulkan_unavailable())
+    available(api)
     with scene_context(lit_room() if room is None else room, size=(96, 96), api=api, ibl='off', toneMapping='none', **{'shadows': False, **definition}) as context:
         picture = settled_image(context).astype(float)
     scaled = picture[32:64, 32:64] / 255.0
@@ -260,11 +269,12 @@ def test_the_probe_grid_is_captured_again_when_the_glow_it_leaves_out_changes():
         assert flat.probeGlowCutoff() == 0.0
 
 
-def test_a_glowing_box_outside_a_closed_room_does_not_light_it_on_desktop_gl_with_shadows_on():
+@pytest.mark.parametrize('api', APIS)
+def test_a_glowing_box_outside_a_closed_room_does_not_light_it_with_shadows_on(api):
     """The walls shadow the light of a glowing shape as they shadow the scene's own lights, and the shape does not shadow its own light."""
     room = lit_room()
     room[-1] = Transform(translation=(-3.0, 1.5, 0.0), children=[glowing(Box(size=(0.4, 0.4, 0.4)), 20.0)])
-    outside = floor_light('gl', room, emissiveLights=True, shadows=True)
+    outside = floor_light(api, room, emissiveLights=True, shadows=True)
     assert outside < 0.01, outside
 
 
@@ -276,19 +286,21 @@ def grille_room():
     return room + slats
 
 
-def floor_stripes(**definition):
+def floor_stripes(api, **definition):
     """The variation of the floor's light across the slats' shadow, as a share of its mean."""
     from OpenGLContext.testing.scenes import scene_context, settled_image  # noqa: PLC0415 skipped where none
-    with scene_context(grille_room(), size=(96, 96), api='gl', ibl='off', toneMapping='none', emissiveLights=True, shadows=True,
+    available(api)
+    with scene_context(grille_room(), size=(96, 96), api=api, ibl='off', toneMapping='none', emissiveLights=True, shadows=True,
                        **definition) as context:
         picture = settled_image(context).astype(float)[40:56, 40:56].mean(axis=(0, 2))
     return float(picture.std() / max(picture.mean(), 1e-6))
 
 
-def test_the_shadow_of_a_glowing_panel_is_as_soft_as_the_panel_is_wide():
+@pytest.mark.parametrize('api', APIS)
+def test_the_shadow_of_a_glowing_panel_is_as_soft_as_the_panel_is_wide(api):
     """A 1 m panel 2 m over the floor blurs the shadow of a grille 1 m under it into an even light; a point at its middle would draw
     every slat."""
-    assert floor_stripes() < 0.05
+    assert floor_stripes(api) < 0.05
 
 
 def blind_room():
@@ -299,38 +311,42 @@ def blind_room():
     return room + slats
 
 
-def blind_floor(**definition):
+def blind_floor(api, **definition):
     """The middle of the floor under the slats, as linear floats ``(rows, columns)``."""
     from OpenGLContext.testing.scenes import scene_context, settled_image  # noqa: PLC0415 skipped where none
-    with scene_context(blind_room(), size=(192, 192), api='gl', ibl='off', toneMapping='none', emissiveLights=True, shadows=True,
+    available(api)
+    with scene_context(blind_room(), size=(192, 192), api=api, ibl='off', toneMapping='none', emissiveLights=True, shadows=True,
                        **definition) as context:
         return settled_image(context).astype(float)[64:128, 64:128].mean(axis=2)
 
 
-def test_slats_close_before_a_glowing_panel_draw_no_stripes_across_the_floor():
+@pytest.mark.parametrize('api', APIS)
+def test_slats_close_before_a_glowing_panel_draw_no_stripes_across_the_floor(api):
     """The panel is wider than the slats are apart, so each point of the floor sees the same share of it between them: the floor is
     evenly lit, with no repeat of the slats in it."""
-    columns = blind_floor().mean(axis=0)
+    columns = blind_floor(api).mean(axis=0)
     assert columns.mean() > 20.0, 'the floor is lit'
     assert columns.std() / columns.mean() < 0.03, columns.round()
 
 
-def test_fewer_reads_of_a_glowing_panels_shadow_leave_more_grain():
+@pytest.mark.parametrize('api', APIS)
+def test_fewer_reads_of_a_glowing_panels_shadow_leave_more_grain(api):
     """``shadowSourceReads`` is how many reads are made across the panel: with a quarter of the default the floor under the slats
     is grainier, and lit the same on average."""
     def grain(floor):
         return float((floor - floor.mean(axis=0, keepdims=True)).std() / floor.mean())
-    default, fewer = blind_floor(), blind_floor(shadowSourceReads=8)
+    default, fewer = blind_floor(api), blind_floor(api, shadowSourceReads=8)
     assert grain(fewer) > 1.5 * grain(default), (grain(fewer), grain(default))
     assert abs(fewer.mean() - default.mean()) < 0.05 * default.mean(), (fewer.mean(), default.mean())
 
 
-def test_glass_between_a_glowing_panel_and_the_floor_lets_its_light_through_on_desktop_gl():
+@pytest.mark.parametrize('api', APIS)
+def test_glass_between_a_glowing_panel_and_the_floor_lets_its_light_through(api):
     room = lit_room()
     glass = Transform(translation=(0.0, 2.0, 0.0), children=[Shape(geometry=Box(size=(3.8, 0.02, 3.8)), appearance=Appearance(
         material=PhysicalMaterial(baseColor=(1.0, 1.0, 1.0), roughness=0.0, transmission=1.0)))])
-    bare = floor_light('gl', lit_room(), emissiveLights=True, shadows=True)
-    glazed = floor_light('gl', room + [glass], emissiveLights=True, shadows=True)
+    bare = floor_light(api, lit_room(), emissiveLights=True, shadows=True)
+    glazed = floor_light(api, room + [glass], emissiveLights=True, shadows=True)
     assert glazed > 0.7 * bare, (glazed, bare)
 
 
@@ -381,12 +397,13 @@ def test_every_light_of_two_glowing_strips_has_a_shadow_map():
         assert len(flat._shadow_bindings) == len(lamps), (len(flat._shadow_bindings), len(lamps))
 
 
-def test_a_glazing_bar_just_before_a_glowing_panel_does_not_black_out_the_floor():
+@pytest.mark.parametrize('api', APIS)
+def test_a_glazing_bar_just_before_a_glowing_panel_does_not_black_out_the_floor(api):
     """A bar 8 cm before the middle of a window's light covers little of it, and the floor keeps most of its light."""
     bar = Transform(translation=(0.0, 2.87, 0.0), children=[Shape(geometry=Box(size=(1.2, 0.005, 0.06)), appearance=Appearance(
         material=PhysicalMaterial(baseColor=WHITE, roughness=0.9)))])
-    bare = floor_light('gl', lit_room(), emissiveLights=True, shadows=True)
-    barred = floor_light('gl', lit_room() + [bar], emissiveLights=True, shadows=True)
+    bare = floor_light(api, lit_room(), emissiveLights=True, shadows=True)
+    barred = floor_light(api, lit_room() + [bar], emissiveLights=True, shadows=True)
     assert barred > 0.8 * bare, (barred, bare)
 
 
@@ -402,3 +419,46 @@ def test_a_wide_face_close_to_a_point_light_shadows_what_is_under_it(api):
     barred = floor_light(api, room + [bar], shadows=True)
     assert bare > 0.02, bare
     assert barred < 0.2 * bare, (barred, bare)
+
+
+@pytest.mark.parametrize('api', DEVICE_APIS)
+def test_a_shelf_under_a_glowing_panel_darkens_the_floor_as_on_desktop_gl(api):
+    """A 1.6 m shelf 1 m under the panel shadows the middle of the floor as much on the device passes as on desktop GL, to a fifth."""
+    shelf = Transform(translation=(0.0, 1.0, 0.0), children=[Shape(geometry=Box(size=(1.6, 0.05, 1.6)), appearance=Appearance(
+        material=PhysicalMaterial(baseColor=WHITE, roughness=0.9)))])
+    room = lit_room() + [shelf]
+    room[0] = Viewpoint(position=(0.0, 0.8, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2), fieldOfView=1.0)
+    bare = floor_light(api, lit_room()[1:] + [room[0]], emissiveLights=True, shadows=True)
+    shelved = floor_light(api, room, emissiveLights=True, shadows=True)
+    gl = floor_light('gl', room, emissiveLights=True, shadows=True)
+    assert shelved < 0.5 * bare, (shelved, bare)
+    assert shelved == pytest.approx(gl, rel=0.2, abs=0.01), (shelved, gl)
+
+
+@pytest.mark.parametrize('api', DEVICE_APIS)
+def test_every_light_of_two_glowing_strips_has_a_shadow_map_on_a_device(api):
+    """The strips are split only as far as leaves every light one of the frame's maps."""
+    from OpenGLContext.passes import renderpass, webgpushadow  # noqa: PLC0415 skipped where none
+    from OpenGLContext.testing.scenes import scene_context, settled_image  # noqa: PLC0415 skipped where none
+    available(api)
+    room = lit_room()[:-1]
+    for at in (-1.0, 1.0):
+        room.append(Transform(translation=(at, 2.9, 0.0), rotation=(1.0, 0.0, 0.0, math.pi / 2), children=[
+            glowing(strip(10.0, 0.0).shape.geometry, 10.0)]))
+    with scene_context(room, size=(48, 48), api=api, ibl='off', emissiveLights=True, shadows=True) as context:
+        settled_image(context)
+        held = renderpass.webgpu_pass(context)
+        plan = held.prepare(context).shadows
+    assert plan is not None and 4 < len(plan.slots) <= webgpushadow.MAX_SHADOW_LIGHTS
+    assert plan.cubes == len(plan.slots)
+
+
+@pytest.mark.parametrize('api', DEVICE_APIS)
+def test_a_still_room_draws_its_lamps_maps_once(api):
+    from OpenGLContext.passes import renderpass  # noqa: PLC0415 skipped where none
+    from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image  # noqa: PLC0415 skipped where none
+    available(api)
+    with scene_context(box_room(), size=(48, 48), api=api, ibl='off', emissiveLights=True, shadows=True) as context:
+        settled_image(context)
+        drawn_image(context)
+        assert renderpass.webgpu_pass(context).shadow_passes_drawn == 0

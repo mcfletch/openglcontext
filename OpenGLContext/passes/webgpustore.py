@@ -214,10 +214,9 @@ class StaticStore:
         #: The entries under each transforming node of their paths.
         self._under: weakref.WeakKeyDictionary[Any, weakref.WeakSet[Entry]] = weakref.WeakKeyDictionary()
         #: The lights of the glowing shapes, with the generation and threshold they were made for.
-        self._emitters: Optional[tuple[tuple[int, float, Optional[tuple[int, Hashable]]], Optional[webgpuemitters.Emitters]]] = None
-        self._moving_emitters: Optional[tuple[tuple[int, tuple[int, float, Optional[tuple[int, Hashable]]]], Optional[webgpuemitters.Emitters]]] = None
-        #: The entries among those :meth:`emitters` last looked at that had moved lately.
-        self._movers: Sequence[Entry] = ()
+        #: For each splitting asked for: the key, the lights of the shapes that stand still, the entries that moved lately, and
+        #: the placing and lights of those.
+        self._emitters: dict[int, list[Any]] = {}
         self._grow(_START)
 
     def __len__(self) -> int:
@@ -477,32 +476,35 @@ class StaticStore:
             self._regroup(entry, False)
         return len(tired)
 
-    def emitters(self, threshold: float, live: Optional[Sequence[Entry]] = None, token: Hashable = None) -> Optional[webgpuemitters.Emitters]:
+    def emitters(self, threshold: float, live: Optional[Sequence[Entry]] = None, token: Hashable = None,
+                 max_parts: int = webgpuemitters.MAX_PARTS) -> Optional[webgpuemitters.Emitters]:
         """The lights of the held shapes whose emissive colour has a channel of at least ``threshold`` (:func:`~OpenGLContext.passes.webgpuemitters.emitters_of`).
 
         ``live`` are the entries the frame draws, and a held shape that is not among them (one level of a LOD node that is not the level drawn)
         gives no light; with None every held shape does.  ``token`` names the set ``live`` is, which the caller knows without looking at each entry: the lights
         are made again where it, the number of entries or the set of held shapes changes.  The lights of the shapes that stand still are made again only
-        then or when one's material changes, those of the shapes that moved lately when any of them is placed again.
+        then or when one's material changes, those of the shapes that moved lately when any of them is placed again.  A shape is split into at most ``max_parts`` lights
+        along its length.
         """
         key = (self.generation, float(threshold), None if live is None else (len(live), token))
-        if self._emitters is None or self._emitters[0] != key:
-            held = self.entries() if live is None else live
-            self._emitters = (key, self._emitters_of([entry for entry in held if not entry.dynamic], threshold))
+        held = self._emitters.get(max_parts)
+        if held is None or held[0] != key:
+            entries = self.entries() if live is None else live
+            still = self._emitters_of([entry for entry in entries if not entry.dynamic], threshold, max_parts)
             # An entry starts or stops being one that moved lately with a new generation, so which they are is found once for the key.
-            self._movers = self.dynamic_entries() if live is None else [entry for entry in live if entry.dynamic]
-            self._moving_emitters = None
-        if self._moving_emitters is None or self._moving_emitters[0] != (self.placed, key):
-            self._moving_emitters = ((self.placed, key), self._emitters_of(self._movers, threshold))
-        return webgpuemitters.joined(self._emitters[1], self._moving_emitters[1])
+            movers = self.dynamic_entries() if live is None else [entry for entry in live if entry.dynamic]
+            held = self._emitters[max_parts] = [key, still, movers, None, None]
+        if held[3] != self.placed:
+            held[3], held[4] = self.placed, self._emitters_of(held[2], threshold, max_parts)
+        return webgpuemitters.joined(held[1], held[4])
 
-    def _emitters_of(self, entries: Sequence[Entry], threshold: float) -> Optional[webgpuemitters.Emitters]:
+    def _emitters_of(self, entries: Sequence[Entry], threshold: float, max_parts: int) -> Optional[webgpuemitters.Emitters]:
         if not entries:
             return None
         slots = np.fromiter((entry.slot for entry in entries), np.int64, len(entries))
         boxes = self._boxes[slots]
         return webgpuemitters.emitters_of(self._worlds[slots], boxes[:, :3], boxes[:, 3:], self._tails[slots, 4:7], threshold,
-                                          surfaces=self._surfaces[slots])
+                                          surfaces=self._surfaces[slots], max_parts=max_parts)
 
     def drop(self, shape: Any) -> None:
         """Let go of ``shape``."""

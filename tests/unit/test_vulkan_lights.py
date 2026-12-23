@@ -211,7 +211,7 @@ class TestEmissiveLights:
     def test_the_light_comes_from_the_shape_whether_or_not_the_store_holds_it(self, monkeypatch, stored):
         if not stored:
             monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
-        view = planned_lights(scenes.neon_street(), emissiveLights=True)
+        view = planned_lights(scenes.neon_street(), emissiveLights=True, shadows=False)
         assert view.count == webgpu_emitters_parts()
 
     def test_a_strip_gets_a_light_for_each_part_of_its_length(self):
@@ -221,7 +221,7 @@ class TestEmissiveLights:
 
     def test_a_box_between_the_neon_and_the_floor_shadows_it_where_shadows_are_traced(self):
         shadowed = mean_of(scenes.neon_street(), 16, size=(128, 96), emissiveLights=True, rayTracedShadows=True)
-        open_ = mean_of(scenes.neon_street(), 16, size=(128, 96), emissiveLights=True)
+        open_ = mean_of(scenes.neon_street(), 16, size=(128, 96), emissiveLights=True, shadows=False)
         behind_box = (slice(int(96 * 0.62), int(96 * 0.72)), slice(int(128 * 0.22), int(128 * 0.34)))
         assert shadowed[behind_box].mean() < 0.8 * open_[behind_box].mean()
 
@@ -241,8 +241,8 @@ class TestEmissiveLights:
         look = scenes.neon_appearance((0.1, 1.0, 0.2), 6.0)
         boxes = [Transform(translation=(x, 1.0, 1.0), children=[Shape(geometry=Box(size=(0.5, 0.5, 0.5)), appearance=look)])
                  for x in (-3.0, -1.5, 0.0, 1.5, 3.0)]
-        base = planned_lights(scenes.neon_street(), emissiveLights=True).count
-        assert planned_lights([*scenes.neon_street(), *boxes], emissiveLights=True).count == base + 5
+        base = planned_lights(scenes.neon_street(), emissiveLights=True, shadows=False).count
+        assert planned_lights([*scenes.neon_street(), *boxes], emissiveLights=True, shadows=False).count == base + 5
 
     def test_distant_lamps_that_are_close_together_are_one_light_where_the_definition_asks(self):
         look = scenes.neon_appearance((0.1, 1.0, 0.2), 6.0)
@@ -278,8 +278,8 @@ class TestEmissiveLights:
         children = scenes.neon_street()
         children.append(Transform(translation=(3.0, 1.0, 0.0), children=[
             Shape(geometry=Sphere(radius=0.3), appearance=scenes.neon_appearance((0.1, 1.0, 0.2), 6.0))]))
-        with_sphere = planned_lights(children, emissiveLights=True).count
-        assert with_sphere == planned_lights(scenes.neon_street(), emissiveLights=True).count + 1
+        with_sphere = planned_lights(children, emissiveLights=True, shadows=False).count
+        assert with_sphere == planned_lights(scenes.neon_street(), emissiveLights=True, shadows=False).count + 1
 
 
 def webgpu_emitters_parts():

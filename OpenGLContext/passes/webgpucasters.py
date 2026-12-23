@@ -60,7 +60,7 @@ class CasterColumns:
     caster's range of the palette plus one (0 for a caster that is not posed).
     """
 
-    __slots__ = ('batches', 'boxes', 'edges', 'joints', 'resolved', 'singles', 'template_of', 'templates', 'tails', 'worlds')
+    __slots__ = ('batches', 'boxes', 'clear', 'edges', 'joints', 'resolved', 'singles', 'template_of', 'templates', 'tails', 'worlds')
 
     def __init__(self, templates: Sequence[Any], template_of: np.ndarray, worlds: np.ndarray, boxes: np.ndarray, tails: np.ndarray,
                  batches: Sequence[Batch] = (), joints: Optional[np.ndarray] = None) -> None:
@@ -83,6 +83,8 @@ class CasterColumns:
             raise ValueError('every row is a single or in a batch')
         #: Where the batches' rows begin and end, which a map's visible rows are divided by.
         self.edges = np.array([self.singles, *(batch.stop for batch in self.batches)], dtype=np.int64)
+        #: Whether each row's caster lets light through, which a lamp's maps leave out.
+        self.clear = np.zeros(len(self.worlds), dtype=bool)
         #: What the pass made of the templates for the state it last drew in, which it keeps here while that state holds.
         self.resolved: Any = None
 
@@ -127,14 +129,23 @@ class CasterColumns:
     def __len__(self) -> int:
         return len(self.worlds)
 
-    def seen(self, view: Any, projection: Any, stride: int) -> Optional[Seen]:
+    def at_place(self, world: np.ndarray, corners: np.ndarray, within: float) -> np.ndarray:
+        """Which rows are placed by ``world`` and have the box with the ``(8, 3)`` ``corners``, each to ``within``: the shape a lamp is made from."""
+        same = (np.all(np.isclose(self.boxes.min(axis=1), corners.min(axis=0), rtol=0.0, atol=within), axis=1)
+                & np.all(np.isclose(self.boxes.max(axis=1), corners.max(axis=0), rtol=0.0, atol=within), axis=1))
+        if same.any():
+            same &= np.all(np.isclose(self.worlds, world, rtol=0.0, atol=within), axis=(1, 2))
+        return np.asarray(same)
+
+    def seen(self, view: Any, projection: Any, stride: int, leave: Optional[np.ndarray] = None) -> Optional[Seen]:
         """The casters whose boxes are in the frustum of ``view`` and ``projection`` (both row-vector): each single's object block of ``stride`` bytes, and each batch's records.
 
-        A single's block is its model-view in the light's view and the tail it keeps.  None where the map sees none.
+        A single's block is its model-view in the light's view and the tail it keeps.  The rows ``leave`` marks are not drawn.  None where the map sees none.
         """
         if not len(self.worlds):
             return None
-        rows = np.flatnonzero(webgpushadow.inside_frustum(self.boxes, view, projection))
+        inside = webgpushadow.inside_frustum(self.boxes, view, projection)
+        rows = np.flatnonzero(inside if leave is None else inside & ~leave)
         if not len(rows):
             return None
         matrices = np.matmul(self.worlds[rows], np.asarray(view, dtype=np.float64)).astype(np.float32)
