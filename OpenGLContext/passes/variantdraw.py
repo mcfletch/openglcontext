@@ -83,7 +83,20 @@ class VariantSelection:
             found = self._by_needs[needs] = self.shader.variant_for(needs | self._frame)
             if found not in self.used:
                 self.used.append(found)
+                if self._begun:
+                    self._prepare_late(found)
         return found
+
+    def _prepare_late(self, variant: Any) -> None:
+        """Give ``variant``, first asked for after :meth:`begin`, the frame's state
+
+        It holds what was last drawn with it, which may be a zone's capture or an earlier frame. The copy of the
+        full program's values includes what that program's last draw was handed, so the memos are stale.
+        """
+        if variant is self.shader.base_variant:
+            return
+        self.shader.prepare_variants((variant,))
+        self._saved[variant] = tuple(STALE_MEMOS[name] for name in PASS_MEMOS)
 
     def variant_for_needs(self, needs: frozenset[str]) -> Any:
         """The variant a draw needing the parts ``needs`` is made with"""

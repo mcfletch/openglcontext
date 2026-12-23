@@ -816,7 +816,7 @@ class _BuildBudget:
         """The seconds the frame may wait for a shape's pictures and triangles: all it takes for the first static it makes of a kind, so that
         a frame makes progress, and what is left of its slice after."""
         part = 1 if remake else 0
-        if self.built[part] < 1:
+        if self.built[part] < 1 or math.isinf(self.seconds):
             return None
         return max(0.0, self.seconds * (0.5 if remake else 1.0) - self.spent[part])
 
@@ -5972,7 +5972,7 @@ class WebGPUPass:
 
     def plan_mirror_view(self, context: Any, scene: Any, walked: Any, draw: Any, plan: Any, planner: Any, atlas: webgpumirrors.Atlas,
                          window: tuple[int, int], records: list[tuple], mirrors_in: Any) -> '_Planned':
-        """The plan of one mirror view: the opaque shapes in its camera's view, without the background, drawn as linear HDR into its tile of the atlas.
+        """The plan of one mirror view: the opaque shapes in its camera's view, drawn as linear HDR into its tile of the atlas.
 
         The mirror's own surface is left out, and so is a mirror in the view whose reflection for it is drawn this frame for the first
         time (the view is drawn again the next frame, when that reflection is there to read).
@@ -5999,8 +5999,7 @@ class WebGPUPass:
                                      shadows=False, reads_shadows=False)
         finally:
             self._cull = None
-        # The background is left out: a texel nothing covers is filled from the environment probe by the surface that reads it, as on desktop GL.
-        made.steps = [_Step('colour', [d for d in made.draws if not (d.blended or d.glass or d.background)])]
+        made.steps = [_Step('colour', webgpumirrors.view_draws(made.draws, self._zones.own_probes))]
         made.hdr = True
         made.tile = tuple(int(v) for v in draw.tile.rect)  # type: ignore[assignment]  # four ints
         made.capture = (None, atlas, None)

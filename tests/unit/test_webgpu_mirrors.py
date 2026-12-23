@@ -113,6 +113,30 @@ def drawn(children, count=3, **definition):
 
 
 @pytest.mark.usefixtures('webgpu_is_available')
+class TestWhatAMirrorViewDraws:
+    """A surface reads the environment probe where its mirror view covers nothing."""
+
+    class Draw:
+        def __init__(self, background=False, blended=False, glass=False):
+            self.background, self.blended, self.glass = background, blended, glass
+
+    def test_the_background_is_left_to_the_probe_where_the_probe_is_the_sky(self):
+        sky, wall, pane = self.Draw(background=True), self.Draw(), self.Draw(glass=True)
+        assert webgpumirrors.view_draws([sky, wall, pane, self.Draw(blended=True)], own_probes=False) == [wall]
+
+    def test_the_background_is_drawn_where_a_zone_lights_from_a_probe_of_its_own(self):
+        """Indoors the probe is the room's, and a view out of a door shows the sky."""
+        sky, wall = self.Draw(background=True), self.Draw()
+        assert webgpumirrors.view_draws([sky, wall, self.Draw(glass=True)], own_probes=True) == [sky, wall]
+
+    @pytest.mark.parametrize('setting, own', [({'intensity': 0.2}, False), ({'capture': True}, True),
+                                              ({'light': basenodes.ImageBasedLight()}, True)])
+    def test_a_zone_that_captures_or_ships_a_probe_has_one_of_its_own(self, setting, own):
+        frame = webgpuzones.FrameZones()
+        frame.environment = placed_zones([(basenodes.Zone(size=(4, 4, 4), settings=[basenodes.ZoneEnvironment(**setting)]), np.identity(4))])
+        assert frame.own_probes is own
+
+
 class TestOnTheDevice:
     def test_a_scene_with_no_mirror_has_no_atlas_and_no_state_of_a_mirror(self):
         pass_, _image, atlas, found = drawn(scenes.room())
