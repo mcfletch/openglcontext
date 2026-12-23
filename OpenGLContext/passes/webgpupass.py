@@ -60,6 +60,7 @@ import math
 import sys
 from types import SimpleNamespace
 import functools
+import dataclasses
 import itertools
 import hashlib
 import struct
@@ -99,7 +100,7 @@ from OpenGLContext.passes import fogvolume, quality
 from OpenGLContext.passes import priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpustore, webgpuwatch, webgpuwater
 from OpenGLContext.scenegraph.particleswarm import swarms_of
 from OpenGLContext.passes.renderstats import RenderStats
-from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, rayproxy, texturemapping
+from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, rayproxy, rendermodes, texturemapping
 from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers
 from OpenGLContext.scenegraph.textureprojector import projector_matrix
 from OpenGLContext.scenegraph.physicalmaterial import two_sided
@@ -592,6 +593,9 @@ class _Draw:
     weighted = False
     #: Whether the draw samples the depth buffer, so that it is drawn in a pass that holds the depth read-only (a volume's ray march).
     reads_depth = False
+    #: The (blending, depth state) of the appearance's BlendMode and DepthMode (``rendermodes.device_modes``), which the colour pass draws
+    #: with; None for a draw of an appearance that has neither.
+    modes: Any = None
     #: The path of the shape, set where the frame has pointer events; whether a pick can find it; and whether the
     #: draw is one into the pick target.
     path: Any = None
@@ -1033,6 +1037,8 @@ class _Static:
         self.cull = 'none'
         self.front_face = 'ccw'
         self.blended = False
+        #: As :attr:`_Draw.modes`.
+        self.modes: Any = None
         self.glass = False
         self.weighted = False
         #: The draw of the back faces with the appearance's back material, where it has one and the geometry is not solid.
@@ -1605,6 +1611,25 @@ def _over_prepass(draws: list[_Draw]) -> list[_Draw]:
     """
     held = reversed([each for each in draws if each.prepassed])
     return [next(held) if each.prepassed else each for each in draws]
+
+
+def _moded_state(state: PipelineState, blend: Optional[BlendState], depth: Optional[DepthState]) -> PipelineState:
+    """``state`` with the blending of a BlendMode and the depth state of a DepthMode, each None where the appearance has none.
+
+    A polygon offset is of polygons, so a line's or a point's depth state is taken without it, on a whole number of steps.
+    """
+    if blend is not None:
+        state = state.but(blend=blend)
+    if depth is not None:
+        polygons = state.topology is PrimitiveTopology.TRIANGLE_LIST
+        state = state.but(depth=dataclasses.replace(
+            depth, bias=round(depth.bias) if polygons else 0, slope_bias=depth.slope_bias if polygons else 0.0))
+    return state
+
+
+def _has_modes(draw: '_Draw') -> bool:
+    """Whether ``draw`` has a blending or depth state of its own."""
+    return draw.modes is not None
 
 
 def _origin_depth(draw: _Draw) -> float:
@@ -3453,6 +3478,8 @@ class WebGPUPass:
         stored, stored_runs = self._stored, self._stored_runs
         planned_stored_casters = self.stored_casters(stored)
         opaque = crowd_draws + self.collapse(device, opaque, crowd_used + len(stored)) + stored_runs
+        # A shape with a BlendMode or DepthMode is drawn after the rest, as the GL pass orders them.
+        opaque.sort(key=_has_modes)
         if not self._node_shapes:
             self._swarm_hold.clear()
         node_frame = None if not self._node_shapes else webgpunodes.NodeFrame(
@@ -5367,6 +5394,7 @@ class WebGPUPass:
                      mapping=static.mapping, extras=static.extras)
         made.token = static.token
         made.tail = tail
+        made.modes = static.modes
         made.square_tail = static.square_tail
         made.model_view = model_view
         made.shadow_only = static.shadow_only
@@ -6145,6 +6173,8 @@ class WebGPUPass:
                      kind='mesh', mapping=head.mapping, extras=head.extras)
         draw.instanced, draw.instances = True, count
         draw.token = head.token
+        draw.modes = head.modes
+        draw.blended = head.blended
         draw.scatters = head.scatters
         draw.skin = head.skin
         draw.features = functools.reduce(operator.or_, (member.features for member in members), 0)
@@ -6366,7 +6396,24 @@ class WebGPUPass:
         # are in one pose, so they group.
         static.group_key = None if routed.glass or sides or static.wave is not None else (
             static.mesh, static.resources, static.mapping, static.extras, static.cull, static.front_face)
+        self.with_modes(static, appearance, shape)
         return static
+
+    def with_modes(self, static: _Static, appearance: Any, shape: Any) -> None:
+        """Give ``static`` the blending and depth state of ``appearance``'s BlendMode and DepthMode.
+
+        A BlendMode makes the shape blended.  A shape with either is drawn by itself; one that stands for placements keeps them
+        as the one instanced draw of its own.
+        """
+        static.modes = rendermodes.device_modes(appearance)
+        if static.modes is None:
+            return
+        static.blended = static.blended or static.modes[0] is not None
+        if not hasattr(shape, 'instancePlacements'):
+            static.group_key = None
+        depth = getattr(appearance, 'depthMode', None)
+        if depth and rendermodes.depth_state(depth).near_far != (0.0, 1.0):
+            self.note('modes:depthRange', 'DepthMode.depthRange is not drawn on WebGPU or Vulkan')
 
     def transmission_mode(self) -> str:
         """How transmissive draws are drawn: ``full``, ``blend`` or ``off``, as :func:`~OpenGLContext.passes.transmission.resolve_mode` chooses for the definition's ``transmission``.
@@ -6683,6 +6730,7 @@ class WebGPUPass:
             static.tail = webgpuscene.object_tail(factors, 1.0, False, False)
         else:
             static.tail = webgpuscene.point_tail(webgpuscene.point_size_of(geometry, getattr(shape.drawnAppearance, 'pointProperties', None)))
+        self.with_modes(static, shape.drawnAppearance, shape)
         return static
 
     def mesh_stream_static(self, device: Device, shape: Any) -> Optional[_Static]:
@@ -6910,7 +6958,8 @@ class WebGPUPass:
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
                self._traced, self._weighing, self._prepassing, self._over_prepass and draw.prepassed and (1 + (self._masking and self.traced_past_mask)), self._sighting, draw.tabled,
                (self._depth_only or self._moving) and draw.discards, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer,
-               self._weathered, self._selecting and draw.prepassed and (1 + self._select_nearest), omitted, self._mapped, self._back_facing)
+               self._weathered, self._selecting and draw.prepassed and (1 + self._select_nearest), omitted, self._mapped, self._back_facing,
+               draw.modes)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -7098,6 +7147,10 @@ class WebGPUPass:
                 state = PipelineState(
                     topology=topology, cull=CullMode.FRONT, front_face=state.front_face,
                     depth=DepthState(write=True, compare=CompareFunction.LESS))
+            if draw.modes is not None and not (
+                    draw.kind in ('shadow', 'background', 'face', 'panorama') or draw.pick or draw.weighted or self._gbuffering
+                    or self._moving or self._depth_only or self._sighting or self._scattering or self._back_facing):
+                state = _moded_state(state, *draw.modes)
             self._pipelines[key] = device.create_pipeline(pipelines.description(
                 state, program=self.lit_program(device, entries[0], entries[1], draw.tabled),
                 vertex_layouts=layouts, bind_groups=tuple(lit_groups(group, self._layers_bound) for group in groups), color_format=color, depth_format=depth_format,
@@ -7483,7 +7536,8 @@ class WebGPUPass:
 
         The colour pass tests ``LESS_EQUAL`` against this depth, and writes the G-buffer as it shades (:meth:`encode_lit_gbuffer`).
         """
-        meshes = [each for each in plan.gbuffer_draws if each.kind == 'mesh']
+        # A DepthMode says what its shape writes and tests, which a prepass would not.
+        meshes = [each for each in plan.gbuffer_draws if each.kind == 'mesh' and each.modes is None]
         normals = None
         if self._traced:
             if self._shadow_mask is None:

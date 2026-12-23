@@ -18,7 +18,7 @@ from OpenGLContext.render import immediate
 from OpenGLContext.render import state as render_state
 import contextlib
 from collections.abc import Callable, Iterator
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Optional
 
 from OpenGLContext.render.device import BlendFactor, BlendOperation, CompareFunction
 from OpenGLContext.render.device import BlendState as PipelineBlend
@@ -133,6 +133,35 @@ def mode_memo() -> "Callable[[Any], bool]":
         return found
 
     return moded
+
+
+def pipeline_blend(mode: Any) -> PipelineBlend:
+    """The blending a pipeline draws with for a BlendMode node"""
+    found = blend_state(mode)
+    return PipelineBlend(
+        found.source_color, found.destination_color, found.color_equation,
+        found.source_alpha, found.destination_alpha, found.alpha_equation, constant=found.color)
+
+
+def pipeline_depth(mode: Any) -> PipelineDepth:
+    """The depth state a pipeline draws with for a DepthMode node
+
+    A switched-off depth test writes no depth and takes no polygon offset.  The depth range is
+    not part of it (:func:`depth_state` reads it).
+    """
+    state = depth_state(mode)
+    if not state.test:
+        return PipelineDepth(False, CompareFunction.ALWAYS)
+    factor, units = state.offset
+    return PipelineDepth(state.write, state.comparison, units, factor)
+
+
+def device_modes(appearance: Any) -> "Optional[tuple[Optional[PipelineBlend], Optional[PipelineDepth]]]":
+    """The (blending, depth state) `appearance`'s modes draw a pipeline with, None where it has neither"""
+    blend, depth = modes_of(appearance)
+    if blend is None and depth is None:
+        return None
+    return (None if blend is None else pipeline_blend(blend), None if depth is None else pipeline_depth(depth))
 
 
 @contextlib.contextmanager

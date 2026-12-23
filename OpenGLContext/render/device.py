@@ -874,6 +874,8 @@ class BlendState:
     alpha_source: BlendFactor = BlendFactor.ONE
     alpha_destination: BlendFactor = BlendFactor.ONE_MINUS_SRC_ALPHA
     alpha_operation: BlendOperation = BlendOperation.ADD
+    #: The blend colour the ``CONSTANT`` factors read, None where no factor reads one.
+    constant: Optional[tuple[float, float, float, float]] = None
 
     @classmethod
     def alpha_over(cls) -> BlendState:

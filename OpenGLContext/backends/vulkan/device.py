@@ -981,7 +981,8 @@ class VulkanDevice(Device):
                 depthTestEnable=depth is not None, depthWriteEnable=depth is not None and depth.write,
                 depthCompareOp=formats.COMPARE[depth.compare] if depth is not None else vk.VK_COMPARE_OP_ALWAYS),
             pColorBlendState=vk.VkPipelineColorBlendStateCreateInfo(
-                pAttachments=[blend] * len(description.color_formats)),
+                pAttachments=[blend] * len(description.color_formats),
+                blendConstants=list(description.blend.constant or (0.0,) * 4) if description.blend is not None else [0.0] * 4),
             # The shading rate is the pass's to set (set_shading_rate), so a change of it makes no pipeline.
             pDynamicState=vk.VkPipelineDynamicStateCreateInfo(
                 pDynamicStates=[vk.VK_DYNAMIC_STATE_VIEWPORT, vk.VK_DYNAMIC_STATE_SCISSOR]

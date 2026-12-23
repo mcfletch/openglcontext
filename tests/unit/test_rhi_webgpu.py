@@ -1053,8 +1053,15 @@ class TestSeveralTargets:
         assert got[0] == pytest.approx(0.75), 'the colour adds'
         assert got[3] == pytest.approx(0.5), 'the alpha takes the larger of the source and what is there'
 
-    def test_a_blend_factor_webgpu_has_no_name_for_is_unavailable(self, device):
-        blend = BlendState.same(BlendFactor.CONSTANT_ALPHA, BlendFactor.ZERO)
+    def test_a_factor_of_the_blend_colours_alpha_is_drawn_with_that_alpha(self, device):
+        first, second = self.targets(device)
+        blend = BlendState(BlendFactor.CONSTANT_ALPHA, BlendFactor.ZERO, constant=(0.9, 0.9, 0.9, 0.5))
+        self.draw(device, self.pipeline(device, blend), first, second, [(1.0, 0.0, 0.0, 1.0), (1.0, 0.0, 0.0, 1.0)],
+                  clear=(0.0, 0.0, 0.0, 0.0))
+        assert device.read_texture(first)[2, 2][0] == pytest.approx(0.5, abs=0.01)
+
+    def test_colour_factors_of_the_blend_colour_and_of_its_alpha_together_are_unavailable(self, device):
+        blend = BlendState(BlendFactor.CONSTANT_ALPHA, BlendFactor.CONSTANT_COLOR)
         with pytest.raises(DeviceUnavailable, match='constant-alpha'):
             self.pipeline(device, blend)
 

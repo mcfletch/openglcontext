@@ -21,7 +21,7 @@ import numpy as np
 
 from OpenGLContext import renderoptions
 from OpenGLContext.render.device import (
-    BindGroup, BindingKind, BindingLayout, BlendFactor, Buffer, BufferBinding, BufferUsage, CompareFunction,
+    BindGroup, BindingKind, BindingLayout, BlendFactor, BlendState, Buffer, BufferBinding, BufferUsage, CompareFunction,
     ComputePassEncoder, ComputePipelineDescription, DepthState, Device, DeviceClosed, DeviceUnavailable, Frame,
     GpuTimer, IndexFormat, Pipeline, PipelineDescription, PrimitiveTopology, Program, Readback, RenderPassEncoder,
     Sampler, SamplerBinding, ShaderStage, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
@@ -38,8 +38,9 @@ ADAPTER_VARIABLE = 'OPENGLCONTEXT_WEBGPU_ADAPTER'
 _WRAP = {'repeat': 'repeat', 'clamp': 'clamp-to-edge', 'mirror': 'mirror-repeat'}
 #: The spellings of an environment variable that mean no.
 _OFF = ('', '0', 'false', 'no', 'off')
-#: The blend factors of the interface that WebGPU has no name for: the constant's alpha is not a separate value there.
-_NO_FACTOR = (BlendFactor.CONSTANT_ALPHA, BlendFactor.ONE_MINUS_CONSTANT_ALPHA)
+#: The factors WebGPU has no name for, each with the one that reads the same number where the blend colour is its alpha four times.
+_CONSTANT_ALPHA = {BlendFactor.CONSTANT_ALPHA: BlendFactor.CONSTANT_COLOR,
+                   BlendFactor.ONE_MINUS_CONSTANT_ALPHA: BlendFactor.ONE_MINUS_CONSTANT_COLOR}
 #: What a slot of each kind of binding is in a bind group layout: wgpu's key for the entry and its description.
 _BINDING_ENTRY: dict[BindingKind, tuple[str, dict[str, Any]]] = {
     BindingKind.UNIFORM: ('buffer', {'type': 'uniform'}),
@@ -347,8 +348,11 @@ class _Texture(Texture):
 
 
 class _Pipeline(Pipeline):
-    def __init__(self, wgpu_pipeline: Any, layouts: list[Any], views: list[dict[int, Optional[str]]]) -> None:
+    def __init__(self, wgpu_pipeline: Any, layouts: list[Any], views: list[dict[int, Optional[str]]],
+                 constant: Optional[tuple[float, float, float, float]] = None) -> None:
         self.wgpu = wgpu_pipeline
+        #: The blend colour a render pass is given with the pipeline, None where no factor of it reads one.
+        self.constant = constant
         self.layouts = layouts
         #: For each group, the view dimension each of its texture slots reads, and None for a slot that is not a texture.
         self.views = views
@@ -377,6 +381,8 @@ class _RenderPass(RenderPassEncoder):
     def set_pipeline(self, pipeline: Pipeline) -> None:
         assert isinstance(pipeline, _Pipeline)
         self._pass.set_pipeline(pipeline.wgpu)
+        if pipeline.constant is not None:
+            self._pass.set_blend_constant(pipeline.constant)
 
     def set_area(self, x: int, y: int, width: int, height: int) -> None:
         self.set_viewport(x, y, width, height)
@@ -415,6 +421,23 @@ class _RenderPass(RenderPassEncoder):
             self._pass.draw_indexed_indirect(buffer.wgpu, offset)
         else:
             self._pass.draw_indirect(buffer.wgpu, offset)
+
+
+def _blend_factors(blend: BlendState) -> tuple[list[str], Optional[tuple[float, float, float, float]]]:
+    """WebGPU's names for the colour source and destination and the alpha source and destination of ``blend``, and the blend colour.
+
+    A colour factor that reads the blend colour's alpha is named as one that reads its colour, the blend colour being the
+    alpha four times; a state whose colour factors read both cannot be drawn.
+    """
+    factors = (blend.source, blend.destination, blend.alpha_source, blend.alpha_destination)
+    constant = blend.constant
+    colour = factors[:2]
+    if any(factor in _CONSTANT_ALPHA for factor in colour):
+        if any(factor in _CONSTANT_ALPHA.values() for factor in colour):
+            raise DeviceUnavailable('WebGPU has no constant-alpha blend factor beside a constant-colour one')
+        if constant is not None:
+            constant = (constant[3],) * 4
+    return [_CONSTANT_ALPHA.get(factor, factor).value for factor in factors], constant
 
 
 def _dtype_of(format: TextureFormat) -> Any:
@@ -1075,17 +1098,14 @@ class WebGPUDevice(Device):
             for vertex_layout in description.vertex_layouts
         ]
         targets: list[dict[str, Any]] = [{'format': name.value} for name in description.color_formats]
+        constant = None
         if description.blend is not None:
             blend = description.blend
-            for factor in (blend.source, blend.destination, blend.alpha_source, blend.alpha_destination):
-                if factor in _NO_FACTOR:
-                    raise DeviceUnavailable('WebGPU has no %s blend factor' % (factor.value,))
+            names, constant = _blend_factors(blend)
             for target in targets:
                 target['blend'] = {
-                    'color': {'src_factor': blend.source.value, 'dst_factor': blend.destination.value,
-                              'operation': blend.operation.value},
-                    'alpha': {'src_factor': blend.alpha_source.value, 'dst_factor': blend.alpha_destination.value,
-                              'operation': blend.alpha_operation.value},
+                    'color': {'src_factor': names[0], 'dst_factor': names[1], 'operation': blend.operation.value},
+                    'alpha': {'src_factor': names[2], 'dst_factor': names[3], 'operation': blend.alpha_operation.value},
                 }
         depth_stencil = None
         if description.depth_format is not None:
@@ -1117,7 +1137,7 @@ class WebGPUDevice(Device):
             multisample={'count': 1},
             fragment=fragment,
         )
-        return _Pipeline(pipeline, group_layouts, _views_of(description.bind_groups))
+        return _Pipeline(pipeline, group_layouts, _views_of(description.bind_groups), constant)
 
     def create_bind_group(self, pipeline: Pipeline, index: int, entries: Sequence[Any]) -> BindGroup:
         self._alive()

@@ -353,6 +353,16 @@ itself, not in an instanced group, and after the opaque shapes without one,
 so its depth test is made against them
 (:mod:`~OpenGLContext.scenegraph.rendermodes`).
 
+Both modes are drawn by every graphics API, with these limits on the
+``webgpu`` and ``vulkan`` APIs:
+
+- ``depthRange`` is not applied, and a document that sets one is noted in the log;
+- ``polygonOffset``'s units are rounded to a whole number of depth steps, and
+  it offsets triangles, not lines or points;
+- on ``webgpu``, a ``BlendMode`` whose colour factors name both
+  ``CONSTANT_COLOR`` and ``CONSTANT_ALPHA`` (or their ``ONE_MINUS_`` forms)
+  cannot be drawn.
+
 X_ITE's ``InstancedShape`` draws its shape at every place its
 ``translations``, ``rotations``, ``scales``, ``scaleOrientations`` and
 ``centers`` give, in one instanced draw (:doc:`instancing`).
