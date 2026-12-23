@@ -20,6 +20,7 @@ from typing import Any, Iterator, Optional
 import numpy as np
 
 from OpenGLContext import renderoptions
+from OpenGLContext.renderapi.webgpu import glbackend
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, BlendFactor, BlendState, Buffer, BufferBinding, BufferUsage, CompareFunction,
     ComputePassEncoder, ComputePipelineDescription, DepthState, Device, DeviceClosed, DeviceUnavailable, Frame,
@@ -98,7 +99,7 @@ _BACKEND_NAMES = {
     'd3d12': ('D3D12',), 'dx12': ('D3D12',), 'direct3d12': ('D3D12',),
     'opengl': ('OpenGL', 'OpenGLES'), 'gl': ('OpenGL', 'OpenGLES'), 'gles': ('OpenGL', 'OpenGLES'),
 }
-_GL_BACKENDS = ('OpenGL', 'OpenGLES')
+_GL_BACKENDS = glbackend.GL_BACKENDS
 #: Parts of the device name wgpu's OpenGL backend reports for a software rasteriser, which its adapter type does not say.
 _GL_SOFTWARE_NAMES = ('llvmpipe', 'softpipe', 'swrast', 'software')
 _HARDWARE_KINDS = ('DiscreteGPU', 'IntegratedGPU')
@@ -882,10 +883,14 @@ class WebGPUDevice(Device):
         """
         wgpu = _wgpu()
         try:
-            adapters = wgpu.gpu.enumerate_adapters_sync()
+            adapters = glbackend.enumerate_adapters(wgpu)
         except Exception as err:  # noqa: BLE001 wgpu raises its own errors for a missing loader or driver
             raise DeviceUnavailable('wgpu found no adapters: %s' % (err,)) from err
         adapter = choose_adapter(adapters, prefer, environ)
+        if _info(adapter, 'backend_type') in _GL_BACKENDS and glbackend.glx_is_current():
+            raise DeviceUnavailable(
+                "wgpu's OpenGL backend cannot run on a thread with a GLX context current, and %s is its adapter; "
+                'install a Vulkan driver, or make the device with no GLX context current' % (_info(adapter, 'device'),))
         if canvas is not None:
             from OpenGLContext.renderapi.webgpu.presentable import require_presentable
             require_presentable(adapter, adapters, canvas)
