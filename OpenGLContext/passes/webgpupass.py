@@ -56,6 +56,8 @@ from __future__ import annotations
 
 import contextlib
 import time
+import math
+import sys
 from types import SimpleNamespace
 import functools
 import itertools
@@ -4968,10 +4970,16 @@ class WebGPUPass:
         return draws
 
     def build_budget(self, loading: bool) -> '_BuildBudget':
-        """What a view of this frame may spend making statics, which its views share."""
+        """What a view of this frame may spend making statics, which its views share.
+
+        A captured run (``Context.renderingForCapture``) reads back the frame it counted to, so each of its frames makes every static it
+        is asked for, as desktop GL does.
+        """
         if self._frame_budget is not None and self._frame_budget[0] == self._frames:
             return self._frame_budget[1].another_view()
-        if loading:
+        if getattr(self.context, 'renderingForCapture', False):
+            budget = _BuildBudget(math.inf, sys.maxsize)
+        elif loading:
             budget = _BuildBudget(self._loading_pace.seconds(time.perf_counter()), LOADING_FREE)
         else:
             budget = _budget_of_a_frame(self._frames, len(self._store), self._rays_behind == self._frames - 1)
