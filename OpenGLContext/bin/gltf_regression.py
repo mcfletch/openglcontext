@@ -669,7 +669,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error('--rays draws on Vulkan; it cannot be drawn with --api %s' % args.api)
     if getattr(args, 'bless', None) is not None and args.api in ('gles', 'webgpu'):
         parser.error('%s is compared with desktop GL\'s baselines; bless those with --api gl' % args.api)
-    if args.rays and getattr(args, 'bless', None) is None:
+    if args.rays and getattr(args, 'bless', None) is None and not args.report_only:
         from OpenGLContext.testing import glcontext
         reason = glcontext.vulkan_unavailable(ray_tracing=True)
         if reason:

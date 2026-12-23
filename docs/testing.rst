@@ -894,6 +894,7 @@ blesses only renders whose JSON records ``"rays": true``, and a raster
 ``--bless`` leaves them. The suite compares each such view in
 ``test_ray_traced_view_matches_baseline``, and holds it to the Vulkan
 tolerances and waivers.
+A run that draws stops with the reason on a device that traces no rays.
 
 The roster's rendering research scenes (``Research*``) are members of the
 ``openglcontext/gltf-research-scenes`` content pack, a 1.3 GB release of 31
