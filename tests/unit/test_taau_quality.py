@@ -10,6 +10,7 @@ import pytest
 from numpy.lib.stride_tricks import sliding_window_view
 from PIL import Image
 
+from OpenGLContext.render import api as render_api
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -117,6 +118,8 @@ class TestAStillSlantedEdge:
 
 @pytest.fixture(scope='module')
 def texture_figures():
+    if render_api.default_api() == 'gles':
+        pytest.skip('OpenGL ES has no texture LOD bias, which the resolve of a texture from half the size needs')
     truth = reference(checkered_floor())
     sharpened = drawn(checkered_floor(), SIZE, CONVERGED, **SCALED)
     unsharpened = drawn(checkered_floor(), SIZE, CONVERGED, textureLodBias=1.0, **SCALED)
