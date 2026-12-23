@@ -61,9 +61,11 @@ class TestWhichLightsCast:
         up_sun = (15.0, 15.0, 15.0)
         overhead = basenodes.Transform(translation=up_sun, children=[scenes.lit(basenodes.Sphere(radius=1.0))])
         plan, _view = planned([*floor_and_sphere(SUN()), overhead], cascades=3)
-        for layer in plan.layers:
-            clip = np.dot((*up_sun, 1.0), np.dot(layer.view, layer.projection))
-            assert clip[2] >= -1.0, 'cascade %d clips the caster at its near plane' % layer.cascade
+        clips = [np.dot((*up_sun, 1.0), np.dot(layer.view, layer.projection)) for layer in plan.layers]
+        # A caster casts into the cascades whose footprint it stands over, across the light.
+        over = [clip for clip in clips if np.abs(clip[:2]).max() <= 1.0]
+        assert over, 'the caster stands over no cascade'
+        assert all(clip[2] >= -1.0 for clip in over), 'a cascade clips the caster at its near plane: %r' % [clip[2] for clip in over]
 
     def test_the_cascades_never_pass_the_maximum(self):
         plan, _ = planned(floor_and_sphere(SUN()), cascades=9)
