@@ -273,8 +273,10 @@ jobs:
           "
 
       - name: Run the WebGPU tests
+        # A process per logical core: in one process the suite outlasts the
+        # job's time limit.
         run: >
-          xvfb-run -a python -m pytest -v -rs
+          xvfb-run -a python -m pytest -v -rs -n logical --dist loadgroup
           --junitxml=webgpu-junit.xml
           -m "not serial and not visual and not performance"
           tests/unit/test_rhi_webgpu.py tests/unit/test_webgpu_*.py
