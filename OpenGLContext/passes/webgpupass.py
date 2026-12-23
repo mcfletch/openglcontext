@@ -2104,6 +2104,8 @@ class WebGPUPass:
         #: The layer nodes with their emitters gathered into swarms, kept while none of the emitters was edited.
         self._swarm_hold = webgpuparticles.HeldSwarms(self._changes)
         self._settled: list[_Settled] = []
+        #: The walk of the scene and the shapes it has at more than one path (:meth:`find_shared`).
+        self._scene_shared: tuple[Optional[list], frozenset] = (None, frozenset())
         #: What the static store's shapes cast, as arrays: the token of the set of entries it was made for, and the arrays.
         self._stored_arrays: Optional[tuple[Any, Optional[tuple[np.ndarray, np.ndarray]]]] = None
         #: The world points and box of each shadow caster, kept while the caster stays where it is (:class:`~OpenGLContext.passes.webgpushadow.CasterRows`).
@@ -3061,6 +3063,7 @@ class WebGPUPass:
             # as the GL pass turns them before the generated textures.
             walked, bound = self.stage_stack(context, scene, walked, parts, window)
         self.upload_waiting_lights()
+        self.find_shared(walked.shapes)
         generated = self.plan_generated(context, scene, walked, parts)
         zone_captures = self.plan_zone_captures(context, scene, walked)
         probe_captures = self.plan_probe_captures(context, scene, walked)
@@ -4968,6 +4971,11 @@ class WebGPUPass:
         mapping = webgpuscene.mapping_bytes(texturemapping.IDENTITY)
         return _Draw(held[1], block, held[2], 'none', 'ccw', False, 0.0, kind='panorama', mapping=mapping)
 
+    def find_shared(self, shapes: list) -> None:
+        """Note which shapes of ``shapes``, the frame's walk of the scene, are at more than one path; kept while the list is the same."""
+        if self._scene_shared[0] is not shapes:
+            self._scene_shared = (shapes, _shared_shapes(shapes))
+
     def shape_draws(self, device: Device, shapes: list, camera: np.ndarray) -> list[_Draw]:
         """The draws of every shape of the frame.
 
@@ -5020,7 +5028,8 @@ class WebGPUPass:
             # A frame that changed a few shapes (a LOD node's level) asks those and keeps the entries of the rest; its other views (a mirror's) read the entries of its first.
             kept = next((found for each in self._settled if (found := each.patched(shapes, hidden, started, drawn)) is not None), None)
         # The store holds a shape in one place, so a shape at several paths (a mesh two nodes name) is drawn from its paths.
-        shared = settled.shared if settled is not None else _shared_shapes(shapes) if holding else frozenset()
+        # The paths are counted over the whole scene as well as this view's: a mirror or a face of a capture may see one of them alone.
+        shared = settled.shared if settled is not None else (_shared_shapes(shapes) | self._scene_shared[1]) if holding else frozenset()
         if kept is not None and kept.shared != shared:
             kept = None     # a shape has come to a second path, or is left at one: the whole walk finds the entries it has now
         asked: Optional[tuple[int, dict[Any, Any], list[Any]]]

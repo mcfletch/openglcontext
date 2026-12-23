@@ -2,13 +2,14 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import probegridbake, renderpass, scenegrid, shadowmath
+from OpenGLContext.passes import probegridbake, renderpass, scenegrid, shadowmath, webgpupass, webgpustore
 from OpenGLContext.scenegraph.basenodes import Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, Viewpoint
 from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
 from tests.unit.test_scene_probe_grid import _panel_room
+from tests.unit.test_webgpu_mesh_pool import triangle
 
 SIZE = (96, 96)
 
@@ -127,6 +128,29 @@ def test_the_sun_is_shadowed_all_round_a_probe_as_on_desktop_gl(api):
         return np.asarray(node.coefficients)
 
     np.testing.assert_allclose(captured_behind(api), captured_behind('gl'), rtol=0.1, atol=0.04)
+
+
+def test_a_shape_at_two_paths_is_captured_by_faces_that_see_one_of_them(api, monkeypatch):
+    """A mesh two nodes place is in view of one face of a capture at one path and of another face at the other,
+    and the static store holds it for each path whichever a face sees."""
+    monkeypatch.setattr(webgpupass, 'HOLD_EVERY', 1)
+    post = Shape(geometry=triangle(0.0, 0.0), appearance=Appearance(material=PhysicalMaterial(baseColor=(0.7, 0.7, 0.7))))
+    posts = [Transform(translation=(x, 0.4, z), children=[post]) for x, z in ((1.5, 0.0), (0.0, 1.5))]
+    node = LightProbeGrid(center=(0.0, 1.0, 0.0), size=(0.2, 0.2, 0.2), resolution=(2, 2, 2), probesPerFrame=4)
+    at_one_place = []
+    plain = webgpustore.StaticStore.hold
+
+    def holding(self, shape, *given, **named):
+        if shape is post and named.get('at') is None:
+            at_one_place.append(shape)
+        return plain(self, shape, *given, **named)
+
+    monkeypatch.setattr(webgpustore.StaticStore, 'hold', holding)
+    with scene_context([*coloured_room(), *posts, node], size=SIZE, api=api, ibl='off', bloom=False) as context:
+        settled_image(context)
+        assert context.framesToConverge() == 0
+    assert not at_one_place
+    assert np.asarray(node.coefficients)[:, 0].min() > 0.0
 
 
 def test_a_captures_cascades_reach_the_farthest_caster_from_any_of_its_points():
