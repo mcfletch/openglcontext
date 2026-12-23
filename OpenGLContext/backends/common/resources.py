@@ -167,14 +167,16 @@ class ResourceKit:
     as an argument (OpenGL ES's do; PyOpenGL's desktop calls work it out).  ``vbo_module`` is
     PyOpenGL's ``OpenGL.arrays.vbo``, whose buffer class :meth:`array_buffer` builds on.  ``copies_add_alpha``
     says whether a framebuffer copy may add the alpha a framebuffer has none of (desktop GL's may, OpenGL ES's
-    may not).  The name tables are resolved against ``api`` once, here.
+    may not).  ``tex_buffer`` attaches a buffer to a buffer texture where that is not ``api.glTexBuffer``.  The name tables are resolved against ``api`` once, here.
     """
 
     def __init__(self, api: Any, read_rgba: Callable[..., np.ndarray],
                  read_buffer: Callable[[int, int, int], bytes], fixed_function: bool = True,
                  explicit_image_size: bool = False, vbo_module: Any = None,
-                 api_error: type[Exception] = RuntimeError, copies_add_alpha: bool = True) -> None:
+                 api_error: type[Exception] = RuntimeError, copies_add_alpha: bool = True,
+                 tex_buffer: Optional[Callable[[int, int, int], Any]] = None) -> None:
         self.api = api
+        self._tex_buffer = tex_buffer
         self.copies_add_alpha = copies_add_alpha
         self.api_error = api_error
         self.vbo = vbo_module
@@ -235,6 +237,10 @@ class ResourceKit:
         self.unbind_vertex_array = functools.partial(api.glBindVertexArray, 0)
 
     # -- making
+
+    def tex_buffer(self, target: int, internalformat: int, buffer: int) -> None:
+        """Make the buffer texture bound at ``target`` the view of ``buffer`` in ``internalformat``."""
+        (self._tex_buffer or self.api.glTexBuffer)(target, internalformat, buffer)
 
     def array_buffer(self, data: Any, usage: BufferUsage = BufferUsage.VERTEX,
                      hint: BufferHint = BufferHint.STATIC) -> Any:
@@ -721,14 +727,13 @@ class Texture:
 
     def attach_buffer(self, buffer: Any, format: TextureFormat) -> None:
         """Make the texture the view of ``buffer`` that a shader reads as a texel buffer."""
-        api = self._kit.api
         self.bind()
         name = getattr(buffer, 'id', None)
         if name is None:
             buffer.bind()       # an array buffer makes its GL buffer here if it has not been made
             name = int(buffer)
             buffer.unbind()
-        api.glTexBuffer(self.target, self._kit.formats[format][0], name)
+        self._kit.tex_buffer(self.target, self._kit.formats[format][0], name)
         self.format = format
 
     def _pixels(self, texels: Any, channels: int) -> tuple[int, Any]:
