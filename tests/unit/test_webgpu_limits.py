@@ -184,7 +184,7 @@ class TestADeviceThatLacksWhatTheScenesAskFor:
         from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
         from OpenGLContext.testing.glcontext import webgpu_unavailable
 
-        reason = webgpu_unavailable()
+        reason = webgpu_unavailable('software:vulkan')
         if reason:
             pytest.skip(reason)
         real = WebGPUDevice.create.__func__
