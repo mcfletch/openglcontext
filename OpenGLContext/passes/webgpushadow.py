@@ -660,7 +660,7 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
         arrays = caster_arrays(casters, bounded)
     if arrays is None:
         return plan
-    occluders, boxes = arrays
+    occluders, casting = arrays
     planes_of = view_planes if callable(view_planes) else None
     planes_held: list[Any] = []
     camera_view = np.asarray(camera_view, dtype='d')
@@ -675,7 +675,7 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
         tmatrix = np.asarray(path.transformMatrix(), dtype='d')
         intensity = shadowmath.shadow_intensity(node)
         before = (len(plan.slots), len(plan.layers), len(plan.faces))
-        boxes, fitted = needed, occluders
+        boxes, fitted = casting if needed is None else needed, occluders
         if isinstance(node, (light_module.SpotLight, light_module.PointLight)):
             if planes_of is not None and not planes_held:
                 planes_held.append(planes_of())
@@ -717,7 +717,7 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
         elif isinstance(node, light_module.PointLight):
             _cube(plan, node, index, shadowmath.world_point(node.location, tmatrix), intensity, fitted, needed is not None,
                   before_planes.get((index, KIND_POINT)), previous)
-        if boxes is not None:
+        if needed is not None:
             _drop_empty(plan, before, boxes)
     return plan
 
