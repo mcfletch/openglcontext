@@ -103,8 +103,9 @@ Installing the package puts these commands on your path:
 ``oglc-terrain``
    Generates a streamed terrain world and lets you walk it: hills, a river
    canyon, a lake and snow-capped mountains, with gravity, collision with the
-   ground, distance-LOD conifers and a translucent water surface. ``--dem``
-   takes a real heightmap, and it also opens an existing 3D Tiles tileset. See
+   ground, fir and Noel pine from the forest art pack and a translucent water
+   surface. ``--dem`` takes a real heightmap, and it also opens an existing 3D
+   Tiles tileset. See
    :doc:`Streamed 3D Tiles <tiles3d>`.
 ``oglc-gltf-demo``
    Shows a gallery of the Khronos glTF sample models, each with its own

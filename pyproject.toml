@@ -201,6 +201,8 @@ OpenGLContext = [
     "py.typed",
     # The content packs the engine publishes: `oglc-view --pack` reads it.
     "packs.json",
+    # The forest art pack, for the trees `oglc-terrain` and the editor offer to fetch.
+    "forest-packs.json",
     # The node namespace is filled from the plugin registry as it loads, so its
     # names exist only at run time; `scripts/write_basenodes_stub.py` writes the
     # declarations and this ships them.

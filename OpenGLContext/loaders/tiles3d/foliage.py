@@ -1,9 +1,11 @@
-"""Procedurally-textured, alpha-cut foliage for a semi-realistic forest.
+"""Procedurally-textured ground cover and ground detail: grass, flowers, sticks, rocks.
 
 Solid-colour primitives read as toy geometry; real foliage is thin alpha-textured
-cards — grass blades, pine needles — plus textured bark. This module generates those
+cards — grass blades — plus textured bark. This module generates those
 textures with numpy and bakes them into small glTF prototypes (alpha-MASK cutout,
-double-sided) that the runtime loads once and instances thousands of times.
+double-sided) that the runtime loads once and instances thousands of times. Trees
+are models from a content pack
+(:mod:`OpenGLContext.scenegraph.vegetation.treeart`).
 
 Textures are deterministic (seeded) so a scene is reproducible.
 """
@@ -107,27 +109,6 @@ def procedural_ground_maps(seed: int = 5) -> dict[str, str]:
     return {"color": path}
 
 
-def needle_texture(size: int = 128, sprigs: int = 40, seed: int = 11) -> np.ndarray:
-    """RGBA pine-foliage card: clusters of needles on a transparent background."""
-    img = np.zeros((size, size, 4), np.uint8)
-    rng = np.random.default_rng(seed)
-    for _ in range(sprigs):
-        cx = rng.uniform(0.1, 0.9) * size
-        cy = rng.uniform(0.1, 0.9) * size
-        ln = rng.uniform(0.06, 0.16) * size
-        ang = rng.uniform(0, 2 * np.pi)
-        shade = rng.uniform(0.5, 1.0)
-        for k in range(-6, 7):
-            a = ang + k * 0.14
-            for t in np.linspace(0, ln, int(ln)):
-                x = int(cx + np.cos(a) * t)
-                y = int(cy + np.sin(a) * t)
-                if 0 <= x < size and 0 <= y < size:
-                    g = int(120 * shade + 60 * (1 - t / ln))
-                    img[y, x] = (int(30 * shade), min(255, g), int(28 * shade), 255)
-    return img
-
-
 # --- glTF prototypes ----------------------------------------------------------
 
 def _textured_glb(positions: np.ndarray, uvs: np.ndarray, indices: np.ndarray,
@@ -224,103 +205,6 @@ def grass_card_glb(width: float = 0.9, height: float = 0.6, seed: int = 3,
                    planes: int = 3) -> bytes:
     V, UV, IDX = _crossed_quads(width, height, planes=planes)
     return _textured_glb(V, UV, IDX, grass_texture(seed=seed), alpha_mode="MASK")
-
-
-def conifer_glb(height: float = 9.0, seed: int = 11,
-                bark_path: Optional[str] = None) -> bytes:
-    """Bark-textured trunk + stacked alpha needle skirts baked into one glTF.
-
-    `bark_path` uses a real CC0 bark JPG for the trunk; otherwise procedural bark."""
-    from pygltflib import (
-        GLTF2, Scene, Node, Mesh, Primitive, Attributes, Accessor, BufferView,
-        Buffer, Material, PbrMetallicRoughness, Texture, Image as GImage, Sampler,
-        TextureInfo,
-    )
-    import io
-    from PIL import Image
-
-    trunk_h = height * 0.45
-    tV, tUV, tIDX = _cylinder(height * 0.045, trunk_h, sides=8)
-    # Three needle skirts (crossed cards) up the tree.
-    off = len(tV)
-    fV = [tV]
-    fUV = [tUV]
-    fIDX = [tIDX]
-    for i in range(3):
-        y = trunk_h * 0.5 + i * height * 0.22
-        w = height * 0.5 * (1.0 - 0.22 * i)
-        h = height * 0.42
-        cV, cUV, cIDX = _crossed_quads(w, h, planes=2)
-        cV = cV.copy()
-        cV[:, 1] += y
-        fV.append(cV)
-        fUV.append(cUV)
-        fIDX.append(cIDX + off)
-        off += len(cV)
-    V = np.vstack(fV).astype("<f4")
-    UV = np.vstack(fUV).astype("<f4")
-    trunk_count = len(tIDX)
-    IDX = np.concatenate(fIDX).astype("<u4")
-
-    def png_of(arr: np.ndarray) -> bytes:
-        mode = "RGBA" if arr.shape[2] == 4 else "RGB"
-        b = io.BytesIO()
-        Image.fromarray(arr, mode).save(b, format="PNG")
-        return b.getvalue()
-    if bark_path:
-        bark = read_contained(contained_source(bark_path))
-        bark_mime = "image/jpeg" if bark_path.lower().endswith((".jpg", ".jpeg")) \
-            else "image/png"
-    else:
-        bark = png_of(bark_texture(seed=seed))
-        bark_mime = "image/png"
-    needle = png_of(needle_texture(seed=seed + 1))
-
-    blob, spans = b"", []
-    for arr in (V, UV, IDX):
-        raw = np.ascontiguousarray(arr).tobytes()
-        blob += b"\x00" * ((-len(blob)) % 4)
-        spans.append((len(blob), len(raw)))
-        blob += raw
-    bark_off = len(blob)
-    blob += bark
-    needle_off = len(blob)
-    blob += needle
-
-    g = GLTF2()
-    g.scene = 0
-    g.scenes = [Scene(nodes=[0])]
-    g.nodes = [Node(mesh=0)]
-    g.meshes = [Mesh(primitives=[
-        Primitive(attributes=Attributes(POSITION=0, TEXCOORD_0=1),
-                  indices=2, material=0),   # trunk
-        Primitive(attributes=Attributes(POSITION=0, TEXCOORD_0=1),
-                  indices=3, material=1)])]  # needles
-    g.materials = [
-        Material(pbrMetallicRoughness=PbrMetallicRoughness(
-            baseColorTexture=TextureInfo(index=0), metallicFactor=0, roughnessFactor=1),
-            alphaMode="OPAQUE", doubleSided=False),
-        Material(pbrMetallicRoughness=PbrMetallicRoughness(
-            baseColorTexture=TextureInfo(index=1), metallicFactor=0, roughnessFactor=1),
-            alphaMode="MASK", alphaCutoff=0.4, doubleSided=True)]
-    g.textures = [Texture(source=0, sampler=0), Texture(source=1, sampler=0)]
-    g.samplers = [Sampler()]
-    g.images = [GImage(bufferView=3, mimeType=bark_mime),
-                GImage(bufferView=4, mimeType="image/png")]
-    g.accessors = [
-        Accessor(bufferView=0, componentType=5126, count=len(V), type="VEC3",
-                 min=V.min(0).tolist(), max=V.max(0).tolist()),
-        Accessor(bufferView=1, componentType=5126, count=len(UV), type="VEC2"),
-        Accessor(bufferView=2, componentType=5125, count=trunk_count, type="SCALAR"),
-        Accessor(bufferView=2, componentType=5125, count=len(IDX) - trunk_count,
-                 type="SCALAR", byteOffset=trunk_count * 4)]
-    g.bufferViews = [BufferView(buffer=0, byteOffset=o, byteLength=l)
-                     for o, l in spans]
-    g.bufferViews += [BufferView(buffer=0, byteOffset=bark_off, byteLength=len(bark)),
-                      BufferView(buffer=0, byteOffset=needle_off, byteLength=len(needle))]
-    g.buffers = [Buffer(byteLength=len(blob))]
-    g.set_binary_blob(blob)
-    return b"".join(g.save_to_bytes())
 
 
 def _pbr_glb(positions: np.ndarray, uvs: np.ndarray, indices: np.ndarray,
@@ -728,48 +612,6 @@ def branch(bark_path: Optional[str] = None, length: float = 1.4,
     return gltf.load_gltf(branch_glb(bark_path, length, seed)).group
 
 
-def tree_texture(size: int = 128, seed: int = 0) -> np.ndarray:
-    """RGBA conifer silhouette (stacked foliage + trunk) on a transparent background."""
-    img = np.zeros((size, size, 4), np.uint8)
-    yy, xx = np.mgrid[0:size, 0:size]
-    cx = size / 2.0
-    trunk = (np.abs(xx - cx) < size * 0.04) & (yy > size * 0.72)
-    img[trunk] = (70, 46, 26, 255)
-    rng = np.random.default_rng(seed)
-    for y0, y1, w in ((0.03, 0.42, 0.24), (0.28, 0.62, 0.33), (0.5, 0.80, 0.42)):
-        row = yy / size
-        within = (row >= y0) & (row <= y1)
-        t = np.clip((row - y0) / (y1 - y0 + 1e-6), 0, 1)
-        halfw = w * size * t
-        band = within & (np.abs(xx - cx) < halfw)
-        g = (95 + 55 * (1 - t)).astype(np.uint8)
-        img[band, 0] = 28
-        img[band, 1] = np.clip(g[band], 0, 255)
-        img[band, 2] = 34
-        img[band, 3] = 255
-    # a little noise on the foliage edge
-    edge = (img[:, :, 3] > 0) & (rng.random((size, size)) < 0.08)
-    img[edge, 3] = 0
-    return img[::-1]
-
-
-def tree_billboard_glb(width: float = 6.0, height: float = 10.0,
-                       seed: int = 0) -> bytes:
-    """A cheap 2-plane conifer billboard for distant trees, as glTF bytes.
-
-    The far rung of a tree's detail ladder: two crossed alpha-masked cards for
-    the cost of four triangles, where the real conifer is hundreds.
-    """
-    V, UV, IDX = _crossed_quads(width, height, planes=2)
-    return _textured_glb(V, UV, IDX, tree_texture(seed=seed), alpha_mode="MASK")
-
-
-def tree_billboard(width: float = 6.0, height: float = 10.0, seed: int = 0) -> Any:
-    """A loaded 2-plane conifer billboard for distant trees (no shadow-casting)."""
-    node = gltf.load_gltf(tree_billboard_glb(width, height, seed)).group
-    return no_shadow(node)
-
-
 def no_shadow(node: Any) -> Any:
     """Mark every Shape under `node` as not casting shadows (returns the node).
 
@@ -788,9 +630,3 @@ def grass_card(width: float = 0.9, height: float = 0.6, seed: int = 3,
                planes: int = 3) -> Any:
     """A loaded, mountable grass-card node (share it across instances)."""
     return gltf.load_gltf(grass_card_glb(width, height, seed, planes)).group
-
-
-def conifer(height: float = 9.0, seed: int = 11,
-            bark_path: Optional[str] = None) -> Any:
-    """A loaded, mountable textured-conifer node (share it across instances)."""
-    return gltf.load_gltf(conifer_glb(height, seed, bark_path=bark_path)).group

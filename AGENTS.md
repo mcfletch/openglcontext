@@ -982,6 +982,9 @@ OpenGLContext/
 │   ├── water/        # Wave field, surface, medium -- docs/water.rst
 │   ├── terrain/      # Height fields and splat materials -- docs/terrain.rst
 │   ├── vegetation/   # Instanced cover and fields -- docs/vegetation.rst
+│   │   ├── treeart.py   # The fir and Noel pine of the forest art pack: where
+│   │   │             # they are, and the offer to fetch them -- docs/vegetation.rst#pack-trees
+│   │   ├── treemesh.py  # A TreeSpecies as PBRMesh: the tree and its card -- no GL
 │   │   └── wind.py   # The sway of plants in the weather's wind: rotations of the
 │   │                 # groups a plant is built from, WindSway -- no GL -- docs/vegetation.rst#vegetation-wind
 │   └── text/         # Text rendering and font providers -- docs/text.rst

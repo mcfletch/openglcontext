@@ -30,6 +30,53 @@ There are two ways to add vegetation to a world:
 - :ref:`plants scattered into the tiles <intile>` of a :doc:`streamed world
   <tiles3d>`, which load and unload with the ground they stand on.
 
+.. _pack-trees:
+
+The pack's trees
+----------------
+
+``OpenGLContext.scenegraph.vegetation.treeart`` gives the two conifers that
+``oglc-terrain`` and the editor's example worlds grow: a fir and a Noel pine,
+from the ``openglcontext-forest/art`` :doc:`content pack <contentpacks>`
+(66 MB, which also holds the forest demo's other art). Where
+``openglcontext-forest-demo`` is installed, its registry is the one read, and
+the ``assets`` directory of a checkout stands in for the pack.
+
+.. code-block:: bash
+
+   python -m OpenGLContext.scenegraph.vegetation.treeart         # ask, then fetch
+   python -m OpenGLContext.scenegraph.vegetation.treeart --yes   # fetch
+
+.. code-block:: python
+
+   from OpenGLContext.scenegraph.vegetation import treeart
+   species = treeart.conifer_species()   # NotInstalled, naming the command, if absent
+   species = treeart.offer_conifers()    # asks on the console; None if declined
+
+``treeart.tree_directory()`` answers the directory the files are in.
+
+Both models are CC-BY 4.0: "Fir tree" by Georgeous (https://skfb.ly/pA8TG) and
+"Noel_Pine_Tree" by 3D Error 404 (https://skfb.ly/6XHoJ). Anything distributed
+with them, a baked world or a screenshot gallery included, carries that
+attribution; ``treeart.CONIFER_CREDITS`` is the text.
+
+As plain meshes
+~~~~~~~~~~~~~~~
+
+``VegetationField`` draws a species with its own instanced programs. Where a tree
+has to be ordinary geometry, as in a glTF tile,
+``OpenGLContext.scenegraph.vegetation.treemesh`` builds it as ``PBRMesh``:
+
+- ``near_meshes(species, height)`` - the trunk and the alpha-masked foliage. The
+  fir is 7,784 triangles and the Noel pine 5,192.
+- ``card_mesh(species, height)`` - two crossed cards wearing the impostor, 4
+  triangles.
+
+``texture=`` is called with each picture's path and answers a texture node. The
+default carries the picture's bytes; a baker passes a function answering a
+``ReferencedImage`` (``loaders/gltf/writer.py``) of the URL it writes the file
+under, which ``GLTFWriter`` writes without reading it.
+
 .. _vegetationfield:
 
 A forest as one node: ``VegetationField``
