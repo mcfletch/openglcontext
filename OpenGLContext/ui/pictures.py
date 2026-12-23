@@ -114,8 +114,9 @@ class PictureCache(object):
                  onReady: Optional[Callable[[], None]] = None) -> None:
         self.upload = upload
         self.delete = delete
-        #: Called, off the render thread, when a picture has been decoded and
-        #: is waiting to be uploaded.  A context that only draws when something
+        #: Called when a picture has been decoded and is waiting to be
+        #: uploaded: off the render thread as it is decoded, and by
+        #: :meth:`pump` where it left some for a later frame.  A context that only draws when something
         #: asks it to has no other way of knowing there is anything new to
         #: show, and the picture then appears whenever the next unrelated event
         #: happens to cause a frame -- which reads as a very slow load of a
@@ -270,6 +271,10 @@ class PictureCache(object):
                 self._texels += width * height
             made += 1
             self._evict()
+        with self._lock:
+            waiting = bool(self._decoded)
+        if waiting and self.onReady is not None:
+            self.onReady()          # they are uploaded by a later frame
         return made
 
     def _evict(self) -> None:
