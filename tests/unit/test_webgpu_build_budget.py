@@ -3,6 +3,9 @@ import pytest
 
 from OpenGLContext.passes import webgpupass, webgpurays
 from OpenGLContext.passes.webgpupass import STATIC_FREE, STATIC_FREE_SECONDS, STATIC_SECONDS, _BuildBudget
+from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.testing.glcontext import api_unavailable
+from OpenGLContext.testing.scenes import drawn_image, scene_context
 
 
 def made_in_a_frame(cost, remake=False, free=STATIC_FREE, seconds=STATIC_SECONDS):
@@ -155,3 +158,26 @@ def test_a_loading_slice_of_nothing_stays_nothing(monkeypatch):
     pace = webgpupass._LoadingPace()
     pace.seconds(1.0)
     assert pace.seconds(5.0) == 0.0
+
+
+@pytest.mark.parametrize('api', ['webgpu', 'vulkan'])
+def test_a_captured_run_makes_every_shape_in_the_frame_it_is_first_drawn(api, monkeypatch):
+    """A bounded run reads back the frame it counted to, so what a frame is asked to draw is in it."""
+    reason = api_unavailable(api, software=True)
+    if reason:
+        pytest.skip(reason)
+    for name in ('STATIC_SECONDS', 'STATIC_FREE', 'STATIC_FREE_SECONDS', 'STATIC_BUSY_SECONDS'):
+        monkeypatch.setattr(webgpupass, name, 0)
+
+    def box(x):
+        return basenodes.Transform(translation=(x, 0, 0), children=[basenodes.Shape(
+            appearance=basenodes.Appearance(material=basenodes.PhysicalMaterial()),
+            geometry=basenodes.Box(size=(0.1, 0.1 + 0.01 * x, 0.1)))])
+
+    with scene_context([box(0)], api=api, software=True) as context:
+        drawn_image(context)
+        drawn_image(context)
+        context._capturing = True
+        context.sg.children = list(context.sg.children) + [box(x) for x in range(1, 12)]
+        drawn_image(context)
+        assert context.shapesPreparing() == 0

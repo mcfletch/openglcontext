@@ -1669,6 +1669,10 @@ The pictures of a shape's maps are read, named and uploaded in the frame that ma
 them ready (``passes/webgpuprepare.py``).  A picture's name is a hash of its texels, which is made in eight parts on threads for a picture of
 4 MiB or more: a 4096 by 4096 picture of four channels takes 7 ms to name where one hash takes 48.
 
+A captured run (a settle capture, or ``OPENGLCONTEXT_AUTO_EXIT_FRAMES``) spreads nothing: each frame
+makes every shape it is asked to draw, so the frame read back is the one desktop GL draws after as
+many frames.
+
 ``Context.shapesPreparing()`` is the number of shapes still to be made, and a bounded run asks for
 frames until it is 0 (``Context.wantsMoreFrames()``; a settled capture waits for it).  A program
 that draws a fixed number of frames and reads the last has the shapes made by then: sixteen or a few more after one frame.  ``OpenGLContext.testing.scenes.settled_image`` draws until the
