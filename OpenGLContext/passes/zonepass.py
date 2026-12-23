@@ -1194,8 +1194,20 @@ class ZonesMixin(PassResources):
     def drawCubeBatch(self, centres: Sequence[Any], size: int, frames: Sequence[Any],
                       lighting: Any, depths: Optional[Sequence[Any]] = None, faces: Sequence[int] = range(6)) -> Optional[np.ndarray]:
         """:meth:`_drawCubeBatch` with the directional shadows fitted about ``centres`` (:meth:`shadowsAround`)"""
+        # Asked first: the caller draws the cubes one at a time where this answers None, under a fit of its own.
+        if not self._cubeViewLimit(frames):
+            return None
         with self.shadowsAround(centres, frames):
             return self._drawCubeBatch(centres, size, frames, lighting, depths, faces)
+
+    def _cubeViewLimit(self, frames: Sequence[Any]) -> int:
+        """The cube faces one submission draws here; 0 where the driver cannot share it or there is nothing to draw from."""
+        from OpenGLContext.multiview.strategy import MultiviewCapabilities
+        template = self.activeFrame if self.activeFrame is not None else (frames[0] if frames else None)
+        if template is None or self.shader_program is None or self.settleMultiview() not in ('geometry', 'vertex') or self.layered:
+            return 0
+        limit = min(16, max(1, MultiviewCapabilities.detect().max_views))
+        return limit if limit >= 2 else 0
 
     def _drawCubeBatch(self, centres: Sequence[Any], size: int, frames: Sequence[Any],
                        lighting: Any, depths: Optional[Sequence[Any]] = None, faces: Sequence[int] = range(6)) -> Optional[np.ndarray]:
@@ -1211,17 +1223,16 @@ class ZonesMixin(PassResources):
         drawn or the driver cannot share a submission across views; the caller then draws a cube at a time.
         """
         from OpenGLContext import frustum as frustummodule
-        from OpenGLContext.multiview.strategy import MultiviewCapabilities, ViewFrame
+        from OpenGLContext.multiview.strategy import ViewFrame
         from OpenGLContext.passes import shadowmath
         from OpenGLContext.passes.reflectionatlas import ReflectionAtlas
         from OpenGLContext.scenegraph.pbrmesh import PBRMesh
         template = self.activeFrame if self.activeFrame is not None else (frames[0] if frames else None)
         shader = self.shader_program
-        if template is None or shader is None or self.settleMultiview() not in ('geometry', 'vertex') or self.layered:
+        limit = self._cubeViewLimit(frames)
+        if not limit:
             return None
-        limit = min(16, max(1, MultiviewCapabilities.detect().max_views))
-        if limit < 2:
-            return None
+        assert template is not None and shader is not None, '_cubeViewLimit answers 0 without them'
         columns = int(np.ceil(np.sqrt(limit)))
         atlas = self._probeAtlas
         if atlas is None:
