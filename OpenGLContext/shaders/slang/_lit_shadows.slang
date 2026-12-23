@@ -118,6 +118,19 @@ float directional_shadow(uint slot, float3 eye, float3 receiver) {
     return lit;
 }
 
+// The reads across a light's source are on a Vogel disc (_shadow_inc.glsl's): each a golden angle round from the one before it, at a radius
+// that shares the disc's area equally among them.
+static const uint SOURCE_TAPS_MAX = 32u;
+static const float GOLDEN_ANGLE = 2.39996323;
+
+// The disc's turn at this pixel, by interleaved gradient noise: one turn for every pixel draws an occluder finer than the gap between the
+// reads as stripes, a copy of it for each read, and a turn for each pixel spreads the difference as fine grain.  Set by `prepare_shadow_lookup`.
+static float source_turn = 0.0;
+
+float cube_read(uint cube, float3 direction, float reference) {
+    return shadow_cubes.SampleCmpLevelZero(shadow_sampler, float4(direction, float(cube)), reference);
+}
+
 // A point light's shadow: the cube is read along the direction from the light to the receiver, at the depth
 // a 90 degree projection over the cube's near and far planes gives that distance along its major axis.
 float cube_shadow(uint cube, float3 receiver) {
@@ -133,11 +146,28 @@ float cube_shadow(uint cube, float3 receiver) {
     float depth = 0.5 * ndc + 0.5;
     float reference = depth - (range.y * (range.z - depth) + range.w);
     if (reference < 0.0) return 1.0;
+    float2 source = shadows.cube_sources[cube].xy;
 #if RAY_SHADOWS
     // A traced frame fits a cube's far plane to the casters its map holds, so a receiver beyond it is beyond every one of them.
     if (depth > 1.0) return 1.0;
 #endif
-    return shadow_cubes.SampleCmpLevelZero(shadow_sampler, float4(direction, float(cube)), reference);
+    if (source.x <= 0.0) return cube_read(cube, direction, reference);
+    // A lamp's far plane is fitted to the casters within its reach, so a receiver beyond it is beyond every one of them.
+    if (depth > 1.0) return 1.0;
+    // Each read is toward a point of a disc about the receiver, facing the light, of the source's radius: what a point of the source
+    // would see of the receiver's surroundings, averaged.
+    float3 axis = normalize(direction);
+    float3 side = normalize(cross(abs(axis.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0), axis));
+    float3 up = cross(axis, side);
+    uint taps = clamp((uint(source.y + 0.5) + 3u) / 4u * 4u, 4u, SOURCE_TAPS_MAX);
+    float area = source.x * source.x / float(taps);
+    float lit = 0.0;
+    for (uint i = 0u; i < taps; i++) {
+        float angle = source_turn + float(i) * GOLDEN_ANGLE;
+        float radius = sqrt((float(i) + 0.5) * area);
+        lit += cube_read(cube, direction + (side * cos(angle) + up * sin(angle)) * radius, reference);
+    }
+    return lit / float(taps);
 }
 
 // 0 in a pipeline made for a frame with no shadow map, which then has none of the maps' lookups compiled into its light loop.
@@ -158,13 +188,15 @@ bool shadows_wanted() {
 static uint mapped_lights = 0u;
 static bool mapped_late = false;
 
-void prepare_shadow_lookup() {
+void prepare_shadow_lookup(float2 pixel) {
+    source_turn = 6.2831853 * frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
     mapped_lights = 0u;
     mapped_late = false;
     uint slots = uint(shadows.params.x + 0.5);
-    for (uint s = 0u; s < 4u; s++) {
+    for (uint s = 0u; s < 8u; s++) {
         if (s >= slots) break;
         uint held = uint(shadows.info[s].x + 0.5);
+        if (held >= 0xFFFFu) continue;
         if (held < 32u) mapped_lights |= 1u << held;
         else mapped_late = true;
     }

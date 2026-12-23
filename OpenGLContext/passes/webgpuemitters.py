@@ -30,7 +30,7 @@ installed, and in NumPy otherwise.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Optional
 
 import numpy as np
@@ -86,6 +86,13 @@ class Emitters:
     bound: Optional[np.ndarray] = None
     #: The way each light faces, a unit vector in world space, for a light that lights only that side; zeros, or None for all, where it lights every way.
     facing: Optional[np.ndarray] = None
+    #: The place of the shape each light was made from, ``(n, 4, 4)`` row vectors, and NaN for a light made from several (:meth:`merged_beyond`),
+    #: which no shape is left out of the shadows of; None where no light has one.
+    home: Optional[np.ndarray] = None
+    #: The centre and half-extents of that shape's box in its own space, ``(n, 6)``.
+    home_box: Optional[np.ndarray] = None
+    #: The parts that shape was split into along its longest side; 1 where None.
+    split: Optional[np.ndarray] = None
 
     def __len__(self) -> int:
         return len(self.intensity)
@@ -93,6 +100,40 @@ class Emitters:
     def facings(self) -> np.ndarray:
         """:attr:`facing`, with zeros where it is None."""
         return np.zeros((len(self), 3)) if self.facing is None else np.asarray(self.facing, dtype=np.float64)
+
+    def homes(self) -> tuple[np.ndarray, np.ndarray]:
+        """:attr:`home` and :attr:`home_box`, NaN where they are None."""
+        if self.home is None or self.home_box is None:
+            return np.full((len(self), 4, 4), np.nan), np.full((len(self), 6), np.nan)
+        return self.home, self.home_box
+
+    def splits(self) -> np.ndarray:
+        """:attr:`split`, with ones where it is None."""
+        return np.ones(len(self), dtype=np.int64) if self.split is None else self.split
+
+    def take(self, chosen: Any) -> 'Emitters':
+        """The lights ``chosen`` (indices or a mask), in that order."""
+        def each(values: Optional[np.ndarray]) -> Optional[np.ndarray]:
+            return None if values is None else values[chosen]
+        return Emitters(self.position[chosen], self.colour[chosen], self.intensity[chosen], self.source[chosen], each(self.near),
+                        each(self.bound), each(self.facing), each(self.home), each(self.home_box), each(self.split))
+
+    def brightest_first(self) -> 'Emitters':
+        """These lights in order of the brightest channel of colour times intensity, the order shadow maps are given to them in; equal ones as they are."""
+        if len(self) < 2:
+            return self
+        return self.take(np.argsort(-np.max(self.colour, axis=1) * self.intensity, kind='stable'))
+
+    def split_within(self, budget: int, most: int) -> int:
+        """The most parts a shape may be split into for these lights, made with at most ``most``, to number no more than ``budget``;
+        ``most`` where they do already, where ``budget`` is 0 (no limit), or where even whole shapes are more than it."""
+        if budget <= 0 or len(self) <= budget:
+            return most
+        split = self.splits()
+        for parts in range(most - 1, 0, -1):
+            if round(float((np.minimum(split, parts) / split).sum())) <= budget:
+                return parts
+        return most
 
     def reaches(self) -> np.ndarray:
         """How far each light reaches in world units: :data:`RANGE_RATIO` of the distance its radiance falls to :data:`CUTOFF`, or its ``bound``.
@@ -152,7 +193,7 @@ class Emitters:
         kept[members] = False
         bound = np.full(len(self), np.inf) if self.bound is None else self.bound
         merged = joined(
-            Emitters(self.position[kept], self.colour[kept], self.intensity[kept], self.source[kept], near[kept], bound[kept], facing[kept]),
+            replace(self, near=near, bound=bound, facing=facing).take(kept),
             Emitters(centre, summed(colour * intensity[:, None]) / total[:, None], total, largest(offset + self.source[members]),
                      summed(near[members] * weight), largest(self.reaches()[members] + offset)))
         assert merged is not None
@@ -202,9 +243,15 @@ def joined(*parts: Optional[Emitters]) -> Optional[Emitters]:
     if any(each.bound is not None for each in held):
         bound = np.concatenate([np.full(len(each), np.inf) if each.bound is None else each.bound for each in held])
     facing = None if all(each.facing is None for each in held) else np.concatenate([each.facings() for each in held])
+    home = home_box = split = None
+    if any(each.home is not None for each in held):
+        home, home_box = (np.concatenate(found) for found in zip(*(each.homes() for each in held), strict=True))
+    if any(each.split is not None for each in held):
+        split = np.concatenate([each.splits() for each in held])
     return Emitters(np.concatenate([each.position for each in held]), np.concatenate([each.colour for each in held]),
                     np.concatenate([each.intensity for each in held]), np.concatenate([each.source for each in held]),
-                    np.concatenate([np.zeros(len(each)) if each.near is None else each.near for each in held]), bound, facing)
+                    np.concatenate([np.zeros(len(each)) if each.near is None else each.near for each in held]), bound, facing,
+                    home, home_box, split)
 
 
 def surface_of(positions: Any, indices: Any) -> np.ndarray:
@@ -259,10 +306,25 @@ def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emi
     halves = np.ascontiguousarray(np.asarray(halves, dtype=np.float64)[lit])
     measured = (np.zeros((len(lit), 4)) if surfaces is None
                 else np.ascontiguousarray(np.asarray(surfaces, dtype=np.float64).reshape(-1, 4)[lit]))
+    boxes = np.concatenate([centres, halves], axis=1)
+
+    def made(position: np.ndarray, intensity: np.ndarray, source: np.ndarray, near: np.ndarray, facing: np.ndarray,
+             owner: np.ndarray) -> Emitters:
+        """The lights, each with what is its shape's (``owner``): colour, place, box and how far it was split."""
+        sides = np.bincount(owner, minlength=len(worlds))
+        kinds = np.ones(len(worlds))
+        turned = np.any(facing != 0.0, axis=1)
+        kinds[(np.bincount(owner[turned], minlength=len(worlds)) > 0) & (np.bincount(owner[~turned], minlength=len(worlds)) > 0)] = 2
+        parts = np.rint(sides / kinds).astype(np.int64)
+        return Emitters(position, colour[owner], intensity, source, near, None, facing, worlds[owner], boxes[owner], parts[owner])
+
     placed = getattr(NATIVE, 'emitter_lights', None)
     if placed is not None:
-        position, colours, intensity, source, near, facing = placed(worlds, centres, halves, colour, measured, max_parts, NEAR, LEAST_SHARE)
-        return Emitters(position, colours, intensity, source, near, None, facing)
+        # The core copies each shape's colour onto its lights, so it is given the shape's number there.
+        numbered = np.zeros_like(colour)
+        numbered[:, 0] = np.arange(len(colour))
+        position, numbers, intensity, source, near, facing = placed(worlds, centres, halves, numbered, measured, max_parts, NEAR, LEAST_SHARE)
+        return made(position, intensity, source, near, facing, np.rint(numbers[:, 0]).astype(np.int64))
     scale = np.linalg.norm(worlds[:, :3, :3], axis=2)
     axes = worlds[:, :3, :3] / np.maximum(scale[:, :, None], 1e-12)
     full = 2.0 * halves * scale
@@ -301,4 +363,4 @@ def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emi
     owner = shape_of[part]
     unit = facing[owner] / np.maximum(facing_area[owner], 1e-30)[:, None]
     intensity = np.where(is_facing, facing_area[owner], every_way[owner] / 4.0) / parts[owner]
-    return Emitters(position[part], colour[owner], intensity, source[part], near[part], None, np.where(is_facing[:, None], unit, 0.0))
+    return made(position[part], intensity, source[part], near[part], np.where(is_facing[:, None], unit, 0.0), owner)
