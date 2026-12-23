@@ -1,21 +1,46 @@
 """Buffers, textures, samplers and vertex arrays on OpenGL ES; see :mod:`OpenGLContext.render.resources`."""
 from __future__ import annotations
 
-from collections.abc import Hashable
+from collections.abc import Callable, Hashable
+from typing import Any
 
 from OpenGL import GLES3, dispatch, platform
 from OpenGL.arrays import vbo
 from OpenGL.error import GLError
+from OpenGL.GLES2.EXT.texture_buffer import glTexBufferEXT
+from OpenGL.GLES2.OES.texture_buffer import glTexBufferOES
 
 from OpenGLContext.backends.common.resources import ResourceKit
 from OpenGLContext.backends.gles import immediate
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import DeviceUnavailable
 
-__all__ = ['KIT', 'bind_context', 'context_identity', 'forget_context', 'release_current_context', 'share_context']
+__all__ = ['KIT', 'bind_context', 'context_identity', 'forget_context', 'release_current_context', 'share_context', 'tex_buffer']
+
+
+def tex_buffer(capabilities: RenderCapabilities) -> Callable[[int, int, int], Any]:
+    """The call that makes a buffer texture's view of a buffer on a context of ``capabilities``.
+
+    ``glTexBuffer`` from ES 3.2, and below it the extension's ``glTexBufferEXT`` or
+    ``glTexBufferOES``.  ``DeviceUnavailable`` where the context has no buffer textures.
+    """
+    if capabilities.version >= (3, 2):
+        return GLES3.glTexBuffer
+    if capabilities.has_extension('GL_EXT_texture_buffer'):
+        return glTexBufferEXT
+    if capabilities.has_extension('GL_OES_texture_buffer'):
+        return glTexBufferOES
+    raise DeviceUnavailable('OpenGL ES %d.%d without GL_EXT_texture_buffer has no buffer textures' % capabilities.version)
+
+
+def _attach_texel_buffer(target: int, internalformat: int, buffer: int) -> None:
+    tex_buffer(RenderCapabilities.detect())(target, internalformat, buffer)
+
 
 #: The resource objects over ``OpenGL.GLES3``.
 KIT = ResourceKit(GLES3, immediate.read_texture_rgba, immediate.read_buffer, fixed_function=False,
                explicit_image_size=True, vbo_module=vbo, api_error=GLError,
-                  copies_add_alpha=False)
+                  copies_add_alpha=False, tex_buffer=_attach_texel_buffer)
 
 
 def share_context(handle: Hashable, with_handle: Hashable) -> None:

@@ -140,6 +140,10 @@ gives, and ``version`` lowers the ceiling: ``version=(3, 1)`` tries 3.1 and then
 3.0. Compute shaders, storage buffers and indirect draws need 3.1. Geometry
 shaders, buffer textures, cube map arrays and base-vertex draws need 3.2 or the
 matching extension.
+A device with neither 3.2 nor ``GL_EXT_texture_buffer`` or
+``GL_OES_texture_buffer`` has no buffer textures: a shader that reads one is
+refused with ``ShaderDialectError``, and ``tex_buffer`` raises
+``DeviceUnavailable``.
 
 An ES context is made on a device through EGL. ``egl`` makes one with no window
 (``windowsystem='egl'``, or ``'offscreen'`` on Linux). ``glfw`` asks EGL for the
