@@ -812,3 +812,20 @@ class TestTheBackgroundAsTheEnvironment:
                 image = drawn_image(context)
             blue = image[24, 24].astype(int)
         assert blue[2] > 60 and blue[2] > 2 * blue[0]
+
+
+class TestATransformAsTheScene:
+    """A context's scene may be a Transform, whose own transform places what it holds."""
+
+    def covered(self, scene):
+        with scene_context([], size=(48, 48), api='webgpu', ibl='off') as context:
+            context.getSceneGraph = lambda: scene
+            return int(drawn_image(context).any(axis=2).sum())
+
+    def test_its_scale_applies(self):
+        def held():
+            return [scenes.sun(), scenes.lit(basenodes.Box(size=(3, 3, 3)))]
+
+        whole = self.covered(basenodes.Transform(children=held()))
+        halved = self.covered(basenodes.Transform(scale=(0.5, 0.5, 0.5), children=held()))
+        assert 0 < halved < whole / 2
