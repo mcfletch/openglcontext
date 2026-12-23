@@ -421,6 +421,25 @@ class TestOnTheDevice:
             assert held.color.format == TextureFormat.RGBA16_FLOAT and held.color.mip_levels == 8
             assert layers.schedule.captured(next(iter(pass_._zone_cubes))) == 2, 'two captures when it is first lit'
 
+    def test_a_captures_shadows_do_not_follow_the_camera(self):
+        """A zone's cube holds the same light where the camera looks at the whole courtyard and where it looks down at the sphere outside the zone."""
+        from OpenGLContext.passes.renderpass import webgpu_pass
+
+        def captured(**view):
+            scene = zone_scenes.a_zone_that_captures_its_probe_in_the_shade()
+            viewpoint = next(child for child in scene if isinstance(child, basenodes.Viewpoint))
+            for name, value in view.items():
+                setattr(viewpoint, name, value)
+            with scene_context(scene, size=SIZE, api='webgpu', ibl='full') as context:
+                for _ in range(8):
+                    drawn_image(context)
+                cube = next(iter(webgpu_pass(context)._zone_cubes.values()))
+                return np.stack([context.windowsystem.device.read_texture(cube.color, layer=face) for face in range(6)])[..., :3].astype(float)
+
+        wide = captured()
+        aside = captured(position=(2.5, 6.0, 0.01), orientation=(1.0, 0.0, 0.0, -1.5707), fieldOfView=0.2)
+        assert np.abs(wide - aside).mean() < 0.05 * wide.mean(), (wide.mean(), aside.mean())
+
     def test_a_capture_holds_a_colour_background_where_the_zone_is_open_to_it(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
 

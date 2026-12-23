@@ -182,7 +182,8 @@ A cube capture (a zone's environment, a probe of a light-probe grid, a mirror pr
 camera's slices cover only its own view. Each capture draws the directional shadows for itself, as cascades that are
 nested cubes about the capture's point, the farthest reaching the farthest caster (or ``shadowDistance``). A capture's shadows are
 therefore the same whichever way the camera that asked for it faces. Captures draw their spot maps and cascades into a depth array of
-their own, so the frame's slices are left as they were and are not drawn again for it.
+their own, so the frame's slices are left as they were and are not drawn again for it. On WebGPU and Vulkan the light-probe grid's
+captures and the zones' captures each have their own maps, spot and point maps among them.
 
 .. _shadows-stable-cascades:
 
@@ -446,8 +447,9 @@ capped at 8 where the driver has cube-map arrays and at 4 where it has not. It i
 ``SHADOW_CUBE_ARRAY`` flag (see :ref:`shader assembly <shader-assembly>`). The
 GLSL is in ``shaders/_shadow_inc.glsl``, shared by ``vrml97_lighting.frag`` and
 ``pbr.frag``; its ``resolveShadows()`` reads the slots in a loop with cube-map arrays and is unrolled to the four slots without them.
-If a scene has more shadow-casting lights than the limit, only the first ones
-cast shadows.
+The WebGPU and Vulkan passes have 8 maps. If a scene has more shadow-casting lights than the limit, only the first ones
+cast shadows. With ``emissiveLights`` the lights of glowing shapes take the maps the scene's lights leave
+(:ref:`device-emissive-shadows`, :ref:`gl-emissive-lights`).
 
 Shadows of Rigged Figures
 -------------------------

@@ -330,9 +330,8 @@ Limits
 - On WebGPU and Vulkan the captures have shadow maps of their own, drawn in each frame that captures: cascades that
   are cubes about the points captured from, and a map for every light that casts, in view of the camera or not, as on
   desktop OpenGL. A capture draws the opaque surfaces in each face's view, and the background behind them.
-- The lights of ``emissiveLights`` cast shadows on desktop OpenGL, and on Vulkan with ``rayTracedShadows``
-  (:ref:`vulkan-emissive-lights`). On WebGPU, and on Vulkan without rays, they cast none, so a scene lit by glowing
-  shapes is lighter there under and behind its objects, in the frame and in the captures.
+- The captures of WebGPU and Vulkan read shadow maps of the lights of ``emissiveLights``, drawn for the captures
+  (:ref:`device-emissive-shadows`).
 - On WebGPU and Vulkan captures need a device that reads a depth texture texel by texel (``depth_texel_reads``). On a
   device without, a grid with data lights the scene and no grid is captured.
 - Metals have no diffuse light, so a metal in a scene with no environment shows no light from the grid.
