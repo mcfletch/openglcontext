@@ -421,6 +421,19 @@ class TestOnTheDevice:
             assert held.color.format == TextureFormat.RGBA16_FLOAT and held.color.mip_levels == 8
             assert layers.schedule.captured(next(iter(pass_._zone_cubes))) == 2, 'two captures when it is first lit'
 
+    def test_a_capture_holds_a_colour_background_where_the_zone_is_open_to_it(self):
+        from OpenGLContext.passes.renderpass import webgpu_pass
+
+        scene = [*zone_scenes.a_zone_that_captures_its_probe(), basenodes.SimpleBackground(color=(0.8, 0.1, 0.1))]
+        with scene_context(scene, size=SIZE, api='webgpu', ibl='full') as context:
+            for _ in range(6):
+                drawn_image(context)
+            cube = next(iter(webgpu_pass(context)._zone_cubes.values()))
+            # The room has no roof: the middle of the +y face is the background.
+            above = context.windowsystem.device.read_texture(cube.color, layer=2)
+        red, green, blue = (float(v) for v in above[above.shape[0] // 2, above.shape[1] // 2, :3])
+        assert red > 0.4 and green < 0.1 * red and blue < 0.1 * red, (red, green, blue)
+
     def test_a_zone_lit_by_an_image_light_has_it_in_a_layer(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
 
