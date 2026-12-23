@@ -551,7 +551,8 @@ class TestInstancing:
         from OpenGLContext.renderapi.webgpu import device as webgpudevice
 
         with scene_context(scenes.sphere_field(), size=(32, 32), api='webgpu', ibl='off') as context:
-            drawn_image(context)
+            # The buffers grow with the shapes, which a busy machine prepares over several frames.
+            settled_image(context)
             made = []
             real = webgpudevice.WebGPUDevice.create_buffer
 
