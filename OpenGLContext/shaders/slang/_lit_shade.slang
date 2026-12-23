@@ -487,6 +487,8 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
         }
     }
 #endif
+    // E / pi from the point and spot lights, which a probe grid's captures do not see.
+    float3 local_light = float3(0.0);
     for (uint k = 0u; k < rounds; k++) {
 #if RAY_SHADOWS
         LightSlot slot = light_slot(selecting, block, walk, k, rounds);
@@ -515,6 +517,7 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
 #endif
         }
         float3 radiance_base = light.color.rgb * light.kind.y * attenuation * shadow * share;
+        if (kind != 1) local_light += radiance_base * n_dot_l * INV_PI;
         // KHR_materials_diffuse_transmission: light on the far side scatters through, driven by the back-facing cosine.
         if (translucency > 0.0) {
             float n_dot_l_back = max(dot(-n, l), 0.0);
@@ -665,6 +668,23 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
         reflection = reflection + grid_light * (f0 * grid_ab.x + f90 * grid_ab.y) * occlusion;
         irradiance_back = irradiance_back + grid_light;
     }
+    // A probe grid takes over the environment's diffuse light where it covers this fragment and no zone capture does, and scales the
+    // probes' reflection by the diffuse light it knows is there.  A lightmap or a light grid has already lit this surface.  With no
+    // environment to reflect, the reflection is the grid's light from the reflected direction.
+    bool grid_lights = probe_grid_present() && (maps & 32u) == 0u && state.flags.w <= 0.5;
+    float3 grid_world = mul(frame.eye_to_world, float4(input.eye, 1.0)).xyz;
+    float grid_specular = 1.0;
+    if (grid_lights) {
+        float share = probe_grid_coverage(grid_world) * probe_grid_share();
+        float3 grid_diffuse = probe_grid_coverage(grid_world) > 0.0 ? probe_grid_diffuse(grid_world, n_world) : float3(0.0);
+        grid_specular = probe_grid_normalisation(grid_world, grid_diffuse, env_irradiance(n_world), local_light);
+        reflection = reflection * grid_specular;
+        ambient = lerp(ambient, grid_diffuse * probe_grid_intensity() * albedo * (1.0 - metallic) * occlusion, share);
+        if (ibl_mode() <= 0.5) {
+            float2 reflected_ab = env_brdf_approx(n_dot_v, roughness);
+            reflection = reflection + probe_grid_reflected(grid_world, r_world) * (f0 * reflected_ab.x + f90 * reflected_ab.y) * occlusion;
+        }
+    }
     // A mirror reflects its picture of the scene in place of the reflection worked out above, whatever the environment is, and that
     // reflection where the picture has nothing.
     reflection = mirror_reflected(input.eye, reflection, (f0 * ab_table.x + f90 * ab_table.y) * occlusion, n, roughness);
@@ -688,10 +708,14 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
         float3 coat_direction = to_world(reflect(-v, n_coat));
         float3 coat_environment;
         if (ibl_mode() > 0.5) {
-            coat_environment = env_radiance(coat_direction, coat_roughness);
+            coat_environment = env_radiance(coat_direction, coat_roughness) * grid_specular;
         } else {
             coat_environment = lerp(env_color(coat_direction), float3(0.5, 0.52, 0.55), coat_roughness * 0.8)
                                * frame.ibl.y * zone_all;
+            if (grid_lights) {
+                float covered = probe_grid_coverage(grid_world) * probe_grid_share();
+                coat_environment = lerp(coat_environment, probe_grid_reflected(grid_world, coat_direction), covered);
+            }
         }
         float coat_f = 0.04 + 0.96 * pow(clamp(1.0 - nc_dot_v, 0.0, 1.0), 5.0);
         float coat_attenuation = 1.0 - coat * coat_f;
@@ -758,6 +782,8 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
             n, v, input.eye, albedo, roughness, f0, f90, n_dot_v, thickness), transmission);
     }
     float3 emitted = surface.emissive.rgb * glow;
+    // A light-probe grid's capture leaves out the glow of shapes that have lights of their own, which light their surroundings directly.
+    if (frame.x3d.w > 0.0 && max(surface.emissive.r, max(surface.emissive.g, surface.emissive.b)) >= frame.x3d.w) emitted = float3(0.0);
     // Light worked out when the world was built is added to the surface as emission.
     if (baked_light && surface.params.w > 0.5) emitted = emitted + albedo * input.color.rgb;
     float3 color = diffuse_term + specular_term + emitted;

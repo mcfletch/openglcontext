@@ -73,3 +73,27 @@ fn depth_fragment(@builtin(position) frag_0 : vec4<f32>) -> pixelOutput_1
     return _S7;
 }
 
+struct pixelOutput_2
+{
+    @location(0) output_3 : vec4<f32>,
+};
+
+struct pixelInput_1
+{
+    @interpolate(flat) @location(0) face_3 : u32,
+};
+
+@fragment
+fn probe_pack_fragment( _S8 : pixelInput_1, @builtin(position) clip_2 : vec4<f32>) -> pixelOutput_2
+{
+    var width_1 : u32;
+    var height_1 : u32;
+    var layers_1 : u32;
+    {var dim = textureDimensions((faces_0));((width_1)) = dim.x;((height_1)) = dim.y;((layers_1)) = textureNumLayers((faces_0));};
+    var at_0 : vec2<i32> = vec2<i32>(clip_2.xy) - vec2<i32>(i32(0), i32(_S8.face_3 * height_1));
+    var _S9 : vec4<i32> = vec4<i32>(at_0, i32(_S8.face_3), i32(0));
+    var _S10 : vec3<i32> = vec3<i32>(at_0, i32(0));
+    var _S11 : pixelOutput_2 = pixelOutput_2( vec4<f32>((textureLoad((faces_0), ((_S9)).xy, i32(((_S9)).z), ((_S9)).w)).xyz, (textureLoad((depths_0), ((_S10)).xy, ((_S10)).z))) );
+    return _S11;
+}
+
