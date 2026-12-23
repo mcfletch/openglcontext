@@ -210,10 +210,10 @@ class _SphereBackground( object ):
                 compat.set_front_face( False )
                 
                 holder = mode.cache.holder(self, (first, second), LEGACY_CACHE_KEY)
-                for field in protofunctions.getFields( self ):
+                for declared in protofunctions.getFields( self ):
                     # change to any field but bound requires a recompile
-                    if field.name != 'bound':
-                        holder.depend( self, field )
+                    if declared.name != 'bound':
+                        holder.depend( self, declared )
                 return second
             finally:
                 second.end()

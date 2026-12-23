@@ -34,12 +34,13 @@ def test_a_disabled_node_is_no_weather():
     assert webgpuweather.frame_block(Weather(wetness=1.0, enabled=False), 0.0) == bytes(webgpuweather.WEATHER_BYTES)
 
 
-def test_the_frame_block_ends_with_the_weather():
+def test_the_frame_block_holds_the_weather():
     assert webgpuscene.FRAME_BYTES % 16 == 0
     block = webgpuscene.pack_frame(np.eye(4), [], (0, 0, 0), 1.0, 0, True, weather=webgpuweather.frame_block(Weather(wetness=1.0), 0.0))
     assert len(block) == webgpuscene.FRAME_BYTES
-    assert words(block[-webgpuweather.WEATHER_BYTES:])[0, 0] == 1.0
-    assert not webgpuscene.pack_frame(np.eye(4), [], (0, 0, 0), 1.0, 0, True)[-webgpuweather.WEATHER_BYTES:].strip(b'\0')
+    held = slice(webgpuscene.WEATHER_OFFSET, webgpuscene.WEATHER_OFFSET + webgpuweather.WEATHER_BYTES)
+    assert words(block[held])[0, 0] == 1.0
+    assert not webgpuscene.pack_frame(np.eye(4), [], (0, 0, 0), 1.0, 0, True)[held].strip(b'\0')
 
 
 def test_the_option_is_off_unless_asked_for(monkeypatch):

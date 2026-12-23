@@ -41,7 +41,8 @@ from vrml.x3d import nodes as x3dnodes
 NATIVE: Any = nativecore.load()
 
 __all__ = [
-    'BACKGROUND_LAYOUT', 'FRAME_BYTES', 'LAYER_LIGHTS', 'LIGHT_BYTES', 'LIGHT_INFO_OFFSET', 'LampTable', 'LightRecord', 'NO_TILES', 'OBJECT_BYTES', 'VERTEX_FLOATS',
+    'BACKGROUND_LAYOUT', 'FRAME_BYTES', 'LAYER_LIGHTS', 'LIGHT_BYTES', 'LIGHT_INFO_OFFSET', 'LampTable', 'LightRecord', 'NO_TILES', 'OBJECT_BYTES', 'PROJECTORS_OFFSET',
+    'VERTEX_FLOATS', 'WEATHER_OFFSET',
     'VERTEX_LAYOUT', 'Walked', 'has_headlight', 'light_records', 'matrix_bytes', 'KEPT_INVERSES', 'inverse_of',
     'normal_matrix_bytes', 'pack_frame', 'pack_object', 'scene_ambient', 'texture_texels',
     'vertex_data', 'walk', 'webgpu_clip', 'background_mesh', 'fog_parameters',
@@ -121,6 +122,10 @@ _ROW = LIGHT_BYTES // 4
 FRAME_BYTES = 64 + 5 * 16 + 64 + 16 + 16 + webgpulayers.PROJECTOR_BYTES + 3 * 16 + webgpuweather.WEATHER_BYTES + 3 * 16
 #: Where ``Frame.light_info`` starts: after the projection, the five vectors, the matrix and the ``x3d`` vector.
 LIGHT_INFO_OFFSET = 64 + 5 * 16 + 64 + 16
+#: Where ``Frame``'s projectors start, after ``light_info``.
+PROJECTORS_OFFSET = LIGHT_INFO_OFFSET + 16
+#: Where ``Frame``'s weather starts: after the projectors, the view's rectangle, the target and the fill.
+WEATHER_OFFSET = PROJECTORS_OFFSET + webgpulayers.PROJECTOR_BYTES + 3 * 16
 #: ``light_info.y`` of a view whose pixels read every light of its list in turn, with no tile lists.
 NO_TILES = 0xFFFFFFFF
 
