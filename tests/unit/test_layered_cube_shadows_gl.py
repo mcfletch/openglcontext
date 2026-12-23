@@ -107,7 +107,9 @@ def _draw(tmp_path, layered):
     return np.load(out), drawn
 
 
-def test_the_cube_is_the_same_drawn_in_one_pass_or_face_by_face(tmp_path):
+def test_the_cube_is_the_same_drawn_in_one_pass_or_face_by_face(tmp_path, desktop_gl):
+    import OpenGL.GL  # noqa: F401 the driver reads the cube back with glGetTexImage, which OpenGL ES lacks
+
     each, each_layered = _draw(tmp_path, '0')
     both, both_layered = _draw(tmp_path, '1')
     assert each_layered == 0
