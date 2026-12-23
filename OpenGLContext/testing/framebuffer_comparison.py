@@ -28,7 +28,7 @@ import logging
 import os
 import sys
 import time
-from typing import Any, Optional, TYPE_CHECKING
+from typing import Any, Optional, TYPE_CHECKING, cast
 import numpy as np
 from OpenGLContext import renderoptions
 from OpenGLContext.capture import ensure_pillow, read_back_buffer, save_png
@@ -172,7 +172,7 @@ class FramebufferCapture:
         """
         hud = self.hud_height if exclude_hud else 0
         self.pixels, self.width, self.height = read_back_buffer(hud)
-        return self.pixels
+        return cast('np.ndarray', self.pixels)
 
     def save_image(self, filepath: str) -> bool:
         """Save current capture as PNG image.

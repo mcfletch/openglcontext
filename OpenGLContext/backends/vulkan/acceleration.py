@@ -63,7 +63,7 @@ class Structure:
         #: The triangles of each geometry of a structure of several, () of a structure of one.
         self.parts = tuple(parts)
         alignment = device.scratch_alignment
-        flags = vk.VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
+        flags: int = vk.VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
         if updatable:
             flags |= vk.VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR
         elif kind == vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR:

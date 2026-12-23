@@ -10,7 +10,7 @@ static shadow terms used by the splat shader.
 """
 import math
 from collections.abc import Callable
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import numpy as np
 from PIL import Image
@@ -155,7 +155,7 @@ class HeightField:
         lower = a + fu * (b - a) + fv * (c - a)
         upper = d + (1.0 - fu) * (c - d) + (1.0 - fv) * (b - d)
         height: np.ndarray = np.where(fu + fv <= 1.0, lower, upper)
-        return height * self.relief + self.base
+        return cast('np.ndarray', height * self.relief + self.base)
 
     def height_at(self, x: float, z: float) -> float:
         """Scalar world-height at ``(x, z)``."""

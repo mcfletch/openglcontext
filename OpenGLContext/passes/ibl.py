@@ -30,7 +30,7 @@ import os
 import logging
 import weakref
 from collections.abc import Callable
-from typing import Any, NamedTuple, Optional, Protocol
+from typing import Any, NamedTuple, Optional, Protocol, cast
 
 import numpy as np
 
@@ -272,7 +272,7 @@ def resolve_equirect_source() -> Optional[np.ndarray]:
 
 
 def _srgb_to_linear(a: np.ndarray) -> np.ndarray:
-    return np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+    return cast('np.ndarray', np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4))
 
 
 def load_cubemap_faces(prefix: str, size: int) -> Optional[dict[int, np.ndarray]]:

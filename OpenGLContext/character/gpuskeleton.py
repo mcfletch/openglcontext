@@ -39,7 +39,7 @@ import abc
 import contextlib
 import logging
 from collections.abc import Sequence
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import numpy as np
 
@@ -365,7 +365,7 @@ class SkeletonCompute(abc.ABC):
 
 def runs(first: np.ndarray, count: np.ndarray) -> np.ndarray:
     """The indices of the runs of ``count`` rows beginning at ``first``, end to end."""
-    return np.repeat(first - (np.cumsum(count) - count), count) + np.arange(int(count.sum()))
+    return cast('np.ndarray', np.repeat(first - (np.cumsum(count) - count), count) + np.arange(int(count.sum())))
 
 
 class Player:

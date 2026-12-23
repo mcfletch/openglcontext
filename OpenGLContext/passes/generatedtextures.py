@@ -24,7 +24,7 @@ import logging
 import math
 import weakref
 from collections.abc import Iterator, Sequence
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, cast
 
 import numpy as np
 
@@ -75,7 +75,7 @@ def capture_centre(path: Any) -> np.ndarray:
     if origin is None or not isinstance(path[-1], x3d.EnvironmentLight):
         return matrix[3, :3].copy()
     placed = np.append(np.asarray(origin, np.float64)[:3], 1.0) @ matrix
-    return placed[:3] / (placed[3] or 1.0)
+    return cast('np.ndarray', placed[:3] / (placed[3] or 1.0))
 
 
 class GeneratedSchedule:

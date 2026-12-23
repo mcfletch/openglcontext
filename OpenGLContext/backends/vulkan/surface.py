@@ -22,7 +22,7 @@ from OpenGLContext.render.device import (
 
 __all__ = ['VulkanSurface']
 
-_FORMATS = {
+_FORMATS: dict[int, TextureFormat] = {
     vk.VK_FORMAT_B8G8R8A8_UNORM: TextureFormat.BGRA8_UNORM,
     vk.VK_FORMAT_B8G8R8A8_SRGB: TextureFormat.BGRA8_SRGB,
     vk.VK_FORMAT_R8G8B8A8_UNORM: TextureFormat.RGBA8_UNORM,

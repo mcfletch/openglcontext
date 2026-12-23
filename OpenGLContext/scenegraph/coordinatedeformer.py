@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import numpy as np
 from opengl_extrusions.nurbs import basis_functions
@@ -141,7 +141,7 @@ def _carried(points: np.ndarray, transform: Any) -> np.ndarray:
     if matrix is None:      # a transform that moves nothing has no matrix
         return points
     homogeneous = np.concatenate([points, np.ones((len(points), 1))], axis=1)
-    return (homogeneous @ np.asarray(matrix, dtype=np.float64))[:, :3]
+    return cast('np.ndarray', (homogeneous @ np.asarray(matrix, dtype=np.float64))[:, :3])
 
 
 class CoordinateDeformer(grouping.Grouping, nodetypes.Grouping, nodetypes.Children, node.Node):

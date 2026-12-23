@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Any, Optional, Union
+from typing import Any, Optional, Union, cast
 
 import numpy as np
 from vrml.vrml97 import transformmatrix
@@ -32,7 +32,7 @@ def _normalize(v: np.ndarray) -> np.ndarray:
     n = float(np.sqrt(np.dot(v, v)))
     if n <= 1e-12:
         return v
-    return v / n
+    return cast('np.ndarray', v / n)
 
 
 def look_at_matrix(eye: Vec3, forward: Vec3, up: Vec3 = (0.0, 1.0, 0.0)) -> Matrix4:
@@ -352,7 +352,7 @@ def padded_corners(corners_world: np.ndarray, scale: float) -> np.ndarray:
     if scale == 1.0:
         return corners
     centre = corners.mean(axis=0)
-    return centre + (corners - centre) * float(scale)
+    return cast('np.ndarray', centre + (corners - centre) * float(scale))
 
 
 def cascade_covers(view: Matrix4, proj: Matrix4, corners_world: np.ndarray,

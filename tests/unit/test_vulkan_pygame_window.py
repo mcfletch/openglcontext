@@ -96,10 +96,8 @@ def test_the_structure_has_sdls_layout():
 
 
 def test_the_library_is_found_beside_pygame_or_on_the_system():
-    try:
-        library = sdlinfo.sdl_library()
-    except OSError as error:
-        pytest.skip(str(error))
+    pytest.importorskip('pygame')
+    library = sdlinfo.sdl_library()
     assert hasattr(library, 'SDL_GetWindowWMInfo')
 
 

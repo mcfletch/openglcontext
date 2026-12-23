@@ -212,7 +212,7 @@ class _JointClaims:
                     (owner_bases[record[5].geometry] for record in master.members), dtype=np.int64, count=len(master.members))
             held = self._members[master]
             if held is not None:
-                return held[group.rows]
+                return cast('np.ndarray', held[group.rows])
         return np.asarray(member_joint_bases(bases, group.members, instance_counts(group.members)), dtype=np.int64)
 
     def _claim(self, mode: Any, owner: Any) -> Optional[dict[Any, int]]:
@@ -1224,7 +1224,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         if singles:
             # The singles' boxes are the pool's, cut to them.
             held = set(map(id, singles))
-            chosen = np.flatnonzero(np.fromiter((id(record) in held for record in pool), dtype=bool, count=len(pool)))
+            chosen = np.flatnonzero(np.fromiter((id(record) in held for record in pool), dtype=bool, count=len(pool)))  # noqa: OGC131 pool holds the records while their ids are compared
             self._keepBoxes(singles, self._casterBoxes(pool).subset(chosen, len(pool)))
         views = np.stack([shadowmath.cube_face_view(pos, face) for face in range(6)])
         try:

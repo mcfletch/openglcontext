@@ -17,7 +17,7 @@ import weakref
 from types import MappingProxyType
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, NamedTuple, Optional, cast
 
 import numpy as np
 
@@ -1278,7 +1278,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self._init_skinning(program)
         self._set_uniform1i('instancingEnabled', 1, program)
         programs.use_program(0)
-        return program
+        return cast('Optional[int]', program)
 
     #: Whether this driver has the texture unit the joint palette needs; False
     #: until a program has been compiled against a real context.

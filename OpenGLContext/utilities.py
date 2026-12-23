@@ -57,7 +57,7 @@ def combineNormals( normals: Any, weights: Any = None ) -> Any:
     normals = asarray( normals,'d')
     if weights:
         weights = reshape(asarray( weights, 'f'),(len(weights),1))
-        final = sum(normals*weights, 0)
+        final: Any = sum(normals*weights, 0)
     else:
         final = sum(normals,0)
     x,y,z = final

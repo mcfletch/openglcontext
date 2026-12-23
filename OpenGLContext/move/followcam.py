@@ -55,7 +55,7 @@ places the target on the camera's view -Z axis - verified end-to-end against
 """
 import math
 from collections.abc import Callable
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import numpy as np
 
@@ -333,7 +333,7 @@ class FollowCamera:
         settled = aim - velocity * self.smooth_time
         if self._glide is None:
             self._glide, self._glide_velocity = settled, velocity.copy()
-            return self._glide
+            return cast('np.ndarray', self._glide)
         omega = 2.0 / self.smooth_time
         # The glide's distance from where it settles, measured at the step's start (the aim a
         # step of the velocity back), and how fast that distance changes.
@@ -343,7 +343,7 @@ class FollowCamera:
         decay = math.exp(-omega * dt)
         self._glide = settled + (apart + carried) * decay
         self._glide_velocity = velocity + (closing - omega * carried) * decay
-        return self._glide
+        return cast('np.ndarray', self._glide)
 
     def _clear_of_scenery(self, eye: np.ndarray, look: np.ndarray, subject: np.ndarray,
                           dt: float) -> tuple[np.ndarray, bool]:

@@ -41,7 +41,7 @@ import math
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -806,7 +806,7 @@ def _figure_left(slots: Sequence[int], names: Sequence[str], positions: np.ndarr
             across: np.ndarray = positions[where[left]] - positions[where[right]]
             length = float(np.linalg.norm(across))
             if length > 1e-6:
-                return across / length
+                return cast('np.ndarray', across / length)
     return np.array([1.0, 0.0, 0.0])
 
 

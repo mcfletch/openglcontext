@@ -181,6 +181,8 @@ class SceneViewerMixin( CaptionMixin,
 
     #: What to show and how.  A class attribute so a subclass can simply set it.
     options: ViewerOptions = ViewerOptions()
+    #: The near plane walking replaced; a camera pose sets its own.
+    _flyNear: Optional[float]
     #: A viewer opens on the scene; :kbd:`Alt+f` brings up the overlay.
     debugOverlayStartsVisible = False
     #: The metallic/roughness pass, because a glTF material has nothing to say

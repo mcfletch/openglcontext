@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from typing import Any, Optional, Union
+from typing import Any, Optional, Union, cast
 
 import numpy as np
 from vrml import field, fieldtypes, node, protofunctions
@@ -257,7 +257,7 @@ class LightProbeGrid(nodetypes.Children, node.Node):
         found: np.ndarray = probegrid.sample_irradiance(
             self.layout, stored, self.visibility_tiles, p, normals,
             'tetrahedral' if self.tetrahedral else 'trilinear', float(self.bias))
-        return found * float(self.intensity)
+        return cast('np.ndarray', found * float(self.intensity))
 
     # -- reading the urls ------------------------------------------------------
     def reload(self, which: str) -> None:

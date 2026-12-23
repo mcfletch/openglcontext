@@ -40,6 +40,7 @@ sizes, and the tests hold the code to them):
 """
 from __future__ import annotations
 
+from typing import cast
 import numpy as np
 
 __all__ = ['RANGE', 'DEFAULT_DIRECTION', 'encode', 'decode', 'irradiance', 'pack', 'unpack']
@@ -88,7 +89,7 @@ def encode(ambient: np.ndarray, direction: np.ndarray, directional: np.ndarray,
 def _unit(texels: np.ndarray) -> np.ndarray:
     found = np.asarray(texels)
     if found.dtype == np.uint8:
-        return np.asarray(found, dtype='d') / 255.0
+        return cast('np.ndarray', np.asarray(found, dtype='d') / 255.0)
     return np.asarray(found, dtype='d')
 
 

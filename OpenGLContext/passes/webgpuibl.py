@@ -365,6 +365,7 @@ class _Recorder:
         with frame.render_pass(target, None, clear=(0.0, 0.0, 0.0, 1.0), color_layer=layer, color_level=level) as encoder:
             encoder.set_pipeline(pipeline)
             if entry not in self._groups:
+                assert self._params is not None
                 self._groups[entry] = self.device.create_bind_group(pipeline, 0, [BufferBinding(0, self._params, size=PARAMS_BYTES)])
             encoder.set_bind_group(0, self._groups[entry], offsets=(offset,))
             if bindings:

@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import operator
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
-from typing import Any, Optional
+from typing import Any, Optional, cast
 import numpy as np
 import ctypes
 
@@ -547,7 +547,7 @@ def morton_order(positions: Any) -> list:
         v = (v | (v << 8)) & 0x0300F00F
         v = (v | (v << 4)) & 0x030C30C3
         v = (v | (v << 2)) & 0x09249249
-        return v
+        return cast('np.ndarray', v)
 
     codes = _spread(q[:, 0]) | (_spread(q[:, 1]) << 1) | (_spread(q[:, 2]) << 2)
     return list(np.argsort(codes, kind='stable'))
