@@ -18,6 +18,7 @@ from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.passes import flateffects, pbrpass, renderpass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+from OpenGLContext.testing.glcontext import current_binding
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[2] / 'scripts' / 'shader_cost.py'
@@ -361,14 +362,14 @@ class TestCompilingOnTheDriver:
     """A variant compiled and drawn once on the current context, so a driver's own account of it is written."""
 
     def test_a_variant_is_compiled_and_drawn_without_an_error(self, cost, gl_context):
-        from OpenGL import GL
+        GL = current_binding()
         program = cost.compile_on_driver(cost.lit_source(cost.VARIANTS['plain']), cost.vertex_defines())
         assert GL.glGetProgramiv(program, GL.GL_LINK_STATUS)
         assert GL.glGetError() == 0
         GL.glDeleteProgram(program)
 
     def test_a_g_buffer_variant_is_drawn_into_eight_attachments_and_the_framebuffer_it_replaced_is_put_back(self, cost, gl_context):
-        from OpenGL import GL
+        GL = current_binding()
         before = int(GL.glGetIntegerv(GL.GL_DRAW_FRAMEBUFFER_BINDING))
         seen = []
         made = cost._gbuffer_target
@@ -388,7 +389,7 @@ class TestCompilingOnTheDriver:
         GL.glDeleteProgram(program)
 
     def test_every_sampler_of_the_program_has_a_unit_of_its_own_where_the_driver_has_the_units(self, cost, gl_context):
-        from OpenGL import GL
+        GL = current_binding()
         program = cost.compile_on_driver(cost.lit_source(cost.VARIANTS['layers']), cost.vertex_defines())
         GL.glUseProgram(program)
         GL.glValidateProgram(program)

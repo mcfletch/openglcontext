@@ -55,7 +55,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Iterable, Sequence
-from typing import NamedTuple, Optional
+from typing import Any, NamedTuple, Optional
 
 #: The parts of the lit program each named variant holds, besides the ones every program keeps.
 #: ``all`` is every part the driver has units for; the others are what a kind of material asks for.
@@ -269,6 +269,12 @@ def vertex_defines(gbuffer: bool = False) -> list[str]:
 GBUFFER_ATTACHMENTS = 8
 
 
+def _gl() -> Any:
+    """The binding module of the current context's API: ``OpenGL.GL``, or ``OpenGL.GLES3`` on ES"""
+    from OpenGLContext.testing.glcontext import current_binding
+    return current_binding()
+
+
 def compile_on_driver(source: str, defines: Sequence[str], gbuffer: bool = False) -> int:
     """The program made of ``pbr.vert`` and the fragment shader ``source``, linked on the current context and drawn once
 
@@ -277,8 +283,7 @@ def compile_on_driver(source: str, defines: Sequence[str], gbuffer: bool = False
     the outputs no attachment receives, so a program drawn into one colour attachment is smaller than the one a frame runs.
     A source that does not compile or link is a ValueError carrying the driver's message.
     """
-    from OpenGL import GL
-
+    GL = _gl()
     from OpenGLContext.passes.shaderpass import link_program
     from OpenGLContext.passes.shadersource import preprocess_shader
     try:
@@ -312,7 +317,7 @@ def compile_on_driver(source: str, defines: Sequence[str], gbuffer: bool = False
 
 def _gbuffer_target() -> tuple[int, list[int], int]:
     """A framebuffer of ``GBUFFER_ATTACHMENTS`` half-float colour attachments, bound for drawing, with its textures and the one it replaced"""
-    from OpenGL import GL
+    GL = _gl()
     previous = int(GL.glGetIntegerv(GL.GL_DRAW_FRAMEBUFFER_BINDING))
     framebuffer = int(GL.glGenFramebuffers(1))
     GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, framebuffer)
@@ -328,7 +333,7 @@ def _gbuffer_target() -> tuple[int, list[int], int]:
 
 def _release_target(framebuffer: int, textures: list[int], previous: int) -> None:
     """Delete what :func:`_gbuffer_target` made and bind the framebuffer it replaced"""
-    from OpenGL import GL
+    GL = _gl()
     GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, previous)
     GL.glDeleteFramebuffers(1, [framebuffer])
     GL.glDeleteTextures(textures)
@@ -337,7 +342,7 @@ def _release_target(framebuffer: int, textures: list[int], previous: int) -> Non
 @functools.lru_cache(maxsize=None)
 def _sampler_types() -> frozenset[int]:
     """The GL enums of the sampler types a program's uniforms have"""
-    from OpenGL import GL
+    GL = _gl()
     names = ('GL_SAMPLER_2D', 'GL_SAMPLER_3D', 'GL_SAMPLER_CUBE', 'GL_SAMPLER_2D_SHADOW', 'GL_SAMPLER_2D_ARRAY', 'GL_SAMPLER_2D_ARRAY_SHADOW',
              'GL_SAMPLER_CUBE_SHADOW', 'GL_SAMPLER_CUBE_MAP_ARRAY', 'GL_SAMPLER_CUBE_MAP_ARRAY_SHADOW', 'GL_SAMPLER_BUFFER', 'GL_INT_SAMPLER_2D',
              'GL_UNSIGNED_INT_SAMPLER_2D', 'GL_INT_SAMPLER_BUFFER', 'GL_UNSIGNED_INT_SAMPLER_BUFFER', 'GL_SAMPLER_2D_RECT', 'GL_SAMPLER_1D')
@@ -350,9 +355,9 @@ def _compile_variants(chosen: dict[str, Optional[frozenset[str]]], eager: bool, 
     """Compile and draw each variant on an offscreen context; one line a variant naming the driver's program"""
     from OpenGLContext.scenegraph import basenodes
     from OpenGLContext.testing.scenes import scene_context
-    from OpenGL import GL
     with scene_context([basenodes.Shape(geometry=basenodes.Box())], size=(32, 32)) as context:
         context.OnDraw(force=1)
+        GL = _gl()
         print('driver %s' % (GL.glGetString(GL.GL_RENDERER).decode(),), flush=True)
         status = 0
         for name, parts in chosen.items():

@@ -154,6 +154,11 @@ class DesktopGLGuard(importlib.abc.MetaPathFinder):
             )
 
 
+def desktop_gl_is_refused() -> bool:
+    """Whether a :class:`DesktopGLGuard` is installed in this process."""
+    return any(isinstance(finder, DesktopGLGuard) for finder in sys.meta_path)
+
+
 def forbid_desktop_gl() -> DesktopGLGuard:
     """The guard, installed in this process.
 

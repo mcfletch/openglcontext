@@ -58,6 +58,8 @@ class TestImports:
 
 class TestStarImports:
     def test_a_name_the_module_exports_is_under_that_module(self):
+        import OpenGL.GL  # noqa: F401 the module asked for its names; skips a run that refuses it
+
         found = codelinks.Imports(stars=('OpenGL.GL',))
         assert found.target('glClear') == 'OpenGL.GL.glClear'
 
@@ -159,6 +161,8 @@ class TestLinkCode:
         assert self.link(code).count('href="/ref/x.Shape"') == 1
 
     def test_a_star_imported_name_links_to_its_module(self):
+        import OpenGL.GL  # noqa: F401 the module asked for its names; skips a run that refuses it
+
         code = 'from OpenGL.GL import *\nglClear(0)\n'
         html = self.link(code)
         assert 'href="/ref/OpenGL.GL.glClear"' in html

@@ -124,8 +124,9 @@ class TestTheFixtureAndTheMarker:
     def test_the_marker_installs_the_guard_before_the_test_runs(self):
         assert any(isinstance(finder, DesktopGLGuard) for finder in sys.meta_path)
 
-    def test_a_test_with_neither_has_no_guard(self):
-        assert not any(isinstance(finder, DesktopGLGuard) for finder in sys.meta_path)
+    def test_a_test_with_neither_has_no_guard(self, request):
+        whole_run = getattr(request.config, '_desktop_gl_guard', None)
+        assert not any(isinstance(finder, DesktopGLGuard) and finder is not whole_run for finder in sys.meta_path)
 
     def test_a_marked_test_that_swallowed_a_refusal_fails_at_its_end(self, tmp_path):
         (tmp_path / 'test_swallow.py').write_text(

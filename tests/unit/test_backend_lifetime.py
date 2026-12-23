@@ -84,7 +84,7 @@ class TestAnActivationBelongsToItsOwner:
         seen = []
 
         def work():
-            own = render_backend.activate(backends.for_api('gl'))
+            own = render_backend.activate(FakeBackend(api='gl'))
             seen.append(render_backend.current().api)
             own.close()
 
@@ -95,6 +95,7 @@ class TestAnActivationBelongsToItsOwner:
         assert render_backend.current().api == 'gles'
 
     def test_an_activation_dropped_unclosed_answers_nothing(self):
+        backends.for_api('gl')  # the answer once nothing is open: the desktop backend
         def work():
             render_backend.activate(backends.for_api('gles'))
 
@@ -144,6 +145,7 @@ class TestAContextThatFailsToOpen:
         from OpenGLContext.context import Context
         from OpenGLContext.windowsystem import WindowSystemUnavailable
 
+        backends.for_api('gl')  # the answer once nothing is open: the desktop backend
         with pytest.raises(WindowSystemUnavailable):
             Context(api='gles', windowsystem='tk')
         assert render_backend.current().api == 'gl'
