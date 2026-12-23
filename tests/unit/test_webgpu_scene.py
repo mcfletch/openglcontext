@@ -1303,3 +1303,31 @@ class TestIndirectRecords:
         before = [each.copy() for each in parts]
         scene.indirect_records(parts, firsts)
         assert all(np.array_equal(one, two) for one, two in zip(parts, before, strict=True))
+
+
+def test_a_node_that_holds_a_list_of_geometries_is_not_walked_as_a_shape():
+    """A ``NurbsSet`` has a ``geometry`` list and is not drawn; the shapes that hold its geometries are."""
+    from OpenGLContext.scenegraph.basenodes import Box, Shape, Transform
+    from OpenGLContext.scenegraph.nurbsx3d import NurbsPatchSurface, NurbsSet
+
+    holder = NurbsSet(geometry=[NurbsPatchSurface()])
+    shape = Shape(geometry=Box())
+    found = scene.walk([Transform(children=[holder, shape])])
+    assert [node for node, _path in found.shapes] == [shape]
+
+
+def test_the_device_pass_places_what_is_pinned_to_the_view_before_it_walks_the_scene():
+    """``Context.placeViewAttachments`` poses a first-person weapon for the frame being drawn, as the GL pass has it."""
+    from OpenGLContext.testing.glcontext import vulkan_unavailable
+    from OpenGLContext.testing.scenes import drawn_image, scene_context
+
+    reason = vulkan_unavailable()
+    if reason:
+        pytest.skip(reason)
+    held = basenodes.Transform(translation=(100, 0, 0), children=[basenodes.Shape(
+        geometry=basenodes.Box(size=(4, 4, 1)),
+        appearance=basenodes.Appearance(material=basenodes.Material(emissiveColor=(1, 0, 0))))])
+    with scene_context([held], size=(32, 32), api='vulkan') as context:
+        context.placeViewAttachments = lambda frame: setattr(held, 'translation', (0, 0, 0))
+        found = drawn_image(context)
+    assert found[16, 16, 0] > 100

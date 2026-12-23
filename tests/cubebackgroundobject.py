@@ -15,6 +15,7 @@ class TestContext( BaseContext ):
     """
     # The f key switches to the fixed-function pass, which needs a compatibility profile
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     def OnInit( self ):
         """Scene set up and initial processing"""
         print('Press f to toggle shader/legacy mode')

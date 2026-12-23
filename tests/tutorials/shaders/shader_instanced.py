@@ -207,6 +207,7 @@ void main() {
 
 class TestContext(BaseContext):
     """Demonstrates instanced rendering with modern GLSL."""
+    api = 'gl'   # calls desktop OpenGL itself
 
     def OnInit(self):
         """Initialize the context"""

@@ -11,6 +11,7 @@ from OpenGL.arrays import vbo
 
 class TestContext( BaseContext ):
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     USE_VBO = True
     def OnInit( self ):
         a = arange( 0, 350000, dtype='i')

@@ -82,6 +82,7 @@ class MappedBuffer(object):
 
 
 class TestContext(BaseContext):
+    api = 'gl'   # calls desktop OpenGL itself
     def OnInit(self):
         """Initialize the context"""
         self.lights = self.createLights()

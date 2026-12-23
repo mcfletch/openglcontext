@@ -23,6 +23,7 @@ logging.getLogger("OpenGLContext.scenegraph.shaders").setLevel(logging.DEBUG)
 
 
 class TestContext(BaseContext):
+    supportedAPIs = ('gl', 'gles')   # draws with GLSL shader nodes
     rotation = 0.00
 
     current_shader = 0

@@ -34,6 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 class TestContext( BaseContext ):
     """Shows conversion of tutorial code to use shader nodes."""
+    api = 'gl'   # calls desktop OpenGL itself
 
     def OnInit( self ):
         """Initialize the context"""

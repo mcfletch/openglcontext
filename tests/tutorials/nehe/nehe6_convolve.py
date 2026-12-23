@@ -60,6 +60,7 @@ class TestContext( BaseContext ):
     glBegin/glEnd that this tutorial uses.
     '''
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     initialPosition = (0,0,0) # set initial camera position, tutorial does the re-positioning
     FILTER_SIZE = 4
     convolutionKernel = arrays.zeros( (4,4,4),'f') + (1.0/(FILTER_SIZE*FILTER_SIZE))

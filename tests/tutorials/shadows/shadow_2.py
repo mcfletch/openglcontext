@@ -28,6 +28,7 @@ from OpenGL.GL.framebufferobjects import *
 
 class TestContext( BaseContext ):
     """Shadow rendering tutorial code"""
+    api = 'gl'   # calls desktop OpenGL itself
     def OnInit( self ):
         """Scene set up and initial processing"""
         super( TestContext, self ).OnInit()

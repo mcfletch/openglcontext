@@ -89,6 +89,7 @@ class timer(wx.Timer):
 
 class TestContext( wxInteractiveContext ):
 ##	rot = 0
+    api = 'gl'   # calls desktop OpenGL itself
     cnt1 = 0
     cnt2 = 0
 

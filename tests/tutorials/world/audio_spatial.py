@@ -88,6 +88,7 @@ def marker(colour, geometry):
 
 class TestContext(BaseContext):
     """Three emitters, one listener, and a camera you can walk with."""
+    supportedAPIs = ('gl', 'gles')   # Vulkan shades these differently from GL
 
     initialPosition = (0, 1.6, 6)
 

@@ -6,6 +6,7 @@ from OpenGL.GL import *
 
 class TestContext( BaseContext ):
     profile = 'compatibility'   # reads fixed-function light state
+    api = 'gl'   # the compatibility profile is desktop GL's
     def Render( self, mode = 0):
         BaseContext.Render( self, mode )
         for param, name in parameters:

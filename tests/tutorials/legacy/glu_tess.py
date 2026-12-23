@@ -43,6 +43,7 @@ outline = array([
 class TestContext( BaseContext ):
     # Requires compatibility profile for glBegin/glEnd, glColor, glVertex
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     scale = 400.0
     def OnInit( self ):
         self.tess = polygontessellator.PolygonTessellator()

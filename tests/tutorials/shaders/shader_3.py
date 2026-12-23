@@ -32,6 +32,7 @@ class TestContext( BaseContext ):
     Shows use of uniforms, and a few simple calculations 
     within the vertex shader...
     """
+    api = 'gl'   # calls desktop OpenGL itself
     def OnInit( self ):
         '''Much like the "in"/"out" values which pass a value from
         the vertex shader to the fragment shader, "uniform"

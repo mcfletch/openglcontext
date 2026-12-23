@@ -18,6 +18,7 @@ from OpenGL.GL.ARB.imaging import *
 
 class TestContext( BaseContext ):
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     def OnInit( self, ):
         """Initialisation"""
         print("""Demonstrates drawing a synthetically-generated image 

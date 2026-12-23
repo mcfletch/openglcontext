@@ -121,6 +121,8 @@ Three settings choose the API, and the first of them that names one is used:
 3. ``OPENGLCONTEXT_API``, which is the name of a registered API: ``gl``, ``gles``,
    ``webgpu``, or one a package registers (:ref:`rendering-apis-registering`).
 
+A context class can narrow the choice; see :ref:`rendering-apis-declaring`.
+
 With none of them the API is ``gl``. A name is lower case in the registry and
 either case is accepted, in the field and in the variable. A name that is
 not registered is a ``ValueError`` in the field, listing the registered names.
@@ -254,6 +256,48 @@ names it; the window system named by the definition is tried for each. Only
 fails, the error is an ``APIUnavailable`` whose message gives each API's reason.
 An empty list, the default, is a requirement. Each name in the list is checked when the
 definition is resolved, as ``api`` is.
+
+.. _rendering-apis-declaring:
+
+Declaring what a program draws with
+-----------------------------------
+
+A program that runs on some APIs and not others says so on its context class:
+
+.. code-block:: python
+
+   class MyContext(BaseContext):
+       api = 'gl'                        # calls desktop OpenGL itself
+
+   class ShadedContext(BaseContext):
+       supportedAPIs = ('gl', 'gles')    # draws with GLSL shader nodes
+
+``api`` is needed by a program that calls ``OpenGL.GL``, ``OpenGL.GLU`` or
+``OpenGL.GLUT``, or that uses the compatibility profile. ``supportedAPIs`` is for
+a program that runs on more than one API and not on all of them, such as one
+with GLSL shader nodes or ``renderer = 'vrml97'``. Both apply whichever
+definition the context is made from, one passed to the constructor included, and
+``api`` outranks ``supportedAPIs``.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 30 30
+
+   * - What names an API
+     - ``api = 'gl'``
+     - ``supportedAPIs = ('gl', 'gles')``
+   * - Nothing (the default is used)
+     - ``gl``
+     - the default if listed, else ``gl``
+   * - ``OPENGLCONTEXT_API`` naming a declared API
+     - that API
+     - that API
+   * - ``OPENGLCONTEXT_API`` naming another
+     - ``gl``, with a warning
+     - ``gl`` (the first listed), with a warning
+   * - A definition or ``--api`` naming another
+     - ``ValueError``
+     - ``ValueError``
 
 .. _rendering-apis-registering:
 

@@ -24,6 +24,7 @@ class TestContext( BaseContext ):
     function to bind a particular data source (normally a 
     VBO, and only a VBO under OpenGL 3.1) to that attribute.
     """
+    api = 'gl'   # calls desktop OpenGL itself
     def OnInit( self ):
         self.shader = shaders.compileProgram(
             shaders.compileShader(

@@ -84,6 +84,7 @@ def panels():
 
 class TestContext(BaseContext):
     """Six VRML97 extrusions, three across and two down."""
+    supportedAPIs = ('gl', 'gles')   # Vulkan lights these darker than GL
 
     def OnInit(self):
         children = []

@@ -38,6 +38,7 @@ class TestContext( BaseContext ):
     glBegin/glEnd and glLight that this tutorial uses.
     '''
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     '''Uses the addEventHandler method for registering new event handlers
     for given keyboard and mouse events.
     '''

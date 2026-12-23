@@ -74,6 +74,7 @@ class TestContext( BaseContext ):
     """
     # Requires compatibility profile for display lists, glMaterial, glLight
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     initialPosition = (0,0,10)
     def OnInit( self ):
         """Setup running params"""

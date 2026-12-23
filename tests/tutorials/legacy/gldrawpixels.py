@@ -15,6 +15,7 @@ IMAGE = os.path.join( HERE, 'gldrawpixels.png' )
 
 class TestContext( BaseContext ):
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     def loadImage( self, imageName = IMAGE ):
         """Load an image from a file using PIL.
         

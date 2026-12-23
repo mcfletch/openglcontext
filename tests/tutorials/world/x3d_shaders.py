@@ -34,6 +34,7 @@ from OpenGLContext.loaders import background
 
 class TestContext(BaseContext):
 
+    supportedAPIs = ('gl', 'gles')   # draws with GLSL shader nodes
     def OnInit(self):
         '''The showcase copies the document beside the marble map and the
         packaged shader it names, and reads it with ``Loader.load``.'''

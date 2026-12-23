@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from OpenGLContext.testing.scriptapi import script_api_reason
+from OpenGLContext.testing.scriptapi import declared_apis, needed_apis, script_api_reason
 
 TESTS = Path(__file__).resolve().parents[1]
 
@@ -105,3 +105,71 @@ def test_opengl_es_runs_glsl_shader_nodes(tmp_path):
 def test_the_demos_of_glsl_nodes_are_told_apart(name, skipped):
     reason = script_api_reason(TESTS / name, 'vulkan')
     assert (bool(reason) and ('GLSL' in reason or 'desktop' in reason)) is skipped
+
+
+DECLARES_GL = "class TestContext(Base):\n    api = 'gl'\n"
+DECLARES_BOTH = "class TestContext(Base):\n    supportedAPIs = ('gl', 'gles')\n"
+
+
+@pytest.mark.parametrize('text', [DECLARES_GL + RAW_GL, DECLARES_BOTH + GLSL_NODES])
+def test_a_script_that_declares_its_api_runs_where_nothing_names_one(tmp_path, text):
+    path = _script(tmp_path, 'demo.py', text)
+    assert script_api_reason(path, 'vulkan', named=False) is None
+
+
+@pytest.mark.parametrize('text, api, skipped', [
+    (DECLARES_GL, 'gl', False),
+    (DECLARES_GL, 'gles', True),
+    (DECLARES_BOTH, 'gles', False),
+    (DECLARES_BOTH, 'vulkan', True),
+])
+def test_a_named_api_outside_the_declared_ones_skips_the_script(tmp_path, text, api, skipped):
+    reason = script_api_reason(_script(tmp_path, 'demo.py', text), api)
+    assert bool(reason) is skipped
+    if skipped:
+        assert api in reason
+
+
+def test_an_undeclared_script_is_judged_against_the_default(tmp_path):
+    path = _script(tmp_path, 'demo.py', RAW_GL)
+    assert 'desktop OpenGL' in script_api_reason(path, 'vulkan', named=False)
+
+
+def test_a_declaration_is_read_from_an_imported_script(tmp_path):
+    _script(tmp_path, 'base_demo.py', DECLARES_GL)
+    path = _script(tmp_path, 'demo.py', 'from base_demo import TestContext\n')
+    assert declared_apis(path) == ('gl',)
+
+
+@pytest.mark.parametrize('api, skipped', [('gles', False), ('vulkan', True), ('webgpu', True)])
+def test_the_vrml97_passes_need_an_api_that_has_them(tmp_path, api, skipped):
+    path = _script(tmp_path, 'demo.py', "class TestContext(Base):\n    renderer = 'vrml97'\n")
+    assert bool(script_api_reason(path, api)) is skipped
+
+
+def _samples():
+    """Every demo script and engine demo there is, runners and helpers of the suite aside."""
+    runners = {'run_teapot_regression.py', 'runalltests.py', 'run_core_tests.py'}
+    found = [*TESTS.glob('*.py'), *TESTS.glob('tutorials/**/*.py'),
+             *(TESTS.parent / 'OpenGLContext' / 'bin').glob('*.py')]
+    return sorted(
+        path for path in found
+        if path.name not in runners and not (path.name.startswith('test_') and path.parent == TESTS
+                                             and path.name not in ('test_glut_lineset.py',))
+    )
+
+
+@pytest.mark.parametrize('path', _samples(), ids=lambda path: str(path.relative_to(TESTS.parent)))
+def test_a_sample_that_needs_gl_declares_it(path):
+    """A sample that cannot draw with every API says which it draws with.
+
+    ``api = 'gl'`` on the context class of one that calls desktop OpenGL or asks
+    for the compatibility profile, ``supportedAPIs = ('gl', 'gles')`` on one
+    with GLSL shader nodes.
+    """
+    needed = needed_apis(path)
+    if needed is None:
+        return
+    declared = declared_apis(path)
+    assert declared, "%s needs one of %s and declares none" % (path.name, needed)
+    assert set(declared) <= set(needed), "%s declares %s and needs %s" % (path.name, declared, needed)

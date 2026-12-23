@@ -361,6 +361,17 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
     #: ``None`` leaves the choice to the definition, and thence to
     #: ``OPENGLCONTEXT_PROFILE``.  See :meth:`resolveDefinition`.
     profile: str | None = None
+    #: The graphics API a subclass needs: ``api = 'gl'`` on a program that calls
+    #: desktop OpenGL itself.  The context is made for it whatever
+    #: ``OPENGLCONTEXT_API`` and the default name, and a definition naming
+    #: another API raises :class:`ValueError`.  ``None`` declares nothing.
+    api: ClassVar[str | None] = None
+    #: The graphics APIs a subclass can be drawn with, where there is more than
+    #: one: ``supportedAPIs = ('gl', 'gles')`` on a program with GLSL shader
+    #: nodes.  ``OPENGLCONTEXT_API``, the definition or the default chooses among
+    #: them, and the first is taken where the choice is outside them.  Empty
+    #: declares nothing; :attr:`api` outranks it.
+    supportedAPIs: ClassVar[tuple[str, ...]] = ()
     #: The core-profile renderer a subclass needs: ``'pbr'`` draws this
     #: context with the metallic/roughness pass whatever
     #: ``OPENGLCONTEXT_RENDERER`` says, so a tool that needs it (a bake) asks
@@ -826,6 +837,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         those it lands on.  A mapping rather than a node is read as the fields
         to set.  :attr:`profile` and :attr:`windowSystemName` are applied over
         the class's declaration, and under anything the caller passed.
+        :attr:`api` and :attr:`supportedAPIs` apply to every definition: see
+        :func:`~OpenGLContext.renderapi.contexts.settle_declared`.
 
         A declared definition is *copied*, never handed out: a context writes
         its own size back to its definition as the window is resized, and two
@@ -870,6 +883,10 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             # passed: a program that asked for PygameContext meant pygame,
             # whatever its base declared.
             definition.windowsystem = cls.windowSystemName
+        apis = (cls.api,) if cls.api else cls.supportedAPIs
+        if apis:
+            renderapi_contexts.settle_declared(
+                definition, apis, named=_fieldIsSet(definition, 'api'), program=cls.__name__)
         renderapi_contexts.settle(
             definition, profile_named=_fieldIsSet(definition, 'profile'))
         return definition

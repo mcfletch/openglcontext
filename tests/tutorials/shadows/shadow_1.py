@@ -65,6 +65,7 @@ class TestContext( BaseContext ):
     """Shadow rendering tutorial code"""
     # Requires compatibility profile for legacy GL functions (glHint, etc.)
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     '''We're going to get up nice and close to our geometry in the
     initial view'''
     initialPosition = (.5,1,3)

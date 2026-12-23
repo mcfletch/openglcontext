@@ -20,6 +20,7 @@ multitexture = None
 class TestContext( BaseContext ):
     # Requires compatibility profile for glBegin/glEnd, glTexEnv
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     def OnInit( self ):
         """Load the image on initial load of the application"""
         global multitexture
