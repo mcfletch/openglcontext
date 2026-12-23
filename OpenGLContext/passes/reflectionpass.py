@@ -195,20 +195,22 @@ class ReflectionsMixin(PassResources):
     def reflectionBudget(self) -> "Budget":
         """The most this frame's reflections may cost, from the definition.
 
-        ``reflectionViews`` of 0 takes the strategy's own: sixteen mirror
-        views where one submission reaches them all, two where each is a draw
-        of the scene. Settles the multi-view strategy where nothing has yet.
+        ``reflectionViews`` of 0 takes :func:`~OpenGLContext.passes.reflectiontiles.default_views`:
+        sixteen mirror views where one submission reaches them all or the run
+        is captured, two where each is a draw of the scene. Settles the
+        multi-view strategy where nothing has yet.
         """
         from OpenGLContext.multiview.strategy import MultiviewCapabilities
-        from OpenGLContext.passes.reflectiontiles import Budget
+        from OpenGLContext.passes.reflectiontiles import Budget, default_views
         if self.multiviewStrategy is None:
             self.multiviewStrategy = self.chooseMultiview()
         strategy = self.multiviewStrategy
         views = int(renderoptions.number(self, 'reflectionViews', renderoptions.env_number_once(
             'OPENGLCONTEXT_REFLECTION_VIEWS', 0, integer=True)))
         if views <= 0:
-            views = (MultiviewCapabilities.detect().max_views
-                     if strategy in ('vertex', 'geometry') else 2)
+            views = default_views(
+                MultiviewCapabilities.detect().max_views if strategy in ('vertex', 'geometry') else None,
+                bool(getattr(self.context, 'renderingForCapture', False)))
         from OpenGLContext.passes.reflectionatlas import FILL
         width, height = self.reflectionAtlasSize()
         return Budget(views=views,
