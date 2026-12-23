@@ -976,6 +976,10 @@ source:
   ``OpenGL.GL.shaders``, from a desktop OpenGL package. Importing one for its
   enums does not count.
 
+Under ``vulkan`` and ``webgpu`` it also skips the scripts that draw with GLSL
+shader nodes (``GLSLObject``, ``GLSLShader``, or an X3D document's
+``ComposedShader`` in GLSL).
+
 A module beside a script that the script imports counts as part of it. The
 reference images are drawn with ``gl``, so a comparison under another API also
 reports where the two APIs draw differently.

@@ -80,3 +80,28 @@ def test_scripts_importing_each_other_are_read_once(tmp_path):
 ])
 def test_the_demos_are_told_apart(name, skipped):
     assert bool(script_api_reason(TESTS / name, 'gles')) is skipped
+
+
+GLSL_NODES = "Shape(appearance=Shader(objects=[GLSLObject(shaders=[GLSLShader(source=[''])])]))\n"
+
+
+@pytest.mark.parametrize('api', ['vulkan', 'webgpu'])
+def test_glsl_shader_nodes_need_an_api_that_runs_glsl(tmp_path, api):
+    reason = script_api_reason(_script(tmp_path, 'demo.py', GLSL_NODES), api)
+    assert 'GLSL' in reason and api in reason
+
+
+def test_opengl_es_runs_glsl_shader_nodes(tmp_path):
+    assert script_api_reason(_script(tmp_path, 'demo.py', GLSL_NODES), 'gles') is None
+
+
+@pytest.mark.parametrize('name, skipped', [
+    ('shaders.py', True),
+    ('shadergeometry.py', True),
+    ('shaderobjects.py', True),
+    ('tutorials/world/x3d_shaders.py', True),
+    ('tutorials/world/x3d_demo.py', False),
+])
+def test_the_demos_of_glsl_nodes_are_told_apart(name, skipped):
+    reason = script_api_reason(TESTS / name, 'vulkan')
+    assert (bool(reason) and ('GLSL' in reason or 'desktop' in reason)) is skipped
