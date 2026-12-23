@@ -241,6 +241,19 @@ class TestSayingWhenSomethingArrived:
         cache.get(picture('a.png'))
         assert cache.pump() == 1
 
+    def test_it_asks_again_while_pictures_wait_for_a_later_frame(self, gl, picture):
+        """One frame uploads a bounded number, and the rest need another."""
+        told = []
+        cache = _cache(gl, uploadsPerPump=2, onReady=lambda: told.append(True))
+        for index in range(3):
+            cache.get(picture('p%d.png' % index))
+        told.clear()
+        assert cache.pump() == 2
+        assert told == [True]
+        told.clear()
+        assert cache.pump() == 1
+        assert told == []
+
     def test_the_worker_is_what_says_so(self, gl, picture):
         """Off the render thread, so it has to be a request and not a draw."""
         cache = PictureCache(upload=gl.upload, delete=gl.delete, workers=1,
