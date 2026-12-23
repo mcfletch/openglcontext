@@ -116,13 +116,14 @@ class Slack(NamedTuple):
 STRICT = Slack(0, 0, 0.0, 0.0)
 SOFTWARE_OPENGL = Slack(2, 2, 0.3, 0.02)
 HARDWARE = Slack(22, 32, 0.3, 0.06)
-#: The pairings and scenes with a slack of their own.  Two vendors round a smooth gradient a level or two apart over much of
-#: a frame: on the hidden zone an NVIDIA GPU differs from llvmpipe by no channel more than 2, on 22% of the pixels by 2.
+#: The pairings and scenes with a slack of their own.  A GPU and a CPU rasteriser round a smooth gradient a level or two apart
+#: over much of a frame: on the image-lit floor of the hidden zone a GPU differs from llvmpipe by no channel more than 2, on 22%
+#: (NVIDIA) to 33% (AMD RADV, Intel ANV) of the pixels by 2.
 #: Desktop GL measures a glass sphere's volume thickness against its back faces, which narrows the glass along the rim; the
 #: WebGPU shaders use the declared thickness, so the rim of ``clear glass`` differs by up to 69 levels over about 27 pixels.
 GLASS_RIM = Slack(72, 32, 0.3, 0.02)
 SCENE_SLACK = {
-    ('hardware:vulkan', 'a zone that hides a shape from inside'): Slack(22, 32, 0.6, 0.25),
+    ('hardware:vulkan', 'a zone that hides a shape from inside'): Slack(22, 32, 0.6, 0.35),
     **{(spec, 'clear glass'): GLASS_RIM for spec in BACKENDS},
 }
 
