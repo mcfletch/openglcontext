@@ -526,6 +526,9 @@ class PbufferContext:
     A pbuffer is single-buffered, so the frame just drawn is in the front
     buffer rather than waiting on a swap; ``glFlush`` is what makes it
     readable, and :meth:`flush` is that call named.
+
+    ``private`` keeps this context's API to the thread it is current on: a
+    helper thread's context in a process that draws with another API.
     """
 
     #: The device this was built on; a caller reporting what it got reads it.
@@ -545,10 +548,11 @@ class PbufferContext:
                  depthBuffer: int = 24, stencilBuffer: int = 8,
                  alpha: bool = False,
                  environ: Optional[Mapping[str, str]] = None,
-                 api: str = 'gl') -> None:
+                 api: str = 'gl', private: bool = False) -> None:
         self.width = int(width)
         self.height = int(height)
         self.api = api
+        self.private = private
         try:
             self.device = selectDevice(environ)
             self.display = openDisplay(self.device)
@@ -589,7 +593,9 @@ class PbufferContext:
         ):
             raise EGLContextError('eglMakeCurrent failed')
         if self._activation is None:
-            self._activation = render_backend.Activation(backends.for_api(self.api))
+            activation = render_backend.Activation(backends.for_api(self.api))
+            # A private context is its thread's own: threads with no activation go on answering the API they did.
+            self._activation = activation.derive() if self.private else activation
         self._activation.enter()
 
     def flush(self) -> None:

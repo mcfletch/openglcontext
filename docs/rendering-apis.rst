@@ -18,8 +18,7 @@ The three APIs
 Desktop OpenGL (``gl``)
    OpenGL 3.3 or later, core or compatibility profile, through PyOpenGL. This is
    the API the engine was written against and the one every window system makes.
-   It is the only one with the fixed-function pipeline, hardware video encode
-   and movie textures.
+   It is the only one with the fixed-function pipeline and hardware video encode.
 
 OpenGL ES (``gles``)
    OpenGL ES 3.0, 3.1 or 3.2, always on the shader path. The engine asks for the
@@ -351,7 +350,11 @@ three. The table lists where the APIs differ.
      - yes
      - yes
      - drawn a view of the scene
-   * - Movie textures and hardware video recording
+   * - Movie textures (:ref:`x3d-movies`)
+     - yes
+     - no
+     - yes, through host memory
+   * - Hardware video recording
      - yes
      - no
      - not tested
