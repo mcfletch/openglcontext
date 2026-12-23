@@ -9,7 +9,7 @@ import itertools
 import pytest
 
 from OpenGLContext.passes.reflectiontiles import (
-    Budget, Candidate, ReflectionSchedule, TilePacker,
+    CAPTURE_VIEWS, Budget, Candidate, ReflectionSchedule, TilePacker, default_views,
 )
 
 # --- the packer ---------------------------------------------------------------
@@ -350,3 +350,19 @@ def test_the_time_target_settles_where_the_reflections_cost_it():
         schedule.measured(6.0 * scale_then, 5.0, scale=scale_then, reading=reading)
         drawn_at.append(schedule.time_scale)
     assert schedule.time_scale == pytest.approx(5.0 / 6.0, abs=0.01)
+
+
+class TestDefaultViews:
+    """The mirror views a frame draws where ``reflectionViews`` is unset."""
+
+    def test_a_shared_draw_has_its_views(self):
+        assert default_views(16, capturing=False) == 16
+        assert default_views(4, capturing=False) == 4
+
+    def test_a_draw_a_view_has_two(self):
+        assert default_views(None, capturing=False) == 2
+
+    def test_a_captured_run_draws_every_mirror_view_it_can_hold(self):
+        # A frame that is read back shows what the scene reflects, however the machine draws the views.
+        assert default_views(None, capturing=True) == CAPTURE_VIEWS == 16
+        assert default_views(4, capturing=True) == 16

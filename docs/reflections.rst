@@ -609,7 +609,9 @@ Limits
   colours do not change. A mirror shows its reflection with image-based light
   switched off (``OPENGLCONTEXT_IBL=off``) as with it on.
 - Sixteen mirror views per submission; more cost another submission.
-- On WebGPU each mirror view is a pass of its own, as under ``sequential``: ``reflectionViews`` of 0 means 2. Water is drawn and
+- On WebGPU each mirror view is a pass of its own, as under ``sequential``: ``reflectionViews`` of 0 means 2.
+  A captured run (a settle capture, or ``OPENGLCONTEXT_AUTO_EXIT_FRAMES``) draws 16 under either, so the
+  frame read back has its mirrors within mirrors. Water is drawn and
   is a mirror (:ref:`webgpu-mirrors`, :ref:`webgpu-water`).
 - A driver whose fragment stage has fewer than 32 texture units compiles
   reflections out, and every mirror reflects the probe.

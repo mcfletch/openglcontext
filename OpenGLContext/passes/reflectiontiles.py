@@ -39,7 +39,7 @@ from typing import NamedTuple, Optional
 
 __all__ = [
     'GUTTER', 'DRIFT_TEXELS', 'Tile', 'Packed', 'TilePacker', 'Candidate',
-    'Budget', 'Decision', 'Chosen', 'ReflectionSchedule',
+    'Budget', 'Decision', 'Chosen', 'ReflectionSchedule', 'CAPTURE_VIEWS', 'default_views',
 ]
 
 #: Texels of empty atlas kept round every tile.
@@ -260,6 +260,23 @@ class Candidate:
         """Screen area times priority times age plus one."""
         age = self.interval if self.age is None else self.age
         return float(self.area) * max(float(self.priority), 0.0) * (age + 1)
+
+
+#: The mirror views a frame of a captured run draws where ``reflectionViews`` is unset.
+CAPTURE_VIEWS = 16
+
+
+def default_views(shared: Optional[int], capturing: bool) -> int:
+    """The mirror views a frame draws where ``reflectionViews`` is unset.
+
+    ``shared`` is how many views one submission reaches, or None where each
+    view is a draw of the scene, which has 2. A ``capturing`` run's frames are
+    read back, so it draws :data:`CAPTURE_VIEWS`: the reflections in the frame
+    then follow from the scene rather than from how many frames were drawn.
+    """
+    if capturing:
+        return CAPTURE_VIEWS
+    return 2 if shared is None else shared
 
 
 @dataclass(frozen=True)

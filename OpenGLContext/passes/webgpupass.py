@@ -5575,9 +5575,9 @@ class WebGPUPass:
         return temporalaa.scaled_size(window, min(1.0, max(temporalaa.MIN_SCALE, scale)))
 
     def mirror_budget(self, window: tuple[int, int]) -> Any:
-        """The most this frame's reflections may cost, from the definition: ``reflectionViews`` mirror views (2 where unset, since each is a draw of the scene) in an atlas of ``reflectionAtlas`` of the size the frame is drawn at."""
+        """The most this frame's reflections may cost, from the definition: ``reflectionViews`` mirror views (where unset, 2, since each is a draw of the scene, and 16 in a captured run) in an atlas of ``reflectionAtlas`` of the size the frame is drawn at."""
         from OpenGLContext.passes.reflectionatlas import FILL, atlas_size  # noqa: PLC0415 the GL pass's module
-        from OpenGLContext.passes.reflectiontiles import Budget  # noqa: PLC0415 kept with its use
+        from OpenGLContext.passes.reflectiontiles import Budget, default_views  # noqa: PLC0415 kept with its use
 
         views = int(renderoptions.number(self.context, 'reflectionViews', renderoptions.env_number_once(
             'OPENGLCONTEXT_REFLECTION_VIEWS', 0, integer=True)))
@@ -5588,7 +5588,7 @@ class WebGPUPass:
         width, height = atlas_size(int(drawn[0]), int(drawn[1]), share)
         separate = int(renderoptions.number(self.context, 'reflectionSeparateViews', renderoptions.env_number_once(
             'OPENGLCONTEXT_REFLECTION_SEPARATE_VIEWS', 4, integer=True)))
-        return (width, height), Budget(views=views if views > 0 else 2, separate_views=separate, texels=int(width * height * FILL))
+        return (width, height), Budget(views=views if views > 0 else default_views(None, bool(getattr(self.context, 'renderingForCapture', False))), separate_views=separate, texels=int(width * height * FILL))
 
     def note_mirror_probes(self, mirrors: list[Any]) -> None:
         """Log once that a mirror naming a probe is drawn a view of the scene, which is all a WebGPU frame does for it.
