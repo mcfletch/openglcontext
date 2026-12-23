@@ -839,3 +839,52 @@ class TestATransformAsTheScene:
         whole = self.covered(basenodes.Transform(children=held()))
         halved = self.covered(basenodes.Transform(scale=(0.5, 0.5, 0.5), children=held()))
         assert 0 < halved < whole / 2
+
+
+class TestAMeshThatMoves:
+    """A simulation writes a mesh's vertices in place, relative to a point of its own."""
+
+    QUAD = np.array([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], dtype=np.float32)
+
+    def shape(self, **named):
+        from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+
+        mesh = PBRMesh(positions=self.QUAD.copy(), normals=np.tile((0, 0, 1), (4, 1)).astype(np.float32),
+                       indices=np.array([0, 1, 2, 0, 2, 3], dtype=np.uint32), **named)
+        return mesh, basenodes.Shape(geometry=mesh, appearance=basenodes.Appearance(
+            material=basenodes.Material(emissiveColor=(1, 1, 1))))
+
+    def columns(self, image):
+        return np.flatnonzero(image.any(axis=2).any(axis=0))
+
+    def test_it_is_drawn_at_the_point_its_vertices_are_relative_to(self):
+        mesh, shape = self.shape()
+        mesh.origin = np.array((2.0, 0.0, 0.0))
+        columns = self.columns(drawn([shape]))
+        assert len(columns) and columns.min() > 24
+
+    def test_vertices_written_in_place_are_drawn_where_they_are_now(self):
+        mesh, shape = self.shape()
+        mesh.set_vertices(self.QUAD - (2, 0, 0))
+        with scene_context([shape], size=(48, 48), api='webgpu', ibl='off') as context:
+            left = self.columns(drawn_image(context))
+            mesh.set_vertices(self.QUAD + (2, 0, 0))
+            right = self.columns(drawn_image(context))
+        assert left.max() < 24 < right.min()
+
+    def test_the_point_they_are_relative_to_moves_with_them(self):
+        mesh, shape = self.shape()
+        mesh.set_vertices(self.QUAD, origin=(-2.0, 0.0, 0.0))
+        with scene_context([shape], size=(48, 48), api='webgpu', ibl='off') as context:
+            left = self.columns(drawn_image(context))
+            mesh.set_vertices(self.QUAD, origin=(2.0, 0.0, 0.0))
+            right = self.columns(drawn_image(context))
+        assert left.max() < 24 < right.min()
+
+    def test_a_set_of_double_precision_points_is_drawn_where_its_points_are(self):
+        points = (self.QUAD + (2, 0, 0)).astype(np.float64)
+        geometry = basenodes.TriangleSet(coord=basenodes.CoordinateDouble(point=points[[0, 1, 2, 0, 2, 3]]))
+        assert geometry.meshOrigin() is not None
+        columns = self.columns(drawn([basenodes.Shape(geometry=geometry, appearance=basenodes.Appearance(
+            material=basenodes.Material(emissiveColor=(1, 1, 1))))]))
+        assert len(columns) and columns.min() > 24

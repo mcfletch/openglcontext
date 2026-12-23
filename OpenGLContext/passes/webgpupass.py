@@ -317,6 +317,13 @@ def texel_bounds(size: tuple[int, int]) -> tuple[float, float, float, float]:
     return (0.5 / size[0], 0.5 / size[1], 1.0 - 0.5 / size[0], 1.0 - 0.5 / size[1])
 
 
+def placed_at(matrix: Any, origin: Any) -> np.ndarray:
+    """``matrix`` for a shape whose vertices are relative to ``origin``: the translation to it, then ``matrix``, in double precision."""
+    move = np.identity(4)
+    move[3, :3] = origin
+    return move @ np.asarray(matrix, dtype=np.float64)
+
+
 class _Mesh:
     """A geometry's vertices on the device, with the arrays they were made from."""
 
@@ -326,6 +333,8 @@ class _Mesh:
     base_vertex = first_index = 0
     #: The numbers of the meshes made, one each: a shadow map's draw names its mesh by it, which holds no reference to the mesh.
     _TOKENS = itertools.count(1)
+    #: The ``deform_version`` of a mesh whose vertices are written in place, as of the upload; None for a mesh that does not deform.
+    written: Optional[int] = None
     #: The vertices as a ray hit reads them, made ahead of the frame, which the ray scene takes once.
     hit_rows: Optional[np.ndarray] = None
     #: Whether the vertices are the points or the line segments of a ``PBRMesh``, drawn from the buffers as they come and shaded as triangles are.
@@ -1030,7 +1039,9 @@ class _Static:
         self.cutout = False
         #: Whether a fragment may be discarded: an alpha mask, or a fill that is not filled.
         self.discards = False
-        #: A mesh with morph targets and the :attr:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh.deform_version` this was made at; None for any other shape.
+        #: Whether the geometry's arrays are relative to a point of its own (``PBRMesh.origin``), which places the shape.
+        self.placed = False
+        #: A mesh whose vertices are written while it lives (not ``PBRMesh.static``) and the :attr:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh.deform_version` this was made at; None for any other shape.
         self.deformed: Optional[tuple[PBRMesh, int]] = None
         #: The shape's bounding volume where it has one with points, and whether it has, which lets the frame's projection be trimmed.
         self.volume: Any = None
@@ -1079,11 +1090,11 @@ class _Static:
         self.crowd_key: Any = None
 
     def waits(self) -> bool:
-        """Whether the static is made of something that can arrive or change with no field being set: a picture a texture node has not yet, a mesh that morphs, a source read each frame."""
+        """Whether the static is made of something that can arrive or change with no field being set: a picture a texture node has not yet, a mesh that deforms, a source read each frame."""
         return self.deformed is not None or bool(self.sources) or any(image is None for _node, image in self.pictures)
 
     def current(self) -> bool:
-        """Whether every texture is the picture it was made with, and a morphing mesh is as deformed as it was."""
+        """Whether every texture is the picture it was made with, and a deforming mesh is as deformed as it was."""
         if self.deformed is not None and self.deformed[0].deform_version != self.deformed[1]:
             return False
         for node, image in self.pictures:
@@ -4834,6 +4845,8 @@ class WebGPUPass:
                 continue
             if static is None:
                 continue
+            if static.placed:
+                matrix = placed_at(matrix, shape.meshOrigin())
             if static.kind == 'node':
                 if not self.draws_nothing(shape):
                     self._node_shapes.append((shape, path, shape.geometry))
@@ -5049,7 +5062,7 @@ class WebGPUPass:
         return (static.kind == 'mesh' and static.mesh is not None and static.mesh.pooled is not None
                 and static.group_key is not None and not (static.blended or static.glass or static.scatters
                 or static.mirror or static.fog_depths or static.transmissive)
-                and static.back is None and static.wave is None and static.card is None
+                and static.back is None and static.wave is None and static.card is None and not static.placed
                 and (static.skin is None or self.stores_figures())
                 and not static.shadow_only and not static.generated and not hasattr(shape, 'instancePlacements'))
 
@@ -6161,6 +6174,9 @@ class WebGPUPass:
         made.volume = self.volume_of(shape)
         made.bounded = made.volume is not None
         state = shapestate.state_of(shape)
+        # A PBRMesh's arrays are relative to its origin; a geometry that draws through one answers them with the origin added.
+        geometry = shape.geometry
+        made.placed = isinstance(geometry, PBRMesh) and geometry.meshOrigin() is not None
         made.casts, made.shadow_only, made.rays, made.proxied = state.casts, state.shadow_only, state.rays, state.proxied
         # The ray scene holds triangles where their arrays put them, and a skinned mesh's are where its pose puts them.
         made.posed_rays = made.rays and made.skin is not None
@@ -6217,6 +6233,10 @@ class WebGPUPass:
                       '%s draws no triangles and is not drawn on WebGPU' % type(geometry).__name__)
             return _Static(device, 'none')
         mesh = self._meshes.get(geometry)
+        # A mesh whose vertices are written in place: its arrays are the ones the last upload was made from.
+        written = None if not isinstance(geometry, PBRMesh) or geometry.static else geometry.deform_version
+        if mesh is not None and written is not None and mesh.written != written:
+            mesh = None
         fog = webgpustate.fog_depths_of(geometry)
         estimate = not isinstance(geometry, PBRMesh)
         skin = webgpuskin.skin_vertex_data(geometry) if webgpuskin.is_skinned(geometry) else None
@@ -6226,7 +6246,7 @@ class WebGPUPass:
                 mesh = self._meshes[geometry] = _Mesh(device, arrays, skin=skin, fog=fog, estimate=estimate)
             else:
                 # Figures of one build have the same triangles, joints and weights, and share one mesh.
-                content = webgpuscene.content_key(geometry, arrays)
+                content = None if written is not None and skin is None else webgpuscene.content_key(geometry, arrays)
                 if content is None and skin is None and device.multi_draw and not estimate and getattr(geometry, 'static', False):
                     mesh = self._meshes[geometry] = _Mesh.in_pool(device, self.mesh_pool(device), arrays, ready)
                 elif content is None and skin is not None and device.multi_draw:
@@ -6248,6 +6268,7 @@ class WebGPUPass:
                     elif shared is None:
                         shared = self._contents[key] = _Mesh(device, arrays, skin=skin, estimate=estimate)
                     mesh = self._meshes[geometry] = shared
+            mesh.written = written
         appearance = shape.appearance or None
         static = self.mesh_static(device, shape, mesh, arrays, back=False)
         static.mirror = self.is_mirror(shape)
@@ -6276,7 +6297,7 @@ class WebGPUPass:
         geometry = shape.geometry
         static = _Static(device, 'mesh')
         static.mesh = mesh
-        if isinstance(geometry, PBRMesh) and geometry.morph_targets:
+        if isinstance(geometry, PBRMesh) and not geometry.static:
             static.deformed = (geometry, geometry.deform_version)
         appearance = shape.appearance or None
         material = pbrpass.drawn_material(appearance, geometry, back)
