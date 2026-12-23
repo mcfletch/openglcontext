@@ -37,6 +37,9 @@ class VulkanBackend:
         """False: a Vulkan context is never current on a thread."""
         return False
 
+    def end_queries(self) -> None:
+        """Nothing: a Vulkan context's queries belong to its device."""
+
     def forget_context(self, handle: Hashable) -> None:
         """Nothing: a Vulkan context's device is closed by its window system."""
 
