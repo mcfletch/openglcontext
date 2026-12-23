@@ -9,7 +9,7 @@ import pytest
 from OpenGLContext.contentpacks.application import NotInstalled
 from OpenGLContext.contentpacks.store import CONTENT_OVERRIDE
 from OpenGLContext.scenegraph.vegetation import treeart, treemesh
-from tests.treefixture import write_species
+from tests._treefixture import write_species
 
 
 @pytest.fixture

@@ -18,7 +18,7 @@ from OpenGLContext.loaders.tiles3d import procedural as P
 from OpenGLContext.loaders.tiles3d.scatter import Scatter
 from OpenGLContext.scenegraph.group import Group
 from OpenGLContext.scenegraph.vegetation import treeart
-from tests.treefixture import write_species
+from tests._treefixture import write_species
 
 
 def _inst():
