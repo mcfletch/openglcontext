@@ -3635,3 +3635,15 @@ SCENES.update({
     'a BlendMode of a constant colour': blend_mode_of_a_constant_colour,
     'a DepthMode without a depth test': depth_mode_without_a_test,
 })
+
+
+def dim_document_text():
+    """Text in a document, its colour a dim emissiveColor, over a lit plate."""
+    return document(
+        b"<Shape><Appearance><Material diffuseColor='0.7 0.6 0.45'/></Appearance><Rectangle2D size='5 3'/></Shape>"
+        b"<Transform translation='0 0 0.5'><Shape><Appearance><Material diffuseColor='0 0 0' emissiveColor='0.15 0.1 0.05'/></Appearance>"
+        b"<Text string='\"INSET\"'><FontStyle size='1.2' justify='\"MIDDLE\" \"MIDDLE\"'/></Text></Shape></Transform>",
+        headlight=True)
+
+
+SCENES['dim text in a document'] = dim_document_text

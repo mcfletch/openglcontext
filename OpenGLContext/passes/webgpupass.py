@@ -6822,7 +6822,7 @@ class WebGPUPass:
         assert len(block) == webgpuscene.OBJECT_BYTES
         depth = float((np.array((0.0, 0.0, 0.0, 1.0)) @ model_view)[2])
         plain = self.sampler_for(device, None)
-        mapping = webgpuscene.mapping_bytes(texturemapping.IDENTITY)
+        mapping = self.text_mapping(factors)
         draws = [_Draw(mesh, block,
                        self.resources_for(device, {'baseColor': _Map(pages.texture(page), plain)}),
                        'none', 'ccw', True, depth, mapping=mapping)
@@ -6831,6 +6831,11 @@ class WebGPUPass:
             each.may_cast = False
             each.features = features
         return draws
+
+    @staticmethod
+    def text_mapping(factors: dict) -> bytes:
+        """The ``Mapping`` block of text drawn with the material of ``factors``, whose flags say how a document's Material is lit."""
+        return webgpuscene.mapping_bytes(texturemapping.IDENTITY, extension=webgpumaterial.pack_extension(factors))
 
     def solid_text_draws(self, device: Device, shape: Any, font: Any, lines: Any, style: Any, model_view: np.ndarray, head: Optional[bytes],
                          static: Optional[_Static], path: Any, world: Optional[np.ndarray], mode: Any) -> list[_Draw]:
@@ -6859,7 +6864,7 @@ class WebGPUPass:
         assert len(block) == webgpuscene.OBJECT_BYTES
         mirrored = bool(np.linalg.det(np.asarray(model_view, dtype=np.float64)[:3, :3]) < 0.0)
         draw = _Draw(found[0][1], block, self.resources_for(device, {}), 'back', webgpuscene.turned_front_face('ccw', mirrored != self._flip_winding),
-                     True, float((np.array((0.0, 0.0, 0.0, 1.0)) @ model_view)[2]), mapping=webgpuscene.mapping_bytes(texturemapping.IDENTITY))
+                     True, float((np.array((0.0, 0.0, 0.0, 1.0)) @ model_view)[2]), mapping=self.text_mapping(factors))
         draw.may_cast = False
         draw.features = features
         return [draw]
