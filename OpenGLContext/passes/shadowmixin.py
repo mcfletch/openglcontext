@@ -276,8 +276,6 @@ _MOST_REACHES = 64
 #: The most caster lists whose boxes are kept: the frame's pool, what the camera sees and what each light and view keep of them.
 _MOST_BOX_LISTS = 16
 
-#: The eight corners of the cube of half-side 1 about the origin.
-_CUBE_CORNERS = np.array([[x, y, z] for x in (-1.0, 1.0) for y in (-1.0, 1.0) for z in (-1.0, 1.0)])
 
 
 class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
@@ -784,9 +782,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             near, far = self._scene_depth_range(camera_view, occluder_points)
         else:
             # a capture looks every way from its point: the cascades are nested cubes about it, out to the farthest caster
-            pool = self._caster_points_raw if self._caster_points_raw is not None else occluder_points
-            far = max(1.0, float(np.linalg.norm(np.asarray(pool, dtype='d').reshape(-1, 3) - fit[0], axis=1).max()) + fit[1])
-            near = max(0.1, 0.05 * far)
+            near, far = shadowmath.capture_depth_range(self._caster_points_raw if self._caster_points_raw is not None else occluder_points, *fit)
         distance = float(renderoptions.number(self, 'shadowDistance', 0.0))
         fade = shadowmath.shadow_fade(distance)
         if fade is not None:
@@ -829,7 +825,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 corners = shadowmath.frustum_corners_world(
                     camera_view, camera_proj, near_frac, far_frac)
             else:
-                corners = fit[0] + far_d * _CUBE_CORNERS
+                corners = fit[0] + far_d * shadowmath.CUBE_CORNERS
             reused = False
             if interval > 1 and c > 0:
                 held = kept.get(c) if kept is not None else None

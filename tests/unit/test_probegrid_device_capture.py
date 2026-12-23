@@ -2,8 +2,8 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import probegridbake, renderpass, scenegrid
-from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, PointLight, Shape, Transform, Viewpoint
+from OpenGLContext.passes import probegridbake, renderpass, scenegrid, shadowmath
+from OpenGLContext.scenegraph.basenodes import Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, Viewpoint
 from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import api_unavailable
@@ -99,6 +99,40 @@ def test_a_grid_is_captured_as_desktop_gl_captures_it(api):
     gl_light, gl_seen = captured('gl')
     np.testing.assert_allclose(seen[..., 0], gl_seen[..., 0], rtol=0.03, atol=0.05)
     np.testing.assert_allclose(light, gl_light, rtol=0.08, atol=0.03)
+
+
+def hall_behind_the_camera():
+    """A closed hall under a sun outside it, the camera near one end looking at the end wall: most of the hall is behind it."""
+
+    def slab(at, size):
+        material = PhysicalMaterial(baseColor=(0.8, 0.8, 0.8), metallic=0.0, roughness=0.9)
+        return Transform(translation=at, children=[Shape(geometry=Box(size=size), appearance=Appearance(material=material))])
+
+    return [
+        Viewpoint(position=(0.0, 2.0, -0.5), fieldOfView=0.8), NavigationInfo(headlight=False),
+        DirectionalLight(direction=(0.2, -1.0, 0.4), intensity=4.0),
+        slab((0.0, -0.1, 9.0), (4.4, 0.2, 22.4)), slab((0.0, 4.1, 9.0), (4.4, 0.2, 22.4)),
+        slab((-2.1, 2.0, 9.0), (0.2, 4.0, 22.0)), slab((2.1, 2.0, 9.0), (0.2, 4.0, 22.0)),
+        slab((0.0, 2.0, -2.1), (4.0, 4.0, 0.2)), slab((0.0, 2.0, 20.1), (4.0, 4.0, 0.2)),
+    ]
+
+
+def test_the_sun_is_shadowed_all_round_a_probe_as_on_desktop_gl(api):
+    """The hall is closed, so the sun lights no probe, behind the camera as in front of it."""
+
+    def captured_behind(api):
+        node = LightProbeGrid(center=(0.0, 2.0, 15.0), size=(2.0, 2.0, 2.0), resolution=(2, 2, 2), probesPerFrame=8)
+        with scene_context([*hall_behind_the_camera(), node], size=SIZE, api=api, ibl='off', bloom=False) as context:
+            settled_image(context)
+        return np.asarray(node.coefficients)
+
+    np.testing.assert_allclose(captured_behind(api), captured_behind('gl'), rtol=0.1, atol=0.04)
+
+
+def test_a_captures_cascades_reach_the_farthest_caster_from_any_of_its_points():
+    casters = np.array([[0.0, 0.0, -30.0], [4.0, 0.0, 0.0]])
+    near, far = shadowmath.capture_depth_range(casters, np.zeros(3), 2.0)
+    assert (near, far) == pytest.approx((1.6, 32.0))
 
 
 def panel_energy(api, **definition):

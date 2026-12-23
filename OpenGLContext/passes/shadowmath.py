@@ -225,6 +225,22 @@ def shadow_fade(distance: float) -> Optional[tuple[float, float]]:
     return distance * (1.0 - SHADOW_FADE), float(distance)
 
 
+#: The corners of the cube of half side 1 about the origin, which a capture's nested cascades are sized from.
+CUBE_CORNERS = np.array([[x, y, z] for x in (-1.0, 1.0) for y in (-1.0, 1.0) for z in (-1.0, 1.0)])
+
+
+def capture_depth_range(casters: np.ndarray, middle: np.ndarray, radius: float) -> tuple[float, float]:
+    """The near and far a capture's cascades are split over: out to the farthest of the ``casters`` points from any
+    capture point within ``radius`` of ``middle``.
+
+    A capture looks every way from its point, so its cascades are nested cubes about ``middle``
+    (:data:`CUBE_CORNERS` times each split) where a camera's are slices of its frustum.
+    """
+    points = np.asarray(casters, dtype='d').reshape(-1, 3)
+    far = max(1.0, float(np.linalg.norm(points - middle, axis=1).max()) + radius)
+    return max(0.1, 0.05 * far), far
+
+
 def cascade_splits(near: float, far: float, count: int, blend: float = 0.5) -> list:
     """Practical split scheme: blend of logarithmic and uniform partitioning.
 
