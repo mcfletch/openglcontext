@@ -7,6 +7,7 @@ from vrml.vrml97 import nodetypes
 from vrml import node, field, fieldtypes
 from OpenGLContext import displaylist
 from OpenGLContext.render import compat as render_compat
+from OpenGLContext.scenegraph import meshdata
 from OpenGLContext.render.compat import Primitive
 
 
@@ -42,6 +43,20 @@ class Gear( nodetypes.Geometry, node.Node ):
             quick = self.compile( mode=mode )
         if quick():
             quick()
+
+    def meshArrays(self) -> Any:
+        """The gear's triangles as arrays; None for a gear with no teeth"""
+        if self.teeth < 1:
+            return None
+        held = cache.CACHE.getData(self, 'mesh_arrays')
+        if held is None:
+            vertices, normals = self._generate_gear_triangles(
+                self.inner_radius, self.outer_radius, self.width, self.teeth, self.tooth_depth)
+            held = meshdata.arrays(array(vertices, 'f'), array(normals, 'f'))
+            holder = cache.CACHE.holder(self, held, 'mesh_arrays')
+            for name in ('inner_radius', 'outer_radius', 'width', 'teeth', 'tooth_depth'):
+                holder.depend(self, name)
+        return held
 
     def _render_shader(self, mode: Any) -> Any:
         """Render gear using shader pipeline."""
