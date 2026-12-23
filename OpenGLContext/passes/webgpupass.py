@@ -4502,8 +4502,8 @@ class WebGPUPass:
     def probe_for(self, device: Device, source: webgpuibl.EnvironmentSource) -> Optional[webgpuibl.Probe]:
         """The probe of ``source``, started on the first frame that asks for it; None where it cannot be built.
 
-        Where the frame has no probe, or the source is not a panorama, the build is finished at once.  A panorama that replaces the one a
-        probe was made from is drawn :data:`PROBE_STEP_PASSES` passes a frame, and the previous probe lights the frames until the last
+        Where the frame has no probe, the source is not a panorama, or the frame is a capture's, the build is finished at once.  A panorama
+        that replaces the one a probe was made from is otherwise drawn :data:`PROBE_STEP_PASSES` passes a frame, and the previous probe lights the frames until the last
         pass is submitted.  A build that fails is logged once, and the frame is lit by the analytic sky.
         """
         held = self._probe
@@ -4516,7 +4516,8 @@ class WebGPUPass:
             build = self._probe_build
             if build is None or build.layers != self._probe_capacity or not build.source.same_as(source):
                 build = self._probe_build = webgpuibl.ProbeBuild(device, source, self._probe_capacity)
-            made = build.step(PROBE_STEP_PASSES if held is not None and source.kind == 'equirect' else None)
+            capturing = bool(getattr(self.context, 'renderingForCapture', False))
+            made = build.step(PROBE_STEP_PASSES if held is not None and source.kind == 'equirect' and not capturing else None)
             if made is None:
                 self.request_redraw()
                 return held
