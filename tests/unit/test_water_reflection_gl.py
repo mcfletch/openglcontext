@@ -14,6 +14,9 @@ import pytest
 
 from OpenGLContext.testing.plugin import skip_if_child_had_no_context
 
+# desktop GL is what this module reads and counts
+pytestmark = pytest.mark.usefixtures('desktop_gl')
+
 DRIVER = r'''
 import os, sys
 os.environ['OPENGLCONTEXT_PROFILE'] = 'core'

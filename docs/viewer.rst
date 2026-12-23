@@ -327,7 +327,8 @@ The graphics API
 
 ``--api {gl,gles,webgpu,vulkan}`` chooses the graphics API the viewer draws with:
 desktop OpenGL, OpenGL ES 3, WebGPU or Vulkan. Without it the API is
-``OPENGLCONTEXT_API``, and desktop OpenGL where that is unset.
+``OPENGLCONTEXT_API``, and where that is unset the :ref:`default
+<rendering-apis-default>`: Vulkan on Windows and Linux, desktop OpenGL elsewhere.
 
 ``--rays`` draws with traced shadows, traced reflections, traced bounce light
 (global illumination) and the lights of glowing surfaces, on Vulkan unless

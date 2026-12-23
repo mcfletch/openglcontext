@@ -25,7 +25,7 @@ import pytest
 
 glfw = pytest.importorskip("glfw")
 
-from OpenGLContext import testingcontext
+from OpenGLContext import renderoptions, testingcontext
 from OpenGLContext.context import Context
 from OpenGLContext.capture import read_back_buffer
 from OpenGLContext.contextdefinition import ContextDefinition
@@ -39,6 +39,8 @@ from OpenGLContext.testing.glcontext import profile_unavailable
 
 
 def base_env(monkeypatch, **extra):
+    # what these renders count and read back is the desktop GL passes'
+    monkeypatch.setenv('OPENGLCONTEXT_API', 'gl')
     monkeypatch.setenv('OPENGLCONTEXT_PROFILE', 'core')
     monkeypatch.setenv('OPENGLCONTEXT_BACKEND', 'glfw')
     monkeypatch.setenv('OPENGLCONTEXT_RENDERER', 'pbr')
@@ -108,6 +110,9 @@ def render_scene_factory(monkeypatch):
 
     def run(children, frames=4, picks=None, mrt=True, shadows=None, layout=None,
             size=None):
+        # the passes counted here are the desktop GL ones
+        monkeypatch.setenv('OPENGLCONTEXT_API', 'gl')
+        renderoptions.reset_env_cache()
         if shadows is not None:
             # use_shadows is a class attribute resolved from the environment at
             # import time, so set it directly for a deterministic per-test verdict.

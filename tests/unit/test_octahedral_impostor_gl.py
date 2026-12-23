@@ -29,6 +29,9 @@ from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.unlitmaterial import UnlitMaterial
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 
+# desktop GL is what this module reads and counts
+pytestmark = pytest.mark.usefixtures('desktop_gl')
+
 GRID = 8
 ATLAS = 256
 
@@ -177,7 +180,7 @@ def seen(tmp_path_factory):
     })
     done = subprocess.run([sys.executable, str(script)], capture_output=True,
                           text=True, timeout=300,
-                          env=dict(os.environ, PYTHONPATH=os.pathsep.join(
+                          env=dict(os.environ, OPENGLCONTEXT_API='gl', PYTHONPATH=os.pathsep.join(
                               filter(None, (os.getcwd(), os.environ.get('PYTHONPATH'))))))
     if 'RESULT ' not in done.stdout:
         pytest.skip('the GL driver said nothing: %s' % (done.stderr[-600:],))

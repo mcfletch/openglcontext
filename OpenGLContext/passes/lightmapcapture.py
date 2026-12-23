@@ -3,6 +3,7 @@
 ::
 
     class Baker(Context):
+        api = 'gl'
         windowSystemName = 'offscreen'
         renderer = 'pbr'
         def OnInit(self):
@@ -182,6 +183,7 @@ def capture_cubes(context: Any, centres: Any, size: int = 16,
     frames raises ``RuntimeError``.
     """
     from OpenGLContext.passes import renderpass
+    renderpass.require_gl(context)
     context.OnDraw(force=1)
     flat = renderpass.current_pass()
     if flat is None or not hasattr(flat, 'requestMirrorProbe'):
@@ -242,6 +244,7 @@ class _GpuBounces:
               size: int) -> '_GpuBounces':
         from OpenGLContext.passes import renderpass
         from OpenGLContext.passes.mirrorprobecapture import capture_exposure
+        renderpass.require_gl(context)
         context.OnDraw(force=1)
         flat = renderpass.current_pass()
         if flat is None:

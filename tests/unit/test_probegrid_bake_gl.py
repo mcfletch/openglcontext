@@ -11,6 +11,9 @@ from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 
+# desktop GL is what this module reads and counts
+pytestmark = pytest.mark.usefixtures('desktop_gl')
+
 #: Probe capture faces: small enough for a software rasteriser.
 SIZE = 24
 

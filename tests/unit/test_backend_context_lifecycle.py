@@ -154,6 +154,7 @@ class TestEveryWindowSystemAnnouncesTheEndOfAContext:
         assert lines['self.windowsystem.quit'] < lines['os._exit']
 
 
+@pytest.mark.usefixtures('desktop_gl')
 class TestQuittingReallyReleases:
     """The static contract above, run rather than read.
 
@@ -231,6 +232,7 @@ class _HalfOpened(WindowSystem):
         return (1, 1)
 
 
+@pytest.mark.usefixtures('desktop_gl')
 class TestAFailedConstructionGivesTheWindowBack:
     """A context that fails to build hands back what its window system made.
 

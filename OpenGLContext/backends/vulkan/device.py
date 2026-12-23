@@ -184,6 +184,34 @@ def choose_adapter(candidates: Sequence[tuple[Any, Any]], prefer: str = '') -> t
     return pool[0]
 
 
+def available_adapters() -> list[tuple[str, bool]]:
+    """``(name, is a CPU rasteriser)`` of each Vulkan 1.3 device; :class:`DeviceUnavailable` where there is none.
+
+    Makes an instance and no device.
+    """
+    if not vk.loader_available():
+        raise DeviceUnavailable('no Vulkan loader (libvulkan) can be opened')
+    if vk.instance_version() < vk.VK_API_VERSION_1_3:
+        raise DeviceUnavailable('the Vulkan loader provides %s; 1.3 is needed'
+                                % (vk.version_string(vk.instance_version()),))
+    try:
+        instance = vk.vkCreateInstance(vk.VkInstanceCreateInfo(
+            pApplicationInfo=vk.VkApplicationInfo(pEngineName='OpenGLContext', apiVersion=vk.VK_API_VERSION_1_3)))
+    except vk.VkError as err:
+        raise DeviceUnavailable('no Vulkan instance: %s' % (err,)) from err
+    try:
+        found = []
+        for physical in vk.vkEnumeratePhysicalDevices(instance):
+            properties = vk.vkGetPhysicalDeviceProperties(physical)
+            if properties.apiVersion >= vk.VK_API_VERSION_1_3:
+                found.append((properties.deviceName.decode('utf-8', 'replace'), _is_software(properties)))
+    finally:
+        vk.vkDestroyInstance(instance)
+    if not found:
+        raise DeviceUnavailable('no Vulkan 1.3 device')
+    return found
+
+
 #: The most textures a table slot of this device is made with; the descriptor pools are sized by it.
 TEXTURE_TABLE_LIMIT = 4096
 

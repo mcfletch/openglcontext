@@ -13,6 +13,9 @@ from OpenGLContext.passes import _flat, flatcompat
 from OpenGLContext import frustum
 from OpenGLContext.scenegraph import basenodes
 
+# desktop GL is what this module reads and counts
+pytestmark = pytest.mark.usefixtures('desktop_gl')
+
 
 def _capture(monkeypatch):
     seen = {}

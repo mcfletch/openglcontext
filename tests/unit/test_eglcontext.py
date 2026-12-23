@@ -18,6 +18,9 @@ here takes the process down rather than raising.
 import numpy as np
 import pytest
 
+# desktop GL is what this module reads and counts
+pytestmark = pytest.mark.usefixtures('desktop_gl')
+
 pytest.importorskip('OpenGL.EGL', exc_type=ImportError)
 
 from OpenGL import EGL

@@ -13,7 +13,11 @@ whose package will not import raises
 :class:`~OpenGLContext.render.device.DeviceUnavailable` with what to install.
 
 ``ContextDefinition.api``, ``OPENGLCONTEXT_API`` and ``--api`` all name an API
-this registry holds.  :func:`default_api` is the one reader of the environment
+this registry holds.  Where nothing names one the API is :func:`platform_default`:
+``vulkan`` on Windows and Linux, ``gl`` elsewhere.  A context whose API came
+from that default takes ``gl`` where Vulkan is unusable
+(:meth:`~OpenGLContext.context.Context.openWindowSystem`); a named API is never
+replaced.  :func:`default_api` is the one reader of the environment
 variable: it is read at the first ask, and :func:`OpenGLContext.renderoptions.set_env`
 is the one call that makes it read again.
 
@@ -22,6 +26,7 @@ This module imports no graphics API.
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 from typing import TYPE_CHECKING
 
@@ -32,8 +37,8 @@ if TYPE_CHECKING:
     from OpenGLContext.render.backend import Backend
 
 __all__ = [
-    'DEFAULT', 'ENTRY_POINT_GROUP', 'ENVIRONMENT', 'canonical', 'default_api', 'environment_api', 'for_api',
-    'forget', 'made', 'names', 'registration',
+    'ENTRY_POINT_GROUP', 'ENVIRONMENT', 'VULKAN_PLATFORMS', 'canonical', 'default_api', 'environment_api', 'for_api',
+    'forget', 'made', 'names', 'platform_default', 'registration',
 ]
 
 log = logging.getLogger(__name__)
@@ -45,8 +50,8 @@ ENTRY_POINT_GROUP = 'openglcontext.renderapis'
 #: The environment variable that names the API a context uses where its definition names none.
 ENVIRONMENT = 'OPENGLCONTEXT_API'
 
-#: The API a context uses where nothing names one.
-DEFAULT = 'gl'
+#: The platforms (``sys.platform``) whose default API is Vulkan.
+VULKAN_PLATFORMS = ('linux', 'win32')
 
 _BACKENDS: dict[str, Backend] = {}
 _LOCK = threading.RLock()
@@ -163,6 +168,11 @@ def environment_api() -> str:
     return str(renderoptions.env_once(ENVIRONMENT, _read_environment))
 
 
+def platform_default() -> str:
+    """``vulkan`` on the :data:`VULKAN_PLATFORMS`, else ``gl``."""
+    return 'vulkan' if sys.platform in VULKAN_PLATFORMS else 'gl'
+
+
 def default_api() -> str:
-    """The API a context uses where its definition names none: :func:`environment_api`, else ``gl``."""
-    return environment_api() or DEFAULT
+    """The API a context uses where its definition names none: :func:`environment_api`, else :func:`platform_default`."""
+    return environment_api() or platform_default()

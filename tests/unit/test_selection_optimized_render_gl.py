@@ -27,6 +27,9 @@ from OpenGLContext.events.mouseevents import MouseButtonEvent
 from OpenGLContext.testing.glcontext import profile_unavailable, release_current
 from OpenGLContext.passes import pbrpass, renderpass, selection, selectionbuffers
 
+# desktop GL is what this module reads and counts
+pytestmark = pytest.mark.usefixtures('desktop_gl')
+
 
 @pytest.fixture
 def pick_context(monkeypatch):

@@ -22,6 +22,9 @@ from OpenGLContext.passes import ibl
 from OpenGLContext.testing.glcontext import gl_available
 from OpenGLContext.testing.paths import tests_root
 
+# desktop GL is what this module reads and counts
+pytestmark = pytest.mark.usefixtures('desktop_gl')
+
 ROOT = os.path.dirname(str(tests_root(__file__)))
 
 

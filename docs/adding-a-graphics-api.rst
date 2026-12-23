@@ -146,6 +146,9 @@ called by the context, the render protocols and the window system:
        that draws one frame of ``context``, made at the first ask unless
        ``create`` is ``False``, and ``None`` before that. The callable takes the
        context and answers whether the frame changed anything.
+   * - ``unfit_as_default()`` (optional)
+     - Asked only of an API the engine takes because nothing named one. Answers
+       why it is not to be used on this machine, or ``None``.
    * - ``gpu_skeleton(mode, parents, joints_per_figure)`` (optional)
      - A device-driven backend may provide it to compose a crowd's skeletons on
        its device. Without it a crowd composes them on the processor.
@@ -337,6 +340,9 @@ through its pass and releases:
            raise DeviceUnavailable('the blank backend has no driver report')
 
        def bind_context(self, handle: Hashable) -> None:
+           pass
+
+       def end_queries(self) -> None:
            pass
 
        def release_current_context(self) -> bool:
