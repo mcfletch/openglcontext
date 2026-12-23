@@ -1,7 +1,9 @@
-"""A directional lightmap on a brick wall, drawn by the PBR pass (GL)."""
+"""A directional lightmap on a brick wall, drawn by the PBR pass of GL and the device pass of Vulkan."""
 import numpy as np
 import pytest
 
+from OpenGLContext import renderoptions
+from OpenGLContext.render import api as render_api
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.scenegraph.lightgrid import LightGrid
 from tests.unit.lightmap_scenes import DARK, brick_wall, directional_lightmap, irradiance_lightmap
@@ -10,6 +12,16 @@ AMBIENT = (0.05, 0.05, 0.05)
 FACING = (0.0, 0.0, 1.0)
 GRAZING = (1.0, 0.0, 0.15)
 WARM = (1.5, 1.1, 0.7)
+
+
+@pytest.fixture(autouse=True, params=['gl', 'vulkan'])
+def drawing_api(request, monkeypatch):
+    if request.param != 'gl' and render_api.for_api(request.param).unfit_as_default():
+        pytest.skip(render_api.for_api(request.param).unfit_as_default())
+    monkeypatch.setenv('OPENGLCONTEXT_API', request.param)
+    renderoptions.reset_env_cache()
+    yield request.param
+    renderoptions.reset_env_cache()
 
 
 def wall(lightmap, turn=0):

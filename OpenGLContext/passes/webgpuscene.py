@@ -49,7 +49,7 @@ __all__ = [
     'strip_triangles', 'without_translation', 'line_vertices', 'point_vertices',
     'point_size_of', 'point_block', 'SPRITE_VERTEX_LAYOUT', 'SPRITE_EXTRAS_LAYOUT', 'mesh_stream_arrays', 'with_point_size', 'solid_colour', 'pack_point_object', 'POINT_LAYOUT',
     'pack_depth_object', 'pack_layer_frame', 'object_tail', 'scoped_tail', 'with_pick_id', 'object_heads', 'point_tail',
-    'EXTRAS_LAYOUT', 'MAPPING_BYTES', 'MAP_BITS', 'MAP_CHANNELS', 'SamplerState', 'map_bits',
+    'EXTRAS_LAYOUT', 'LIGHTMAP_DIRECTIONAL', 'MAPPING_BYTES', 'MAP_BITS', 'MAP_CHANNELS', 'SamplerState', 'map_bits',
     'mapping_bytes', 'mip_chain', 'sampler_state', 'vertex_extras', 'wants_extras',
     'CASTER_BYTES', 'caster_groups', 'caster_views', 'content_key', 'mirrored', 'object_head_rows', 'placed_blocks', 'turned_front_face',
     'FACE_INDICES', 'FACE_LAYOUT', 'SKYBOX_INDICES', 'SKYBOX_LAYOUT', 'SKYBOX_POSITIONS', 'face_vertices',
@@ -104,6 +104,9 @@ SPRITE_EXTRAS_LAYOUT = replace(EXTRAS_LAYOUT, step=VertexStep.INSTANCE)
 MAP_CHANNELS = ('baseColor', 'metallicRoughness', 'normal', 'occlusion', 'emissive', 'lightmap')
 #: The bit of ``Object.params.z`` that says a map is bound: the GL pass's ``materialTextures`` bits.
 MAP_BITS = {channel: 1 << index for index, channel in enumerate(MAP_CHANNELS)}
+#: The bit after the maps': the lightmap is a directional one, its two images beside each other in one texture
+#: (:mod:`~OpenGLContext.passes.lightmapcoding`).
+LIGHTMAP_DIRECTIONAL = 1 << len(MAP_CHANNELS)
 
 #: The size of a ``PBRMesh``'s points: :func:`point_block`'s two rows.
 POINT_BYTES = 2 * 16

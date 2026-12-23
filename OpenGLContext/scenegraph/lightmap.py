@@ -41,8 +41,7 @@ Fields:
 
 The node is in X3D's ``OpenGLContext`` component (``<component name='OpenGLContext'
 level='1'/>``) and is carried in glTF by ``OGLC_materials_lightmap``
-(``docs/lightmaps.rst``). A directional lightmap is drawn by the GL pass; the WebGPU pass draws a
-surface with one without it.
+(``docs/lightmaps.rst``).
 """
 from __future__ import annotations
 
