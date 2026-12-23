@@ -548,6 +548,7 @@ def build_parser(prog: str = 'oglc-x3d-regression') -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    renderregression.print_any_name()
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.bless_within is not None and args.bless is None:

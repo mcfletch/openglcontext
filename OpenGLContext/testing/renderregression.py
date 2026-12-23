@@ -52,6 +52,16 @@ DIFF_THRESHOLD = 8
 PACKAGE_PARENT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+def print_any_name(*streams: Any) -> None:
+    """Have ``streams`` (standard output and error where none are given) write a character their encoding lacks as
+    its escape, so a view's name prints on any console.
+    """
+    for stream in streams or (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, 'reconfigure', None)
+        if reconfigure is not None:
+            reconfigure(errors='backslashreplace')
+
+
 def source_root() -> Optional[str]:
     """The openglcontext source checkout (a directory with OpenGLContext/ and tests/)
 
