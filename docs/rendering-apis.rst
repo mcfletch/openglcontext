@@ -261,6 +261,9 @@ or ``renderer='vrml97'``. A context class that overrides ``Render``, which only
 the OpenGL passes call, takes ``gl`` with a warning that says to declare
 ``api = 'gl'``.
 
+A program that records itself to video reads the frame through OpenGL, and
+declares ``api = 'gl'`` too (:doc:`recording`).
+
 A **named** API is never replaced: ``api='vulkan'``, ``--api vulkan`` or
 ``OPENGLCONTEXT_API=vulkan`` raise where Vulkan cannot open. A named
 ``api='vulkan'`` with no window system named draws offscreen.

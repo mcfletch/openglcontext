@@ -397,7 +397,17 @@ class RecordingMixin(object):
     recordingProgress: RecordingProgress | None = None
 
     def setupRecording(self, path: str | Path | None, **options: Any) -> None:
-        """Arrange to record to `path`; a path of None records nothing."""
+        """Arrange to record to `path`; a path of None records nothing.
+
+        Raises :class:`RecordingUnavailable` on a context that does not draw
+        with GL.
+        """
+        backend = getattr(self, 'backend', None)
+        if path and backend is not None and not backend.drives_current_context:
+            raise RecordingUnavailable(
+                'recording reads the frame through GL, and this context draws with %s:'
+                " declare api = 'gl' on the context class, or set OPENGLCONTEXT_API=gl"
+                % (backend.api,))
         self.recorder = VideoRecorder(path, **options) if path else None
         self.recordingProgress = RecordingProgress() if path else None
 

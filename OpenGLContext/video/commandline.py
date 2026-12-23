@@ -31,6 +31,7 @@ import argparse
 import dataclasses
 from typing import Any
 
+from OpenGLContext import renderoptions
 from OpenGLContext.video import codecs
 
 __all__ = ['RecordingRequest', 'add_recording_arguments', 'require_recording']
@@ -126,6 +127,10 @@ def require_recording(parser: argparse.ArgumentParser,
     opened or a world built, rather than at the first frame. Whether the GPU
     encodes the codec is known only once a GL context is current, so that is
     reported by the first frame: :class:`~OpenGLContext.video.recorder.RecordingUnavailable`.
+
+    The recorder reads each frame through desktop GL, so a program that records
+    and has named no graphics API draws with ``gl``. Call this before the
+    context is opened.
     """
     if request is None:
         return None
@@ -134,4 +139,5 @@ def require_recording(parser: argparse.ArgumentParser,
         load_encoder_api()
     except RecordingUnavailable as error:
         parser.error(str(error))
+    renderoptions.default_env('OPENGLCONTEXT_API', 'gl')
     return request
