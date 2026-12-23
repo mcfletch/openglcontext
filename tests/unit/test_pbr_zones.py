@@ -19,10 +19,11 @@ import pytest
 from OpenGLContext.testing.plugin import skip_if_child_had_no_context
 from PIL import Image
 
+from OpenGLContext.passes.instancing import build_instance_groups
 from OpenGLContext.passes.shaderpass import SHADER_DIR
 from OpenGLContext.passes.zonepass import ZonesMixin
 from OpenGLContext.scenegraph.basenodes import (
-    AudioEmitter, PointLight, Switch, Transform, Zone, ZoneAudio, ZoneEnvironment, ZoneGravity,
+    AudioEmitter, Box as Box3, PointLight, Shape, Switch, Transform, Zone, ZoneAudio, ZoneEnvironment, ZoneGravity,
     ZoneLights, ZoneMirrors, ZoneReverb, ZoneVisibility,
 )
 from OpenGLContext.scenegraph.zone import placed_zones
@@ -787,6 +788,56 @@ class TestAnImageLightEdited:
         light.rotation = (0.0, 0.6, 0.0, 0.8)
         zoned.uploadImageLights(probe)
         assert probe.uploads == [0, 0]
+
+
+class TestGroupsAndTheZoneLights:
+    """One draw has one light mask, so the shapes of an instanced group are given the same lamps."""
+
+    #: Rooms 6 m across with their centres at x = -4 and 4, each naming a lamp of its own.
+    WEST, EAST = -4.0, 4.0
+
+    def two_rooms(self):
+        lamps = [PointLight(), PointLight()]
+        zoned = ZonedPass([(Zone(size=(6, 6, 6), settings=[ZoneLights(lights=[lamp])]), at(x))
+                           for lamp, x in zip(lamps, (self.WEST, self.EAST))])
+        zoned.boundLights = lamps
+        zoned.placeZones()
+        zoned.setupZones(np.identity(4))
+        return zoned
+
+    @staticmethod
+    def records(shape, positions):
+        return [(None, at(x), at(x), Box(0.5), ('wall', x), shape) for x in positions]
+
+    def groups(self, zoned, positions):
+        records = self.records(Shape(geometry=Box3()), positions)
+        groups, singles = build_instance_groups(
+            records, min_instances=2, key=lambda shape: 'wall', apart=zoned.groupApart(records))
+        assert not singles
+        return sorted(sorted(record[4][1] for record in group.members) for group in groups), groups
+
+    def test_walls_of_two_rooms_are_two_groups(self):
+        zoned = self.two_rooms()
+        found, groups = self.groups(zoned, (-5.0, 5.0, -3.0, 3.0))
+        assert found == [[-5.0, -3.0], [3.0, 5.0]]
+        masks = {}
+        for group in groups:
+            zoned.applyZonesToGroup(zoned.shader_program, group.members, key=group.key)
+            masks[group.members[0][4][1] < 0] = zoned._lightsOffApplied
+        assert masks == {True: 0b10, False: 0b01}      # each room has its own lamp on and the other's off
+
+    def test_a_group_round_two_rooms_keeps_the_mask_of_its_members(self):
+        """Walls either side of both rooms are outside every lamp's zone, though the box round them crosses both."""
+        zoned = self.two_rooms()
+        found, groups = self.groups(zoned, (-12.0, 12.0))
+        assert found == [[-12.0, 12.0]]
+        zoned.applyZonesToGroup(zoned.shader_program, groups[0].members, key=groups[0].key)
+        assert zoned.shader_program.masks[-1] == 0b11
+
+    def test_a_scene_with_no_light_zones_keeps_nothing_apart(self):
+        zoned = ZonedPass([(Zone(size=(6, 6, 6), settings=[ZoneEnvironment()]), at(0))])
+        zoned.placeZones()
+        assert zoned.groupApart([]) is None
 
 
 class TestAnObjectChangingInPlace:

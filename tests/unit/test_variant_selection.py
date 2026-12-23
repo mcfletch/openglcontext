@@ -9,7 +9,7 @@ import pytest
 
 from OpenGLContext.passes._flat import FlatPass, opaqueDrawOrder
 from OpenGLContext.passes.instancing import InstanceGroup
-from OpenGLContext.passes.variantdraw import PASS_MEMOS, SHARED_MEMOS, VariantSelection
+from OpenGLContext.passes.variantdraw import PASS_MEMOS, SHARED_MEMOS, STALE_MEMOS, VariantSelection
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -233,6 +233,44 @@ class TestTheSwitch:
         selection.finish()
         assert shader.variant is shader.base
         assert owner._reflection_applied == 'mirror'
+
+
+class TestAVariantFirstAskedForAfterTheRunBegan:
+    """A shape left out of batching asks for its program as it is drawn, after the run has begun."""
+
+    @staticmethod
+    def begun():
+        owner, shader = Owner(), Shader()
+        selection = VariantSelection.for_pass(owner, shader, picking=False)
+        lean = selection.variant_of(_shape())
+        selection.begin()
+        return owner, shader, selection, lean
+
+    def test_it_is_given_the_frames_state(self):
+        _owner, shader, selection, lean = self.begun()
+        coated = selection.variant_of(_shape(clearcoat=0.5))
+        assert shader.prepared == [[lean], [coated]]
+
+    def test_asking_again_prepares_nothing_more(self):
+        _owner, shader, selection, _lean = self.begun()
+        selection.variant_of(_shape(clearcoat=0.5))
+        selection.variant_of(_shape(clearcoat=0.7))
+        assert len(shader.prepared) == 2
+
+    def test_its_first_draw_sets_what_the_pass_leaves_applied(self):
+        """The copy holds what the full program's last draw was handed, which is not what the run started with."""
+        owner, _shader, selection, lean = self.begun()
+        selection.select(lean)
+        coated = selection.variant_of(_shape(clearcoat=0.5))
+        selection.select(coated)
+        for name in PASS_MEMOS:
+            assert getattr(owner, name) is STALE_MEMOS[name]
+
+    def test_the_full_program_keeps_its_memos(self):
+        owner, shader, selection, _lean = self.begun()
+        selection.select(selection.variant_of(_shape(clearcoat=0.5)))
+        selection.select(shader.base)
+        assert owner._zoneApplied is None
 
 
 class TestEveryMemoOfThePassIsKept:
