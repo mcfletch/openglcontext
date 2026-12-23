@@ -43,6 +43,7 @@ from OpenGLContext.testing import gltfconformance, renderregression
 from OpenGLContext.loaders import gltf
 from OpenGLContext.loaders import resolver
 from OpenGLContext.loaders import gltf_demos
+from OpenGLContext.viewer import environment as viewer_environment
 from OpenGLContext.viewer import source as viewer_source
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -273,6 +274,17 @@ def pack_model(spec: gltf_demos.SceneSpec) -> str | None:
 # --------------------------------------------------------------------------- #
 # Render one view through the viewer CLI (its own hidden GL context).
 # --------------------------------------------------------------------------- #
+def _drawn_background(spec: gltf_demos.SceneSpec) -> str:
+    """The ``--background`` a capture of `spec` is drawn with.
+
+    A scene that names the sky is drawn against
+    :func:`~OpenGLContext.viewer.environment.reference_sky_background`, which the
+    baselines hold.
+    """
+    background = spec.capture_background
+    return viewer_environment.REFERENCE_SKY if background == 'sky' else background
+
+
 def render_view(spec: gltf_demos.SceneSpec, camera: int | None, model: str, out: str,
                 size: tuple[int, int], frames: int, delay: float,
                 backend: str = 'glfw', api: str | None = None,
@@ -286,7 +298,7 @@ def render_view(spec: gltf_demos.SceneSpec, camera: int | None, model: str, out:
         frames, delay = max(frames, RAY_FRAMES), 0.0
     common = ['--no-physics', '--capture', out,
               '--frames', str(frames), '--capture-delay', repr(delay),
-              '--size', '%dx%d' % (w, h), '--background', spec.capture_background]
+              '--size', '%dx%d' % (w, h), '--background', _drawn_background(spec)]
     # Shadows are left out unless the scene says they are part of what it
     # shows: a capture with them is slower and depends on the cascade fit.
     if not spec.shadows:

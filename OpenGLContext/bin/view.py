@@ -311,7 +311,8 @@ def build_parser(prog: str = 'oglc-view') -> argparse.ArgumentParser:
                              'bundled CC0 HDRI name (e.g. studio_small_03). Reflected '
                              'by metals and drawn as the skybox. Pins full IBL.')
     parser.add_argument('--background', metavar='SPEC',
-                        help="background: 'sky' (default), 'none', or 'R,G,B'")
+                        help="background: 'sky' (default), 'reference-sky' (the gradient "
+                             "render baselines are drawn against), 'none', or 'R,G,B'")
     apioption.add_api_argument(parser)
     parser.add_argument('--size', type=_parse_size, metavar='WxH',
                         help='window size, e.g. 1100x680 (default 1920x1080)')

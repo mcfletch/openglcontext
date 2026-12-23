@@ -13,7 +13,7 @@ from PIL import Image
 from OpenGLContext.scenegraph.background import Background
 from OpenGLContext.scenegraph.light import DirectionalLight, PointLight
 from OpenGLContext.viewer.environment import (
-    background_for, count_lights, cube_background, hdr_background,
+    REFERENCE_SKY, background_for, count_lights, cube_background, hdr_background,
     horizon_background, sky_background,
 )
 from OpenGLContext.passes.ibl import _CUBE_FACES
@@ -86,6 +86,22 @@ class TestTheGradientSky:
         weight = np.where(down < np.pi / 2, np.sin(down) * np.cos(down), 0.0)
         red, _, blue = weight @ rows / weight.sum()
         assert 1.5 < blue / red < 2.5
+
+
+class TestTheReferenceSky:
+    """The backdrop render baselines are drawn against."""
+
+    def test_its_colours_are_the_ones_the_baselines_hold(self):
+        sky = background_for(REFERENCE_SKY)
+        assert np.asarray(sky.skyColor) == pytest.approx(np.asarray(
+            [(0.28, 0.50, 0.82), (0.45, 0.66, 0.90), (0.72, 0.84, 0.96), (0.88, 0.93, 0.98)]))
+        assert np.asarray(sky.skyAngle) == pytest.approx([1.05, 1.40, 1.5708])
+        assert np.asarray(sky.groundColor) == pytest.approx(np.asarray([(0.62, 0.58, 0.50), (0.74, 0.70, 0.60)]))
+        assert np.asarray(sky.groundAngle) == pytest.approx([1.5708])
+
+    def test_the_viewers_sky_is_not_it(self):
+        assert np.asarray(background_for('sky').skyColor) != pytest.approx(
+            np.asarray(background_for(REFERENCE_SKY).skyColor))
 
 
 class TestTheHorizonSky:

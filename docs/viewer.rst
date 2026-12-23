@@ -256,6 +256,10 @@ in a zone's captured environment or a baked world, its colours are decoded from
 sRGB to linear light, and an upward surface receives about twice as much blue as
 red.
 
+``--background reference-sky`` draws ``reference_sky_background()``, a more
+saturated blue gradient. ``oglc-gltf-regression`` draws every view that names
+the sky against it, so the baselines do not move when the viewer's sky does.
+
 ``--environment`` names the image-based light: a bundled HDRI name such as
 ``studio_small_03`` or ``kloofendal_43d_clear_puresky``
 (``OpenGLContext.loaders.hdri``), an equirectangular panorama as a path or URL,

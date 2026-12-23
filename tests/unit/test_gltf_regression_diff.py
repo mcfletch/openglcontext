@@ -200,6 +200,16 @@ class TestRenderView:
         assert '--no-cameras' in cmd and '--capture' in cmd and 'o.png' in cmd
         assert '--size' in cmd and '800x600' in cmd
 
+    @pytest.mark.parametrize('asked, drawn', [('sky', 'reference-sky'), ('', 'reference-sky'),
+                                              ('none', 'none'), ('cube', 'cube')])
+    def test_a_capture_is_drawn_against_a_backdrop_the_viewers_styling_leaves_alone(
+            self, monkeypatch, asked, drawn):
+        rec = {}
+        self._patch(monkeypatch, rec)
+        R.render_view(self._spec(background=asked), None, 'm.glb', 'o.png', (800, 600), 8, 0.5)
+        cmd = rec['cmd']
+        assert cmd[cmd.index('--background') + 1] == drawn
+
     def test_a_view_is_drawn_with_the_api_it_is_asked_for(self, monkeypatch):
         rec = {}
         self._patch(monkeypatch, rec)
