@@ -83,7 +83,7 @@ class TestTheShader:
         text = lit_wgsl(layers=True)
         assert set(webgpupass.LAYER_BINDINGS) <= object_bindings(text)
         assert re.search(r'var layer_texture0\w* : texture_2d<f32>', text) and re.search(r'var layer_volume\w* : texture_3d<f32>', text)
-        assert re.search(r'textureSample\(\(?layer_texture0', text)
+        assert re.search(r'textureSampleGrad\(\(?layer_texture0', text)
 
     def test_the_module_without_layers_declares_and_reads_none(self):
         text = lit_wgsl(layers=False)
