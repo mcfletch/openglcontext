@@ -1509,7 +1509,7 @@ class _Planned:
         self.lamps: list = []
         #: The maps the frame's probe captures read, which follow the view's own in ``layer_draws``: the index of the first,
         #: the depth array, how many layers of it they are, and the depth array of cubes.
-        self.capture_maps: Optional[tuple[int, Texture, int, Texture]] = None
+        self.capture_maps: list[tuple[int, Texture, int, Texture]] = []
         #: For a drawing of a probe capture: the depth arrays its surfaces read, in place of the frame's.
         self.own_maps: Optional[tuple[Texture, Texture]] = None
         #: The draws that cast shadows, whether or not the colour pass draws them instanced, other than what the static store's shapes cast, which is listed apart.
@@ -2014,8 +2014,7 @@ class WebGPUPass:
         self._cubes: Optional[Texture] = None
         self._no_cubes: Optional[Texture] = None
         #: The depth arrays of the maps the probe captures read (:meth:`plan_capture_shadows`).
-        self._capture_maps: Optional[Texture] = None
-        self._capture_cubes: Optional[Texture] = None
+        self._capture_textures: dict[str, tuple[Optional[Texture], Optional[Texture]]] = {}
         #: The ``Shadows`` blocks of a frame, a part's own for each part and one of no shadows after them, and the one
         #: the plan being encoded reads.
         self._shadow_buffer: Optional[Buffer] = None
@@ -2433,9 +2432,9 @@ class WebGPUPass:
         self.shadow_passes_drawn = planned.layer_kept.count(False) if planned.layer_kept else len(planned.layer_draws)
         mapped = len(planned.shadows.layers) if planned.shadows is not None else 0
         own = planned.capture_maps
-        if own is not None:
-            del self.layer_draw_counts[own[0]:]
-            self.shadow_passes_drawn = planned.layer_kept[:own[0]].count(False)
+        if own:
+            del self.layer_draw_counts[own[0][0]:]
+            self.shadow_passes_drawn = planned.layer_kept[:own[0][0]].count(False)
         stack = planned.stack or [planned]
         every = planned.generated_plans + stack
         if self._layered:
@@ -2443,11 +2442,12 @@ class WebGPUPass:
         for index, layer_draws in enumerate(planned.layer_draws):
             if planned.layer_kept and planned.layer_kept[index]:
                 continue
-            if own is None or index < own[0]:
+            if not own or index < own[0][0]:
                 drawn_into, layer = (maps, index) if index < mapped else (cubes, index - mapped)
             else:
-                at = index - own[0]
-                drawn_into, layer = (own[1], at) if at < own[2] else (own[3], at - own[2])
+                start, capture_maps, layered, capture_cubes = next(each for each in reversed(own) if index >= each[0])
+                at = index - start
+                drawn_into, layer = (capture_maps, at) if at < layered else (capture_cubes, at - layered)
             with begin_pass(frame, None, drawn_into, depth_layer=layer) as encoder:
                 self.encode(device, encoder, layer_draws, len(every) + index, maps, cubes)
         self._hdr = False
@@ -3080,9 +3080,8 @@ class WebGPUPass:
             planned = self.prepare_part(context, scene, walked, None, navigation, window)
             self.shade_mirror_views(planned, mirror_views)
             self.shade_mirror_views(planned, [each for each in generated if each.of_frame])
-            self.shade_mirror_views(planned, zone_captures)
             captures = captures + mirror_views
-            self.plan_capture_shadows(context, walked, planned, probe_captures)
+            self.plan_capture_shadows(context, walked, planned, zone_captures, probe_captures)
         else:
             if self.temporal_wanted(context):
                 self.note('temporal-views', 'temporalAA resolves a window of one view: a window of several views or of layers is drawn without it')
@@ -3093,9 +3092,8 @@ class WebGPUPass:
             planned = self.prepare_stack(context, scene, walked, parts, window, bound)
             self.shade_mirror_views(planned, self._stack_mirrors)
             self.shade_mirror_views(planned, [each for each in generated if each.of_frame])
-            self.shade_mirror_views(planned, zone_captures)
             captures = captures + self._stack_mirrors
-            self.plan_capture_shadows(context, walked, planned, probe_captures)
+            self.plan_capture_shadows(context, walked, planned, zone_captures, probe_captures)
         planned.generated_plans = captures
         planned.pick_events = self.pick_events(context)
         if planned.pick_events:
@@ -4200,19 +4198,27 @@ class WebGPUPass:
                     webgpushadow.caster_arrays(webgpushadow.caster_records([*loose, *planned.layer_casters], _TextMode(context)), crowd_boxes(),
                                                rows=self._caster_rows))
 
-    def plan_capture_shadows(self, context: Any, walked: Any, planned: '_Planned', captures: list['_Planned']) -> None:
-        """The shadow maps the probe ``captures`` of the frame read, and the draws that fill them.
+    def plan_capture_shadows(self, context: Any, walked: Any, planned: '_Planned', zones: list['_Planned'], probes: list['_Planned']) -> None:
+        """The shadow maps the captures of the frame read, those of a zone's cube (``zones``) and of the light-probe grid
+        (``probes``), and the draws that fill them.
 
-        The view's cascades are fitted to the camera, and a cube capture looks every way from its point, so the captures have
-        maps of their own: cascades that are cubes about the middle of the points captured from, and a map for every light
+        The view's cascades are fitted to the camera, and a cube capture looks every way from its point, so each of the two has
+        maps of its own: cascades that are cubes about the middle of the points captured from, and a map for every light
         that casts, in view or not.  ``planned`` is the plan navigation drives, whose casters they are drawn from and whose
         ``layer_draws`` they are added to.
         """
+        planned.capture_maps = []
         facts = self._lamp_facts
-        if (not captures or facts is None or not facts.casting
+        if (facts is None or not facts.casting
                 or not renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True))
                 or not (planned.map_casters or planned.node_casters or planned.map_crowd_casters)):
             return
+        for name, captures in (('zones', zones), ('probes', probes)):
+            if captures:
+                self.plan_capture_maps(context, walked, planned, facts, name, captures)
+
+    def plan_capture_maps(self, context: Any, walked: Any, planned: '_Planned', facts: '_LampFacts', name: str, captures: list['_Planned']) -> None:
+        """The maps the ``captures`` of one kind (``name``) read (:meth:`plan_capture_shadows`)."""
         device = self._device
         assert device is not None
         boxes: list[list[np.ndarray]] = []
@@ -4225,7 +4231,7 @@ class WebGPUPass:
         made = planned.shadow_pending[2] if planned.shadow_pending is not None else webgpushadow.CasterSet(self.shadow_casters(planned))
         policy = webgpushadow.map_policy(traced=self._traced, node_casters=bool(planned.node_casters))
         self.make_caster_arrays(context, walked, planned, made, crowd_boxes, policy)
-        centres = np.array([cast(Any, each.capture)[0].centre for each in captures], dtype=np.float64)
+        centres = np.array([self.capture_centre(each) for each in captures], dtype=np.float64)
         middle = centres.mean(axis=0)
         plan = webgpushadow.plan_shadows(
             planned.lamps, (), np.identity(4), np.identity(4), arrays=made.arrays,
@@ -4235,23 +4241,31 @@ class WebGPUPass:
             distance=renderoptions.number(context, 'shadowDistance', 0.0), around=(middle, float(np.linalg.norm(centres - middle, axis=1).max())))
         if not plan.layers and not plan.faces:
             return
+        held_maps, held_cubes = self._capture_textures.get(name, (None, None))
         if plan.layers:
-            self._capture_maps = self.depth_array(device, self._capture_maps, plan.resolution, len(plan.layers))
+            held_maps = self.depth_array(device, held_maps, plan.resolution, len(plan.layers))
         if plan.faces:
-            self._capture_cubes = self.depth_array(device, self._capture_cubes, plan.cube_resolution, len(plan.faces), cube=True)
-        maps = self._capture_maps if plan.layers and self._capture_maps is not None else self.shadow_maps(device, None)
-        cubes = self._capture_cubes if plan.faces and self._capture_cubes is not None else self.shadow_cubes(device, None)
+            held_cubes = self.depth_array(device, held_cubes, plan.cube_resolution, len(plan.faces), cube=True)
+        self._capture_textures[name] = (held_maps, held_cubes)
+        maps = held_maps if plan.layers and held_maps is not None else self.shadow_maps(device, None)
+        cubes = held_cubes if plan.faces and held_cubes is not None else self.shadow_cubes(device, None)
         added = len(plan.layers) + len(plan.faces)
         blocks, draws, kept = planned.layer_blocks, planned.layer_draws, planned.layer_kept
         planned.layer_blocks, planned.layer_kept = [], [False] * added
         self.shadow_layer_draws(planned, plan, crowd_boxes, made)
-        planned.capture_maps = (len(draws), maps, len(plan.layers), cubes)
+        planned.capture_maps.append((len(draws), maps, len(plan.layers), cubes))
         planned.layer_blocks = [*blocks, *planned.layer_blocks]
         planned.layer_draws = [*draws, *planned.layer_draws]
         planned.layer_kept = [*(kept or [False] * len(draws)), *([False] * added)]
         for each in captures:
             each.reads_shadows, each.own_maps = True, (maps, cubes)
             each.shadow_block = webgpushadow.pack_shadows(plan, each.model_view)
+
+    @staticmethod
+    def capture_centre(plan: '_Planned') -> np.ndarray:
+        """The point in the world a capture's plan looks from."""
+        assert plan.model_view is not None
+        return np.asarray(np.linalg.inv(np.asarray(plan.model_view, dtype=np.float64))[3, :3])
 
     def shadow_cascades(self, context: Any) -> int:
         """The cascades of a directional light this frame: the definition's ``shadowCascades`` where it names a count, else the frame rate's (:class:`~OpenGLContext.passes.shadowcascades.CascadeCount`).
