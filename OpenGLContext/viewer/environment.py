@@ -26,6 +26,7 @@ from OpenGLContext.viewer.options import ViewerOptions
 
 __all__ = ['count_nodes', 'count_lights', 'count_backgrounds', 'sky_background',
            'hdr_background', 'cube_background', 'background_for',
+           'reference_sky_background', 'REFERENCE_SKY',
            'apply_render_env', 'viewer_defaults', 'VIEWER_DEFAULTS',
            'VIEWER_IBL_INTENSITY', 'VIEWER_STUDIO_FILL']
 
@@ -115,6 +116,27 @@ def sky_background() -> Background:
     )
 
 
+#: The ``--background`` spec of :func:`reference_sky_background`.
+REFERENCE_SKY = 'reference-sky'
+
+
+def reference_sky_background() -> Background:
+    """The gradient render baselines are drawn against: a saturated blue zenith
+    over a pale horizon and stone-coloured ground.
+
+    ``oglc-gltf-regression`` asks for it, so that a change to
+    :func:`sky_background` leaves its pictures as they were. A change to these
+    colours re-blesses every baseline that shows them.
+    """
+    return Background(
+        skyColor=[(0.28, 0.50, 0.82), (0.45, 0.66, 0.90),
+                  (0.72, 0.84, 0.96), (0.88, 0.93, 0.98)],
+        skyAngle=[1.05, 1.40, 1.5708],
+        groundColor=[(0.62, 0.58, 0.50), (0.74, 0.70, 0.60)],
+        groundAngle=[1.5708],
+    )
+
+
 #: The colour the sky reaches at eye level in :func:`sky_background`, and so
 #: the colour a distance fades into.
 HORIZON_HAZE = (0.88, 0.93, 0.98)
@@ -183,8 +205,9 @@ def cube_background() -> Any:
 def background_for(spec: Optional[str], report: Any = None, sun_light: bool = False) -> Any:
     """The ``Background`` node a ``--background`` spec asks for.
 
-    ``'none'`` draws nothing, ``'sky'`` the gradient above, an ``R,G,B`` triple a
-    flat colour.  ``'cube'``, ``'hdr'`` and *unset* all mean "show whatever the
+    ``'none'`` draws nothing, ``'sky'`` the gradient of :func:`sky_background`,
+    ``'reference-sky'`` that of :func:`reference_sky_background`, an ``R,G,B``
+    triple a flat colour.  ``'cube'``, ``'hdr'`` and *unset* all mean "show whatever the
     IBL probe loaded", falling back to the sky, so the visible backdrop and the
     reflections agree without the caller having to know which kind was loaded.
 
@@ -198,6 +221,8 @@ def background_for(spec: Optional[str], report: Any = None, sun_light: bool = Fa
         return None
     if spec == 'sky':
         return sky_background()
+    if spec == REFERENCE_SKY:
+        return reference_sky_background()
     if spec in ('cube', 'hdr', None):
         return hdr_background(sun_light) or cube_background() or sky_background()
     try:
