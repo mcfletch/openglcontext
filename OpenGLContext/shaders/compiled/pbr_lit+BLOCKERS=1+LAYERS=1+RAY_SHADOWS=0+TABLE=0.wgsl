@@ -4733,7 +4733,7 @@ fn walk_lights_0( pixel_1 : vec2<f32>) -> LightWalk_0
 
 fn prepare_shadow_lookup_0( pixel_2 : vec2<f32>)
 {
-    source_turn_0 = 6.2831854820251465f * fract(52.982917785644531f * fract(dot(pixel_2, vec2<f32>(0.067110560834407806f, 0.0058371499180793762f))));
+    source_turn_0 = 6.2831854820251465f * fract(52.982917785644531f * fract(dot(vec2<f32>(pixel_2.x, frame_0.extras_0.z - pixel_2.y), vec2<f32>(0.067110560834407806f, 0.0058371499180793762f))));
     mapped_lights_0 = u32(0);
     mapped_late_0 = false;
     var _S327 : u32 = u32(shadows_0.params_1.x + 0.5f);
