@@ -297,6 +297,13 @@ core profile, since WebGPU has no other, and ``profile='compatibility'`` is an
 error.  Only the ``webgpu`` and ``webgpu-glfw`` window systems make WebGPU
 contexts, and they make nothing else.
 
+wgpu's OpenGL backend uses EGL, and aborts the process on a thread that has a GLX
+context current, as an X11 window has.  A device is made with that context
+released for the search and current again afterwards; where the only adapter
+left is the OpenGL backend's, making the device raises ``DeviceUnavailable``.  A
+device of that backend made with no GLX context current has to be used with none:
+install a Vulkan driver to use WebGPU beside GLX.
+
 The adapter is chosen from ``OPENGLCONTEXT_WEBGPU_ADAPTER``, then the definition's
 ``webgpuAdapter`` field, and with both empty by ``LIBGL_ALWAYS_SOFTWARE``, so one
 environment selects software rendering for both APIs.  The value is one or more
