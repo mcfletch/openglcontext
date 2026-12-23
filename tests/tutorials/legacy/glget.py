@@ -3,6 +3,7 @@
 from OpenGLContext.context import Context as BaseContext
 class TestContext( BaseContext ):
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     def Render( self, mode = 0):
         BaseContext.Render( self, mode )
         print('Integers/Booleans:')

@@ -31,6 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 class TestContext( BaseContext ):
     """Demonstrates use of attribute types in GLSL
     """
+    api = 'gl'   # calls desktop OpenGL itself
     '''Rather than declaring our constants as context attributes, we'll
     make an explicit namespace in which the constants are stored.'''
     shader_constants = dict(

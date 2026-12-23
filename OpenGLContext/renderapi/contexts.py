@@ -24,9 +24,16 @@ those :mod:`OpenGLContext.render.api` registers.  The engine's own:
 The window system makes the context, and a window system says which APIs it
 makes contexts for (:attr:`~OpenGLContext.windowsystem.WindowSystem.apis`);
 :func:`require_window_system` checks the pair.
+
+A context class says which APIs it can be drawn with in
+:attr:`~OpenGLContext.context.Context.api` or
+:attr:`~OpenGLContext.context.Context.supportedAPIs`, and
+:func:`settle_declared` applies that to its definition.
 """
 from __future__ import annotations
 
+import logging
+from collections.abc import Sequence
 from typing import Any
 
 from OpenGLContext.render import api as render_api
@@ -38,7 +45,10 @@ __all__ = [
     'explain_import_failure',
     'require_window_system',
     'settle',
+    'settle_declared',
 ]
+
+log = logging.getLogger(__name__)
 
 #: The oldest and newest ES versions the engine asks for.  3.0 has the
 #: framebuffer, instancing, uniform-buffer and immutable-storage calls the
@@ -110,6 +120,33 @@ def settle(definition: Any, profile_named: bool = False) -> None:
                     "only, so profile='compatibility' needs api='gl'" % (one.name,))
     if not plugin.compatibility:
         definition.profile = 'core'
+
+
+def settle_declared(definition: Any, apis: Sequence[str], named: bool, program: str) -> None:
+    """Put one of ``apis``, those the context class ``program`` draws with, in ``definition.api``.
+
+    ``named`` says the definition itself names an API, which has to be one of
+    ``apis``; :class:`ValueError` where it is not.  Otherwise the API is the one
+    ``OPENGLCONTEXT_API`` names, or the default, where that is one of ``apis``,
+    and the first of ``apis`` where it is not.  A variable that is passed over
+    is logged as a warning.  An ``apiFallback`` entry outside ``apis`` is dropped.
+    """
+    supported = [render_api.canonical(one) for one in apis]
+    listed = ', '.join(repr(one) for one in supported)
+    if definition.apiFallback:
+        definition.apiFallback = [
+            one for one in definition.apiFallback if render_api.canonical(one) in supported]
+    if named:
+        if render_api.canonical(definition.api) not in supported:
+            raise ValueError('%s draws with %s; it was asked for api=%r' % (program, listed, str(definition.api)))
+        return
+    asked = render_api.environment_api()
+    wanted = asked or render_api.DEFAULT
+    if wanted not in supported:
+        wanted = supported[0]
+        if asked:
+            log.warning('OPENGLCONTEXT_API=%s is not used: %s draws with %s, and takes %r', asked, program, listed, wanted)
+    definition.api = wanted
 
 
 def require_window_system(api: str, name: str) -> None:

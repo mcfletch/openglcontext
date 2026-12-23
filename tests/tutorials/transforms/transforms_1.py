@@ -121,6 +121,7 @@ red_triangle = [
 
 class TestContext( BaseContext ):
     """Creates a simple vertex shader..."""
+    api = 'gl'   # calls desktop OpenGL itself
     @property
     def perspective( self ):
         return self.perspective_matrices[self.perspective_index]

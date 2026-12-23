@@ -3027,6 +3027,11 @@ class WebGPUPass:
         self._main_part = False
         if self._temporal is not None:
             self._temporal.next_frame()
+        # What the application pins to the camera, such as a first-person weapon, is posed here as the GL pass poses it: the view
+        # platform is settled and nothing has been gathered.
+        attach = getattr(context, 'placeViewAttachments', None)
+        if attach is not None:
+            attach(self)
         scene = context.getSceneGraph()
         quality.use(*quality.chosen(context))
         if scene is None:

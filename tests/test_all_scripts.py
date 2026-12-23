@@ -15,9 +15,10 @@ Scripts are categorized by their requirements:
 - GLUT-specific: Requires GLUT/freeglut
 - General: Should work on any platform with OpenGL
 
-The suite draws with the API ``OPENGLCONTEXT_API`` names, and skips under any
-but ``gl`` the scripts that are desktop-GL programs
-(:mod:`OpenGLContext.testing.scriptapi`).
+The suite draws with the API ``OPENGLCONTEXT_API`` names, and skips under it
+the scripts that cannot run there (:mod:`OpenGLContext.testing.scriptapi`).
+Where the variable is unset, a script that declares its API runs on it, and any
+other on the default.
 
 Visual Regression:
 - Each test captures a screenshot after rendering
@@ -843,7 +844,8 @@ def should_skip_script(script_path: Path) -> Optional[str]:
     if script_name in OBSOLETE_SCRIPTS:
         return "obsolete demo: %s" % OBSOLETE_SCRIPTS[script_name]
 
-    reason = script_api_reason(script_path, render_api.default_api())
+    reason = script_api_reason(
+        script_path, render_api.default_api(), named=bool(render_api.environment_api()))
     if reason:
         return reason
 

@@ -54,6 +54,7 @@ class TestContext( BaseContext ):
     Copyright (c) 1993-1999, Silicon Graphics, Inc. ALL RIGHTS RESERVED 
     """
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     initialPosition = (0,0,2)
     def OnInit( self ):
         self.leftFirst = 1

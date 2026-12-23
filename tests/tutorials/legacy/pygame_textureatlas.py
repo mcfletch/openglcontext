@@ -18,6 +18,7 @@ from OpenGLContext.scenegraph.basenodes import *
     
 class TestContext( BaseContext ):
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     testText = 'Where in the world have you been hiding?'
     _rendered = False
     def OnInit( self ):

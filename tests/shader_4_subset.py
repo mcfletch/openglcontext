@@ -9,6 +9,7 @@ from OpenGLContext.arrays import *
 from OpenGLContext.events import systemtime
 
 class TestContext( BaseContext ):
+    api = 'gl'   # calls desktop OpenGL itself
     def OnInit( self ):
         vertex = shaders.compileShader("""#version 330 core
             uniform mat4 modelViewProjection;

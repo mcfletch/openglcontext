@@ -67,6 +67,7 @@ class VertexDefinition(list):
 
 
 class TestContext(BaseContext):
+    supportedAPIs = ('gl', 'gles')   # draws with GLSL shader nodes
     def OnInit(self):
         self.lights = self.createLights()
         self.LIGHTS = array([self.lightAsArray(l) for l in self.lights], 'f')

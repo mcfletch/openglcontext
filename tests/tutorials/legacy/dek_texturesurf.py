@@ -45,6 +45,7 @@ texpts = array([
 class TestContext( BaseContext ):
     # Requires compatibility profile for glMap2f, glEvalMesh2, display lists
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     def Render( self, mode ):
         BaseContext.Render( self, mode )
 #		glEnable(GL_DEPTH_TEST)

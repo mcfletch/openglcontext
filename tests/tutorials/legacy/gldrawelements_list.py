@@ -10,6 +10,7 @@ from OpenGLContext.arrays import array
 
 class TestContext( BaseContext ):
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     useArrays = 0
     colors = ((1,0,0),(0,0,.75))
     def OnInit( self ):

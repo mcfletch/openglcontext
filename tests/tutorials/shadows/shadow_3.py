@@ -29,6 +29,7 @@ from OpenGLContext.arrays import pi
 
 class TestContext( BaseContext ):
     """Scenegraph shadow tutorial code"""
+    supportedAPIs = ('gl', 'gles')   # Vulkan lights this differently from GL
     '''We start the camera where the previous tutorials put it, close in
     on the teapot and looking slightly down at the floor.'''
     initialPosition = (.5,1,3)

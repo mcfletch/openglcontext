@@ -41,6 +41,7 @@ sizes = [
 ]
 
 class TestContext( BaseContext ):
+    api = 'gl'   # calls desktop OpenGL itself
     currentImage = 0
     currentSize = 0
     def Render( self, mode = 0):

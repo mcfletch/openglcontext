@@ -24,6 +24,7 @@ class TestContext( BaseContext ):
     """The same two attributes as shader_2, with the colour offset given
     as a raw pointer rather than as an offset into the VBO wrapper.
     """
+    api = 'gl'   # calls desktop OpenGL itself
     
     def OnInit( self ):
         self.shader = shaders.compileProgram(

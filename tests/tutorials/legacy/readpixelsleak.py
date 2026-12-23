@@ -11,6 +11,7 @@ from PIL import Image
 
 class TestContext( BaseContext ):
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     initialPosition = (0,0,0) # set initial camera position, tutorial does the re-positioning
     drawCapture = 0
     capturedImage = 0

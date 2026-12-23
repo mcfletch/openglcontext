@@ -10,6 +10,7 @@ from OpenGLContext.scenegraph.text import glutfont
 
 class TestContext( _bitmap_font.TestContext, GLUTContext ):
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     testingClass = glutfont.GLUTBitmapFont
 if __name__ == "__main__":
     TestContext.ContextMainLoop()

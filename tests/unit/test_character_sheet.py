@@ -15,6 +15,7 @@ import pytest
 from OpenGLContext import contactsheet
 from OpenGLContext.bin import character_sheet as sheet_tool
 from OpenGLContext.character import CharacterModel
+from OpenGLContext.testing.glcontext import vulkan_unavailable
 
 from ._character_assets import character_glb
 
@@ -121,8 +122,9 @@ class TestDrawingOne:
     way to see what it actually produces.
     """
 
-    @pytest.mark.parametrize('windowing', [None, 'offscreen'], ids=['as-configured', 'offscreen'])
-    def test_writes_a_sheet_per_clip_and_an_index(self, tmp_path, windowing):
+    @pytest.mark.parametrize('api, windowing', [(None, None), (None, 'offscreen'), ('vulkan', None)],
+                             ids=['as-configured', 'offscreen', 'vulkan'])
+    def test_writes_a_sheet_per_clip_and_an_index(self, tmp_path, api, windowing):
         """Offscreen there is no user to wait for, and the loop draws the cells for as long as the tool asks."""
         model = tmp_path / 'figure.glb'
         model.write_bytes(character_glb())
@@ -130,6 +132,11 @@ class TestDrawingOne:
         environment = dict(os.environ)
         if windowing:
             environment['OPENGLCONTEXT_BACKEND'] = windowing
+        if api:
+            reason = vulkan_unavailable()
+            if reason:
+                pytest.skip(reason)
+            environment['OPENGLCONTEXT_API'] = api
         finished = subprocess.run(
             [sys.executable, '-m', 'OpenGLContext.bin.character_sheet',
              str(model), '--out', str(out), '--phases', '2', '--size', '64x64'],

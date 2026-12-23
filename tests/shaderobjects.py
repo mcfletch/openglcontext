@@ -119,6 +119,7 @@ shaders = [
 
 class TestContext(BaseContext):
     # ARB shader objects replace the legacy pass's own shading.
+    supportedAPIs = ('gl', 'gles')   # draws with GLSL shader nodes
     renderer = 'vrml97'
     rotation = 0.00
 

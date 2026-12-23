@@ -969,21 +969,28 @@ The script suite under another API
 ----------------------------------
 
 ``tests/test_all_scripts.py`` draws with the API ``OPENGLCONTEXT_API`` names.
-Under any but ``gl`` it skips the scripts that are desktop-GL programs, as
-``OpenGLContext.testing.scriptapi.script_api_reason`` reads them from their
-source:
+Where the variable is unset, a script that declares its API
+(:ref:`rendering-apis-declaring`) runs on it, and any other runs on the default.
+Where the variable names an API, the suite skips the scripts that cannot run on
+it, as ``OpenGLContext.testing.scriptapi.script_api_reason`` reads them from
+their declarations and source:
 
-- a script that sets ``profile = 'compatibility'``;
-- a script that calls a ``gl``, ``glu`` or ``glut`` function, or
-  ``OpenGL.GL.shaders``, from a desktop OpenGL package. Importing one for its
-  enums does not count.
+- a script whose declared APIs do not include it;
+- a script that sets ``profile = 'compatibility'``, or calls a ``gl``, ``glu``
+  or ``glut`` function, or ``OpenGL.GL.shaders``, from a desktop OpenGL package
+  (``gl`` only). Importing a package for its enums does not count;
+- a script with GLSL shader nodes (``GLSLObject``, ``GLSLShader``, or an X3D
+  document's ``ComposedShader`` in GLSL) or ``renderer = 'vrml97'`` (``gl`` and
+  ``gles`` only).
 
-Under ``vulkan`` and ``webgpu`` it also skips the scripts that draw with GLSL
-shader nodes (``GLSLObject``, ``GLSLShader``, or an X3D document's
-``ComposedShader`` in GLSL).
+A module beside a script that the script imports counts as part of it.
 
-A module beside a script that the script imports counts as part of it. The
-reference images are drawn with ``gl``, so a comparison under another API also
+``tests/unit/test_script_api_needs.py`` fails for a demo script or
+``OpenGLContext.bin`` command that needs one of those APIs and declares none.
+It reads source, so a script that depends on desktop OpenGL through an engine
+node or pass is declared by hand, after the suite shows it.
+
+The reference images are drawn with ``gl``, so a comparison under another API also
 reports where the two APIs draw differently.
 
 .. _teardown:
