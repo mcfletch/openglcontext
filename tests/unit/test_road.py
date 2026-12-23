@@ -17,7 +17,7 @@ from OpenGLContext.scenegraph.road import (
     bank_profile, banked_sections, corner_speed, cornering_radius, ground_lean, LINE_ALBEDO,
     morphed_sections,
     plan_curvature, resample_polyline, road_mesh, road_surface, road_texture, RoadProfile,
-    superelevation, sweep_frames, TARMAC_ALBEDO, tarmac_material, widened_sections,
+    superelevation, sweep_frames, TARMAC_ALBEDO, tarmac_material, VERGE_ALBEDO, widened_sections,
 )
 
 
@@ -233,7 +233,22 @@ class TestTheRoadMaterial:
         assert road_mesh(_straight(), RoadProfile()).solid is True
 
 
+def _reflectance(image):
+    """The image's colours as linear reflectance, decoded as a colour texture is."""
+    value = np.asarray(image.convert('RGB'), dtype='d') / 255.0
+    return np.where(value <= 0.04045, value / 12.92, ((value + 0.055) / 1.055) ** 2.4)
+
+
 class TestTheRoadTexture:
+    @pytest.mark.parametrize('column, albedo', [
+        (64, LINE_ALBEDO), (52, TARMAC_ALBEDO), (2, VERGE_ALBEDO)])
+    def test_a_band_reflects_its_albedo(self, column, albedo) -> None:
+        """The image is a base colour texture, which the renderer reads as sRGB."""
+        found = _reflectance(road_texture(size=128, profile=RoadProfile()))
+        band = found[0 if column == 64 else slice(None), column]
+        measured = band.reshape(-1, 3).mean(axis=0)
+        assert measured == pytest.approx(albedo, rel=0.08)
+
     def test_it_is_an_image_of_the_full_section(self) -> None:
         image = road_texture(size=64)
         assert image.size == (64, 64)
@@ -381,8 +396,7 @@ class TestThePaintIsWhereTheRoadIs:
     @staticmethod
     def _bands(profile, size=512):
         """Where the tarmac starts and stops across the painted image."""
-        found = np.asarray(road_texture(size, profile=profile), dtype='d') / 255.0
-        row = found[0]
+        row = _reflectance(road_texture(size, profile=profile))[0]
         dark = row.max(axis=-1) < max(TARMAC_ALBEDO) * 2.5
         columns = np.nonzero(dark)[0]
         return columns.min() / size, (columns.max() + 1) / size
