@@ -90,6 +90,12 @@ class FakeGLFW:
     def get_platform(self):
         return self.PLATFORM_X11
 
+    def get_win32_window(self, window):
+        return 1
+
+    def get_cocoa_window(self, window):
+        return 1
+
     def get_x11_window(self, window):
         return 1
 
@@ -248,6 +254,14 @@ def test_a_hidden_run_asks_for_a_window_that_is_never_mapped(monkeypatch):
 def test_the_surface_is_made_from_the_native_handles_of_the_window(opened):
     _system, _fake, surface, _context = opened
     assert surface.info['platform'] in ('x11', 'wayland', 'windows', 'cocoa')
+
+
+@pytest.mark.parametrize('platform, name', [('win32', 'windows'), ('darwin', 'cocoa'), ('linux', 'x11')])
+def test_the_stand_in_for_glfw_answers_the_native_handles_of_every_platform(platform, name):
+    """The window system asks GLFW for the handles of the platform the tests run on."""
+    from OpenGLContext.windowsystem.webgpupresent import present_info
+
+    assert present_info(FakeGLFW(), 'the-window', platform)['platform'] == name
 
 
 def test_it_draws_with_no_gl_and_binds_no_context(opened):
