@@ -4,7 +4,7 @@ from typing import Any, Optional
 
 from vrml.vrml97 import nodetypes
 from vrml import node, field, protofunctions
-from OpenGLContext.scenegraph import coordinatebounded, coordinates
+from OpenGLContext.scenegraph import coordinatebounded, coordinates, meshdata
 from OpenGLContext import triangleutilities
 from OpenGLContext.scenegraph import polygonsort
 from OpenGLContext.scenegraph.winding import apply_winding_cull
@@ -285,6 +285,29 @@ class IndexedPolygons(
             compat.pop_attributes()
             compat.pop_client_attributes()
         return 1
+
+    def meshArrays(self) -> Any:
+        """The polygons as triangle arrays; None where there are none
+
+        A node with no ``normal`` has its normals averaged over the triangles
+        that share each vertex.  ``ccw`` false reverses the winding.
+        """
+        if not len(self.index) or not self.coord or not len(self.coord.point):
+            return None
+        corners = asarray(triangulate_index(self.index, self.polygonSides), 'I').reshape((-1, 3))
+        if not len(corners):
+            return None
+        if not self.ccw:
+            corners = corners[:, (0, 2, 1)]
+        points = self.coord.point
+        colors = self.color.color if self.color else None
+        return meshdata.arrays(
+            points,
+            self.normal.vector if self.normal else None,
+            texcoords=self.texCoord.point if self.texCoord else None,
+            colors=colors if colors is not None and len(colors) == len(points) else None,
+            indices=corners.reshape(-1),
+        )
 
     def _triangle_index(self, mode: Any) -> Any:
         """This node's index as triangles, cached against index and polygonSides.
