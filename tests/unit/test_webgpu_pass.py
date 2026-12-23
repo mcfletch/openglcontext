@@ -783,3 +783,32 @@ class TestShadowCasters:
         line = next(d for d in planned.draws if d.kind == 'line')
         low, high = line.mesh.corners().min(axis=0), line.mesh.corners().max(axis=0)
         assert low.tolist() == [-2.0, 0.0, -1.0] and high.tolist() == [2.0, 0.0, 1.0]
+
+
+class TestTheBackgroundAsTheEnvironment:
+    """A document's bound Background lights and is reflected by its scene, as in the GL pass."""
+
+    def metal(self):
+        return basenodes.Shape(
+            geometry=basenodes.Sphere(radius=2.0),
+            appearance=basenodes.Appearance(material=basenodes.PhysicalMaterial(
+                baseColor=(1, 1, 1), metallic=1.0, roughness=0.2)))
+
+    def centre(self, *children):
+        with scene_context([basenodes.NavigationInfo(headlight=False), *children], size=(48, 48), api='webgpu', ibl='full', lighting='x3d') as context:
+            return settled_image(context)[24, 24].astype(int)
+
+    def test_a_metal_reflects_the_sky_of_a_background(self):
+        red = self.centre(basenodes.Background(skyColor=[(1, 0, 0)]), self.metal())
+        assert red[0] > 60 and red[0] > 2 * red[2]
+
+    def test_a_metal_reflects_the_background_that_is_bound_now(self):
+        sky = basenodes.Background(skyColor=[(1, 0, 0)])
+        with scene_context([basenodes.NavigationInfo(headlight=False), sky, self.metal()], size=(48, 48), api='webgpu', ibl='full', lighting='x3d') as context:
+            settled_image(context)
+            sky.skyColor = [(0, 0, 1)]
+            # A replaced panorama's probe is built a few passes a frame
+            for _ in range(30):
+                image = drawn_image(context)
+            blue = image[24, 24].astype(int)
+        assert blue[2] > 60 and blue[2] > 2 * blue[0]

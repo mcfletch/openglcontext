@@ -2779,7 +2779,8 @@ The environment is the first of these that exists:
    it is lit as with ``ibl`` off, by the flat ambient fill, through a flag in the draw's block
    (``Object.scope.z``), as GL does with the ``lightsOff`` bit ``ENVIRONMENT_SCOPE_BIT``.  A scene with an
    ``ImageBasedLight`` has no scope; the light lights all of it.
-#. The registered panorama: an ``HDRBackground``'s image, or ``OPENGLCONTEXT_ENV_HDR``.
+#. The registered panorama: the bound background's (an ``HDRBackground``'s image, or in a
+   scene lit by X3D's rules a ``Background``'s sky and ground colours), or ``OPENGLCONTEXT_ENV_HDR``.
    It is projected onto the 128 texel faces of an environment cube, with the mip chain
    of the panorama read trilinearly and the chain of the cube made by 2 by 2 box
    averages.  The panorama's own chain (half floats, box averages down to one texel) and its mean

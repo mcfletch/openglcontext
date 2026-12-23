@@ -3331,6 +3331,7 @@ class WebGPUPass:
         # A light whose ``global`` is false lights only the descendants of its parent: each draw is told the lights it is outside.
         projector_block, projector_scopes = self.projectors(device, walked)
         self._scopes = lightscope.ScopeMasks(facts.scoped + projector_scopes)
+        self.follow_background(walked, x3d_lit)
         sky = self.environment(context, shown.document, bool(lamps), model_view, walked)
         self._environment_scope = self.environment_scopes(walked)
         glow = renderoptions.flag(context, 'bloom', renderoptions.env_flag_once('OPENGLCONTEXT_BLOOM', False))
@@ -4348,6 +4349,18 @@ class WebGPUPass:
                 template = templates[d.mesh] = _shadow_draw(d, b'')
             rows.append((template, (d.mesh, False, False, False), _world_of(d), box, b''))
         return webgpucasters.CasterColumns.of(rows, batches)
+
+    @staticmethod
+    def follow_background(walked: Any, x3d_lit: bool) -> None:
+        """Register the bound background's panorama as the environment, as the GL pass does.
+
+        With ``x3d_lit``, a Background's sky and ground colours are an environment too
+        (:func:`~OpenGLContext.passes.ibl.follow_background`).
+        """
+        from OpenGLContext.passes import ibl
+
+        bound = binding.current_path([p for _n, p in walked.backgrounds])
+        ibl.follow_background(None if bound is None else bound[-1], gradients=x3d_lit)
 
     def environment(self, context: Any, document: bool, scene_lit: bool, camera: np.ndarray, walked: Any
                     ) -> tuple[tuple[int, float, float, float], np.ndarray]:
