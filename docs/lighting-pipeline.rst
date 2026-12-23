@@ -405,8 +405,8 @@ Limits: the first frame and a frame after a resize gather nothing; only what is 
 moves lends its colour from where it was a frame ago; and the same limits on what writes the G-buffer apply as for
 ambient occlusion. While the G-buffer is written, its attachment 1 holds the diffuse colour in place of object ids.
 
-On GL, light that comes from off the screen, from a surface that glows or from the far side of a room, is the scene
-probe grid's (``sceneProbeGrid``, :ref:`probegrid-scene`): a grid over the scene's box captured a few probes a frame,
+Light that comes from off the screen, from a surface that glows or from the far side of a room, is the scene
+probe grid's, on all four APIs (``sceneProbeGrid``, :ref:`probegrid-scene`): a grid over the scene's box captured a few probes a frame,
 which lights the diffuse term where it covers a surface. The screen-space bounce light adds the detail of what is on
 screen to it.
 

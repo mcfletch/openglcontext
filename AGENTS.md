@@ -502,6 +502,12 @@ OpenGLContext/
 │   ├── probegrid.py  # A light-probe grid's arithmetic: SH projection and
 │   │                 # irradiance, probe layout and weights, visibility
 │   │                 # records, the lookup, ProbeSchedule -- no GL -- docs/probegrid.rst
+│   ├── probegridstate.py # What a pass decides about its grid: which lights the frame, the captured ones kept
+│   │                 # fresh, the frames to settle -- no API import
+│   ├── webgpuprobegrid.py  # The grid on WebGPU and Vulkan: its block and storage buffer, and the pass's
+│   │                 # choosing and updating of it -- docs/probegrid.rst
+│   ├── webgpuprobecapture.py  # A grid's captures on WebGPU and Vulkan: the cubes drawn and the light and depth
+│   │                 # read back the frame after
 │   ├── probegridpass.py  # The pass's side of the grid: its textures, uniforms
 │   │                 # and the probes kept fresh a few a frame
 │   ├── probegridbake.py  # bake_probe_grid, and ProbeUpdater (no GL), which keeps

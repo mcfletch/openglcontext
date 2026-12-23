@@ -1,6 +1,19 @@
 # Light-probe grids on the Vulkan and WebGPU raster passes
 
-Status: planned, not started.
+Status: implemented on the branch `device-probe-grid`; the Vulkan research baselines are still to be reviewed and redrawn.
+
+## Findings
+
+- The device captures have shadow maps of their own (`plan_capture_shadows`). Reading the frame's camera-fitted maps
+  left the sun unshadowed outside the view, and Breakfast room's probes held three times desktop GL's light.
+- With shadows on, desktop GL shadows the lamps of `emissiveLights` and the WebGPU raster pass does not, so scenes lit
+  by glowing shapes (Cornell box, Staircase) stay lighter on WebGPU and Vulkan than desktop GL's baselines. With
+  shadows off the two agree: Staircase 1.4% of pixels differ. Shadow maps for those lamps are not part of this plan.
+
+## Open
+
+- Zone probe captures on WebGPU and Vulkan read the frame's camera-fitted shadow maps.
+- Shadow maps for the lamps of `emissiveLights` on the device raster pass.
 
 ## The gap
 

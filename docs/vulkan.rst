@@ -1242,6 +1242,15 @@ frame before is kept for them whether or not ``rayTracedReflections`` is on. A f
 ``waterReflectionScale`` 0.5 (``OPENGLCONTEXT_WATER_REFLECTION_SCALE``) traces them at half the size (:ref:`water-traced`).
 The screen-space passes after the water trace no ray for the pixels a sheet covers and leave their colour as the sheet made it.
 
+.. _vulkan-probe-grid:
+
+Light-probe grids
+-----------------
+
+The raster pass of ``api='vulkan'`` and ``api='webgpu'`` lights surfaces from a ``LightProbeGrid``, and lays one over the
+scene with ``sceneProbeGrid``, as the OpenGL passes do (:doc:`probegrid`). With ``rayTracedGI`` in effect the traced
+irradiance cache takes its place (:ref:`vulkan-ray-gi`).
+
 .. _vulkan-ray-gi:
 
 Traced global illumination
