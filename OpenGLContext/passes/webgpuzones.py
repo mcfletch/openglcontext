@@ -117,6 +117,19 @@ class FrameZones:
         """Whether any zone supplies an environment or a light, which is what a draw asks of them."""
         return bool(self.environment or self.controlled or self.lit)
 
+    @property
+    def own_probes(self) -> bool:
+        """Whether a zone lights from a probe of its own: a capture, or an image-based light."""
+        from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight  # noqa: PLC0415 kept with its use
+
+        for placed in self.environment:
+            setting = placed.setting(ENVIRONMENT)
+            if bool(getattr(setting, 'capture', False)):
+                return True
+            if isinstance(getattr(setting, 'light', None), ImageBasedLight):
+                return True
+        return False
+
     # -- once a frame --------------------------------------------------------
     def place(self, paths: Sequence[Any], stamp: Optional[webgpuwatch.Stamp] = None) -> bool:
         """Place the zones at the end of ``paths`` for this frame; whether they differ from the last frame's.

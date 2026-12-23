@@ -11,6 +11,7 @@ read it unchanged.  Each mirror's lookup is a :data:`MIRROR_BYTES` state of the 
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
@@ -25,12 +26,22 @@ from OpenGLContext.render.device import (
     TextureUsage,
 )
 
-__all__ = ['Atlas', 'FORMAT', 'LEVELS', 'MIRROR_BYTES', 'mirror_record', 'pack_mirror']
+__all__ = ['Atlas', 'FORMAT', 'LEVELS', 'MIRROR_BYTES', 'mirror_record', 'pack_mirror', 'view_draws']
 
 FORMAT = TextureFormat.RGBA16_FLOAT
 
 #: Bytes of one mirror state, the shader's ``MirrorState``: a matrix and four vectors.
 MIRROR_BYTES = 64 + 4 * 16
+
+
+def view_draws(draws: Sequence[Any], own_probes: bool) -> list[Any]:
+    """The draws of a mirror view: the opaque ones, the background among them where a zone has a probe of its own.
+
+    A surface reads the environment probe where its mirror view covers nothing, and the background is left to that probe,
+    as desktop GL leaves it. Inside a zone with a probe of its own the probe is the room's, and what a view sees through
+    an opening is the background, so the view draws it.
+    """
+    return [draw for draw in draws if not (draw.blended or draw.glass or (draw.background and not own_probes))]
 
 
 def pack_mirror(lookup: Any, levels: float) -> bytes:
