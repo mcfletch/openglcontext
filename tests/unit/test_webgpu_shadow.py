@@ -57,6 +57,14 @@ class TestWhichLightsCast:
         assert slot.splits == sorted(slot.splits) and len(set(slot.splits)) == 3
         assert all(layer.projection[2, 3] == 0.0 for layer in plan.layers), 'orthographic maps'
 
+    def test_a_cascade_holds_a_caster_between_the_sun_and_what_the_camera_sees(self):
+        up_sun = (15.0, 15.0, 15.0)
+        overhead = basenodes.Transform(translation=up_sun, children=[scenes.lit(basenodes.Sphere(radius=1.0))])
+        plan, _view = planned([*floor_and_sphere(SUN()), overhead], cascades=3)
+        for layer in plan.layers:
+            clip = np.dot((*up_sun, 1.0), np.dot(layer.view, layer.projection))
+            assert clip[2] >= -1.0, 'cascade %d clips the caster at its near plane' % layer.cascade
+
     def test_the_cascades_never_pass_the_maximum(self):
         plan, _ = planned(floor_and_sphere(SUN()), cascades=9)
         assert len(plan.layers) == webgpushadow.MAX_CASCADES
