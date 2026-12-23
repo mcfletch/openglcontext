@@ -22,6 +22,7 @@ class TestContext( BaseContext ):
     """Colorises the NeHe2 geometry"""
     # Force compatibility profile for legacy GL functions
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     initialPosition = (0,0,0)
     def Render( self, mode = 0):
         """Renders the geometry for the scene."""

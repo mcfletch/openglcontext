@@ -27,6 +27,7 @@ class TestContext( BaseContext ):
     the fragment shader, which interpolates the values across the
     face.
     """
+    api = 'gl'   # calls desktop OpenGL itself
     def OnInit( self ):
         """Initialize the context once we have a valid OpenGL environ"""
         '''==Aside: Compilation Errors==

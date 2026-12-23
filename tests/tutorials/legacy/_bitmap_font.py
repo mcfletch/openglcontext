@@ -10,6 +10,7 @@ SHORT_TEST = "Short Str\nHere"
 VERTICAL_TEST = "A\nB\nC"
 
 class TestContext( BaseContext ):
+    api = 'gl'   # calls desktop OpenGL itself
     testingClass = None
     def OnInit(self):
         """Create the fonts for use later

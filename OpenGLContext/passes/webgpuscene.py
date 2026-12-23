@@ -1602,8 +1602,9 @@ class _Gathered:
         name = kinds[cls]
         if hasattr(found, 'bind'):
             self.bindable.append(found)
-        # A candidate with no geometry attribute is a light, which has no ``geometry`` to be told of.
-        if hasattr(found, 'geometry'):
+        # A candidate with no geometry attribute is a light, which has no ``geometry`` to be told of.  A list of
+        # geometries is a holder's, such as a NurbsSet's, which is not drawn itself.
+        if hasattr(found, 'geometry') and not isinstance(found.geometry, list):
             self.shapes.append(found)
             self.candidates.append((found, path, name))
             if name == 'lights':

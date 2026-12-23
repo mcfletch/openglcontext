@@ -42,6 +42,7 @@ class TestContext( BaseContext ):
     glBegin/glEnd that this tutorial uses.
     '''
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     initialPosition = (0,0,0)
     rotation =  0
     

@@ -41,6 +41,7 @@ from OpenGLContext.events.timer import Timer
 class TestContext( BaseContext ):
     """Demonstrates use of attribute types in GLSL
     """
+    api = 'gl'   # calls desktop OpenGL itself
     def OnInit( self ):
         """Initialize the context"""
         '''We've defined a uniform "tween" which represents the current

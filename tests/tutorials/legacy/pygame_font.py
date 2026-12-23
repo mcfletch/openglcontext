@@ -6,6 +6,7 @@ from OpenGLContext.scenegraph.text import pygamefont, fontprovider
 
 class TestContext( _bitmap_font.TestContext ):
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     def setupFontProviders( self ):
         """Load font providers for the context
 

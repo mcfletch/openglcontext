@@ -13,6 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 NEHE = os.path.join( HERE, os.pardir, 'nehe' )
 
 class TestContext( BaseContext ):
+    api = 'gl'   # calls desktop OpenGL itself
     currentImage = 0
     currentSize = 0
     def Render( self, mode = 0):

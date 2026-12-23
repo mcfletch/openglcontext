@@ -29,6 +29,7 @@ class TestContext( BaseContext ):
     # The VRML97 light fields (color, ambientIntensity, attenuation) of the
     # legacy lighting model this tutorial describes.
     renderer = 'vrml97'
+    supportedAPIs = ('gl', 'gles')   # the vrml97 passes draw with GL
     angle = 0
     def OnInit( self ):
         """Load the image on initial load of the application"""

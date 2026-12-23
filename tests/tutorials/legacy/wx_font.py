@@ -15,6 +15,7 @@ VERTICAL_TEST = "A\nB\nC"
 
 class TestContext( BaseContext ):
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     def OnInit(self):
         """Create the font for use later"""
         wx.InitAllImageHandlers()

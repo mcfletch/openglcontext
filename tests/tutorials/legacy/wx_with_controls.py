@@ -8,6 +8,7 @@ from OpenGLContext.events.timer import Timer
 
 class TestContext( wxinteractivecontext.wxInteractiveContext ):
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     rotating = 1
     def OnInit( self ):
         self.sg = basenodes.sceneGraph(

@@ -9,6 +9,7 @@ indices = array( range(len(points)), 'I')
 
 class TestContext( BaseContext ):
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     def OnInit( self ):
         """Initialisation"""
         print("""Should see a grey square over white background.

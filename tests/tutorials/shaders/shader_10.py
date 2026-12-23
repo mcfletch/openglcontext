@@ -26,6 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 class TestContext( BaseContext ):
     """Demonstrates use of attribute types in GLSL
     """
+    api = 'gl'   # calls desktop OpenGL itself
     LIGHT_COUNT = 3
     '''Note that we're going to add 2 new vec4 fields to our light,
     the legacy GL has 2 floats and a direction vector, but we're 

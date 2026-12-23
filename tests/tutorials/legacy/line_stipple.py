@@ -20,6 +20,7 @@ def bit_pattern( *args ):
 class TestContext( BaseContext):
     # Requires compatibility profile for glLineStipple
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     def OnInit( self ):
         """Initialisation"""
         print("""Should see flower pattern in gray over white background""")

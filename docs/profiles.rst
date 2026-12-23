@@ -65,6 +65,10 @@ so the requirement stays with the code:
    class MyContext( BaseContext ):
        profile = 'compatibility'   # this program draws with the fixed-function pipeline
 
+A program that uses the compatibility profile also sets ``api = 'gl'``, which
+keeps it on desktop OpenGL where another API is the default
+(:ref:`rendering-apis-declaring`).
+
 To set the profile for a whole run instead, for a CI job or a one-off
 comparison, use the environment variable:
 

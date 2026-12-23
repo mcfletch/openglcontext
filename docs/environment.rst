@@ -90,6 +90,7 @@ Choosing the renderer
      - The graphics API a definition's ``api`` field names where it names none.
        Either case is accepted, the variable is read once, and a value that names no
        registered API is logged once and ignored.
+       A program's declared APIs outrank it (:ref:`rendering-apis-declaring`).
        ``gles`` makes an OpenGL ES 3 context through ``egl`` or ``glfw``;
        ``webgpu`` draws through wgpu with no GL context, on the ``webgpu``
        window system. Neither has a compatibility profile. See

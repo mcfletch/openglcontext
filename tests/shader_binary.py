@@ -9,6 +9,7 @@ from OpenGLContext.scenegraph.basenodes import Sphere
 from OpenGLContext.resources.phongprecalc_vert import data as PHONG_PRECALC
 
 class TestContext( BaseContext ):
+    api = 'gl'   # calls desktop OpenGL itself
     LIGHT_COUNT = 3
     LIGHT_SIZE = 7
     def OnInit( self ):

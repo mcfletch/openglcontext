@@ -12,6 +12,7 @@ from OpenGLContext.scenegraph import basenodes
 class TestContext( BaseContext ):
     # Requires compatibility profile for legacy state queries (GL_EDGE_FLAG, etc.)
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     def OnInit( self ):
         self.text = basenodes.Text( )
         self.sg = basenodes.sceneGraph(

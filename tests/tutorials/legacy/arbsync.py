@@ -18,6 +18,7 @@ EXPECTED = {
 }
 
 class TestContext( BaseContext ):
+    api = 'gl'   # calls desktop OpenGL itself
     def OnInit( self ):
         if not glFenceSync:
             print('Do not have the ARB sync extension available')

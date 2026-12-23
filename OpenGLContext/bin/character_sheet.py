@@ -219,7 +219,7 @@ class SheetContext(ViewerContext):
             if self.warmed < self.WARMUP:
                 self.warmed += 1
             elif len(self.taken) < len(self.plan):
-                self.taken.append(read_back_buffer(0)[0])
+                self.taken.append(read_back_buffer(0, self)[0])
                 if len(self.taken) == len(self.plan):
                     try:
                         self.write()

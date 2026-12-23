@@ -52,6 +52,7 @@ void main() {
 
 
 class TestContext( BaseContext ):
+    supportedAPIs = ('gl', 'gles')   # draws with GLSL shader nodes
     light_location = (0, 10, 5)
 
     def OnInit( self ):
