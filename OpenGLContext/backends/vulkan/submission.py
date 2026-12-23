@@ -30,6 +30,9 @@ MOST_WAITING = 8
 
 #: How long a wait for a submission lasts, in nanoseconds, before the device counts as lost; :meth:`Timeline.settle` waits as long again.
 _WAIT = 30 * 10 ** 9
+#: The same on a CPU rasteriser, which compiles a pipeline's shader variants in the submission that first draws with it: the ray
+#: traced lit shader takes over 30 seconds on two loaded cores.
+_SOFTWARE_WAIT = 120 * 10 ** 9
 
 
 class _Submission:
@@ -49,6 +52,8 @@ class Timeline:
 
     def __init__(self, device: Any) -> None:
         self.device = device
+        #: The length of one wait for a submission, in nanoseconds.
+        self.limit = _SOFTWARE_WAIT if device.software else _WAIT
         #: The number of the last submission made, and of the last that has run.
         self.submitted = 0
         self.completed = 0
@@ -214,10 +219,10 @@ class Timeline:
             self.submit([])
         while self.completed < number and self._pending:
             try:
-                found = vk.vkWaitForFences(self.device.handle, 1, [self._pending[0].fence], True, _WAIT)
+                found = vk.vkWaitForFences(self.device.handle, 1, [self._pending[0].fence], True, self.limit)
                 if found == vk.VK_TIMEOUT:
                     # A submission that has not finished in this long is a hung device, which cannot be told from a lost one.
-                    self.device.note_lost('submission %d did not finish in %d s' % (self._pending[0].number, _WAIT // 10 ** 9))
+                    self.device.note_lost('submission %d did not finish in %d s' % (self._pending[0].number, self.limit // 10 ** 9))
                 if found != vk.VK_SUCCESS:
                     raise vk.VkError(found, 'vkWaitForFences')
             except vk.VkErrorDeviceLost as err:
@@ -231,7 +236,7 @@ class Timeline:
         True where each has, or where the driver reports the device gone, which ends the work it held; False where one is
         still running at the deadline, or the wait failed for another reason.  Nothing is retired: :meth:`close` does that.
         """
-        deadline = time.monotonic_ns() + (_WAIT if timeout is None else timeout)
+        deadline = time.monotonic_ns() + (self.limit if timeout is None else timeout)
         for each in self._pending:
             try:
                 found = vk.vkWaitForFences(self.device.handle, 1, [each.fence], True, max(0, deadline - time.monotonic_ns()))

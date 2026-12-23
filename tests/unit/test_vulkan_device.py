@@ -534,6 +534,37 @@ class TestAFenceThatNeverSignals:
             made.close()
 
 
+class TestHowLongAWaitLasts:
+    """A CPU rasteriser compiles a pipeline's shader variants in the submission that first draws with it, which on two loaded cores
+    takes over 30 seconds for the ray traced lit shader."""
+
+    @pytest.mark.parametrize('software, seconds', [(False, 30), (True, 120)])
+    def test_the_kind_of_device_sets_the_limit_of_each_wait(self, monkeypatch, software, seconds):
+        required_software()
+        made = VulkanDevice.create('software', ray_tracing=False)
+        try:
+            made.software = software
+            made.timeline = submission.Timeline(made)
+            color = made.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
+            frame = made.begin_frame()
+            with frame.render_pass(color):
+                pass
+            made.submit(frame)
+            limits = []
+            real = vulkan_device.vk.vkWaitForFences
+
+            def waited(device, count, fences, every, limit):
+                limits.append(limit)
+                return real(device, count, fences, every, limit)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(vulkan_device.vk, 'vkWaitForFences', waited)
+                made.timeline.wait_for(made.timeline.submitted)
+            assert limits == [seconds * 10 ** 9]
+        finally:
+            made.close()
+
+
 #: Occupies the queue for about a second on the CPU rasteriser: 256 groups of 64 invocations, each looping.
 BUSY = '''
 import numpy as np
@@ -597,7 +628,7 @@ class TestClosingADeviceNotedLost:
         made.note_lost('submission 1 did not finish in 30 s')
         destroyed = []
         with monkeypatch.context() as patch:
-            patch.setattr(submission, '_WAIT', 10 ** 7)
+            patch.setattr(made.timeline, 'limit', 10 ** 7)
             patch.setattr(vulkan_device.vk, 'vkWaitForFences', lambda *args: vulkan_device.vk.VK_TIMEOUT)
             patch.setattr(vulkan_device.vk, 'vkDestroyDevice', destroyed.append)
             made.close()
