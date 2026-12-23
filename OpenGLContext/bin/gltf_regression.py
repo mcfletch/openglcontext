@@ -342,10 +342,9 @@ def render_view(spec: gltf_demos.SceneSpec, camera: int | None, model: str, out:
             env['OPENGLCONTEXT_BACKEND'] = api
     timeout = PROBE_GRID_TIMEOUT if 'OPENGLCONTEXT_SCENE_PROBE_GRID' in env else RENDER_TIMEOUT
     try:
-        proc = subprocess.run(
+        proc = renderregression.run_drawing(
             renderregression.module_command('OpenGLContext.bin.view', args),
-            timeout=timeout, capture_output=True, text=True,
-            cwd=renderregression.source_root() or REPO, env=env)
+            timeout=timeout, cwd=renderregression.source_root() or REPO, env=env)
     except subprocess.TimeoutExpired:
         return False, {'error': 'timed out after %d seconds' % timeout}
     stats = _parse_capture_stats(proc.stdout)
@@ -645,7 +644,7 @@ def build_parser(prog: str = 'oglc-gltf-regression') -> argparse.ArgumentParser:
         renders='tests/gltf_regression/renders', size=DEFAULT_SIZE, frames=DEFAULT_FRAMES,
         frames_help='frames drawn before the capture')
     p.add_argument('--parthenon', metavar='GLB',
-                   help='path to a local Parthenon .glb (default: auto-detect sibling)')
+                   help='path to a local Parthenon .glb (default: OPENGLCONTEXT_PARTHENON, else the parthenon directory beside the checkout)')
     p.add_argument('--api', choices=('gl', 'gles', 'webgpu', 'vulkan'), default=None,
                    help='the graphics API the views are drawn with (default: the viewer\'s own, desktop GL); '
                         'Vulkan has baselines of its own, and --bless with it writes those; gles and webgpu are '

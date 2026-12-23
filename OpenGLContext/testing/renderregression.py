@@ -30,7 +30,7 @@ import os
 import signal
 import subprocess
 import sys
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, NamedTuple, Optional
 
 from OpenGLContext import atomicfiles, renderoptions
@@ -38,7 +38,7 @@ from OpenGLContext import atomicfiles, renderoptions
 __all__ = [
     'BACKENDS', 'DEFAULT_TOLERANCE', 'DIFF_THRESHOLD', 'source_root', 'gl_renderer',
     'provenance', 'capture_environment', 'parse_size', 'add_arguments',
-    'module_command', 'compare', 'is_regression', 'Allowance', 'ReportCounts', 'render_failure', 'write_failure',
+    'module_command', 'run_drawing', 'compare', 'is_regression', 'Allowance', 'ReportCounts', 'render_failure', 'write_failure',
     'promote', 'build_report',
     'exit_status',
 ]
@@ -163,6 +163,19 @@ def module_command(module: str, args: Sequence[str]) -> list[str]:
     checkout while importing another would draw with the code of the checkout it stood in.
     """
     return [sys.executable, '-c', _RUN_MODULE, PACKAGE_PARENT, module, *args]
+
+
+def run_drawing(command: Sequence[str], timeout: float, env: Mapping[str, str],
+                cwd: str | None = None) -> subprocess.CompletedProcess[str]:
+    """Run a drawing process and return what it wrote, as text
+
+    The child writes UTF-8 and is read as UTF-8, so a model's name or a driver's
+    message is read under any console encoding; a byte that is not UTF-8, as a
+    driver may write, is replaced.  ``subprocess.TimeoutExpired`` after
+    ``timeout`` seconds.
+    """
+    return subprocess.run(command, timeout=timeout, capture_output=True, encoding='utf-8', errors='replace',
+                          cwd=cwd, env={**env, 'PYTHONIOENCODING': 'utf-8'}, check=False)
 
 
 def _code_root() -> str:

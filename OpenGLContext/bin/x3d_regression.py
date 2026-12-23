@@ -249,8 +249,7 @@ def render_scene(scene: Scene, out: str, size: tuple[int, int], frames: int,
     command = [sys.executable, '-m', 'OpenGLContext.bin.x3d_regression', '--render', scene.path,
                '--root', scene.root, '--size', '%dx%d' % size]
     try:
-        proc = subprocess.run(command, timeout=timeout, capture_output=True, text=True,
-                              cwd=os.path.dirname(scene.path), env=env)
+        proc = renderregression.run_drawing(command, timeout=timeout, env=env, cwd=os.path.dirname(scene.path))
     except subprocess.TimeoutExpired:
         return False, {'error': 'timed out after %.0f seconds' % timeout}
     return render_outcome(proc.returncode, proc.stdout, proc.stderr, os.path.exists(out))
