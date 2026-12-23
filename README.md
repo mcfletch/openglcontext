@@ -157,6 +157,9 @@ carries no environment, and a publisher that names one will not match.
     `api = 'gl'` on its context class. Without it such calls reach no GL context
     and most report no error. A class that overrides `Render`, asks for the
     compatibility profile or uses `renderer='vrml97'` is given `gl` without it.
+  - A program that records video declares `api = 'gl'`, or takes its options
+    through `require_recording`, which selects it; `setupRecording` raises on a
+    Vulkan context. `oglc-view --capture-video` selects `gl` itself.
   - A program with GLSL shader nodes declares `supportedAPIs = ('gl', 'gles')`.
   - The bakes (`bake_zone_lights`, `bake_probe_grid`, `bake_mirror_probes`,
     `bake_lightmaps`, `capture_cubes`) need a context with `api = 'gl'`.

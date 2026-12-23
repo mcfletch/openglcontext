@@ -1,6 +1,7 @@
 """The API a context uses where nothing names one, and what it falls back to."""
 from __future__ import annotations
 
+import argparse
 import logging
 import subprocess
 import sys
@@ -15,6 +16,7 @@ from OpenGLContext.render.device import APIUnavailable, DeviceUnavailable
 from OpenGLContext.renderapi import contexts
 from OpenGLContext.testing.glcontext import gl_available
 from OpenGLContext.testing.scenes import scene_context
+from OpenGLContext.video import commandline, recorder
 from tests.unit.test_render_backend import no_open_activation
 
 
@@ -346,3 +348,39 @@ def test_the_frame_is_read_back_with_no_context_named_from_the_one_drawing_it():
     with scene_context([], size=(48, 32), base=Reads, api='vulkan') as context:
         context.OnDraw(force=1)
     assert Reads.frames[-1] == (32, 48, 3)
+
+
+class TestRecording:
+    """The video recorder reads the frame through desktop GL."""
+
+    @pytest.fixture(autouse=True)
+    def environment_restored(self):
+        """``require_recording`` sets a variable of the process."""
+        with renderoptions.scoped_env({'OPENGLCONTEXT_API': None}):
+            yield
+
+    def test_a_program_that_records_and_names_no_api_draws_with_gl(self, linux, monkeypatch):
+        monkeypatch.setattr(recorder, 'load_encoder_api', lambda: None)
+        request = commandline.RecordingRequest(path='a.mp4')
+        assert commandline.require_recording(argparse.ArgumentParser(), request) is request
+        assert render_api.environment_api() == 'gl'
+
+    def test_a_program_that_does_not_record_keeps_the_default(self, linux):
+        commandline.require_recording(argparse.ArgumentParser(), None)
+        assert render_api.environment_api() == ''
+
+    def test_a_named_api_is_kept(self, linux, monkeypatch):
+        monkeypatch.setattr(recorder, 'load_encoder_api', lambda: None)
+        renderoptions.set_env('OPENGLCONTEXT_API', 'vulkan')
+        commandline.require_recording(argparse.ArgumentParser(), commandline.RecordingRequest(path='a.mp4'))
+        assert render_api.environment_api() == 'vulkan'
+
+    def test_a_context_with_no_gl_says_what_to_set(self):
+        class Device(recorder.RecordingMixin):
+            class backend:
+                api = 'vulkan'
+                drives_current_context = False
+
+        with pytest.raises(recorder.RecordingUnavailable, match="api = 'gl'"):
+            Device().setupRecording('a.mp4')
+        Device().setupRecording(None)

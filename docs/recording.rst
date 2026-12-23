@@ -55,6 +55,13 @@ from. It also needs the VA-API driver for the GPU (``mesa-va-drivers`` for AMD,
 ``intel-media-va-driver`` for Intel). The pyopengl-video README has the
 details.
 
+The recorder reads each frame through desktop OpenGL. ``oglc-view
+--capture-video``, and a program whose options go through
+:py:func:`~OpenGLContext.video.commandline.require_recording`, draw with ``gl``
+where no API is named. Another program that records declares ``api = 'gl'`` on
+its context class: :py:meth:`~OpenGLContext.video.recorder.RecordingMixin.setupRecording`
+raises ``RecordingUnavailable`` on a context that draws with Vulkan or WebGPU.
+
 On a machine without a usable encoder, the program runs normally, and a
 request to record reports what is missing rather than failing partway
 through. Without the ``video`` extra nothing changes at all: the recorder is

@@ -433,6 +433,7 @@ def main(argv: Optional[list[str]] = None, prog: str = 'oglc-view') -> Any:
             load_encoder_api()
         except RecordingUnavailable as error:
             parser.error(str(error))
+        renderoptions.default_env('OPENGLCONTEXT_API', 'gl')
     apply_render_env(options)
     TestContext.options = options
     return TestContext.ContextMainLoop(**options.window())
