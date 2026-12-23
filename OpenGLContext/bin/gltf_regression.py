@@ -660,6 +660,7 @@ def build_parser(prog: str = 'oglc-gltf-regression') -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    renderregression.print_any_name()
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.rays and args.api == 'gl':
