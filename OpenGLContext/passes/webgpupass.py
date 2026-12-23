@@ -99,7 +99,8 @@ from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.passes import webgpuparticles, webgputext
 from OpenGLContext.passes import fogvolume, quality
-from OpenGLContext.passes import priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpustore, webgpuwatch, webgpuwater
+from OpenGLContext.passes import (priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpuprobegrid, webgpustore,
+                                  webgpuwatch, webgpuwater)
 from OpenGLContext.scenegraph.particleswarm import swarms_of
 from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, rayproxy, rendermodes, texturemapping
@@ -230,11 +231,11 @@ SKINNED_SHADOW_INSTANCED_GROUP = (*SHADOW_INSTANCED_GROUP, BindingLayout(30, Bin
 
 
 #: What a lit draw reads beside its shadows: the probe of :data:`~OpenGLContext.passes.webgpuibl.ENVIRONMENT_GROUP`
-#: and the backdrop a transmissive draw refracts.
+#: the backdrop a transmissive draw refracts, and the light-probe grid (:mod:`~OpenGLContext.passes.webgpuprobegrid`).
 ENVIRONMENT_GROUP = (*webgpuibl.ENVIRONMENT_GROUP, BindingLayout(4, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
                      BindingLayout(5, BindingKind.TEXTURE_ARRAY, ShaderStages.FRAGMENT),
                      BindingLayout(6, BindingKind.TEXTURE_UNFILTERABLE, ShaderStages.FRAGMENT), BindingLayout(7, BindingKind.UNIFORM, ShaderStages.FRAGMENT),
-                     BindingLayout(8, BindingKind.TEXTURE, ShaderStages.FRAGMENT))
+                     BindingLayout(8, BindingKind.TEXTURE, ShaderStages.FRAGMENT), *webgpuprobegrid.layouts())
 
 SHADOW_GROUP = (
     BindingLayout(0, BindingKind.UNIFORM, ShaderStages.FRAGMENT, dynamic=True),
@@ -1856,6 +1857,7 @@ class WebGPUPass:
         self._projection = np.identity(4)
         #: The walk of the scene, kept while nothing that shapes it changes; its paths answer their transforms from the scenegraph's cache.
         self._scene_walk = webgpuscene.SceneWalk()
+        self._probe_grid: Optional[webgpuprobegrid.DeviceProbeGrid] = None
         #: The scene's top-level nodes of the frame being prepared, which a walk starts from again when a level changes.
         self._nodes: Iterable[Any] = ()
         #: What chooses each LOD node's level, the paths it was last given, and a count that moves when they change.
@@ -3015,6 +3017,7 @@ class WebGPUPass:
         self._picking = bool(context.getPickEvents())
         window = context.windowsystem.drawableSize()
         parts = webgpuparts.frame_parts(context, walked, self._part_state, window)
+        self.place_probe_grid(context, scene, walked, device)
         self._water_traced = parts is None and self.traced_water(context, device)
         self._mirrors_traced = (parts is None and self.traced_reflections(context, device)
                                 and self._screen_space_reason is None and self._reflections_reason is None)
@@ -4616,7 +4619,23 @@ class WebGPUPass:
                 TextureBinding(5, self.projector_texture(device)),
                 TextureBinding(6, scatter),
                 BufferBinding(7, self.scatter_sample_buffer(device)),
-                TextureBinding(8, self.atlas_texture(device))]
+                TextureBinding(8, self.atlas_texture(device)),
+                *self.probe_grid(device).buffers.bindings()]
+
+    def probe_grid(self, device: Device) -> webgpuprobegrid.DeviceProbeGrid:
+        """The pass's light-probe grid, made when first asked for."""
+        if self._probe_grid is None:
+            self._probe_grid = webgpuprobegrid.DeviceProbeGrid(device)
+        return self._probe_grid
+
+    def place_probe_grid(self, context: Any, scene: Any, walked: Any, device: Device) -> None:
+        """Choose the grid this frame is lit from: none where the bounce light is traced, which the traced irradiance stands for."""
+        grid = self.probe_grid(device)
+        held = grid.buffers.generation
+        grid.place(context, scene, walked.probe_grids, self._scene_walk.generation,
+                   off=self.traced_gi(context, device) and self.screen_space_options(context)[2])
+        if grid.buffers.generation != held:
+            self._groups.clear()
 
     def scatter_sample_buffer(self, device: Device) -> Buffer:
         """The uniform of the offsets the scatter buffer is read at, made once."""

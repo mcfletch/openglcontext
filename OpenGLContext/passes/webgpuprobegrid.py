@@ -12,18 +12,21 @@ a row.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from typing import Any, Optional
 
 import numpy as np
 
+from OpenGLContext import renderoptions
 from OpenGLContext.passes import probegrid
-from OpenGLContext.passes.probegridstate import GridFrame
+from OpenGLContext.passes.probegridstate import GridFrame, ProbeGridState, frame_grid
 from OpenGLContext.render.device import BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, ShaderStages
 from OpenGLContext.scenegraph import lightprobegrid
+from OpenGLContext.scenegraph.boundingvolume import boundingBox
 
 log = logging.getLogger(__name__)
 
-__all__ = ['BINDINGS', 'GRID_BYTES', 'PROBE_ROWS', 'GridBuffers', 'grid_block', 'layouts', 'probe_rows']
+__all__ = ['BINDINGS', 'GRID_BYTES', 'PROBE_ROWS', 'DeviceProbeGrid', 'GridBuffers', 'grid_block', 'layouts', 'probe_rows']
 
 #: The binding numbers of the block and the probes.
 BINDINGS = (9, 10)
@@ -61,6 +64,32 @@ def probe_rows(coefficients: np.ndarray, tiles: Optional[np.ndarray]) -> np.ndar
     if tiles is not None:
         rows[:, 9:] = np.asarray(tiles, np.float32).reshape(count, PROBE_ROWS - 9, 4)
     return rows
+
+
+class DeviceProbeGrid:
+    """A device pass's light-probe grid from frame to frame: which grid lights the frame, and its data on the device."""
+
+    def __init__(self, device: Device) -> None:
+        self.state = ProbeGridState()
+        self.buffers = GridBuffers(device)
+
+    def place(self, context: Any, scene: Any, declared: Sequence[Any], generation: Any, *, off: bool) -> None:
+        """Choose the frame's grid and write it for the lit surface to read.
+
+        ``declared`` are the paths of the scene's own grids and ``generation`` what counts the changes to the scene's structure.
+        The grid is the scene's, or the one ``sceneProbeGrid`` lays over its box.  ``off`` is a frame whose bounce light is
+        found another way; it, like the ``probeGrid`` option switched off, places no grid.
+        """
+        found = None
+        if not off and renderoptions.option_flag(context, 'probeGrid'):
+            paths = self.state.paths(
+                declared, not declared and renderoptions.option_flag(context, 'sceneProbeGrid'), generation,
+                lambda: None if scene is None else boundingBox(getattr(scene, 'children', None) or ()))
+            platform = context.getViewPlatform()
+            found = self.state.current(paths, getattr(platform, 'position', None))
+        if found is not None and not self.buffers.ensure(found[1]):
+            found = None
+        self.buffers.place(None if found is None else frame_grid(found[1], found[0].transformMatrix()))
 
 
 class GridBuffers:
