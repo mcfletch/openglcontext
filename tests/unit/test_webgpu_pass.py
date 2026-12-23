@@ -458,7 +458,8 @@ class TestInstancing:
     def drawn_stats(self, children, **definition):
         definition = {'ibl': 'off', **definition}
         with scene_context(children, size=(48, 48), api='webgpu', **definition) as context:
-            image = drawn_image(context)
+            # A frame has a slice of time to prepare shapes in, so a busy machine takes several to have them all.
+            image = settled_image(context)
             scenes.shadows_every_frame(context)
             drawn_image(context)
             stats = context._webgpuPass.stats
@@ -568,7 +569,7 @@ class TestInstancing:
             from OpenGLContext.passes import webgpuscene  # noqa: PLC0415 kept with its use
 
             monkeypatch.setattr(context.windowsystem.device, 'storage_limit', 5 * webgpuscene.OBJECT_BYTES)
-            drawn_image(context)
+            settled_image(context)
             stats = context._webgpuPass.stats
         assert (stats.draws, stats.instanceGroups) == (12, 0)
 

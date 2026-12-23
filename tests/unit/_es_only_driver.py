@@ -8,8 +8,11 @@ how each went, so the test can name the scene that failed.
 """
 import json
 import logging
+import traceback
+from typing import Any
 
 import numpy as np
+from OpenGL.platform import ctypesloader
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -133,12 +136,43 @@ def mapped_desktop_libraries():
     return sorted(name for name in names if name.startswith(('libGL.so', 'libOpenGL.so')))
 
 
+#: What mapped each desktop library: a line for the load or the step it appeared in.
+LOADED_BY: list[str] = []
+
+_seen: set[str] = set()
+
+
+def note_desktop_libraries(step):
+    """Add a line to :data:`LOADED_BY` for desktop libraries mapped since the last call, naming ``step``."""
+    new = sorted(set(mapped_desktop_libraries()) - _seen)
+    if new:
+        _seen.update(new)
+        LOADED_BY.append('%s: %s' % (', '.join(new), step))
+
+
+def _watch_library_loads():
+    """Record in :data:`LOADED_BY` the calls behind each library PyOpenGL loads that maps a desktop one."""
+    load = ctypesloader.loadLibrary
+
+    def watched(dll_type: Any, name: str, *args: Any, **named: Any) -> Any:
+        note_desktop_libraries('before loadLibrary(%r)' % (name,))
+        try:
+            return load(dll_type, name, *args, **named)
+        finally:
+            note_desktop_libraries('loadLibrary(%r) from\n%s' % (name, ''.join(traceback.format_stack(limit=12)[:-1])))
+
+    ctypesloader.loadLibrary = watched
+
+
 def run():
     """Draw every scene and the pick; print the outcome of each as one JSON line."""
     outcome = {}
+    note_desktop_libraries('the imports')
+    _watch_library_loads()
     for name in SCENES:
         try:
             image, errors = draw(name)
+            note_desktop_libraries('the scene %r, by no loadLibrary call' % (name,))
         except Exception as failure:  # noqa: BLE001 the outcome names the scene whatever went wrong in it
             outcome[name] = {'drawn': False, 'errors': ['%s: %s' % (type(failure).__name__, failure)]}
             continue
@@ -151,5 +185,6 @@ def run():
         outcome['still frame'] = {'drawn': True, 'errors': [], 'work': still_frame()}
     except Exception as failure:  # noqa: BLE001 the outcome names the scene whatever went wrong in it
         outcome['still frame'] = {'drawn': False, 'errors': ['%s: %s' % (type(failure).__name__, failure)]}
-    outcome['libraries'] = {'drawn': True, 'errors': [], 'mapped': mapped_desktop_libraries()}
+    note_desktop_libraries('the pick or the still frame, by no loadLibrary call')
+    outcome['libraries'] = {'drawn': True, 'errors': [], 'mapped': mapped_desktop_libraries(), 'loaded_by': LOADED_BY}
     print('OUTCOME ' + json.dumps(outcome))
