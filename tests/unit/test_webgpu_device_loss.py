@@ -112,6 +112,35 @@ class TestTheDeviceHearsOfTheLoss:
         assert 'DEVICE LOST!' in caplog.text
 
 
+class TestADirect3DRemoval:
+    """Direct3D 12 can take a device away with no loss record from wgpu: the call that fails logs the driver's own words."""
+
+    #: What wgpu logs from the first allocation on a removed device.
+    REMOVED = ('Placed buffer creation failed: The GPU device instance has been suspended. Use GetDeviceRemovedReason to '
+               'determine the appropriate action. (0x887A0005)')
+
+    def test_the_removal_is_a_loss_that_names_what_the_driver_said(self, device):
+        device.wgpu.destroy()
+        logging.getLogger('wgpu').error('%s', self.REMOVED)
+        assert '0x887A0005' in device.lost
+
+    def test_a_device_that_answers_is_not_lost_by_the_record(self, device):
+        logging.getLogger('wgpu').error('%s', self.REMOVED)
+        assert device.lost is None
+
+    def test_a_loss_on_warp_says_what_draws_instead(self):
+        from OpenGLContext.renderapi.webgpu.device import loss_advice
+
+        advice = loss_advice('D3D12', software=True)
+        assert 'WARP' in advice and 'Microsoft.Direct3D.WARP' in advice
+
+    @pytest.mark.parametrize('backend, software', [('D3D12', False), ('Vulkan', True), ('Vulkan', False)])
+    def test_a_loss_elsewhere_carries_no_advice(self, backend, software):
+        from OpenGLContext.renderapi.webgpu.device import loss_advice
+
+        assert loss_advice(backend, software) == ''
+
+
 class TestWhichDeviceWasLost:
     """The records name no device, and only the device that was lost takes them for its own."""
 
