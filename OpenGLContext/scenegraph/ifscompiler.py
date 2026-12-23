@@ -328,9 +328,9 @@ class ArrayGeometryCompiler(IFSCompiler):
                 normalArray = -asarray(normalArray)
         else:
             normalArray = []
-            for vertex in vertices:
-                if vertex.normal is not None:
-                    normalArray.append(vertex.normal)
+            for corner in vertices:
+                if corner.normal is not None:
+                    normalArray.append(corner.normal)
                 elif normalArray:
                     normalArray.append(normalArray[-1])
                 else:
