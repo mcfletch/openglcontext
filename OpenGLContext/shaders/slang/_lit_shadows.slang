@@ -189,7 +189,9 @@ static uint mapped_lights = 0u;
 static bool mapped_late = false;
 
 void prepare_shadow_lookup(float2 pixel) {
-    source_turn = 6.2831853 * frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
+    // Counted up from the target's lower edge, as GL counts gl_FragCoord, so that the grain falls on the same pixels under both.
+    float2 counted = float2(pixel.x, frame.extras.z - pixel.y);
+    source_turn = 6.2831853 * frac(52.9829189 * frac(dot(counted, float2(0.06711056, 0.00583715))));
     mapped_lights = 0u;
     mapped_late = false;
     uint slots = uint(shadows.params.x + 0.5);
