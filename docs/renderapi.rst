@@ -965,8 +965,11 @@ written. The ES backend's
   and ``explicit_uniform_location`` from 3.1, ``gpu_shader5`` from 3.2), and
   cube map arrays requested by their ``EXT`` form below 3.2;
 - the extension a built-in needs, requested where the device has it:
-  ``gl_ClipDistance``, ``samplerBuffer``, ``samplerCubeArray`` and a geometry
-  stage below 3.2.
+  ``gl_ClipDistance``, ``samplerBuffer`` (and its integer forms),
+  ``samplerCubeArray`` (and ``samplerCubeArrayShadow``) and a geometry stage
+  below 3.2.  A precision default names one of those types only where the shader
+  asks for its extension.  A type named in a comment, or under an ``#ifdef`` or
+  an ``#if`` of one integer that leaves the lines out, asks for nothing.
 
 ``#line`` directives keep the compiler's line numbers the author's after the
 lines the dialect inserts. A shader that names something the device cannot do at

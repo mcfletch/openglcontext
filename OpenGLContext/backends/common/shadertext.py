@@ -18,7 +18,8 @@ EXTENSION = re.compile(
 )
 
 _LINE = re.compile(r'^\s*#\s*line\s+(\d+)')
-_DEFINE = re.compile(r'^\s*#\s*define\s+(\w+)')
+#: The name a ``#define`` gives and the text it stands for, without a trailing comment.
+_DEFINE = re.compile(r'^\s*#\s*define\s+(\w+)((?:(?!//|/\*).)*)')
 _UNDEF = re.compile(r'^\s*#\s*undef\s+(\w+)')
 _IFDEF = re.compile(r'^\s*#\s*ifdef\s+(\w+)')
 _IFNDEF = re.compile(r'^\s*#\s*ifndef\s+(\w+)')
@@ -27,18 +28,20 @@ _ELIF = re.compile(r'^\s*#\s*elif\b')
 _ELSE = re.compile(r'^\s*#\s*else\b')
 _ENDIF = re.compile(r'^\s*#\s*endif\b')
 _SIMPLE_IF = re.compile(r'^\s*(!?)\s*defined\s*\(?\s*(\w+)\s*\)?\s*$')
+_NAME_IF = re.compile(r'^\s*(\w+)\s*(?://.*|/\*.*)?$')
 
 
 def active_text(source: str) -> str:
     """The lines of ``source`` the preprocessor keeps, by the ``#define`` lines in it.
 
-    Follows ``#ifdef``, ``#ifndef``, ``#else``, ``#endif`` and a lone
-    ``defined(NAME)`` or ``!defined(NAME)``.  A condition it does not evaluate
-    (``#if A && B``, an ``#elif``) counts as taken, so a name inside one is
+    Follows ``#ifdef``, ``#ifndef``, ``#else``, ``#endif``, a lone
+    ``defined(NAME)`` or ``!defined(NAME)``, and ``#if`` of one integer or one
+    name defined as an integer (0 where nothing defines it).  A condition it does not evaluate
+    (``#if A && B``, an ``#elif``, a name of the compiler's own) counts as taken, so a name inside one is
     reported: the scan errs towards refusing a shader over compiling one the
     device would reject.
     """
-    defined: set[str] = set()
+    defined: dict[str, str] = {}
     #: One entry per open conditional: (this branch is kept, an earlier one was).
     stack: list[list[bool]] = []
     kept: list[str] = []
@@ -57,10 +60,8 @@ def active_text(source: str) -> str:
             simple = _SIMPLE_IF.match(m.group(1))
             if simple:
                 taken = (simple.group(2) in defined) != bool(simple.group(1))
-            elif m.group(1).strip() == '0':
-                taken = False
             else:
-                taken = True
+                taken = _holds(m.group(1), defined)
             stack.append([taken, taken])
             continue
         if _ELIF.match(line) and stack:
@@ -75,11 +76,27 @@ def active_text(source: str) -> str:
         if not live():
             continue
         if (m := _DEFINE.match(line)):
-            defined.add(m.group(1))
+            defined[m.group(1)] = m.group(2).strip()
         elif (m := _UNDEF.match(line)):
-            defined.discard(m.group(1))
+            defined.pop(m.group(1), None)
         kept.append(line)
     return '\n'.join(kept)
+
+
+def _holds(condition: str, defined: dict[str, str]) -> bool:
+    """Whether an ``#if`` of ``condition`` is taken; True where it is not one integer or one name."""
+    match = _NAME_IF.match(condition)
+    if match is None:
+        return True
+    word = match.group(1)
+    if not word.isdigit():
+        if word not in defined:
+            # The compiler's own macros are not in the text, so they are unknown here.
+            return word.startswith(('GL_', '__'))
+        word = defined[word]
+        if not word.isdigit():
+            return True
+    return int(word) != 0
 
 
 def next_number(lines: list[str], start: int) -> int:

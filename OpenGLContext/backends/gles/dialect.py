@@ -46,11 +46,14 @@ _PRECISION_TYPES = (
     'isampler2D', 'usampler2D',
 )
 
-#: Types a device has only with the feature that provides them, and a precision
-#: statement for a type the device lacks is itself an error.
+#: Types a device has only with the feature that provides them.  A precision
+#: statement for a type the device lacks is an error, and below ES 3.2 so is one for
+#: a type whose extension the shader does not ask for.
 _PRECISION_TYPES_BY_FEATURE = (
-    ('texture_buffer', ('samplerBuffer', 'isamplerBuffer', 'usamplerBuffer')),
-    ('cube_map_array', ('samplerCubeArray', 'samplerCubeArrayShadow')),
+    ('texture_buffer', ('samplerBuffer', 'isamplerBuffer', 'usamplerBuffer'),
+     ('GL_EXT_texture_buffer', 'GL_OES_texture_buffer')),
+    ('cube_map_array', ('samplerCubeArray', 'samplerCubeArrayShadow'),
+     ('GL_EXT_texture_cube_map_array', 'GL_OES_texture_cube_map_array')),
 )
 
 #: Extensions whose features every ES 3 context has as core.
@@ -71,13 +74,14 @@ _CORE_IN_ES31 = frozenset([
 #: Extensions whose features are core in ES 3.2.
 _CORE_IN_ES32 = frozenset(['GL_ARB_gpu_shader5'])
 
-#: Names that need an extension on ES below 3.2: the built-in, the feature
-#: that gates it, the extensions that provide it (first listed that the device
-#: has is requested), and the words the refusal uses.
+#: Names that need an extension on ES below 3.2: the built-ins, the feature
+#: that gates them, the extensions that provide it (first listed that the device
+#: has is requested), and the word the refusal uses.
 _NEEDS_EXTENSION = (
-    ('gl_ClipDistance', 'clip_distance', ('GL_EXT_clip_cull_distance',)),
-    ('samplerBuffer', 'texture_buffer', ('GL_EXT_texture_buffer', 'GL_OES_texture_buffer')),
-    ('samplerCubeArray', 'cube_map_array',
+    ('gl_ClipDistance', ('gl_ClipDistance',), 'clip_distance', ('GL_EXT_clip_cull_distance',)),
+    ('samplerBuffer', ('samplerBuffer', 'isamplerBuffer', 'usamplerBuffer'), 'texture_buffer',
+     ('GL_EXT_texture_buffer', 'GL_OES_texture_buffer')),
+    ('samplerCubeArray', ('samplerCubeArray', 'samplerCubeArrayShadow'), 'cube_map_array',
      ('GL_EXT_texture_cube_map_array', 'GL_OES_texture_cube_map_array')),
 )
 
@@ -92,6 +96,9 @@ _NOT_ON_ES = ('gl_ViewportIndex',)
 _VERTEX_LAYER_EXTENSIONS = ('GL_EXT_shader_viewport_index_layer', 'GL_NV_viewport_array2')
 
 _GEOMETRY_EXTENSIONS = ('GL_EXT_geometry_shader', 'GL_OES_geometry_shader')
+
+#: A comment of either form, which names nothing the compiler looks up.
+_COMMENT = re.compile(r'//[^\n]*|/\*.*?\*/', re.DOTALL)
 
 _CACHE: dict[tuple, 'ShaderDialect'] = {}
 
@@ -137,13 +144,13 @@ class ShaderDialect:
         if added:
             # What follows is the author's text: keep the compiler's line numbers theirs.
             text += '\n#line %d' % (after_version,)
-        return text + self._with_precision(tail, after_version)
+        return text + self._with_precision(tail, added, after_version)
 
     def _requested_extensions(self, source: str, stage: Optional[str]) -> list[str]:
         """The extensions this source needs on this device, or a refusal."""
         device = self.device
         asked: list[str] = []
-        source = active_text(source)
+        source = _COMMENT.sub(' ', active_text(source))
         for name in _NOT_ON_ES:
             if re.search(r'\b%s\b' % name, source):
                 raise ShaderDialectError(
@@ -156,8 +163,8 @@ class ShaderDialect:
                     'a geometry stage needs OpenGL ES 3.2 or GL_EXT_geometry_shader; '
                     'this is ES %d.%d' % device.version)
             asked.append(provided[0])
-        for word, feature, extensions in _NEEDS_EXTENSION:
-            if not re.search(r'\b%s\b' % word, source):
+        for word, names, feature, extensions in _NEEDS_EXTENSION:
+            if not re.search(r'\b(?:%s)\b' % '|'.join(names), source):
                 continue
             if not device.has(feature):
                 raise ShaderDialectError(
@@ -204,8 +211,11 @@ class ShaderDialect:
 
         return EXTENSION.sub(replace, text)
 
-    def _with_precision(self, tail: str, first_number: int = 2) -> str:
+    def _with_precision(self, tail: str, added: list[str], first_number: int = 2) -> str:
         """``tail`` with the precision defaults after its leading preprocessor lines.
+
+        ``added`` is the extensions the header asks for, which below ES 3.2 are the
+        ones whose types a default can name.
 
         The defaults go before the first declaration and after every
         ``#extension`` and ``#define`` that precede it, since an extension
@@ -215,8 +225,8 @@ class ShaderDialect:
         an extension keeps them inside it, after that directive.
         """
         names = list(_PRECISION_TYPES)
-        for feature, extra in _PRECISION_TYPES_BY_FEATURE:
-            if self.device.has(feature):
+        for feature, extra, extensions in _PRECISION_TYPES_BY_FEATURE:
+            if self.device.has(feature) and (self.device.version >= (3, 2) or set(extensions) & set(added)):
                 names.extend(extra)
         block = ''.join('\nprecision %s %s;' % (self.precision, name) for name in names)
         out = tail.split('\n')
