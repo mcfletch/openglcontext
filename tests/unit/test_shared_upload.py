@@ -11,6 +11,8 @@ import types
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.usefixtures('desktop_gl')
+
 pytest.importorskip('OpenGL.EGL', exc_type=ImportError)
 
 from OpenGL import dispatch
