@@ -249,6 +249,13 @@ needs:
        --eye=-12.5,-0.5,3.46 --look-at=-8.7,-0.9,-5.8 \
        --point-light=-11,1.3,-0.2,30 --point-light=-9,1.3,-4.9,30
 
+With no sky in the file and no ``--environment``, the viewer draws
+``sky_background()`` (``OpenGLContext.viewer.environment``): a pale blue zenith
+over a hazy horizon and stone-coloured ground. Where the sky lights a surface,
+in a zone's captured environment or a baked world, its colours are decoded from
+sRGB to linear light, and an upward surface receives about twice as much blue as
+red.
+
 ``--environment`` names the image-based light: a bundled HDRI name such as
 ``studio_small_03`` or ``kloofendal_43d_clear_puresky``
 (``OpenGLContext.loaders.hdri``), an equirectangular panorama as a path or URL,

@@ -318,6 +318,11 @@ The surface
 shoulder, the grass verge and the lane markings, laid out across the same
 section the profile sweeps.
 
+Each surface has a linear reflectance, named in the module: ``TARMAC_ALBEDO``
+(about 0.055, asphalt), ``GRAVEL_ALBEDO``, ``VERGE_ALBEDO`` and
+``LINE_ALBEDO``. The image holds them sRGB-encoded, as a base colour texture
+does. An image passed in place of it is read as sRGB too.
+
 Wetness runs from 0 to 1. It darkens the albedo, to 45% when fully wet,
 and lowers the roughness from 0.72 to 0.12. A wet road is nearly a mirror, and
 its reflections come from the :ref:`environment lighting

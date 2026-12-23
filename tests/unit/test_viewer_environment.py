@@ -6,6 +6,7 @@ same one, or a chrome sphere reflects a room the viewer is not in.  These check
 which backdrop each spec asks for, including the unset case that means "whatever
 the image-based lighting probe loaded".
 """
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -76,6 +77,15 @@ class TestTheGradientSky:
         colours = sky_background().skyColor
         zenith, horizon = colours[0], colours[-1]
         assert zenith[2] - zenith[0] > horizon[2] - horizon[0]
+
+    def test_its_light_on_the_ground_is_mildly_blue(self):
+        """A surface in open shade is lit by the sky alone: the light arriving
+        from above has to be blue, and no more than a clear day's skylight."""
+        rows = sky_background().gradientPanorama[:, 0]
+        down = (np.arange(len(rows)) + 0.5) * np.pi / len(rows)     # from the zenith
+        weight = np.where(down < np.pi / 2, np.sin(down) * np.cos(down), 0.0)
+        red, _, blue = weight @ rows / weight.sum()
+        assert 1.5 < blue / red < 2.5
 
 
 class TestTheHorizonSky:
