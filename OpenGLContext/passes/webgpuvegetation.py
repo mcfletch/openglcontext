@@ -168,11 +168,10 @@ class _Texture:
     def __init__(self, device: Device, source: Any, wrap: str = 'repeat') -> None:
         texels = np.ascontiguousarray(np.asarray(rgba_image(source)), dtype=np.uint8)
         height, width = texels.shape[:2]
-        levels = webgpuscene.mip_chain(texels, srgb=True)
+        levels = max(width, height).bit_length()
         self.texture = device.create_texture(width, height, TextureFormat.RGBA8_SRGB, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
-                                             mip_levels=len(levels))
-        for level, data in enumerate(levels):
-            self.texture.write(data, level=level)
+                                             mip_levels=levels)
+        webgpunodes.write_pictures(device, self.texture, [texels], levels)
         self.sampler = device.create_sampler(filter='linear', wrap=wrap, mipmap='linear')
 
 

@@ -1,7 +1,9 @@
 """The layer nodes drawn on Vulkan are the pictures WebGPU draws.
 
 The two devices take the same Slang modules (``shaders/slang``), as SPIR-V and as WGSL, and both pictures are made on
-lavapipe.  The scenes are ``webgpu_layer_scenes.py``'s, one or more for each module; ``test_webgpu_layers_parity.py``
+lavapipe.  Both devices are given the mip levels the processor makes: a device's own differ from them by a
+level or two of rounding, which moves pixels at the edges of the alpha cutouts (``test_vulkan_textures.py`` and
+``test_vulkan_device.py`` hold the device's levels).  The scenes are ``webgpu_layer_scenes.py``'s, one or more for each module; ``test_webgpu_layers_parity.py``
 compares WebGPU's with desktop GL's.  The Khronos validation layer watches where it is installed, and an error it
 logs fails the case.
 """
@@ -12,6 +14,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import api_unavailable  # noqa: E402 after the skip
 from tests.unit import test_webgpu_parity as parity  # noqa: E402 after the skip
 from tests.unit import webgpu_layer_scenes as scenes  # noqa: E402 after the skip
@@ -33,6 +36,7 @@ def both_apis_are_available(monkeypatch):
         if reason:
             pytest.skip(reason)
     monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
+    monkeypatch.setattr(VulkanDevice, 'generates_mipmaps', False)
 
 
 def render(api, name):

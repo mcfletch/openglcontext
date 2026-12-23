@@ -293,29 +293,17 @@ def picture_texture(device: Device, pictures: Sequence[np.ndarray], mips: bool, 
                     counted: Optional[webgpurays.AlphaCounts] = None) -> Texture:
     """A device texture holding ``pictures``, one a layer and all of one size, with every mip level where ``mips``.
 
-    The levels are made by the device where it makes them, and by :func:`~OpenGLContext.passes.webgpuscene.mip_chain` where it does not.  ``counted`` is the
+    The levels are made as :func:`~OpenGLContext.passes.webgpunodes.write_pictures` makes them.  ``counted`` is the
     alpha of the first picture where it was counted ahead (:func:`~OpenGLContext.passes.webgpurays.count_alpha`).
     """
     height, width = pictures[0].shape[:2]
     levels = max(width, height).bit_length() if mips else 1
     made = device.create_texture(width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
                                  layers=layers, cube=cube, mip_levels=levels)
-    write_pictures(device, made, pictures, levels)
+    webgpunodes.write_pictures(device, made, pictures, levels)
     if not layers and not cube:
         webgpurays.note_alpha(made, pictures[0], counted)
     return made
-
-
-def write_pictures(device: Device, texture: Texture, pictures: Sequence[np.ndarray], levels: int) -> None:
-    """Write ``pictures`` into the layers of ``texture``, and its ``levels`` mip levels from them (:func:`picture_texture`)."""
-    for layer, picture in enumerate(pictures):
-        if levels > 1 and not device.generates_mipmaps:
-            for level, data in enumerate(webgpuscene.mip_chain(picture)):
-                texture.write(data, level=level, layer=layer)
-        else:
-            texture.write(picture, layer=layer)
-    if levels > 1 and device.generates_mipmaps:
-        device.generate_mipmaps(texture)
 
 
 def color_format_of(texture: Texture) -> TextureFormat:
@@ -7179,7 +7167,7 @@ class WebGPUPass:
         else:
             texture = held[4]
             if held[2] != serial:
-                write_pictures(device, texture, [pixels], levels)
+                webgpunodes.write_pictures(device, texture, [pixels], levels)
         self._movies[node] = (device, size, serial, levels, texture)
         return texture
 
