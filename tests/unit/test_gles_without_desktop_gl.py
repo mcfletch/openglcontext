@@ -69,7 +69,8 @@ def test_a_settled_frame_makes_no_gl_objects_uploads_or_compiles(outcome):
 
 
 def test_no_desktop_opengl_library_was_loaded(outcome):
-    assert outcome['libraries']['mapped'] == []
+    libraries = outcome['libraries']
+    assert libraries['mapped'] == [], '\n'.join(libraries['loaded_by'])
 
 
 def test_no_desktop_opengl_module_was_imported(child):
