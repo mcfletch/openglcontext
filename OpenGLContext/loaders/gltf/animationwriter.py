@@ -65,7 +65,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import numpy as np
 
@@ -201,7 +201,7 @@ def _axis(axis: Sequence[float]) -> np.ndarray:
     length = float(np.linalg.norm(vector))
     if vector.shape != (3,) or not math.isfinite(length) or length < 1e-9:
         raise ValueError("an axis is three numbers that are not all zero, not %r" % (tuple(axis),))
-    return vector / length
+    return cast('np.ndarray', vector / length)
 
 
 def _cycles(period: float, duration: Optional[float], what: str) -> tuple[float, int]:
@@ -310,7 +310,7 @@ def _property(base: Any, scale: np.ndarray) -> np.ndarray:
     """``base`` (a number or a vector) times each of ``scale``: ``(N,)`` or ``(N, C)``."""
     base_array = np.asarray(base, dtype='f8')
     if base_array.ndim == 0:
-        return float(base_array) * scale
+        return cast('np.ndarray', float(base_array) * scale)
     return np.outer(scale, base_array.ravel())
 
 

@@ -20,7 +20,7 @@ import logging
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field as dataclass_field
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import numpy as np
 from pydispatch import dispatcher
@@ -367,7 +367,7 @@ def _line_index(mode: int, corners: np.ndarray) -> list[int]:
     """An IndexedLineSet's `coordIndex` for GL line `corners` drawn in `mode`"""
     if mode == LINES:
         pairs = corners[:len(corners) // 2 * 2].reshape(-1, 2)
-        return np.concatenate([pairs, np.full((len(pairs), 1), -1)], axis=1).ravel().tolist()
+        return cast('list[int]', np.concatenate([pairs, np.full((len(pairs), 1), -1)], axis=1).ravel().tolist())
     run = corners.tolist()
     if mode == LINE_LOOP and run:
         run.append(run[0])

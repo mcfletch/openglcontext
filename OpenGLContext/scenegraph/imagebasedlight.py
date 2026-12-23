@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import numpy as np
 from vrml import cache, field, node, protofunctions
@@ -126,7 +126,7 @@ def decode_rgbd(pixels: np.ndarray) -> np.ndarray:
     if values.shape[-1] == 4:
         linear: np.ndarray = values[..., :3] / np.maximum(values[..., 3:4], 1.0 / 255.0)
         return linear
-    return values[..., :3]
+    return cast('np.ndarray', values[..., :3])
 
 
 def _rotation_matrix(quaternion: Sequence[float]) -> np.ndarray:

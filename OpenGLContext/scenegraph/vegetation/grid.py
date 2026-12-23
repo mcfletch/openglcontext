@@ -12,7 +12,7 @@ dissolve). Returns arrays ready for
 import math
 import threading
 from collections.abc import Callable
-from typing import Optional, Protocol, TypeVar
+from typing import Optional, Protocol, TypeVar, cast
 
 import numpy as np
 
@@ -59,7 +59,7 @@ def _mix32(h: _Mixable) -> _Mixable:
     h = h ^ (h >> np.uint32(15))
     h = h * np.uint32(0x846CA68B)
     h = h ^ (h >> np.uint32(16))
-    return h
+    return cast('_Mixable', h)
 
 
 def _salted(seed: np.uint32, salt: int) -> np.uint32:
@@ -175,7 +175,7 @@ class Patches:
         if self.patchiness <= 0.0:
             return np.ones(np.shape(np.asarray(x)), 'd')
         clumped = world_noise(x, z, self.metres, self.salt) ** self.power
-        return (1.0 - self.patchiness) + self.patchiness * clumped
+        return cast('np.ndarray', (1.0 - self.patchiness) + self.patchiness * clumped)
 
     def density_for(self, density: float) -> float:
         """The grid density that leaves ``density`` standing after thinning."""

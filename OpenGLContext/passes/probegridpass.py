@@ -199,6 +199,7 @@ class ProbeGridMixin(PassResources):
     requestMirrorProbe: Any
     captureBatch: int
     _askForFrame: Any
+    frameAnswer: Any
     _probeGridTextures: Optional[ProbeGridTextures] = None
     #: Whether the frame has a grid the program is told about: the lit program parts a frame needs.
     _probeGridActive = False

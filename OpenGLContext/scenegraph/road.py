@@ -31,7 +31,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import numpy as np
 
@@ -476,7 +476,7 @@ class RoadProfile:
         """
         lateral: np.ndarray = self.section()[:, 0]
         left = float(lateral[0])
-        return (lateral - left) / (float(lateral[-1]) - left)
+        return cast('np.ndarray', (lateral - left) / (float(lateral[-1]) - left))
 
 
 def resample_polyline(points: Any, spacing: float) -> np.ndarray:

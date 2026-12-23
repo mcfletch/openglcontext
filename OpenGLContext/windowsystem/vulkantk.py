@@ -71,7 +71,7 @@ class VulkanTkWindowSystem(PresentedTargets, TkWindowSystem):
             self.root.title(definition.title or self.context.getApplicationName())
             self.root.geometry('%dx%d' % (width, height))
             self.root.protocol('WM_DELETE_WINDOW', self.context.OnQuit)
-        frame = self.window = tkinter.Frame(parent, width=width, height=height, takefocus=True)  # type: ignore[assignment]  # a plain frame: nothing of the GL widget is used
+        frame = self.window = tkinter.Frame(parent, width=width, height=height, takefocus=True)
         frame.pack(fill=tkinter.BOTH, expand=tkinter.YES)
         frame.focus_set()
         try:

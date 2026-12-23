@@ -1301,7 +1301,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         content-collapse setting it was asked with, so a shape no field has touched is asked once.
         """
         from OpenGLContext.passes.instancing import instance_collapse_is_enabled  # noqa: PLC0415 kept with its use
-        kind = (type(self), instance_collapse_is_enabled())
+        kind: Any = (type(self), instance_collapse_is_enabled())
 
         def compute(shape: Any) -> tuple[Any, bool]:
             key = self._instanceKey(shape)
@@ -2127,7 +2127,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             chosen = renderoptions.choice( self, 'lighting', renderoptions.default_lighting() )
             lighting.use( chosen )
             return lighting.scene_x3d_lit( scene, chosen )
-        return self.frameAnswer( ('x3dLighting', scene), work )
+        return cast('bool', self.frameAnswer( ('x3dLighting', scene), work ))
 
     def hasHeadlight( self, lights: int ) -> bool:
         """Whether a frame with ``lights`` of the scene's own lights adds the headlight
@@ -2135,9 +2135,9 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         A scene read from a document has X3D's default NavigationInfo where it
         binds none (:func:`OpenGLContext.move.navigationinfo.headlight`).
         """
-        return self.frameAnswer( ('headlight', lights), lambda: navigationinfo.headlight(
+        return cast('bool', self.frameAnswer( ('headlight', lights), lambda: navigationinfo.headlight(
             self.currentNavigation(), lights, self.x3dLighting(),
-            renderoptions.choice( self.context, 'headlight', 'auto' ) ) )
+            renderoptions.choice( self.context, 'headlight', 'auto' ) ) ))
 
     def frameAnswer( self, key: Any, work: Callable[[], Any] ) -> Any:
         """What ``work()`` answers, asked once for ``key`` in the frame being drawn

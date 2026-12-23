@@ -13,7 +13,7 @@ reference the shader is tested against; :func:`apply_block` and :func:`sky_of` a
 from __future__ import annotations
 
 import math
-from typing import NamedTuple, Optional
+from typing import NamedTuple, Optional, cast
 
 import numpy as np
 
@@ -117,7 +117,7 @@ def transmittance(extinction: float, falloff: float, base: float, height: float,
 def henyey_greenstein(cosine: float, anisotropy: float) -> np.ndarray:
     """The Henyey-Greenstein phase function, per steradian, for the cosine of the angle between the light's travel and the way it is scattered."""
     g2 = anisotropy * anisotropy
-    return (1.0 - g2) / (4.0 * math.pi * np.maximum(1.0 + g2 - 2.0 * anisotropy * np.asarray(cosine), 1e-4) ** 1.5)
+    return cast('np.ndarray', (1.0 - g2) / (4.0 * math.pi * np.maximum(1.0 + g2 - 2.0 * anisotropy * np.asarray(cosine), 1e-4) ** 1.5))
 
 
 def blend_weight(distance: float, start: float, end: float) -> np.ndarray:
@@ -187,7 +187,7 @@ def composite(scene: np.ndarray, grid_light: np.ndarray, grid_transmittance: flo
                                    grid_range, distance))
         glow = aerial.sun_glow * colour * np.asarray(haze.sun, dtype=np.float64)
         light = light + exposure * grid_transmittance * (source + glow) * (1.0 - kept)
-    return np.asarray(scene, dtype=np.float64) * grid_transmittance * kept + light
+    return cast('np.ndarray', np.asarray(scene, dtype=np.float64) * grid_transmittance * kept + light)
 
 
 #: The bytes of the aerial part of the apply pass's block: the eye-to-world matrix and six vectors.

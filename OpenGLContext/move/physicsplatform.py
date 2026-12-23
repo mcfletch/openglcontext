@@ -14,7 +14,7 @@ every frame -- so the mode is what a player is moving at, and editing it on the
 settings screen is felt on the next step.  A caller with no opinion passes none
 and the body keeps whatever it was built with.
 """
-from typing import Any, ClassVar, Optional
+from typing import Any, ClassVar, Optional, cast
 
 import numpy as np
 
@@ -76,7 +76,7 @@ class PhysicsViewPlatform:
         c, s = np.cos(self.yaw), np.sin(self.yaw)
         fwd = np.array([s, 0.0, -c])
         right = np.array([c, 0.0, s])
-        return fwd * forward + right * strafe
+        return cast('np.ndarray', fwd * forward + right * strafe)
 
     #: Which of the body's speeds each move tier is measured by.  Unknown tiers
     #: fall through to walking, as :meth:`CharacterController.speed` does.
@@ -128,7 +128,7 @@ class PhysicsViewPlatform:
         c, s = np.cos(self.yaw), np.sin(self.yaw)
         gaze = np.array([s * cos_pitch, -np.sin(self.pitch), -c * cos_pitch])
         right = np.array([c, 0.0, s])
-        return gaze * forward + right * strafe
+        return cast('np.ndarray', gaze * forward + right * strafe)
 
     def set_swim_move(self, forward: float = 0.0, strafe: float = 0.0,
                       up: float = 0.0, speed: Optional[float] = None) -> None:

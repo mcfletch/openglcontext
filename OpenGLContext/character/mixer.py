@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import numpy as np
 
@@ -857,8 +857,8 @@ def _add(path: str, current: np.ndarray, delta: np.ndarray,
     if path == 'rotation':
         return quat_multiply(quat_slerp(_IDENTITY, delta, strength), current)
     if path == 'scale':
-        return current * (1.0 + (delta - 1.0) * strength)
-    return current + delta * strength
+        return cast('np.ndarray', current * (1.0 + (delta - 1.0) * strength))
+    return cast('np.ndarray', current + delta * strength)
 
 
 def _conjugate(q: np.ndarray) -> np.ndarray:

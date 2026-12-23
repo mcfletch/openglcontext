@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -167,7 +167,7 @@ def _table_bits(extent: np.ndarray) -> tuple[int, int, int]:
 def _buckets(cells: np.ndarray, bits: tuple[int, int, int]) -> np.ndarray:
     """The bucket of each (N, 3) cell: its coordinates modulo the table, x lowest"""
     x, y, z = (cells[:, axis] & ((1 << bits[axis]) - 1) for axis in range(3))
-    return x | y << bits[0] | z << (bits[0] + bits[1])
+    return cast('np.ndarray', x | y << bits[0] | z << (bits[0] + bits[1]))
 
 
 @dataclass(frozen=True)

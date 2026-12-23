@@ -37,7 +37,7 @@ by finding the point of the sheet that is there.
 """
 from __future__ import annotations
 
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, cast
 
 import numpy as np
 
@@ -144,7 +144,7 @@ def heading(style: Any) -> float:
 def seed_phase(style: Any, count: int) -> np.ndarray:
     """What the style's ``seed`` adds to each of ``count`` waves' phases, in radians."""
     seed = _style_number(style, 'seed')
-    return TWO_PI * _fract(seed * _SEED_MIX * (np.arange(count) + 1.0))
+    return cast('np.ndarray', TWO_PI * _fract(seed * _SEED_MIX * (np.arange(count) + 1.0)))
 
 
 class Swell(NamedTuple):

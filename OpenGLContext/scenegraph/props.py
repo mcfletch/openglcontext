@@ -23,7 +23,7 @@ import logging
 import math
 from dataclasses import dataclass
 from collections.abc import Sequence
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import numpy as np
 
@@ -340,7 +340,7 @@ def _noise(directions: np.ndarray, seed: int, octaves: int = 3,
 
 def _lumps(points: np.ndarray, seed: int, roughness: float) -> np.ndarray:
     """A per-vertex multiplier on the radius, in (1-r, 1+r)."""
-    return (1.0 + _noise(points, seed) * roughness)[:, None]
+    return cast('np.ndarray', (1.0 + _noise(points, seed) * roughness)[:, None])
 
 
 def _weathering(corners: np.ndarray, normals: np.ndarray, seed: int,

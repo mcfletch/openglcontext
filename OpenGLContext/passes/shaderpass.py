@@ -1712,7 +1712,7 @@ def configure_light_from_node(
     else:
         # Unknown light type - treat as directional
         direction = getattr(light_node, 'direction', (0.0, 0.0, -1.0))
-        direction = transform_direction(tuple(direction))
+        direction = transform_direction((direction[0], direction[1], direction[2]))
         shader_program.set_light(
             index,
             light_type='directional',

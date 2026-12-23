@@ -2,6 +2,7 @@
 
 The frame drawn that way is the frame drawn by resolving every slot's shadow before the light loop.
 """
+import types
 import numpy as np
 import pytest
 
@@ -113,7 +114,9 @@ class TestTheReadOrderChoice:
     def test_a_program_without_the_choice_is_left_alone(self):
         class Host:
             contextDefinition = ContextDefinition(shadowReads='eager')
-        shadowmixin.ShadowMapMixin.prepareShadowReads(Host(), object())
+        program = types.SimpleNamespace()
+        shadowmixin.ShadowMapMixin.prepareShadowReads(Host(), program)
+        assert vars(program) == {}
 
 
 if __name__ == '__main__':

@@ -4610,8 +4610,8 @@ class WebGPUPass:
         return draws
 
     @staticmethod
-    def solid_background(walked: Any, default: tuple[float, ...], shown: Optional[tonemapping.Display] = None,
-                         hdr: bool = False) -> tuple[float, ...]:
+    def solid_background(walked: Any, default: tuple[float, float, float, float], shown: Optional[tonemapping.Display] = None,
+                         hdr: bool = False) -> tuple[float, float, float, float]:
         """The colour the frame is cleared to: a bound SimpleBackground's ``color``, else ``default``.
 
         A frame drawn as linear HDR (``hdr``) is cleared to the linear colour that ``shown``'s curve and encoding turn into ``color``.

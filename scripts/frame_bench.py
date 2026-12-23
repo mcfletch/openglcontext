@@ -614,7 +614,8 @@ def keep_stderr(folder: str, case: Case, text: str) -> Optional[Path]:
     where.mkdir(parents=True, exist_ok=True)
     name = '%s-%s-%s-%s%s.stderr' % (case.kind, case.api, case.subject, case.variant or 'base', '-passes' if case.passes else '')
     path = where / re.sub(r'[^A-Za-z0-9._-]+', '_', name)
-    path.write_text(text)
+    with atomicfiles.staged_file(str(path), 'w', encoding='utf-8') as out:
+        out.write(text)
     return path
 
 

@@ -1,4 +1,5 @@
 """The lit programs hold the one tone curve of the frame's display, and the frame is the one every curve in the program draws."""
+import types
 import numpy as np
 import pytest
 
@@ -33,7 +34,9 @@ class TestTheProgramIsCompiledForACurve:
         assert program.tone_curve == tonemapping.operator_code(operator)
 
     def test_a_program_without_the_choice_is_left_alone(self):
-        flateffects._FlatEffectsMixin.prepareToneCurve(object(), object())
+        program = types.SimpleNamespace()
+        flateffects._FlatEffectsMixin.prepareToneCurve(object(), program)
+        assert vars(program) == {}
 
 
 def _frame(monkeypatch, edit=lambda text: text, **settings):
