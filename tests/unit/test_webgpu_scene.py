@@ -564,6 +564,16 @@ class TestMipChains:
         texels[0, 1, 0] = 1
         assert scene.mip_chain(texels)[1][0, 0, 0] == 1
 
+    def test_an_srgb_texture_is_averaged_as_light(self):
+        texels = np.zeros((2, 2, 4), np.uint8)
+        texels[0, :] = 255
+        # Half the light of white is 188 as stored; the alpha is coverage and is averaged as it is.
+        assert tuple(scene.mip_chain(texels, srgb=True)[1][0, 0]) == (188, 188, 188, 128)
+
+    def test_an_srgb_texture_of_one_colour_keeps_it_at_every_level(self):
+        texels = np.full((5, 4, 4), 37, np.uint8)
+        assert all((level == 37).all() for level in scene.mip_chain(texels, srgb=True))
+
     def test_a_one_texel_texture_has_no_more_levels(self):
         assert len(scene.mip_chain(np.zeros((1, 1, 4), np.uint8))) == 1
 

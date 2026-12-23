@@ -647,21 +647,40 @@ def _halve(level: np.ndarray) -> np.ndarray:
             wide = wide[:, 0::2] + wide[:, 1::2]
             count *= 2
         return ((wide + count // 2) // count).astype(np.uint8)
-    reduced = np.einsum('oy,yxc->oxc', box_weights(height), level.astype(np.float64))
-    reduced = np.einsum('px,oxc->opc', box_weights(width), reduced)
+    return np.asarray(np.floor(_box_average(level.astype(np.float64)) + 0.5), dtype=np.uint8)
+
+
+def _box_average(level: np.ndarray) -> np.ndarray:
+    """A float ``(height, width, channels)`` picture averaged down to the size of the next level."""
+    reduced = np.einsum('oy,yxc->oxc', box_weights(level.shape[0]), level)
+    return np.asarray(np.einsum('px,oxc->opc', box_weights(level.shape[1]), reduced))
+
+
+#: The light each stored sRGB value stands for, in [0, 1].
+_SRGB_LIGHT = np.where(np.arange(256) <= 10, np.arange(256) / (255 * 12.92), ((np.arange(256) / 255 + 0.055) / 1.055) ** 2.4)
+
+
+def _halve_srgb(level: np.ndarray) -> np.ndarray:
+    """:func:`_halve` for a picture whose colour is stored as sRGB: the colour is averaged as light, the alpha as it is."""
+    values = np.concatenate([_SRGB_LIGHT[level[..., :3]], level[..., 3:].astype(np.float64)], axis=-1)
+    reduced = _box_average(values)
+    light = reduced[..., :3]
+    reduced[..., :3] = 255 * np.where(light <= 0.0031308, light * 12.92, 1.055 * light ** (1 / 2.4) - 0.055)
     return np.asarray(np.floor(reduced + 0.5), dtype=np.uint8)
 
 
-def mip_chain(texels: np.ndarray) -> list[np.ndarray]:
+def mip_chain(texels: np.ndarray, srgb: bool = False) -> list[np.ndarray]:
     """``texels`` and the levels under it, each the box average of the one before, down to one texel.
 
     A level is ``max(size // 2, 1)`` texels on each side, the size a device texture's
     level has.  A side that is not even gives its last output texel three source
-    texels; levels are rounded to the nearest 8-bit value.
+    texels; levels are rounded to the nearest 8-bit value.  ``srgb`` is for a texture of an sRGB format, whose colour is
+    averaged as the light it stands for, as GL makes the levels of one.
     """
+    halve = _halve_srgb if srgb else _halve
     levels = [np.ascontiguousarray(texels)]
     while max(levels[-1].shape[:2]) > 1:
-        levels.append(_halve(levels[-1]))
+        levels.append(halve(levels[-1]))
     return levels
 
 
