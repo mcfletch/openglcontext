@@ -39,6 +39,9 @@ def test_the_definition_names_no_adapter_by_default(context):
 
 def test_the_definition_chooses_the_adapter_by_kind_and_backend(monkeypatch):
     monkeypatch.delenv('OPENGLCONTEXT_WEBGPU_ADAPTER', raising=False)
+    reason = webgpu_unavailable('software:vulkan')
+    if reason:
+        pytest.skip(reason)
     made = Context(api='webgpu', windowsystem='webgpu', size=(16, 16), webgpuAdapter='software:vulkan')
     try:
         device = made.windowsystem.device

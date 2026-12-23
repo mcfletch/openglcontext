@@ -61,7 +61,7 @@ from OpenGLContext.render.programs import MemoryBarrier, ProgramBackend, Program
 from OpenGLContext.render.resources import ResourceBackend
 from OpenGLContext.render.state import ColorMask, PipelineState
 from OpenGLContext.render.targets import TargetBackend
-from OpenGLContext.testing.glcontext import api_unavailable, hidden_window, webgpu_device, webgpu_unavailable
+from OpenGLContext.testing.glcontext import api_unavailable, glsl_compiler_unavailable, hidden_window, webgpu_device, webgpu_unavailable
 
 __all__ = [
     'BackendConformance',
@@ -1044,6 +1044,10 @@ class DeviceConformance:
         shader = self.shaders.get(conformance.api)
         if shader is None:
             pytest.skip('no shader of the %s device is given to the conformance suite' % (conformance.api,))
+        if conformance.api == 'vulkan':
+            reason = glsl_compiler_unavailable()
+            if reason:
+                pytest.skip(reason)
         color = device.create_texture(SIZE, SIZE, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
         pipeline = device.create_pipeline(PipelineDescription(
             program=SourceProgram.of(shader, 'vs', 'fs') if isinstance(shader, str) else shader,

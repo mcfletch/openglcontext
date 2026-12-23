@@ -1079,6 +1079,21 @@ def vulkan_unavailable(ray_tracing: bool = False, prefer: str = '') -> str | Non
     return _VULKAN_REFUSAL[asked]
 
 
+def glsl_compiler_unavailable() -> str | None:
+    """Why GLSL cannot be compiled to SPIR-V here (no ``glslangValidator``), or ``None``.
+
+    A case that makes a Vulkan pipeline from GLSL text skips with this reason.
+    """
+    from OpenGLContext.backends.vulkan import shaders
+    from OpenGLContext.render.device import DeviceUnavailable
+
+    try:
+        shaders.compiler()
+    except DeviceUnavailable as err:
+        return str(err)
+    return None
+
+
 def _vulkan_probe(ray_tracing: bool, prefer: str) -> str | None:
     from OpenGLContext.backends.vulkan.device import VulkanDevice
     from OpenGLContext.render.device import DeviceUnavailable

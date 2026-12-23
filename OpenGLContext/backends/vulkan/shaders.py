@@ -29,7 +29,7 @@ from OpenGLContext import renderoptions
 from OpenGLContext.render.device import DeviceUnavailable, ShaderStage
 
 __all__ = [
-    'DIRECTORY', 'STAGE_SUFFIXES', 'TRANSLATOR_VARIABLE', 'build_engine_shaders', 'compile_glsl', 'compile_wgsl',
+    'DIRECTORY', 'STAGE_SUFFIXES', 'TRANSLATOR_VARIABLE', 'build_engine_shaders', 'compile_glsl', 'compile_wgsl', 'compiler',
     'engine_shader', 'engine_sources', 'is_glsl', 'translator_found',
 ]
 
@@ -54,7 +54,8 @@ _SUFFIXES = tuple(STAGE_SUFFIXES.values()) + ('rgen', 'rmiss', 'rchit', 'rahit',
 _compiled: dict[str, bytes] = {}
 
 
-def _compiler() -> str:
+def compiler() -> str:
+    """The path of the GLSL to SPIR-V compiler; :class:`DeviceUnavailable` where none is installed."""
     found = shutil.which('glslangValidator') or shutil.which('glslang')
     if found is None:
         raise DeviceUnavailable(
@@ -128,7 +129,7 @@ def compile_glsl(text: str, suffix: str) -> bytes:
     found = _compiled.get(key)
     if found is not None:
         return found
-    command = [_compiler(), '-V', '--target-env', 'vulkan1.2', '-o', '{target}', '{source}']
+    command = [compiler(), '-V', '--target-env', 'vulkan1.2', '-o', '{target}', '{source}']
     return _translated(key, suffix, text, command, 'the %s shader does not compile' % (suffix,))
 
 

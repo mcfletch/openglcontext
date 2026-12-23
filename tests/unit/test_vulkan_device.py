@@ -9,7 +9,6 @@ compiler.
 
 import gc
 import os
-import shutil
 import subprocess
 import sys
 
@@ -25,7 +24,7 @@ from OpenGLContext.backends.vulkan.device import VulkanDevice, choose_adapter  #
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.debug.passlog import PassLog  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import (  # noqa: E402 after the skip
-    VULKAN_MEMORY, software_unavailable, vulkan_memory_id, vulkan_unavailable)
+    VULKAN_MEMORY, glsl_compiler_unavailable, software_unavailable, vulkan_memory_id, vulkan_unavailable)
 from OpenGLContext.render.device import (  # noqa: E402 after the skip
     BindingKind, BindingLayout, BlendState, BufferBinding, BufferUsage, CompareFunction,
     ComputePipelineDescription, CullMode, DepthState, DeviceClosed, DeviceUnavailable, FrontFace,
@@ -110,6 +109,13 @@ def required():
         pytest.skip(reason)
 
 
+def required_compiler():
+    """Skip where GLSL cannot be compiled to SPIR-V, for a test that makes a pipeline."""
+    reason = glsl_compiler_unavailable()
+    if reason:
+        pytest.skip(reason)
+
+
 def required_software():
     """Skip where there is no software Vulkan device, for a test that creates one by name."""
     reason = software_unavailable('vulkan')
@@ -119,8 +125,7 @@ def required_software():
 
 @pytest.fixture(scope='module', params=VULKAN_MEMORY, ids=vulkan_memory_id)
 def shared(request):
-    if not (shutil.which('glslangValidator') or shutil.which('glslang')):
-        pytest.skip('no GLSL to SPIR-V compiler')
+    required_compiler()
     required()
     device = VulkanDevice.create(validation=True, memory=request.param)
     yield device
@@ -369,8 +374,7 @@ class TestRefusals:
             made.create_buffer(BufferUsage.VERTEX, 16)
 
     def test_a_device_without_ray_tracing_makes_valid_descriptor_pools(self):
-        if not (shutil.which('glslangValidator') or shutil.which('glslang')):
-            pytest.skip('no GLSL to SPIR-V compiler')
+        required_compiler()
         required_software()
         made = VulkanDevice.create(prefer='software', validation=True, ray_tracing=False)
         try:
@@ -426,8 +430,7 @@ class TestRefusals:
 
     @pytest.mark.parametrize('how', ['collected', 'abandoned'])
     def test_a_frame_that_is_not_submitted_frees_its_timer_and_its_commands(self, how):
-        if not (shutil.which('glslangValidator') or shutil.which('glslang')):
-            pytest.skip('no GLSL to SPIR-V compiler')
+        required_compiler()
         required_software()
         made = VulkanDevice.create(prefer='software', validation=True, audit='on')
         try:
@@ -581,9 +584,9 @@ class TestClosingADeviceNotedLost:
         return made
 
     def test_a_queue_still_busy_at_the_close_is_waited_for(self):
-        reason = software_unavailable('vulkan')
-        if reason or not (shutil.which('glslangValidator') or shutil.which('glslang')):
-            pytest.skip(reason or 'no GLSL to SPIR-V compiler')
+        reason = software_unavailable('vulkan') or glsl_compiler_unavailable()
+        if reason:
+            pytest.skip(reason)
         run = subprocess.run([sys.executable, '-X', 'faulthandler', '-c', BUSY], capture_output=True, text=True, timeout=300,
                              check=False, env={**os.environ, vulkan_device.ADAPTER_VARIABLE: 'software'})
         assert run.returncode == 0, (run.returncode, run.stderr[-1500:])
@@ -1150,6 +1153,7 @@ class TestFramesInFlight:
         assert list(found[0]) == [255, 0, 0, 255]
 
     def test_closing_with_frames_in_flight(self):
+        required_compiler()
         required()
         made = VulkanDevice.create(validation=True)
         pipeline, _buffer, group, targets = self.slow(made)
