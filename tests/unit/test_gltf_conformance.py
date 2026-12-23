@@ -102,11 +102,25 @@ _IDS = [spec.slug(camera) for spec, camera in _VIEWS]
 _RAY_VIEWS = [(spec, camera) for spec, camera in _VIEWS if spec.rays]
 _RAY_IDS = [spec.slug(camera) for spec, camera in _RAY_VIEWS]
 
+def _rendered_view(spec, camera, marks=()):
+    """The parameters of a test that renders this view.
+
+    A research scene takes gigabytes of GPU memory, so its renders share one ``xdist_group`` and a run over
+    several workers draws one of them at a time.
+    """
+    marks = list(marks)
+    if spec.pack == gltf_demos.RESEARCH_PACK:
+        marks.append(pytest.mark.xdist_group('research-render'))
+    return pytest.param(spec, camera, id=spec.slug(camera), marks=marks)
+
+
 #: The views drawn on desktop GL. One lit by a probe grid over the scene waits for the grid's light to settle, which
 #: its render is given longer for than the suite gives a test.
-_GL_VIEWS = [pytest.param(spec, camera, id=spec.slug(camera),
-                          marks=[pytest.mark.timeout(R.PROBE_GRID_TIMEOUT + 60)] if spec.probe_grid else [])
+_GL_VIEWS = [_rendered_view(spec, camera,
+                            [pytest.mark.timeout(R.PROBE_GRID_TIMEOUT + 60)] if spec.probe_grid else [])
              for spec, camera in _VIEWS]
+_VULKAN_VIEWS = [_rendered_view(spec, camera) for spec, camera in _VIEWS]
+_TRACED_VIEWS = [_rendered_view(spec, camera) for spec, camera in _RAY_VIEWS]
 
 
 def _baseline_path(spec, camera, api=None, rays=False):
@@ -270,6 +284,15 @@ def _viewer_backend():
     return glcontext.offscreen_backend() if glcontext.windowing() == 'offscreen' else 'glfw'
 
 
+@pytest.mark.parametrize('views', [_GL_VIEWS, _VULKAN_VIEWS, _TRACED_VIEWS], ids=['gl', 'vulkan', 'rays'])
+def test_research_views_are_rendered_one_at_a_time(views):
+    """The research scenes' renders share one ``xdist_group``, so a run over several workers has one of them on the GPU."""
+    groups = {view.id: [mark.args[0] for mark in view.marks if mark.name == 'xdist_group'] for view in views}
+    research = {spec.slug(camera) for spec, camera in _VIEWS if spec.pack == gltf_demos.RESEARCH_PACK}
+    for name, group in groups.items():
+        assert group == (['research-render'] if name in research else []), name
+
+
 @pytest.mark.parametrize("spec,camera", _GL_VIEWS)
 def test_view_matches_baseline(spec, camera, tmp_path):
     """Render each view and fail if it diverges from its blessed baseline."""
@@ -310,7 +333,7 @@ def test_view_matches_baseline(spec, camera, tmp_path):
 
 @pytest.mark.slow
 @pytest.mark.visual
-@pytest.mark.parametrize("spec,camera", _VIEWS, ids=_IDS)
+@pytest.mark.parametrize("spec,camera", _VULKAN_VIEWS)
 def test_view_matches_baseline_on_vulkan(spec, camera, tmp_path):
     """Render each view on Vulkan and fail if it diverges from the baseline blessed on Vulkan.
 
@@ -356,7 +379,7 @@ def test_view_matches_baseline_on_vulkan(spec, camera, tmp_path):
 
 @pytest.mark.slow
 @pytest.mark.visual
-@pytest.mark.parametrize("spec,camera", _RAY_VIEWS, ids=_RAY_IDS)
+@pytest.mark.parametrize("spec,camera", _TRACED_VIEWS)
 def test_ray_traced_view_matches_baseline(spec, camera, tmp_path):
     """Draw each ray-traced view and fail if it diverges from the baseline blessed for it.
 

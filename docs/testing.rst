@@ -412,8 +412,9 @@ installs it) and spread the tests over worker processes one test at a time, so
 the large parametrised files share the workers. A test marked
 ``xdist_group(name)`` goes to the worker of the other tests of its group: the
 WebGPU and Vulkan parity cases of one scene are a group, and draw the scene's
-desktop GL picture once between them. The ``serial`` tests still run alone,
-after the rest.
+desktop GL picture once between them. The conformance renders of the research
+scenes are another group, on every API, since each takes gigabytes of GPU
+memory. The ``serial`` tests still run alone, after the rest.
 
 A worker that dies, from a crash or from ``pytest-timeout`` ending its process,
 fails the test it was running, and the run goes on: the plugin schedules a
