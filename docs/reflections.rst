@@ -600,6 +600,8 @@ Limits
 - Transparent shapes are not drawn into any reflection.
 - A ``Billboard`` faces the main camera in a reflection too, as it is turned
   once a frame, toward the first view.
+- A mirror view draws the scene's opaque shapes and leaves the background out, on
+  every API.
 - Where a mirror reflects nothing, it shows what any other surface would reflect
   there: the environment probe, and the light of a lightmap or a probe grid
   where the scene has one. The probe is the scene's HDR or cubemap sky where it

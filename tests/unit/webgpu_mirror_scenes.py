@@ -162,7 +162,14 @@ def a_mirror_a_zone_names():
     return [*room(), target, zone]
 
 
+def a_mirror_under_a_sky():
+    """A mirror facing open space in a scene with a Background, which a mirror view does not draw: the probe fills what nothing covers."""
+    sky = basenodes.Background(skyColor=[(0.1, 0.3, 0.9)], groundColor=[(0.6, 0.5, 0.2)], groundAngle=[1.5708])
+    return [*room(), sky, mirror((0, 0.3, -1.0))]
+
+
 SCENES = {
+    'a mirror under a sky': a_mirror_under_a_sky,
     'a mirror on the wall': a_mirror_on_the_wall,
     'a mirror seen from the side': a_mirror_seen_from_the_side,
     'a mirror that replaces the surface': a_mirror_that_replaces_the_surface,

@@ -50,7 +50,8 @@ HARD_ZONE_EDGES = {'a zone dims the environment': 12, 'a zone dims a metal': 12,
 #: The pixels that may differ by more than MAX_DIFFERENCE.
 MIRROR_EDGES = {'a mirror on the wall': 16, 'a mirror that replaces the surface': 16, 'a dim mirror': 16, 'a mirror with distortion': 16,
                 'two mirrors in one plane': 16, 'two mirrors facing each other': 16, 'a ball in front of a mirror': 16,
-                'a mirror a zone names': 16, 'a mirror showing shadows': 16, 'a mirror in fog': 16, 'two mirrors in a corner': 16}
+                'a mirror a zone names': 16, 'a mirror showing shadows': 16, 'a mirror in fog': 16, 'two mirrors in a corner': 16,
+                'a mirror under a sky': 16}
 #: Scenes of water: the ripple is six trains of sines and cosines of the world position over the wavelength and the vertex stage sums three more, which the two
 #: compilers round differently, so most of the sheet differs by 1 (the mean) and up to 11 pixels by up to 9 where a crest, a reflected edge or a shadow's
 #: edge stands.  The largest difference, the pixels over MAX_DIFFERENCE and the mean allowed.
