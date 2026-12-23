@@ -77,6 +77,9 @@ def draw_pixels(width: int, height: int, channels: int, data: Any) -> None:
         pixel_format = _PIXEL_FORMATS[channels]
     except KeyError:
         raise ValueError('pixels of %s values are not drawn: 2, 3 or 4 are' % (channels,)) from None
+    if isinstance(data, (bytes, bytearray, memoryview)):
+        # ascontiguousarray would make one string of these, not a value per byte.
+        data = np.frombuffer(data, np.uint8)
     GL.glDrawPixels(width, height, pixel_format, GL.GL_UNSIGNED_BYTE, np.ascontiguousarray(data))
 
 
