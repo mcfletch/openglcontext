@@ -255,7 +255,8 @@ them again. A map that sees a moving caster is drawn again.
 With :doc:`several views <multiview>` in one window, the slices are fitted to
 the active view's camera, and every view reads the same maps. Where the active
 view shows nothing that casts a shadow, they are fitted to the first view that
-does. In another view, each point uses the finest cascade that contains it.
+does. In another view, a mirror or a cube capture among them, each point uses
+the finest cascade that contains it, on every graphics API.
 Ground outside every cascade is not shadowed in that view. Spot and point maps
 do not depend on the camera, so every view reads them in the same way.
 
