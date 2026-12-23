@@ -98,6 +98,9 @@ def _decode(raw: bytes) -> "Optional[Image.Image]":
     # white pixel reads back yellow.
     if pim.mode != 'RGBA':
         pim = pim.convert('RGBA')
+    # Decoded before the image is handed out: documents loading on several threads share it, and Pillow's deferred decode is not safe
+    # to start from two of them.
+    pim.load()
     return pim
 
 
