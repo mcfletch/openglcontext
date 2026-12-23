@@ -22,6 +22,7 @@ import numpy as np
 
 from OpenGLContext.loaders.gltf.writer import EncodedImage
 from OpenGLContext.scenegraph.appearance import Appearance
+from OpenGLContext.scenegraph.cutout import bled_png
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.vegetation.field import TreeSpecies
@@ -35,6 +36,11 @@ ALPHA_CUTOFF = 0.4
 Texture = Callable[[str], Any]
 
 
+def embedded_picture(path: str) -> EncodedImage:
+    """A species' picture as a texture, its transparent pixels coloured (:mod:`~OpenGLContext.scenegraph.cutout`)."""
+    return EncodedImage(data=bled_png(EncodedImage.from_path(path).data), mime_type='image/png')
+
+
 def _appearance(picture: str, texture: Texture, cutout: bool) -> Appearance:
     return Appearance(
         material=PhysicalMaterial(baseTexture=texture(picture), metallic=0.0, roughness=1.0),
@@ -42,7 +48,7 @@ def _appearance(picture: str, texture: Texture, cutout: bool) -> Appearance:
 
 
 def near_meshes(species: TreeSpecies, height: float = 1.0,
-                texture: Texture = EncodedImage.from_path) -> list[PBRMesh]:
+                texture: Texture = embedded_picture) -> list[PBRMesh]:
     """The tree ``height`` tall, foot at the origin: its trunk, then its foliage.
 
     Two meshes, one for each of the species' textures. ``species`` names files
@@ -59,7 +65,7 @@ def near_meshes(species: TreeSpecies, height: float = 1.0,
 
 
 def card_mesh(species: TreeSpecies, height: float = 1.0,
-              texture: Texture = EncodedImage.from_path) -> PBRMesh:
+              texture: Texture = embedded_picture) -> PBRMesh:
     """Two crossed cards wearing the species' impostor: four triangles for a tree."""
     half = float(height) * species.cardWidth / 2.0
     positions: list[np.ndarray] = []
