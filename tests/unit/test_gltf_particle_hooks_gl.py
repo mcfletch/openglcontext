@@ -101,12 +101,11 @@ def test_the_same_file_with_tags_unread_does_not():
 
 
 #: One large still particle whose sprite is red above and blue below, drawn
-#: offscreen through EGL; prints the mean height in the frame of each colour.
+#: offscreen through EGL where the platform is Linux, in the window system's own
+#: window elsewhere; prints the mean height in the frame of each colour.
 ORIENTATION = r'''
 import os, sys, base64, io
 os.environ['OPENGLCONTEXT_PROFILE'] = 'core'
-os.environ['OPENGLCONTEXT_BACKEND'] = 'egl'
-os.environ['PYOPENGL_PLATFORM'] = 'egl'
 os.environ['OPENGLCONTEXT_RENDERER'] = 'pbr'
 os.environ['OPENGLCONTEXT_DISABLE_FPS_DISPLAY'] = '1'
 try:
@@ -160,9 +159,23 @@ except BaseException:
 '''
 
 
-def test_an_upright_sprite_from_inside_the_document_is_drawn_the_right_way_up():
+def _orientation_environment(platform: str) -> dict[str, str]:
+    """The environment of the orientation child: surfaceless EGL on Linux, this process's own elsewhere."""
+    if not platform.startswith('linux'):
+        return dict(os.environ)
     environment = {key: value for key, value in os.environ.items() if key not in ('DISPLAY', 'WAYLAND_DISPLAY')}
-    environment.update(EGL_PLATFORM='surfaceless')
+    environment.update(EGL_PLATFORM='surfaceless', OPENGLCONTEXT_BACKEND='egl', PYOPENGL_PLATFORM='egl')
+    return environment
+
+
+def test_a_platform_without_egl_is_not_asked_for_it():
+    environment = _orientation_environment('win32')
+    assert environment == dict(os.environ)
+    assert _orientation_environment('linux')['PYOPENGL_PLATFORM'] == 'egl'
+
+
+def test_an_upright_sprite_from_inside_the_document_is_drawn_the_right_way_up():
+    environment = _orientation_environment(sys.platform)
     proc = subprocess.run([sys.executable, '-c', ORIENTATION], capture_output=True, text=True, timeout=180, env=environment)
     skip_if_child_had_no_context(proc.returncode, proc.stderr)
     assert proc.returncode == 0, proc.stderr
