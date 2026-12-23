@@ -7,7 +7,7 @@ as the shader's ``zone_states`` holds it), which of the lights zones control are
 the camera which nodes zones hide (:meth:`FrameZones.hidden_at`).  An answer is kept for a draw while its object, the zones, the probe
 layers and the lights' slots are what it was worked out for.
 
-A zone's probe layers and the captures that fill them are :mod:`~OpenGLContext.passes.webgpuprobes`'.
+A zone's probe layers and the captures that fill them are :class:`ProbeLayers`'.
 """
 from __future__ import annotations
 
