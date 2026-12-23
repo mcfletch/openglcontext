@@ -9,6 +9,7 @@
 
 static const float PI = 3.14159265358979;
 #include "_brdf_terms.slang"
+#include "_cubes.slang"
 
 struct Params {
     // The columns of the turn: a direction d reads the environment at (dot(d, turn0), dot(d, turn1), dot(d, turn2)).
@@ -132,13 +133,17 @@ float4 irradiance_fragment(Screen input) : SV_Target {
     float3 up_across = ddx(up);
     float3 up_down = ddy(up);
     const float spacing = 0.025;
+    uint width, height, cubes;
+    env_cube.GetDimensions(width, height, cubes);
     for (float phi = 0.0; phi < 2.0 * PI; phi += spacing) {
         for (float theta = 0.0; theta < 0.5 * PI; theta += spacing) {
             float3 tangent = cos(phi) * right + sin(phi) * up;
             float3 sample_vector = cos(theta) * n + sin(theta) * tangent;
             float3 across = cos(theta) * n_across + sin(theta) * (cos(phi) * right_across + sin(phi) * up_across);
             float3 down = cos(theta) * n_down + sin(theta) * (cos(phi) * right_down + sin(phi) * up_down);
-            float3 texel = env_cube.SampleGrad(env_sampler, float4(turned(sample_vector), 0.0), turned(across), turned(down)).rgb;
+            float3 direction = turned(sample_vector);
+            float level = cube_level(direction, direction + turned(across), direction + turned(down), float(width));
+            float3 texel = env_cube.SampleLevel(env_sampler, float4(direction, 0.0), level).rgb;
             float3 radiance = min(texel * params.scale.rgb, float3(RADIANCE_CLAMP));
             irradiance += radiance * cos(theta) * sin(theta);
             samples += 1.0;
