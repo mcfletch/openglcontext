@@ -7,6 +7,8 @@ forest-demo capture/bench runs, not here.
 """
 import os
 import math
+import time
+
 import numpy as np
 import pytest
 from PIL import Image
@@ -15,6 +17,7 @@ from OpenGLContext.scenegraph.terrain import HeightField
 from OpenGLContext.scenegraph.vegetation import world_grid_scatter
 from OpenGLContext.scenegraph.vegetation.clumps import _decimate_ribbons
 from OpenGLContext.scenegraph.instancedgl import SHADER_DIR
+from OpenGLContext.loaders.tiles3d import vegetation as tiles_vegetation
 from OpenGLContext.loaders.tiles3d.vegetation import poisson_thin
 
 from ._terrain_host import SINGLE, Clock
@@ -196,6 +199,38 @@ def test_poisson_thin_variable_radius_uses_pair_sum():
     # same gap but radii 1.0 + 1.0 = 2.0 < 3.0 -> both kept
     keep2 = poisson_thin(pos, np.array([1.0, 1.0]))
     assert keep2.sum() == 2
+
+
+def _greedy(xz, radii, priority):
+    """The rule :func:`poisson_thin` states, one point at a time."""
+    keep = np.zeros(len(xz), bool)
+    for i in np.argsort(-priority):
+        apart = np.hypot(*(xz - xz[i]).T) >= radii + radii[i]
+        keep[i] = bool(apart[keep].all())
+    return keep
+
+
+@pytest.mark.parametrize('priority', ['random', 'a slope across the whole field'])
+@pytest.mark.parametrize('rounds', [0, 1, 32])
+def test_poisson_thin_keeps_what_the_greedy_rule_keeps(monkeypatch, priority, rounds):
+    monkeypatch.setattr(tiles_vegetation, '_ROUNDS', rounds)
+    rng = np.random.default_rng(4)
+    xz = rng.uniform(0, 80, (1500, 2))
+    radii = rng.uniform(0.3, 2.0, len(xz))
+    # A slope makes each point's fate wait on the one uphill of it, the longest chain a priority makes.
+    ranked = rng.random(len(xz)) if priority == 'random' else xz[:, 0] + 1e-6 * xz[:, 1]
+    assert np.array_equal(poisson_thin(xz, radii, ranked), _greedy(xz, radii, ranked))
+
+
+@pytest.mark.serial
+def test_poisson_thin_of_a_forest_takes_under_a_second():
+    pytest.importorskip('scipy.spatial')
+    rng = np.random.default_rng(5)
+    xz = rng.uniform(0, 2000, (400000, 2))
+    radii = rng.uniform(1.0, 3.0, len(xz))
+    started = time.perf_counter()
+    poisson_thin(xz, radii, rng.random(len(xz)))
+    assert time.perf_counter() - started < 1.0
 
 
 def test_poisson_thin_empty():

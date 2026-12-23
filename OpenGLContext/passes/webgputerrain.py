@@ -54,12 +54,10 @@ _SHADOW_DEPTH = DepthState(True, CompareFunction.LESS, shadowmath.SHADOW_POLYGON
 def _array_texture(device: Device, images: list[np.ndarray]) -> Texture:
     """The pictures as the layers of one array texture, each with its mip levels."""
     size = images[0].shape[0]
-    chains = [webgpuscene.mip_chain(image) for image in images]
+    levels = size.bit_length()
     made = device.create_texture(size, size, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
-                                 layers=len(images), mip_levels=len(chains[0]))
-    for layer, chain in enumerate(chains):
-        for level, texels in enumerate(chain):
-            made.write(texels, level=level, layer=layer)
+                                 layers=len(images), mip_levels=levels)
+    webgpunodes.write_pictures(device, made, images, levels)
     return made
 
 

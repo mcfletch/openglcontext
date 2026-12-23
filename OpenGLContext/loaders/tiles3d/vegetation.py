@@ -18,6 +18,39 @@ from OpenGLContext.scenegraph.transform import Transform
 from OpenGLContext.loaders.tiles3d.scatter import scatter_on_mesh, Scatter
 
 
+#: The passes :func:`_greedy_drop` makes over whole arrays before it finishes one point at a time.
+_ROUNDS = 32
+
+
+def _greedy_drop(keep: np.ndarray, order: np.ndarray, a: np.ndarray, b: np.ndarray) -> None:
+    """Clear ``keep`` for the points the greedy rule drops, taking them in ``order`` with ``a[i]`` and ``b[i]`` in conflict.
+
+    A point with no undecided conflict ahead of it in ``order`` is kept and drops the points it conflicts with, so each
+    pass decides every such point at once.  A scatter is decided in a few passes.  A priority that rises steadily across
+    the field leaves a chain as long as the field, and what is left after ``_ROUNDS`` passes is taken in order.
+    """
+    rank = np.empty(len(keep), np.intp)
+    rank[order] = np.arange(len(order))
+    swapped = rank[a] > rank[b]
+    ahead, behind = np.where(swapped, b, a), np.where(swapped, a, b)
+    undecided = np.ones(len(keep), bool)
+    for _ in range(_ROUNDS):
+        if not len(ahead):
+            return
+        chosen = undecided.copy()
+        chosen[behind] = False
+        dropped = behind[chosen[ahead]]
+        keep[dropped] = False
+        undecided[chosen] = False
+        undecided[dropped] = False
+        live = undecided[ahead] & undecided[behind]
+        ahead, behind = ahead[live], behind[live]
+    by_rank = np.argsort(rank[ahead], kind='stable')
+    for first, second in zip(ahead[by_rank].tolist(), behind[by_rank].tolist(), strict=True):
+        if keep[first]:
+            keep[second] = False
+
+
 def poisson_thin(
     positions: np.ndarray,
     radii: np.ndarray,
@@ -64,16 +97,7 @@ def poisson_thin(
             a, b = pairs[:, 0], pairs[:, 1]
             d = np.hypot(xz[a, 0] - xz[b, 0], xz[a, 1] - xz[b, 1])
             hit = d < (rad[a] + rad[b])
-            a, b = a[hit], b[hit]
-            adj: list[list[int]] = [[] for _ in range(n)]
-            for i, j in zip(a.tolist(), b.tolist(), strict=True):
-                adj[i].append(j)
-                adj[j].append(i)
-            for i in order:
-                if not keep[i]:
-                    continue
-                for j in adj[i]:
-                    keep[j] = False if keep[j] and j != i else keep[j]
+            _greedy_drop(keep, order, a[hit], b[hit])
         return keep
 
     # scipy-free fallback: a spatial hash on a cell = max conflict diameter, so all
