@@ -83,6 +83,7 @@ from OpenGLContext.passes import _flat
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes import webgpufog
 from OpenGLContext.passes import bloomkernel
+from OpenGLContext.scenegraph.movietexture import MovieTexture
 from OpenGLContext.scenegraph.skinstate import SKIN_STATE
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.backends.webgpu import pipelines
@@ -298,17 +299,22 @@ def picture_texture(device: Device, pictures: Sequence[np.ndarray], mips: bool, 
     levels = max(width, height).bit_length() if mips else 1
     made = device.create_texture(width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
                                  layers=layers, cube=cube, mip_levels=levels)
-    for layer, picture in enumerate(pictures):
-        if levels > 1 and not device.generates_mipmaps:
-            for level, data in enumerate(webgpuscene.mip_chain(picture)):
-                made.write(data, level=level, layer=layer)
-        else:
-            made.write(picture, layer=layer)
-    if levels > 1 and device.generates_mipmaps:
-        device.generate_mipmaps(made)
+    write_pictures(device, made, pictures, levels)
     if not layers and not cube:
         webgpurays.note_alpha(made, pictures[0], counted)
     return made
+
+
+def write_pictures(device: Device, texture: Texture, pictures: Sequence[np.ndarray], levels: int) -> None:
+    """Write ``pictures`` into the layers of ``texture``, and its ``levels`` mip levels from them (:func:`picture_texture`)."""
+    for layer, picture in enumerate(pictures):
+        if levels > 1 and not device.generates_mipmaps:
+            for level, data in enumerate(webgpuscene.mip_chain(picture)):
+                texture.write(data, level=level, layer=layer)
+        else:
+            texture.write(picture, layer=layer)
+    if levels > 1 and device.generates_mipmaps:
+        device.generate_mipmaps(texture)
 
 
 def color_format_of(texture: Texture) -> TextureFormat:
@@ -1787,6 +1793,8 @@ class WebGPUPass:
         self._crowd_used = 0
         #: Each posed geometry's box and the ``skin_version`` of the pose it holds.
         self._posed_boxes: 'weakref.WeakKeyDictionary[Any, tuple[int, np.ndarray]]' = weakref.WeakKeyDictionary()
+        #: Each movie's texture: the device, the picture's size, the number of the frame in it and its mip levels.
+        self._movies: 'weakref.WeakKeyDictionary[Any, tuple[Device, tuple[int, int], int, int, Texture]]' = weakref.WeakKeyDictionary()
         self._textures: 'weakref.WeakKeyDictionary[Any, tuple[tuple, bool, Texture]]' = (
             weakref.WeakKeyDictionary())
         #: The texture and sampler sets of lit draws, held for as long as a shape holds one.
@@ -6496,18 +6504,20 @@ class WebGPUPass:
             node = held.get(channel)
             if getattr(node, 'directional', False):
                 node = None      # only the GL pass's shader decodes a directional lightmap
-            picture = self.picture_of(device, node) if node else None
+            movie = isinstance(node, MovieTexture)
+            picture = self.movie_of(device, node, static) if movie else self.picture_of(device, node) if node else None
             if picture is not None:
                 texture, state, width = picture
                 found[channel] = _Map(texture, self.sampler_for(device, state), width)
-                static.pictures.append((node, getattr(node, 'image', None)))
+                if not movie:
+                    static.pictures.append((node, getattr(node, 'image', None)))
             elif isinstance(node, x3dnodes.RenderedTexture):
                 target = self.generated_target(device, node, static)
                 state = webgpuscene.sampler_state(node, target.size)
                 found[channel] = _Map(target.texture, self.sampler_for(device, self.depth_sampler(state) if target.depth_map else state))
             else:
                 found[channel] = None
-                if node:
+                if node and not movie:
                     # A picture that comes to a node that has none is found when the node's ``image`` is no longer what it was.
                     static.pictures.append((node, getattr(node, 'image', None)))
         return found
@@ -6570,11 +6580,13 @@ class WebGPUPass:
             node = layer.texture
             made = False
             if layer.kind == KIND_2D:
-                picture = self.picture_of(device, node)
+                movie = isinstance(node, MovieTexture)
+                picture = self.movie_of(device, node, static) if movie else self.picture_of(device, node)
                 if picture is not None:
                     textures[index], state, _width = picture
                     samplers[index] = self.sampler_for(device, state)
-                    static.pictures.append((node, getattr(node, 'image', None)))
+                    if not movie:
+                        static.pictures.append((node, getattr(node, 'image', None)))
                     made = True
                 elif isinstance(node, x3dnodes.RenderedTexture):
                     target = self.generated_target(device, node, static)
@@ -6947,6 +6959,39 @@ class WebGPUPass:
         cache.holder(node, _Picture(device, size, state.mips, texture), _PICTURE_KEY).depend(node, 'image')
         webgpuprepare.read(node)
         return texture, state, size[0]
+
+    def movie_of(self, device: Device, node: Any, static: _Static) -> Optional[tuple[Texture, webgpuscene.SamplerState, int]]:
+        """:meth:`picture_of` for a ``MovieTexture``.
+
+        ``static`` asks for the texture again each frame it is drawn, which is when a new frame is written into it, and is
+        made again when the texture is another one.
+        """
+        read = functools.partial(self.movie_texture, device, node)
+        texture = read()
+        static.sources.append((read, texture))
+        if texture is None:
+            return None
+        width = self._movies[node][1][0]
+        return texture, webgpuscene.sampler_state(node, self._movies[node][1]), width
+
+    def movie_texture(self, device: Device, node: Any) -> Optional[Texture]:
+        """The device texture holding ``node``'s movie at this moment; None where no frame of it is drawn."""
+        frame = node.hostFrame(self.context)
+        if frame is None:
+            return None
+        serial, pixels = frame
+        size = (pixels.shape[1], pixels.shape[0])
+        mips = webgpuscene.sampler_state(node, size).mips
+        levels = max(size).bit_length() if mips else 1
+        held = self._movies.get(node)
+        if held is None or held[0] is not device or held[1] != size or held[3] != levels:
+            texture = picture_texture(device, [pixels], mips)
+        else:
+            texture = held[4]
+            if held[2] != serial:
+                write_pictures(device, texture, [pixels], levels)
+        self._movies[node] = (device, size, serial, levels, texture)
+        return texture
 
     def texture_for(self, device: Device, node: Any, texels: np.ndarray, mips: bool = True,
                     digest: Optional[bytes] = None, counted: Optional[webgpurays.AlphaCounts] = None) -> Texture:

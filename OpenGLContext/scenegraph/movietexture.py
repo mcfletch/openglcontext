@@ -35,6 +35,7 @@ pyopengl-video decodes video and no audio, so a MovieTexture used as a
 """
 from __future__ import annotations
 
+import weakref
 from collections.abc import Sequence
 from typing import Any, Optional
 
@@ -47,7 +48,7 @@ from OpenGLContext.render.device import TextureKind
 from OpenGLContext.scenegraph.imagetexture import URLRead
 from OpenGLContext.scenegraph.sampler import sampler_of
 from OpenGLContext.scenegraph.x3druntime import EngineTimed, Polled
-from OpenGLContext.video import playback
+from OpenGLContext.video import hostframes, playback
 
 __all__ = ['MovieTexture', 'MovieURLField']
 
@@ -143,13 +144,16 @@ class MovieTexture(URLRead, Polled, EngineTimed, media.MovieTexture):
 
     # ------------------------------------------------------------- drawing
 
+    def _ready(self, context: Any) -> Any:
+        """The movie to draw in ``context``, which polls the node from now on; None before one is open"""
+        if context is not None and hasattr(context, 'getTimeManager'):
+            self.bind(context)
+        self.adoptMovie()
+        return self.movie()
+
     def cached(self, mode: Any = None) -> Any:
         """The texture showing the movie's frame in this context; None where none is drawn"""
-        found_context = getattr(mode, 'context', None)
-        if found_context is not None and hasattr(found_context, 'getTimeManager'):
-            self.bind(found_context)
-        self.adoptMovie()
-        movie = self.movie()
+        movie = self._ready(getattr(mode, 'context', None))
         if movie is None:
             return None
         entries = _PLAYBACKS.entries(self)
@@ -162,6 +166,22 @@ class MovieTexture(URLRead, Polled, EngineTimed, media.MovieTexture):
             shown = entries['movie'] = playback.Playback(
                 movie, sampler_of(self, tuple(movie.size)))
         return shown.texture(self.position())
+
+    def hostFrame(self, context: Any) -> Optional[tuple[int, Any]]:
+        """The number and pixels of the movie's frame, for a ``context`` with no GL; None where none is drawn
+
+        :class:`~OpenGLContext.video.hostframes.HostMovie` says what they are.
+        """
+        movie = self._ready(context)
+        if movie is None:
+            return None
+        held = self.__dict__.get('_host')
+        if held is None or held.movie is not movie:
+            if held is not None:
+                held.close()
+            held = self.__dict__['_host'] = hostframes.HostMovie(movie, sampler_of(self, tuple(movie.size)))
+            weakref.finalize(self, held.close)
+        return held.frame(self.position())
 
     def imageSize(self) -> Optional[tuple[int, int]]:
         """The movie's (width, height); None before it is open"""

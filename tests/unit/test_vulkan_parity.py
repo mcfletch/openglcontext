@@ -144,3 +144,23 @@ def test_a_turned_sky_is_reflected_turned():
     assert not errors and not more, (errors + more)[:5]
     difference = np.abs(drawn[..., :3].astype(int) - device[..., :3])
     assert difference.mean() < 1.5
+
+
+def test_a_movies_frames_are_drawn_as_they_change(monkeypatch):
+    from OpenGLContext.scenegraph.basenodes import Appearance, Box, Shape
+    from OpenGLContext.scenegraph.movietexture import MovieTexture
+    from OpenGLContext.testing.scenes import drawn_image, scene_context
+
+    shown = [1, np.zeros((8, 8, 4), np.uint8)]
+    shown[1][:] = (255, 0, 0, 255)
+    monkeypatch.setattr(MovieTexture, 'hostFrame', lambda self, context: (shown[0], shown[1]))
+    screen = Shape(geometry=Box(size=(4, 4, 0.1)), appearance=Appearance(texture=MovieTexture()))
+    with scene_context([screen], size=(32, 32), api='vulkan', software=True, ibl='off') as context:
+        for _ in range(3):
+            first = drawn_image(context)[16, 16, :3].astype(int)
+        shown[0], shown[1] = 2, np.zeros((8, 8, 4), np.uint8)
+        shown[1][:] = (0, 255, 0, 255)
+        for _ in range(2):
+            second = drawn_image(context)[16, 16, :3].astype(int)
+    assert first[0] > 100 > first[1], first
+    assert second[1] > 100 > second[0], second

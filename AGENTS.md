@@ -1030,8 +1030,11 @@ OpenGLContext/
 │   ├── codecs.py     # The codec names a recording takes; no GL
 │   ├── commandline.py  # The --record options a program offers and the
 │   │                 # request they make; no GL -- docs/recording.rst#recording-commandline
-│   └── playback.py   # A MovieTexture's movie decoded into one texture per
-│                     # context -- docs/x3d.rst#x3d-movies
+│   ├── playback.py   # A MovieTexture's movie decoded into one texture per
+│   │                 # context -- docs/x3d.rst#x3d-movies
+│   └── hostframes.py # The same for a WebGPU or Vulkan context: decoded in a
+│                     # private GL context on its own thread, read back to
+│                     # host memory -- docs/x3d.rst#x3d-movies
 ├── viewer/           # The embeddable viewer behind oglc-view -- docs/viewer.rst
 │   ├── walkroute.py  # A route file's eye positions walked by the camera, and
 │   │                 # where it faces -- no GL -- docs/viewer.rst#viewer-walk-route

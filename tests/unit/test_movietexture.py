@@ -27,7 +27,7 @@ from OpenGLContext.scenegraph.basenodes import (
     Appearance, Box, Material, MultiTexture, Shape, TextureProperties,
 )
 from OpenGLContext.scenegraph.movietexture import MovieTexture
-from OpenGLContext.video import playback
+from OpenGLContext.video import hostframes, playback
 
 COLOURS_MOVIE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                              'resources', 'colours.mp4')
@@ -62,6 +62,13 @@ def fresh_reports():
     playback.forget_reports()
     yield
     playback.forget_reports()
+
+
+@pytest.fixture(autouse=True)
+def no_decoding_context_is_left():
+    """The decoding thread holds an EGL display open for the process."""
+    yield
+    hostframes.shutdown()
 
 
 def loaded(**fields):
@@ -441,3 +448,25 @@ def test_under_glx_it_is_drawn_untextured_with_one_reason(tmp_path):
         pytest.skip(result.stdout.split('SKIP', 1)[1].strip())
     assert 'FIRST None' in result.stdout and 'SECOND None' in result.stdout
     assert result.stdout.count('not an EGL context') == 1, result.stdout
+
+
+@drawn_on_a_gpu
+@pytest.mark.parametrize('api', ['vulkan', 'webgpu'])
+def test_its_frames_are_drawn_where_there_is_no_gl_context(clock, api):
+    from OpenGLContext.testing.glcontext import api_unavailable
+    from OpenGLContext.testing.scenes import drawn_image, scene_context
+    if api_unavailable(api, software=False):
+        pytest.skip('no %s here' % api)
+    clock.now = 0.6
+    movie = loaded(url=[COLOURS_MOVIE], loop=True)
+    seen = []
+    with scene_context([screen(movie)], size=(32, 32), api=api) as context:
+        for now in (0.6, 1.1):
+            clock.now = now
+            for _ in range(3):
+                image = drawn_image(context)
+            seen.append(image[16, 16, :3].astype(float) / 255.0)
+    if movie.hostFrame(None) is None:
+        pytest.skip('no video decoder for a private GL context here')
+    assert_colour(seen[0], COLOURS[2])
+    assert_colour(seen[1], COLOURS[4])
