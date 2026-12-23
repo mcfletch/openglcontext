@@ -171,6 +171,51 @@ class TestPrecision:
         assert 'precision mediump float;' in dialect.translate(FRAGMENT)
 
 
+#: What ANGLE reports on a Direct3D 11 device: OpenGL ES 3.1 with texture buffers and clip distances by extension, and no
+#: cube map arrays.
+ANGLE = ('OpenGL ES 3.1', ('GL_EXT_texture_buffer', 'GL_EXT_clip_cull_distance'))
+
+
+class TestAFeatureThatIsAnExtension:
+    """Below ES 3.2 a type of an extension is a reserved word until the extension is asked for."""
+
+    @pytest.mark.parametrize('es', ['OpenGL ES 3.0', 'OpenGL ES 3.1'])
+    def test_no_precision_is_declared_for_a_type_the_source_has_no_extension_for(self, es):
+        out = ShaderDialect.for_device(device(es, ('GL_EXT_texture_buffer', 'GL_EXT_texture_cube_map_array'))).translate(FRAGMENT)
+        assert 'samplerBuffer' not in out
+        assert 'samplerCubeArray' not in out
+
+    @pytest.mark.parametrize('kind', ['samplerBuffer', 'isamplerBuffer', 'usamplerBuffer'])
+    def test_each_buffer_type_asks_for_the_extension_and_declares_its_precision(self, kind):
+        text = '#version 330 core\nuniform %s data;\n' % kind
+        out = ShaderDialect.for_device(device(*ANGLE)).translate(text)
+        assert '#extension GL_EXT_texture_buffer : require' in out
+        assert 'precision highp %s;' % kind in out
+
+    def test_a_type_named_only_in_a_comment_is_not_asked_for(self):
+        text = '#version 330 core\n// one samplerCubeArrayShadow\n/* or a\n   usamplerBuffer */\nuniform sampler2D tex;\n'
+        assert '#extension' not in ShaderDialect.for_device(device(*ANGLE)).translate(text)
+
+    def test_a_type_in_a_branch_a_define_of_0_leaves_out_is_not_asked_for(self):
+        text = ('#version 330 core\n#define ZONES 0\n#if ZONES\nuniform samplerCubeArray probes;\n#else\n'
+                'uniform samplerCube probes;\n#endif\n')
+        out = ShaderDialect.for_device(device(*ANGLE)).translate(text)
+        assert 'precision highp samplerCubeArray;' not in out
+
+    def test_a_type_in_a_branch_a_define_of_1_keeps_is_asked_for(self):
+        text = '#version 330 core\n#define ZONES 1\n#if ZONES\nuniform samplerCubeArray probes;\n#endif\n'
+        with pytest.raises(ShaderDialectError, match='cube_map_array'):
+            ShaderDialect.for_device(device(*ANGLE)).translate(text)
+
+    @pytest.mark.parametrize('name', ['pbr.vert', 'pbr.frag', 'shadow_depth.vert', 'shadow_depth.frag', 'vrml97_lighting.vert'])
+    def test_the_scene_shaders_have_a_form_without_cube_map_arrays(self, name):
+        from OpenGLContext.passes import shadersource
+
+        stage = 'vertex' if name.endswith('vert') else 'fragment'
+        out = ShaderDialect.for_device(device(*ANGLE)).translate(shadersource.preprocess_shader(name), stage=stage)
+        assert out.startswith('#version 310 es') or '#version 310 es' in out
+
+
 class TestExtensions:
     def with_extension(self, name):
         return FRAGMENT.replace('#define', '#extension %s : require\n#define' % name, 1)
@@ -413,3 +458,19 @@ class TestEveryShaderCompilesOnEs:
         GL.glCompileShader(shader)
         log = GL.glGetShaderInfoLog(shader)
         assert GL.glGetShaderiv(shader, GL.GL_COMPILE_STATUS), log
+
+    @pytest.mark.parametrize(('name', 'stage'), [
+        (name, stage) for name, stage in _shader_files()
+        if name in ('pbr.vert', 'pbr.frag', 'shadow_depth.vert', 'shadow_depth.frag', 'vrml97_lighting.vert',
+                    'vrml97_unlit.vert', 'vrml97_line.vert', 'vrml97_point.vert', 'vrml97_vertex_color.vert')])
+    def test_the_text_made_for_an_es_31_device_compiles(self, es_context, name, stage):
+        """The driver here is asked for ``#version 310 es``, in which an extension's type is reserved until it is asked for."""
+        from OpenGL import GL
+
+        from OpenGLContext.passes import shadersource
+
+        translated = ShaderDialect.for_device(device(*ANGLE)).translate(shadersource.preprocess_shader(name), stage=stage)
+        shader = GL.glCreateShader({'vertex': GL.GL_VERTEX_SHADER, 'fragment': GL.GL_FRAGMENT_SHADER}[stage])
+        GL.glShaderSource(shader, translated)
+        GL.glCompileShader(shader)
+        assert GL.glGetShaderiv(shader, GL.GL_COMPILE_STATUS), GL.glGetShaderInfoLog(shader)
