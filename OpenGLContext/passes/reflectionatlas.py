@@ -37,7 +37,7 @@ from OpenGLContext.passes.reflection import REFLECTION_UNIT, TileRect
 from OpenGLContext.passes.reflectiontiles import GUTTER
 from OpenGLContext.render import resources, targets
 from OpenGLContext.render.device import (
-    ColorOps, DepthOps, FilterMode, LoadOp, MipmapMode, Renderbuffer, SamplerDescription, TextureDescription,
+    ColorOps, DepthOps, FilterMode, LoadOp, MipmapMode, SamplerDescription, TextureDescription,
     TextureFormat, TextureKind, TextureTarget, TextureUsage, WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject
@@ -84,7 +84,7 @@ class ReflectionAtlas:
         self.size: tuple[int, int] = (0, 0)
         self.target: Optional[RenderTarget] = None
         self.texture: Optional[TextureObject] = None
-        self.depth: Optional[Renderbuffer] = None
+        self.depth: Optional[TextureObject] = None
         #: Whether the blurred levels hold what level 0 holds.
         self.mipmapped = False
         #: The copy of the last frame's reflections, and its target.
@@ -107,7 +107,9 @@ class ReflectionAtlas:
                 self.texture.set_sampling(SamplerDescription(
                     FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR,
                     WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE, mip_levels=LEVELS))
-            self.depth = targets.create_renderbuffer(width, height, TextureFormat.DEPTH24)
+                # A texture rather than a renderbuffer: OpenGL ES reads depth back only from a texture.
+                self.depth = resources.create_texture(TextureDescription(
+                    width, height, TextureFormat.DEPTH24, TextureUsage.RENDER | TextureUsage.SAMPLED))
             self.target = targets.create_target(
                 [TextureTarget(self.texture)], TextureTarget(self.depth), 'reflection atlas')
             self.target.check()

@@ -43,7 +43,7 @@ import numpy as np
 
 from OpenGLContext.render import resources, targets
 from OpenGLContext.render.device import (
-    ColorOps, DepthOps, FilterMode, MipmapMode, Renderbuffer, SamplerDescription, TextureDescription,
+    ColorOps, DepthOps, FilterMode, MipmapMode, SamplerDescription, TextureDescription,
     TextureFormat, TextureTarget, TextureUsage, WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject
@@ -291,7 +291,7 @@ class CaptureTarget:
         self.size = int(size)
         self.cube: Optional[TextureObject] = None
         self._target: Optional[RenderTarget] = None
-        self._depth: Optional[Renderbuffer] = None
+        self._depth: Optional[TextureObject] = None
         self._pass: Optional[RenderPass] = None
 
     def _ensure(self) -> None:
@@ -306,7 +306,8 @@ class CaptureTarget:
             FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR,
             WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
         cube.unbind()
-        self._depth = targets.create_renderbuffer(size, size, TextureFormat.DEPTH24)
+        # A texture rather than a renderbuffer: OpenGL ES reads depth back only from a texture.
+        self._depth = resources.create_texture(TextureDescription(size, size, TextureFormat.DEPTH24, TextureUsage.RENDER | TextureUsage.SAMPLED))
         self.cube = cube
         self._target = targets.create_target([TextureTarget(cube, 0, 0)], TextureTarget(self._depth), 'zone capture')
 

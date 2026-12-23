@@ -212,12 +212,12 @@ def test_an_atlas_the_driver_refuses_gives_back_what_it_made(monkeypatch):
         return texture
 
     def refused(*_args):
-        raise gl.GLError(gl.GL_OUT_OF_MEMORY, 'glRenderbufferStorage')
+        raise gl.GLError(gl.GL_OUT_OF_MEMORY, 'glCheckFramebufferStatus')
 
     monkeypatch.setattr(reflectionatlas.resources, 'create_texture', remembered)
-    monkeypatch.setattr(render_backend.current_gl().resource_kit.api, 'glRenderbufferStorage', refused)
+    monkeypatch.setattr(reflectionatlas.targets, 'create_target', refused)
     atlas = ReflectionAtlas()
     with pytest.raises(gl.GLError):
         atlas.ensure_size(64, 64)
     assert (atlas.texture, atlas.depth, atlas.target) == (None, None, None)
-    assert made and not gl.glIsTexture(made[0])
+    assert len(made) == 2 and not any(gl.glIsTexture(name) for name in made)
