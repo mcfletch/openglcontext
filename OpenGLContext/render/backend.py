@@ -62,6 +62,9 @@ class Backend(Protocol):
     def release_current_context(self) -> bool:
         """Make no context current on the calling thread; True where one was."""
 
+    def end_queries(self) -> None:
+        """End the queries running in the current context, which is about to be destroyed."""
+
     def forget_context(self, handle: Hashable) -> None:
         """Drop what the API holds for the context ``handle``, which is being destroyed."""
 
