@@ -118,7 +118,7 @@ LIGHT_BYTES = 6 * 16
 _ROW = LIGHT_BYTES // 4
 #: The projection, the fill and display vectors, where the view's lights are in the light buffer (``light_info``), the projectors,
 #: the view's rectangle and the weather: ``Frame``.
-FRAME_BYTES = 64 + 5 * 16 + 64 + 16 + 16 + webgpulayers.PROJECTOR_BYTES + 3 * 16 + webgpuweather.WEATHER_BYTES
+FRAME_BYTES = 64 + 5 * 16 + 64 + 16 + 16 + webgpulayers.PROJECTOR_BYTES + 3 * 16 + webgpuweather.WEATHER_BYTES + 3 * 16
 #: Where ``Frame.light_info`` starts: after the projection, the five vectors, the matrix and the ``x3d`` vector.
 LIGHT_INFO_OFFSET = 64 + 5 * 16 + 64 + 16
 #: ``light_info.y`` of a view whose pixels read every light of its list in turn, with no tile lists.
@@ -1000,7 +1000,8 @@ def pack_frame(clip: Any, lights: Sized, ambient: Sequence[float],
                hdr: bool = False, x3d: Sequence[float] = (0.0, 0.0, 0.0, 0.0),
                projectors: bytes = webgpulayers.NO_PROJECTORS, view: Sequence[float] = (0.0, 0.0, 0.0, 0.0),
                target: Sequence[float] = (0.0, 0.0), fill: Sequence[float] = (0.0, 0.0, 0.0, 0.0),
-               lod_bias: float = 0.0, more_lights: int = 0, weather: bytes = bytes(webgpuweather.WEATHER_BYTES)) -> bytes:
+               lod_bias: float = 0.0, more_lights: int = 0, weather: bytes = bytes(webgpuweather.WEATHER_BYTES),
+               environment_turn: Any = None) -> bytes:
     """The frame's ``Frame`` block: projection, fill light, display settings, fog, the weather and the count of ``lights``, records or rows of the light buffer.
 
     ``document`` says the scene is drawn by X3D's rules, which tone-maps what a
@@ -1017,7 +1018,8 @@ def pack_frame(clip: Any, lights: Sized, ambient: Sequence[float],
     ``(x, y, width, height)`` from its top left, and ``target`` the target's size, which a transmissive draw and the scatter buffer
     are read by; a ``view`` of zeros is the whole target.  ``fill`` is the colour the view is cleared to.  ``lod_bias`` is added to the
     mip level the material's maps are read at.  ``more_lights`` is how many lights the light buffer holds after ``lights``.
-    ``weather`` is :func:`~OpenGLContext.passes.webgpuweather.frame_block`'s answer.
+    ``weather`` is :func:`~OpenGLContext.passes.webgpuweather.frame_block`'s answer.  ``environment_turn`` is the 3x3 turn (row
+    vectors) from a world direction to the direction the environment is read in; None is none.
     """
     mode, density, colour = fog if fog is not None else (0, 0.0, (0.0, 0.0, 0.0))
     head = np.array([
@@ -1033,6 +1035,8 @@ def pack_frame(clip: Any, lights: Sized, ambient: Sequence[float],
     area = frame_area(view, target)
     block = matrix_bytes(clip) + head + light_info + projectors + np.array(
         [area, (float(target[0]), float(target[1]), float(lod_bias), 0.0), tuple(float(v) for v in fill)], dtype=np.float32).tobytes() + weather
+    turn = np.eye(3) if environment_turn is None else np.asarray(environment_turn, dtype=np.float64)
+    block += np.column_stack([turn, np.zeros(3)]).astype(np.float32).tobytes()
     assert len(block) == FRAME_BYTES
     return block
 

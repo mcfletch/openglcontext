@@ -1096,9 +1096,9 @@ every background.
 A background inside a rotating ``Transform`` is drawn turned, and the
 environment it supplies turns with it: the GL pass sets the shader's
 ``envTurn`` to the inverse of the rotation of the background's path, and the
-scene's probe is read through it (zone probes are not). A move of the
-``Transform`` costs no re-filtering of the environment. The WebGPU pass reads
-the environment unturned.
+scene's probe is read through it (zone probes are not). The WebGPU and Vulkan
+pass does the same with the ``environment_turn`` of its frame block. A move of
+the ``Transform`` costs no re-filtering of the environment on either.
 
 A zone changes the environment lighting inside a region: a room can be lit
 at a fraction of the sky's strength, or by a probe captured inside it, so a
