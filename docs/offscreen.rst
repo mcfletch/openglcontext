@@ -25,6 +25,7 @@ the :doc:`event model <eventmodel>` all work as they do in a window:
    from OpenGLContext.context import Context
 
    class Offscreen(Context):
+       api = 'gl'                          # Render() calls OpenGL itself
        windowSystemName = 'offscreen'      # EGL on Linux, WGL on Windows
 
        def Render(self, mode=None):

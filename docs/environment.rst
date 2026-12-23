@@ -86,7 +86,7 @@ Choosing the renderer
        :doc:`Core-profile rendering <renderpasses>`.
    * - ``OPENGLCONTEXT_API``
      - a registered API: ``gl``, ``gles``, ``webgpu``, ``vulkan``, or one a package registers
-     - ``gl``
+     - ``vulkan`` on Windows and Linux, else ``gl`` (:ref:`rendering-apis-default`)
      - The graphics API a definition's ``api`` field names where it names none.
        Either case is accepted, the variable is read once, and a value that names no
        registered API is logged once and ignored.

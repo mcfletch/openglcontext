@@ -194,6 +194,8 @@ def _find_parthenon():
 
 
 def main():
+    # the pictures the documentation commits are desktop GL's; the captures inherit this
+    os.environ.setdefault('OPENGLCONTEXT_API', 'gl')
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--gltf-only', action='store_true',

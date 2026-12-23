@@ -51,7 +51,7 @@ def version_for_profile(profile: str) -> tuple[int, int]:
 
 
 def _get_default_api() -> str:
-    """The graphics API a definition asks for: ``OPENGLCONTEXT_API``, else ``'gl'``.
+    """The graphics API a definition asks for: ``OPENGLCONTEXT_API``, else ``'vulkan'`` on Windows and Linux and ``'gl'`` elsewhere.
 
     One of :func:`~OpenGLContext.render.api.names`; see
     :func:`~OpenGLContext.render.api.default_api`, the one reader of the variable.
@@ -271,9 +271,11 @@ class ContextDefinition( node.Node ):
     profile = field.newField( "profile", "SFString", 1, _get_default_profile )
     # The graphics API the context is made for, by the name it is registered
     # under: 'gl' (desktop OpenGL), 'gles' (OpenGL ES 3, shader path only),
-    # 'webgpu', or one a package registers. env: OPENGLCONTEXT_API. See
+    # 'webgpu', 'vulkan', or one a package registers. env: OPENGLCONTEXT_API.
+    # Unset, it reads as the platform's default, and a context may replace that
+    # with 'gl'; a read stores nothing, so an assigned value is told apart. See
     # OpenGLContext.render.api and OpenGLContext.renderapi.contexts.
-    api = field.newField( "api", "SFString", 1, _get_default_api )
+    api = field.newField( "api", _UnstoredString, 1, _get_default_api )
     # The APIs to try, in order, where `api` cannot run on this machine: a
     # context prefers `api` and accepts these. Empty requires `api`. See
     # OpenGLContext.render.device.APIUnavailable.

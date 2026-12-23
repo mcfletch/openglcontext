@@ -16,6 +16,7 @@ from OpenGL import EGL
 from OpenGLContext import plugins, renderoptions
 from OpenGLContext.context import Context
 from OpenGLContext.contextdefinition import ContextDefinition
+from OpenGLContext.render import api as render_api
 from OpenGLContext.renderapi import contexts
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.windowsystem import WindowSystemUnavailable
@@ -41,10 +42,10 @@ class TestVersionsToTry:
 
 
 class TestTheDefinitionField:
-    def test_the_api_is_desktop_gl_unless_asked(self, monkeypatch):
+    def test_the_api_is_the_platforms_default_unless_asked(self, monkeypatch):
         monkeypatch.delenv('OPENGLCONTEXT_API', raising=False)
         renderoptions.reset_env_cache()
-        assert ContextDefinition().api == 'gl'
+        assert ContextDefinition().api == render_api.platform_default()
 
     def test_the_environment_names_the_default(self, monkeypatch):
         monkeypatch.setenv('OPENGLCONTEXT_API', 'gles')

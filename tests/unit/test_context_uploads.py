@@ -8,6 +8,9 @@ import threading
 
 import pytest
 
+# desktop GL is what this module reads and counts
+pytestmark = pytest.mark.usefixtures('desktop_gl')
+
 pytest.importorskip('OpenGL.EGL', exc_type=ImportError)
 
 from OpenGL.EGL.devices import devices

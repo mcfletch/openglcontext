@@ -145,6 +145,7 @@ lightmaps.
    from OpenGLContext.passes.lightmapcapture import bake_lightmaps
 
    class Baker(Context):
+       api = 'gl'                            # baking draws with the OpenGL pass
        windowSystemName = 'offscreen'
        renderer = 'pbr'
        def OnInit(self):

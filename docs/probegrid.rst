@@ -131,6 +131,7 @@ coefficients and a visibility tile, and writes the result into the node:
    from OpenGLContext.passes.probegridbake import bake_probe_grid
 
    class Baker(Context):
+       api = 'gl'                            # baking draws with the OpenGL pass
        windowSystemName = 'offscreen'
        renderer = 'pbr'
        def OnInit(self):

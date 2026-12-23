@@ -14,6 +14,7 @@ or wherever it keeps them.
 in, and when it moves on. ::
 
     class Baker(Context):
+        api = 'gl'
         windowSystemName = 'offscreen'        # a pbuffer: EGL, or WGL on Windows
         renderer = 'pbr'                      # the pass that captures zones
         def OnInit(self):
@@ -155,6 +156,7 @@ def bake_zone_lights(context: Any, frames_per_zone: int = FRAMES_PER_ZONE,
     """
     from OpenGLContext.passes import renderpass
 
+    renderpass.require_gl(context)
     context.OnDraw(force=1)
     flat = renderpass.current_pass()
     if flat is None:

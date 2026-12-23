@@ -207,7 +207,7 @@ def provenance(renderer: Callable[[], dict[str, str]] = gl_renderer) -> dict[str
 
 
 def capture_environment(backend: str = 'glfw', **settings: str) -> dict[str, str]:
-    """A drawing process's environment: a clean one, hidden, in the core
+    """A drawing process's environment: a clean one, hidden, desktop GL in the core
     profile on `backend`, with three shadow cascades, the prefiltered
     environment probe, refracting transmission and no frame counter, and
     `settings` over that
@@ -218,7 +218,8 @@ def capture_environment(backend: str = 'glfw', **settings: str) -> dict[str, str
     different picture on each.
     """
     pinned = dict(
-        OPENGLCONTEXT_HIDDEN='1', OPENGLCONTEXT_NO_VSYNC='1',
+        # The baselines these renders are compared with are desktop GL's.
+        OPENGLCONTEXT_API='gl', OPENGLCONTEXT_HIDDEN='1', OPENGLCONTEXT_NO_VSYNC='1',
         OPENGLCONTEXT_PROFILE='core', OPENGLCONTEXT_BACKEND=backend,
         OPENGLCONTEXT_SHADOW_CASCADES='3', OPENGLCONTEXT_DISABLE_FPS_DISPLAY='1',
         OPENGLCONTEXT_IBL='full', OPENGLCONTEXT_TRANSMISSION='full')

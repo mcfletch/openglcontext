@@ -154,6 +154,7 @@ class TestTheRenderPassIsHeldPerContext:
         assert self._pass_for(first, current, scene) is a
 
 
+@pytest.mark.usefixtures('desktop_gl')
 class TestClosingAWindowLetsGoOfItsOwnContext:
     """A key is only unique among *live* contexts, so a cache entry that
     outlives its window is reachable by the next window the driver hands the

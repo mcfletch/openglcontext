@@ -5,10 +5,11 @@ Vulkan
 
 .. rst-class:: introduction
 
-A context made with ``api='vulkan'`` draws on a Vulkan 1.3 device through
+Vulkan is the default graphics API on Windows and Linux
+(:ref:`rendering-apis-default`). A Vulkan context draws on a Vulkan 1.3 device through
 :py:mod:`OpenGL.vk`. It draws its scene with the same raster pass and the same
 shaders as ``api='webgpu'``, or by ray tracing where ``rayTracing`` is on. It
-renders offscreen, with the finished frame read back, or into a GLFW window.
+renders offscreen, with the finished frame read back, or into a window.
 
 The measurements on this page and in the rendering guide are taken on the scenes of the separate project
 ``openglcontext-raytrace-demo``: ``oglc-showcase`` (a petrol station at dusk), ``oglc-bridge`` (a street and canal under a
@@ -16,7 +17,9 @@ highway) and ``oglc-garden`` (a park).
 
 The :doc:`Vulkan tutorials <tutorials/vulkan/index>` call the Vulkan API directly: a device,
 compute, a triangle and a window with a swapchain. Any of the engine's tutorials draws with
-Vulkan when ``OPENGLCONTEXT_API=vulkan`` is set.
+Vulkan unless ``OPENGLCONTEXT_API`` names another API or the tutorial declares ``api = 'gl'``.
+
+.. _vulkan-requirements:
 
 Requirements
 ------------

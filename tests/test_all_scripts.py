@@ -15,7 +15,8 @@ Scripts are categorized by their requirements:
 - GLUT-specific: Requires GLUT/freeglut
 - General: Should work on any platform with OpenGL
 
-The suite draws with the API ``OPENGLCONTEXT_API`` names, and skips under it
+The suite draws with the API ``OPENGLCONTEXT_API`` names (``gl``, the API of the
+reference images, where it names none), and skips under it
 the scripts that cannot run there (:mod:`OpenGLContext.testing.scriptapi`).
 Where the variable is unset, a script that declares its API runs on it, and any
 other on the default.
@@ -326,6 +327,8 @@ def _subprocess_env(auto_exit_frames: int = AUTO_EXIT_FRAMES) -> dict:
     entry point undefined.
     """
     env = gl_subprocess_env()
+    # The reference images are desktop GL's, whatever the engine's default is.
+    env.setdefault('OPENGLCONTEXT_API', 'gl')
     # Enable auto-exit so interactive scripts will terminate
     env['OPENGLCONTEXT_AUTO_EXIT_FRAMES'] = str(auto_exit_frames)
     # Disable FPS display for clean screenshots
@@ -845,7 +848,7 @@ def should_skip_script(script_path: Path) -> Optional[str]:
         return "obsolete demo: %s" % OBSOLETE_SCRIPTS[script_name]
 
     reason = script_api_reason(
-        script_path, render_api.default_api(), named=bool(render_api.environment_api()))
+        script_path, render_api.environment_api() or 'gl', named=bool(render_api.environment_api()))
     if reason:
         return reason
 

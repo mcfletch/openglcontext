@@ -74,7 +74,7 @@ class TestAContext:
         require(api)
         with scene_context([], api=api):
             assert render_backend.current().api == api
-        assert render_backend.current().api == render_backend.default_api()
+        assert render_backend.current().api == (render_api.environment_api() or 'gl')
 
 
 class TestAnEglPbuffer:
@@ -88,4 +88,4 @@ class TestAnEglPbuffer:
             assert pbuffer.api == api
             assert render_backend.current() is backends.for_api(api)
             assert RenderCapabilities.detect().api == api
-        assert render_backend.current().api == render_backend.default_api()
+        assert render_backend.current().api == (render_api.environment_api() or 'gl')

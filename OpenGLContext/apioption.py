@@ -13,7 +13,8 @@ definition it opens the window with::
 
 ``--api gl`` is desktop OpenGL, ``--api gles`` is OpenGL ES 3 and ``--api webgpu``
 is WebGPU through wgpu (``pip install OpenGLContext[webgpu]``). Without the option
-the API is ``OPENGLCONTEXT_API``, and desktop OpenGL where that is unset.
+the API is ``OPENGLCONTEXT_API``, and where that is unset the platform's default
+(:func:`~OpenGLContext.render.api.platform_default`).
 """
 from __future__ import annotations
 
@@ -39,7 +40,8 @@ def add_api_argument(parser: argparse.ArgumentParser) -> None:
         '--api', choices=choices, metavar='{%s}' % ','.join(choices),
         help='the graphics API to draw with: gl (desktop OpenGL), gles (OpenGL ES 3), '
              'webgpu (WebGPU through wgpu, installed with pip install '
-             'OpenGLContext[webgpu]) or a registered one. Default: $OPENGLCONTEXT_API, else gl')
+             'OpenGLContext[webgpu]) or a registered one. Default: $OPENGLCONTEXT_API, else vulkan on Windows and Linux '
+             '(gl where Vulkan is unusable) and gl elsewhere')
 
 
 def _named(api: Optional[str]) -> Optional[str]:

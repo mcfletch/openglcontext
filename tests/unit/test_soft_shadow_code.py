@@ -8,6 +8,9 @@ from OpenGLContext.testing.scenes import drawn_image, scene_context
 
 from tests.unit.test_lazy_shadows import _scene
 
+# desktop GL is what this module reads and counts
+pytestmark = pytest.mark.usefixtures('desktop_gl')
+
 
 class TestTheProgramHoldsTheCodeOnRequest:
     def test_a_program_asked_for_soft_shadows_has_the_code_and_one_asked_to_stop_does_not(self):

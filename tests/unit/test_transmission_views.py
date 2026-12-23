@@ -26,6 +26,9 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.stillframe import check_still_frame
 from tests.unit.glrender import base_env, frames_of
 
+# desktop GL is what this module reads and counts
+pytestmark = pytest.mark.usefixtures('desktop_gl')
+
 WIDTH, HEIGHT = 200, 100
 RED = (1.0, 0.0, 0.0)
 GREEN = (0.0, 1.0, 0.0)

@@ -65,7 +65,7 @@ class TestOneReader:
 
     def test_apply_api_reaches_every_reader(self, api_variable):
         api_variable(None)
-        assert ContextDefinition().api == 'gl'
+        assert ContextDefinition().api == render_api.platform_default()
         apioption.apply_api('gles')
         assert ContextDefinition().api == 'gles'
         assert render_backend.current().api == 'gles'
@@ -86,7 +86,7 @@ class TestAValueThatNamesNoApi:
     def test_it_is_a_warning_naming_the_variable_and_the_apis(self, api_variable, caplog):
         api_variable('metal')
         with caplog.at_level(logging.WARNING, logger=LOG):
-            assert render_api.default_api() == 'gl'
+            assert render_api.default_api() == render_api.platform_default()
         assert len(caplog.records) == 1
         text = caplog.records[0].getMessage()
         assert 'OPENGLCONTEXT_API' in text and "'metal'" in text
@@ -121,7 +121,7 @@ class TestAValueThatNamesNoApi:
     def test_blank_is_unset(self, api_variable, caplog):
         api_variable('  ')
         with caplog.at_level(logging.WARNING, logger=LOG):
-            assert render_api.default_api() == 'gl'
+            assert render_api.default_api() == render_api.platform_default()
             assert render_api.environment_api() == ''
         assert not caplog.records
 
