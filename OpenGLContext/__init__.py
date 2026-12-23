@@ -508,5 +508,6 @@ Node( 'SpecularGlossinessMaterial', 'OpenGLContext.scenegraph.specularglossiness
 Node( 'BlendMode', 'OpenGLContext.scenegraph.rendermodes.BlendMode' )
 Node( 'DepthMode', 'OpenGLContext.scenegraph.rendermodes.DepthMode' )
 Node( 'InstancedShape', 'OpenGLContext.scenegraph.instancedshape.InstancedShape' )
+Node( 'InstancedLOD', 'OpenGLContext.scenegraph.instancedshape.InstancedLOD' )
 Node( 'ImageTextureAtlas', 'OpenGLContext.scenegraph.texture3d.ImageTextureAtlas' )
 Node( 'FogCoordinate', 'OpenGLContext.scenegraph.fogcoordinate.FogCoordinate' )

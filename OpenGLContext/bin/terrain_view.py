@@ -4,9 +4,11 @@
 Bakes (or loads) a terrain tileset and lets you walk it first-person with gravity +
 collision, or free-fly. The terrain streams with frustum-culled level-of-detail;
 the ground, the trunks and the rocks are bodies in the context's physics world, so
-you walk on what you see and a body added to the context lands on it. Vegetation
-(distance-LOD conifers) is scattered on grass elevations and a translucent water
-surface fills the valleys.
+you walk on what you see and a body added to the context lands on it. Fir and Noel
+pine are scattered on grass elevations, drawn as meshes near the camera and as cards
+beyond, and a translucent water surface fills the valleys. The trees come from a
+content pack (CC-BY 4.0, see ``docs/vegetation.rst``), which the viewer offers to
+download on a first run; declined, it runs without them.
 
 Sources:
   * (default)            a procedural world — rolling hills, a river canyon, a lake,
@@ -43,7 +45,6 @@ from OpenGLContext.scenegraph.scenegraph import SceneGraph as sceneGraph
 from OpenGLContext.scenegraph.light import DirectionalLight
 from OpenGLContext.scenegraph.background import Background
 from OpenGLContext.scenegraph.shape import Shape
-from OpenGLContext.scenegraph.quadrics import Cone
 from OpenGLContext.scenegraph.box import Box
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.material import Material
@@ -59,6 +60,8 @@ from OpenGLContext.loaders.tiles3d.vegetation import (
 )
 from OpenGLContext.loaders.tiles3d import foliage
 from OpenGLContext.loaders import cc0
+from OpenGLContext.contentpacks import application
+from OpenGLContext.scenegraph.vegetation import TreeSpecies, VegetationField, treeart
 from OpenGLContext.loaders.tiles3d.frustum import view_projection
 
 if TYPE_CHECKING:
@@ -88,6 +91,33 @@ def _slice_scatter(s: "Scatter", i: int, n: int) -> "Scatter":
     """Every n-th placement, so a scatter can be split across several prototypes."""
     from OpenGLContext.loaders.tiles3d.scatter import Scatter
     return Scatter(s.positions[i::n], s.yaws[i::n], s.scales[i::n])
+
+
+#: A tree of scale 1.0, in metres.
+TREE_HEIGHT = 10.0
+
+#: How far real tree geometry reaches, and how far the cards do, in metres.
+TREE_NEAR = 60.0
+TREE_FAR = 260.0
+
+#: The radius about the spawn kept clear of trees, in metres: wider than the
+#: largest crown.
+SPAWN_CLEARING = 14.0
+
+
+def forest_table(trees: "Scatter", species: int) -> tuple[np.ndarray, ...]:
+    """``(positions, yaws, heights, species_id)`` for a scatter of trees,
+    dealt round-robin over ``species`` kinds."""
+    heights = (np.asarray(trees.scales) * TREE_HEIGHT).astype('f4')
+    return (np.asarray(trees.positions), np.asarray(trees.yaws), heights,
+            np.arange(len(trees.positions)) % species)
+
+
+def make_forest(species: list[TreeSpecies], trees: "Scatter") -> VegetationField:
+    """The viewer's trees as one field: meshes near, cards beyond."""
+    positions, yaws, heights, kinds = forest_table(trees, len(species))
+    return VegetationField(positions, yaws, heights, species, species_id=kinds,
+                           near_radius=TREE_NEAR, far_radius=TREE_FAR)
 
 
 def _resolve_world(cfg: argparse.Namespace) -> tuple[str, "P.HeightFn | None"]:
@@ -223,6 +253,10 @@ class TerrainViewer(_ContextBase):
     :func:`terrain_context` puts beneath it."""
 
     config: Any = None
+    #: The tree species the forest is drawn from, or None for a world without trees.
+    tree_species: "list[TreeSpecies] | None" = None
+    #: The field drawing those trees, made at the first scatter.
+    _forest: Any = None
     # Members supplied by the interactive runtime base (event + navigation mixins)
     # that the minimal type-check-time ``Context`` alias does not expose.
     addEventHandler: Any
@@ -289,14 +323,8 @@ class TerrainViewer(_ContextBase):
                                 (dirt, self._rock_maps or dirt, needle)
                                 if m.get("color")])
 
-        # Textured, alpha-cut foliage. Grass and flowers don't cast shadows (the big
-        # cost); trees and rocks do.
-        self._tree_proto = foliage.conifer(height=10.0, bark_path=bark)
-        # Distant trees: a cheap 3D dark cone (reads as a conifer from any angle; flat
-        # billboards look like green chevrons at mid-distance).
-        self._tree_far = Shape(geometry=Cone(bottomRadius=2.4, height=9.0),
-                               appearance=Appearance(material=Material(
-                                   diffuseColor=(0.07, 0.26, 0.10))))
+        # Grass and flowers don't cast shadows (the big cost); the near trees and
+        # the rocks do.
         self._grass_near = foliage.no_shadow(
             foliage.grass_card(width=1.1, height=1.0, seed=3, planes=2))
         self._grass_far = foliage.no_shadow(
@@ -317,12 +345,11 @@ class TerrainViewer(_ContextBase):
             & (foliage.slope01(cast("P.HeightFn", self.height_fn), p[:, 0], p[:, 2])
                < 0.42)
             & (np.hypot(p[:, 0] - self._spawn_xz[0],
-                        p[:, 2] - self._spawn_xz[1]) > 6.0))
+                        p[:, 2] - self._spawn_xz[1]) > SPAWN_CLEARING))
         self._ground_node: Any = None
         self._ground_center: Any = None
         self._detail_node: Any = None
         self._detail_center: Any = None
-        self._trees_node: Any = None
         self._grass_node: Any = None
         self._trees_center: Any = None
         self._grass_center: Any = None
@@ -444,15 +471,18 @@ class TerrainViewer(_ContextBase):
         d = self.config.density
         hf = cast("P.HeightFn", self.height_fn)
         c = (float(center[0]), 0.0, float(center[2]))
-        # A dense forest: full-mesh conifers close in, cheap billboards beyond.
-        trees = scatter_disc(c, 240.0, 0.03 * d, seed=101, height_fn=hf,
+        if self.tree_species is None:
+            self._trees_center = np.array([c[0], c[2]])
+            return
+        trees = scatter_disc(c, TREE_FAR, 0.03 * d, seed=101, height_fn=hf,
                              keep=self._tree_keep, scale_range=(0.7, 1.8),
                              water_level=P.WATER_LEVEL)
-        near, far = partition_by_distance(trees, c, 75.0)
-        node = Group(children=[group_from_scatter(near, self._tree_proto),
-                               group_from_scatter(far, self._tree_far)])
-        self._swap_child(self._trees_node, node)
-        self._trees_node = node
+        if self._forest is None:
+            self._forest = make_forest(self.tree_species, trees)
+            self._swap_child(None, self._forest)
+        else:
+            self._forest.replant(*forest_table(trees, len(self.tree_species)))
+        self._forest.update(center, view=self._view_projection(center))
         self._trees_center = np.array([c[0], c[2]])
         self._tree_pos = trees.positions[:, [0, 2]].astype("d")
 
@@ -533,6 +563,8 @@ class TerrainViewer(_ContextBase):
             self._refresh_trees(eye)
         if np.linalg.norm(here - self._ground_center) > 70.0:
             self._refresh_ground(eye)
+        if self._forest is not None:
+            self._forest.update(eye, view=self._view_projection(eye))
 
     def _view_projection(self, eye: Sequence[float]) -> np.ndarray:
         yaw = self.avatar.yaw if getattr(self, "avatar", None) else 0.6
@@ -641,7 +673,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--density", type=float, default=1.0,
                    help="vegetation density multiplier (lower = faster, default 1.0)")
     p.add_argument("--no-vegetation", action="store_true", dest="no_vegetation",
-                   help="skip trees")
+                   help="skip trees, grass and ground detail")
+    p.add_argument("--yes", action="store_true",
+                   help="download a missing content pack without asking")
     p.add_argument("--fly", action="store_true",
                    help="start in free-fly instead of walk mode")
     p.add_argument("--size", default=None, help="window size, e.g. 1280x720")
@@ -679,8 +713,16 @@ def main(argv: list[str] | None = None) -> Any:
     for name, value in TERRAIN_DEFAULTS.items():
         renderoptions.default_env(name, value)
     apioption.apply_api(args.api)
+    species = None
+    wants_trees = not args.no_vegetation and not (
+        args.source and args.source.endswith(".json"))
+    if wants_trees:
+        # On the console, before there is a window to hold up.
+        species = treeart.offer_conifers(
+            application.ask_on_console(assume_yes=args.yes))
     context = terrain_context()
     context.config = args
+    context.tree_species = species
     window = apioption.definition_fields(args.api)
     if args.size:
         w, h = (int(v) for v in args.size.lower().split("x"))

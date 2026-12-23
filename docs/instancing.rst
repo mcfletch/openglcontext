@@ -233,6 +233,36 @@ for geometry must expand the placements to find every copy.
 ``physics/gltf_world.py``'s collision extraction does this, so a car cannot
 drive through a tree it can see.
 
+.. _instancedlod:
+
+Levels of detail per placement: InstancedLOD
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``InstancedLOD`` draws one set of placements at several levels of detail, each
+placement at the level its own size on screen asks for:
+
+.. code-block:: python
+
+   from OpenGLContext.scenegraph.instancedshape import InstancedLOD, InstancedShape
+
+   trees = InstancedLOD(
+       levels=[[InstancedShape(geometry=full)], [InstancedShape(geometry=reduced)],
+               [InstancedShape(geometry=card)]],
+       placements=placements, radius=0.6, screenCoverage=[0.35, 0.12, 0.0])
+
+``levels`` is finest first. ``screenCoverage``, ``radius`` and ``center`` mean
+what they do on ``ScreenCoverageLOD``: level ``i`` draws the placements whose
+sphere spans at least ``screenCoverage[i]`` of the window's height, and a
+placement under the last figure is not drawn. ``hysteresis`` (default 0.1)
+holds a placement near a threshold at its finer level. Each level stays one
+instanced draw per shape.
+
+The render pass shares the placements out each frame the camera has moved by
+more than 5% of the nearest switching distance. With several views a placement
+takes the finest level any of them asks for. Shadows are cast by the level
+being drawn. A glTF node with both ``EXT_mesh_gpu_instancing`` and ``MSFT_lod``
+loads as this node; the carrying node's placements are used for every level.
+
 .. _instancedmodel:
 
 Placing a whole model: InstancedModel

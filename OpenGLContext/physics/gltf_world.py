@@ -215,7 +215,10 @@ def iter_meshes(node: Any, world_matrix: Optional[np.ndarray] = None,
     geom = getattr(node, 'geometry', None)
     if geom is not None and getattr(node, 'collides', True):
         yield MeshSite(node, groups, world, geom)
-    if isinstance(node, lod.Levelled):
+    full = getattr(node, 'fullDetail', None)
+    if full is not None:
+        children = full()
+    elif isinstance(node, lod.Levelled):
         children = node.levelNodes()[:1]
     else:
         children = getattr(node, 'children', None) or ()

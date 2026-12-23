@@ -173,6 +173,22 @@ class EncodedImage(ImageDataTexture):
             return cls(handle.read(), mime_type=mime, **named)
 
 
+class ReferencedImage(ImageDataTexture):
+    """A texture written as the URL of its image, which this process does not read
+
+    For a document whose pictures are files written beside it: ``uri`` is
+    relative to the document. An ``ImageTexture`` is written the same way, and
+    fetches its url as soon as it is given one; this node has nothing to draw
+    with and fetches nothing.
+    """
+
+    PROTO = 'ReferencedImage'
+
+    def __init__(self, uri: str = '', **named: Any) -> None:
+        super().__init__(**named)
+        self.uri = str(uri)
+
+
 @dataclass
 class SceneNode:
     """One node of the written hierarchy: a placed mesh, or a parent of nodes.
@@ -1017,7 +1033,7 @@ class GLTFWriter:
     def _add_image(self, holder: Any) -> int:
         """A texture's image: an ImageTexture's first URL as a uri, else embedded
 
-        An ``EncodedImage`` is embedded as its bytes, an AVIF or WebP one
+        A ``ReferencedImage`` is its uri. An ``EncodedImage`` is embedded as its bytes, an AVIF or WebP one
         through its texture's ``EXT_texture_avif`` or ``EXT_texture_webp``
         (:meth:`_add_texture`); any other image is encoded as PNG.
         """
@@ -1029,6 +1045,12 @@ class GLTFWriter:
             if not urls:
                 raise ValueError('An ImageTexture with no url has no image to write')
             self._images.append({'uri': urls[0]})
+            return self._image_index.set(holder, len(self._images) - 1)
+        if isinstance(holder, ReferencedImage):
+            cached = self._image_index.get(holder)
+            if cached is not None:
+                return cached
+            self._images.append({'uri': holder.uri})
             return self._image_index.set(holder, len(self._images) - 1)
         if isinstance(holder, EncodedImage):
             cached = self._image_index.get(holder)
