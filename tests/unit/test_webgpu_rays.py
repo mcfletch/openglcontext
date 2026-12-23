@@ -1008,7 +1008,7 @@ def _frame_ends(unbuilt, pending):
     """What a context is told as a frame ends with ``unbuilt`` shapes left over and ``pending`` structures of the ray scene (None: no ray scene) not made."""
     from OpenGLContext.passes.webgpupass import WebGPUPass
     rays = None if pending is None else SimpleNamespace(scene=SimpleNamespace(pending=pending))
-    stand_in = SimpleNamespace(_temporal=None, _occlusion=None, _reflections=None, _traced_bounce=None, _unbuilt=unbuilt, _levels=SimpleNamespace(warming=0), _scene_rays=rays)
+    stand_in = SimpleNamespace(_temporal=None, _occlusion=None, _reflections=None, _traced_bounce=None, _unbuilt=unbuilt, _levels=SimpleNamespace(warming=0), _scene_rays=rays, _probe_grid=None)
     stand_in.unmade = MethodType(WebGPUPass.unmade, stand_in)
     context = _Context()
     WebGPUPass.ask_for_convergence(stand_in, context)
