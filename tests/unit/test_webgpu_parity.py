@@ -73,6 +73,10 @@ ROUNDED_MEAN = {'transparent background': 1.0, 'cube background of part transpar
                 'a generated environment turned and scaled': 0.2,
                 'a rendered texture of its depth': 0.5, 'lit shapes in a rendered texture': 0.5,
                 'lit shapes in a rendered texture with a headlight': 0.5}
+#: Scenes read through the backdrop's mip chain at a fractional level, and the mean difference allowed.  The weights of that
+#: read are quantised to the device's sub-texel and mipmap precision, which GL and WebGPU leave to the implementation, so two
+#: rasterisers put many pixels of the sphere a level apart: a mean of 0.12 on Mesa 26.2's llvmpipe and lavapipe.
+MIP_ROUNDED = {'glass of full roughness': 0.2}
 #: Scenes whose extension maps differ in size.  WebGPU reads the maps of one material from one array, so a
 #: smaller picture is resampled to the largest bilinearly and then filtered again by the sampler, where GL
 #: filters the picture itself once.  The largest difference allowed for each, and the mean.
@@ -242,7 +246,7 @@ def assert_the_pictures_match(name, desktop, webgpu):
     assert float((difference > 1).mean()) <= MAX_SHARE_OVER_ONE
     if name in ROUNDED_MEAN:
         assert difference.max() <= 1, '%s: the rounding differs by 1 and no more' % name
-    assert float(difference.mean()) <= ROUNDED_MEAN.get(name, MAX_MEAN)
+    assert float(difference.mean()) <= ROUNDED_MEAN.get(name, MIP_ROUNDED.get(name, MAX_MEAN))
 
 
 def test_a_face_set_lights_the_scene_as_it_does_on_desktop_gl(tmp_path, monkeypatch):
