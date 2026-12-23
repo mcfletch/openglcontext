@@ -66,8 +66,29 @@ from OpenGLContext.passes.texturelayerpass import LayerUnits, TextureLayersMixin
 from OpenGLContext.scenegraph.texturemapping import texture_transform_matrix
 
 
-#: The programs :func:`link_program` gave a geometry stage, by GL name.
-GEOMETRY_STAGE_PROGRAMS: set[int] = set()
+#: The programs with a geometry stage, by GL name, for each context that linked one.
+_GEOMETRY_STAGE: dict[Optional[contextresources.ContextKey], set[int]] = {}
+
+
+def record_geometry_stage(program: int) -> None:
+    """Record that ``program`` of the current context has a geometry stage."""
+    _GEOMETRY_STAGE.setdefault(contextresources.context_key(), set()).add(int(program))
+
+
+def has_geometry_stage(program: int) -> bool:
+    """Whether ``program`` of the current context was recorded as having a geometry stage."""
+    return int(program) in _GEOMETRY_STAGE.get(contextresources.context_key(), ())
+
+
+def forget_geometry_stage(program: int) -> None:
+    """Drop the record of ``program`` of the current context, as it is deleted."""
+    _GEOMETRY_STAGE.get(contextresources.context_key(), set()).discard(int(program))
+
+
+@contextresources.on_context_lost
+def _forget_geometry_stages() -> None:
+    """Drop the dying context's names, which the next context issues again."""
+    _GEOMETRY_STAGE.pop(contextresources.context_key(), None)
 
 
 def release_geometry_stage_hold(names: Iterable[Optional[int]]) -> None:
@@ -78,7 +99,7 @@ def release_geometry_stage_hold(names: Iterable[Optional[int]]) -> None:
     pass deleting its programs binds those first, so every one it deletes
     goes.
     """
-    staged = [int(name) for name in names if name and int(name) in GEOMETRY_STAGE_PROGRAMS]
+    staged = [int(name) for name in names if name and has_geometry_stage(name)]
     for name in staged:
         programs.use_program(name)
     if staged:
@@ -127,7 +148,7 @@ def link_program(vert_source: str, frag_source: str, validate: bool = True,
         programs.stage_description(*stages),
         blocks=blocks.view_block_registry(views) if views else None, validate=validate).id
     if views or geometry_source is not None:
-        GEOMETRY_STAGE_PROGRAMS.add(program)
+        record_geometry_stage(program)
     return program
 
 
@@ -637,7 +658,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
             held.update((found or {}).values())
         release_geometry_stage_hold(held)
         for program in (int(name) for name in held if name):
-            GEOMETRY_STAGE_PROGRAMS.discard(program)
+            forget_geometry_stage(program)
             try:
                 programs.delete_program(program)
             except Exception:
