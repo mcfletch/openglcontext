@@ -24,6 +24,9 @@ Conventions of the engine's modules:
 * A texture read inside a loop says its gradients (``SampleGrad``), taken before the loop, or its level
   (``SampleLevel``).  D3D12's FXC, which compiles WebGPU's shaders on Windows, refuses a loop that takes an implicit
   derivative (error X3511).
+* A cube map read at a level that depends on its neighbouring pixels says the level (``cube_level`` of
+  ``_cubes.slang``, with ``SampleLevel``), never gradients: NVIDIA's Vulkan driver reads noise from a cube sampled
+  with gradients computed per pixel in the lit shader.
 * A constant a pipeline sets is ``[[vk::constant_id(n)]] const``, and is set by
   its name.
 * A varying given a location says it twice: ``[[vk::location(n)]]``, which

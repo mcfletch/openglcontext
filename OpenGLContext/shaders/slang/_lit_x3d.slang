@@ -6,6 +6,7 @@
 #include "_lit_colour.slang"
 #include "_lit_texgen.slang"
 #include "_lit_vertex.slang"
+#include "_cubes.slang"
 
 // --- X3D's Phong lighting (19775-1, 17.2.2.5): _phong_inc.glsl ---
 
@@ -110,10 +111,13 @@ float4 layer_texture_2d(uint slot, float2 uv, float2 across, float2 down) {
 
 float4 layer_texture_cube(uint slot, float3 direction, float3 across, float3 down) {
     float4 at = float4(direction, 0.0);
-    if (slot == 0u) return layer_cube.SampleGrad(layer_sampler0, at, across, down);
-    if (slot == 1u) return layer_cube.SampleGrad(layer_sampler1, at, across, down);
-    if (slot == 2u) return layer_cube.SampleGrad(layer_sampler2, at, across, down);
-    return layer_cube.SampleGrad(layer_sampler3, at, across, down);
+    uint width, height, cubes;
+    layer_cube.GetDimensions(width, height, cubes);
+    float level = cube_level(direction, direction + across, direction + down, float(width));
+    if (slot == 0u) return layer_cube.SampleLevel(layer_sampler0, at, level);
+    if (slot == 1u) return layer_cube.SampleLevel(layer_sampler1, at, level);
+    if (slot == 2u) return layer_cube.SampleLevel(layer_sampler2, at, level);
+    return layer_cube.SampleLevel(layer_sampler3, at, level);
 }
 
 float4 layer_texture_volume(uint slot, float3 at, float3 across, float3 down) {

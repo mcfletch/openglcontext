@@ -772,7 +772,17 @@ def held_devices() -> int:
 #: What a device says was the reason where the log gave none.
 _UNSAID = 'the driver reported the device lost'
 _LOST_PREFIX = 'The WGPU device was lost ('
+#: DXGI_ERROR_DEVICE_REMOVED as wgpu logs it from the call that fails.  Direct3D 12 removes a device without the two loss records.
+_D3D12_REMOVED = '(0x887A0005)'
 _WATCH: list['_LossWatch'] = []
+
+
+def loss_advice(backend: str, software: bool) -> str:
+    """What to add to the reason a device on this kind of adapter was lost: how to draw where it was not, or nothing."""
+    if backend != 'D3D12' or not software:
+        return ''
+    return ('; this is WARP, the software rasteriser of Windows, whose release in Windows 10 (10.0.19041) removes the device '
+            'on the engine\'s lit shader: the Microsoft.Direct3D.WARP package draws it, as does a hardware adapter')
 
 
 class _LossWatch(logging.Handler):
@@ -792,6 +802,8 @@ class _LossWatch(logging.Handler):
             return
         if text == 'DEVICE LOST!':
             reason = _UNSAID
+        elif _D3D12_REMOVED in text:
+            reason = text.strip()
         elif text.startswith(_LOST_PREFIX):
             kind, _, message = text[len(_LOST_PREFIX):].partition('):')
             reason = '%s: %s' % (kind, message.strip()) if message.strip() else kind
@@ -829,6 +841,7 @@ class WebGPUDevice(Device):
         self.description = '%s (%s, %s)' % (
             info.get('device'), info.get('adapter_type'), info.get('backend_type'))
         self.software = is_software(adapter)
+        self._loss_advice = loss_advice(_info(adapter, 'backend_type'), self.software)
         #: Whether the device has timestamp queries and a queue that gives their period, which a GpuTimer needs.
         self.timestamps = 'timestamp-query' in adapter.features
         try:
@@ -919,7 +932,7 @@ class WebGPUDevice(Device):
         if not self._open:
             raise DeviceClosed('the WebGPU device %s has been closed' % (self.description,))
         if self._lost is not None:
-            raise DeviceClosed('the WebGPU device %s was lost: %s' % (self.description, self._lost))
+            raise DeviceClosed('the WebGPU device %s was lost: %s%s' % (self.description, self._lost, self._loss_advice))
         self._blocked = self._suspect is not None
 
     @property
@@ -963,7 +976,7 @@ class WebGPUDevice(Device):
             self._lost = reason
             self._suspect = None
             self._blocked = True
-            log.warning('the WebGPU device %s was lost: %s', self.description, reason)
+            log.warning('the WebGPU device %s was lost: %s%s', self.description, reason, self._loss_advice)
 
     def _noting_loss(self, err: Exception) -> None:
         """Record a loss that an error of wgpu says, where the log did not."""
