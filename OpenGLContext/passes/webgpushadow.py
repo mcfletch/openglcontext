@@ -612,7 +612,7 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
                  resolution: int = DEFAULT_RESOLUTION, cascades: int = 1, soft: bool = False,
                  distance: float = 0.0, view_planes: Any = None, bounded: Sequence[np.ndarray] = (),
                  arrays: Any = _UNSET, needed: Optional[np.ndarray] = None, previous: Optional[ShadowPlan] = None,
-                 candidates: Optional[Sequence[int]] = None) -> ShadowPlan:
+                 candidates: Optional[Sequence[int]] = None, around: Optional[tuple[np.ndarray, float]] = None) -> ShadowPlan:
     """The maps of a frame: ``lamps`` are ``(node, path, matrix)`` as :func:`~webgpuscene.light_records` takes them.
 
     ``casters`` are :func:`caster_records`, and ``bounded`` the world-space boxes (``(n, 8, 3)`` corners, one array for each
@@ -635,6 +635,10 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
     before, while they enclose its casters.
 
     ``candidates`` are the positions in ``lamps`` of the lights whose ``shadows`` is set, for a caller that knows them; the others are not asked.
+
+    ``around`` is ``(middle, radius)`` for the maps that captures read, taken from points within ``radius`` of ``middle``:
+    a directional light's cascades are then cubes about it (:func:`~OpenGLContext.passes.shadowmath.capture_depth_range`)
+    and ``camera_projection`` is not read.
     """
     plan = ShadowPlan(resolution=resolution, soft=soft,
                       cube_resolution=max(shadowmath.SHADOW_MIN_RESOLUTION, resolution // 2))
@@ -695,7 +699,7 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
             if direction is None:
                 continue
             _directional(plan, node, index, direction, intensity, camera_view,
-                         np.asarray(camera_projection, dtype='d'), occluders, boxes, cascades, distance)
+                         np.asarray(camera_projection, dtype='d'), occluders, boxes, cascades, distance, around)
         elif isinstance(node, light_module.PointLight):
             _cube(plan, node, index, shadowmath.world_point(node.location, tmatrix), intensity, fitted, needed is not None,
                   before_planes.get((index, KIND_POINT)), previous)
@@ -765,8 +769,9 @@ def _cube(plan: ShadowPlan, node: Any, index: int, position: np.ndarray, intensi
 
 def _directional(plan: ShadowPlan, node: Any, index: int, direction: np.ndarray, intensity: float,
                  camera_view: np.ndarray, camera_projection: np.ndarray, occluders: np.ndarray,
-                 boxes: np.ndarray, cascades: int, distance: float) -> None:
-    near, far = shadowmath.scene_depth_range(camera_view, occluders)
+                 boxes: np.ndarray, cascades: int, distance: float, around: Optional[tuple[np.ndarray, float]] = None) -> None:
+    near, far = (shadowmath.scene_depth_range(camera_view, occluders) if around is None
+                 else shadowmath.capture_depth_range(occluders, *around))
     fade = shadowmath.shadow_fade(distance)
     if fade is not None:
         far = max(near + 1.0, min(far, distance))
@@ -775,7 +780,7 @@ def _directional(plan: ShadowPlan, node: Any, index: int, direction: np.ndarray,
     slot = ShadowSlot(KIND_DIRECTIONAL, index, intensity, len(plan.layers), count, splits, fade)
     previous = near
     for cascade, end in enumerate(splits):
-        corners = shadowmath.frustum_corners_world(
+        corners = around[0] + end * shadowmath.CUBE_CORNERS if around is not None else shadowmath.frustum_corners_world(
             camera_view, camera_projection,
             shadowmath.depth01(camera_projection, previous), shadowmath.depth01(camera_projection, end))
         view, projection = shadowmath.directional_cascade(
