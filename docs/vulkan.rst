@@ -2118,9 +2118,10 @@ Choosing the device
 ``LIBGL_ALWAYS_SOFTWARE=1`` asks for software. With nothing asked, a discrete
 GPU is taken before an integrated one and either before a CPU rasteriser;
 devices of one kind keep the order the driver lists them in. A submission that
-has not finished after 30 seconds counts as a lost device: the window system
-makes a new one, as it does for ``VK_ERROR_DEVICE_LOST``. A device that counts as lost on the wait alone may only
-be slow, so closing it waits for its pending submissions another 30 seconds. A submission still running after that
+has not finished after 30 seconds, or 120 seconds on a CPU rasteriser, counts as a lost device: the window system
+makes a new one, as it does for ``VK_ERROR_DEVICE_LOST``. A CPU rasteriser compiles shaders in the submission that
+first draws with them, which is what the longer limit allows for. A device that counts as lost on the wait alone may only
+be slow, so closing it waits for its pending submissions for the same time again. A submission still running after that
 leaves the device undestroyed, since the driver faults on destroying what a running submission uses:
 ``VulkanDevice.leaked`` is true, an error is logged, and the device's memory is returned when the process ends.
 A device the driver reports as gone (``VK_ERROR_DEVICE_LOST``) has no work running and is destroyed at once.
