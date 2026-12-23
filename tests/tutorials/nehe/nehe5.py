@@ -22,6 +22,7 @@ class TestContext( BaseContext ):
     """NeHe 5 tutorial"""
     # Force compatibility profile for legacy GL functions
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     '''There are no new customization points used here.'''
     initialPosition = (0,0,0) # set initial camera position, tutorial does the re-positioning
     def Render( self, mode):

@@ -11,6 +11,7 @@ Where are you going?
 """ + "".join([unichr(o) for o in range(ord('z')+1,256)])
 
 class TestContext( BaseContext ):
+    api = 'gl'   # calls desktop OpenGL itself
     font = None
     font2 = None
     def OnInit(self):

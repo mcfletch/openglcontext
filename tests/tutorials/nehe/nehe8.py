@@ -35,6 +35,7 @@ class TestContext( BaseContext ):
     glBegin/glEnd and glLight that this tutorial uses.
     '''
     profile = 'compatibility'   # draws with the fixed-function pipeline
+    api = 'gl'   # the compatibility profile is desktop GL's
     usage ="""Demonstrates blending functions:
     press 'b' to toggle blending functions
     press 'f' to toggle filter functions

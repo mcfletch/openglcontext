@@ -3,10 +3,16 @@
 The script suite runs under the API ``OPENGLCONTEXT_API`` names.
 :func:`script_api_reason` answers why a script cannot run there: it asks for
 the compatibility profile or calls desktop OpenGL itself, which only ``gl``
-has, or it draws with GLSL shader nodes, which only ``gl`` and ``gles`` run.
+has, or it draws with GLSL shader nodes or the vrml97 render passes, which only
+``gl`` and ``gles`` run.
 The source is parsed and never imported. The modules beside a script that it
 imports count as part of it, and so do the documents an ``OpenGLContext.bin``
 demo it imports names.
+
+A script declares what it draws with in its context class,
+:attr:`~OpenGLContext.context.Context.api` or
+:attr:`~OpenGLContext.context.Context.supportedAPIs`, which
+:func:`declared_apis` reads and :func:`needed_apis` is the check on.
 """
 
 from __future__ import annotations
@@ -16,7 +22,7 @@ import re
 from pathlib import Path
 from typing import Iterator, Optional
 
-__all__ = ['script_api_reason']
+__all__ = ['declared_apis', 'needed_apis', 'script_api_reason']
 
 #: The APIs whose drivers compile the GLSL a shader node carries
 _GLSL_APIS = ('gl', 'gles')
@@ -32,20 +38,92 @@ _DESKTOP_PACKAGES = ('OpenGL.GL', 'OpenGL.GLU', 'OpenGL.GLUT', 'OpenGL.arrays.vb
 _GL_FUNCTION = re.compile(r'^((gl|glu|glut)[A-Z]|compile(Shader|Program)$)')
 
 
-def script_api_reason(path: Path, api: str) -> Optional[str]:
-    """Why the script at ``path`` cannot run on ``api``, or None where it can."""
-    if api == 'gl':
+def script_api_reason(path: Path, api: str, named: bool = True) -> Optional[str]:
+    """Why the script at ``path`` cannot run on ``api``, or None where it can.
+
+    ``named`` says ``OPENGLCONTEXT_API`` names ``api``.  Where it is only the
+    default, a script that declares its APIs runs, on one of those.
+    """
+    declared = declared_apis(path)
+    if declared:
+        if api in declared or not named:
+            return None
+    needed = needed_apis(path)
+    if needed is not None and api not in needed:
+        return _need_reason(path, api)
+    if declared:
+        return 'declares it draws with %s, not api=%r' % (', '.join(declared), api)
+    return None
+
+
+def needed_apis(path: Path) -> Optional[tuple[str, ...]]:
+    """The only APIs the source of the script at ``path`` can run on, or None where it can run on any."""
+    trees = list(_sources(path))
+    if any(_asks_for_compatibility(tree) or _calls_desktop_gl(tree) for tree in trees):
+        return ('gl',)
+    if any(_draws_with_glsl(tree) or _asks_for_vrml97_passes(tree) for tree in trees) or _is_glsl_demo(path):
+        return _GLSL_APIS
+    return None
+
+
+def declared_apis(path: Path) -> tuple[str, ...]:
+    """The APIs a context class declares, in the script at ``path`` or else in one it imports.
+
+    The imported ones are the modules beside it and the ``OpenGLContext.bin``
+    demos.  Empty where none declares any.
+    """
+    waiting = [path]
+    seen = {path}
+    while waiting:
+        current = waiting.pop(0)
+        tree = ast.parse(current.read_bytes(), str(current))
+        found = _declaration(tree)
+        if found:
+            return found
+        for name in _imported(tree):
+            for other in (current.parent / (name.split('.')[0] + '.py'), _engine_demo(name)):
+                if other is not None and other not in seen and other.is_file():
+                    seen.add(other)
+                    waiting.append(other)
+    return ()
+
+
+def _declaration(tree: ast.Module) -> tuple[str, ...]:
+    """What the first class of ``tree`` to set ``api`` or ``supportedAPIs`` sets it to."""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        for statement in node.body:
+            if not isinstance(statement, ast.Assign):
+                continue
+            names = {target.id for target in statement.targets if isinstance(target, ast.Name)}
+            if not names & {'api', 'supportedAPIs'}:
+                continue
+            value = ast.literal_eval(statement.value)
+            if 'api' in names and isinstance(value, str):
+                return (value,)
+            if 'supportedAPIs' in names:
+                return tuple(value)
+    return ()
+
+
+def _engine_demo(module: str) -> Optional[Path]:
+    """The source file of the engine demo ``module`` names, or None where it names no engine demo."""
+    if not module.startswith(_ENGINE_DEMOS):
         return None
+    return Path(__file__).resolve().parent.parent.joinpath(*module.split('.')[1:]).with_suffix('.py')
+
+
+def _need_reason(path: Path, api: str) -> str:
+    """The sentence for a script whose source cannot run on ``api``."""
     trees = list(_sources(path))
     if any(_asks_for_compatibility(tree) for tree in trees):
-        return (
-            'asks for the compatibility profile, which api=%r does not have' % api
-        )
+        return 'asks for the compatibility profile, which api=%r does not have' % api
     if any(_calls_desktop_gl(tree) for tree in trees):
         return 'calls desktop OpenGL itself, so it cannot run on api=%r' % api
-    if api not in _GLSL_APIS and any(_draws_with_glsl(tree) for tree in trees):
+    if any(_draws_with_glsl(tree) for tree in trees) or _is_glsl_demo(path):
         return 'draws with GLSL shader nodes, which api=%r does not run' % api
-    return None
+    return 'asks for the vrml97 render passes, which api=%r does not run' % api
 
 
 def _sources(path: Path) -> Iterator[ast.Module]:
@@ -86,11 +164,16 @@ def _draws_with_glsl(tree: ast.Module) -> bool:
     )
 
 
+def _is_glsl_demo(path: Path) -> bool:
+    """Whether ``path`` is an engine demo whose own document has GLSL."""
+    demos = Path(__file__).resolve().parent.parent / 'bin'
+    return path.resolve().parent == demos and _document_has_glsl(_ENGINE_DEMOS + path.stem)
+
+
 def _document_has_glsl(module: str) -> bool:
     """Whether an X3D document the engine demo ``module`` names carries GLSL."""
-    package = Path(__file__).resolve().parent.parent
-    source = package.joinpath(*module.split('.')[1:]).with_suffix('.py')
-    if not source.is_file():
+    source = _engine_demo(module)
+    if source is None or not source.is_file():
         return False
     for node in ast.walk(ast.parse(source.read_bytes(), str(source))):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) \
@@ -103,20 +186,27 @@ def _document_has_glsl(module: str) -> bool:
 
 def _asks_for_compatibility(tree: ast.Module) -> bool:
     """Whether ``tree`` sets ``profile`` to ``'compatibility'``."""
+    return _sets(tree, 'profile', 'compatibility')
+
+
+def _sets(tree: ast.Module, name: str, constant: str) -> bool:
+    """Whether ``tree`` assigns ``constant`` to ``name``, or passes it as that keyword."""
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign):
-            named = any(
-                isinstance(target, ast.Name) and target.id == 'profile'
-                for target in node.targets
-            )
+            named = any(isinstance(target, ast.Name) and target.id == name for target in node.targets)
         elif isinstance(node, ast.keyword):
-            named = node.arg == 'profile'
+            named = node.arg == name
         else:
             continue
         value = node.value
-        if named and isinstance(value, ast.Constant) and value.value == 'compatibility':
+        if named and isinstance(value, ast.Constant) and value.value == constant:
             return True
     return False
+
+
+def _asks_for_vrml97_passes(tree: ast.Module) -> bool:
+    """Whether ``tree`` sets ``renderer`` to ``'vrml97'``."""
+    return _sets(tree, 'renderer', 'vrml97')
 
 
 def _calls_desktop_gl(tree: ast.Module) -> bool:

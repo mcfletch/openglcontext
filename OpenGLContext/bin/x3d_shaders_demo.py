@@ -122,6 +122,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     base: Any = testingcontext.getInteractive()
 
     class ShowcaseContext(base):                 # pragma: no cover - needs a window
+        supportedAPIs = ('gl', 'gles')   # draws with GLSL shader nodes
         contextDefinition = ContextDefinition(title='X3D shaders', size=(1024, 640))
 
         def OnInit(self) -> None:

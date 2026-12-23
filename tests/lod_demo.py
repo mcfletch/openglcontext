@@ -62,6 +62,7 @@ def _shape(geometry, x, diffuse):
 
 
 class TestContext(BaseContext):
+    api = 'gl'   # calls desktop OpenGL itself
     def OnInit(self):
         # (label, geometry, x-position, local bounding radius, colour). The radius
         # is what the LOD metric normalizes distance by (see each node's

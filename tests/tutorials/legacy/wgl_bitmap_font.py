@@ -11,6 +11,7 @@ from OpenGLContext.scenegraph.text import wglfont
 
 class TestContext( _bitmap_font.TestContext ):
     
+    api = 'gl'   # calls desktop OpenGL itself
     testingClass = wglfont.WGLBitmapFont
 if __name__ == "__main__":
     TestContext.ContextMainLoop()

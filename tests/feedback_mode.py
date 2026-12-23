@@ -9,6 +9,7 @@ from OpenGL.GL import *
 
 class TestContext( BaseContext ):
     """Feedback-mode testing context"""
+    api = 'gl'   # calls desktop OpenGL itself
     def Render( self, mode = 0):
         """Render the geometry for the scene."""
         if mode.visible:
