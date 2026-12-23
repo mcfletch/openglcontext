@@ -193,11 +193,12 @@ A grid over the whole scene
 ---------------------------
 
 ``ContextDefinition.sceneProbeGrid`` (environment ``OPENGLCONTEXT_SCENE_PROBE_GRID``, off by default) gives a scene
-with no ``LightProbeGrid`` of its own one that the GL pass holds: a grid over the scene's bounding box, kept fresh
+with no ``LightProbeGrid`` of its own one that the render pass holds: a grid over the scene's bounding box, kept fresh
 as above. A capture draws the scene as the frame does, so a surface that glows lights what is about it through the
 probes, the walls of a room stand between its surfaces and the environment, and each sweep of the grid adds one more
-bounce of light. It is the GL renderer's counterpart of the traced irradiance cache of ``api='vulkan'``
-(:ref:`vulkan-ray-gi`), at the probes' resolution and with no shadow of the glowing surfaces' own.
+bounce of light. It is the raster counterpart of the traced irradiance cache of ``rayTracedGI``
+(:ref:`vulkan-ray-gi`), at the probes' resolution and with no shadow of the glowing surfaces' own. While
+``rayTracedGI`` is in effect, no grid lights the frame and none is captured.
 
 With ``emissiveLights`` on, a shape glowing at ``emissiveLightThreshold`` or more has lights of its own that light its surroundings
 directly (:ref:`gl-emissive-lights`), and the captures of a grid kept fresh draw it without its glow, so its surroundings are lit by it
@@ -283,9 +284,12 @@ exactly the values its counts name and it holds at most 262144 probes. ``OpenGLC
 reads and writes them. A probe is 54 bytes of coefficients and 256 bytes of visibility, so a grid of 32 by 8 by 32
 probes is 0.4 MB and 2.1 MB.
 
-On the GPU the coefficients are a 3D texture of ``9 * nz`` slices, probe ``(i, j, k)`` coefficient ``n`` at texel
+On desktop OpenGL and OpenGL ES the coefficients are a 3D texture of ``9 * nz`` slices, probe ``(i, j, k)`` coefficient ``n`` at texel
 ``(i, j, 9k + n)``, and the visibility an atlas ``8 * nx`` wide and ``8 * ny * nz`` tall. A driver whose texture
 limits are below those sizes does not make them, and the grid is not used.
+
+On WebGPU and Vulkan the probes are one storage buffer of 656 bytes a probe (``passes/webgpuprobegrid.py``): the nine
+coefficients and the visibility tile as 41 rows of four floats. It takes no sampled texture of a stage.
 
 .. _probegrid-zones:
 
@@ -317,10 +321,19 @@ application places sets ``interpolation`` itself.
 Limits
 ------
 
-- The grid lights the opaque draws of a program that has the ``probe-grid`` part. The part needs two fragment
+- The grid runs on desktop OpenGL, OpenGL ES, WebGPU and Vulkan.
+- On desktop OpenGL and OpenGL ES the grid lights the opaque draws of a program that has the ``probe-grid`` part. The part needs two fragment
   samplers (units 38 and 39) and is compiled into the variants the frame needs (``shaderFeatures`` ``auto``) even
   where the program holding every other part has none left. Blended and transparent draws are drawn with that
   program and take the environment's diffuse light.
-- It is a feature of the OpenGL passes; the WebGPU pass draws without it.
+- On WebGPU and Vulkan the grid lights every draw of the lit surface, blended and transmissive ones among them.
+- On WebGPU and Vulkan the captures have shadow maps of their own, drawn in each frame that captures: cascades that
+  are cubes about the points captured from, and a map for every light that casts, in view of the camera or not, as on
+  desktop OpenGL. A capture draws the opaque surfaces in each face's view, and the background behind them.
+- The lights of ``emissiveLights`` cast shadows on desktop OpenGL, and on Vulkan with ``rayTracedShadows``
+  (:ref:`vulkan-emissive-lights`). On WebGPU, and on Vulkan without rays, they cast none, so a scene lit by glowing
+  shapes is lighter there under and behind its objects, in the frame and in the captures.
+- On WebGPU and Vulkan captures need a device that reads a depth texture texel by texel (``depth_texel_reads``). On a
+  device without, a grid with data lights the scene and no grid is captured.
 - Metals have no diffuse light, so a metal in a scene with no environment shows no light from the grid.
 - Spherical harmonics of three bands rings below zero beside a bright patch and the lookup clamps it.

@@ -1342,16 +1342,15 @@ class ZonesMixin(PassResources):
         atlas.unbind()
         drawing = atlas.begin()
         try:
+            batch = []
             for face in range(6):
                 view = shadowmath.cube_face_view((0.0, 0.0, 0.0), face)
                 modelproj = np.dot(view, projection)
                 rect = ((face % columns) * size, (face // columns) * size, size, size)
-                frame = ViewFrame(
+                batch.append(ViewFrame(
                     template.view, template.camera, rect, view, projection, modelproj,
-                    frustummodule.Frustum.fromViewingMatrix(modelproj, normalize=1), fitted=False)
-                self.applyViewFrame(frame, gl=False)
-                atlas.clear(frame.rect)
-                self.captureBackground(view)
+                    frustummodule.Frustum.fromViewingMatrix(modelproj, normalize=1), fitted=False))
+            self._drawCubeBackgrounds(atlas, batch)
         finally:
             atlas.end(drawing)
             render_state.set_scissor(None)
@@ -1370,10 +1369,7 @@ class ZonesMixin(PassResources):
         drawing = atlas.begin()
         completed = False
         try:
-            for frame in batch:
-                self.applyViewFrame(frame, gl=False)
-                atlas.clear(frame.rect)
-                self.captureBackground(frame.modelView)
+            self._drawCubeBackgrounds(atlas, batch)
             found = self.renderShared(batch, None, lighting, capacity=len(batch), into_atlas=True)
             if found is None:
                 return False
@@ -1395,6 +1391,19 @@ class ZonesMixin(PassResources):
             atlas.end(drawing)
             render_state.set_scissor(None)
         return completed
+
+    def _drawCubeBackgrounds(self, atlas: Any, batch: list[Any]) -> None:
+        """Clear the tile of each view of ``batch`` in ``atlas``, then draw the background behind each.
+
+        A clear reaches the gutter round its tile, which overlaps the tiles beside it.
+        """
+        for frame in batch:
+            atlas.clear(frame.rect)
+        for frame in batch:
+            self.applyViewFrame(frame, gl=False)
+            render_state.set_viewport(*frame.rect)
+            render_state.set_scissor(tuple(frame.rect))
+            self.captureBackground(frame.modelView)
 
     @staticmethod
     def _captureDepth(template: Any, wanted: Optional[float] = None) -> tuple[float, float]:

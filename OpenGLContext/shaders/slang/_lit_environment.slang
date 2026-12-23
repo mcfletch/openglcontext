@@ -5,7 +5,22 @@
 #include "_lit_frame.slang"
 #include "_lit_colour.slang"
 #include "_environment.slang"
+#include "_lit_probegrid.slang"
 #include "_lit_scatter.slang"
+
+// --- The light-probe grid: _probegrid_inc.glsl's use of it -------------------------------------------
+
+// The share of the diffuse light the grid may replace: a zone's captured probe keeps its own part.
+float probe_grid_share() {
+    return clamp(1.0 - (zone_all - zone_scene), 0.0, 1.0);
+}
+
+// The grid's light from the direction `r`, as blurred as the probes' cosine lobe, by the share of the fragment the grid covers: what a
+// surface reflects where there is no environment.
+float3 probe_grid_reflected(float3 world, float3 r) {
+    float share = probe_grid_coverage(world) * probe_grid_share();
+    return share > 0.0 ? share * probe_grid_intensity() * probe_grid_diffuse(world, r) : float3(0.0);
+}
 
 // --- Planar reflections: pbr.frag's planarSample and planarReflected ----------------------------------
 

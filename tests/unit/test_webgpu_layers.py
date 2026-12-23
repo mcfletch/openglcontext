@@ -170,6 +170,10 @@ def projectors_of(scene):
     return [node for node, _path in webgpuscene.walk(scene.renderedChildren()).projectors]
 
 
+#: What follows the projectors in a ``Frame`` block: the view's area, its target and fill, the weather and the three rows of the environment's turn.
+AFTER_PROJECTORS = 3 * 16 + webgpuweather.WEATHER_BYTES + 3 * 16
+
+
 @pytest.mark.usefixtures('webgpu_is_available')
 class TestInAFrame:
     def test_a_projector_is_walked_when_it_is_on_and_is_not_a_light(self):
