@@ -655,7 +655,8 @@ is **refused** with a warning and ``add_level`` returns False. A coarse mesh
 posed by the wrong bones looks worse than the fine mesh drawn at a distance.
 
 The parts of the coarse level are paired with the model's by the name of the
-skinned mesh node (``body``, ``hair``, ``boots``). A coarse export that leaves a
+skinned mesh node (``body``, ``hair``, ``boots``), with a level number at the end of a name
+(``body_lod1``) set aside. A coarse export that leaves a
 part out, as a hair mesh painted into the scalp at range, takes the part out of
 the far level: the figure draws it up close and not at all beyond ``distance``.
 A coarse part with no counterpart in the model refuses the level. Where the

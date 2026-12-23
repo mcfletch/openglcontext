@@ -26,6 +26,7 @@ whose elbow is driven by its hip is worse than a figure drawn at full detail.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Sequence
 from typing import Any, Optional
 
@@ -36,6 +37,9 @@ from OpenGLContext.scenegraph.group import Group
 from OpenGLContext.scenegraph.lod import LOD
 
 log = logging.getLogger(__name__)
+
+#: What an export adds to a part's name to say which level it is.
+_LEVEL_SUFFIX = re.compile(r'[._ -]?lod\d+$', re.IGNORECASE)
 
 __all__ = ['add_level', 'levels_match']
 
@@ -59,7 +63,7 @@ def pair_skins(fine: Any, coarse: Any) -> Optional[list[tuple[Any, Any]]]:
     """Each skin of ``fine`` with the skin of ``coarse`` that is the same part of the body, None where it has none.
 
     A part is a skinned mesh node and its name is the node's: an export that drops or merges parts (hair painted into the scalp at
-    a distance) pairs the parts it keeps by name. Where the names do not say, the skins pair in order if the two levels have as
+    a distance) pairs the parts it keeps by name, a level number at the end of a name (``_lod1``) set aside. Where the names do not say, the skins pair in order if the two levels have as
     many. The answer is None where the fine level has no skins, or the coarse one has a part with no counterpart.
     """
     fine_skins, coarse_skins = list(fine.skins or ()), list(coarse.skins or ())
@@ -79,8 +83,9 @@ def pair_skins(fine: Any, coarse: Any) -> Optional[list[tuple[Any, Any]]]:
 
 
 def _part_name(scene: Any, skin: Any) -> Optional[str]:
-    """The name of the node a skin's meshes hang from."""
-    return (getattr(scene, 'node_names', None) or {}).get(int(skin.mesh_node))
+    """The name of the node a skin's meshes hang from, without a level number such as ``_lod1``."""
+    name = (getattr(scene, 'node_names', None) or {}).get(int(skin.mesh_node))
+    return None if name is None else _LEVEL_SUFFIX.sub('', name)
 
 
 def _joint_names(scene: Any, skin: Any) -> list[Optional[str]]:
