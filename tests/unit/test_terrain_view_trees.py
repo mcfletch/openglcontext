@@ -4,7 +4,7 @@ import numpy as np
 from OpenGLContext.bin import terrain_view
 from OpenGLContext.loaders.tiles3d import foliage, vegetation
 from OpenGLContext.scenegraph.vegetation import treeart
-from tests.treefixture import write_species
+from tests._treefixture import write_species
 
 
 def _flat(x, z):
