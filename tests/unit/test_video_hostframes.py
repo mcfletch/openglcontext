@@ -5,6 +5,7 @@ import threading
 import numpy as np
 import pytest
 
+from OpenGLContext.testing.desktopgl import desktop_gl_is_refused
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.video import hostframes, playback
 
@@ -107,6 +108,8 @@ def test_closing_the_thread_releases_its_context():
 
 
 def test_a_frame_texture_is_read_back_from_the_private_context():
+    if desktop_gl_is_refused():
+        pytest.skip('the decoding context is desktop GL, which this run refuses')
     if api_unavailable('gl', software=False):
         pytest.skip('no GL here')
     pixels = np.arange(8 * 6 * 4, dtype=np.uint8).reshape(6, 8, 4)
