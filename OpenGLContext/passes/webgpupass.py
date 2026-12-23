@@ -1479,6 +1479,8 @@ class _Planned:
         self.frame_block = frame_block
         #: Whether the frame is drawn as linear HDR and bloomed, and the tone curve and encoding it ends in.
         self.bloom = False
+        #: The environment probe made for the part, None where it has none.
+        self.probe: Optional[webgpuibl.Probe] = None
         #: Whether the composite adds the glow (the ``bloom`` option); a frame drawn as linear HDR for the temporal resolve alone does not.
         self.glow = True
         #: The size the frame's colour passes draw at where the frame is resolved over time, else None.
@@ -2470,6 +2472,8 @@ class WebGPUPass:
                 target = chain.scene
         prepassed = self.prepasses(device, stack)
         self._drawn_into = (target, depth, scene is not None)
+        # A frame has one environment, as desktop GL's does: that of the last part drawn that has one.
+        self._lit_by = next((plan.probe for plan in reversed(stack) if plan.probe is not None), None)
         mask = self.encode_prepass(device, frame, stack[0], depth, maps, cubes) if prepassed else None
         first = True
         for plan in stack:
@@ -3543,6 +3547,7 @@ class WebGPUPass:
         self.stats.opaque += len(opaque)
         self.stats.transparent += len(blended)
         self.stats.draws += len(opaque) + len(glass) + len(blended)
+        planned.probe = self._lit_by
         planned.bloom = bloom
         planned.glow = glow
         planned.screen_space = screen_space
