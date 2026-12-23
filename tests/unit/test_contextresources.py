@@ -408,8 +408,8 @@ class TestAContextSayingItIsGoing:
         from OpenGLContext.context import ContextCore
         made = ContextCore.__new__(ContextCore)
         made._ownContext = own
-        # The backend is what a context was made with; this one drops nothing and records nothing.
-        made.backend = types.SimpleNamespace(forget_context=lambda handle: None)
+        # The backend is what a context was made with; this one ends, drops and records nothing.
+        made.backend = types.SimpleNamespace(end_queries=lambda: None, forget_context=lambda handle: None)
         return made
 
     def test_with_its_own_context_current_the_current_one_goes(self, monkeypatch):

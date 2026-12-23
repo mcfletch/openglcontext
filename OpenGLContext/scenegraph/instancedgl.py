@@ -18,6 +18,7 @@ from typing import Any, Optional
 
 import numpy as np
 from PIL import Image
+from OpenGLContext.scenegraph.cutout import bleed_colour
 from OpenGLContext.render import programs as render_programs
 from OpenGLContext.render import resources
 from OpenGLContext.render.device import (
@@ -185,7 +186,7 @@ def rgba_image(source: Any) -> Image.Image:
 
 
 def texture_rgba(source: Any, clamp: bool = True, mipmap: bool = True,
-                 srgb: bool = False) -> Any:
+                 srgb: bool = False, cutout: bool = False) -> Any:
     """Upload an RGBA texture; mipmapped + trilinear by default.
 
     ``source`` is a filesystem path or an already-decoded ``PIL.Image``. Accepting
@@ -195,10 +196,14 @@ def texture_rgba(source: Any, clamp: bool = True, mipmap: bool = True,
     an sRGB format so the hardware decodes it to linear on sample (and filters
     and mip-averages in linear), letting the shader drop its ``pow(rgb, 2.2)``; leave
     it False for data textures (control/normal/roughness maps) that are already linear.
+    ``cutout`` says the alpha cuts the picture out, and colours the transparent pixels
+    so that mipmaps keep its colour (:mod:`~OpenGLContext.scenegraph.cutout`).
 
     Answers the texture object (:class:`~OpenGLContext.render.resources.TextureObject`),
     left bound to the active unit; its ``id`` is the GL name."""
     im = rgba_image(source)
+    if cutout:
+        im = bleed_colour(im)
     texture = resources.new_texture()
     texture.specify(im.width, im.height, TextureFormat.RGBA8_SRGB if srgb else TextureFormat.RGBA8_UNORM,
                     np.asarray(im))

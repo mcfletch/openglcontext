@@ -1824,6 +1824,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         own = getattr(self, '_ownContext', None)
         if own is None or (handle is not None
                            and (handle == own or sameContext(handle, own))):
+            if handle is not None:
+                backend.end_queries()
             contextresources.context_lost()
             if handle is not None:
                 backend.forget_context(handle)

@@ -74,6 +74,7 @@ from OpenGLContext.scenegraph.indexedlineset import IndexedLineSet as IndexedLin
 from OpenGLContext.scenegraph.indexedpolygons import IndexedPolygons as IndexedPolygons
 from OpenGLContext.scenegraph.inline import Inline as Inline
 from OpenGLContext.scenegraph.inlinegeometry import InlineGeometry as InlineGeometry
+from OpenGLContext.scenegraph.instancedshape import InstancedLOD as InstancedLOD
 from OpenGLContext.scenegraph.instancedshape import InstancedShape as InstancedShape
 from OpenGLContext.scenegraph.interpolators import ColorInterpolator as ColorInterpolator
 from OpenGLContext.scenegraph.interpolators import CoordinateInterpolator as CoordinateInterpolator
@@ -518,6 +519,7 @@ __all__ = [
     'IndexedTriangleStripSet',
     'Inline',
     'InlineGeometry',
+    'InstancedLOD',
     'InstancedShape',
     'IntUniform1i',
     'IntUniform2i',

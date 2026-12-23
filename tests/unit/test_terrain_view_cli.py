@@ -17,6 +17,8 @@ from OpenGLContext.bin import terrain_view as T
 from OpenGLContext.loaders.tiles3d import procedural as P
 from OpenGLContext.loaders.tiles3d.scatter import Scatter
 from OpenGLContext.scenegraph.group import Group
+from OpenGLContext.scenegraph.vegetation import treeart
+from tests.treefixture import write_species
 
 
 def _inst():
@@ -43,6 +45,25 @@ class TestParser:
 
 @pytest.mark.usefixtures('api_unnamed')
 class TestMain:
+    @pytest.fixture(autouse=True)
+    def offered(self, monkeypatch):
+        """Stand in for the content store: no test of the command line fetches."""
+        asked = []
+        monkeypatch.setattr(T.treeart, 'offer_conifers',
+                            lambda consent=None: asked.append(True) or ['trees'])
+        return asked
+
+    def test_the_trees_are_offered_before_the_window(self, monkeypatch, offered):
+        monkeypatch.setattr(T.TerrainContext, 'ContextMainLoop', classmethod(lambda _cls: None))
+        T.main([])
+        assert offered == [True] and T.TerrainContext.tree_species == ['trees']
+
+    @pytest.mark.parametrize('argv', [['--no-vegetation'], ['world.json']])
+    def test_no_trees_are_offered_for_a_world_without_them(self, monkeypatch, offered, argv):
+        monkeypatch.setattr(T.TerrainContext, 'ContextMainLoop', classmethod(lambda _cls: None))
+        T.main(argv)
+        assert offered == []
+
     def test_tileset_and_dem_are_mutually_exclusive(self):
         with pytest.raises(SystemExit):
             T.main(['world.json', '--dem', 'height.png'])
@@ -310,14 +331,16 @@ class TestVegetationRefresh:
         assert inst._grass_node in inst.sg.children
         assert np.allclose(inst._grass_center, [10.0, -10.0])
 
-    def test_refresh_trees_records_collider_positions(self):
+    def test_refresh_trees_records_collider_positions(self, tmp_path):
         inst = self._base()
-        inst._tree_proto = _group()
-        inst._tree_far = _group()
+        inst.tree_species = treeart.conifer_species(write_species(str(tmp_path)))
+        inst.avatar = None
         inst._tree_keep = lambda p: np.ones(len(p), dtype=bool)
-        inst._trees_node = None
         inst._refresh_trees((0.0, 0.0, 0.0))
-        assert inst._trees_node in inst.sg.children
+        forest = inst._forest
+        assert forest in inst.sg.children and forest.tree_count > 0
+        inst._refresh_trees((300.0, 0.0, 0.0))
+        assert inst._forest is forest and len(inst.sg.children) == 1
         assert inst._tree_pos.shape[1] == 2         # (x,z) collider footprints
 
     def test_refresh_detail_without_rock_prototypes_still_places_flora(self):

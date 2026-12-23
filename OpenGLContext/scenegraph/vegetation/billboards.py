@@ -97,7 +97,7 @@ class InstancedBillboards(InstancedVegBase):
         self._visible = rows_culler(self._ibuf, reach=0.5 * self.width, rise=1.0,
                                     enabled=self.cull, triangles=2)
         self._pending = True
-        self._tex = texture_rgba(self.texture, srgb=True)
+        self._tex = texture_rgba(self.texture, srgb=True, cutout=True)
         self._commit_constants("veg_billboard.vert", "veg_billboard.frag")
         self._gl = self._prog
 

@@ -6,7 +6,7 @@ Roughness / AO maps. This downloads a named material once, caches the extracted 
 under the per-user app-data directory, and returns local file paths. Everything is
 CC0, so it can be redistributed; a manifest records provenance.
 
-Offline or on failure the caller falls back to the procedural textures in
+Offline or on failure the caller falls back to the procedural ground textures in
 `tiles3d/foliage.py`; nothing here is required for the engine to run.
 
 Both the download and the archive it expands are bounded. An archive is
