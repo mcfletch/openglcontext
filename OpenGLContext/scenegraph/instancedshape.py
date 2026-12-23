@@ -411,6 +411,7 @@ class InstancedLOD(lod.Partitioned, Group):
         super().__init__(**named)
         #: The level of each placement, -1 for one not drawn.
         self._level = np.zeros(0, dtype='i4')
+        self._placed: "Optional[tuple]" = None
         self._asked: "Optional[tuple[np.ndarray, float]]" = None
         self._share(np.zeros(len(self._all()), dtype='i4'))
 
@@ -461,17 +462,18 @@ class InstancedLOD(lod.Partitioned, Group):
         coverage = np.asarray(self.screenCoverage, dtype='d').reshape(-1)
         if not len(placements) or not len(coverage):
             return False
-        world = np.asarray(world, 'd')
-        centre = np.append(np.asarray(self.center, 'd')[:3], 1.0)
-        centres = (centre @ placements.astype('d')) @ world
-        sizes = np.linalg.norm(placements[:, 0, :3], axis=1) * float(self.radius) * lod.uniform_scale(world)
+        centres, sizes, low, high, smallest, largest = self._standing(np.asarray(world, 'd'))
         eyes = np.array([np.linalg.inv(np.asarray(viewer.modelview, 'd'))[3, :3] for viewer in viewers])
         tangent = max(float(viewer.tangent) for viewer in viewers)
-        nearest = sizes.min() / max(coverage.max() * tangent, 1e-9)
+        nearest = smallest / max(coverage.max() * tangent, 1e-9)
         held = self._asked
         if (held is not None and held[0].shape == eyes.shape and held[1] == tangent
                 and np.linalg.norm(eyes - held[0], axis=1).max() < self.SETTLE * nearest):
             return False
+        uniform = self._all_at(viewers, coverage, low, high, smallest, largest)
+        if uniform is not None:
+            self._asked = (eyes, tangent)
+            return self._share(np.full(len(placements), uniform, dtype='i4'))
         fraction = np.zeros(len(placements))
         for viewer in viewers:
             modelview = np.asarray(viewer.modelview, 'd')
@@ -490,6 +492,43 @@ class InstancedLOD(lod.Partitioned, Group):
             level = np.where(kept >= len(self.children), -1, kept).astype('i4')
         self._asked = (eyes, tangent)
         return self._share(level)
+
+    def _standing(self, world: np.ndarray) -> tuple:
+        """Where the placements stand in the world: centres, radii and their extremes.
+
+        Kept while the world matrix and the placements are the ones it was made from.
+        """
+        key = (world.tobytes(), self.placements, float(self.radius), tuple(self.center))
+        held = self._placed
+        if held is not None and held[0][0] == key[0] and held[0][1] is key[1] and held[0][2:] == key[2:]:
+            return held[1]     # type: ignore[no-any-return]  # the tuple this method made
+        placements = self._all().astype('d')
+        centre = np.append(np.asarray(self.center, 'd')[:3], 1.0)
+        centres = (centre @ placements) @ world
+        sizes = np.linalg.norm(placements[:, 0, :3], axis=1) * float(self.radius) * lod.uniform_scale(world)
+        made = (centres, sizes, centres[:, :3].min(axis=0), centres[:, :3].max(axis=0),
+                float(sizes.min()), float(sizes.max()))
+        self._placed = (key, made)
+        return made
+
+    def _all_at(self, viewers: Any, coverage: np.ndarray, low: np.ndarray, high: np.ndarray,
+                smallest: float, largest: float) -> "Optional[int]":
+        """The one level every placement is at, told from the box they stand in; None where they may differ.
+
+        Most of a forest is far enough away to be at one level, and this spares
+        working out each tree's own distance there. One perspective camera only.
+        """
+        if len(viewers) != 1 or viewers[0].orthographic:
+            return None
+        eye = np.linalg.inv(np.asarray(viewers[0].modelview, 'd'))[3, :3]
+        near = float(np.linalg.norm(np.maximum(np.maximum(low - eye, eye - high), 0.0)))
+        far = float(np.linalg.norm(np.maximum(np.abs(eye - low), np.abs(eye - high))))
+        tangent = float(viewers[0].tangent)
+        most = 1.0 if near <= largest else min(1.0, largest / (near * tangent))
+        least = 1.0 if far <= smallest else min(1.0, smallest / (far * tangent))
+        # a threshold moved by the band counts too, so no placement the band holds is moved early
+        bounds = self._levels_for(np.array([most, least / (1.0 - self.band())]), coverage)
+        return int(bounds[0]) if bounds[0] == bounds[1] else None
 
     def _levels_for(self, fraction: np.ndarray, coverage: np.ndarray) -> np.ndarray:
         level = (fraction[:, None] < coverage[None, :]).sum(axis=1).astype('i4')
