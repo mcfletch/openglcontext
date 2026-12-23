@@ -7,6 +7,7 @@ import pytest
 
 from OpenGLContext.passes import webgpugenerated, webgpupass, webgpuscene
 from OpenGLContext.testing.glcontext import api_unavailable
+from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_scenes as scenes
 
@@ -173,6 +174,21 @@ def drawn(scene, node_name, count=5, ibl='off', **definition):
             drawn_image(context)
         pass_ = webgpu_pass(context)
         yield context, pass_, pass_._generated[scene.getDEF(node_name)]
+
+
+class TestAColourBackground:
+    """A SimpleBackground is the colour the frame is cleared to; it has no draws of its own."""
+
+    def test_a_generated_cube_holds_it_where_nothing_else_is_drawn(self):
+        scene = scenes.a_generated_cube_reflects_the_scene()
+        # In place of the document's black sky.
+        scene.children = [each for each in scene.children if type(each).__name__ != 'Background'] + [
+            basenodes.SimpleBackground(color=(0.8, 0.1, 0.1))]
+        with drawn(scene, 'Cube') as (context, _pass, held):
+            faces = [context.windowsystem.device.read_texture(held.color, layer=face) for face in range(6)]
+        corners = [tuple(int(v) for v in face[0, 0, :3]) for face in faces]
+        assert any(close(corner, (204, 26, 26)) for corner in corners), corners
+        assert (0, 0, 0) not in corners, corners
 
 
 class TestTheMipsOfACube:

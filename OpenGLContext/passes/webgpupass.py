@@ -2448,7 +2448,8 @@ class WebGPUPass:
                         self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
                     targets.compose(frame, held.color, face or 0)
                 else:
-                    with begin_pass(frame, held.color, held.depth, clear=(0.0, 0.0, 0.0, 1.0) if first else None, color_layer=face or 0,
+                    # A SimpleBackground has no draws: it is the colour the drawing starts as, as it is the frame's.
+                    with begin_pass(frame, held.color, held.depth, clear=(*plan.clear[:3], 1.0) if first else None, color_layer=face or 0,
                                     keep_depth=not first) as encoder:
                         self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
                 first = False
