@@ -9,9 +9,17 @@ Status: implemented on the branch `device-probe-grid`; the Vulkan research basel
 - With shadows on, desktop GL shadows the lamps of `emissiveLights` and the WebGPU raster pass does not, so scenes lit
   by glowing shapes (Cornell box, Staircase) stay lighter on WebGPU and Vulkan than desktop GL's baselines. With
   shadows off the two agree: Staircase 1.4% of pixels differ. Shadow maps for those lamps are not part of this plan.
+- A capture holds the whole background as linear light. A batch of GL cube faces has every tile cleared before any
+  background is drawn, since a clear reaches the gutter of the tiles beside it; a device capture is cleared to a bound
+  `SimpleBackground`'s colour.
+- Roster against desktop GL's baselines on an AMD 8060S: desktop GL 36 of 36 views match, WebGPU 17 match and 19
+  differ. With the shadows of the lamps switched off in desktop GL, 15 of the 16 research views that differ are within
+  8% of pixels of WebGPU's picture; Classroom 2 differs by 14%.
 
 ## Open
 
+- Spaceship's probes hold 17% less light on WebGPU than on desktop GL, with or without lamps and shadows.
+- Classroom 2's probes agree within 3% and its pictures differ in sunlit chair backs and door panels at the edges.
 - Zone probe captures on WebGPU and Vulkan read the frame's camera-fitted shadow maps.
 - Shadow maps for the lamps of `emissiveLights` on the device raster pass.
 
