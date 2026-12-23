@@ -104,6 +104,7 @@ from OpenGLContext.scenegraph.physicalmaterial import two_sided
 from OpenGLContext.scenegraph.lightmap import lightmap_strength
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 from OpenGLContext.scenegraph.pbrmesh import LINE_LOOP, LINE_STRIP, LINES, POINTS, PBRMesh
+from vrml.vrml97 import nodetypes
 from vrml.x3d import binding
 from vrml.x3d import nodes as x3dnodes
 from vrml.x3d.scene import X3DScene
@@ -2944,7 +2945,14 @@ class WebGPUPass:
             self._temporal.next_frame()
         scene = context.getSceneGraph()
         quality.use(*quality.chosen(context))
-        nodes = self._nodes = scene.renderedChildren() if scene is not None else context.renderedChildren()
+        if scene is None:
+            nodes = context.renderedChildren()
+        elif isinstance(scene, nodetypes.Transforming):
+            # A scene that is a Transform places what it holds, so the walk starts at the node itself
+            nodes = [scene]
+        else:
+            nodes = scene.renderedChildren()
+        self._nodes = nodes
         walked = self._scene_walk.walked(nodes)
         self.bind_nodes()
         self.stats.reset()
@@ -4578,7 +4586,6 @@ class WebGPUPass:
         """
         from OpenGLContext.move import navigationinfo
         from OpenGLContext.passes import viewpointbinding
-        from vrml.vrml97 import nodetypes
 
         keys = [tuple(path) for path in walked.viewpoints]
         if keys != self._viewpoint_keys:
