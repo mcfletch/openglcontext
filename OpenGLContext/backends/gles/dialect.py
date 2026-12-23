@@ -88,6 +88,9 @@ _OPTIONAL_ON_DESKTOP = frozenset(['GL_ARB_shader_draw_parameters'])
 #: Built-ins ES has no form of at any version.
 _NOT_ON_ES = ('gl_ViewportIndex',)
 
+#: The ES extensions under which a vertex shader writes ``gl_Layer``.
+_VERTEX_LAYER_EXTENSIONS = ('GL_EXT_shader_viewport_index_layer', 'GL_NV_viewport_array2')
+
 _GEOMETRY_EXTENSIONS = ('GL_EXT_geometry_shader', 'GL_OES_geometry_shader')
 
 _CACHE: dict[tuple, 'ShaderDialect'] = {}
@@ -189,6 +192,10 @@ class ShaderDialect:
                     if device.has_extension(candidate):
                         return directive(candidate)
                 return ''
+            if name == 'GL_ARB_shader_viewport_layer_array':
+                for candidate in _VERTEX_LAYER_EXTENSIONS:
+                    if device.has_extension(candidate):
+                        return directive(candidate)
             if name.startswith('GL_ARB_') or name in _CORE_IN_ES31 or name in _CORE_IN_ES32:
                 raise ShaderDialectError(
                     '%s has no OpenGL ES %d.%d form: the shader cannot be compiled '

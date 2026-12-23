@@ -219,6 +219,18 @@ class TestExtensions:
         assert '#extension GL_EXT_texture_cube_map_array : require' in older
         assert 'GL_ARB' not in older
 
+    @pytest.mark.parametrize('provided', ['GL_EXT_shader_viewport_index_layer', 'GL_NV_viewport_array2'])
+    def test_a_layer_from_the_vertex_stage_asks_for_the_es_extension_that_has_it(self, provided):
+        text = self.with_extension('GL_ARB_shader_viewport_layer_array')
+        out = ShaderDialect.for_device(device('OpenGL ES 3.2', [provided])).translate(text)
+        assert '#extension %s : require' % provided in out
+        assert 'GL_ARB' not in out
+
+    def test_a_layer_from_the_vertex_stage_is_refused_where_no_es_extension_has_it(self):
+        with pytest.raises(ShaderDialectError, match='GL_ARB_shader_viewport_layer_array'):
+            ShaderDialect.for_device(device('OpenGL ES 3.2')).translate(
+                self.with_extension('GL_ARB_shader_viewport_layer_array'))
+
     def test_an_arb_extension_with_no_es_equivalent_is_refused_by_name(self):
         with pytest.raises(ShaderDialectError, match='GL_ARB_viewport_array'):
             ShaderDialect.for_device(device('OpenGL ES 3.2')).translate(
