@@ -115,6 +115,14 @@ def test_a_shared_library_search_made_by_an_engine_module_is_not(audit):
     assert audit.take() == []
 
 
+def test_what_pyopengls_platform_reads_to_load_a_library_is_not(audit, a_file):
+    """The first use of a binding loads its library, and PyOpenGL reads ``/proc/cpuinfo`` before it loads EGL."""
+    platform = _module('OpenGL.platform.linux', OPENER)
+    engine = _module('auditedpkg.renderapi.example', 'def load(read, path):\n    return read(path)\n')
+    engine['load'](platform['read'], str(a_file))
+    assert audit.take() == []
+
+
 def test_the_packages_own_data_is_not(audit, tmp_path):
     _module('auditedpkg.scenegraph.example', OPENER)['read'](
         str(tmp_path / 'auditedpkg' / 'shader.glsl'))
