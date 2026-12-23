@@ -123,13 +123,23 @@ float4 irradiance_fragment(Screen input) : SV_Target {
     up = normalize(cross(n, right));
     float3 irradiance = float3(0.0);
     float samples = 0.0;
+    // A sample's gradients are its mix of the basis's, taken before the loops: D3D12's FXC refuses a loop that takes an
+    // implicit derivative (X3511).
+    float3 n_across = ddx(n);
+    float3 n_down = ddy(n);
+    float3 right_across = ddx(right);
+    float3 right_down = ddy(right);
+    float3 up_across = ddx(up);
+    float3 up_down = ddy(up);
     const float spacing = 0.025;
     for (float phi = 0.0; phi < 2.0 * PI; phi += spacing) {
         for (float theta = 0.0; theta < 0.5 * PI; theta += spacing) {
             float3 tangent = cos(phi) * right + sin(phi) * up;
             float3 sample_vector = cos(theta) * n + sin(theta) * tangent;
-            float3 radiance = min(env_cube.Sample(env_sampler, float4(turned(sample_vector), 0.0)).rgb * params.scale.rgb,
-                                  float3(RADIANCE_CLAMP));
+            float3 across = cos(theta) * n_across + sin(theta) * (cos(phi) * right_across + sin(phi) * up_across);
+            float3 down = cos(theta) * n_down + sin(theta) * (cos(phi) * right_down + sin(phi) * up_down);
+            float3 texel = env_cube.SampleGrad(env_sampler, float4(turned(sample_vector), 0.0), turned(across), turned(down)).rgb;
+            float3 radiance = min(texel * params.scale.rgb, float3(RADIANCE_CLAMP));
             irradiance += radiance * cos(theta) * sin(theta);
             samples += 1.0;
         }

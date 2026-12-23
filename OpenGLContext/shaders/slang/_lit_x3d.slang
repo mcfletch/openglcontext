@@ -99,52 +99,66 @@ float3 layer_coordinate(uint i, uint4 info, VertexOutput input, float3 eye_norma
     return st / (abs(raw.w) > 1e-6 ? raw.w : 1.0);
 }
 
+// A layer is sampled with its gradients said: D3D12's FXC refuses a loop that takes an implicit derivative (X3511).
 #if LAYERS
-float4 layer_texture_2d(uint slot, float2 uv) {
-    if (slot == 0u) return layer_texture0.Sample(layer_sampler0, uv);
-    if (slot == 1u) return layer_texture1.Sample(layer_sampler1, uv);
-    if (slot == 2u) return layer_texture2.Sample(layer_sampler2, uv);
-    return layer_texture3.Sample(layer_sampler3, uv);
+float4 layer_texture_2d(uint slot, float2 uv, float2 across, float2 down) {
+    if (slot == 0u) return layer_texture0.SampleGrad(layer_sampler0, uv, across, down);
+    if (slot == 1u) return layer_texture1.SampleGrad(layer_sampler1, uv, across, down);
+    if (slot == 2u) return layer_texture2.SampleGrad(layer_sampler2, uv, across, down);
+    return layer_texture3.SampleGrad(layer_sampler3, uv, across, down);
 }
 
-float4 layer_texture_cube(uint slot, float3 direction) {
+float4 layer_texture_cube(uint slot, float3 direction, float3 across, float3 down) {
     float4 at = float4(direction, 0.0);
-    if (slot == 0u) return layer_cube.Sample(layer_sampler0, at);
-    if (slot == 1u) return layer_cube.Sample(layer_sampler1, at);
-    if (slot == 2u) return layer_cube.Sample(layer_sampler2, at);
-    return layer_cube.Sample(layer_sampler3, at);
+    if (slot == 0u) return layer_cube.SampleGrad(layer_sampler0, at, across, down);
+    if (slot == 1u) return layer_cube.SampleGrad(layer_sampler1, at, across, down);
+    if (slot == 2u) return layer_cube.SampleGrad(layer_sampler2, at, across, down);
+    return layer_cube.SampleGrad(layer_sampler3, at, across, down);
 }
 
-float4 layer_texture_volume(uint slot, float3 at) {
-    if (slot == 0u) return layer_volume.Sample(layer_sampler0, at);
-    if (slot == 1u) return layer_volume.Sample(layer_sampler1, at);
-    if (slot == 2u) return layer_volume.Sample(layer_sampler2, at);
-    return layer_volume.Sample(layer_sampler3, at);
+float4 layer_texture_volume(uint slot, float3 at, float3 across, float3 down) {
+    if (slot == 0u) return layer_volume.SampleGrad(layer_sampler0, at, across, down);
+    if (slot == 1u) return layer_volume.SampleGrad(layer_sampler1, at, across, down);
+    if (slot == 2u) return layer_volume.SampleGrad(layer_sampler2, at, across, down);
+    return layer_volume.SampleGrad(layer_sampler3, at, across, down);
 }
 #else
 // A device that binds too few textures to a stage has no texture layers: a chain reads white.
-float4 layer_texture_2d(uint slot, float2 uv) {
+float4 layer_texture_2d(uint slot, float2 uv, float2 across, float2 down) {
     return float4(1.0);
 }
 
-float4 layer_texture_cube(uint slot, float3 direction) {
+float4 layer_texture_cube(uint slot, float3 direction, float3 across, float3 down) {
     return float4(1.0);
 }
 
-float4 layer_texture_volume(uint slot, float3 at) {
+float4 layer_texture_volume(uint slot, float3 at, float3 across, float3 down) {
     return float4(1.0);
 }
 #endif
 
-// Layer `i`'s texel, as it is stored.
-float4 layer_sample(uint i, uint4 info, VertexOutput input, float3 eye_normal, Object surface) {
+// What a layer's coordinates are made from at one pixel.
+struct LayerPoint {
+    VertexOutput input;
+    float3 eye_normal;
+};
+
+// Where layer `i` is read at `point`: a direction for a cube map, else (s, t, r).
+float3 layer_lookup(uint i, uint4 info, LayerPoint point, Object surface) {
+    // The environment the surface reflects, in world space.
+    if ((info.x & 3u) == 2u) return to_world(reflect(normalize(point.input.eye), point.eye_normal));
+    return layer_coordinate(i, info, point.input, point.eye_normal, surface);
+}
+
+// Layer `i`'s texel, as it is stored.  `across` and `down` are the pixels beside `here` along x and y.
+float4 layer_sample(uint i, uint4 info, LayerPoint here, LayerPoint across, LayerPoint down, Object surface) {
+    float3 at = layer_lookup(i, info, here, surface);
+    float3 dx = layer_lookup(i, info, across, surface) - at;
+    float3 dy = layer_lookup(i, info, down, surface) - at;
     uint kind = info.x & 3u;
-    if (kind == 2u) {
-        // The environment the surface reflects, in world space.
-        return layer_texture_cube(i, to_world(reflect(normalize(input.eye), eye_normal)));
-    }
-    if (kind == 3u) return layer_texture_volume(i, layer_coordinate(i, info, input, eye_normal, surface));
-    return layer_texture_2d(i, layer_coordinate(i, info, input, eye_normal, surface).xy);
+    if (kind == 2u) return layer_texture_cube(i, at, dx, dy);
+    if (kind == 3u) return layer_texture_volume(i, at, dx, dy);
+    return layer_texture_2d(i, at.xy, dx.xy, dy.xy);
 }
 
 // One mode applied to the arguments: the rgb is the colour the mode makes, and the alpha the alpha it makes.
@@ -180,6 +194,22 @@ float4 texture_layered(float3 diffuse, float alpha, float3 specular, bool decode
     float4 factor = mapping.layer_factor;
     if (decode) factor = float4(srgb_to_linear(factor.rgb), factor.a);
     float4 current = start;
+    // The neighbouring pixels, from the interpolants' derivatives, taken before the loop.
+    LayerPoint here = { input, eye_normal };
+    LayerPoint across = here;
+    LayerPoint down = here;
+    across.input.eye += ddx(input.eye);
+    down.input.eye += ddy(input.eye);
+    across.input.normal += ddx(input.normal);
+    down.input.normal += ddy(input.normal);
+    across.input.uv += ddx(input.uv);
+    down.input.uv += ddy(input.uv);
+    across.input.uv1 += ddx(input.uv1);
+    down.input.uv1 += ddy(input.uv1);
+    across.input.uv3 += ddx(input.uv3);
+    down.input.uv3 += ddy(input.uv3);
+    across.eye_normal += ddx(eye_normal);
+    down.eye_normal += ddy(eye_normal);
     uint count = min(mapping.layer_count.x, 4u);
     for (uint i = 0u; i < count; i++) {
         uint4 info = mapping.layer_info[i];
@@ -194,7 +224,7 @@ float4 texture_layered(float3 diffuse, float alpha, float3 specular, bool decode
         } else {
             // A layer with no texture to read is left out of the chain.
             if ((info.x & 3u) == 0u) continue;
-            arg1 = layer_sample(i, info, input, eye_normal, surface);
+            arg1 = layer_sample(i, info, here, across, down, surface);
             if (decode) arg1 = float4(srgb_to_linear(arg1.rgb), arg1.a);
         }
         uint function_code = (info.z >> 2u) & 3u;
@@ -212,6 +242,12 @@ float4 texture_layered(float3 diffuse, float alpha, float3 specular, bool decode
 
 // --- X3D's texture projectors: _projectors_inc.glsl ---
 
+// Where the eye-to-world point `world` falls in projector `i`'s picture.
+float2 projector_place(uint i, float3 world) {
+    float4 clip = mul(frame.projector_matrices[i], float4(world, 1.0));
+    return clip.xy / clip.w * 0.5 + float2(0.5);
+}
+
 // The colour the projectors cast at the eye-space point `eye_position`, whose eye-space normal is `eye_normal`: white where
 // none falls.  A projector is out of reach where its bit (16 and up) of `lights_off` is set.
 float3 projected_color(float3 eye_position, float3 eye_normal, uint lights_off) {
@@ -219,6 +255,9 @@ float3 projected_color(float3 eye_position, float3 eye_normal, uint lights_off) 
     float3 world = mul(frame.eye_to_world, float4(eye_position, 1.0)).xyz;
     float3 normal = mul(frame.eye_to_world, float4(eye_normal, 0.0)).xyz;
     uint count = min(frame.projector_count.x, 4u);
+    // The points under the neighbouring pixels, for the gradients of each picture.
+    float3 world_across = world + mul(frame.eye_to_world, float4(ddx(eye_position), 0.0)).xyz;
+    float3 world_down = world + mul(frame.eye_to_world, float4(ddy(eye_position), 0.0)).xyz;
     for (uint i = 0u; i < count; i++) {
         if ((lights_off & (1u << (16u + i))) != 0u) continue;
         float4 clip = mul(frame.projector_matrices[i], float4(world, 1.0));
@@ -231,7 +270,10 @@ float3 projected_color(float3 eye_position, float3 eye_normal, uint lights_off) 
         float3 toward = -frame.projector_aims[i].xyz;
         if (frame.projector_places[i].w > 0.5) toward = frame.projector_places[i].xyz - world;
         if (dot(normal, toward) <= 0.0) continue;
-        float4 texel = projector_images.Sample(environment_sampler, float3(ndc.xy * 0.5 + float2(0.5), float(i)));
+        float2 place = ndc.xy * 0.5 + float2(0.5);
+        float4 texel = projector_images.SampleGrad(environment_sampler, float3(place, float(i)),
+                                                   projector_place(i, world_across) - place,
+                                                   projector_place(i, world_down) - place);
         found = found * lerp(float3(1.0), texel.rgb * frame.projector_colors[i].rgb,
                              clamp(texel.a * frame.projector_colors[i].a, 0.0, 1.0));
     }

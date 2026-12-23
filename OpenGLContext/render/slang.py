@@ -21,6 +21,9 @@ Conventions of the engine's modules:
   vector by the matrix as the engine uploads it.
 * Vertex and instance numbers are ``SV_VulkanVertexID`` and
   ``SV_VulkanInstanceID``, which count from the draw's base on every API.
+* A texture read inside a loop says its gradients (``SampleGrad``), taken before the loop, or its level
+  (``SampleLevel``).  D3D12's FXC, which compiles WebGPU's shaders on Windows, refuses a loop that takes an implicit
+  derivative (error X3511).
 * A constant a pipeline sets is ``[[vk::constant_id(n)]] const``, and is set by
   its name.
 * A varying given a location says it twice: ``[[vk::location(n)]]``, which

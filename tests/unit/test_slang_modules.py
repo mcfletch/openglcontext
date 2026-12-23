@@ -210,6 +210,48 @@ def test_engine_modules_number_vertices_and_instances_as_vulkan_does():
         assert not re.search(r'\bSV_(InstanceID|VertexID)\b', text), path
 
 
+# WGSL's operations that take a derivative from the neighbouring pixels.
+_IMPLICIT_GRADIENT = re.compile(
+    r'\b(textureSample|textureSampleBias|textureSampleCompare|dpd[xy](?:Fine|Coarse)?|fwidth(?:Fine|Coarse)?)\s*\(')
+
+
+def _braced(text, start):
+    """``text`` from the brace at or after ``start`` to the one that closes it."""
+    opening = text.index('{', start)
+    depth = 0
+    for brace in re.finditer(r'[{}]', text[opening:]):
+        depth += 1 if brace.group() == '{' else -1
+        if not depth:
+            return text[opening:opening + brace.end()]
+    raise ValueError('unbalanced braces')
+
+
+def _gradients_in_loops(wgsl):
+    """The functions of ``wgsl`` with a loop that takes an implicit derivative, directly or in a function it calls."""
+    functions = {found.group(1): _braced(wgsl, found.end())
+                 for found in re.finditer(r'^(?:@\w+(?:\([^)]*\))?\s*)*fn\s+(\w+)', wgsl, re.MULTILINE)}
+
+    def takes(code, seen=()):
+        if _IMPLICIT_GRADIENT.search(code):
+            return True
+        return any(name in functions and name not in seen and takes(functions[name], seen + (name,))
+                   for name in re.findall(r'\b(\w+)\s*\(', code))
+
+    return sorted(name for name, body in functions.items()
+                  if any(takes(_braced(body, loop.start()))
+                         for loop in re.finditer(r'\b(?:loop|for|while)\b', body)))
+
+
+def test_no_built_wgsl_module_takes_an_implicit_derivative_in_a_loop():
+    """D3D12's FXC unrolls a loop that takes one, and refuses the pipeline where it cannot (error X3511).
+
+    A sample in a loop says its gradients (``SampleGrad``), taken before the loop, or its level (``SampleLevel``).
+    """
+    found = {path.name: names for path in sorted(slang.COMPILED_DIR.glob('*.wgsl'))
+             if (names := _gradients_in_loops(path.read_text(encoding='utf-8')))}
+    assert not found
+
+
 def test_the_built_modules_are_those_of_the_sources():
     """``python -m OpenGLContext.render.slang`` after a source changes."""
     manifest = json.loads((slang.COMPILED_DIR / 'manifest.json').read_text(encoding='utf-8'))

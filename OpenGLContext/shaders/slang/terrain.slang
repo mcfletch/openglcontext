@@ -78,6 +78,11 @@ GroundSurface ground_surface(TerrainOutput input) {
     float inverse = 1.0 / max(sum, 1e-4);
     float2 uv_detail = input.world.xz * terrain.params.y;
     float2 uv_macro = input.world.xz * terrain.params.z;
+    // Said to each sample: D3D12's FXC refuses a loop that takes an implicit derivative (X3511).
+    float2 detail_across = ddx(uv_detail);
+    float2 detail_down = ddy(uv_detail);
+    float2 macro_across = ddx(uv_macro);
+    float2 macro_down = ddy(uv_macro);
     float3 albedo = float3(0.0);
     float3 normal_sum = float3(0.0);
     for (int k = 0; k < 4; k++) {
@@ -86,10 +91,10 @@ GroundSurface ground_surface(TerrainOutput input) {
         // fragment is not uniform control flow.
         float raw = wt[k] * inverse;
         float f = raw > 0.001 ? raw : 0.0;
-        float3 c_detail = layer_color.Sample(layer_sampler, float3(uv_detail, k)).rgb;
-        float3 c_macro = layer_color.Sample(layer_sampler, float3(uv_macro, k)).rgb;
+        float3 c_detail = layer_color.SampleGrad(layer_sampler, float3(uv_detail, k), detail_across, detail_down).rgb;
+        float3 c_macro = layer_color.SampleGrad(layer_sampler, float3(uv_macro, k), macro_across, macro_down).rgb;
         albedo += f * srgb_to_linear_22(lerp(c_detail, c_macro, 0.5));
-        float3 n_detail = layer_normal.Sample(layer_sampler, float3(uv_detail, k)).rgb * 2.0 - 1.0;
+        float3 n_detail = layer_normal.SampleGrad(layer_sampler, float3(uv_detail, k), detail_across, detail_down).rgb * 2.0 - 1.0;
         normal_sum += f * n_detail;
     }
     // A top-down tangent frame (T = +X, B = +Z) perturbs the world normal by the detail normal.
