@@ -562,7 +562,13 @@ The scatter is decided at bake time. Where each tree stands, how tall it is
 and which species it is are part of the world's design, decided once with the
 road's corridor kept clear, and are not re-generated at runtime.
 
-Tree art carries its own licence. The toolkit ships no tree art. If a world is
+``TreeInstanceLayer`` takes the same species and puts ordinary glTF into the
+tiles instead, for a viewer that knows nothing of ``extras``: each tree's mesh in
+tiles whose geometric error is under ``card_error``, two crossed cards in the
+rest, and each picture written once under ``trees/``.
+
+Tree art carries its own licence. The toolkit ships no tree art; its example
+worlds grow the :ref:`forest art pack's <pack-trees>`. If a world is
 baked from assets that require attribution, pass the attributions to
 ``bake_world``'s ``credits``. They are written into the tileset's copyright
 and its ``CREDITS.txt``.

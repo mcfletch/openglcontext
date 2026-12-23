@@ -22,11 +22,12 @@ import tempfile
 from OpenGLContext.context import Context as BaseContext
 from OpenGLContext.scenegraph.basenodes import (
     sceneGraph, DirectionalLight, Background, Shape, Cone, Box, Appearance, Material,
+    Transform,
 )
 from OpenGLContext.scenegraph.tilesterrain import TilesTerrain
 from OpenGLContext.loaders.tiles3d import procedural as P
 from OpenGLContext.loaders.tiles3d.vegetation import (
-    build_vegetation_lod, build_grass_patch, conifer,
+    build_vegetation_lod, build_grass_patch,
 )
 from OpenGLContext.loaders.tiles3d.frustum import view_projection
 
@@ -64,9 +65,13 @@ class TestContext(BaseContext):
 
     def _vegetation(self):
         # Trees over the central region on grass elevations only, with a distance
-        # LOD: full cone mesh near the camera, cheap billboard impostor far away.
+        # LOD: a plain cone near the camera, cheap billboard impostor far away.
         pos, nrm, col, idx = P.terrain_patch(-700, 700, -700, 700, 48)
-        near = conifer(height=13.0)
+        near = Transform(
+            translation=[0.0, 6.5, 0.0],
+            children=[Shape(geometry=Cone(bottomRadius=3.0, height=13.0),
+                            appearance=Appearance(material=Material(
+                                diffuseColor=(0.11, 0.34, 0.12))))])
         far = Shape(geometry=Box(size=(6.0, 12.0, 1.0)),
                     appearance=Appearance(material=Material(
                         diffuseColor=(0.10, 0.38, 0.12))))

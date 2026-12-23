@@ -12,7 +12,6 @@ from OpenGLContext.loaders.tiles3d.vegetation import (
     build_vegetation_group,
     build_vegetation_lod,
     bush,
-    conifer,
     grass_tuft,
     partition_by_distance,
     scatter_disc,
@@ -101,14 +100,6 @@ def test_grass_patch_is_dense_and_local():
     assert (d <= 40.0 + 1e-3).all()    # all within the radius
 
 
-def test_conifer_is_a_multipart_tree():
-    g = conifer(height=10.0)
-    assert len(g.children) == 4          # trunk + 3 foliage layers
-    # foliage sits above the trunk
-    ys = [c.translation[1] for c in g.children]
-    assert max(ys) > min(ys) + 3.0
-
-
 def test_scatter_disc_seats_on_surface_within_radius():
     def hf(x, _z):
         return np.full(np.shape(x), 12.0)
@@ -137,7 +128,8 @@ def test_grass_and_bush_prototypes():
 def test_build_forest_patch_has_all_layers():
     def hf(x, _z):
         return np.full(np.shape(x), 30.0)
-    forest = build_forest_patch((0.0, 0.0, 0.0), hf, seed=5)
+    tree = Shape(geometry=Box(size=(1.0, 8.0, 1.0)))
+    forest = build_forest_patch((0.0, 0.0, 0.0), hf, tree, seed=5)
     assert len(forest.children) == 3             # grass, shrubs, trees
     grass, shrubs, trees = forest.children
     assert len(grass.children) > 20              # dense grass

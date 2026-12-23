@@ -188,7 +188,7 @@ def bush(
 def build_forest_patch(
     center: Sequence[float],
     height_fn: Callable[[np.ndarray, np.ndarray], np.ndarray],
-    tree: Any = None,
+    tree: Any,
     tree_far: Any = None,
     seed: int = 0,
     water_level: float = 0.0,
@@ -203,18 +203,15 @@ def build_forest_patch(
     """A dense, ground-hugging forest around `center`: grass, shrubs and trees.
 
     Grass fills a tight disc (you walk through it), shrubs a wider one, and trees the
-    widest with a near-mesh / far-billboard LOD. All layers share one prototype each,
+    widest with a near/far LOD: ``tree`` is the prototype drawn close and
+    ``tree_far`` the cheaper one beyond ``tree_lod_distance`` (``tree`` again if not
+    given). All layers share one prototype each,
     so the instancing engine draws each in a handful of calls. Rebuild this around the
     camera as it moves to keep a bounded, always-dense field."""
-    from OpenGLContext.scenegraph.basenodes import Shape, Box, Appearance, Material
-
     def keep(p: np.ndarray) -> np.ndarray:
         return (p[:, 1] > water_level + 2.0) & (p[:, 1] < 135.0)
 
-    tree = tree or conifer(height=10.0)
-    tree_far = tree_far or Shape(
-        geometry=Box(size=(5.0, 11.0, 1.0)),
-        appearance=Appearance(material=Material(diffuseColor=(0.10, 0.32, 0.12))))
+    tree_far = tree if tree_far is None else tree_far
 
     grass = group_from_scatter(scatter_disc(
         center, grass_radius, grass_density, seed + 1, height_fn, keep=keep,
@@ -228,36 +225,6 @@ def build_forest_patch(
     trees = Group(children=[group_from_scatter(near, tree),
                             group_from_scatter(far, tree_far)])
     return Group(children=[grass, shrubs, trees])
-
-
-def conifer(
-    height: float = 9.0,
-    trunk_color: tuple[float, float, float] = (0.30, 0.20, 0.11),
-    foliage_color: tuple[float, float, float] = (0.11, 0.34, 0.12),
-) -> Group:
-    """A layered pine-tree prototype: a trunk plus three stacked foliage skirts.
-
-    Returned as a `Group` of `Shape`s reused across instances, so the instancing
-    engine collapses each sub-part across all trees. Much more tree-like than a single
-    cone, still cheap enough for instancing."""
-    from OpenGLContext.scenegraph.basenodes import (
-        Shape, Cylinder, Cone, Appearance, Material,
-    )
-    trunk_h = height * 0.32
-    trunk_mat = Appearance(material=Material(diffuseColor=list(trunk_color)))
-    foliage_mat = Appearance(material=Material(diffuseColor=list(foliage_color)))
-    parts = [Transform(translation=[0.0, trunk_h * 0.5, 0.0],
-                       children=[Shape(geometry=Cylinder(
-                           radius=height * 0.04, height=trunk_h),
-                           appearance=trunk_mat)])]
-    for i in range(3):
-        y = trunk_h + i * (height * 0.21)
-        r = height * 0.24 * (1.0 - 0.22 * i)
-        h = height * 0.34
-        parts.append(Transform(translation=[0.0, y + h * 0.5, 0.0],
-                               children=[Shape(geometry=Cone(bottomRadius=r, height=h),
-                                               appearance=foliage_mat)]))
-    return Group(children=parts)
 
 
 def group_from_scatter(placements: Scatter, prototype: Any, seat: bool = True,

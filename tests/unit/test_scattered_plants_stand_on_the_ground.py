@@ -20,7 +20,7 @@ import pytest
 from OpenGLContext.loaders import assets
 from OpenGLContext.loaders.tiles3d.scatter import Scatter
 from OpenGLContext.loaders.tiles3d.vegetation import (
-    bush, conifer, grass_tuft, group_from_scatter,
+    bush, grass_tuft, group_from_scatter,
 )
 from OpenGLContext.scenegraph.basenodes import (
     Appearance, Box, Cone, Cylinder, Material, Shape, Sphere,
@@ -41,6 +41,16 @@ def _shrub(height=8.0):
     """A cone used as a shrub -- centred on its origin, as VRML defines it."""
     return Shape(geometry=Cone(bottomRadius=2.5, height=height),
                  appearance=Appearance(material=Material()))
+
+
+def _tree(height=9.0):
+    """A trunk and a crown, built foot-at-origin."""
+    return Group(children=[
+        Transform(translation=[0.0, height * 0.15, 0.0],
+                  children=[Shape(geometry=Cylinder(radius=0.3, height=height * 0.3))]),
+        Transform(translation=[0.0, height * 0.65, 0.0],
+                  children=[Shape(geometry=Cone(bottomRadius=2.0, height=height * 0.7))]),
+    ])
 
 
 def _foot(group, index=0):
@@ -101,7 +111,7 @@ class TestSeating:
 
     def test_a_prototype_already_on_the_ground_is_left_alone(self) -> None:
         """The library's own prototypes are built foot-at-origin and must not move."""
-        for prototype in (conifer(height=9.0), bush(size=1.3), grass_tuft(height=0.55)):
+        for prototype in (_tree(), bush(size=1.3), grass_tuft(height=0.55)):
             group = group_from_scatter(_placements(), prototype)
             assert _foot(group) == pytest.approx(12.0, abs=1e-6)
 

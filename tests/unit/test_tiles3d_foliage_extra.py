@@ -28,13 +28,6 @@ def test_procedural_ground_maps_writes_when_absent(tmp_path, monkeypatch):
     assert F.procedural_ground_maps(seed=97)["color"] == maps["color"]
 
 
-def test_conifer_glb_uses_real_bark_file(tmp_path):
-    bark = _write_img(tmp_path / "bark.jpg")
-    glb = F.conifer_glb(height=6.0, bark_path=bark)
-    scene = gltf.load_gltf(glb)          # decodes -> the bark path was embedded
-    assert scene.group is not None
-
-
 def test_pbr_glb_embeds_normal_and_roughness(tmp_path):
     maps = {
         "color": _write_img(tmp_path / "c.jpg"),
