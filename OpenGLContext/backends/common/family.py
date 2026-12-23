@@ -57,6 +57,12 @@ _TARGET_KIT = (
 )
 
 
+#: The targets one query of which can be running in a context.
+_QUERY_TARGETS = ('GL_TIME_ELAPSED', 'GL_SAMPLES_PASSED', 'GL_ANY_SAMPLES_PASSED',
+                  'GL_ANY_SAMPLES_PASSED_CONSERVATIVE', 'GL_PRIMITIVES_GENERATED',
+                  'GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN')
+
+
 class FamilyBackend:
     """The shared half of a GL-family backend: its verbs are those of its API's kits, and it names its context.
 
@@ -126,6 +132,26 @@ class FamilyBackend:
             return self._platform.GetCurrentContext() or None
         except Exception:  # noqa: BLE001 asked before PyOpenGL has a platform; there is no context to name
             return None
+
+    def end_queries(self) -> None:
+        """End the queries running in the current context, which is about to be destroyed.
+
+        A window closed from within a frame can be destroyed between a query's
+        begin and end, and Mesa's radeonsi driver faults on destroying a
+        context in that state.
+        """
+        binding = self._binding
+        current = binding.GLint()
+        for name in _QUERY_TARGETS:
+            target = getattr(binding, name, None)
+            if target is None:
+                continue
+            try:
+                binding.glGetQueryiv(target, binding.GL_CURRENT_QUERY, current)
+                if current.value:
+                    binding.glEndQuery(target)
+            except self.api_error:          # a target this context has no queries of
+                continue
 
     def read_driver(self) -> DriverReport:
         """The current context's version, shading-language version, extensions and limits."""
