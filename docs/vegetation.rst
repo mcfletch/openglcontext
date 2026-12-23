@@ -72,8 +72,13 @@ has to be ordinary geometry, as in a glTF tile,
 - ``card_mesh(species, height)`` - two crossed cards wearing the impostor, 4
   triangles.
 
+A cut-out picture's transparent pixels are averaged into its mipmaps.
+``OpenGLContext.scenegraph.cutout.bleed_colour`` gives them the colour of the
+pixels around them, so distant foliage keeps its colour; the vegetation nodes
+and ``treemesh`` apply it to the pictures they load.
+
 ``texture=`` is called with each picture's path and answers a texture node. The
-default carries the picture's bytes; a baker passes a function answering a
+default carries the bled picture; a baker passes a function answering a
 ``ReferencedImage`` (``loaders/gltf/writer.py``) of the URL it writes the file
 under, which ``GLTFWriter`` writes without reading it.
 
