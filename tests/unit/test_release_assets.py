@@ -12,6 +12,8 @@ import tarfile
 
 import pytest
 
+from OpenGLContext.loaders import cc0
+
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
     __file__))))
 
@@ -23,7 +25,21 @@ def script(tmp_path, monkeypatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, 'CATALOG', str(tmp_path / 'packs.json'))
+    monkeypatch.setattr(cc0, 'material', local_material(tmp_path / 'materials'))
     return module
+
+
+def local_material(where):
+    """A :func:`~OpenGLContext.loaders.cc0.material` whose maps are files under ``where``.
+
+    The texture pack's maps come from ambientCG, which a test does not reach.
+    """
+    def material(key):
+        folder = where / key
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / 'color.jpg').write_bytes(b'jpeg')
+        return {'color': str(folder / 'color.jpg')}
+    return material
 
 
 def git(where, *arguments):
