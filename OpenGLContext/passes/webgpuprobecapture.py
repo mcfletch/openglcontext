@@ -10,28 +10,33 @@ The pass draws the faces; this module holds no scene.
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.targets import begin_pass
-from OpenGLContext.passes import probegridbake, webgpugenerated
+from OpenGLContext.passes import probegridbake
 from OpenGLContext.passes.mirrorprobecapture import BRIGHTEST, ProbeRequest
+from OpenGLContext.passes.webgpushadow import inside_frusta
 from OpenGLContext.passes.zoneprobes import DepthCapture
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
     BindingKind, BindingLayout, Device, Frame, Pipeline, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
 )
 from OpenGLContext.render.state import PipelineState
+from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.windowsystem.devicewindow import DEPTH_FORMAT
 
-__all__ = ['COLOR_FORMAT', 'FaceTarget', 'ProbeCaptures', 'supported']
+__all__ = ['COLOR_FORMAT', 'FaceTarget', 'ProbeCaptures', 'shapes_in_view', 'supported']
 
 #: The linear light a face is drawn in.
 COLOR_FORMAT = TextureFormat.RGBA16_FLOAT
 #: The light and depth of the faces as they are read back.
 _PACKED_FORMAT = TextureFormat.RGBA32_FLOAT
+#: Which of a box's eight corners take its high end along x, y and z.
+_CORNERS = np.array([(x, y, z) for x in (False, True) for y in (False, True) for z in (False, True)])
 _PACK_GROUP = (BindingLayout(0, BindingKind.TEXTURE_ARRAY, ShaderStages.FRAGMENT),
                BindingLayout(2, BindingKind.DEPTH_TEXTURE, ShaderStages.FRAGMENT))
 
@@ -39,6 +44,26 @@ _PACK_GROUP = (BindingLayout(0, BindingKind.TEXTURE_ARRAY, ShaderStages.FRAGMENT
 def supported(device: Device) -> bool:
     """Whether ``device`` reads a depth texture texel by texel, which a capture's distances are read by."""
     return bool(device.depth_texel_reads)
+
+
+def shapes_in_view(shapes: Sequence[tuple[Any, Any]], mode: Any, views: Sequence[Any], projection: Any) -> np.ndarray:
+    """Which of ``shapes``, ``(shape, path)`` pairs, each of ``views`` sees through ``projection``: ``(len(views), len(shapes))``.
+
+    A shape with no bounding box (``mode`` is what its volume is asked with) is seen by every view.
+    """
+    corners = np.zeros((len(shapes), 8, 3))
+    unbounded = np.zeros(len(shapes), dtype=bool)
+    for index, (shape, path) in enumerate(shapes):
+        try:
+            points = np.asarray(shape.boundingVolume(mode).getPoints(), dtype=np.float64)
+        except (AttributeError, boundingvolume.UnboundedObject):
+            unbounded[index] = True
+            continue
+        placed = np.c_[points[:, :3], np.ones(len(points))] @ np.asarray(path.transformMatrix(), dtype=np.float64)
+        low, high = placed[:, :3].min(axis=0), placed[:, :3].max(axis=0)
+        corners[index] = np.where(_CORNERS, high, low)
+    seen = inside_frusta(corners, views, [projection] * len(views))
+    return np.asarray(seen | unbounded[None, :])
 
 
 class _Cube:
