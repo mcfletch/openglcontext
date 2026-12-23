@@ -1819,6 +1819,14 @@ emissive and light maps of its material, the six channels
   odd side the extra source texel; GL's driver may weight those texels
   differently.
 
+.. _webgpu-mip-levels:
+
+* A device that makes mip levels itself (``generates_mipmaps``; Vulkan does, by a
+  linear blit from each level to the next) makes those of the material pictures, the
+  terrain's detail layers, and the vegetation and particle pictures.  An sRGB
+  picture is filtered as linear light.  Elsewhere (WebGPU) the processor makes them
+  (``webgpuscene.mip_chain``), about 0.15 s for a 2048 by 2048 sRGB picture.
+
 The appearance's ``alphaMode`` is GL's: ``BLEND`` draws the shape blended, back
 to front, ``MASK`` discards the fragments whose alpha (the material's opacity times
 the base colour texel's and the vertex colour's) is under ``alphaCutoff``, and
@@ -2259,8 +2267,8 @@ Terrain
 ``SplatTerrain`` and the ``GroundPatch`` meshes of a streamed world's tiles are drawn by ``passes/webgputerrain.py`` and
 ``shaders/slang/terrain.slang``, which follow ``terrain_splat.frag``: up to four detail materials blended by the control map over world
 XZ, each read at a detail and a macro scale, the detail normals perturbing the surface normal, the baked sun term, the hemispheric
-ambient, and the display and fog of the frame.  The detail colours and normals are array textures with their mip levels (the box
-average of each level, the one the GL driver makes), the control map and the baked light are 2D textures.  They are made once for
+ambient, and the display and fog of the frame.  The detail colours and normals are array textures with their mip levels
+(:ref:`webgpu-mip-levels`), the control map and the baked light are 2D textures.  They are made once for
 a ``GroundShading`` and shared by every patch drawn with it; each patch has a vertex and an index buffer of its own.  Every layer
 is read for every fragment and a layer whose weight is 0.001 or less contributes nothing, which is GL's result without a read
 under a condition of the fragment.  The ground casts into the shadow maps with its mesh alone, and with ``ambientOcclusion``,

@@ -4,6 +4,8 @@ The scene's shapes and lights, the camera's matrices in WebGPU's clip space,
 the interleaved vertices, the uniform blocks: all plain arrays and bytes.
 """
 
+import time
+
 import numpy as np
 import pytest
 
@@ -587,6 +589,15 @@ class TestMipChains:
     def test_the_levels_are_the_count_a_device_texture_of_that_size_takes(self):
         for size in ((16, 16), (5, 3), (1, 9), (64, 2)):
             assert len(scene.mip_chain(np.zeros(size + (4,), np.uint8))) == max(size).bit_length()
+
+
+@pytest.mark.serial
+def test_the_levels_of_a_large_srgb_picture_are_made_in_seconds():
+    """A 2048 square picture is what a game's material brings, and a scene has many."""
+    texels = np.random.default_rng(1).integers(0, 256, (2048, 2048, 4), np.uint8)
+    started = time.perf_counter()
+    scene.mip_chain(texels, srgb=True)
+    assert time.perf_counter() - started < 3.0
 
 
 class TestSamplerState:

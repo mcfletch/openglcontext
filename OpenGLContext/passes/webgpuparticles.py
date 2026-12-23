@@ -135,11 +135,10 @@ class _Picture:
 
     def __init__(self, device: Device, texels: np.ndarray, sampler: webgpuscene.SamplerState) -> None:
         height, width = texels.shape[:2]
-        levels = webgpuscene.mip_chain(texels) if sampler.mips else [texels]
+        levels = max(width, height).bit_length() if sampler.mips else 1
         self.texture = device.create_texture(width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
-                                             mip_levels=len(levels))
-        for level, data in enumerate(levels):
-            self.texture.write(data, level=level)
+                                             mip_levels=levels)
+        webgpunodes.write_pictures(device, self.texture, [texels], levels)
         self.sampler = device.create_sampler(
             filter=sampler.filter, wrap=sampler.wrap_s, wrap_t=sampler.wrap_t, min_filter=sampler.min_filter, mipmap=sampler.mipmap,
             mip_levels=None if sampler.mips else 1)
