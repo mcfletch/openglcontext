@@ -115,3 +115,22 @@ def test_a_capture_leaves_out_the_glow_of_shapes_with_lights_of_their_own(api):
     assert glowing > 0.05
     lamps, gl = panel_energy(api, emissiveLights=True), panel_energy('gl', emissiveLights=True)
     assert lamps == pytest.approx(gl, rel=0.15), (glowing, lamps, gl)
+
+
+def test_a_face_of_a_capture_is_planned_with_the_shapes_in_its_view(api, monkeypatch):
+    """A cube face sees a quarter turn each way, so a probe in the middle of a room has no face that sees every wall."""
+    from OpenGLContext.passes.webgpupass import WebGPUPass
+    planned = []
+    plain = WebGPUPass.prepare_part
+
+    def counting(self, context, scene, walked, *given, **named):
+        if self._capturing:
+            planned.append(len(walked.shapes))
+        return plain(self, context, scene, walked, *given, **named)
+
+    monkeypatch.setattr(WebGPUPass, 'prepare_part', counting)
+    node = LightProbeGrid(center=(0.0, 2.0, 0.0), size=(1.0, 1.0, 1.0), resolution=(1, 1, 1), probesPerFrame=1)
+    with scene_context([*coloured_room(), node], size=SIZE, api=api, ibl='off', bloom=False) as context:
+        drawn_image(context)
+    assert len(planned) == 6
+    assert max(planned) < 6 and min(planned) >= 1, planned

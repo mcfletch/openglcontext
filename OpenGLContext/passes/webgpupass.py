@@ -99,7 +99,7 @@ from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.passes import webgpuparticles, webgputext
 from OpenGLContext.passes import fogvolume, quality
-from OpenGLContext.passes import (priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpuprobegrid, webgpustore,
+from OpenGLContext.passes import (priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpuprobecapture, webgpuprobegrid, webgpustore,
                                   webgpuwatch, webgpuwater)
 from OpenGLContext.scenegraph.particleswarm import swarms_of
 from OpenGLContext.passes.renderstats import RenderStats
@@ -4680,6 +4680,15 @@ class WebGPUPass:
         exposure = tonemapping.display(context, scene).exposure * float(getattr(context, 'gltf_exposure', 1.0))
         navigation = binding.current_path(list(walked.navigations))
         plans: list[_Planned] = []
+        views = [shadowmath.cube_face_view(request.centre, face) for request, faces in due for face, _target in faces]
+        in_view = webgpuprobecapture.shapes_in_view(walked.shapes, self, views, projection)
+        threshold = self.lamp_threshold(context)
+        if threshold > 0.0:
+            # A shape with lamps of its own lights the faces that do not see it.
+            in_view |= np.array([(glow := glowlights.emission_of(shape)) is not None and glow.max() >= threshold
+                                 for shape, _path in walked.shapes], dtype=bool)
+        seen = iter(in_view)
+        cameras = iter(views)
         self._capturing, self._capture_hdr = True, True
         try:
             for request, faces in due:
@@ -4687,9 +4696,9 @@ class WebGPUPass:
                 self._capture_glow = request.glow_cutoff
                 for face, target in faces:
                     size = request.size
-                    part = webgpuparts.Part(View(), webgpugenerated.FixedCamera(shadowmath.cube_face_view(request.centre, face), projection),
-                                            (0, 0, size, size))
+                    part = webgpuparts.Part(View(), webgpugenerated.FixedCamera(next(cameras), projection), (0, 0, size, size))
                     part.clip = 'flipped'
+                    part.shape_mask = next(seen)
                     visible = self._part_state.restrict(walked, part)
                     plan = self.prepare_part(context, scene, visible, part, None if navigation is None else navigation[-1],
                                              (size, size), shadows=False, reads_shadows=False)
