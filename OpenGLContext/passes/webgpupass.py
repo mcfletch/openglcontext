@@ -6302,6 +6302,10 @@ class WebGPUPass:
         appearance = shape.appearance or None
         material = pbrpass.drawn_material(appearance, geometry, back)
         factors = webgpuprepare.factors_of(material)
+        # A geometry node whose desktop draw lights it by terms of its own says which.
+        own_factors = getattr(geometry, 'drawnFactors', None)
+        if own_factors is not None:
+            factors = own_factors(factors, arrays.attributes)
         opacity = self.opacity(appearance)
         maps = self.map_textures(device, material, static)
         mapping = texturemapping.texture_mapping(appearance, geometry)

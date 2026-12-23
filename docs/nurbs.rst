@@ -435,6 +435,11 @@ own keeps nothing.
    ``NurbsCurve2D`` and whose point is a ``Polyline2D``. The colours are per
    control point.
 
+A surface with a ``color`` is lit by X3D's Phong equation with the vertex
+colour as its diffuse colour: ``ambientIntensity`` and ``shininess`` 0.2, no
+specular and no emission, whatever the appearance's ``Material`` says. The
+frame's lights light it, the headlight among them.
+
 A ``Contour2D`` joins its children end to end into one loop. Where one child
 ends on the point the next begins with, that point is kept once. The loop
 closes from its last point back to its first. A ``NurbsCurve2D`` is evaluated
