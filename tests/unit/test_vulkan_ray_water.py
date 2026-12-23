@@ -23,7 +23,7 @@ from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.water import BREEZE, CHOPPY, STILL, water_surface  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
-from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image  # noqa: E402 after the skip
 from docbuild import framegraph  # noqa: E402 after the skip
 
 SIZE = (64, 64)
@@ -77,6 +77,8 @@ def opened(children, api='vulkan', size=SIZE, **definition):
 
 
 def settled(context, frames=3):
+    """The last of ``frames`` frames drawn once the pass has prepared every shape (a loaded machine makes fewer shapes a frame)."""
+    settled_image(context)
     for _ in range(frames):
         picture = drawn_image(context)
     assert not list(getattr(context.windowsystem.device, 'messages', []))
