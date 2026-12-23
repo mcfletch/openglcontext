@@ -104,7 +104,7 @@ def test_a_scene_with_no_grid_asks_nothing(units):
     flat = _Pass([])
     assert flat.recapturedGrids() == [] and flat.currentProbeGrid() is None
     flat.updateProbeGrids([])
-    assert flat._probeUpdaters is None
+    assert flat.probeGrids.updaters is None
 
 
 def test_the_lights_of_the_scene_are_where_their_paths_put_them(units):
@@ -209,7 +209,7 @@ def test_the_seconds_a_capture_took_set_how_many_the_next_frame_asks_for_of_the_
         flat = _Recapturing([grid])
         if laid:
             Laid.node = grid
-            flat._sceneGrid = Laid()
+            flat.probeGrids._scene_grid = Laid()
         flat.updateProbeGrids([])
         assert len(flat.requested) == 8
         flat.requested.clear()
@@ -231,7 +231,7 @@ def test_a_context_waiting_on_a_settled_capture_has_the_grid_the_pass_lays_out_c
         Waiting.settlingCapture = settling
         grid = Laid.node = node(probesPerFrame=8)
         flat = _Recapturing([grid])
-        flat._sceneGrid = Laid()
+        flat.probeGrids._scene_grid = Laid()
         flat.context = Waiting()
         flat._probeServeCost = probegridpass.probegridbake.CAPTURE_BUDGET * 4
         flat.updateProbeGrids([])
