@@ -134,6 +134,9 @@ called by the context, the render protocols and the window system:
      - Leaves the calling thread with no context and answers ``True`` where one
        was current. Called before a window system takes a thread another
        toolkit's context holds. A device-driven API answers ``False``.
+   * - ``end_queries()``
+     - Called before the current context is destroyed. A call-driven API ends
+       the queries still running in it. A device-driven API does nothing.
    * - ``forget_context(handle)``
      - Called as a context is destroyed, while it is still current, after the
        engine's caches have been told. Drop what the backend holds for the

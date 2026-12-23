@@ -34,6 +34,9 @@ class WebGPUBackend:
         """False: a WebGPU context is never current on a thread, so there is none to release."""
         return False
 
+    def end_queries(self) -> None:
+        """Nothing: a WebGPU context's queries belong to its device."""
+
     def forget_context(self, handle: Hashable) -> None:
         """Nothing: a WebGPU context's device is closed by its window system."""
 
