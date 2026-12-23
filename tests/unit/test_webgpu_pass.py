@@ -813,6 +813,16 @@ class TestTheBackgroundAsTheEnvironment:
             blue = image[24, 24].astype(int)
         assert blue[2] > 60 and blue[2] > 2 * blue[0]
 
+    def test_a_capture_is_lit_by_the_probe_of_the_sky_it_shows(self):
+        sky = basenodes.Background(skyColor=[(1, 0, 0)])
+        with scene_context([basenodes.NavigationInfo(headlight=False), sky, self.metal()], size=(48, 48),
+                           api='webgpu', ibl='full', lighting='x3d') as context:
+            type(context).renderingForCapture = property(lambda _self: True)
+            settled_image(context)
+            sky.skyColor = [(0, 0, 1)]
+            blue = drawn_image(context)[24, 24].astype(int)
+        assert blue[2] > 60 and blue[2] > 2 * blue[0]
+
 
 class TestATransformAsTheScene:
     """A context's scene may be a Transform, whose own transform places what it holds."""
