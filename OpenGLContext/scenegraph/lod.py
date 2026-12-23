@@ -33,7 +33,7 @@ from OpenGLContext.scenegraph import boundingvolume, unattached
 from OpenGLContext.scenegraph.grouping import of_types
 from OpenGLContext.scenegraph.switch import SWITCH_CHANGE_SIGNAL
 
-__all__ = ['LOD', 'Levelled', 'ScreenCoverageLOD', 'CULLED', 'Viewer', 'distance_to_viewer',
+__all__ = ['LOD', 'Levelled', 'Partitioned', 'ScreenCoverageLOD', 'CULLED', 'Viewer', 'distance_to_viewer',
            'finest', 'level_generation', 'watch_level_field', 'screen_fraction', 'uniform_scale',
            'viewer_for', 'viewer_tangent']
 
@@ -427,6 +427,28 @@ class Levelled:
         if holder is not None:
             holder.depend_signal(SWITCH_CHANGE_SIGNAL, self)
         return volume
+
+
+class Partitioned(Levelled):
+    """A levelled node that draws all its levels at once, each for a part of what it stands for.
+
+    A render pass hands it the node's world matrix and the frame's viewers
+    (:meth:`partition`) instead of choosing one level for it. Its levels are
+    always its rendered children; one with no part to draw draws nothing.
+    """
+
+    def partition(self, world: Any, viewers: Sequence['Viewer']) -> bool:
+        """Share out what the node stands for between its levels; whether any share changed."""
+        raise NotImplementedError
+
+    def renderedChildren(self, types: Any = (nodetypes.Children,
+                                             nodetypes.Rendering,)) -> list:
+        """Every level: each draws its own share."""
+        return [node for node in self.levelNodes() if of_types(node, types)]
+
+    def boundedChildren(self) -> list:
+        """What bounds this node: every level."""
+        return list(self.levelNodes())
 
 
 class LOD(Levelled, basenodes.LOD):

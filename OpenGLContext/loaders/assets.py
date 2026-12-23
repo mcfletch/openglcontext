@@ -316,6 +316,9 @@ def _drawn_children(node: Any) -> list:
     An ``LOD``'s finest level, a ``Switch``'s chosen child, or every child of
     any other group.
     """
+    full = getattr(node, "fullDetail", None)
+    if full is not None:
+        return list(full())
     level = getattr(node, "level", None)
     if level is not None:
         return list(level[:1])

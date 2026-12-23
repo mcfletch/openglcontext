@@ -88,6 +88,9 @@ class LevelChoice:
         if not placed:
             return False
         own = [world for _node, world in placed]
+        parts = [(node, world) for node, world in placed if isinstance(node, lod.Partitioned)]
+        if parts:
+            placed = [(node, world) for node, world in placed if not isinstance(node, lod.Partitioned)]
         warmed: list[Any] = []
         if self.warm and (self._rounds or generation != self._seen_generation):
             warmed = self._warm([node for node, _world in placed], ready)
@@ -96,14 +99,17 @@ class LevelChoice:
             self._motion = motion
             return False
         self._motion = None if warmed else motion
+        shared = self._partition(parts, viewers)
+        if not placed:
+            return shared
         if warmed:
             # a node showing a level of its warm-up has not chosen: the first call after it does
             self._choice = None
-        worlds = np.asarray(own, 'd')
+        worlds = np.asarray([world for _node, world in placed], 'd')
         if self.columns and not warmed:
             found = self._whole_set([node for node, _world in placed])
             if found is not None:
-                return found.choose(worlds, viewers)
+                return found.choose(worlds, viewers) or shared
         centres = [node.distanceCentre() for node, _world in placed]
         answers: list[list[tuple[float, float, float]]] = [[] for _ in placed]
         for viewer in viewers:
@@ -113,7 +119,7 @@ class LevelChoice:
             tangents = viewer.tangents(distances)
             for index, (distance, scale, tangent) in enumerate(zip(distances, scales, tangents)):
                 answers[index].append((float(distance), float(scale), float(tangent)))
-        changed = False
+        changed = shared
         for (node, _world), asked in zip(placed, answers):
             try:
                 if node in warmed:
@@ -122,6 +128,16 @@ class LevelChoice:
                     changed = node.selectAt(*asked[0]) or changed
                 else:
                     changed = node.show(lod.finest([node.levelAt(*numbers) for numbers in asked])) or changed
+            except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
+                self._failed_to_place(node, err)
+        return changed
+
+    def _partition(self, parts: list[tuple[Any, Any]], viewers: Sequence['lod.Viewer']) -> bool:
+        """Have each node of ``parts`` share itself out between its levels; whether any share changed."""
+        changed = False
+        for node, world in parts:
+            try:
+                changed = node.partition(world, viewers) or changed
             except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
                 self._failed_to_place(node, err)
         return changed

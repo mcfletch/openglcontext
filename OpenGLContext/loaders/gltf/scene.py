@@ -36,7 +36,7 @@ from OpenGLContext.scenegraph.basenodes import NavigationInfo
 from OpenGLContext.scenegraph.scenegraph import SceneGraph
 from OpenGLContext.scenegraph import audio as audionodes
 from OpenGLContext.scenegraph.instancedshape import (
-    InstancedShape, placement_matrices,
+    InstancedLOD, InstancedShape, placement_matrices,
 )
 from OpenGLContext.loaders.documentvalues import DocumentValues
 from OpenGLContext.loaders.resolver import Resolver
@@ -948,6 +948,9 @@ class _SceneBuilder:
             children.append(self._lod_node(node, node_index, lod_ids, world,
                                            ancestry, node_visible, group,
                                            node_casts))
+        elif (lod_ids and node.mesh is not None and placements is not None
+              and self._instanceable(node, lod_ids)):
+            children.append(self._instanced_lod(node, lod_ids, placements, world, node_casts))
         elif (node.mesh is not None and placements is not None
               and not self._mesh_shareable(node.mesh)):
             # A hook whose result stands for one copy is run for each
@@ -1159,6 +1162,45 @@ class _SceneBuilder:
             center=centre,
             radius=radius,
         )
+
+    def _instanceable(self, node: Any, ids: list) -> bool:
+        """Whether the meshes of a node and of its coarser levels can each be drawn as instances."""
+        nodes = self.g.nodes or []
+        meshes = [node.mesh] + [nodes[index].mesh for index in ids
+                                if 0 <= index < len(nodes) and nodes[index].mesh is not None]
+        return all(self._mesh_shareable(mesh) for mesh in meshes)
+
+    def _instanced_lod(self, node: Any, ids: list, placements: np.ndarray,
+                       world: np.ndarray, node_casts: bool) -> Any:
+        """A node with both ``EXT_mesh_gpu_instancing`` and ``MSFT_lod``: each instance at its own level.
+
+        The node's placements are every level's, whatever placements a level's
+        node states. A level with no mesh, or one the file does not have, is
+        left out with its coverage figure.
+        """
+        meshes, kept = [node.mesh], [0]
+        nodes = self.g.nodes or []
+        for position, index in enumerate(ids, start=1):
+            if not 0 <= index < len(nodes) or nodes[index].mesh is None:
+                log.warning('MSFT_lod names node %d as a coarser level of an instanced node, '
+                            'which has no mesh there; that level is left out', index)
+                continue
+            meshes.append(nodes[index].mesh)
+            kept.append(position)
+        levels = []
+        for level, mesh in enumerate(meshes):
+            shapes = []
+            for shape, bounds in self.mesh_shapes(mesh, world, node_casts, _shadow_only(node), _collides(node)):
+                shapes.append(self._instanced(node, shape, placements))
+                if not level:
+                    for placement in placements:
+                        self._record_part(placement @ world, shape, bounds)
+            levels.append(shapes)
+        measured = lodext.mesh_bounds(self.g, node.mesh)
+        centre, radius = measured if measured else ((0.0, 0.0, 0.0), 1.0)
+        coverage = lodext.screen_coverage(node, len(ids) + 1, self.values, kept=kept)
+        return InstancedLOD(levels=levels, placements=placements, screenCoverage=coverage,
+                            center=centre, radius=radius)
 
     def _warn_if_displaced(self, node: Any, index: int, carrier: Any) -> None:
         """Say so where an alternative asks to stand somewhere of its own.
