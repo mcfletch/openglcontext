@@ -127,3 +127,29 @@ def test_a_depth_mode_is_tested_against_the_rest_of_the_scene(gl_context):
     # square in front, drawn first whatever order the shapes come in.
     behind = centre(b'<DepthMode depthFunction="GREATER"/>')
     assert behind[2] > 200 and behind[0] < 50, behind
+
+
+def test_a_pipeline_takes_a_blend_mode_s_factors_and_blend_colour():
+    state = rendermodes.pipeline_blend(rendermodes.BlendMode(
+        sourceColorFactor='CONSTANT_COLOR', destinationColorFactor='ONE', blendColor=(0.5, 0.25, 0.0, 1.0)))
+    assert (state.source, state.destination) == (BlendFactor.CONSTANT_COLOR, BlendFactor.ONE)
+    assert state.constant == (0.5, 0.25, 0.0, 1.0)
+
+
+def test_a_pipeline_takes_a_depth_mode_s_test_writes_and_offset():
+    state = rendermodes.pipeline_depth(rendermodes.DepthMode(
+        depthFunction='GREATER', depthMask=False, polygonOffset=(1.0, 2.0)))
+    assert (state.write, state.compare, state.bias, state.slope_bias) == (False, CompareFunction.GREATER, 2.0, 1.0)
+
+
+def test_a_switched_off_depth_test_writes_nothing_and_offsets_nothing():
+    state = rendermodes.pipeline_depth(rendermodes.DepthMode(depthTest=False, polygonOffset=(1.0, 2.0)))
+    assert (state.write, state.compare, state.bias, state.slope_bias) == (False, CompareFunction.ALWAYS, 0, 0.0)
+
+
+def test_the_device_modes_of_an_appearance():
+    assert rendermodes.device_modes(Appearance()) is None
+    blend, depth = rendermodes.device_modes(Appearance(depthMode=rendermodes.DepthMode()))
+    assert blend is None and depth is not None
+    blend, depth = rendermodes.device_modes(Appearance(blendMode=rendermodes.BlendMode()))
+    assert blend is not None and depth is None

@@ -3600,3 +3600,38 @@ SCENES.update({
     'a nurbs surface with colours': coloured_nurbs,
     'a nurbs surface with colours under a sun': lambda: coloured_nurbs([sun()]),
 })
+
+
+def _moded(place, colour, **modes):
+    return basenodes.Transform(translation=place, children=[basenodes.Shape(
+        appearance=basenodes.Appearance(material=basenodes.UnlitMaterial(emissiveColor=colour), **modes),
+        geometry=basenodes.Box(size=(1.4, 1.4, 0.1)))])
+
+
+def _wall():
+    return basenodes.Transform(translation=(0, 0, -1), children=[lit(basenodes.Box(size=(5, 1.2, 0.2)), (0.5, 0.5, 0.2))])
+
+
+def additive_blend_mode():
+    """X_ITE's BlendMode adding a blue panel's colour to what is behind it."""
+    add = basenodes.BlendMode(sourceColorFactor='ONE', destinationColorFactor='ONE')
+    return [basenodes.Viewpoint(position=(0, 0, 4)), sun(), _wall(), _moded((0, 0, 0), (0.1, 0.35, 0.9), blendMode=add)]
+
+
+def blend_mode_of_a_constant_colour():
+    mix = basenodes.BlendMode(sourceColorFactor='CONSTANT_COLOR', destinationColorFactor='ONE_MINUS_CONSTANT_COLOR',
+                              blendColor=(0.25, 0.5, 0.75, 1.0))
+    return [basenodes.Viewpoint(position=(0, 0, 4)), sun(), _wall(), _moded((0, 0, 0), (0.9, 0.9, 0.9), blendMode=mix)]
+
+
+def depth_mode_without_a_test():
+    """A panel behind the wall drawn over it, its DepthMode testing no depth."""
+    return [basenodes.Viewpoint(position=(0, 0, 4)), sun(), _wall(),
+            _moded((0, 0, -2), (0.9, 0.2, 0.1), depthMode=basenodes.DepthMode(depthTest=False))]
+
+
+SCENES.update({
+    'an additive BlendMode': additive_blend_mode,
+    'a BlendMode of a constant colour': blend_mode_of_a_constant_colour,
+    'a DepthMode without a depth test': depth_mode_without_a_test,
+})
