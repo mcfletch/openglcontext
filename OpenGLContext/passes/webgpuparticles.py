@@ -169,7 +169,7 @@ class ParticleDrawer(NodeDrawer):
         self._phase = next(_PHASES)
         #: Steps made so far, and the sphere last measured with the world matrix and step count it was measured at; it holds while neither changes.
         self._steps = 0
-        self._sphere: Optional[tuple[Any, int, np.ndarray, float]] = None
+        self._sphere: Optional[tuple[Any, tuple[int, int], np.ndarray, float]] = None
         self._pipelines: dict[tuple, Pipeline] = {}
         self._groups: dict[tuple, BindGroup] = {}
         self._held: Any = None
@@ -361,12 +361,14 @@ class ParticleDrawer(NodeDrawer):
         if sphere is None:
             return None
         matrix = path.transformMatrix()
+        # a step moves the particles, and a change the node counts (a burst) places new ones without one
+        moved = (self._steps, getattr(self.node, '_sets', 0))
         held = self._sphere
-        if held is not None and held[0] is matrix and held[1] == self._steps:
+        if held is not None and held[0] is matrix and held[1] == moved:
             centre, radius = held[2], held[3]
         else:
             centre, radius = sphere(matrix)
-            self._sphere = (matrix, self._steps, centre, radius)
+            self._sphere = (matrix, moved, centre, radius)
         model_view, planes = frame.shared('particle-view-volume', lambda: self.view_volume(frame))
         if np.any(planes[:, :3] @ centre + planes[:, 3] < -radius):
             return 0.0
