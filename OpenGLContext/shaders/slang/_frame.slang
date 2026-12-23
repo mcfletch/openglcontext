@@ -73,6 +73,9 @@ struct Frame {
     // The weather (passes/webgpuweather.py; _weather.slang): x the wetness, y the puddles, z the rain, w the clock in seconds; then
     // x the puddles' frequency a metre, yz the wind, w 1 where the frame has weather.
     float4 weather[2];
+    // The rows of the turn from a world direction to the direction the scene's environment is read in: the inverse of the
+    // rotation the bound background is drawn with
+    float4 environment_turn[3];
 };
 
 // The environment layers of the zones that reach a draw (_zone_inc.glsl's uniforms), bottom first.

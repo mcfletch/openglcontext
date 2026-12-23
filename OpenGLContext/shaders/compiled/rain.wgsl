@@ -49,6 +49,7 @@ struct Frame_std140_0
     @align(16) target_size_0 : vec4<f32>,
     @align(16) fill_0 : vec4<f32>,
     @align(16) weather_0 : array<vec4<f32>, i32(2)>,
+    @align(16) environment_turn_0 : array<vec4<f32>, i32(3)>,
 };
 
 @binding(0) @group(1) var<uniform> frame_0 : Frame_std140_0;

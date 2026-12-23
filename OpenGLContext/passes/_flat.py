@@ -185,6 +185,15 @@ TRANSPARENT_DEPTH = DepthState(False, CompareFunction.LESS_EQUAL)
 OPAQUE_DEPTH = DepthState(True, CompareFunction.LESS_EQUAL)
 
 
+def background_matrix(view: Any, path: Any) -> Any:
+    """The modelview the background at the end of ``path`` is drawn with, from ``view``, the camera's rotation alone.
+
+    Row vectors: the background is turned as the Transforms it is in turn it, then seen by the camera.  It moves with the camera,
+    wherever those Transforms put it.
+    """
+    return dot(path.transformMatrix(translate=0, scale=0, rotate=1), view)
+
+
 class GatheredPaths( NamedTuple ):
     """One frame's answers about every renderable path in the scene.
 
@@ -1278,10 +1287,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                               gradients=self.x3dLighting())
         if bPath is not None:
             # Set up matrix for background rendering
-            self.matrix = dot(
-                vp.quaternion.matrix(dtype='f'),
-                bPath.transformMatrix(translate=0, scale=0, rotate=1)
-            )
+            self.matrix = background_matrix(vp.quaternion.matrix(dtype='f'), bPath)
             background = bPath[-1]
             # Check if background has shader rendering capability
             if hasattr(background, 'RenderShader'):
@@ -3444,10 +3450,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         bPath = self.currentBackground( )
         if bPath is not None:
             # legacy...
-            self.matrix = dot(
-                vp.quaternion.matrix( dtype='f'),
-                bPath.transformMatrix(translate=0,scale=0, rotate=1 )
-            )
+            self.matrix = background_matrix(vp.quaternion.matrix(dtype='f'), bPath)
             bPath[-1].Render( mode=self, clear=True )
         else:
             ### default VRML background is black

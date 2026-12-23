@@ -123,9 +123,14 @@ float zone_probe(uint i) {
 }
 
 // The diffuse light arriving from `d`: the probe as the zones this fragment is in make it, the analytic sky, or the flat ambient fill.
+// The direction the scene's own environment is read in for the world direction `d`; a zone's probe is read unturned.
+float3 environment_direction(float3 d) {
+    return d.x * frame.environment_turn[0].xyz + d.y * frame.environment_turn[1].xyz + d.z * frame.environment_turn[2].xyz;
+}
+
 float3 env_irradiance(float3 d) {
     if (ibl_mode() > 1.5) {
-        float3 c = irradiance_map.SampleLevel(environment_sampler, float4(d, 0.0), 0.0).rgb * zone_scene * frame.ibl.z;
+        float3 c = irradiance_map.SampleLevel(environment_sampler, float4(environment_direction(d), 0.0), 0.0).rgb * zone_scene * frame.ibl.z;
         for (uint i = 0u; i < zone_count; i++) {
             if (zone_share[i] > 0.0) {
                 c = c + irradiance_map.SampleLevel(environment_sampler, float4(d, zone_probe(i)), 0.0).rgb * zone_share[i];
@@ -141,7 +146,7 @@ float3 env_irradiance(float3 d) {
 float3 env_radiance(float3 d, float rough) {
     if (ibl_mode() > 1.5) {
         float lod = rough * frame.ibl.w;
-        float3 c = prefilter_map.SampleLevel(environment_sampler, float4(d, 0.0), lod).rgb * zone_scene;
+        float3 c = prefilter_map.SampleLevel(environment_sampler, float4(environment_direction(d), 0.0), lod).rgb * zone_scene;
         for (uint i = 0u; i < zone_count; i++) {
             if (zone_share[i] > 0.0) {
                 c = c + prefilter_map.SampleLevel(environment_sampler, float4(d, zone_probe(i)), lod).rgb * zone_share[i];

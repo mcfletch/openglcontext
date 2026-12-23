@@ -136,3 +136,11 @@ def test_a_layer_keeps_its_skys_light_under_a_layer_that_has_no_background():
     middle = (alone.shape[0] // 2, alone.shape[1] // 2)
     assert int(alone[middle][2]) > 100
     assert abs(int(stacked[middle][2]) - int(alone[middle][2])) <= 2
+
+
+def test_a_turned_sky_is_reflected_turned():
+    drawn, errors = parity.render('gl', scenes.turned_sky(), ibl='full', software=True)
+    device, more = render_vulkan(scenes.turned_sky(), ibl='full')
+    assert not errors and not more, (errors + more)[:5]
+    difference = np.abs(drawn[..., :3].astype(int) - device[..., :3])
+    assert difference.mean() < 1.5

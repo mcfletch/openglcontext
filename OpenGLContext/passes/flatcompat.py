@@ -169,10 +169,7 @@ class FlatPass( FixedProjectorsMixin, _flat.FlatPass ):
         if bPath is not None:
             turn = array( matrix, 'f' )
             turn[3,:3] = 0.0
-            self.matrix = dot(
-                turn,
-                bPath.transformMatrix(translate=0,scale=0, rotate=1 ),
-            )
+            self.matrix = _flat.background_matrix(turn, bPath)
             bPath[-1].Render( mode=self, clear=True )
         else:
             ### default VRML background is black

@@ -3662,3 +3662,16 @@ def sky_lit_layer_under_another():
         b"<LayerSet order='1 2'><Layer>" + SKY_LIT_LAYER + b"</Layer><Layer><NavigationInfo headlight='false'/>"
         b"<Viewpoint position='0 0 6'/><Transform translation='-2 -2 0'>" + glowing_layer_shape(LAYER_RED, b"<Box size='0.3 0.3 0.3'/>")
         + b"</Transform></Layer></LayerSet>")
+
+
+def turned_sky():
+    """A gradient sky turned by the Transform it is in, seen from a turned viewpoint, with a metal sphere reflecting it."""
+    return layers_document(
+        b"<NavigationInfo headlight='false'/><Viewpoint position='0 0 6' orientation='0 1 0 0.6'/>"
+        b"<Transform rotation='0 0 1 1.1'><Background skyColor='0.1 0.2 0.8 0.9 0.9 0.2' skyAngle='1.57'"
+        b" groundColor='0.8 0.1 0.1 0.2 0.6 0.2' groundAngle='1.57'/></Transform>"
+        b"<Transform translation='-3 0 0'><Shape><Appearance><PhysicalMaterial baseColor='0.9 0.9 0.9' metallic='1' roughness='0.2'/>"
+        b"</Appearance><Sphere radius='1.4'/></Shape></Transform>")
+
+
+SCENES['a turned sky seen from a turned viewpoint'] = turned_sky

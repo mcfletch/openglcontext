@@ -79,6 +79,7 @@ from OpenGLContext.passes import (
     clipscope, glowlights, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
     shadowcascades, webgpucrowd, webgpurays, webgpurayfigures, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpuscreenapply, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightbin, webgpulightstore, webgpuemitters, webgpuweather, webgpucasters)
 from OpenGLContext.passes import webgpuquality
+from OpenGLContext.passes import _flat
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes import webgpufog
 from OpenGLContext.passes import bloomkernel
@@ -3448,7 +3449,8 @@ class WebGPUPass:
             ibl=sky[0], eye_to_world=sky[1], hdr=bloom, x3d=webgpuscene.x3d_shading(shaded, shown.color_space),
             projectors=projector_block, view=frame_view,
             target=target_size, fill=fill or (0.0, 0.0, 0.0, 0.0), lod_bias=0.0 if resolved_at is None else self._temporal_bias(),
-            more_lights=0 if emitted is None else len(emitted), weather=self.weather_block(walked))
+            more_lights=0 if emitted is None else len(emitted), weather=self.weather_block(walked),
+            environment_turn=self.environment_turn(walked))
         view_lights = webgpulights.view_lights(
             lights, frame_clip, webgpuscene.frame_area(frame_view, target_size),
             more=emitted_rows, select_from=int(renderoptions.number(context, 'sampleLightsFrom', renderoptions.env_number_once(
@@ -4658,7 +4660,8 @@ class WebGPUPass:
         if path is None:
             return []
         node = path[-1]
-        placed = webgpuscene.without_translation(model_view)
+        # Turned as the Transforms the background is in turn it; moved with the camera, wherever they put it.
+        placed = _flat.background_matrix(webgpuscene.without_translation(model_view), path)
         draws: list[_Draw] = []
         if hasattr(node, 'buildSphere'):
             gradient = self.gradient_draw(device, node, placed)
@@ -4674,6 +4677,26 @@ class WebGPUPass:
                 and not hasattr(node, '_equirect'):
             self.note('background:%s' % type(node).__name__, '%s is not drawn on WebGPU' % type(node).__name__)
         return draws
+
+    @staticmethod
+    def background_rotation(path: Any) -> np.ndarray:
+        """The 4x4 rotation (row vectors) of the Transforms the background at the end of ``path`` is in."""
+        turned = np.identity(4)
+        turned[:3, :3] = np.asarray(path.transformMatrix(translate=0, scale=0, rotate=1), dtype=np.float64)[:3, :3]
+        return turned
+
+    def environment_turn(self, walked: Any) -> Optional[np.ndarray]:
+        """The 3x3 turn from a world direction to the direction the environment is read in, None for none.
+
+        The inverse of the rotation the bound background is drawn with, where the environment is that background's panorama; an
+        environment light has a ``rotation`` of its own.  As the GL pass's ``environmentTurn``.
+        """
+        from OpenGLContext.passes import ibl  # noqa: PLC0415 kept with its use
+
+        path = binding.current_path([p for _n, p in walked.backgrounds])
+        if path is None or ibl.environment_owner() is not path[-1] or self.scene_light(walked) is not None:
+            return None
+        return self.background_rotation(path)[:3, :3].T
 
     @staticmethod
     def solid_background(walked: Any, default: tuple[float, float, float, float], shown: Optional[tonemapping.Display] = None,
