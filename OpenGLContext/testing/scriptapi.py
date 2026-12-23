@@ -1,10 +1,12 @@
 """Which graphics APIs a demo script can run on, read from its source.
 
-The script suite runs under the API ``OPENGLCONTEXT_API`` names. A script that
-asks for the compatibility profile, or that calls desktop OpenGL itself, is a
-desktop-GL program: :func:`script_api_reason` says so, and the suite skips it
-under any other API. The source is parsed and never imported, and the modules
-beside a script that it imports count as part of it.
+The script suite runs under the API ``OPENGLCONTEXT_API`` names.
+:func:`script_api_reason` answers why a script cannot run there: it asks for
+the compatibility profile or calls desktop OpenGL itself, which only ``gl``
+has, or it draws with GLSL shader nodes, which only ``gl`` and ``gles`` run.
+The source is parsed and never imported. The modules beside a script that it
+imports count as part of it, and so do the documents an ``OpenGLContext.bin``
+demo it imports names.
 """
 
 from __future__ import annotations
@@ -15,6 +17,13 @@ from pathlib import Path
 from typing import Iterator, Optional
 
 __all__ = ['script_api_reason']
+
+#: The APIs whose drivers compile the GLSL a shader node carries
+_GLSL_APIS = ('gl', 'gles')
+#: The engine's GLSL shader nodes
+_GLSL_NODES = frozenset({'GLSLObject', 'GLSLShader'})
+#: The demos kept in the engine, which a script may be a few lines around
+_ENGINE_DEMOS = 'OpenGLContext.bin.'
 
 #: Packages whose calls go to desktop OpenGL
 _DESKTOP_PACKAGES = ('OpenGL.GL', 'OpenGL.GLU', 'OpenGL.GLUT', 'OpenGL.arrays.vbo')
@@ -34,6 +43,8 @@ def script_api_reason(path: Path, api: str) -> Optional[str]:
         )
     if any(_calls_desktop_gl(tree) for tree in trees):
         return 'calls desktop OpenGL itself, so it cannot run on api=%r' % api
+    if api not in _GLSL_APIS and any(_draws_with_glsl(tree) for tree in trees):
+        return 'draws with GLSL shader nodes, which api=%r does not run' % api
     return None
 
 
@@ -61,6 +72,33 @@ def _imported(tree: ast.Module) -> Iterator[str]:
             yield node.module
             for alias in node.names:
                 yield '%s.%s' % (node.module, alias.name)
+
+
+def _draws_with_glsl(tree: ast.Module) -> bool:
+    """Whether ``tree`` makes GLSL shader nodes, or imports a demo whose document has them."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
+                and node.func.id in _GLSL_NODES:
+            return True
+    return any(
+        _document_has_glsl(name) for name in _imported(tree)
+        if name.startswith(_ENGINE_DEMOS)
+    )
+
+
+def _document_has_glsl(module: str) -> bool:
+    """Whether an X3D document the engine demo ``module`` names carries GLSL."""
+    package = Path(__file__).resolve().parent.parent
+    source = package.joinpath(*module.split('.')[1:]).with_suffix('.py')
+    if not source.is_file():
+        return False
+    for node in ast.walk(ast.parse(source.read_bytes(), str(source))):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) \
+                and node.value.endswith('.x3d'):
+            document = source.parent / node.value
+            if document.is_file() and b"language='GLSL'" in document.read_bytes():
+                return True
+    return False
 
 
 def _asks_for_compatibility(tree: ast.Module) -> bool:
