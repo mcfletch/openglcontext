@@ -252,6 +252,23 @@ def test_no_built_wgsl_module_takes_an_implicit_derivative_in_a_loop():
     assert not found
 
 
+def _cubes_read_with_gradients(wgsl):
+    """The cube textures of ``wgsl`` that it samples with ``textureSampleGrad``."""
+    cubes = re.findall(r'var\s+(\w+)\s*:\s*texture_cube(?:_array)?<', wgsl)
+    return sorted(name for name in cubes if re.search(r'textureSampleGrad\(\s*\(?\s*%s\b' % name, wgsl))
+
+
+def test_no_built_wgsl_module_samples_a_cube_with_gradients():
+    """NVIDIA's Vulkan driver reads noise from a cube sampled with gradients computed per pixel in the lit shader.
+
+    A cube read whose level matters says the level (``SampleLevel``), found from the neighbouring directions by
+    ``cube_level`` of ``_cubes.slang``.
+    """
+    found = {path.name: names for path in sorted(slang.COMPILED_DIR.glob('*.wgsl'))
+             if (names := _cubes_read_with_gradients(path.read_text(encoding='utf-8')))}
+    assert not found
+
+
 def test_the_built_modules_are_those_of_the_sources():
     """``python -m OpenGLContext.render.slang`` after a source changes."""
     manifest = json.loads((slang.COMPILED_DIR / 'manifest.json').read_text(encoding='utf-8'))

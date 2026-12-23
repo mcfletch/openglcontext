@@ -1572,7 +1572,13 @@ or read of ``lost``, makes a 4-byte buffer: a lost device refuses it with ``Pare
 raises ``DeviceClosed`` from every call after it, while a device that makes the buffer is not lost.  A suspect asks once for each report, and the
 check comes before ``submit``, since wgpu-native aborts the process for a ``queue.submit`` on a lost device.  The one gap is a loss that
 happens between that check and the submit.  An error from ``submit`` that says the device is lost marks it as well.  Tests make a real loss with
-``GPUDevice.destroy``, which wgpu logs the same way.
+``GPUDevice.destroy``, which wgpu logs the same way.  A Direct3D 12 removal can also arrive with neither record, as the
+error of the call that failed (``0x887A0005``), and the device takes that for a report too.
+
+WARP, the software rasteriser of Windows: the release in Windows 10 (10.0.19041) removes the device when it draws the
+engine's lit shader, and draws some of the screen-space passes wrongly.  The newer WARP of Microsoft's
+``Microsoft.Direct3D.WARP`` package draws both.  It is used by a process that loads its ``d3d10warp.dll`` before wgpu
+opens a device (``ctypes.WinDLL`` with the full path).  A loss on a software Direct3D 12 adapter says this.
 ``WebGPUTargets.liveDevice()`` (the offscreen and the GLFW window systems) answers the open device, or makes a new one on the same adapter choice
 with targets of the same size, a surface and a presenter for it where the window has one, and closes the lost one.  The pass takes it at the start of a
 frame, finds a device that is not the one its resources were made on and starts them again; a frame that fails on a lost device is dropped
