@@ -302,7 +302,8 @@ WORLD_UP = np.array([0.0, 1.0, 0.0])
 #: Albedo of the three surfaces the road texture carries. Asphalt is one of the
 #: darkest surfaces outdoors; gravel and the grass verge beside it are several
 #: times brighter, which is most of what makes a road read as a road from a
-#: distance.
+#: distance. These are linear reflectances; :func:`road_texture` encodes them
+#: as sRGB.
 TARMAC_ALBEDO = (0.055, 0.055, 0.058)
 GRAVEL_ALBEDO = (0.42, 0.40, 0.36)
 VERGE_ALBEDO = (0.24, 0.27, 0.14)
@@ -1070,6 +1071,9 @@ def road_texture(size: int = 512, seed: int = 0,
     The image is the *width* of the section and repeats along the road, so the
     dashes are as long as the profile's ``texture_length`` makes them.
 
+    The bytes are sRGB, as a base colour texture holds them, so what a band
+    reflects is its albedo (:data:`TARMAC_ALBEDO` and the constants beside it).
+
     **Where each band falls comes from the profile**, through the same
     :meth:`RoadProfile.section_u` the geometry is unwrapped by, so the paint
     lands where the road is. Painted to fixed fractions instead, a carriageway
@@ -1078,6 +1082,8 @@ def road_texture(size: int = 512, seed: int = 0,
     that fills one, with a wheel over a line that is not where the tarmac ends.
     """
     from PIL import Image
+
+    from OpenGLContext.scenegraph.surfaces import to_srgb
     profile = profile or RoadProfile()
     rng = np.random.default_rng(seed)
     pixels = np.zeros((size, size, 3), dtype='d')
@@ -1116,7 +1122,7 @@ def road_texture(size: int = 512, seed: int = 0,
     dash = (np.arange(size) % size) < int(size * 0.375)
     middle = np.abs(across - 0.5) < edge
     pixels[np.ix_(dash, middle[0])] = paint
-    return Image.fromarray((pixels * 255.0).astype('u1'), 'RGB')
+    return Image.fromarray((to_srgb(pixels) * 255.0 + 0.5).astype('u1'), 'RGB')
 
 
 def _texture_u(profile: RoadProfile, across: float) -> float:
