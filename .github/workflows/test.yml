@@ -50,22 +50,29 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-        with:
-          # tests/reference_images: the accepted pictures the Vulkan parity
-          # cases compare with.
-          submodules: true
+
+      # The pictures the Vulkan parity cases are compared with, alone: the rest
+      # of the reference images are Git LFS files only the `visual` tests read.
+      - name: Fetch the accepted Vulkan pictures
+        run: |
+          GIT_LFS_SKIP_SMUDGE=1 git submodule update --init --depth 1 tests/reference_images
+          git -C tests/reference_images sparse-checkout set vulkan_parity
+          git -C tests/reference_images lfs pull -I vulkan_parity
 
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Install Mesa, Xvfb, freeglut and the libraries GLFW links
+      # Mesa's Vulkan drivers give lavapipe, the adapter the Vulkan and WebGPU
+      # tests run on; wgpu's OpenGL backend cannot run beside the GLX contexts
+      # of this job's windows.
+      - name: Install Mesa, its Vulkan drivers, Xvfb, freeglut and the libraries GLFW links
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             xvfb freeglut3-dev libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 \
             libx11-6 libxrandr2 libxinerama1 libxcursor1 libxi6 \
-            libxxf86vm1 libxext6
+            libxxf86vm1 libxext6 libvulkan1 mesa-vulkan-drivers
 
       - name: Install OpenGLContext and its test dependencies
         # --pre because the stack below this one (PyVRML97
@@ -107,10 +114,10 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
 
       - name: Run the tests
-        # A process per core, with each `xdist_group` kept in one of them: the
-        # suite is over 30,000 tests.
+        # A process per logical core, with each `xdist_group` kept in one of
+        # them: the suite is over 30,000 tests.
         run: >
-          xvfb-run -a python -m pytest -v -n auto --dist loadgroup
+          xvfb-run -a python -m pytest -v -n logical --dist loadgroup
           -m "not serial and not visual and not performance"
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
