@@ -111,8 +111,8 @@ WEBGPU_PASSES = 'a WebGPU pass module: it builds its pipelines with backends.web
 #: listed or reaches the backend through ``render/``.
 BACKEND_IMPORTERS: dict[str, str] = {
     'passes/webgpu%s.py' % name: WEBGPU_PASSES for name in (
-        'generated', 'glass', 'grid', 'ibl', 'mirrors', 'oit', 'overlay', 'particles', 'pass', 'reflections',
-        'rain', 'screenpass', 'splats', 'temporal', 'terrain', 'text', 'vegetation', 'volume', 'water')
+        'generated', 'glass', 'grid', 'ibl', 'mirrors', 'oit', 'overlay', 'particles', 'pass', 'probecapture',
+        'reflections', 'rain', 'screenpass', 'splats', 'temporal', 'terrain', 'text', 'vegetation', 'volume', 'water')
 }
 
 
