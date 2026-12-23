@@ -815,7 +815,7 @@ class _BuildBudget:
         """The seconds the frame may wait for a shape's pictures and triangles: all it takes for the first static it makes of a kind, so that
         a frame makes progress, and what is left of its slice after."""
         part = 1 if remake else 0
-        if self.built[part] < 1:
+        if self.built[part] < 1 or math.isinf(self.seconds):
             return None
         return max(0.0, self.seconds * (0.5 if remake else 1.0) - self.spent[part])
 
