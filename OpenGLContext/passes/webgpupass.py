@@ -2478,7 +2478,7 @@ class WebGPUPass:
                         self.encode(device, encoder, step.draws, plan.frame_slot, plan_maps, plan_cubes)
                     targets.compose(frame, held.color, face or 0)
                 else:
-                    with begin_pass(frame, held.color, held.depth, clear=(0.0, 0.0, 0.0, 1.0) if first else None, color_layer=face or 0,
+                    with begin_pass(frame, held.color, held.depth, clear=plan.clear if first else None, color_layer=face or 0,
                                     keep_depth=not first) as encoder:
                         self.encode(device, encoder, step.draws, plan.frame_slot, plan_maps, plan_cubes)
                 first = False

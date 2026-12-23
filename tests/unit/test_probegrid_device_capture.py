@@ -2,8 +2,10 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import probegridbake, renderpass, scenegrid, shadowmath, webgpupass, webgpustore
-from OpenGLContext.scenegraph.basenodes import Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, Viewpoint
+from OpenGLContext.passes import probegridbake, renderpass, scenegrid, shadowmath, tonemapping, webgpupass, webgpustore
+from OpenGLContext.scenegraph.basenodes import (
+    Appearance, Background, Box, DirectionalLight, NavigationInfo, PointLight, Shape, SimpleBackground, Transform, Viewpoint,
+)
 from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import api_unavailable
@@ -100,6 +102,27 @@ def test_a_grid_is_captured_as_desktop_gl_captures_it(api):
     gl_light, gl_seen = captured('gl')
     np.testing.assert_allclose(seen[..., 0], gl_seen[..., 0], rtol=0.03, atol=0.05)
     np.testing.assert_allclose(light, gl_light, rtol=0.08, atol=0.03)
+
+
+@pytest.mark.parametrize('bloom', [True, False])
+@pytest.mark.parametrize('background', [
+    lambda: Background(skyColor=[(0.5, 0.5, 0.5)]), lambda: SimpleBackground(color=(0.5, 0.5, 0.5)),
+], ids=['Background', 'SimpleBackground'])
+@pytest.mark.parametrize('backend', ['gl', 'webgpu', 'vulkan'])
+def test_a_probe_holds_the_whole_of_an_even_background_as_linear_light(backend, background, bloom, built_at_once):
+    """Every probe of an empty scene holds the background's radiance from every direction."""
+    reason = api_unavailable(backend)
+    if reason:
+        pytest.skip(reason)
+    node = LightProbeGrid(center=(0.0, 1.0, 0.0), size=(1.0, 1.0, 1.0), resolution=(2, 2, 2), probesPerFrame=8)
+    scene = [Viewpoint(position=(0.0, 1.0, 4.0)), background(), node]
+    with scene_context(scene, size=SIZE, api=backend, ibl='off', bloom=bloom) as context:
+        settled_image(context)
+        shown = tonemapping.display(context, context.getSceneGraph())
+    radiance = tonemapping.displayed_to_hdr((0.5, 0.5, 0.5), shown)
+    # The first coefficient of radiance L from every direction is L times the square root of 4 pi.
+    found = np.asarray(node.coefficients)[..., 0, :]
+    np.testing.assert_allclose(found, np.broadcast_to(np.sqrt(4.0 * np.pi) * np.asarray(radiance), found.shape), rtol=0.01)
 
 
 def hall_behind_the_camera():

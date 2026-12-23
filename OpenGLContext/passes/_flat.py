@@ -2012,7 +2012,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         read and the pass's own programs do not.
         """
         from OpenGLContext.passes import tonemapping  # noqa: PLC0415 contextdefinition imports it first
-        hdr = bool( getattr( self, '_bloom_active', False ) )
+        # A capture holds linear light whether or not the frame's own picture does.
+        hdr = bool( getattr( self, '_bloom_active', False ) or getattr( self, 'capturingLight', False ) )
         if not self.toneMapped:
             return self._displayedAs( tonemapping.ENGINE, hdr )
         state = self.frameState
