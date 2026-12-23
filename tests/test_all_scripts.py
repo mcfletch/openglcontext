@@ -15,6 +15,10 @@ Scripts are categorized by their requirements:
 - GLUT-specific: Requires GLUT/freeglut
 - General: Should work on any platform with OpenGL
 
+The suite draws with the API ``OPENGLCONTEXT_API`` names, and skips under any
+but ``gl`` the scripts that are desktop-GL programs
+(:mod:`OpenGLContext.testing.scriptapi`).
+
 Visual Regression:
 - Each test captures a screenshot after rendering
 - Screenshots are compared against reference images (if available)
@@ -43,7 +47,9 @@ from PIL import Image
 
 from OpenGLContext.testing.framebuffer_comparison import compare_images
 from OpenGLContext.testing.network import unreachable
+from OpenGLContext.render import api as render_api
 from OpenGLContext.testing.report_generator import TestReportGenerator
+from OpenGLContext.testing.scriptapi import script_api_reason
 
 try:
     import coverage
@@ -808,8 +814,9 @@ def get_script_timeout(script_name: str) -> float:
     return SLOW_SCRIPTS.get(script_name, DEFAULT_TIMEOUT)
 
 
-def should_skip_script(script_name: str) -> Optional[str]:
-    """Check if a script should be skipped and return reason if so."""
+def should_skip_script(script_path: Path) -> Optional[str]:
+    """Why a script cannot run here, or None where it can."""
+    script_name = script_path.name
     if not HAS_DISPLAY:
         return "No display available"
 
@@ -835,6 +842,10 @@ def should_skip_script(script_name: str) -> Optional[str]:
 
     if script_name in OBSOLETE_SCRIPTS:
         return "obsolete demo: %s" % OBSOLETE_SCRIPTS[script_name]
+
+    reason = script_api_reason(script_path, render_api.default_api())
+    if reason:
+        return reason
 
     if script_name in NETWORK_SCRIPTS:
         return unreachable(NETWORK_SCRIPTS[script_name])
@@ -1103,7 +1114,7 @@ class TestScripts:
         """Run one script; visual scripts also capture and regress an image."""
         script_name = script_path.name
 
-        skip_reason = should_skip_script(script_name)
+        skip_reason = should_skip_script(script_path)
         if skip_reason:
             pytest.skip(skip_reason)
 

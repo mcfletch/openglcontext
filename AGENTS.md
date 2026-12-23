@@ -989,6 +989,8 @@ OpenGLContext/
 │                     # ray tracing GLSL of api='vulkan' and its SPIR-V
 ├── telemetry/        # A whole session to one file, and back -- docs/telemetry.rst
 ├── testing/          # The shipped test machinery conftest.py imports
+│   ├── scriptapi.py  # Which graphics APIs a demo script can run on, read from
+│   │                 # its source -- docs/testing.rst#testing-scripts-api
 │   ├── vehicle.py    # car_document and glb: a car in a glTF made in code, with no
 │   │                 # meshes -- docs/testing.rst#testing-vehicle
 │   ├── audio.py      # RecordingAudio: an Audio that plays nothing and records
