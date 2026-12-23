@@ -47,8 +47,8 @@ from OpenGLContext.render.device import ShaderStage, TextureKind
 from OpenGLContext import contextresources
 from OpenGLContext.loaders import background
 from OpenGLContext.passes.shaderpass import (
-    GEOMETRY_STAGE_PROGRAMS, ShaderAppearanceProgram, normal_matrix,
-    release_geometry_stage_hold,
+    ShaderAppearanceProgram, forget_geometry_stage, normal_matrix,
+    record_geometry_stage, release_geometry_stage_hold,
 )
 from OpenGLContext.scenegraph import geometryarrays, texturemapping, vertexsemantics, x3dglsl
 from OpenGLContext.scenegraph.shaders import engine_attributes
@@ -383,7 +383,7 @@ def delete_program(name: int) -> None:
     See :func:`~OpenGLContext.passes.shaderpass.release_geometry_stage_hold`.
     """
     release_geometry_stage_hold([name])
-    GEOMETRY_STAGE_PROGRAMS.discard(int(name))
+    forget_geometry_stage(name)
     programs.delete_program(name)
 
 
@@ -412,7 +412,7 @@ def link(sources: Sequence[tuple[str, str]], layout: Sequence[tuple[str, int]],
         *((STAGES[stage], ready.text) for (stage, _source), ready in zip(sources, prepared)))
     program = programs.create_program(description, attributes, outputs=outputs)
     if any(stage == 'GEOMETRY' for stage, _source in sources):
-        GEOMETRY_STAGE_PROGRAMS.add(program.id)
+        record_geometry_stage(program.id)
     return LinkedProgram(program, prepared, [stage for stage, _ in sources])
 
 
