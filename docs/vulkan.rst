@@ -658,6 +658,19 @@ A map is drawn again only when its light, or a caster it sees, moves or changes,
 lit pixel in reach of ``n`` shadowed lights costs ``32 n`` depth comparisons at the default reads. A moving caster redraws the faces that
 see it, at most 6 depth passes for each shadowed light. 8 cubes of 1024 texels take 192 MB.
 
+Frame times in milliseconds for a room of glowing boxes at 1920x1080 on a Radeon 8060S, without and with shadows:
+
+=========== =============== ====================== =======================
+Lights      Shadows off     On, nothing moving     On, a caster moving
+=========== =============== ====================== =======================
+1, WebGPU   0.9             1.0                    1.8
+4, WebGPU   0.9             2.5                    4.7
+8, WebGPU   1.0             4.8                    10.0
+1, Vulkan   1.1             1.0                    1.7
+4, Vulkan   1.1             2.8                    4.5
+8, Vulkan   1.4             6.3                    9.7
+=========== =============== ====================== =======================
+
 A light merged with others (``emissiveMergeDistance``, :ref:`vulkan-distant-lights`) has no map.
 
 .. _gl-emissive-lights:
