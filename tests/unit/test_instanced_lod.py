@@ -118,3 +118,20 @@ def test_collision_meets_every_placement():
     node.partition(np.identity(4), [_viewer()])
     found = [site.node for site in iter_meshes(node)]
     assert [len(each.instancePlacements()) for each in found] == [3]
+
+
+def test_a_set_wholly_far_away_and_then_near_takes_each_level_in_turn():
+    node = _node([100, 120])
+    node.partition(np.identity(4), [_viewer()])
+    assert _held(node) == [[], [], [100, 120]]
+    node.partition(np.identity(4), [_viewer(z=-105.0)])
+    assert _held(node) == [[100], [120], []]
+
+
+def test_a_set_that_moves_is_placed_again():
+    node = _node([100])
+    node.partition(np.identity(4), [_viewer()])
+    near = np.identity(4)
+    near[3, 2] = 95.0
+    node.partition(near, [_viewer(z=1.0)])
+    assert _held(node)[0] == [100]
