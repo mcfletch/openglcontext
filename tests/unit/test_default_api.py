@@ -8,6 +8,7 @@ import sys
 import pytest
 
 from OpenGLContext import context as context_module, renderoptions
+from OpenGLContext.capture import read_back_buffer
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.render import api as render_api, backend as render_backend
 from OpenGLContext.render.device import APIUnavailable, DeviceUnavailable
@@ -326,3 +327,22 @@ def test_scene_context_is_gl_unless_something_names_an_api(api_unnamed, base, ex
         pytest.skip('no GL target available')
     with scene_context([], base=base) as context:
         assert context.backend.api == expected
+
+
+def test_the_frame_is_read_back_with_no_context_named_from_the_one_drawing_it():
+    """A program that captures in ``presentFrame`` names no context; on a device API the one drawing answers."""
+    reason = render_api.for_api('vulkan').unfit_as_default()
+    if reason:
+        pytest.skip(reason)
+    from OpenGLContext import testingcontext
+
+    class Reads(testingcontext.getInteractive()):
+        frames: list = []
+
+        def presentFrame(self):
+            self.frames.append(read_back_buffer()[0].shape)
+            return super().presentFrame()
+
+    with scene_context([], size=(48, 32), base=Reads, api='vulkan') as context:
+        context.OnDraw(force=1)
+    assert Reads.frames[-1] == (32, 48, 3)
