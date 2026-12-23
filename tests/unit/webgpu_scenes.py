@@ -3647,3 +3647,18 @@ def dim_document_text():
 
 
 SCENES['dim text in a document'] = dim_document_text
+
+
+#: A layer with a sky of its own and a sphere lit by nothing but that sky.
+SKY_LIT_LAYER = (
+    b"<Background skyColor='0.3 0.4 0.8'/><NavigationInfo headlight='false'/><Viewpoint position='0 0 6'/>"
+    b"<Shape><Appearance><PhysicalMaterial baseColor='0.6 0.6 0.6' metallic='0' roughness='0.5'/></Appearance>"
+    b"<Sphere radius='1.5'/></Shape>")
+
+
+def sky_lit_layer_under_another():
+    """The sky-lit layer, with a layer over it that binds no Background and draws a box in a corner."""
+    return layers_document(
+        b"<LayerSet order='1 2'><Layer>" + SKY_LIT_LAYER + b"</Layer><Layer><NavigationInfo headlight='false'/>"
+        b"<Viewpoint position='0 0 6'/><Transform translation='-2 -2 0'>" + glowing_layer_shape(LAYER_RED, b"<Box size='0.3 0.3 0.3'/>")
+        + b"</Transform></Layer></LayerSet>")

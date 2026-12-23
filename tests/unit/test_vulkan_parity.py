@@ -127,3 +127,12 @@ if __name__ == '__main__':
     if sys.argv[1:2] != ['--accept']:
         raise SystemExit('usage: python -m tests.unit.test_vulkan_parity --accept [CASE ...]')
     accept(sys.argv[2:] or ACCEPTED_ON_VULKAN)
+
+
+def test_a_layer_keeps_its_skys_light_under_a_layer_that_has_no_background():
+    alone, errors = render_vulkan(scenes.layers_document(scenes.SKY_LIT_LAYER), ibl='full')
+    stacked, more = render_vulkan(scenes.sky_lit_layer_under_another(), ibl='full')
+    assert not errors and not more, (errors + more)[:5]
+    middle = (alone.shape[0] // 2, alone.shape[1] // 2)
+    assert int(alone[middle][2]) > 100
+    assert abs(int(stacked[middle][2]) - int(alone[middle][2])) <= 2
