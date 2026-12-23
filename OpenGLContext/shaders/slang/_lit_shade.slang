@@ -333,6 +333,8 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
             lit = lit + phong_light(light, n, v, input.eye, diffuse, ambient_material, specular_material, shininess, shadow);
         }
         float3 color = surface.emissive.rgb * glow + occlusion * lit;
+        // A surface drawn with a flat fill (a NurbsSurface with a Color): nurbs.COLOURED_SCENE_AMBIENT of its ambient term.
+        if ((flags & 4096u) != 0u) color = color + 0.2 * ambient_material;
         if (gouraud) {
             if (layered) {
                 // With Gouraud shading the lit colour goes through the chain.

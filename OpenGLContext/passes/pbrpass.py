@@ -502,6 +502,9 @@ DISPLAYED_BIT = 1024
 #: The bit saying the scene's ``Weather`` does not wet the material (``PhysicalMaterial.wettable`` false);
 #: ``_lit_weather.slang`` reads it.
 DRY_BIT = 2048
+#: The bit of a device pass's block saying a Phong draw adds a flat fill of
+#: a fifth of its ambient term (``_lit_shade.slang``).
+FLAT_FILL_BIT = 4096
 
 
 

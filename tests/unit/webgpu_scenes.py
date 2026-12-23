@@ -3579,3 +3579,24 @@ DEFINITIONS['weighted veils in a generated cube'] = {'orderIndependentTransparen
 DEFINITIONS['veils in a generated cube blended in order'] = {'orderIndependentTransparency': False}
 DEFINITIONS['lit shapes in a rendered texture'] = {'transmission': 'full'}
 DEFINITIONS['lit shapes in a rendered texture with a headlight'] = {'transmission': 'full'}
+
+
+def coloured_nurbs(lamps=()):
+    """A NurbsSurface with a colour for each control point, which desktop GL lights by X3D's Phong equation."""
+    control = np.zeros((4, 4, 3), 'd')
+    colour = np.zeros((4, 4, 3), 'd')
+    for u in range(4):
+        for v in range(4):
+            control[u, v] = (u - 1.5, v - 1.5, 1.5 if u in (1, 2) and v in (1, 2) else -1.0)
+        colour[u, :] = (1.0 - u / 3.0, u / 3.0, 0.0)
+    knots = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+    surface = basenodes.NurbsSurface(controlPoint=control, color=colour, uDimension=4, vDimension=4, uKnot=knots, vKnot=knots)
+    shape = basenodes.Shape(appearance=basenodes.Appearance(material=basenodes.Material()), geometry=surface)
+    return [basenodes.Viewpoint(position=(0, 0, 5)),
+            basenodes.Transform(rotation=(1, 0, 0, -0.5), children=[shape]), *lamps]
+
+
+SCENES.update({
+    'a nurbs surface with colours': coloured_nurbs,
+    'a nurbs surface with colours under a sun': lambda: coloured_nurbs([sun()]),
+})

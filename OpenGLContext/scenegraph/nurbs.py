@@ -107,6 +107,14 @@ def interleaved_layout(has_colors: bool) -> Any:
     return INTERLEAVED_WITH_COLOR if has_colors else INTERLEAVED_PLAIN
 
 
+#: The ambientIntensity and shininess of the X3D Phong terms a surface with a
+#: Color is lit by, its vertex colour being the diffuse colour.
+COLOURED_AMBIENT_INTENSITY = 0.2
+COLOURED_SHININESS = 0.2
+#: The flat fill the draw of such a surface adds, times its ambient term.
+COLOURED_SCENE_AMBIENT = 0.2
+
+
 class _SurfaceRenderer(object):
     """Abstract class providing surface-rendering framework
 
@@ -192,6 +200,21 @@ class _SurfaceRenderer(object):
         return meshdata.arrays(found.positions, found.normals, found.texcoords, found.colors,
                                indices=found.indices)
 
+    def drawnFactors(self, factors: dict, attributes: Any) -> dict:
+        """The material block a device pass draws the surface with
+
+        `factors` is the appearance's material's block and `attributes` the
+        mesh's. A surface with a Color takes X3D's Phong terms with the vertex
+        colour as the diffuse colour, no specular and no emission, which is
+        what the desktop GL vertex-colour program draws.
+        """
+        if 'COLOR_0' not in attributes:
+            return factors
+        from OpenGLContext.passes import pbrpass  # noqa: PLC0415 the pass imports the scenegraph
+        return dict(factors, emissive=(0.0, 0.0, 0.0), specular_color=(0.0, 0.0, 0.0),
+                    phong_ambient=COLOURED_AMBIENT_INTENSITY, phong_shininess=COLOURED_SHININESS,
+                    unlit=0, flags=pbrpass.PHONG_BIT | pbrpass.FLAT_FILL_BIT)
+
     # -- drawing -------------------------------------------------------------
     def _render_shader(self, mode: Any, vertices: Any, indices: Any,
                        count: int, has_colors: bool) -> int:
@@ -205,7 +228,7 @@ class _SurfaceRenderer(object):
         # lit one is put back afterwards.
         switched_shader = False
         vc_prog = None
-        #: The frame's lights, which the vertex-colour draw lights itself from its own view of them.
+        #: The frame's light block, put back after the draw changes its flat fill.
         frame_lights = frameblocks.snapshot_lights() if has_colors else None
         if has_colors:
             shader_program.use_vertex_color()
@@ -217,13 +240,10 @@ class _SurfaceRenderer(object):
             # diffuse term is the vertex colour, the rest is not.
             shader_program._set_uniform3f('specularColor', (0.0, 0.0, 0.0), vc_prog)
             shader_program._set_uniform3f('emissiveColor', (0.0, 0.0, 0.0), vc_prog)
-            shader_program._set_uniform1f('ambientIntensity', 0.2, vc_prog)
-            shader_program._set_uniform1f('shininess', 0.2, vc_prog)
+            shader_program._set_uniform1f('ambientIntensity', COLOURED_AMBIENT_INTENSITY, vc_prog)
+            shader_program._set_uniform1f('shininess', COLOURED_SHININESS, vc_prog)
             shader_program._set_uniform1f('transparency', 0.0, vc_prog)
-            frameblocks.set_scene_ambient((0.2, 0.2, 0.2), before=shader_program.flushDraws)
-            # A view listing its lights by cell has them all bound already.
-            if not getattr(mode, 'listingLights', False):
-                self._setup_vertex_color_lights(mode, shader_program, vc_prog)
+            frameblocks.set_scene_ambient((COLOURED_SCENE_AMBIENT,) * 3, before=shader_program.flushDraws)
 
         stride, color_offset, normal_offset, vertex_offset = interleaved_layout(
             has_colors)
@@ -364,46 +384,6 @@ class _SurfaceRenderer(object):
         center = tuple(float(v) for v in (lo + hi) * 0.5)
         radius = 0.5 * float((((hi - lo) ** 2).sum()) ** 0.5)
         return center, (radius or 1.0)
-
-    def _setup_vertex_color_lights(self, mode: Any, shader_program: Any,
-                                   vc_prog: Any) -> None:
-        """Set up lights on the vertex color shader program.
-
-        Configures the vertex color shader's light uniforms to match
-        the scene's lights, similar to how setupShaderLights works
-        for the main shader.
-
-        Args:
-            mode: The render mode (FlatPass instance)
-            shader_program: VRML97ShaderProgram instance
-            vc_prog: The vertex color program ID
-        """
-        from OpenGLContext.passes.shaderpass import configure_light_from_node
-        from numpy import dot
-
-        lamps = frameblocks.SharedLights()
-        light_count = 0
-        paths_dict = getattr(mode, 'paths', {})
-        light_paths = paths_dict.get(nodetypes.Light, ())
-
-        for path in light_paths:
-            if light_count >= shader_program.MAX_LIGHTS:
-                break
-            tmatrix = path.transformMatrix()
-            light_node = path[-1]
-            if hasattr(light_node, 'on') and light_node.on:
-                # Transform light to eye space
-                light_matrix = dot(tmatrix, mode.matrix)
-                # Configure light on the vertex color program
-                configure_light_from_node(cast(Any, lamps), light_count, light_node, light_matrix)
-                light_count += 1
-
-        if light_count == 0:
-            # Set default headlight on vertex color program
-            lamps.set_light(0, 'directional')
-            frameblocks.set_num_lights(1, before=shader_program.flushDraws)
-        else:
-            frameblocks.set_num_lights(light_count, before=shader_program.flushDraws)
 
     def _get_trimming_contours(self) -> Any:
         """Get trimming contours for this surface.

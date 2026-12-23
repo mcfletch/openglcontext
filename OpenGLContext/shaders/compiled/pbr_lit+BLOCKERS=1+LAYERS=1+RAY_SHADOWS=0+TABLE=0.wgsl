@@ -6502,24 +6502,31 @@ fn shade_0( _S429 : VertexOutput_0,  _S430 : bool,  _S431 : bool) -> vec4<f32>
             k_5 = k_5 + u32(1);
         }
         var color_43 : vec3<f32> = object_0.emissive_0.xyz * glow_0 + vec3<f32>(occlusion_0) * lit_3;
+        if(((flags_4 & (u32(4096)))) != u32(0))
+        {
+            color_42 = color_43 + vec3<f32>(0.20000000298023224f) * ambient_material_1;
+        }
+        else
+        {
+            color_42 = color_43;
+        }
         if(gouraud_0)
         {
             if(layered_0)
             {
-                var _S468 : vec4<f32> = texture_layered_0(color_43, alpha_3, specular_material_1, draw_linear_1, eye_facing_0, _S429);
+                var _S468 : vec4<f32> = texture_layered_0(color_42, alpha_3, specular_material_1, draw_linear_1, eye_facing_0, _S429);
                 var _S469 : f32 = _S468.w;
                 color_42 = _S468.xyz;
                 alpha_3 = _S469;
             }
             else
             {
-                color_42 = color_43 * main_texture_0;
+                color_42 = color_42 * main_texture_0;
                 alpha_3 = alpha_4;
             }
         }
         else
         {
-            color_42 = color_43;
             alpha_3 = alpha_4;
         }
         if(document_0)
@@ -8266,24 +8273,31 @@ fn shade_1( _S571 : VertexOutput_0,  _S572 : bool,  _S573 : u32,  _S574 : bool) 
             k_6 = k_6 + u32(1);
         }
         var color_47 : vec3<f32> = instances_0[_S573].emissive_0.xyz * glow_2 + vec3<f32>(occlusion_1) * lit_4;
+        if(((flags_5 & (u32(4096)))) != u32(0))
+        {
+            color_46 = color_47 + vec3<f32>(0.20000000298023224f) * ambient_material_3;
+        }
+        else
+        {
+            color_46 = color_47;
+        }
         if(gouraud_1)
         {
             if(layered_1)
             {
-                var _S611 : vec4<f32> = texture_layered_1(color_47, alpha_6, specular_material_2, draw_linear_2, eye_facing_1, _S571, _S573);
+                var _S611 : vec4<f32> = texture_layered_1(color_46, alpha_6, specular_material_2, draw_linear_2, eye_facing_1, _S571, _S573);
                 var _S612 : f32 = _S611.w;
                 color_46 = _S611.xyz;
                 alpha_6 = _S612;
             }
             else
             {
-                color_46 = color_47 * main_texture_2;
+                color_46 = color_46 * main_texture_2;
                 alpha_6 = alpha_7;
             }
         }
         else
         {
-            color_46 = color_47;
             alpha_6 = alpha_7;
         }
         if(document_1)
