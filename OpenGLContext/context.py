@@ -85,6 +85,15 @@ _Read = TypeVar('_Read')
 Point = Sequence[float]
 
 
+def _note(error: BaseException, text: str) -> None:
+    """Add ``text`` to ``error``'s traceback; logged where the interpreter has no exception notes (3.10)."""
+    add = getattr(error, 'add_note', None)
+    if add is None:
+        log.error(text)
+    else:
+        add(text)
+
+
 def _fieldIsSet(definition: ContextDefinition, name: str) -> bool:
     """Whether ``name`` holds a value, as opposed to resolving to its default.
 
@@ -541,21 +550,44 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         set to the one being tried, and the first that opens is the context's.  Where
         every one is unavailable the error is an ``APIUnavailable`` giving each reason.
         With no ``apiFallback`` the error is the one the API raised.
+
+        Where nothing names the API (:func:`~OpenGLContext.renderapi.contexts.by_default`)
+        and the platform's default cannot open here, or its backend says it is
+        not to be used unasked, ``gl`` is tried after any ``apiFallback``, and the
+        reason is logged once.
         """
-        if not definition.apiFallback:
+        implicit = renderapi_contexts.by_default(definition)
+        chosen = str(definition.api)
+        chain = [chosen] + [str(named) for named in definition.apiFallback]
+        apis = (str(type(self).api),) if type(self).api else type(self).supportedAPIs
+        fallback = renderapi_contexts.fallback_for(chosen, apis) if implicit else ''
+        if fallback:
+            if fallback not in chain:
+                chain.append(fallback)
+        elif not definition.apiFallback:
             return self.openFor(definition, parent)
         reasons: list[str] = []
         failure: Optional[BaseException] = None
-        for index, api in enumerate([str(definition.api)] + [str(named) for named in definition.apiFallback]):
+        for index, api in enumerate(chain):
             if index:
                 definition.api = api
                 renderapi_contexts.settle(definition, profile_named=_fieldIsSet(definition, 'profile'))
             try:
-                return self.openFor(definition, parent)
-            except APIUnavailable as error:
-                reasons.append('%s: %s' % (api, error))
-                failure = error
+                unfit = renderapi_contexts.unfit_by_default(api) if fallback and not index else None
+                if unfit is None:
+                    ready = self.openFor(definition, parent)
+                    definition.api = api
+                    return ready
+            except Exception as error:
+                # A default nobody asked for is passed over whatever stops it: a binding
+                # that will not import or a driver that raises its own error.
+                if not isinstance(error, APIUnavailable) and not (fallback and not index):
+                    raise
+                unfit, failure = str(error), error
                 self.discardWindowSystem()
+            reasons.append('%s: %s' % (api, unfit))
+            if fallback and not index:
+                renderapi_contexts.report_fallback(api, chain[1], unfit)
         raise APIUnavailable('None of the graphics APIs asked for is available; %s' % ('; '.join(reasons),)) from failure
 
     def openFor(self, definition: ContextDefinition, parent: Any = None) -> bool:
@@ -616,10 +648,19 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         if environment:
             environment = api.window_system_for(environment)
         preference = cls.getWindowSystemPreference()
-        if not requested and not environment and api.windowsystem:
-            # An API with window systems of its own has no use for a GL toolkit's preference.
-            requested, preference = api.windowsystem, None
         try:
+            if not requested and not environment and api.windowsystem:
+                if renderapi_contexts.by_default(definition):
+                    # Nobody asked for this API, so the context opens a window as
+                    # a GL one would, on the same toolkit, as this API opens it.
+                    toolkit = _windowsystem.choose(
+                        '', preference=preference, registered=_windowsystem.registered(),
+                        probe=_windowsystem.probe, api='gl', systems=_windowsystem.load)
+                    requested = api.window_system_for(toolkit)
+                else:
+                    requested = api.windowsystem
+                # An API with window systems of its own has no use for a GL toolkit's preference.
+                preference = None
             return _windowsystem.choose(
                 requested,
                 environment=environment,
@@ -671,7 +712,14 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         if self.initialised:
             return False
         self.initialised = True
-        self.DoInit()
+        try:
+            self.DoInit()
+        except Exception as error:
+            if not self.backend.drives_current_context:
+                _note(error, "This context draws with api=%r, which has no GL context. A program that calls "
+                             "OpenGL sets api = 'gl' on its context class, or runs with OPENGLCONTEXT_API=gl."
+                             % (self.backend.api,))
+            raise
         self.ViewPort(*self.windowsystem.drawableSize())
         return True
 
@@ -884,6 +932,9 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             # whatever its base declared.
             definition.windowsystem = cls.windowSystemName
         apis = (cls.api,) if cls.api else cls.supportedAPIs
+        renderapi_contexts.settle_default(
+            definition, apis, overrides_render=cls.Render is not ContextCore.Render,
+            program=cls.__name__)
         if apis:
             renderapi_contexts.settle_declared(
                 definition, apis, named=_fieldIsSet(definition, 'api'), program=cls.__name__)

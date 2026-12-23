@@ -373,7 +373,7 @@ class TestTessellation:
         # Compiled, not linked from a program binary an earlier test kept.
         monkeypatch.setenv('OPENGLCONTEXT_PROGRAM_CACHE', '0')
         renderoptions.reset_env_cache()
-        api = backends.for_api(render_backend.default_api()).program_kit.api
+        api = render_backend.current().program_kit.api
         real = api.glCreateShader
         monkeypatch.setattr(api, 'glCreateShader', lambda kind: 0 if kind == api.GL_TESS_CONTROL_SHADER else real(kind))
         scene = load(document(

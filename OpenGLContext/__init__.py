@@ -88,8 +88,8 @@ RenderAPI(
 RenderAPI(
     'vulkan', 'OpenGLContext.backends.vulkan.VulkanBackend',
     install=(
-        "api='vulkan' needs a Vulkan 1.3 loader and driver, naga on PATH to draw a scene, "
-        'and a PyOpenGL that has OpenGL.vk' ),
+        "api='vulkan' needs a Vulkan 1.3 loader and driver, and a PyOpenGL that has OpenGL.vk; "
+        'volume rendering also needs naga (cargo install naga-cli)' ),
     windowsystem='vulkan',
     windowsystems={
         'egl': 'vulkan', 'wgl': 'vulkan', 'offscreen': 'vulkan', 'glfw': 'vulkan-glfw', 'pygame': 'vulkan-pygame', 'qt': 'vulkan-qt', 'wx': 'vulkan-wx', 'tk': 'vulkan-tk',

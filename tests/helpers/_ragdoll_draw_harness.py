@@ -37,6 +37,7 @@ FRAMES = 6
 
 def _setup():
     os.environ['OPENGLCONTEXT_PROFILE'] = 'core'
+    os.environ['OPENGLCONTEXT_API'] = 'gl'
     os.environ.setdefault('OPENGLCONTEXT_BACKEND', 'glfw')
     os.environ['OPENGLCONTEXT_RENDERER'] = 'pbr'
     os.environ['OPENGLCONTEXT_SHADOWS'] = '0'

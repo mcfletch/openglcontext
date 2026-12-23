@@ -28,6 +28,7 @@ from collections.abc import Sequence
 from typing import Any, Optional
 
 os.environ.setdefault('OPENGLCONTEXT_RENDERER', 'pbr')
+os.environ.setdefault('OPENGLCONTEXT_API', 'gl')  # the strategies timed are GL's
 os.environ.setdefault('OPENGLCONTEXT_BACKEND', 'glfw')
 os.environ.setdefault('OPENGLCONTEXT_HIDDEN', '1')
 os.environ.setdefault('OPENGLCONTEXT_NO_VSYNC', '1')

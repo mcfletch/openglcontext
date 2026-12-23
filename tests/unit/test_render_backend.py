@@ -4,6 +4,7 @@ The backends here are plain objects with the two methods a driver reading needs,
 no graphics API is involved.
 """
 
+import sys
 import threading
 from contextlib import contextmanager
 
@@ -219,9 +220,10 @@ class TestTheCurrentBackend:
         assert render_backend.default_api() == 'gles'
         assert render_backend.current().api == 'gles'
 
-    def test_the_api_defaults_to_desktop_gl(self, monkeypatch):
+    def test_with_no_context_and_no_name_a_thread_draws_with_desktop_gl(self, monkeypatch):
         monkeypatch.delenv('OPENGLCONTEXT_API', raising=False)
-        assert render_backend.default_api() == 'gl'
+        monkeypatch.setattr(sys, 'platform', 'linux')
+        assert render_backend.default_api() == 'vulkan'
         assert render_backend.current().api == 'gl'
 
     def test_deactivate_forgets_the_backend(self, monkeypatch):

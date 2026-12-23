@@ -30,7 +30,7 @@ class Legacy(Context):
 def settings(monkeypatch):
     """Set ``OPENGLCONTEXT_API`` (None unsets it) and the default API."""
     def put(variable=None, default='vulkan'):
-        monkeypatch.setattr(render_api, 'DEFAULT', default)
+        monkeypatch.setattr(render_api, 'platform_default', lambda: default)
         if variable is None:
             monkeypatch.delenv('OPENGLCONTEXT_API', raising=False)
         else:

@@ -703,7 +703,8 @@ def hidden_window(title: str = 'OpenGLContext test',
                   api: str | None = None) -> Iterator[Any]:
     """A GL context, current for the body, gone afterwards.
 
-    ``api`` defaults to ``OPENGLCONTEXT_API`` (``gl`` where unset), so a run of
+    ``api`` defaults to ``OPENGLCONTEXT_API`` (``gl`` where unset, whatever the
+    engine's own default: this is a GL context), so a run of
     the suite with ``OPENGLCONTEXT_API=gles`` makes OpenGL ES contexts; a test
     that asks for the compatibility profile is then refused with
     :class:`GLUnavailable`, which is a skip.
@@ -742,7 +743,7 @@ def hidden_window(title: str = 'OpenGLContext test',
     """
     global _BACKEND
     if api is None:
-        api = render_api.default_api()
+        api = render_api.environment_api() or 'gl'
     if api == 'gles' and profile == 'compatibility':
         raise GLUnavailable('OpenGL ES has no compatibility profile')
     if api == 'gles':

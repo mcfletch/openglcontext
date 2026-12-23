@@ -27,7 +27,7 @@ from typing import Any, Callable, Optional, Protocol, Union
 
 import numpy as np
 
-from OpenGLContext.render.api import default_api, for_api
+from OpenGLContext.render.api import default_api, environment_api, for_api
 from OpenGLContext.render.capabilities import DriverReport
 from OpenGLContext.render.depthprobe import DepthProbe
 from OpenGLContext.render.draws import DrawBackend
@@ -411,7 +411,8 @@ def current() -> Backend:
     thread with none, such as a loader thread, takes the backend of the activation a context most
     recently entered anywhere in the process and has not closed: the thread builds objects for a
     context's thread to bind, so it builds them on that context's binding.  Where the process has
-    no open activation the backend is the one ``OPENGLCONTEXT_API`` names.  A process that draws
+    no open activation the backend is the one ``OPENGLCONTEXT_API`` names, and ``gl`` where it
+    names none: a thread calling in with no engine context holds a GL context of its own.  A process that draws
     with contexts of two APIs at once has no single answer for such a thread; it gets the API of
     the context entered last.  A thread that draws through a context another thread made enters that
     context's activation first (a context does it in ``setCurrent``).  Code that holds a context
@@ -423,7 +424,7 @@ def current() -> Backend:
     backend = _process_backend()
     if backend is not None:
         return backend
-    return for_api(default_api())
+    return for_api(environment_api() or 'gl')
 
 
 def memo(owner: object) -> Optional[dict[str, Any]]:

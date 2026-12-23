@@ -24,7 +24,7 @@ it draws anything.
 
 from collections.abc import Sequence
 
-__all__ = ['BACKEND_MODULES', 'SESSIONS', 'SESSION_ALTERNATIVE', 'SYSTEM_LIBRARIES',
+__all__ = ['BACKEND_MODULES', 'SESSIONS', 'SESSION_ALTERNATIVE', 'SYSTEM_LIBRARIES', 'VULKAN_DRIVERS',
            'WAYLAND_DECORATIONS', 'WAYLAND_LIBRARIES', 'X11_LIBRARIES',
            'session_libraries', 'session_recommendations',
            'unused_backend_modules']
@@ -58,8 +58,9 @@ BACKEND_MODULES = {
 }
 
 #: The Debian packages holding the shared libraries an installed bundle loads
-#: whatever kind of desktop it is running on: the GL the bindings open, and the
-#: EGL the Wayland path creates its context through. They are named as run-time
+#: whatever kind of desktop it is running on: the Vulkan loader of the default
+#: API, the GL the bindings open, and the EGL the Wayland path creates its
+#: context through. They are named as run-time
 #: dependencies rather than bundled: a driver's GL library belongs to the
 #: machine, and a copy carried in a package would be the wrong one. The engine
 #: makes no GLU call, so ``libglu1-mesa`` is not among them; a game that calls
@@ -67,7 +68,12 @@ BACKEND_MODULES = {
 SYSTEM_LIBRARIES = (
     'libegl1',
     'libgl1',
+    'libvulkan1',
 )
+
+#: A Vulkan driver, recommended and not required: without one a context that
+#: names no API draws with desktop GL.
+VULKAN_DRIVERS = ('mesa-vulkan-drivers | vulkan-icd',)
 
 #: What GLFW opens on a Wayland session, over the above. ``libdecor`` is how a
 #: Wayland window gets a titlebar at all: the compositor draws none, so GLFW
@@ -214,14 +220,15 @@ def session_libraries(session: str = 'either') -> list[str]:
 def session_recommendations(session: str = 'either') -> list[str]:
     """What a package built for *session* is better for having
 
-    Only Wayland has any: X11 decorations are the window manager's business,
-    and on Wayland they are the application's. A package that could meet a
+    Every package: a Vulkan driver.  Otherwise only Wayland has any: X11
+    decorations are the window manager's business, and on Wayland they are the
+    application's. A package that could meet a
     Wayland session -- which is any package not pinned to X11 -- recommends
     them, so that a player on Wayland gets a window they can move.
     """
     if _checked(session) == 'x11':
-        return []
+        return list(VULKAN_DRIVERS)
     # A stack named in full already requires libdecor itself; what is left to
     # recommend is the plug-in that makes it draw something.
     required = set(session_libraries(session))
-    return [name for name in WAYLAND_DECORATIONS if name not in required]
+    return list(VULKAN_DRIVERS) + [name for name in WAYLAND_DECORATIONS if name not in required]

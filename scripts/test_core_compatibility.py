@@ -69,6 +69,7 @@ def run_test(script_path: str, profile: str, timeout: int = 10) -> TestResult:
 
     env = os.environ.copy()
     env['OPENGLCONTEXT_PROFILE'] = profile
+    env['OPENGLCONTEXT_API'] = 'gl'  # the profiles are desktop GL's
 
     # For core profile, we need a backend that supports it
     if profile == 'core':

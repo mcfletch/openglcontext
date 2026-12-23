@@ -8,6 +8,7 @@ baked ``bounces`` times; each pass after the first draws the scene lit by the gr
 adds the light bouncing once more off the surfaces. ::
 
     class Baker(Context):
+        api = 'gl'
         windowSystemName = 'offscreen'
         renderer = 'pbr'
         def OnInit(self):
@@ -93,6 +94,7 @@ def bake_probe_grid(context: Any, grid: LightProbeGrid, size: int = SIZE, bounce
     light what it would have.
     """
     from OpenGLContext.passes import probegridpass, renderpass
+    renderpass.require_gl(context)
     context.OnDraw(force=1)
     flat = renderpass.current_pass()
     if flat is None or not hasattr(flat, 'requestMirrorProbe'):

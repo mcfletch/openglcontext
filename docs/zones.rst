@@ -336,6 +336,7 @@ prefiltered mips, in linear light.
    from OpenGLContext.passes.zonebake import bake_zone_lights
 
    class Baker(Context):
+       api = 'gl'                            # baking draws with the OpenGL pass
        windowSystemName = 'offscreen'
        renderer = 'pbr'
        def OnInit(self):

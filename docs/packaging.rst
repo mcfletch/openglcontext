@@ -161,14 +161,15 @@ which a Wayland window has no title bar and cannot be moved or closed.
 The engine makes no GLU call, so GLU is not declared. A game that calls GLU
 itself adds ``libglu1-mesa`` to its ``depends``.
 
-By default a package accepts **either** windowing stack. GL and EGL are
-named directly. The windowing stack is a single dependency with two
+By default a package accepts **either** windowing stack. GL, EGL and the
+Vulkan loader are named directly, and a Vulkan driver is recommended: without
+one the application draws with desktop GL. The windowing stack is a single dependency with two
 alternatives, which any X11 or Wayland desktop already satisfies:
 
 .. code-block:: text
 
-   Depends: libegl1, libgl1, libwayland-client0 | libx11-6
-   Recommends: libdecor-0-0, libdecor-0-plugin-1-gtk | libdecor-0-plugin-1-cairo
+   Depends: libegl1, libgl1, libvulkan1, libwayland-client0 | libx11-6
+   Recommends: mesa-vulkan-drivers | vulkan-icd, libdecor-0-0, libdecor-0-plugin-1-gtk | libdecor-0-plugin-1-cairo
 
 On any machine that can run the game, the installed libraries meet that
 dependency and nothing extra is installed. Wayland is listed first because

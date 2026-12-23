@@ -6670,6 +6670,8 @@ class WebGPUPass:
             # The fog depths are in the second buffer.
             static.fog_depths, static.extras = True, True
         lightmap = lightmap_strength(material)
+        if maps.get('lightmap') and getattr((getattr(material, 'textures', None) or {}).get('lightmap'), 'directional', False):
+            mask |= webgpuscene.LIGHTMAP_DIRECTIONAL
         static.tail = webgpuscene.object_tail(
             factors, opacity, mask, 'COLOR_0' in arrays.attributes, lightmap,
             alpha_cutoff=cutoff if alpha_mode == 'MASK' else 0.0)
@@ -6757,8 +6759,6 @@ class WebGPUPass:
         found: dict[str, Optional[_Map]] = {}
         for channel in webgpuscene.MAP_CHANNELS:
             node = held.get(channel)
-            if getattr(node, 'directional', False):
-                node = None      # only the GL pass's shader decodes a directional lightmap
             movie = isinstance(node, MovieTexture)
             picture = self.movie_of(device, node, static) if movie else self.picture_of(device, node) if node else None
             if picture is not None:

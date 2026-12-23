@@ -98,7 +98,7 @@ class TestPreferring:
             assert render_backend.current() is context.backend
         finally:
             release(context)
-        assert render_backend.current().api == render_api.default_api()
+        assert render_backend.current().api == (render_api.environment_api() or 'gl')
 
     def test_a_name_that_is_no_api_is_refused_where_the_definition_is_resolved(self):
         with pytest.raises(ValueError, match="'metal'.*apiFallback|apiFallback.*'metal'"):

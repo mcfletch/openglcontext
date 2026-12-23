@@ -51,6 +51,15 @@ def current_pass() -> Optional[Any]:
     return _passes.get( contextresources.context_key() )
 
 
+def require_gl(context: Any) -> None:
+    """``RuntimeError`` where ``context`` has no GL context, naming what to set; for the bakes, which draw with the OpenGL flat pass."""
+    backend = getattr(context, 'backend', None)
+    if backend is not None and not backend.drives_current_context:
+        raise RuntimeError(
+            "baking draws with the OpenGL render pass, and this context draws with api=%r: set api = 'gl' "
+            "on its class, or OPENGLCONTEXT_API=gl" % (backend.api,))
+
+
 def report_render_failures() -> None:
     """Say what the session rendered from and could not draw.
 

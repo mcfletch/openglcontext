@@ -88,6 +88,12 @@ class TestTheLibrariesTheMachineIsAskedFor:
         assert 'libgl1' in packaging.SYSTEM_LIBRARIES
         assert 'libegl1' in packaging.SYSTEM_LIBRARIES
 
+    def test_the_vulkan_loader_is_asked_for_and_a_driver_recommended(self):
+        """Vulkan is the default API; without them a context takes GL."""
+        assert 'libvulkan1' in packaging.SYSTEM_LIBRARIES
+        for session in packaging.SESSIONS:
+            assert 'mesa-vulkan-drivers | vulkan-icd' in packaging.session_recommendations(session), session
+
     def test_glu_is_not_asked_for(self):
         """The engine draws without it; a game that calls GLU names it in ``depends``."""
         assert not [name for name in packaging.SYSTEM_LIBRARIES if 'glu' in name]
@@ -173,7 +179,7 @@ class TestTheLibrariesTheMachineIsAskedFor:
 
     def test_a_package_pinned_to_x11_recommends_nothing_it_does_not_need(self):
         """X11 decorations are the window manager's job, and libdecor pulls GTK."""
-        assert packaging.session_recommendations('x11') == []
+        assert packaging.session_recommendations('x11') == list(packaging.VULKAN_DRIVERS)
 
     def test_nothing_is_both_required_and_recommended(self):
         """A package that recommends what it depends on contradicts itself."""

@@ -19,8 +19,10 @@ than being one: ``context.windowsystem`` is a
 the toolkit's own window or widget.  Which window system is a field of the
 context's definition.
 
-The window system is one choice and the graphics API is another. Every window
-system except ``webgpu`` and ``webgpu-glfw`` makes desktop OpenGL contexts;
+The window system is one choice and the graphics API is another. The
+:ref:`default API <rendering-apis-default>` is Vulkan on Windows and Linux, which
+opens the Vulkan window system of the toolkit chosen here (``glfw`` opens
+``vulkan-glfw``). Every GL toolkit's window system makes desktop OpenGL contexts;
 ``egl`` and ``glfw`` also make OpenGL ES contexts (``api='gles'``), and the
 ``webgpu`` and ``webgpu-glfw`` window systems make WebGPU contexts
 (``api='webgpu'``) and nothing else. :doc:`rendering-apis` says how to

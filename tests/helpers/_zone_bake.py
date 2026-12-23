@@ -53,6 +53,7 @@ def main() -> int:
 
     class Baker(Context):
         windowSystemName = 'egl'
+        api = 'gl'   # the bake draws with the GL pass
         renderer = 'pbr'
         profile = 'core'
 

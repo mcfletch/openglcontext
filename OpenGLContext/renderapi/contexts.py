@@ -4,7 +4,8 @@
 those :mod:`OpenGLContext.render.api` registers.  The engine's own:
 
 ``gl``
-    Desktop OpenGL, core or compatibility profile.  The default.
+    Desktop OpenGL, core or compatibility profile.  The default on macOS, and
+    where Vulkan is unusable.
 ``gles``
     OpenGL ES 3.0 or later, always on the shader path.  The version the engine
     asks for is the highest the driver gives from 3.2 down to 3.0, and
@@ -16,7 +17,7 @@ those :mod:`OpenGLContext.render.api` registers.  The engine's own:
     :class:`~OpenGLContext.passes.webgpupass.WebGPUPass`.  It has no
     compatibility profile either.
 ``vulkan``
-    Vulkan 1.3 through ``OpenGL.vk``.  The context owns a Vulkan device and no
+    Vulkan 1.3 through ``OpenGL.vk``, the default on Windows and Linux.  The context owns a Vulkan device and no
     GL context, and is drawn by the WebGPU raster pass, or by ray tracing
     (:class:`~OpenGLContext.passes.vulkanraytracepass.VulkanRayTracePass`)
     where ``definition.rayTracing`` is on.
@@ -29,20 +30,31 @@ A context class says which APIs it can be drawn with in
 :attr:`~OpenGLContext.context.Context.api` or
 :attr:`~OpenGLContext.context.Context.supportedAPIs`, and
 :func:`settle_declared` applies that to its definition.
+
+Where nothing names an API (:func:`by_default`), :func:`settle_default` takes
+``gl`` for a context that uses what only desktop GL has, and
+:func:`fallback_for` names what to open where the default cannot be.
 """
 from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Optional
 
+from OpenGLContext import renderoptions
 from OpenGLContext.render import api as render_api
 
 __all__ = [
     'ES_FLOOR',
     'ES_CEILING',
     'es_versions',
+    'by_default',
     'explain_import_failure',
+    'fallback_for',
+    'forget_reports',
+    'report_fallback',
+    'settle_default',
+    'unfit_by_default',
     'require_window_system',
     'settle',
     'settle_declared',
@@ -122,6 +134,92 @@ def settle(definition: Any, profile_named: bool = False) -> None:
         definition.profile = 'core'
 
 
+def by_default(definition: Any) -> bool:
+    """Whether the definition's API is the platform's default: neither the definition nor ``OPENGLCONTEXT_API`` names one."""
+    return not renderoptions.was_set(definition, 'api', render_api.ENVIRONMENT)
+
+
+def _needs_gl(definition: Any, overrides_render: bool) -> str:
+    """Why a context nothing named an API for has to be a desktop GL one, or ``''``."""
+    if definition.profile == 'compatibility':
+        return "profile='compatibility'"
+    if definition.renderer == 'vrml97':
+        return "renderer='vrml97'"
+    if overrides_render:
+        return 'Render(), which the OpenGL passes alone call'
+    return ''
+
+
+_reported: set[tuple[str, ...]] = set()
+
+
+def _report_once(key: tuple[str, ...], message: str, *arguments: Any) -> None:
+    if key not in _reported:
+        _reported.add(key)
+        log.warning(message, *arguments)
+
+
+def forget_reports() -> None:
+    """Report each fallback again at its next occurrence."""
+    _reported.clear()
+
+
+def settle_default(definition: Any, apis: Sequence[str], overrides_render: bool, program: str) -> None:
+    """Take ``gl`` for a context whose API is the default and which needs desktop GL.
+
+    A definition with ``profile='compatibility'`` or ``renderer='vrml97'``, and a
+    context class that overrides ``Render``, are drawn by desktop GL.  ``apis``
+    are those ``program`` declares, empty where it declares none.  A class that
+    overrides ``Render`` is logged once, naming what to set, and one that draws
+    with another API is told its ``Render`` is not called.
+    """
+    wanted = str(definition.api)
+    named = not by_default(definition)
+    if named or (apis and 'gl' not in apis):
+        if overrides_render and wanted not in ('gl', 'gles'):
+            _report_once(
+                ('render', program, wanted),
+                "%s overrides Render(), which api=%r does not call. Set api = 'gl' on the class to draw with it.",
+                program, wanted)
+        return
+    if wanted == 'gl':
+        return
+    why = _needs_gl(definition, overrides_render)
+    if not why:
+        return
+    if overrides_render:
+        _report_once(
+            ('render', program),
+            "%s overrides Render(), which only the OpenGL passes call: it is drawn with api='gl'. "
+            "Set api = 'gl' on the class, or api = 'vulkan' where Render() draws nothing.", program)
+    definition.api = 'gl'
+
+
+def fallback_for(api: str, apis: Sequence[str]) -> str:
+    """The API a context takes where the default ``api`` is unusable, among those it declares (any, where ``apis`` is empty); ``''`` for none."""
+    for name in ('gl', 'gles'):
+        if name != api and (not apis or name in apis):
+            return name
+    return ''
+
+
+def unfit_by_default(api: str) -> Optional[str]:
+    """Why ``api`` is not to be used where nothing asked for it, though a context of it might open; None where nothing says so.
+
+    A backend says so with an ``unfit_as_default()`` method.
+    """
+    check = getattr(render_api.for_api(api), 'unfit_as_default', None)
+    return None if check is None else check()
+
+
+def report_fallback(api: str, fallback: str, reason: str) -> None:
+    """Log, once a process for each reason, that ``fallback`` is used in place of the default ``api``."""
+    _report_once(
+        ('fallback', api, fallback, reason),
+        'The default graphics API %r is not used, and %r is: %s. Set OPENGLCONTEXT_API or '
+        'ContextDefinition.api to name one.', api, fallback, reason)
+
+
 def settle_declared(definition: Any, apis: Sequence[str], named: bool, program: str) -> None:
     """Put one of ``apis``, those the context class ``program`` draws with, in ``definition.api``.
 
@@ -141,11 +239,14 @@ def settle_declared(definition: Any, apis: Sequence[str], named: bool, program: 
             raise ValueError('%s draws with %s; it was asked for api=%r' % (program, listed, str(definition.api)))
         return
     asked = render_api.environment_api()
-    wanted = asked or render_api.DEFAULT
+    wanted = asked or render_api.platform_default()
     if wanted not in supported:
         wanted = supported[0]
         if asked:
             log.warning('OPENGLCONTEXT_API=%s is not used: %s draws with %s, and takes %r', asked, program, listed, wanted)
+    elif not asked:
+        # Left unset, so that it is still the default and may fall back.
+        return
     definition.api = wanted
 
 

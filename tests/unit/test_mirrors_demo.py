@@ -15,6 +15,9 @@ from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.bin import mirrors_demo
 from tests.helpers.tomlreader import tomllib
 
+# desktop GL is what this module reads and counts
+pytestmark = pytest.mark.usefixtures('desktop_gl')
+
 
 def _placed(node, matrix=None, out=None):
     """Every shape under ``node`` with its world matrix, as draw records."""
