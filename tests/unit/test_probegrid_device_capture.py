@@ -1,0 +1,117 @@
+"""Light-probe grids kept fresh by captures on WebGPU and Vulkan: the grid ``sceneProbeGrid`` lays and a grid of a scene's own."""
+import numpy as np
+import pytest
+
+from OpenGLContext.passes import probegridbake, renderpass, scenegrid
+from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, PointLight, Shape, Transform, Viewpoint
+from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
+from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+from OpenGLContext.testing.glcontext import api_unavailable
+from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
+from tests.unit.test_scene_probe_grid import _panel_room
+
+SIZE = (96, 96)
+
+
+@pytest.fixture(autouse=True)
+def captures_at_the_rate_asked(monkeypatch):
+    """What a capture costs on a software rasteriser does not set how many a frame takes."""
+    monkeypatch.setattr(probegridbake, 'CAPTURE_BUDGET', 1e9)
+    monkeypatch.setattr(scenegrid, 'SPACING', 1.0)
+
+
+@pytest.fixture(params=['webgpu', 'vulkan'])
+def api(request, built_at_once):
+    reason = api_unavailable(request.param)
+    if reason:
+        pytest.skip(reason)
+    return request.param
+
+
+def walls(api, on, **definition):
+    """The mean level of the back wall below the panel once the picture has settled."""
+    with scene_context(_panel_room(), size=SIZE, api=api, ibl='off', bloom=False, sceneProbeGrid=on, **definition) as context:
+        picture = np.asarray(settled_image(context), dtype=float)[..., :3]
+        assert context.framesToConverge() == 0
+    return picture[40:80, 16:80].mean()
+
+
+def test_a_room_lit_only_by_a_glowing_panel_is_lit_by_the_scene_grid(api):
+    dark, lit = walls(api, False), walls(api, True)
+    assert dark < 3.0, dark
+    assert lit > 30.0, (dark, lit)
+
+
+def test_a_scene_grid_asks_for_frames_until_its_light_has_settled(api):
+    with scene_context(_panel_room(), size=SIZE, api=api, ibl='off', bloom=False, sceneProbeGrid=True) as context:
+        drawn_image(context)
+        assert context.framesToConverge() > 0
+        settled_image(context)
+        grid = renderpass.webgpu_pass(context)._probe_grid
+        assert context.framesToConverge() == 0 and grid.captures.waiting == 0
+        asked = []
+        grid.captures.request = lambda *given: asked.append(given)
+        probes = grid.buffers.probes
+        drawn_image(context)
+    assert not asked and grid.buffers.probes is probes, 'a settled scene captures and uploads nothing'
+
+
+def test_the_grid_is_off_while_the_bounce_light_is_traced():
+    reason = api_unavailable('vulkan')
+    if reason:
+        pytest.skip(reason)
+    with scene_context(_panel_room(), size=SIZE, api='vulkan', ibl='off', bloom=False, sceneProbeGrid=True, rayTracedGI=True) as context:
+        drawn_image(context)
+        held = renderpass.webgpu_pass(context)
+        if not held.traced_gi(context, held._device):
+            pytest.skip('this device traces no rays')
+        assert held._probe_grid.captures.waiting == 0 and not held._probe_paths
+
+
+def coloured_room():
+    """A closed room with a red wall on the left, a green one on the right, a blue floor and a lamp above and behind the middle: no two faces
+    of a capture hold the same picture."""
+
+    def slab(at, size, colour):
+        material = PhysicalMaterial(baseColor=colour, metallic=0.0, roughness=0.9)
+        return Transform(translation=at, children=[Shape(geometry=Box(size=size), appearance=Appearance(material=material))])
+
+    white = (0.8, 0.8, 0.8)
+    return [
+        Viewpoint(position=(0.0, 2.0, 1.9), fieldOfView=1.3), NavigationInfo(headlight=False),
+        PointLight(location=(0.6, 3.2, -1.2), intensity=6.0, attenuation=(0.0, 0.0, 1.0)),
+        slab((0.0, -0.1, 0.0), (4.4, 0.2, 4.4), (0.1, 0.1, 0.8)), slab((0.0, 4.1, 0.0), (4.4, 0.2, 4.4), white),
+        slab((-2.1, 2.0, 0.0), (0.2, 4.0, 4.0), (0.8, 0.1, 0.1)), slab((2.1, 2.0, 0.0), (0.2, 4.0, 4.0), (0.1, 0.8, 0.1)),
+        slab((0.0, 2.0, -2.1), (4.0, 4.0, 0.2), white), slab((0.0, 2.0, 2.1), (4.0, 4.0, 0.2), white),
+    ]
+
+
+def captured(api):
+    node = LightProbeGrid(center=(0.3, 2.0, -0.2), size=(2.0, 2.0, 2.0), resolution=(2, 2, 2), probesPerFrame=8)
+    with scene_context([*coloured_room(), node], size=SIZE, api=api, ibl='off', bloom=False, shadows=False) as context:
+        settled_image(context)
+    return np.asarray(node.coefficients), np.asarray(node.visibility_tiles)
+
+
+def test_a_grid_is_captured_as_desktop_gl_captures_it(api):
+    """The same scene's probes hold the same light and the same distances on both, face for face."""
+    light, seen = captured(api)
+    gl_light, gl_seen = captured('gl')
+    np.testing.assert_allclose(seen[..., 0], gl_seen[..., 0], rtol=0.03, atol=0.05)
+    np.testing.assert_allclose(light, gl_light, rtol=0.08, atol=0.03)
+
+
+def panel_energy(api, **definition):
+    """The mean light of a 2 x 2 x 2 grid's probes in the panel room, the constant coefficient of each."""
+    node = LightProbeGrid(center=(0.0, 2.0, 0.0), size=(2.0, 2.0, 2.0), resolution=(2, 2, 2), probesPerFrame=8)
+    with scene_context([*_panel_room(), node], size=SIZE, api=api, ibl='off', bloom=False, shadows=False, **definition) as context:
+        settled_image(context)
+    return float(np.asarray(node.coefficients)[:, 0].mean())
+
+
+def test_a_capture_leaves_out_the_glow_of_shapes_with_lights_of_their_own(api):
+    """With ``emissiveLights`` the panel lights the room through lamps, and the captures leave its glow out as desktop GL's do."""
+    glowing = panel_energy(api)
+    assert glowing > 0.05
+    lamps, gl = panel_energy(api, emissiveLights=True), panel_energy('gl', emissiveLights=True)
+    assert lamps == pytest.approx(gl, rel=0.15), (glowing, lamps, gl)

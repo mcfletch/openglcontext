@@ -782,6 +782,8 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
             n, v, input.eye, albedo, roughness, f0, f90, n_dot_v, thickness), transmission);
     }
     float3 emitted = surface.emissive.rgb * glow;
+    // A light-probe grid's capture leaves out the glow of shapes that have lights of their own, which light their surroundings directly.
+    if (frame.x3d.w > 0.0 && max(surface.emissive.r, max(surface.emissive.g, surface.emissive.b)) >= frame.x3d.w) emitted = float3(0.0);
     // Light worked out when the world was built is added to the surface as emission.
     if (baked_light && surface.params.w > 0.5) emitted = emitted + albedo * input.color.rgb;
     float3 color = diffuse_term + specular_term + emitted;

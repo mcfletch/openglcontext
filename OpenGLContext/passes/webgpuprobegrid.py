@@ -18,8 +18,8 @@ from typing import Any, Optional
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import probegrid
-from OpenGLContext.passes.probegridstate import GridFrame, ProbeGridState, frame_grid
+from OpenGLContext.passes import probegrid, probegridbake, webgpuprobecapture
+from OpenGLContext.passes.probegridstate import GridFrame, ProbeGridState, frame_grid, light_positions
 from OpenGLContext.render.device import BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, ShaderStages
 from OpenGLContext.scenegraph import lightprobegrid
 from OpenGLContext.scenegraph.boundingvolume import boundingBox
@@ -67,29 +67,71 @@ def probe_rows(coefficients: np.ndarray, tiles: Optional[np.ndarray]) -> np.ndar
 
 
 class DeviceProbeGrid:
-    """A device pass's light-probe grid from frame to frame: which grid lights the frame, and its data on the device."""
+    """A device pass's light-probe grid from frame to frame: which grid lights the frame, its data on the device, and the
+    captures that keep it fresh.
+
+    Each frame the pass asks :meth:`paths` for the grids it may be lit from, :meth:`update` to keep the captured ones fresh
+    and :meth:`place` to choose the frame's and write it; then it draws the faces :attr:`captures` has due.
+    """
 
     def __init__(self, device: Device) -> None:
+        self.device = device
         self.state = ProbeGridState()
         self.buffers = GridBuffers(device)
+        self.captures = webgpuprobecapture.ProbeCaptures(device)
 
-    def place(self, context: Any, scene: Any, declared: Sequence[Any], generation: Any, *, off: bool) -> None:
-        """Choose the frame's grid and write it for the lit surface to read.
+    def paths(self, context: Any, scene: Any, declared: Sequence[Any], generation: Any, *, off: bool) -> Sequence[Any]:
+        """The paths of the grids this frame may be lit from: ``declared``, the scene's own, or the one ``sceneProbeGrid`` lays
+        over its box, measured again where ``generation`` (what counts the changes to the scene's structure) differs.
 
-        ``declared`` are the paths of the scene's own grids and ``generation`` what counts the changes to the scene's structure.
-        The grid is the scene's, or the one ``sceneProbeGrid`` lays over its box.  ``off`` is a frame whose bounce light is
-        found another way; it, like the ``probeGrid`` option switched off, places no grid.
+        None at all with the ``probeGrid`` option off, or where ``off``: a frame whose bounce light is found another way.
         """
-        found = None
-        if not off and renderoptions.option_flag(context, 'probeGrid'):
-            paths = self.state.paths(
-                declared, not declared and renderoptions.option_flag(context, 'sceneProbeGrid'), generation,
-                lambda: None if scene is None else boundingBox(getattr(scene, 'children', None) or ()))
-            platform = context.getViewPlatform()
-            found = self.state.current(paths, getattr(platform, 'position', None))
+        if off or not renderoptions.option_flag(context, 'probeGrid'):
+            return ()
+        return self.state.paths(
+            declared, not declared and renderoptions.option_flag(context, 'sceneProbeGrid'), generation,
+            lambda: None if scene is None else boundingBox(getattr(scene, 'children', None) or ()))
+
+    def update(self, context: Any, scene: Any, paths: Sequence[Any], *, generation: Any, shape_states: Any, moved: bool,
+               lights: Sequence[Any], glow_cutoff: float) -> bool:
+        """Take the captures that have been read into the grids of ``paths`` kept fresh, and ask for this frame's; whether
+        another frame is wanted.
+
+        ``generation``, ``shape_states``, ``moved``, ``lights`` (their paths) and ``glow_cutoff`` are what the probes light
+        (:meth:`ProbeGridState.world <OpenGLContext.passes.probegridstate.ProbeGridState.world>`).
+        """
+        state = self.state
+        found = state.recaptured(paths)
+        if found and not webgpuprobecapture.supported(self.device):
+            found = []
+        for done in self.captures.collect():
+            state.note_cost(done.seconds)
+        if not found and not state.updaters:
+            return False
+        platform = context.getViewPlatform()
+        position = getattr(platform, 'position', None)
+        where = light_positions(lights)
+        wants = state.update(
+            found, None if position is None else position[:3], where,
+            state.world(generation, shape_states, moved, where, glow_cutoff),
+            settling=bool(getattr(context, 'settlingCapture', False)),
+            buried=lambda positions, reach: probegridbake.buried_in(scene, positions, reach),
+            request=lambda point, faces: self.captures.request(point, faces, glow_cutoff))
+        return wants or bool(self.captures.waiting)
+
+    def place(self, context: Any, paths: Sequence[Any]) -> None:
+        """Choose the grid of ``paths`` that lights the frame and write it for the lit surface to read."""
+        platform = context.getViewPlatform()
+        found = self.state.current(paths, getattr(platform, 'position', None))
         if found is not None and not self.buffers.ensure(found[1]):
             found = None
         self.buffers.place(None if found is None else frame_grid(found[1], found[0].transformMatrix()))
+
+    def frames_to_settle(self, paths: Sequence[Any]) -> int:
+        """The most frames any grid of ``paths`` kept fresh wants before its light has settled; 0 with none."""
+        if not webgpuprobecapture.supported(self.device):
+            return 0
+        return self.state.frames_to_settle(self.state.recaptured(paths))
 
 
 class GridBuffers:

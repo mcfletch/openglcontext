@@ -1,5 +1,6 @@
 // The passes a generated texture takes after it is drawn (passes/webgpugenerated.py): the mip levels of a cube, one face at a
-// time, and the depth of a picture as a grey picture.
+// time, and the depth of a picture as a grey picture.  And the copy of a light-probe capture's colour and depth into the one
+// texture that is read back (passes/webgpuprobecapture.py).
 
 #include "_cover.slang"
 
@@ -42,4 +43,14 @@ float4 screen_vertex(uint index : SV_VulkanVertexID) : SV_Position {
 float4 depth_fragment(float4 frag : SV_Position) : SV_Target {
     float depth = depths.Load(int3(int2(frag.xy), 0));
     return float4(depth, depth, depth, 1.0);
+}
+
+// One face of a light-probe capture as the CPU reads it (passes/webgpuprobecapture.py): the light it holds, and in alpha the
+// window depth of what was drawn there.  The face's rows of the output are under those of the faces before it.
+[shader("fragment")]
+float4 probe_pack_fragment(FaceVertex input) : SV_Target {
+    uint width, height, layers;
+    faces.GetDimensions(width, height, layers);
+    int2 at = int2(input.clip.xy) - int2(0, int(input.face * height));
+    return float4(faces.Load(int4(at, int(input.face), 0)).rgb, depths.Load(int3(at, 0)));
 }

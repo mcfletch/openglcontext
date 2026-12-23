@@ -1858,6 +1858,12 @@ class WebGPUPass:
         #: The walk of the scene, kept while nothing that shapes it changes; its paths answer their transforms from the scenegraph's cache.
         self._scene_walk = webgpuscene.SceneWalk()
         self._probe_grid: Optional[webgpuprobegrid.DeviceProbeGrid] = None
+        #: The paths of the grids the frame may be lit from, and what says whether a shape has moved since the frame before.
+        self._probe_paths: Sequence[Any] = ()
+        self._probe_watched: Any = None
+        self._probe_seen = 0
+        #: The glow the capture being planned leaves out: the emission from which a shape has lights of its own; 0 for none.
+        self._capture_glow = 0.0
         #: The scene's top-level nodes of the frame being prepared, which a walk starts from again when a level changes.
         self._nodes: Iterable[Any] = ()
         #: What chooses each LOD node's level, the paths it was last given, and a count that moves when they change.
@@ -2084,6 +2090,7 @@ class WebGPUPass:
         #: The counts of the signals of the nodes on the paths of the LOD nodes and of the zones, which say whether any of them moved or was set.
         self._level_stamp = self._changes.stamp()
         self._zone_stamp = self._changes.stamp()
+        self._probe_stamp = self._changes.stamp()
         #: The layer nodes with their emitters gathered into swarms, kept while none of the emitters was edited.
         self._swarm_hold = webgpuparticles.HeldSwarms(self._changes)
         self._settled: list[_Settled] = []
@@ -2645,6 +2652,8 @@ class WebGPUPass:
             wanted = max(wanted, self._occlusion.converging)
         if self._reflections is not None:
             wanted = max(wanted, self._reflections.converging)
+        if self._probe_grid is not None:
+            wanted = max(wanted, self._probe_grid.frames_to_settle(self._probe_paths))
         if self._traced_bounce is not None:
             wanted = max(wanted, self._traced_bounce.converging)
         note = getattr(context, 'noteConvergence', None)
@@ -3017,7 +3026,7 @@ class WebGPUPass:
         self._picking = bool(context.getPickEvents())
         window = context.windowsystem.drawableSize()
         parts = webgpuparts.frame_parts(context, walked, self._part_state, window)
-        self.place_probe_grid(context, scene, walked, device)
+        self.update_probe_grid(context, scene, walked, device)
         self._water_traced = parts is None and self.traced_water(context, device)
         self._mirrors_traced = (parts is None and self.traced_reflections(context, device)
                                 and self._screen_space_reason is None and self._reflections_reason is None)
@@ -3034,7 +3043,7 @@ class WebGPUPass:
             walked, bound = self.stage_stack(context, scene, walked, parts, window)
         self.upload_waiting_lights()
         generated = self.plan_generated(context, scene, walked, parts)
-        zone_captures = self.plan_zone_captures(context, scene, walked)
+        zone_captures = self.plan_zone_captures(context, scene, walked) + self.plan_probe_captures(context, scene, walked)
         captures = zone_captures + generated
         if parts is None:
             navigation = self.bind_cameras(context, scene, walked)
@@ -3457,7 +3466,7 @@ class WebGPUPass:
             tonemapping.operator_code(shown.operator),
             tonemapping.color_space_code(shown.color_space) != 0,
             document=shown.document, fog=fog, viewport=size,
-            ibl=sky[0], eye_to_world=sky[1], hdr=bloom, x3d=webgpuscene.x3d_shading(shaded, shown.color_space),
+            ibl=sky[0], eye_to_world=sky[1], hdr=bloom, x3d=(*webgpuscene.x3d_shading(shaded, shown.color_space)[:3], self._capture_glow),
             projectors=projector_block, view=frame_view,
             target=target_size, fill=fill or (0.0, 0.0, 0.0, 0.0), lod_bias=0.0 if resolved_at is None else self._temporal_bias(),
             more_lights=0 if emitted is None else len(emitted), weather=self.weather_block(walked),
@@ -4628,14 +4637,72 @@ class WebGPUPass:
             self._probe_grid = webgpuprobegrid.DeviceProbeGrid(device)
         return self._probe_grid
 
-    def place_probe_grid(self, context: Any, scene: Any, walked: Any, device: Device) -> None:
-        """Choose the grid this frame is lit from: none where the bounce light is traced, which the traced irradiance stands for."""
+    def update_probe_grid(self, context: Any, scene: Any, walked: Any, device: Device) -> None:
+        """Keep the grids captured from the scene fresh, and choose the one this frame is lit from: none where the bounce light
+        is traced, which the traced irradiance stands for."""
         grid = self.probe_grid(device)
         held = grid.buffers.generation
-        grid.place(context, scene, walked.probe_grids, self._scene_walk.generation,
-                   off=self.traced_gi(context, device) and self.screen_space_options(context)[2])
+        structure = self._scene_walk.generation
+        self._probe_paths = grid.paths(context, scene, walked.probe_grids, structure,
+                                       off=self.traced_gi(context, device) and self.screen_space_options(context)[2])
+        if grid.state.recaptured(self._probe_paths) or grid.captures.waiting:
+            if grid.update(context, scene, self._probe_paths, generation=structure, shape_states=shapestate.generation(),
+                           moved=self.shapes_moved(walked, structure), lights=[path for _node, path in walked.lights],
+                           glow_cutoff=self.lamp_threshold(context)):
+                self.request_redraw()
+        grid.place(context, self._probe_paths)
         if grid.buffers.generation != held:
             self._groups.clear()
+
+    def shapes_moved(self, walked: Any, structure: Any) -> bool:
+        """Whether a transform over a shape was set since the last call, which the probes' captures would see."""
+        if self._probe_watched != structure:
+            self._probe_watched = structure
+            self._probe_stamp.forget()
+            for _shape, path in walked.shapes:
+                self._probe_stamp.watch_path(path)
+        seen, self._probe_seen = self._probe_seen, self._probe_stamp.count
+        return seen != self._probe_stamp.count
+
+    def plan_probe_captures(self, context: Any, scene: Any, walked: Any) -> list['_Planned']:
+        """This frame's share of the light-probe grid's captures: faces of the cubes around the probes asked for, drawn before
+        the frame as linear HDR, lit by the grid as the frame before left it."""
+        grid = self._probe_grid
+        if grid is None or not grid.captures.waiting:
+            return []
+        due = grid.captures.due(grid.state.capture_limit)
+        if not due:
+            return []
+        from OpenGLContext.multiview.views import View  # noqa: PLC0415 kept with its use
+
+        near, far = webgpugenerated.depth_range(context.getViewPlatform())
+        projection = shadowmath.cube_projection(near, far)
+        exposure = tonemapping.display(context, scene).exposure * float(getattr(context, 'gltf_exposure', 1.0))
+        navigation = binding.current_path(list(walked.navigations))
+        plans: list[_Planned] = []
+        self._capturing, self._capture_hdr = True, True
+        try:
+            for request, faces in due:
+                began = time.perf_counter()
+                self._capture_glow = request.glow_cutoff
+                for face, target in faces:
+                    size = request.size
+                    part = webgpuparts.Part(View(), webgpugenerated.FixedCamera(shadowmath.cube_face_view(request.centre, face), projection),
+                                            (0, 0, size, size))
+                    part.clip = 'flipped'
+                    visible = self._part_state.restrict(walked, part)
+                    plan = self.prepare_part(context, scene, visible, part, None if navigation is None else navigation[-1],
+                                             (size, size), shadows=False, reads_shadows=False)
+                    # Only the opaque surfaces are drawn, and the background behind them.
+                    plan.steps = [_Step('colour', [draw for draw in plan.draws if not draw.blended and not draw.glass])]
+                    plan.capture = (request, target, face)
+                    plan.hdr = True
+                    plans.append(plan)
+                grid.captures.drawn(request, len(faces), (near, far), exposure, time.perf_counter() - began)
+        finally:
+            self._capturing, self._capture_hdr = False, False
+            self._capture_glow = 0.0
+        return plans
 
     def scatter_sample_buffer(self, device: Device) -> Buffer:
         """The uniform of the offsets the scatter buffer is read at, made once."""
