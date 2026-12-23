@@ -169,6 +169,11 @@ created its native window, which on GTK is after the constructor returns, so
 the wx window system completes the context from the canvas's creation or its
 first paint, whichever comes first.
 
+``OPENGLCONTEXT_HIDDEN`` is not honoured by the wx window system on GTK. A
+canvas that has not been shown there has no native window to make a context
+current on, so the window is shown and a warning is logged. Use ``glfw`` for
+headless capture.
+
 .. _qt-backend:
 
 Qt/PySide and the platform plugin

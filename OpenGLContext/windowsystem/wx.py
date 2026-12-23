@@ -114,6 +114,22 @@ def getDefaultIcons() -> Any:
     return bundle
 
 
+def showsWindow() -> bool:
+    """Whether a wx window is put on the screen
+
+    False under ``OPENGLCONTEXT_HIDDEN``, except on GTK: a canvas that was
+    never shown there has no native window, so no GL context can be made current
+    on it and nothing is ever drawn.
+    """
+    if not renderoptions.hidden_window():
+        return True
+    if wx.Platform != '__WXGTK__':
+        return False
+    log.warning('OPENGLCONTEXT_HIDDEN is not honoured by the wx window system '
+                'on GTK: the window is shown')
+    return True
+
+
 class WxWindowSystem(WarpedPointer, WindowSystem):
     """A GLCanvas in a wx window, and the translation of its events
 
@@ -171,11 +187,8 @@ class WxWindowSystem(WarpedPointer, WindowSystem):
                 definition.profile, definition.version
             )
             self.glContext = glcanvas.GLContext(canvas, None)
-        # Showing is a step of its own here, so hiding is not taking one.  See
-        # renderoptions.hidden_window: rendering and reading back are
-        # unaffected, and a suite of GL scripts should not take over the screen
-        # of whoever is running it.
-        if not renderoptions.hidden_window():
+        # Showing is a step of its own here, so hiding is not taking one.
+        if showsWindow():
             canvas.Show()
             if self.frame is not None:
                 self.frame.SetClientSize(size)
@@ -370,7 +383,7 @@ class WxWindowSystem(WarpedPointer, WindowSystem):
                     None, -1, contextClass.getApplicationName(),
                     wx.DefaultPosition, wx.Size(600, 300))
                 self.SetTopWindow(frame)
-                frame.Show(not renderoptions.hidden_window())
+                frame.Show(showsWindow())
                 context = contextClass(*args, parent=frame, **named)
                 made.append(context)
                 context.window.SetFocus()

@@ -783,7 +783,7 @@ The window, capture and the interface
      - *Presentation.* Render without showing a window. A hidden window
        renders and reads back the same as a visible one, so a test suite can
        open hundreds of GL contexts without covering the desktop. Not
-       supported by the Qt backend. See :doc:`Testing what you draw <testing>`.
+       supported by the Qt backend, or by wx on GTK. See :doc:`Testing what you draw <testing>`.
    * - ``OPENGLCONTEXT_NO_VSYNC``
      - yes/no
      - off

@@ -61,7 +61,7 @@ if __name__ == "__main__":
             self.context = TestContext(
                 self,
             )
-            box.Add(self.context, 1, wx.EXPAND )
+            box.Add(self.context.window, 1, wx.EXPAND )
             stop_button = wx.Button(self, wx.ID_ANY, "Stop Rotation")
             box.Add(stop_button, 0)
             self.Bind(wx.EVT_BUTTON, self.context.OnButtonPause, stop_button)

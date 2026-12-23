@@ -56,13 +56,24 @@ class TestGLUT:
 
 
 class TestWX:
-    """wx shows a frame explicitly; hidden simply means not doing that."""
+    """wx shows its frame explicitly, so hiding is not doing that -- except on
+    GTK, where a canvas that was never shown has no native window to make a GL
+    context current on."""
 
-    def test_showing_the_frame_is_conditional(self):
+    @pytest.fixture
+    def wxsystem(self):
         pytest.importorskip('wx')
         from OpenGLContext.windowsystem import wx as wxsystem  # noqa: PLC0415 follows the wx importorskip
-        source = inspect.getsource(wxsystem)
-        assert 'hidden_window' in source
+        return wxsystem
+
+    @pytest.mark.parametrize('platform, hidden, shown', [
+        ('__WXMSW__', True, False), ('__WXMSW__', False, True),
+        ('__WXGTK__', True, True), ('__WXGTK__', False, True),
+    ])
+    def test_whether_the_window_is_shown(self, wxsystem, monkeypatch, platform, hidden, shown):
+        monkeypatch.setattr(wxsystem.wx, 'Platform', platform)
+        monkeypatch.setenv('OPENGLCONTEXT_HIDDEN', '1' if hidden else '0')
+        assert wxsystem.showsWindow() is shown
 
 
 class TestTheSharedReader:
