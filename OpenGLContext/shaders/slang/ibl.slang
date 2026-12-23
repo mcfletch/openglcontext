@@ -24,6 +24,10 @@ struct Params {
     float4 lod;
 };
 
+// Set for a software rasteriser: the irradiance bake then reads the environment at the finest level the specifications
+// allow (cube_level), which is what llvmpipe's GL takes, and otherwise at the level a GPU takes (cube_quad_level).
+[[vk::constant_id(0)]] const bool FINEST_LEVELS = false;
+
 [[vk::binding(0, 0)]] ConstantBuffer<Params> params;
 [[vk::binding(0, 1)]] Texture2D<float4> equirect_map;
 [[vk::binding(1, 1)]] SamplerState env_sampler;
@@ -126,13 +130,15 @@ float4 irradiance_fragment(Screen input) : SV_Target {
     float samples = 0.0;
     // A sample's gradients are its mix of the basis's, taken before the loops: D3D12's FXC refuses a loop that takes an
     // implicit derivative (X3511).
-    float3 n_across = ddx(n);
-    float3 n_down = ddy(n);
-    float3 right_across = ddx(right);
-    float3 right_down = ddy(right);
-    float3 up_across = ddx(up);
-    float3 up_down = ddy(up);
+    float3 n_across = ddx_coarse(n);
+    float3 n_down = ddy_coarse(n);
+    float3 right_across = ddx_coarse(right);
+    float3 right_down = ddy_coarse(right);
+    float3 up_across = ddx_coarse(up);
+    float3 up_down = ddy_coarse(up);
     const float spacing = 0.025;
+    // Where this pixel is in its 2x2 quad, whose derivatives are those of its top left pixel.
+    float2 corner = fmod(floor(input.clip.xy), 2.0);
     uint width, height, cubes;
     env_cube.GetDimensions(width, height, cubes);
     for (float phi = 0.0; phi < 2.0 * PI; phi += spacing) {
@@ -142,7 +148,15 @@ float4 irradiance_fragment(Screen input) : SV_Target {
             float3 across = cos(theta) * n_across + sin(theta) * (cos(phi) * right_across + sin(phi) * up_across);
             float3 down = cos(theta) * n_down + sin(theta) * (cos(phi) * right_down + sin(phi) * up_down);
             float3 direction = turned(sample_vector);
-            float level = cube_level(direction, direction + turned(across), direction + turned(down), float(width));
+            float3 step_across = turned(across);
+            float3 step_down = turned(down);
+            float level;
+            if (FINEST_LEVELS) {
+                level = cube_level(direction, direction + step_across, direction + step_down, float(width));
+            } else {
+                float3 first = direction - step_across * corner.x - step_down * corner.y;
+                level = cube_quad_level(first, first + step_across, first + step_down, float(width));
+            }
             float3 texel = env_cube.SampleLevel(env_sampler, float4(direction, 0.0), level).rgb;
             float3 radiance = min(texel * params.scale.rgb, float3(RADIANCE_CLAMP));
             irradiance += radiance * cos(theta) * sin(theta);

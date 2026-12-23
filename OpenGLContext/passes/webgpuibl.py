@@ -329,7 +329,8 @@ class _Recorder:
                 groups.append(self.layouts[entry])
             self.pipelines[entry] = self.device.create_pipeline(pipelines.description(
                 PipelineState(), program=slang.module_program(self.device, 'ibl', vertex='screen_vertex', fragment=entry),
-                bind_groups=tuple(groups), color_format=FORMAT))
+                bind_groups=tuple(groups), color_format=FORMAT,
+                constants={'FINEST_LEVELS': int(self.device.software)} if entry == 'irradiance_fragment' else None))
         return self.pipelines[entry]
 
     def draw(self, entry: str, target: Texture, layer: int, level: int, block: _Block,

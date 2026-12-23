@@ -1,6 +1,6 @@
 {
  "compiler": "2026.24",
- "digest": "2d03b2032edf4263733e3c1d43fed9e47f46a160fedc7ca28e87bd733e89289f",
+ "digest": "d4a492f9c1338f38de544023e1ce3cad32e18edd90b57d1728c93d2a48b6f1e4",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -36,7 +36,13 @@
    "constants": []
   },
   "ibl": {
-   "constants": []
+   "constants": [
+    [
+     "FINEST_LEVELS",
+     0,
+     "bool"
+    ]
+   ]
   },
   "light_bin": {
    "constants": []

@@ -7,6 +7,7 @@ on the side that faces it.
 """
 
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -100,6 +101,24 @@ class TestMipChains:
 
     def test_values_above_what_a_byte_holds_are_kept(self):
         assert probes.float_mip_chain(np.full((2, 2, 3), 400.0, np.float32))[1][0, 0, 0] == 400.0
+
+
+class TestTheLevelTheIrradianceBakeReadsAt:
+    """The bake reads the environment at the level the desktop GL of the same kind of adapter takes."""
+
+    @pytest.mark.parametrize('software', [True, False])
+    def test_a_software_rasteriser_reads_the_finest_level(self, software, monkeypatch):
+        made = {}
+        monkeypatch.setattr(probes.slang, 'module_program', lambda device, module, **named: None)
+        monkeypatch.setattr(probes.pipelines, 'description', lambda state, **named: named)
+
+        def create_pipeline(described):
+            made.update(described)
+
+        stub = SimpleNamespace(software=software, uniform_alignment=256, create_sampler=lambda **named: None,
+                               create_pipeline=create_pipeline)
+        probes._Recorder(stub).pipeline('irradiance_fragment')
+        assert made['constants'] == {'FINEST_LEVELS': int(software)}
 
 
 class TestTheBlocks:

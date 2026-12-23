@@ -3829,10 +3829,9 @@ fn to_world_0( direction_6 : vec3<f32>) -> vec3<f32>
     return normalize((((vec4<f32>(direction_6, 0.0f)) * (mat4x4<f32>(frame_0.eye_to_world_0.data_0[i32(0)][i32(0)], frame_0.eye_to_world_0.data_0[i32(1)][i32(0)], frame_0.eye_to_world_0.data_0[i32(2)][i32(0)], frame_0.eye_to_world_0.data_0[i32(3)][i32(0)], frame_0.eye_to_world_0.data_0[i32(0)][i32(1)], frame_0.eye_to_world_0.data_0[i32(1)][i32(1)], frame_0.eye_to_world_0.data_0[i32(2)][i32(1)], frame_0.eye_to_world_0.data_0[i32(3)][i32(1)], frame_0.eye_to_world_0.data_0[i32(0)][i32(2)], frame_0.eye_to_world_0.data_0[i32(1)][i32(2)], frame_0.eye_to_world_0.data_0[i32(2)][i32(2)], frame_0.eye_to_world_0.data_0[i32(3)][i32(2)], frame_0.eye_to_world_0.data_0[i32(0)][i32(3)], frame_0.eye_to_world_0.data_0[i32(1)][i32(3)], frame_0.eye_to_world_0.data_0[i32(2)][i32(3)], frame_0.eye_to_world_0.data_0[i32(3)][i32(3)])))).xyz);
 }
 
-fn cube_level_0( direction_7 : vec3<f32>,  across_1 : vec3<f32>,  down_0 : vec3<f32>,  size_1 : f32) -> f32
+fn cube_axis_0( direction_7 : vec3<f32>) -> vec3<f32>
 {
     var extent_0 : vec3<f32> = abs(direction_7);
-    var face_12 : vec3<f32> = vec3<f32>(0.0f);
     var _S259 : f32 = extent_0.x;
     var _S260 : f32 = extent_0.y;
     var _S261 : bool;
@@ -3846,35 +3845,34 @@ fn cube_level_0( direction_7 : vec3<f32>,  across_1 : vec3<f32>,  down_0 : vec3<
     }
     if(_S261)
     {
-        face_12[i32(0)] = f32((i32(sign((direction_7.x)))));
+        return vec3<f32>(f32((i32(sign((direction_7.x))))), 0.0f, 0.0f);
     }
-    else
+    if((_S260 >= (extent_0.z)))
     {
-        if((_S260 >= (extent_0.z)))
-        {
-            face_12[i32(1)] = f32((i32(sign((direction_7.y)))));
-        }
-        else
-        {
-            face_12[i32(2)] = f32((i32(sign((direction_7.z)))));
-        }
+        return vec3<f32>(0.0f, f32((i32(sign((direction_7.y))))), 0.0f);
     }
-    var _S262 : f32 = max(dot(direction_7, face_12), 9.99999997475242708e-07f);
-    var on_face_0 : vec3<f32> = direction_7 / vec3<f32>(_S262);
-    var _S263 : vec3<f32> = across_1 - direction_7;
-    var _S264 : vec3<f32> = down_0 - direction_7;
+    return vec3<f32>(0.0f, 0.0f, f32((i32(sign((direction_7.z))))));
+}
+
+fn cube_level_0( direction_8 : vec3<f32>,  across_1 : vec3<f32>,  down_0 : vec3<f32>,  size_1 : f32) -> f32
+{
+    var face_12 : vec3<f32> = cube_axis_0(direction_8);
+    var _S262 : f32 = max(dot(direction_8, face_12), 9.99999997475242708e-07f);
+    var on_face_0 : vec3<f32> = direction_8 / vec3<f32>(_S262);
+    var _S263 : vec3<f32> = across_1 - direction_8;
+    var _S264 : vec3<f32> = down_0 - direction_8;
     var _S265 : vec3<f32> = max(abs(_S263 - on_face_0 * vec3<f32>(dot(_S263, face_12))), abs(_S264 - on_face_0 * vec3<f32>(dot(_S264, face_12))));
     return log2(max(max(_S265.x, max(_S265.y, _S265.z)) / _S262 * 0.5f * size_1, 9.99999997475242708e-07f));
 }
 
-fn layer_texture_cube_0( slot_1 : u32,  direction_8 : vec3<f32>,  across_2 : vec3<f32>,  down_1 : vec3<f32>) -> vec4<f32>
+fn layer_texture_cube_0( slot_1 : u32,  direction_9 : vec3<f32>,  across_2 : vec3<f32>,  down_1 : vec3<f32>) -> vec4<f32>
 {
-    var at_8 : vec4<f32> = vec4<f32>(direction_8, 0.0f);
+    var at_8 : vec4<f32> = vec4<f32>(direction_9, 0.0f);
     var width_0 : u32;
     var height_2 : u32;
     var cubes_0 : u32;
     {var dim = textureDimensions((layer_cube_0));((width_0)) = dim.x;((height_2)) = dim.y;((cubes_0)) = textureNumLayers((layer_cube_0));};
-    var level_0 : f32 = cube_level_0(direction_8, direction_8 + across_2, direction_8 + down_1, f32(width_0));
+    var level_0 : f32 = cube_level_0(direction_9, direction_9 + across_2, direction_9 + down_1, f32(width_0));
     if(slot_1 == u32(0))
     {
         return (textureSampleLevel((layer_cube_0), (layer_sampler0_0), ((at_8)).xyz, i32(((at_8)).w), (level_0)));
@@ -4387,11 +4385,11 @@ fn ripple_terms_0( surface_2 : vec2<f32>,  footprint_0 : f32,  wave0_4 : vec4<f3
         var angle_2 : f32 = heading_1 + DETAIL_0[_S293].y;
         var _S294 : f32 = cos(angle_2);
         var _S295 : f32 = sin(angle_2);
-        var direction_9 : vec2<f32> = vec2<f32>(_S294, _S295);
+        var direction_10 : vec2<f32> = vec2<f32>(_S294, _S295);
         var number_1 : f32 = 6.2831854820251465f / wavelength_0;
-        var phase_1 : f32 = number_1 * dot(drift_0, direction_9) - sqrt(9.8100004196166992f * number_1) * when_1 + DETAIL_0[_S293].w + wave_seed_phase_0(wave2_4.x, i_8);
+        var phase_1 : f32 = number_1 * dot(drift_0, direction_10) - sqrt(9.8100004196166992f * number_1) * when_1 + DETAIL_0[_S293].w + wave_seed_phase_0(wave2_4.x, i_8);
         var share_1 : f32 = _S292 * DETAIL_0[_S293].z * shown_2;
-        terms_4.slope_3 = terms_4.slope_3 + vec2<f32>((share_1 * cos(phase_1))) * direction_9;
+        terms_4.slope_3 = terms_4.slope_3 + vec2<f32>((share_1 * cos(phase_1))) * direction_10;
         terms_4.curvature_2 = terms_4.curvature_2 - vec3<f32>((share_1 * number_1 * sin(phase_1))) * vec3<f32>(_S294 * _S294, _S294 * _S295, _S295 * _S295);
         i_8 = i_8 + u32(1);
     }
@@ -4596,10 +4594,10 @@ fn wet_surface_0( weather0_1 : vec4<f32>,  weather1_2 : vec4<f32>,  world_6 : ve
     return result_14;
 }
 
-fn world_to_eye_0( direction_10 : vec3<f32>) -> vec3<f32>
+fn world_to_eye_0( direction_11 : vec3<f32>) -> vec3<f32>
 {
     var _S315 : mat4x4<f32> = mat4x4<f32>(frame_0.eye_to_world_0.data_0[i32(0)][i32(0)], frame_0.eye_to_world_0.data_0[i32(1)][i32(0)], frame_0.eye_to_world_0.data_0[i32(2)][i32(0)], frame_0.eye_to_world_0.data_0[i32(3)][i32(0)], frame_0.eye_to_world_0.data_0[i32(0)][i32(1)], frame_0.eye_to_world_0.data_0[i32(1)][i32(1)], frame_0.eye_to_world_0.data_0[i32(2)][i32(1)], frame_0.eye_to_world_0.data_0[i32(3)][i32(1)], frame_0.eye_to_world_0.data_0[i32(0)][i32(2)], frame_0.eye_to_world_0.data_0[i32(1)][i32(2)], frame_0.eye_to_world_0.data_0[i32(2)][i32(2)], frame_0.eye_to_world_0.data_0[i32(3)][i32(2)], frame_0.eye_to_world_0.data_0[i32(0)][i32(3)], frame_0.eye_to_world_0.data_0[i32(1)][i32(3)], frame_0.eye_to_world_0.data_0[i32(2)][i32(3)], frame_0.eye_to_world_0.data_0[i32(3)][i32(3)]);
-    return normalize((((mat3x3<f32>(_S315[i32(0)].xyz, _S315[i32(1)].xyz, _S315[i32(2)].xyz)) * (direction_10))));
+    return normalize((((mat3x3<f32>(_S315[i32(0)].xyz, _S315[i32(1)].xyz, _S315[i32(2)].xyz)) * (direction_11))));
 }
 
 fn environment_direction_0( d_3 : vec3<f32>) -> vec3<f32>
@@ -4993,9 +4991,9 @@ fn directional_shadow_0( slot_4 : u32,  eye_9 : vec3<f32>,  receiver_0 : vec3<f3
     return lit_1;
 }
 
-fn cube_read_0( cube_0 : u32,  direction_11 : vec3<f32>,  reference_3 : f32) -> f32
+fn cube_read_0( cube_0 : u32,  direction_12 : vec3<f32>,  reference_3 : f32) -> f32
 {
-    var _S345 : vec4<f32> = vec4<f32>(direction_11, f32(cube_0));
+    var _S345 : vec4<f32> = vec4<f32>(direction_12, f32(cube_0));
     return (textureSampleCompareLevel((shadow_cubes_0), (shadow_sampler_0), ((_S345)).xyz, i32(((_S345)).w), (reference_3)));
 }
 
@@ -5003,8 +5001,8 @@ fn cube_shadow_0( cube_1 : u32,  receiver_1 : vec3<f32>) -> f32
 {
     var centre_1 : vec4<f32> = shadows_0.cube_centres_0[cube_1];
     var range_0 : vec4<f32> = shadows_0.cube_ranges_0[cube_1];
-    var direction_12 : vec3<f32> = (((vec4<f32>(receiver_1, 1.0f)) * (mat4x4<f32>(frame_0.eye_to_world_0.data_0[i32(0)][i32(0)], frame_0.eye_to_world_0.data_0[i32(1)][i32(0)], frame_0.eye_to_world_0.data_0[i32(2)][i32(0)], frame_0.eye_to_world_0.data_0[i32(3)][i32(0)], frame_0.eye_to_world_0.data_0[i32(0)][i32(1)], frame_0.eye_to_world_0.data_0[i32(1)][i32(1)], frame_0.eye_to_world_0.data_0[i32(2)][i32(1)], frame_0.eye_to_world_0.data_0[i32(3)][i32(1)], frame_0.eye_to_world_0.data_0[i32(0)][i32(2)], frame_0.eye_to_world_0.data_0[i32(1)][i32(2)], frame_0.eye_to_world_0.data_0[i32(2)][i32(2)], frame_0.eye_to_world_0.data_0[i32(3)][i32(2)], frame_0.eye_to_world_0.data_0[i32(0)][i32(3)], frame_0.eye_to_world_0.data_0[i32(1)][i32(3)], frame_0.eye_to_world_0.data_0[i32(2)][i32(3)], frame_0.eye_to_world_0.data_0[i32(3)][i32(3)])))).xyz - shadows_0.cube_centres_0[cube_1].xyz;
-    var _S346 : f32 = max(max(abs(direction_12.x), abs(direction_12.y)), abs(direction_12.z));
+    var direction_13 : vec3<f32> = (((vec4<f32>(receiver_1, 1.0f)) * (mat4x4<f32>(frame_0.eye_to_world_0.data_0[i32(0)][i32(0)], frame_0.eye_to_world_0.data_0[i32(1)][i32(0)], frame_0.eye_to_world_0.data_0[i32(2)][i32(0)], frame_0.eye_to_world_0.data_0[i32(3)][i32(0)], frame_0.eye_to_world_0.data_0[i32(0)][i32(1)], frame_0.eye_to_world_0.data_0[i32(1)][i32(1)], frame_0.eye_to_world_0.data_0[i32(2)][i32(1)], frame_0.eye_to_world_0.data_0[i32(3)][i32(1)], frame_0.eye_to_world_0.data_0[i32(0)][i32(2)], frame_0.eye_to_world_0.data_0[i32(1)][i32(2)], frame_0.eye_to_world_0.data_0[i32(2)][i32(2)], frame_0.eye_to_world_0.data_0[i32(3)][i32(2)], frame_0.eye_to_world_0.data_0[i32(0)][i32(3)], frame_0.eye_to_world_0.data_0[i32(1)][i32(3)], frame_0.eye_to_world_0.data_0[i32(2)][i32(3)], frame_0.eye_to_world_0.data_0[i32(3)][i32(3)])))).xyz - shadows_0.cube_centres_0[cube_1].xyz;
+    var _S346 : f32 = max(max(abs(direction_13.x), abs(direction_13.y)), abs(direction_13.z));
     if((_S346 <= 0.0f))
     {
         return 1.0f;
@@ -5021,13 +5019,13 @@ fn cube_shadow_0( cube_1 : u32,  receiver_1 : vec3<f32>) -> f32
     var _S347 : f32 = source_0.x;
     if((_S347 <= 0.0f))
     {
-        return cube_read_0(cube_1, direction_12, reference_4);
+        return cube_read_0(cube_1, direction_13, reference_4);
     }
     if((depth_2 > 1.0f))
     {
         return 1.0f;
     }
-    var axis_0 : vec3<f32> = normalize(direction_12);
+    var axis_0 : vec3<f32> = normalize(direction_13);
     var _S348 : vec3<f32>;
     if(((abs(axis_0.y)) < 0.89999997615814209f))
     {
@@ -5055,7 +5053,7 @@ fn cube_shadow_0( cube_1 : u32,  receiver_1 : vec3<f32>) -> f32
         }
         var _S352 : f32 = f32(i_12);
         var angle_3 : f32 = source_turn_0 + _S352 * 2.3999631404876709f;
-        var lit_3 : f32 = lit_2 + cube_read_0(cube_1, direction_12 + (side_2 * vec3<f32>(cos(angle_3)) + _S349 * vec3<f32>(sin(angle_3))) * vec3<f32>(sqrt((_S352 + 0.5f) * _S351)), reference_4);
+        var lit_3 : f32 = lit_2 + cube_read_0(cube_1, direction_13 + (side_2 * vec3<f32>(cos(angle_3)) + _S349 * vec3<f32>(sin(angle_3))) * vec3<f32>(sqrt((_S352 + 0.5f) * _S351)), reference_4);
         i_12 = i_12 + u32(1);
         lit_2 = lit_3;
     }
@@ -7136,13 +7134,13 @@ fn shade_0( _S472 : VertexOutput_0,  _S473 : bool,  _S474 : bool) -> vec4<f32>
     var ab_table_0 : vec2<f32>;
     if(phong_0)
     {
-        var direction_13 : vec2<f32> = mapping_0.anisotropy_0.xy;
+        var direction_14 : vec2<f32> = mapping_0.anisotropy_0.xy;
         if(((ext_layer_0(u32(5))) >= i32(0)))
         {
             var texel_direction_0 : vec2<f32> = anisotropy_texel_0.xy * vec2<f32>(2.0f) - vec2<f32>(1.0f);
-            var _S515 : f32 = direction_13.x;
+            var _S515 : f32 = direction_14.x;
             var _S516 : f32 = texel_direction_0.x;
-            var _S517 : f32 = direction_13.y;
+            var _S517 : f32 = direction_14.y;
             var _S518 : f32 = texel_direction_0.y;
             var _S519 : f32 = anisotropy_1 * anisotropy_texel_0.z;
             ab_table_0 = vec2<f32>(_S515 * _S516 - _S517 * _S518, _S517 * _S516 + _S515 * _S518);
@@ -7150,7 +7148,7 @@ fn shade_0( _S472 : VertexOutput_0,  _S473 : bool,  _S474 : bool) -> vec4<f32>
         }
         else
         {
-            ab_table_0 = direction_13;
+            ab_table_0 = direction_14;
             shininess_1 = anisotropy_1;
         }
         var across_6 : vec3<f32> = _S504 - n_8 * vec3<f32>(dot(n_8, _S504));
@@ -9020,13 +9018,13 @@ fn shade_1( _S627 : VertexOutput_0,  _S628 : bool,  _S629 : u32,  _S630 : bool) 
     var ab_table_1 : vec2<f32>;
     if(phong_1)
     {
-        var direction_14 : vec2<f32> = mapping_0.anisotropy_0.xy;
+        var direction_15 : vec2<f32> = mapping_0.anisotropy_0.xy;
         if(((ext_layer_0(u32(5))) >= i32(0)))
         {
             var texel_direction_1 : vec2<f32> = anisotropy_texel_1.xy * vec2<f32>(2.0f) - vec2<f32>(1.0f);
-            var _S671 : f32 = direction_14.x;
+            var _S671 : f32 = direction_15.x;
             var _S672 : f32 = texel_direction_1.x;
-            var _S673 : f32 = direction_14.y;
+            var _S673 : f32 = direction_15.y;
             var _S674 : f32 = texel_direction_1.y;
             var _S675 : f32 = anisotropy_2 * anisotropy_texel_1.z;
             ab_table_1 = vec2<f32>(_S671 * _S672 - _S673 * _S674, _S673 * _S672 + _S671 * _S674);
@@ -9034,7 +9032,7 @@ fn shade_1( _S627 : VertexOutput_0,  _S628 : bool,  _S629 : u32,  _S630 : bool) 
         }
         else
         {
-            ab_table_1 = direction_14;
+            ab_table_1 = direction_15;
             shininess_3 = anisotropy_2;
         }
         var across_8 : vec3<f32> = _S660 - n_10 * vec3<f32>(dot(n_10, _S660));
