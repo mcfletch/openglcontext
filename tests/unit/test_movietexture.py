@@ -130,7 +130,7 @@ def test_a_document_reference_is_held_to_its_directory(clock, tmp_path):
 
 def test_without_pyopengl_video_it_fails_with_one_reason(clock, monkeypatch, caplog):
     def missing(url, base):
-        raise ImportError('No module named pyopengl_video')
+        raise ModuleNotFoundError("No module named 'pyopengl_video'", name='pyopengl_video')
 
     monkeypatch.setattr(playback, '_movie_class', missing)
     first = loaded(url=[COLOURS_MOVIE])
@@ -138,6 +138,18 @@ def test_without_pyopengl_video_it_fails_with_one_reason(clock, monkeypatch, cap
     assert loadsensor.load_state(first) == loadsensor.FAILED
     assert loadsensor.load_state(second) == loadsensor.FAILED
     assert caplog.text.count('pyopengl-video') == 1
+
+
+def test_a_pyopengl_video_that_will_not_import_is_reported_with_its_error(clock, monkeypatch, caplog):
+    """An installed package whose import fails is not reported as absent."""
+    def broken(url, base):
+        raise ImportError('OpenGL.GL is desktop OpenGL')
+
+    monkeypatch.setattr(playback, '_movie_class', broken)
+    movie = loaded(url=[COLOURS_MOVIE])
+    assert loadsensor.load_state(movie) == loadsensor.FAILED
+    assert 'OpenGL.GL is desktop OpenGL' in caplog.text
+    assert 'not installed' not in caplog.text
 
 
 def test_it_shows_the_frame_for_its_media_time(clock):
