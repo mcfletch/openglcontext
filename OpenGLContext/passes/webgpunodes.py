@@ -31,7 +31,7 @@ from OpenGLContext.render.device import (
 
 __all__ = [
     'DISPLAY_BYTES', 'NodeDraw', 'NodeDrawer', 'NodeFrame', 'NodeTarget', 'SharedResources', 'UniformRing', 'VertexRing', 'clip_of',
-    'display_block', 'drawer_class', 'drawer_class_of', 'front_face_of', 'register', 'RayProxies',
+    'display_block', 'drawer_class', 'drawer_class_of', 'front_face_of', 'register', 'RayProxies', 'write_pictures',
 ]
 
 #: Node classes (by ``module.Class`` name, matched against the names in a node's method resolution order) and the drawer
@@ -72,6 +72,24 @@ def drawer_class_of(cls: type) -> Optional[type]:
             break
     _RESOLVED[cls] = found
     return found
+
+
+def write_pictures(device: Device, texture: Texture, pictures: Sequence[np.ndarray], levels: int) -> None:
+    """Write ``pictures`` into the layers of ``texture``, one a layer, and make its ``levels`` mip levels from them.
+
+    The device makes the levels where it can (:attr:`~OpenGLContext.render.device.Device.generates_mipmaps`): a game's pictures
+    take it milliseconds and the processor seconds.  Elsewhere :func:`~OpenGLContext.passes.webgpuscene.mip_chain` makes them, a
+    picture of an sRGB texture averaged as light.
+    """
+    on_device = levels > 1 and device.generates_mipmaps
+    for layer, picture in enumerate(pictures):
+        if levels > 1 and not on_device:
+            for level, data in enumerate(webgpuscene.mip_chain(picture, srgb=texture.format.is_srgb)):
+                texture.write(data, level=level, layer=layer)
+        else:
+            texture.write(picture, layer=layer)
+    if on_device:
+        device.generate_mipmaps(texture)
 
 
 @dataclass(frozen=True)

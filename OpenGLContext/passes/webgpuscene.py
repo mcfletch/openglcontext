@@ -656,18 +656,36 @@ def _halve(level: np.ndarray) -> np.ndarray:
 
 
 def _box_average(level: np.ndarray) -> np.ndarray:
-    """A float ``(height, width, channels)`` picture averaged down to the size of the next level."""
-    reduced = np.einsum('oy,yxc->oxc', box_weights(level.shape[0]), level)
-    return np.asarray(np.einsum('px,oxc->opc', box_weights(level.shape[1]), reduced))
+    """A float ``(height, width, channels)`` picture averaged down to the size of the next level, in time linear in its texels."""
+    return _halve_axis(_halve_axis(level, 0), 1)
+
+
+def _halve_axis(level: np.ndarray, axis: int) -> np.ndarray:
+    """``level`` averaged down along ``axis`` to the size of the next level, by the shares of :func:`box_weights`."""
+    size = level.shape[axis]
+    if size == 1:
+        return level
+    along = np.moveaxis(level, axis, 0)
+    if size % 2 == 0:
+        reduced = (along[0::2] + along[1::2]) * 0.5
+    else:
+        weights = box_weights(size)
+        # The texels an output texel covers are a run; ``taps`` is the longest run, four at the most.
+        taps = int((weights > 0).sum(axis=1).max())
+        first = np.minimum((weights > 0).argmax(axis=1), size - taps)
+        reduced = sum(
+            weights[np.arange(len(weights)), first + tap].astype(level.dtype).reshape((-1,) + (1,) * (along.ndim - 1))
+            * along[first + tap] for tap in range(taps))
+    return np.asarray(np.moveaxis(reduced, 0, axis))
 
 
 #: The light each stored sRGB value stands for, in [0, 1].
-_SRGB_LIGHT = np.where(np.arange(256) <= 10, np.arange(256) / (255 * 12.92), ((np.arange(256) / 255 + 0.055) / 1.055) ** 2.4)
+_SRGB_LIGHT = np.where(np.arange(256) <= 10, np.arange(256) / (255 * 12.92), ((np.arange(256) / 255 + 0.055) / 1.055) ** 2.4).astype(np.float32)
 
 
 def _halve_srgb(level: np.ndarray) -> np.ndarray:
     """:func:`_halve` for a picture whose colour is stored as sRGB: the colour is averaged as light, the alpha as it is."""
-    values = np.concatenate([_SRGB_LIGHT[level[..., :3]], level[..., 3:].astype(np.float64)], axis=-1)
+    values = np.concatenate([_SRGB_LIGHT[level[..., :3]], level[..., 3:].astype(np.float32)], axis=-1)
     reduced = _box_average(values)
     light = reduced[..., :3]
     reduced[..., :3] = 255 * np.where(light <= 0.0031308, light * 12.92, 1.055 * light ** (1 / 2.4) - 0.055)
