@@ -250,7 +250,8 @@ Lights
 A light a ``ZoneLights`` names lights an object only where the object is
 inside or crossing a zone that names it, so a room's lamp does not light the
 far side of its wall. The decision is per object: a floor that runs from one
-room into another is lit by both rooms' lights. ``ZoneLights(enabled=False)``
+room into another is lit by both rooms' lights. Copies of one mesh that are lit
+by different lamps are drawn in different instanced draws. ``ZoneLights(enabled=False)``
 turns the other lights off only for an object wholly inside the zone; one that
 crosses its surface keeps them.
 

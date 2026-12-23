@@ -1483,16 +1483,14 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             if memo is None:
                 memo = self.__dict__['_groupMemo'] = GroupMemo()
             if backoff.due():
-                # One draw has one light mask, so records the scoped lights reach
-                # differently are batched apart, and a clipped record is drawn
-                # by itself.
-                scopes = self.lightScopes
+                # One draw has one light mask, so records the zones or the scoped
+                # lights give different lamps are batched apart, and a clipped
+                # record is drawn by itself.
                 groups, single_recs = build_instance_groups(
                     opaque_records,
                     min_instances=self.instanceMinimum(),
                     classify=self.classifier(),
-                    apart=(lambda record: (scopes.mask(record[4]), self.clipApart(record)))
-                    if scopes or self.clipPlanes else None,
+                    apart=self.groupApart(opaque_records),
                     memo=memo,
                     prepared=prepared,
                 )

@@ -41,7 +41,7 @@ def _names(pass_):
     atlas = pass_._reflection_atlas
     if atlas is not None:
         add('texture', atlas.texture)
-        add('renderbuffer', atlas.depth)
+        add('texture', atlas.depth)
         add('texture', atlas.kept)
         for target in (atlas.target, atlas._kept_target):    # noqa: SLF001 the atlas's own GL names are what a release must give back
             add('framebuffer', getattr(target, 'framebuffer', None))

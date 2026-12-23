@@ -22,7 +22,7 @@ import contextlib
 import logging
 import time
 from types import MappingProxyType
-from collections.abc import Hashable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
@@ -610,6 +610,26 @@ class ZonesMixin(PassResources):
             return held.pack, held.mask
         return self.zoneState(path, tmatrix, bvolume)
 
+    def lightsOffFor(self, path: Any, tmatrix: Any, bvolume: Any) -> int:
+        """The mask of the lights that are off for an object: those the zones switch off and the scoped lights it is outside"""
+        scope = self.lightScopes.mask(path)
+        return self._zonesOf(path, tmatrix, bvolume)[1] | scope if self._zones else scope
+
+    def groupApart(self, records: Sequence[Any]) -> Optional[Callable[[Any], Hashable]]:
+        """For the instance grouping of ``records``: what a record must share with the others of its group, or None
+
+        One draw has one light mask and one set of clip planes. A zone's environment is weighed per fragment, so
+        records that differ only in that share a group.
+        """
+        planes = getattr(self, 'clipPlanes', None)
+        if not (self.lightScopes or self._lightZones or planes):
+            return None
+        if self._lightZones:
+            self.refreshZones(records)
+        clip = getattr(self, 'clipApart', None) if planes else None
+        return lambda record: (self.lightsOffFor(record[4], record[2], record[3]),
+                               None if clip is None else clip(record))
+
     def zoneKey(self, path: Any, tmatrix: Any, bvolume: Any) -> Hashable:
         """What :meth:`applyZones` would hand the program for an object: equal for two objects given the same zones and lights off"""
         scope = self.lightScopes.mask(path)
@@ -622,9 +642,10 @@ class ZonesMixin(PassResources):
                           program: Any = None, *, key: Hashable) -> None:
         """Hand the program the zones reaching any member of an instanced group.
 
-        The group draws as one, so it takes the zones reaching the box around
-        all of its members; per fragment, each member is weighted where it
-        stands. ``key`` is the group's own, the same from frame to frame
+        The group draws as one, so it takes the environment of the zones reaching
+        the box around all of its members; per fragment, each member is weighted
+        where it stands. The lights are those of the members, which
+        :meth:`groupApart` gives the same mask. ``key`` is the group's own, the same from frame to frame
         whichever of its members are drawn
         (:attr:`~OpenGLContext.passes.instancing.InstanceGroup.key`); the box
         is made again when the members drawn, or their matrices or bounds,
@@ -659,7 +680,7 @@ class ZonesMixin(PassResources):
         return scope
 
     def _groupZoneState(self, members: Sequence[Any], key: Hashable) -> tuple[Optional[ZonePack], int]:
-        """The zone pack and the lights off for an instanced group of two or more members, from the box round all of them"""
+        """The zone pack of the box round an instanced group of two or more members, and the lights off for its members"""
         groups = self._zoneGroups
         if groups is None:
             groups = self._zoneGroups = {}
@@ -676,7 +697,9 @@ class ZonesMixin(PassResources):
             held = (matrices, bounds, _GroupBox(low, high), np.identity(4))
             groups[key] = held
         _matrices, _bounds, box, where = held
-        return self.zoneState(box, where, box)
+        first = members[0]
+        mask = self.lightsOffFor(first[4], first[2], first[3]) if self._lightZones else self._groupScope(members)
+        return self.zoneState(box, where, box)[0], mask
 
     def groupZoneKey(self, members: Sequence[Any], key: Hashable) -> Hashable:
         """What :meth:`applyZonesToGroup` hands the program for an instanced group: equal for two groups given the same zones and lights off"""

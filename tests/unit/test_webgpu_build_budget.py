@@ -2,6 +2,9 @@
 import pytest
 
 from OpenGLContext.passes import webgpupass, webgpurays
+import math
+import sys
+
 from OpenGLContext.passes.webgpupass import STATIC_FREE, STATIC_FREE_SECONDS, STATIC_SECONDS, _BuildBudget
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
@@ -181,3 +184,11 @@ def test_a_captured_run_makes_every_shape_in_the_frame_it_is_first_drawn(api, mo
         context.sg.children = list(context.sg.children) + [box(x) for x in range(1, 12)]
         drawn_image(context)
         assert context.shapesPreparing() == 0
+
+
+def test_a_frame_with_no_limit_waits_however_long_a_shape_takes():
+    """A captured run's budget is infinite, and a wait takes None for no limit: an infinite timeout is out of its range."""
+    budget = _BuildBudget(math.inf, sys.maxsize)
+    budget.built = [1, 1]
+    assert budget.patience() is None and budget.patience(remake=True) is None
+

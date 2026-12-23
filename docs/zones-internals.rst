@@ -104,8 +104,12 @@ What a draw is given
 ``FlatPass`` gathers ``Zone`` paths with its other interesting types, and
 ``placeZones`` places them once a frame, before the audio and the views. For
 each draw, ``applyZones`` sits beside ``applyLightGrid`` in the opaque,
-transparent and transmissive loops, and ``applyZonesToGroup`` covers an
-instanced group with the box around all its members.
+transparent and transmissive loops, and ``applyZonesToGroup`` gives an
+instanced group the environment of the box around all its members. One draw
+has one light mask, so ``groupApart`` puts shapes with different masks in
+different groups, and the group takes its members' mask. A lit program variant
+first asked for after a run of draws began is given the frame's uniforms then,
+and its first draw sets its own zones.
 
 The pass classifies each object's world box against the zones with an
 environment (``ZoneTable.classify_many`` over a table of them, then
