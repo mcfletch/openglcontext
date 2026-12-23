@@ -17,7 +17,6 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 sys.path.insert(0, REPO_ROOT)
 
 from OpenGL import error
-from OpenGL.GL import GL_FRAGMENT_SHADER, GL_VERTEX_SHADER
 from OpenGLContext.render import shading as S
 
 from OpenGLContext.context import Context
@@ -79,6 +78,7 @@ def main():
 def _check():
     """0 where every reviewed program compiles and links in the current
     context, else 1; each program's result is printed."""
+    from OpenGL.GL import GL_FRAGMENT_SHADER, GL_VERTEX_SHADER
     fails = []
 
     def compile_prog(name, vert_src, frag_src):

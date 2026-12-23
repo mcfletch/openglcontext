@@ -205,6 +205,11 @@ class TestLinkingTheGLNames:
     that set is out of reach the name renders as itself.
     """
 
+    @pytest.fixture(autouse=True)
+    def desktop_names(self):
+        """The names are read from the desktop packages; a run that refuses them skips these."""
+        import OpenGL.GL  # noqa: F401 a run that refuses desktop GL skips here
+
     def render(self, text):
         return '\n\n'.join(block.text for block in markup.commentary(text))
 

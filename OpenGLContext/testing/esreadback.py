@@ -14,7 +14,6 @@ import functools
 from typing import Any
 
 import numpy as np
-from OpenGL import GL
 from OpenGL.error import GLError
 
 from OpenGLContext.render.capabilities import RenderCapabilities
@@ -36,6 +35,8 @@ def _reads_floats() -> bool:
     ``GL_INVALID_OPERATION``, which PyOpenGL raises only where error checking
     reports it, so the buffer's own read type applies instead.
     """
+    from OpenGL import GL  # noqa: PLC0415 importing this module needs no desktop OpenGL
+
     try:
         return int(GL.glGetIntegerv(GL.GL_IMPLEMENTATION_COLOR_READ_TYPE)) == int(GL.GL_FLOAT)
     except GLError:
@@ -44,6 +45,8 @@ def _reads_floats() -> bool:
 
 def install() -> None:
     """Make ``OpenGL.GL.glReadPixels`` answer RGB reads on an ES context."""
+    from OpenGL import GL  # noqa: PLC0415 importing this module needs no desktop OpenGL
+
     if _ORIGINAL:
         return
     real = GL.glReadPixels

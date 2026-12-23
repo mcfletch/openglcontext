@@ -48,6 +48,7 @@ def loaded(objects, timeout=30.0):
 
 @pytest.mark.usefixtures('gl_context', 'in_the_tests_directory')
 def test_every_shader_object_the_samples_declare_compiles():
+    import OpenGL.GL  # noqa: F401, PLC0415 shaderobjects is a desktop OpenGL script
     import shaderobjects  # noqa: PLC0415 importable only from tests/, which the fixture puts on sys.path
 
     objects = [appearance.objects[0] for appearance in shaderobjects.shaders]

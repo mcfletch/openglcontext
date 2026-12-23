@@ -10,7 +10,7 @@ import threading
 
 import pytest
 
-from OpenGLContext import apioption, renderoptions
+from OpenGLContext import apioption, backends, renderoptions
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.render import api as render_api
 from OpenGLContext.render import backend as render_backend
@@ -93,6 +93,7 @@ class TestAValueThatNamesNoApi:
         assert 'gl, gles, webgpu' in text
 
     def test_a_loader_thread_calling_current_many_times_warns_once(self, api_variable, caplog):
+        backends.for_api('gl')  # what an unknown name falls back to: the desktop backend
         api_variable('metal')
         seen = []
         with caplog.at_level(logging.WARNING, logger=LOG):
