@@ -961,6 +961,25 @@ Without the submodule the unit suite still runs: its glTF conformance tests skip
 repository, and ``oglc-gltf-regression`` fails with the directory it found empty. A view with no
 reference image among the others is reported as ``UNBASELINED`` and does not fail.
 
+.. _testing-scripts-api:
+
+The script suite under another API
+----------------------------------
+
+``tests/test_all_scripts.py`` draws with the API ``OPENGLCONTEXT_API`` names.
+Under any but ``gl`` it skips the scripts that are desktop-GL programs, as
+``OpenGLContext.testing.scriptapi.script_api_reason`` reads them from their
+source:
+
+- a script that sets ``profile = 'compatibility'``;
+- a script that calls a ``gl``, ``glu`` or ``glut`` function, or
+  ``OpenGL.GL.shaders``, from a desktop OpenGL package. Importing one for its
+  enums does not count.
+
+A module beside a script that the script imports counts as part of it. The
+reference images are drawn with ``gl``, so a comparison under another API also
+reports where the two APIs draw differently.
+
 .. _teardown:
 
 Releasing contexts
