@@ -115,9 +115,10 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
 
-  # The same engine drawn through OpenGL ES, on Mesa's EGL with llvmpipe: no X
-  # server, no window, a surfaceless EGL context per test. The files are the ones
-  # that make or exercise an ES context, the render package, the backends and
+  # The same engine drawn through OpenGL ES, on Mesa's EGL with llvmpipe: a
+  # surfaceless EGL context per test. The tests of windows, and of desktop
+  # OpenGL beside ES, open GLFW windows, so the run is under Xvfb. The files are
+  # the ones that make or exercise an ES context, the render package, the backends and
   # the per-shape draw state; the whole suite is run on ES by the maintainer's
   # integration runs. A glob that matches nothing is dropped (nullglob), so a
   # file named here by pattern may not exist yet.
@@ -142,11 +143,12 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Mesa's EGL and OpenGL ES libraries
+      - name: Install Mesa's EGL and OpenGL ES libraries, Xvfb and the libraries GLFW links
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 libgles2 libgbm1 libdrm2
+            libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 libgles2 libgbm1 libdrm2 \
+            xvfb libx11-6 libxrandr2 libxinerama1 libxcursor1 libxi6 libxxf86vm1 libxext6
 
       - name: Install OpenGLContext and its test dependencies
         # See the llvmpipe job for why --pre, setuptools, wheel and the
@@ -201,7 +203,7 @@ jobs:
             fi
             files+=("${matched[@]}")
           done
-          python -m pytest -v -m "not serial and not visual and not performance" "${files[@]}"
+          xvfb-run -a python -m pytest -v -m "not serial and not visual and not performance" "${files[@]}"
 
   # WebGPU through wgpu on lavapipe, Mesa's CPU Vulkan device: no GPU, and the
   # same adapter on every run. The parity suites draw each scene on desktop
