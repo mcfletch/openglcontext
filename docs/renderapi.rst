@@ -2776,7 +2776,10 @@ environment and the build, and ``pbr_lit.slang`` reads the result as ``pbr.frag`
 
 * the irradiance map, a cube of 32 texels a side: the cosine-weighted hemisphere
   about each direction (steps of 0.025 radian), which is the irradiance over pi and
-  multiplies the albedo directly;
+  multiplies the albedo directly.  Each step reads the environment cube at a mip level the bake computes (``cube_quad_level`` of
+  ``_cubes.slang``): the level an AMD GPU takes for a cube read of its own, from the pixel's 2x2 quad.  On a software rasteriser the
+  bake takes the finest level the specifications allow (``cube_level``), which is the level of llvmpipe's GL, by the pipeline
+  constant ``FINEST_LEVELS``;
 * the specular map, a cube of 128 texels a side with 5 mip levels: level ``j`` is the
   environment filtered by the GGX lobe of roughness ``j / 4`` (128 importance samples,
   each read from the mip level of the environment cube its solid angle asks for),
