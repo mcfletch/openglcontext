@@ -199,3 +199,18 @@ class TestWhenTheCoverUsesIt:
         assert time.perf_counter() - started < 0.5
         remote.wait(60.0)
         remote.shutdown()
+
+
+def test_a_start_that_close_cut_short_is_not_reported(monkeypatch, caplog):
+    """A node deleted while its child is starting closes the connection under the start."""
+    from OpenGLContext.scenegraph.vegetation import coverprocess
+
+    process = coverprocess.CoverProcess('unused:factory', start=False)
+
+    def closed_under_it(keys):
+        process.close()
+        raise coverprocess.CoverProcessError('Bad file descriptor')
+
+    monkeypatch.setattr(process._processes, 'make', closed_under_it)
+    process._start()
+    assert not caplog.records
