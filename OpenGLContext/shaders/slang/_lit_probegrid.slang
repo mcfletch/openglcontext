@@ -3,20 +3,19 @@
 // tests/unit/test_probegrid_slang.py holds this to the NumPy.
 //
 // Each probe holds nine spherical-harmonic coefficients of RGB, already convolved with the cosine lobe, so the probe's
-// answer for a normal is E / pi.  They are the texels of a 3D texture: probe (i, j, k) coefficient n is at
-// (i, j, 9 k + n).  The visibility record is the probe's 8 x 8 octahedral tile of mean distance and mean squared
-// distance, in a 2D atlas: probe (i, j, k) starts at (8 i, 8 (j + ny k)).  passes/webgpuprobegrid.py makes both.
+// answer for a normal is E / pi, and an 8 x 8 octahedral tile of mean distance and mean squared distance, its visibility
+// record.  They are one storage buffer, PROBE_ROWS float4 a probe: the coefficients, then the tile row by row, two texels
+// a float4.  passes/webgpuprobegrid.py makes it.
 #ifndef OGLC_LIT_PROBEGRID
 #define OGLC_LIT_PROBEGRID
 #include "_octahedral.slang"
 
-// The bind group of the grid's block and textures, and the sampler the visibility atlas is read with (linear, clamped).
+// The bind group of the grid's block and probes.
 #ifndef OGLC_PROBE_GRID_SET
 #define OGLC_PROBE_GRID_SET 3
 #endif
-#ifndef OGLC_PROBE_GRID_SAMPLER
-#define OGLC_PROBE_GRID_SAMPLER environment_sampler
-#endif
+
+static const int PROBE_ROWS = 41;
 
 // The grid of the frame, in the world (probegridstate.GridFrame).
 struct ProbeGrid {
@@ -33,8 +32,7 @@ struct ProbeGrid {
 };
 
 [[vk::binding(9, OGLC_PROBE_GRID_SET)]] ConstantBuffer<ProbeGrid> probe_grid;
-[[vk::binding(10, OGLC_PROBE_GRID_SET)]] Texture3D<float4> probe_grid_coefficients;
-[[vk::binding(11, OGLC_PROBE_GRID_SET)]] Texture2D<float4> probe_grid_records;
+[[vk::binding(10, OGLC_PROBE_GRID_SET)]] StructuredBuffer<float4> probe_grid_probes;
 
 bool probe_grid_present() {
     return probe_grid.counts.x > 0.0;
@@ -65,13 +63,29 @@ void probe_grid_basis(float3 n, out float basis[9]) {
     basis[8] = 0.5462742152960396 * (x * x - y * y);
 }
 
-// The probe's (mean distance, mean squared distance) towards a receiver in unit direction `dir` from it.
+// The first row of probe `cell` in the buffer.
+int probe_grid_row(int3 cell) {
+    int3 counts = int3(probe_grid.counts.xyz + 0.5);
+    return PROBE_ROWS * (cell.x + counts.x * (cell.y + counts.y * cell.z));
+}
+
+// The texel (x, y) of the visibility tile of the probe whose first row is `row`.
+float2 probe_grid_texel(int row, int x, int y) {
+    int at = 8 * y + x;
+    float4 pair = probe_grid_probes[row + 9 + at / 2];
+    return (at & 1) == 0 ? pair.xy : pair.zw;
+}
+
+// The probe's (mean distance, mean squared distance) towards a receiver in unit direction `dir` from it, read between the
+// four texels about it.  The tile's border texels are the clamp's room: the octahedral square is its inner six.
 float2 probe_grid_record(int3 cell, float3 dir) {
-    float2 tile = float2(1.0) + (encode_normal_octahedral(dir) * 0.5 + 0.5) * 6.0;
-    float2 origin = float2(8.0 * float(cell.x), 8.0 * (float(cell.y) + probe_grid.counts.y * float(cell.z)));
-    uint width, height;
-    probe_grid_records.GetDimensions(width, height);
-    return probe_grid_records.SampleLevel(OGLC_PROBE_GRID_SAMPLER, (origin + tile) / float2(width, height), 0.0).rg;
+    float2 at = float2(0.5) + (encode_normal_octahedral(dir) * 0.5 + 0.5) * 6.0;
+    int2 low = int2(floor(at));
+    float2 f = at - float2(low);
+    int row = probe_grid_row(cell);
+    float2 bottom = lerp(probe_grid_texel(row, low.x, low.y), probe_grid_texel(row, low.x + 1, low.y), f.x);
+    float2 top = lerp(probe_grid_texel(row, low.x, low.y + 1), probe_grid_texel(row, low.x + 1, low.y + 1), f.x);
+    return lerp(bottom, top, f.y);
 }
 
 // The share of a probe a receiver `distance` from it can see (Chebyshev's bound on its record).
@@ -150,9 +164,9 @@ float3 probe_grid_diffuse(float3 world, float3 n) {
         float weight = weights[i];
         if (weight <= 0.0 || weight < floor_weight) continue;
         float3 found = float3(0.0);
-        int layer = 9 * cells[i].z;
+        int row = probe_grid_row(cells[i]);
         for (int k = 0; k < 9; k++) {
-            found += basis[k] * probe_grid_coefficients.Load(int4(cells[i].xy, layer + k, 0)).rgb;
+            found += basis[k] * probe_grid_probes[row + k].rgb;
         }
         sum += weight * max(found, float3(0.0));
         kept += weight;
