@@ -69,7 +69,7 @@ class CoverProcess:
             self._processes.make(('process',))
         except CoverProcessError as err:
             self._failed = True
-            if isinstance(err, CoverProcessInterrupted):
+            if isinstance(err, CoverProcessInterrupted) or self._closed:
                 return
             log.warning('the ground cover process did not start: %s', err)
             return
