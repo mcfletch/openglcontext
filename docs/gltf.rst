@@ -195,8 +195,9 @@ animation:
 
 - Levels of detail - ``MSFT_lod`` with ``MSFT_screencoverage``: a node's
   coarser alternatives and the share of the window at which each one is drawn.
-  See :ref:`Levels of detail <lod>` below.
-
+  See :ref:`Levels of detail <lod>` below. On a node
+  with ``EXT_mesh_gpu_instancing``, each instance takes its own level
+  (:ref:`InstancedLOD <instancedlod>`).
 - Material extensions - ``KHR_materials_clearcoat``, ``KHR_materials_sheen``,
   ``KHR_materials_transmission``, ``KHR_materials_volume``,
   ``KHR_materials_ior``, ``KHR_materials_specular``,

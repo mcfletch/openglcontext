@@ -37,11 +37,11 @@ from vrml import cache, field
 from vrml.vrml97 import nodetypes
 from vrml.x3d import xite
 
-from OpenGLContext.scenegraph import boundingvolume
+from OpenGLContext.scenegraph import boundingvolume, lod
 from OpenGLContext.scenegraph.group import Group
 from OpenGLContext.scenegraph.shape import Shape
 
-__all__ = ['InstancedShape', 'InstancedModel', 'placement_matrices',
+__all__ = ['InstancedShape', 'InstancedLOD', 'InstancedModel', 'placement_matrices',
            'model_parts', 'transform_placements']
 
 #: The X3D fields an InstancedShape is placed by.
@@ -374,6 +374,144 @@ def model_parts(node: Any) -> list:
         for child in getattr(current, 'children', None) or ():
             todo.append((child, matrix))
     return found
+
+
+class InstancedLOD(lod.Partitioned, Group):
+    """Many placements of an object modelled at several levels of detail, each drawn at its own.
+
+    ``levels`` is one list of :class:`InstancedShape` per level, finest first.
+    ``screenCoverage``, ``radius`` and ``center`` are
+    :class:`~OpenGLContext.scenegraph.lod.ScreenCoverageLOD`'s, read for every
+    placement: level ``i`` draws those whose sphere spans at least
+    ``screenCoverage[i]`` of the window's height and less than the one before,
+    and one under the last figure is not drawn. Each level is still one
+    instanced draw a shape, so a forest costs a few draws however its trees are
+    divided between the levels.
+
+    Until a camera is asked (:meth:`partition`) every placement is at the finest
+    level. With several cameras a placement takes the finest any of them asks
+    for, and shadows are cast by what each level draws.
+    """
+
+    PROTO = 'InstancedLOD'
+    placements = field.newField('placements', 'SFArray32', 1, list)
+    screenCoverage = field.newField('screenCoverage', 'MFFloat', 1, list)
+    radius = field.newField('radius', 'SFFloat', 1, 1.0)
+    center = field.newField('center', 'SFVec3f', 1, (0.0, 0.0, 0.0))
+    #: What an X3D document carries this node in.
+    x3dExtension = 'OpenGLContext'
+
+    #: How far a camera moves, as a share of the nearest switching distance,
+    #: before the placements are shared out again.
+    SETTLE = 0.05
+
+    def __init__(self, levels: Any = (), **named: Any) -> None:
+        if levels:
+            named['children'] = [Group(children=list(shapes)) for shapes in levels]
+        super().__init__(**named)
+        #: The level of each placement, -1 for one not drawn.
+        self._level = np.zeros(0, dtype='i4')
+        self._asked: "Optional[tuple[np.ndarray, float]]" = None
+        self._share(np.zeros(len(self._all()), dtype='i4'))
+
+    def levelNodes(self) -> Any:
+        """The levels, finest first"""
+        return self.children
+
+    def fullDetail(self) -> "list[InstancedShape]":
+        """Every placement as the finest level draws it, whichever level each is at now.
+
+        For a reader of the geometry, such as a collision or merge pass; the
+        shapes are new ones, and the node is left as it is.
+        """
+        return [InstancedShape(geometry=shape.geometry, appearance=shape.appearance,
+                               placements=self._all())
+                for group in self.children[:1] for shape in group.children]
+
+    def levelFields(self) -> list:
+        """(node, field name) for each field the levels are chosen by"""
+        return [(self, 'screenCoverage'), (self, 'placements')]
+
+    def _all(self) -> np.ndarray:
+        return np.asarray(self.placements, dtype='f').reshape(-1, 4, 4)
+
+    def _share(self, level: np.ndarray) -> bool:
+        """Give each level the placements ``level`` names for it; whether any level's changed."""
+        before = self._level
+        same_count = len(before) == len(level)
+        if same_count and np.array_equal(before, level) and len(level):
+            return False
+        placements = self._all()
+        for index, group in enumerate(self.children):
+            mine = level == index
+            if same_count and np.array_equal(before == index, mine):
+                continue
+            share = placements[mine]
+            for shape in group.children:
+                shape.placements = share
+        self._level = level
+        return True
+
+    def partition(self, world: Any, viewers: Any) -> bool:
+        """Share the placements between the levels for these viewers; whether any moved.
+
+        ``world`` is the node's world matrix (row-vector).
+        """
+        placements = self._all()
+        coverage = np.asarray(self.screenCoverage, dtype='d').reshape(-1)
+        if not len(placements) or not len(coverage):
+            return False
+        world = np.asarray(world, 'd')
+        centre = np.append(np.asarray(self.center, 'd')[:3], 1.0)
+        centres = (centre @ placements.astype('d')) @ world
+        sizes = np.linalg.norm(placements[:, 0, :3], axis=1) * float(self.radius) * lod.uniform_scale(world)
+        eyes = np.array([np.linalg.inv(np.asarray(viewer.modelview, 'd'))[3, :3] for viewer in viewers])
+        tangent = max(float(viewer.tangent) for viewer in viewers)
+        nearest = sizes.min() / max(coverage.max() * tangent, 1e-9)
+        held = self._asked
+        if (held is not None and held[0].shape == eyes.shape and held[1] == tangent
+                and np.linalg.norm(eyes - held[0], axis=1).max() < self.SETTLE * nearest):
+            return False
+        fraction = np.zeros(len(placements))
+        for viewer in viewers:
+            modelview = np.asarray(viewer.modelview, 'd')
+            distances = np.linalg.norm((centres @ modelview)[:, :3], axis=1)
+            tangents = np.broadcast_to(viewer.tangents(distances), distances.shape)
+            seen = np.where(distances <= sizes, 1.0,
+                            sizes / np.maximum(distances * tangents, 1e-9))
+            fraction = np.maximum(fraction, np.minimum(seen, 1.0))
+        level = self._levels_for(fraction, coverage)
+        if held is not None:
+            # coarser only once the coverage is past the threshold by the band
+            eased = self._levels_for(fraction / (1.0 - self.band()), coverage)
+            current = np.where(self._level < 0, len(self.children), self._level)
+            wanted = np.where(level < 0, len(self.children), level)
+            kept = np.where(wanted > current, np.maximum(current, np.where(eased < 0, len(self.children), eased)), wanted)
+            level = np.where(kept >= len(self.children), -1, kept).astype('i4')
+        self._asked = (eyes, tangent)
+        return self._share(level)
+
+    def _levels_for(self, fraction: np.ndarray, coverage: np.ndarray) -> np.ndarray:
+        level = (fraction[:, None] < coverage[None, :]).sum(axis=1).astype('i4')
+        level[level >= len(self.children)] = -1
+        return level
+
+    def boundingVolume(self, mode: Any = None) -> Any:
+        """A box around every placement at the finest level's size, whichever level draws it."""
+        current = boundingvolume.getCachedVolume(self)
+        if current is not None:
+            return current
+        placements = self._all()
+        if not len(placements):
+            volume: Any = boundingvolume.BoundingVolume()
+        else:
+            centre = np.append(np.asarray(self.center, 'd')[:3], 1.0)
+            centres = (centre @ placements.astype('d'))[:, :3]
+            reach = np.linalg.norm(placements[:, 0, :3], axis=1, keepdims=True) * float(self.radius)
+            volume = boundingvolume.AABoundingBox.fromPoints(
+                np.concatenate([centres - reach, centres + reach]))
+        return boundingvolume.cacheVolume(
+            self, volume, ((self, 'placements'), (self, 'center'), (self, 'radius'), (volume, None)))
 
 
 class InstancedModel(Group):

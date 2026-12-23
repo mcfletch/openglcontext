@@ -900,6 +900,10 @@ OpenGLContext/
 │   │                 # from their own origin -- docs/x3d.rst
 │   ├── dusksky.py    # A sky from noon to night as an HDR panorama for an HDRBackground:
 │   │                 # day, dusk, late and night, NumPy only -- docs/pbr.rst#pbr-dusk-sky
+│   ├── instancedshape.py  # InstancedShape, InstancedModel and InstancedLOD (each
+│   │                 # placement at its own level of detail) -- docs/instancing.rst
+│   ├── cutout.py     # The colour under a cut-out picture's transparent pixels,
+│   │                 # bled for mipmapping -- NumPy and Pillow only
 │   ├── physicalmaterial.py, pbrmesh.py   # The metallic/roughness material
 │   │                 # (X3D's PhysicalMaterial) and mesh
 │   ├── skinstate.py  # SKIN_STATE: every skinned mesh's pose count and whether its
