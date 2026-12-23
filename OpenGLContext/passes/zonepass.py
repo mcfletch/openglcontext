@@ -938,6 +938,9 @@ class ZonesMixin(PassResources):
     #: The captures a frame serves when a bake asks for many at once; :func:`~OpenGLContext.passes.lightmapcapture.capture_cubes` sets it.
     captureBatch = 1
 
+    #: The near plane of the captures asked for, or None for the camera's own.
+    captureNear: Optional[float] = None
+
     def probeGridCaptureLimit(self) -> int:
         """How many probe captures a frame may serve; one, unless the grids kept fresh or a bake ask for more."""
         return max(1, int(self.captureBatch))
@@ -1137,7 +1140,7 @@ class ZonesMixin(PassResources):
         if template is None or shader is None:
             return False
         gathered = self.frameGather()
-        near, far = self._captureDepth(template)
+        near, far = self._captureDepth(template, self.captureNear)
         projection = shadowmath.cube_projection(near, far)
         if depth is not None:
             depth.near, depth.far = float(near), float(far)
@@ -1225,7 +1228,7 @@ class ZonesMixin(PassResources):
             atlas = self._probeAtlas = ReflectionAtlas()
         atlas.ensure_size(columns * size, int(np.ceil(limit / columns)) * size)
         gathered = self.frameGather()
-        near, far = self._captureDepth(template)
+        near, far = self._captureDepth(template, self.captureNear)
         projection = shadowmath.cube_projection(near, far)
         wanted = list(depths) if depths is not None else [None] * len(centres)
         for depth in wanted:
@@ -1298,7 +1301,7 @@ class ZonesMixin(PassResources):
             atlas = self._probeAtlas = ReflectionAtlas()
         columns = 3
         atlas.ensure_size(columns * size, 2 * size)
-        near, far = self._captureDepth(template)
+        near, far = self._captureDepth(template, self.captureNear)
         projection = shadowmath.cube_projection(near, far)
         out = np.zeros((6, size, size, 3), dtype=np.float32)
         self.claimReflectionUnit()
@@ -1360,13 +1363,14 @@ class ZonesMixin(PassResources):
         return completed
 
     @staticmethod
-    def _captureDepth(template: Any) -> tuple[float, float]:
-        """The near and far planes of a capture, from the camera's own."""
+    def _captureDepth(template: Any, wanted: Optional[float] = None) -> tuple[float, float]:
+        """The near and far planes of a capture, from the camera's own, ``wanted`` in place of its near plane."""
         try:
             fovy, aspect, near, far = template.camera.frustum
-            return max(float(near), 0.05), max(float(far), float(near) * 2.0)
+            near, far = max(float(near), 0.05), max(float(far), float(near) * 2.0)
         except (AttributeError, TypeError, ValueError):
-            return 0.1, 1000.0
+            near, far = 0.1, 1000.0
+        return (near if wanted is None else wanted), far
 
     def captureBackground(self, view: Any) -> None:
         """Draw the scene's background into a capture face looking along ``view``."""

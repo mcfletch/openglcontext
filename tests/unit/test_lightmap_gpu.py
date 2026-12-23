@@ -103,6 +103,8 @@ def test_cubes_drawn_on_the_gpu_are_the_cubes_the_render_pass_captures(strategy)
         context.OnDraw(force=1)
         if lightmapgpu.layer_stage_available() is None:
             pytest.skip('the driver cannot draw into the layers of an array texture')
+        if strategy == 'vertex' and lightmapgpu.layer_stage_available() != 'vertex':
+            pytest.skip('the driver cannot write the layer from the vertex stage')
         engine = lightmapcapture.capture_cubes(context, CENTRES, 16, per_frame=1)
         gpu = _gpu_cubes(context, 16, strategy)
     assert gpu.shape == engine.shape == (len(CENTRES), 6, 16, 16, 3)
@@ -145,3 +147,12 @@ def test_a_capture_after_the_sky_was_captured_draws_every_face_of_a_room():
         with lightmapgpu.GpuCubeCapture(scene) as gpu:
             faces = gpu.capture([(0.0, 1.5, 0.0)], 16, [None] * len(scene.draws), mode=flat, sky=sentinel)
     assert (faces < 6.9).all()
+
+
+def test_the_render_pass_capture_sees_a_surface_closer_than_the_camera_near_plane():
+    """A cube is drawn half a texel from its neighbour's foot, nearer than a camera looks."""
+    near_wall = _quad([(-0.1, -0.1, -0.02), (0.1, -0.1, -0.02), (0.1, 0.1, -0.02), (-0.1, 0.1, -0.02)], emissive=(1.0, 1.0, 1.0))
+    with scene_context([basenodes.NavigationInfo(headlight=False, type=['NONE']), near_wall], size=(32, 32),
+                       environment=DARK) as context:
+        faces = lightmapcapture.capture_cubes(context, [(0.0, 0.0, 0.0)], 8)
+    assert faces.max() > 0.5

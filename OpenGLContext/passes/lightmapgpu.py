@@ -83,7 +83,8 @@ def layer_stage_available() -> Optional[str]:
     A context must be current.
     """
     device = RenderCapabilities.detect()
-    if not device.detected or device.version < (3, 3):
+    # ES 3.2 is the first with a geometry stage and texture buffers in the core; desktop GL needs the shaders' own 3.3.
+    if not device.detected or device.version < ((3, 2) if device.api == 'gles' else (3, 3)):
         return None
     if 'GL_ARB_shader_viewport_layer_array' in device.extensions:
         return 'vertex'

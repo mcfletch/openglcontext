@@ -51,7 +51,7 @@ log = logging.getLogger(__name__)
 #: How far above a texel's surface its radiance cube is captured from, in the world's units.
 CAPTURE_LIFT = 0.004
 
-#: The near plane of a radiance cube drawn on the GPU. It is past :data:`CAPTURE_LIFT`, so the texel's own surface is not in the
+#: The near plane of a radiance cube. It is past :data:`CAPTURE_LIFT`, so the texel's own surface is not in the
 #: picture, and short of half a texel, so a surface a texel from the texel's is.
 CAPTURE_NEAR = 0.01
 
@@ -188,8 +188,9 @@ def capture_cubes(context: Any, centres: Any, size: int = 16,
         raise RuntimeError('the context drew no render pass that captures probes')
     out = np.zeros((len(centres), 6, size, size, 3), dtype=np.float32)
     per_frame = max(1, int(per_frame))
-    held = flat.captureBatch
-    flat.captureBatch = per_frame
+    held = flat.captureBatch, flat.captureNear
+    # The cube a texel is captured from stands closer to its neighbours than a camera's near plane reaches.
+    flat.captureBatch, flat.captureNear = per_frame, CAPTURE_NEAR
     try:
         for first in range(0, len(centres), per_frame):
             group = [(index, flat.requestMirrorProbe(tuple(float(c) for c in centres[index]), size))
@@ -205,7 +206,7 @@ def capture_cubes(context: Any, centres: Any, size: int = 16,
             if progress is not None:
                 progress(group[-1][0] + 1, len(centres))
     finally:
-        flat.captureBatch = held
+        flat.captureBatch, flat.captureNear = held
     return out
 
 

@@ -292,7 +292,8 @@ Limits of a bake
 - The scene's headlight and any light that is not a ``DirectionalLight``, ``PointLight`` or
   ``SpotLight`` are not baked.
 - The captures are taken by a window or a pbuffer context with a GL render pass; a GPU capture also needs
-  the driver to draw into the layers of an array texture (``capture='auto'`` falls back to the scene capture without it).
+  the driver to draw into the layers of an array texture, which desktop GL 3.3 and OpenGL ES 3.2 provide
+  (``capture='auto'`` falls back to the scene capture without it).
 
 .. _lightmap-x3d:
 
