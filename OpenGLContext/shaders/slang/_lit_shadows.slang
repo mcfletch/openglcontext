@@ -98,10 +98,13 @@ float spot_shadow(int layer, float3 eye) {
 float directional_shadow(uint slot, float3 eye, float3 receiver) {
     int cascades = int(shadows.info[slot].w + 0.5);
     int first = int(shadows.fades[slot].z + 0.5);
+    // Cascades fitted to this view are chosen by the depth along it; another view (a capture, a mirror) takes the first whose map holds
+    // the receiver.
+    bool by_fit = shadows.fades[slot].w > 0.5;
     int cascade = cascades - 1;
     float depth = -eye.z;
     for (int i = 0; i < cascades; i++) {
-        if (depth <= shadows.splits[slot][i]) {
+        if (by_fit ? in_map(light_clip(first + i, receiver)) : depth <= shadows.splits[slot][i]) {
             cascade = i;
             break;
         }
@@ -114,7 +117,7 @@ float directional_shadow(uint slot, float3 eye, float3 receiver) {
     if (shadows.params.w > 0.5) radius = 4.0;
     float lit = pcf(map_uv(p), layer, reference, radius);
     float2 fade = shadows.fades[slot].xy;
-    if (fade.y > 0.0) lit = lerp(lit, 1.0, smoothstep(fade.x, fade.y, depth));
+    if (fade.y > 0.0 && !by_fit) lit = lerp(lit, 1.0, smoothstep(fade.x, fade.y, depth));
     return lit;
 }
 

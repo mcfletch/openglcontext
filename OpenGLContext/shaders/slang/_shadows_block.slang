@@ -10,7 +10,8 @@ struct Shadows {
     // each slot: x: the light's index, y: 0 spot, 1 directional or 2 point, z: intensity, w: cascades
     float4 info[8];
     // x, y: the eye depths between which a directional shadow fades to none (y 0 for no fade), z: the slot's first
-    // layer, or its cube for a point light
+    // layer, or its cube for a point light; w: 1 for a view the cascades were not fitted to, which takes the first
+    // cascade whose map holds a point and fades none
     float4 fades[8];
     // the eye depth each cascade ends at
     float4 splits[8];
