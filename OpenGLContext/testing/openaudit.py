@@ -45,10 +45,11 @@ __all__ = ['OpenAudit', 'OpenFinding', 'installed']
 #: Modules whose frames between an open and the checked module mean the open
 #: was made on that module's behalf, not by it: importing, searching for a
 #: shared library (``ctypes.util`` runs ldconfig or a compiler and reads what
-#: it writes), and formatting a traceback from source.
+#: it writes), loading a GL library (PyOpenGL's platform reads ``/proc/cpuinfo``
+#: before it loads EGL), and formatting a traceback from source.
 _ON_BEHALF = ('importlib', '_frozen_importlib', '_frozen_importlib_external',
               'zipimport', 'ctypes', 'linecache', 'traceback', 'tokenize',
-              'inspect')
+              'inspect', 'OpenGL.platform')
 
 
 def _within(name: str, prefixes: tuple[str, ...]) -> bool:
