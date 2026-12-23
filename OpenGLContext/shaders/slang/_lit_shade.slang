@@ -656,6 +656,12 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
     }
     if ((maps & 32u) != 0u) {
         float2 baked_ab = env_brdf_approx(n_dot_v, roughness);
+        if ((maps & 64u) != 0u) {
+            // A directional lightmap holds the light of every source, the environment's included, so it takes the place of the
+            // environment's diffuse light.
+            baked = directional_lightmap(surface, light_texture, light_sampler, uv_for(5u, input.uv, input.uv1), n_world) * surface.emissive.w;
+            ambient = float3(0.0);
+        }
         ambient = ambient + baked * albedo * (1.0 - metallic) * occlusion;
         reflection = reflection + baked * (f0 * baked_ab.x + f90 * baked_ab.y) * occlusion;
         irradiance_back = irradiance_back + baked;

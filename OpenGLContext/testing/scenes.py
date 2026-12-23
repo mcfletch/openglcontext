@@ -74,8 +74,10 @@ def scene_context(children: Any, *, size: tuple[int, int] = (96, 96),
     root (a loaded document), drawn as it is so that its nodes keep the
     document their urls are resolved against. ``size`` is the window's in
     pixels; ``definition`` names further
-    :class:`~OpenGLContext.contextdefinition.ContextDefinition` fields.  A context of an API with
-    window systems of its own opens that API's offscreen one unless ``windowsystem`` says otherwise.
+    :class:`~OpenGLContext.contextdefinition.ContextDefinition` fields.  The context is desktop GL's, as
+    :func:`~OpenGLContext.testing.glcontext.hidden_window`'s is, unless ``api``, ``OPENGLCONTEXT_API`` or the ``base``
+    class names another; a context of an API with window systems of its own opens that API's offscreen one unless
+    ``windowsystem`` says otherwise.
     Raises :class:`~OpenGLContext.testing.glcontext.GLUnavailable` where no
     core-profile context can be made here, or no CPU rasteriser where ``software`` asks for one.
     """
@@ -83,8 +85,12 @@ def scene_context(children: Any, *, size: tuple[int, int] = (96, 96),
     from OpenGLContext.testing.glcontext import GLUnavailable, api_unavailable, software_settings, software_unavailable
     settings = dict(SCENE_ENVIRONMENT)
     settings.update(environment or {})
+    named = str(definition.get('api') or render_api.environment_api())
+    if not named and _takes_gl(base):
+        definition['api'] = 'gl'
+    wanted_api = str(definition.get('api') or named or getattr(base, 'api', '') or 'gl')
     if software:
-        api = str(definition.get('api', render_api.default_api()))
+        api = wanted_api
         refused = software_unavailable(api)
         if refused:
             raise GLUnavailable(refused)
@@ -94,13 +100,13 @@ def scene_context(children: Any, *, size: tuple[int, int] = (96, 96),
         settings.update(wanted)
     with scene_environment(settings):
         refused = api_unavailable(
-            str(definition.get('api', 'gl')),
+            wanted_api,
             settings.get('OPENGLCONTEXT_PROFILE', 'core'))
         if refused:
             raise GLUnavailable(refused)
         # An API with window systems of its own draws offscreen here: the run's
         # OPENGLCONTEXT_BACKEND names the GL toolkit the test windows open on.
-        offscreen = render_api.registration(definition.get('api', render_api.default_api())).windowsystem
+        offscreen = render_api.registration(wanted_api).windowsystem
         if offscreen:
             definition.setdefault('windowsystem', offscreen)
         from OpenGLContext import testingcontext
@@ -126,6 +132,15 @@ def scene_context(children: Any, *, size: tuple[int, int] = (96, 96),
             yield context
         finally:
             _release(context)
+
+
+def _takes_gl(base: Any) -> bool:
+    """Whether a context of ``base`` can be given ``gl``: it declares no API that rules it out."""
+    declared = getattr(base, 'api', None)
+    if declared:
+        return False
+    supported = getattr(base, 'supportedAPIs', ())
+    return not supported or 'gl' in supported
 
 
 def _release(context: Any) -> None:

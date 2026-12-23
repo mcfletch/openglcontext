@@ -7,6 +7,7 @@ point, lets the world stream in around it, and has the render pass draw the six 
 and name in a water tag's ``reflectionProbe``. ::
 
     class Baker(Context):
+        api = 'gl'
         windowSystemName = 'offscreen'
         renderer = 'pbr'
         def OnInit(self):
@@ -226,6 +227,7 @@ def bake_mirror_probes(context: Any, centres: Sequence[Point], size: int = SIZE,
     raises ``RuntimeError``, as does a context that drew no render pass.
     """
     from OpenGLContext.passes import renderpass
+    renderpass.require_gl(context)
     context.OnDraw(force=1)
     flat = renderpass.current_pass()
     if flat is None or not hasattr(flat, 'requestMirrorProbe'):

@@ -168,6 +168,7 @@ def record_film(path: str) -> int:  # pragma: no cover - runs in the film proces
 
     class FilmContext(RecordingMixin, Context):
         windowSystemName = 'offscreen'
+        api = 'gl'  # the recorder reads the frame through GL
 
         def OnInit(self) -> None:
             FixedStepClock(FILM_FPS, start=0.0).install()

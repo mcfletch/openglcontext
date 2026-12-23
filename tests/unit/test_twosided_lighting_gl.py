@@ -24,6 +24,7 @@ DRIVER = r'''
 import os, sys
 SCENARIO = sys.argv[1]
 os.environ['OPENGLCONTEXT_PROFILE'] = 'core'
+os.environ['OPENGLCONTEXT_API'] = 'gl'
 os.environ['OPENGLCONTEXT_BACKEND'] = 'glfw'
 os.environ['OPENGLCONTEXT_DISABLE_FPS_DISPLAY'] = '1'
 os.environ['OPENGLCONTEXT_SHADOWS'] = '0'

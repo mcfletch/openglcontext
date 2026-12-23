@@ -18,6 +18,7 @@ DRIVER = r'''
 import os, sys
 GEOM = sys.argv[1]
 os.environ['OPENGLCONTEXT_PROFILE'] = 'core'
+os.environ['OPENGLCONTEXT_API'] = 'gl'
 os.environ['OPENGLCONTEXT_BACKEND'] = 'glfw'
 os.environ.pop('OPENGLCONTEXT_RENDERER', None)   # default VRML97 core pass
 os.environ['OPENGLCONTEXT_DISABLE_FPS_DISPLAY'] = '1'

@@ -572,6 +572,7 @@ class TestVertexArrays:
         assert not any(api.glIsVertexArray(name) for name in names)
 
 
+@pytest.mark.usefixtures('desktop_gl')
 class TestAcrossThreadsAndContexts:
     def test_finish_returns_with_a_context_current(self, backend):
         assert backend.finish() is None

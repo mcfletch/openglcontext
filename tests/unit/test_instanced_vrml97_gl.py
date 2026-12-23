@@ -18,6 +18,7 @@ from OpenGLContext.testing.plugin import skip_if_child_had_no_context
 DRIVER = r'''
 import os, sys
 os.environ['OPENGLCONTEXT_PROFILE'] = 'core'
+os.environ['OPENGLCONTEXT_API'] = 'gl'
 os.environ['OPENGLCONTEXT_BACKEND'] = 'glfw'
 os.environ.pop('OPENGLCONTEXT_RENDERER', None)   # default VRML97 core pass, not PBR
 os.environ['OPENGLCONTEXT_DISABLE_FPS_DISPLAY'] = '1'

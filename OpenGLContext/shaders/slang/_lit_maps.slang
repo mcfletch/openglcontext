@@ -28,6 +28,34 @@ float4 map_texel(uint channel, Object surface, Texture2D<float4> plain, SamplerS
 #endif
 }
 
+// The light a directional lightmap holds on a surface whose unit normal in world space is `n` (passes/lightmapcoding.py is the same
+// arithmetic in NumPy, and its docstring describes the layout): ambient irradiance, and the dominant light's irradiance times
+// max(n . its direction, 0).  The two images are one texture, the direction image beside the ambient one, and a read is held half a
+// texel inside each so the filter does not mix them.
+float3 directional_lightmap(Object surface, Texture2D<float4> plain, SamplerState state, float2 uv, float3 n) {
+    static const float RANGE = 8.0;
+#if TABLE
+    TableMaterial row = table_materials[uint(surface.scope.y)];
+    Texture2D<float4> atlas = map_table[NonUniformResourceIndex(row.places1[1])];
+#else
+    Texture2D<float4> atlas = plain;
+#endif
+    uint width;
+    uint height;
+    atlas.GetDimensions(width, height);
+    float half_texel = 0.5 / float(width);
+    float u = clamp(saturate(uv.x) * 0.5, half_texel, 0.5 - half_texel);
+    float4 first = atlas.SampleLevel(state, float2(u, uv.y), 0.0);
+    float4 second = atlas.SampleLevel(state, float2(u + 0.5, uv.y), 0.0);
+    float3 ambient = RANGE * first.rgb * first.rgb;
+    float3 held = (second.rgb * 255.0 - 128.0) / 127.0;
+    float strength = length(held);
+    float3 direction = strength > 1e-6 ? held / strength : float3(0.0, 1.0, 0.0);
+    float3 share = float3(first.a, second.a, saturate(1.0 - first.a - second.a));
+    float3 directional = 3.0 * RANGE * strength * strength * share;
+    return ambient + directional * max(dot(n, direction), 0.0);
+}
+
 // The extension maps, numbered as EXTENSION_CHANNELS has them.
 static const uint EXT_TRANSMISSION = 0u;
 static const uint EXT_IRIDESCENCE_THICKNESS = 1u;

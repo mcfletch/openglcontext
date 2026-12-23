@@ -19,6 +19,7 @@ sys.path.insert(0, REPO_ROOT)
 from OpenGL import error
 from OpenGLContext.render import shading as S
 
+from OpenGLContext import renderoptions
 from OpenGLContext.context import Context
 from OpenGLContext.passes import shaderpass as SP
 from OpenGLContext.passes.pbrpass import pbr_feature_defines
@@ -35,6 +36,7 @@ def _make_context():
     whose display cannot be initialised has to reach 77: reporting any of those
     as 1 says a shader does not compile, which is a different and untrue claim.
     """
+    renderoptions.set_env('OPENGLCONTEXT_API', 'gl')   # the shaders checked are GL's
     offscreen = Context.getOffscreenContextType()
     if offscreen is None:
         print("no offscreen backend on this platform")

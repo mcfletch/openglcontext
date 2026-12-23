@@ -65,6 +65,7 @@ def main() -> int:
     frames = int(sys.argv[3]) if len(sys.argv) > 3 else 120
 
     os.environ['OPENGLCONTEXT_PROFILE'] = 'core'
+    os.environ['OPENGLCONTEXT_API'] = 'gl'
     os.environ.setdefault('OPENGLCONTEXT_BACKEND', 'glfw')
     os.environ['OPENGLCONTEXT_RENDERER'] = 'pbr'
     os.environ.setdefault('OPENGLCONTEXT_SHADOWS', '0')

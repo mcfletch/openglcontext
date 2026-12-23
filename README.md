@@ -27,9 +27,10 @@ create your own demos or tools.
   or WGL with no window at all. Backends are plug-ins, so an
   application can register its own.
 
-- Draws with desktop OpenGL (the default), OpenGL ES 3 or WebGPU through wgpu.
+- Draws with Vulkan (the default on Windows and Linux), desktop OpenGL (the
+  default elsewhere and the fallback), OpenGL ES 3 or WebGPU through wgpu.
   The window system chooses where the scene is drawn and the graphics API
-  chooses what draws it: `--api {gl,gles,webgpu}` on `oglc-view` and the demos,
+  chooses what draws it: `--api {gl,gles,webgpu,vulkan}` on `oglc-view` and the demos,
   `OPENGLCONTEXT_API`, or `ContextDefinition(api=...)`. See
   [docs/rendering-apis.rst](docs/rendering-apis.rst). A package adds another
   API by registering a backend class and a window system, as
@@ -81,7 +82,7 @@ in [docs/images/ATTRIBUTION.md](docs/images/ATTRIBUTION.md).
 
 ## Install
 
-Needs Python 3.10+ and a platform with Desktop OpenGL 3.3+
+Needs Python 3.10+ and a platform with Vulkan 1.3 or Desktop OpenGL 3.3+
 
 ```sh
 pip install "OpenGLContext[glfw,draco,audio]"
@@ -93,6 +94,14 @@ or, with uv:
 ```sh
 uv run --with "OpenGLContext[glfw,draco,audio]" oglc-view
 ```
+
+On Windows and Linux the default graphics API is Vulkan. It needs the Vulkan
+loader and a Vulkan 1.3 driver (on Debian and Ubuntu, `libvulkan1` and
+`mesa-vulkan-drivers` or the GPU vendor's driver; on Windows, the graphics
+driver) and a PyOpenGL with `OpenGL.vk`. Without them a context that names no
+API draws with desktop OpenGL and logs the reason. X3D volume rendering on
+Vulkan also needs the `naga` command. See
+[docs/vulkan.rst](docs/vulkan.rst).
 
 Physics comes with the install: `pyjoltphysics`, the Jolt Physics engine, is a
 requirement. Extras add optional pieces: `audio` for sound you can hear,
@@ -142,6 +151,25 @@ carries no environment, and a publisher that names one will not match.
 
 ### Unreleased
 
+- **Vulkan is the default graphics API on Windows and Linux.** macOS keeps
+  desktop OpenGL. What to do on upgrading:
+  - A program that calls `OpenGL.GL`, `OpenGL.GLU` or `OpenGL.GLUT` declares
+    `api = 'gl'` on its context class. Without it such calls reach no GL context
+    and most report no error. A class that overrides `Render`, asks for the
+    compatibility profile or uses `renderer='vrml97'` is given `gl` without it.
+  - A program that records video declares `api = 'gl'`, or takes its options
+    through `require_recording`, which selects it; `setupRecording` raises on a
+    Vulkan context. `oglc-view --capture-video` selects `gl` itself.
+  - A program with GLSL shader nodes declares `supportedAPIs = ('gl', 'gles')`.
+  - The bakes (`bake_zone_lights`, `bake_probe_grid`, `bake_mirror_probes`,
+    `bake_lightmaps`, `capture_cubes`) need a context with `api = 'gl'`.
+  - `OPENGLCONTEXT_API=gl` restores the previous default for a run.
+  - A context takes `gl`, with a warning, where there is no usable Vulkan
+    device, loader or binding, or the window system makes no Vulkan contexts.
+    A named `api='vulkan'` raises instead. See
+    [docs/rendering-apis.rst](docs/rendering-apis.rst).
+  - Debian packages made by `oglc-deb` depend on `libvulkan1` and recommend a
+    Vulkan driver.
 - OpenGL ES 3 - `ContextDefinition(api='gles')`, `OPENGLCONTEXT_API=gles` or
   `--api gles` draws a scene through OpenGL ES 3.0, 3.1 or 3.2 on the shader
   path, on a window-less EGL context (`egl`) or a GLFW window that asks EGL for
@@ -169,9 +197,9 @@ carries no environment, and a publisher that names one will not match.
   lavapipe; the GLFW window path has run on Wayland with a Radeon and against
   wgpu's offscreen canvas, and Windows and macOS follow from wgpu's backends and
   have not been run. `docs/rendering-apis.rst`.
-- `--api {gl,gles,webgpu}` on `oglc-view`, `oglc-x3d`, `oglc-terrain`,
+- `--api {gl,gles,webgpu,vulkan}` on `oglc-view`, `oglc-x3d`, `oglc-terrain`,
   `oglc-mirrors` and `oglc-lod`, defaulting to `OPENGLCONTEXT_API` and then
-  `gl`. `OpenGLContext.apioption` adds the option to a program of your own. The
+  the platform's default. `OpenGLContext.apioption` adds the option to a program of your own. The
   line a `--capture` prints ends with `api=` and the API that drew the frame.
   `docs/viewer.rst`.
 - Cheaper desktop OpenGL frames - per-frame uniforms are std140 blocks held in

@@ -433,7 +433,8 @@ def _render(tmp_path_factory, mode, renderer='pbr'):
         pytest.skip('no GL context can be made here')
     out = str(tmp_path_factory.mktemp('zones') / ('%s-%s.png' % (mode, renderer)))
     done = subprocess.run([sys.executable, CAPTURE, out, mode, renderer],
-                          capture_output=True, text=True, timeout=300)
+                          capture_output=True, text=True, timeout=300,
+                          env=dict(os.environ, OPENGLCONTEXT_API='gl'))  # the capture reads a GL back buffer
     assert done.returncode == 0, 'zone render (%s) failed:\n%s' % (mode, done.stderr[-3000:])
     assert os.path.exists(out), 'zone render (%s) wrote nothing:\n%s' % (
         mode, done.stderr[-3000:])

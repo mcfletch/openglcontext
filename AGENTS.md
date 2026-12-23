@@ -757,7 +757,8 @@ OpenGLContext/
 ├── renderapi/        # Everything that names one graphics API -- docs/renderapi.rst,
 │   │                 # plans/RENDERING-BACKENDS.md
 │   ├── contexts.py   # The api field's values, the ES versions to try, which
-│   │                 # window systems make which API's contexts -- no GL
+│   │                 # window systems make which API's contexts, and when a
+│   │                 # default context takes gl instead of vulkan -- no GL
 │   └── webgpu/       # WebGPUDevice: render/device.py's Device over wgpu-py, its
 │                     # adapter choice, and WgpuSurface, a window's surface;
 │                     # presentable.py: which adapters can present to a window
@@ -1408,10 +1409,12 @@ export OPENGLCONTEXT_LOD=off
 ### OPENGLCONTEXT_API
 
 Names the graphics API a context draws with where its definition's `api` names none:
-`gl` (default), `gles`, `webgpu`, or an API a package registers
-(`OpenGLContext.render.api.names()`). `OpenGLContext.render.api.default_api()` is the
+`gl`, `gles`, `webgpu`, `vulkan`, or an API a package registers
+(`OpenGLContext.render.api.names()`). Where neither names one the default is `vulkan` on
+Windows and Linux and `gl` elsewhere, and a context whose API came from that default takes
+`gl` where Vulkan is unusable. `OpenGLContext.render.api.default_api()` is the
 one reader: it is read at the first ask, either case is accepted, a value that names
-no registered API is logged once and `gl` is used, and `renderoptions.set_env` is the
+no registered API is logged once and the default is used, and `renderoptions.set_env` is the
 call that makes it read again. `OPENGLCONTEXT_BACKEND` names a window system, not an
 API. See [docs/rendering-apis.rst](docs/rendering-apis.rst).
 

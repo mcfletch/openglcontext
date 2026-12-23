@@ -6,8 +6,9 @@ Rendering APIs: OpenGL, OpenGL ES and WebGPU
 .. rst-class:: introduction
 
 A context draws with one graphics API, named by the definition's ``api``
-field: ``'gl'`` for desktop OpenGL (the default), ``'gles'`` for OpenGL ES 3,
-and ``'webgpu'`` for WebGPU. The scenegraph, the render passes and the shaders
+field: ``'gl'`` for desktop OpenGL, ``'gles'`` for OpenGL ES 3, ``'webgpu'``
+for WebGPU and ``'vulkan'`` for Vulkan (:ref:`rendering-apis-default` says which
+one a context takes where nothing names one). The scenegraph, the render passes and the shaders
 are the same source for the OpenGL APIs. A device description says what the
 driver can do, a shader dialect rewrites the shader text for the driver that
 compiles it, and a few helpers make the calls that desktop GL and ES spell
@@ -25,6 +26,8 @@ Choosing an API
    definition = ContextDefinition(api='gles', size=(1280, 720))
 
 ``OPENGLCONTEXT_API`` names the default for a run, and the field outranks it.
+Where neither names one, the API is ``render.api.platform_default()``
+(:ref:`rendering-apis-default`).
 Both name an API in the registry (:ref:`renderapi-registry`). The window system and
 the API are separate choices on one definition: the window system supplies the
 surface and the API draws into it.
@@ -89,7 +92,7 @@ The functions: ``names()`` (registered names, entry points read once without
 importing), ``registration(name)`` (the ``RenderAPI``, or ``ValueError`` listing the
 names), ``canonical(name)``, ``for_api(name)`` (the one backend object of an API,
 imported and made at the first ask; ``DeviceUnavailable`` carrying ``install`` where
-the import fails), ``made()``, ``default_api()`` and ``environment_api()`` (the one
+the import fails), ``made()``, ``platform_default()``, ``default_api()`` and ``environment_api()`` (the one
 reader of ``OPENGLCONTEXT_API``, read once), and ``forget(name)``. ``render.backend.current()``
 and ``context.backend`` answer a backend from it; ``backends.for_api`` is the same function.
 
@@ -401,7 +404,7 @@ nothing. A thread with no open activation of its own (a loader thread) takes the
 the activation a context entered most recently in the process and has not closed, so the
 buffers and textures it builds are made on the binding that context draws with; where no
 activation is open, it takes the backend ``OPENGLCONTEXT_API`` names (read once; see
-``render.api.default_api``). A process drawing
+``render.api.environment_api``), and ``gl`` where it names none. A process drawing
 with contexts of two APIs at once gives such a thread the API of the one entered last.
 A thread that draws through a context made elsewhere enters that context's activation
 first. The upload thread has a GL context of its own and enters ``activation.derive()``,

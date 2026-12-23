@@ -10,8 +10,9 @@ tracing (:mod:`OpenGLContext.passes.vulkanraytracepass`).
 from __future__ import annotations
 
 from collections.abc import Hashable
-from typing import Any
+from typing import Any, Optional
 
+from OpenGLContext import renderoptions
 from OpenGLContext.render.capabilities import DriverReport
 from OpenGLContext.render.device import DeviceUnavailable
 
@@ -42,6 +43,30 @@ class VulkanBackend:
 
     def forget_context(self, handle: Hashable) -> None:
         """Nothing: a Vulkan context's device is closed by its window system."""
+
+    def unfit_as_default(self) -> Optional[str]:
+        """Why Vulkan is not to draw a context that asked for no API, or None.
+
+        It is not where there is no loader or no Vulkan 1.3 device, where the
+        only devices are CPU rasterisers, and where ``LIBGL_ALWAYS_SOFTWARE``
+        asks desktop GL for its rasteriser.  Desktop GL is then on the GPU where
+        there is one, and is the faster rasteriser where there is none.
+        ``OPENGLCONTEXT_VULKAN_ADAPTER`` names a Vulkan device, the rasteriser
+        among them (``software``), and is taken as the choice of Vulkan.
+        """
+        from OpenGLContext.backends.vulkan import device
+
+        if renderoptions.env_text(device.ADAPTER_VARIABLE).strip():
+            return None
+        if renderoptions.env_flag('LIBGL_ALWAYS_SOFTWARE', False):
+            return 'LIBGL_ALWAYS_SOFTWARE asks for a CPU rasteriser'
+        try:
+            found = device.available_adapters()
+        except DeviceUnavailable as error:
+            return str(error)
+        if all(software for _name, software in found):
+            return 'the only Vulkan devices are CPU rasterisers (%s)' % ', '.join(name for name, _ in found)
+        return None
 
     def create_device(self) -> Any:
         """A device with no window, for the conformance suite and a program that draws with the device alone."""

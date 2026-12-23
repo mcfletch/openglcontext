@@ -14,6 +14,7 @@ from collections.abc import Callable
 from typing import Any, Optional
 
 import numpy as np
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render import targets
 
@@ -37,11 +38,15 @@ def read_back_buffer(hud_height: int = 0, context: Any = None) -> tuple[Any, int
         frame-rate counter is drawn), so regression captures ignore it.
     context - the context the frame is of.  One whose window system does not
         draw with GL (a WebGPU context) answers the frame its window system
-        reads back, with no GL call.
+        reads back, with no GL call.  With none named on such an API, the one
+        drawing on this thread is read.
 
     Returns ``(pixels, width, height)`` where ``pixels`` has shape
     ``(height, width, 3)`` and is already flipped to top-down image order.
     """
+    if context is None and not render_backend.current().drives_current_context:
+        from OpenGLContext.context import getCurrentContext  # noqa: PLC0415 context imports this module
+        context = getCurrentContext()
     if context is not None and not context.windowsystem.drawsWithGL:
         frame = context.windowsystem.readFrame()
         frame = frame[:max(1, frame.shape[0] - hud_height)] if hud_height > 0 else frame

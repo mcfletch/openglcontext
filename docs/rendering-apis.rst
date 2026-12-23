@@ -5,15 +5,20 @@ Choosing a Graphics API
 
 .. rst-class:: introduction
 
-OpenGLContext draws with one of three graphics APIs: desktop OpenGL, OpenGL ES
-or WebGPU. Desktop OpenGL is the default and has every feature of the engine.
-OpenGL ES and WebGPU run the same scenes through the same scenegraph and render
-passes, with the limits listed below. A program picks the API with an
-environment variable, a field of its context definition, or ``--api`` on the
-command line, and nothing else in the program changes.
+OpenGLContext draws with one of four graphics APIs: Vulkan, desktop OpenGL,
+OpenGL ES or WebGPU. Vulkan is the default on Windows and Linux, and desktop
+OpenGL on macOS and everywhere else (:ref:`rendering-apis-default`). All four
+run the same scenes through the same scenegraph. A program that calls OpenGL
+itself declares ``api = 'gl'`` (:ref:`rendering-apis-declaring`). A program
+picks the API with an environment variable, a field of its context definition,
+or ``--api`` on the command line, and nothing else in the program changes.
 
-The three APIs
---------------
+The four APIs
+-------------
+
+Vulkan (``vulkan``)
+   Vulkan 1.3 through :py:mod:`OpenGL.vk`, with the WebGPU raster pass or by ray
+   tracing. A Vulkan context has a device and no GL context. See :doc:`vulkan`.
 
 Desktop OpenGL (``gl``)
    OpenGL 3.3 or later, core or compatibility profile, through PyOpenGL. This is
@@ -34,9 +39,6 @@ WebGPU (``webgpu``)
    a platform where Vulkan, Metal or Direct3D 12 is the better driver, or for a
    program that is limited by the time Python spends issuing draw calls: a
    frame costs less CPU time on WebGPU (:ref:`rendering-apis-speed`).
-
-A fourth API, Vulkan (``vulkan``), draws offscreen with the WebGPU raster pass
-or by ray tracing, and has its own page: :doc:`vulkan`.
 
 .. _rendering-apis-layers:
 
@@ -91,6 +93,11 @@ each part contains.
 Installing
 ----------
 
+Vulkan needs the loader (``libvulkan1`` on Debian and Ubuntu; part of the
+graphics driver on Windows), a Vulkan 1.3 driver (``mesa-vulkan-drivers`` on
+Linux for AMD and Intel GPUs) and a PyOpenGL with :py:mod:`OpenGL.vk`. Without
+them a context that names no API draws with desktop OpenGL.
+:ref:`Requirements <vulkan-requirements>` lists what single features need.
 Desktop OpenGL and OpenGL ES need nothing beyond the core install and a window
 system (:doc:`backends`). OpenGL ES needs the platform's EGL and OpenGL ES
 libraries, which Mesa and GPU vendor drivers provide on Linux. WebGPU needs
@@ -123,11 +130,11 @@ Three settings choose the API, and the first of them that names one is used:
 
 A context class can narrow the choice; see :ref:`rendering-apis-declaring`.
 
-With none of them the API is ``gl``. A name is lower case in the registry and
+With none of them the API is the platform's default. A name is lower case in the registry and
 either case is accepted, in the field and in the variable. A name that is
 not registered is a ``ValueError`` in the field, listing the registered names.
 In the variable it is logged once, as a warning that names
-``OPENGLCONTEXT_API`` and the registered names, and the API is ``gl``.
+``OPENGLCONTEXT_API`` and the registered names, and the API is the default.
 
 The variable is read the first time anything asks for the default API, by one
 function, :func:`OpenGLContext.render.api.default_api`: the definition's default,
@@ -170,8 +177,8 @@ From the settings to a context, in the order the engine takes them:
        field -->|yes| name["api name"]
        field -->|no| env{"OPENGLCONTEXT_API names<br/>a registered API?"}
        env -->|yes| name
-       env -->|no| gl["gl"]
-       gl --> name
+       env -->|no| dflt["the default: vulkan on Windows and Linux, else gl;<br/>gl where Vulkan is unusable"]
+       dflt --> name
        name --> settle["settle(): the name is in the registry,<br/>core profile unless the API has a compatibility profile"]
        settle -->|"not registered"| verr["ValueError"]
        settle --> backend["for_api(name): import the backend package"]
@@ -229,12 +236,49 @@ variable and the definition's ``windowsystem`` name a GL toolkit and the context
 opens the WebGPU window system for it: ``glfw`` opens ``webgpu-glfw``. With
 neither set a WebGPU context draws offscreen.
 
+.. _rendering-apis-default:
+
+The default
+-----------
+
+Where no definition, command line or environment variable names an API, a
+context draws with Vulkan on Windows and Linux and with desktop OpenGL on every
+other platform. Such a context opens a window as a desktop OpenGL one does, on
+the same toolkit (``OPENGLCONTEXT_BACKEND``, the saved preference, else the
+first that imports).
+
+It takes ``gl`` instead, and logs one warning naming the reason, where:
+
+* there is no Vulkan loader, no :py:mod:`OpenGL.vk`, or no Vulkan 1.3 device;
+* every Vulkan device is a CPU rasteriser, or ``LIBGL_ALWAYS_SOFTWARE`` is set.
+  ``OPENGLCONTEXT_VULKAN_ADAPTER=software`` keeps Vulkan on its rasteriser;
+* the window system in use makes no Vulkan contexts (GLUT, and a toolkit with no
+  Vulkan window system installed), or the device or surface cannot be made.
+
+It also takes ``gl``, without a warning, where the definition has
+``profile='compatibility'`` (``OPENGLCONTEXT_PROFILE=compatibility`` included)
+or ``renderer='vrml97'``. A context class that overrides ``Render``, which only
+the OpenGL passes call, takes ``gl`` with a warning that says to declare
+``api = 'gl'``.
+
+A program that records itself to video reads the frame through OpenGL, and
+declares ``api = 'gl'`` too (:doc:`recording`).
+
+A **named** API is never replaced: ``api='vulkan'``, ``--api vulkan`` or
+``OPENGLCONTEXT_API=vulkan`` raise where Vulkan cannot open. A named
+``api='vulkan'`` with no window system named draws offscreen.
+
+Calls to OpenGL on a Vulkan context reach no GL context. PyOpenGL reports no
+error for most of them: a function that makes an object answers ``0``. A program
+that calls OpenGL declares ``api = 'gl'``. An exception raised from ``OnInit``
+on a Vulkan context carries a note saying so.
+
 .. _rendering-apis-fallback:
 
 Requiring an API and preferring one
 -----------------------------------
 
-``api`` requires: where the API cannot run, the context raises. Every such error
+A named ``api`` requires: where the API cannot run, the context raises. Every such error
 derives from :py:class:`~OpenGLContext.render.device.APIUnavailable`, which is a
 ``RuntimeError``: the binding or package will not import
 (:py:class:`~OpenGLContext.render.device.DeviceUnavailable`, with the install
@@ -254,7 +298,7 @@ The context opens with the first API that works, and ``context.contextDefinition
 names it; the window system named by the definition is tried for each. Only
 ``APIUnavailable`` moves on to the next API; any other error is raised. Where every API
 fails, the error is an ``APIUnavailable`` whose message gives each API's reason.
-An empty list, the default, is a requirement. Each name in the list is checked when the
+With an empty list, the default, a named ``api`` is a requirement and the platform's default falls back as above. Each name in the list is checked when the
 definition is resolved, as ``api`` is.
 
 .. _rendering-apis-declaring:
@@ -288,7 +332,7 @@ definition the context is made from, one passed to the constructor included, and
      - ``supportedAPIs = ('gl', 'gles')``
    * - Nothing (the default is used)
      - ``gl``
-     - the default if listed, else ``gl``
+     - the default if listed, else ``gl``; ``gl`` where the default is Vulkan and it is unusable
    * - ``OPENGLCONTEXT_API`` naming a declared API
      - that API
      - that API

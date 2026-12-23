@@ -214,7 +214,7 @@ class TestRenderView:
         rec = {}
         self._patch(monkeypatch, rec)
         R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, 'offscreen')
-        assert 'OPENGLCONTEXT_API' not in rec['env']
+        assert rec['env']['OPENGLCONTEXT_API'] == 'gl'  # the baselines' API, whatever the engine's default
         R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, 'offscreen', 'vulkan')
         assert rec['env']['OPENGLCONTEXT_API'] == 'vulkan' and rec['env']['OPENGLCONTEXT_BACKEND'] == 'vulkan'
 

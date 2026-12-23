@@ -968,9 +968,14 @@ reference image among the others is reported as ``UNBASELINED`` and does not fai
 The script suite under another API
 ----------------------------------
 
-``tests/test_all_scripts.py`` draws with the API ``OPENGLCONTEXT_API`` names.
-Where the variable is unset, a script that declares its API
-(:ref:`rendering-apis-declaring`) runs on it, and any other runs on the default.
+``tests/test_all_scripts.py`` draws with the API ``OPENGLCONTEXT_API`` names,
+and with ``gl``, the API of its reference images, where it names none. A script
+that declares other APIs only (:ref:`rendering-apis-declaring`) runs on those.
+``oglc-gltf-regression`` and ``oglc-x3d-regression`` name ``gl`` in the same way
+unless ``--api`` or ``--rays`` says otherwise. ``hidden_window`` and the
+``gl_context`` fixtures make GL contexts. A context a test builds itself takes
+the engine's default, so a test about GL says ``api='gl'`` or asks for the
+``desktop_gl`` fixture.
 Where the variable names an API, the suite skips the scripts that cannot run on
 it, as ``OpenGLContext.testing.scriptapi.script_api_reason`` reads them from
 their declarations and source:
@@ -1196,7 +1201,8 @@ A scene drawn in the test
 
 ``OpenGLContext.testing.scenes.scene_context(children, size=(96, 96))`` is a
 context drawing a scenegraph of ``children``, current for a ``with`` block
-and released when it ends. The context is the interactive context of the
+and released when it ends. It draws with desktop OpenGL unless
+``api``, ``OPENGLCONTEXT_API`` or the ``base`` class names another API. The context is the interactive context of the
 backend the run uses, or ``base`` where a project has its own. It is hidden,
 does not wait for the display's refresh, draws no frame-rate counter and pins
 image-based lighting to ``analytic``; ``environment`` sets further

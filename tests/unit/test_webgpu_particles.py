@@ -132,6 +132,20 @@ class TestASystemOutOfSight:
         assert fire.worldSphere(matrix)[1] >= 20.0
 
 
+def test_a_burst_far_from_an_emitter_that_has_drawn_nothing_is_drawn():
+    """A burst places particles by where it is, so it is seen where the node is off the screen."""
+    from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+    node = ParticleEmitter(rate=0.0, burst=0, burstOnStart=False, lifetime=10.0, speed=0.01, size=1.0, gravity=(0, 0, 0))
+    away = basenodes.Viewpoint(position=(30, 0, 9), fieldOfView=0.9)
+    with scene_context([away, node], size=SIZE, api='webgpu', ibl='off') as context:
+        empty = drawn_image(context).astype(int)
+        drawn_image(context)
+        node.burst_at((30.0, 0.0, 0.0), count=200)
+        found = drawn_image(context).astype(int)
+    assert int((np.abs(found - empty).max(axis=2) > 12).sum()) > 0
+
+
 class TestASpriteCarriedInTheNode:
     def test_a_data_uri_is_decoded_and_drawn(self):
         import base64

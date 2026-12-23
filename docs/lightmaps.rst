@@ -99,7 +99,8 @@ of its strength. The coding is in :mod:`OpenGLContext.passes.lightmapcoding`.
 
 The pass binds one texture for the lightmap channel: the direction image is laid beside the
 ambient one (:class:`~OpenGLContext.scenegraph.lightmap.LightmapAtlas`), so the lit program needs no
-sampler beyond the one it has. The decode is ``shaders/_lightmap_directional_inc.glsl``.
+sampler beyond the one it has. The decode is ``shaders/_lightmap_directional_inc.glsl`` in the GL
+pass and ``directional_lightmap`` in ``shaders/slang/_lit_maps.slang`` for Vulkan and WebGPU.
 
 .. _lightmap-cascade:
 
@@ -145,6 +146,7 @@ lightmaps.
    from OpenGLContext.passes.lightmapcapture import bake_lightmaps
 
    class Baker(Context):
+       api = 'gl'                            # baking draws with the OpenGL pass
        windowSystemName = 'offscreen'
        renderer = 'pbr'
        def OnInit(self):
@@ -346,5 +348,4 @@ Limits
   Moving or rotating it leaves the baked light where it was.
 - One dominant light per texel. A texel lit by two lamps from different sides holds their
   average direction, which is weak where the two oppose.
-- The WebGPU pass draws a surface with a directional lightmap without it.
 - Lightmap images have no mip maps, so a lightmap drawn much smaller than its texels aliases.

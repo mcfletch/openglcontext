@@ -22,6 +22,9 @@ from OpenGLContext.testing.scaling import check_scaling
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.testing.stillframe import check_still_frame, counting_gl
 
+# desktop GL is what this module reads and counts
+pytestmark = pytest.mark.usefixtures('desktop_gl')
+
 
 @pytest.fixture(autouse=True)
 def core():

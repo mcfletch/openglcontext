@@ -94,6 +94,8 @@ def run(name: str, profile: str, capture_dir: str, backend: str,
         frames: int, timeout: int) -> dict[str, Any]:
     """One script, one profile, one capture."""
     env = dict(os.environ)
+    # the profiles are desktop GL's, and GL is not the default API everywhere
+    env['OPENGLCONTEXT_API'] = 'gl'
     # The core arm names no profile at all, because core is what a context asks
     # for when nothing does -- and a script that declares
     # ``profile = 'compatibility'`` outranks the variable, so setting it would
