@@ -322,7 +322,7 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
         if (draw_linear) specular_texel_colour = srgb_to_linear(specular_texel_colour);
         float3 specular_material = mapping.specular.rgb * specular_texel_colour;
         LightWalk walk = walk_lights(input.clip.xy);
-        prepare_shadow_lookup();
+        prepare_shadow_lookup(input.clip.xy);
         float3 lit = float3(0.0);
         for (uint k = 0u; k < walk.count; k++) {
             uint i = walk_index(walk, k);
@@ -442,7 +442,7 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
     float3 specular_sum = float3(0.0);
     float3 sheen_sum = float3(0.0);
     LightWalk walk = walk_lights(input.clip.xy);
-    prepare_shadow_lookup();
+    prepare_shadow_lookup(input.clip.xy);
     uint count = GBUFFER_ONLY != 0u ? 0u : walk.count;
 #if RAY_SHADOWS
     SampledChoice sampled = no_choice();

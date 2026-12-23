@@ -122,7 +122,7 @@ class TestWhichLightsCast:
             (1, webgpushadow.KIND_DIRECTIONAL), (2, webgpushadow.KIND_SPOT)]
 
     def test_no_more_lights_cast_than_there_are_slots(self):
-        lights = [SPOT() for _ in range(6)]
+        lights = [SPOT() for _ in range(webgpushadow.MAX_SHADOW_LIGHTS + 2)]
         plan, _ = planned(floor_and_sphere(*lights))
         assert len(plan.slots) == webgpushadow.MAX_SHADOW_LIGHTS
 
@@ -186,21 +186,23 @@ class TestTheBlock:
         plan, view = planned(floor_and_sphere(basenodes.PointLight(location=(1.0, 4.0, 2.0))))
         (slot,) = plan.slots
         block = webgpushadow.pack_shadows(plan, view)
-        cubes = np.frombuffer(block, np.float32, 32, offset=len(block) - 128).reshape(8, 4)
+        most = webgpushadow.MAX_SHADOW_LIGHTS
+        cubes = np.frombuffer(block, np.float32, 12 * most, offset=len(block) - 48 * most).reshape(3 * most, 4)
         assert cubes[0].tolist() == pytest.approx([1.0, 4.0, 2.0, slot.near])
-        assert cubes[4].tolist() == pytest.approx([slot.far, *slot.bias])
-        assert not cubes[1:4].any() and not cubes[5:].any()
+        assert cubes[most].tolist() == pytest.approx([slot.far, *slot.bias])
+        assert not cubes[1:most].any() and not cubes[most + 1:2 * most].any() and not cubes[2 * most + 1:].any()
 
     def test_a_slot_that_is_a_cube_names_the_cube_where_a_map_names_its_first_layer(self):
         plan, view = planned(floor_and_sphere(SUN(), basenodes.PointLight(location=(1, 4, 1)), SPOT(),
                                               basenodes.PointLight(location=(-1, 4, 1))), cascades=2)
-        fades = np.frombuffer(webgpushadow.pack_shadows(plan, view), np.float32, 16, offset=16 + 16 * 4).reshape(4, 4)
+        offset = 16 + 16 * webgpushadow.MAX_SHADOW_LIGHTS
+        fades = np.frombuffer(webgpushadow.pack_shadows(plan, view), np.float32, 16, offset=offset).reshape(4, 4)
         assert fades[:, 2].tolist() == [0.0, 0.0, 2.0, 1.0], 'the sun: layer 0; the cubes 0 and 1; the spot: layer 2'
 
     def test_a_layers_matrix_takes_an_eye_position_to_the_lights_clip_space(self):
         plan, view = planned(floor_and_sphere(SPOT()))
         block = webgpushadow.pack_shadows(plan, view)
-        offset = 16 + 16 * 4 * 3
+        offset = 16 + 16 * webgpushadow.MAX_SHADOW_LIGHTS * 3
         wgsl = np.frombuffer(block, np.float32, 16, offset=offset).reshape(4, 4).T   # WGSL reads memory by columns
         layer = plan.layers[0]
         world = np.array([0.5, 0.0, 0.25, 1.0])
@@ -456,15 +458,16 @@ class TestWhichLightsReachTheView:
 
         view = self.view()
         planes = self.planes_of(view)
-        children = floor_and_sphere(lamp(500), lamp(-500), lamp(0), lamp(1), lamp(-1))
+        slots = webgpushadow.MAX_SHADOW_LIGHTS
+        children = floor_and_sphere(lamp(500), lamp(-500), *(lamp(0.25 * at - 1.0) for at in range(slots)))
         walked = webgpuscene.walk(children)
         lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), view)) for node, path in walked.lights]
         casters = webgpushadow.caster_records(walked.shapes, Mode())
         projection = np.asarray(shadowmath.perspective_matrix(0.8, 1.0, 0.1, 100.0), dtype='d')
         plan = webgpushadow.plan_shadows(lamps, casters, view, projection, view_planes=planes)
-        assert [slot.light_index for slot in plan.slots] == [2, 3, 4]
+        assert [slot.light_index for slot in plan.slots] == list(range(2, slots + 2))
         unculled = webgpushadow.plan_shadows(lamps, casters, view, projection)
-        assert [slot.light_index for slot in unculled.slots] == [0, 1, 2, 3]
+        assert [slot.light_index for slot in unculled.slots] == list(range(slots))
 
 
 class TestLayerFrames:

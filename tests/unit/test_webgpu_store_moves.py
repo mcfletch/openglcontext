@@ -217,7 +217,7 @@ def test_the_lights_of_a_moved_shape_are_where_it_went_and_those_of_the_others_a
     assert len(store.emitters(1.0)) == 2
     made = []
     original = webgpustore.StaticStore._emitters_of
-    monkeypatch.setattr(webgpustore.StaticStore, '_emitters_of', lambda self, chosen, threshold: made.append(len(chosen)) or original(self, chosen, threshold))
+    monkeypatch.setattr(webgpustore.StaticStore, '_emitters_of', lambda self, chosen, *given: made.append(len(chosen)) or original(self, chosen, *given))
     store.move([entries[1]], [place(20.0)])
     lights = store.emitters(1.0)
     assert len(lights) == 2 and sorted(float(each) for each in lights.position[:, 0]) == pytest.approx([4.0, 20.0])

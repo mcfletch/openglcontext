@@ -129,10 +129,11 @@ class TestTheMapsOfALight:
         plan = plan_of(walked_lights, [box((0.0, 0.0, 0.0))])
         assert [slot.light_index for slot in plan.slots] == [1, 2]
 
-    def test_without_the_casters_the_first_four_lights_have_the_slots(self):
-        lights = [lamp(0.0, 3.0, 400.0), lamp(1.0), lamp(-1.0), lamp(2.0), lamp(-2.0)]
-        assert [slot.light_index for slot in plan_of(lights, [box((0, 0, 0))], needed=False).slots] == [0, 1, 2, 3]
-        assert [slot.light_index for slot in plan_of(lights, [box((0, 0, 0))]).slots] == [1, 2, 3, 4]
+    def test_without_the_casters_the_first_lights_have_the_slots(self):
+        slots = webgpushadow.MAX_SHADOW_LIGHTS
+        lights = [lamp(0.0, 3.0, 400.0), *(lamp(0.25 * at - 1.0) for at in range(slots))]
+        assert [slot.light_index for slot in plan_of(lights, [box((0, 0, 0))], needed=False).slots] == list(range(slots))
+        assert [slot.light_index for slot in plan_of(lights, [box((0, 0, 0))]).slots] == list(range(1, slots + 1))
 
     def test_a_spot_light_whose_cone_holds_no_caster_takes_no_slot(self):
         up = basenodes.SpotLight(location=(0, 5, 0), direction=(0, 1, 0), cutOffAngle=0.5, beamWidth=0.3, intensity=1.0)
