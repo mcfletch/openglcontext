@@ -108,6 +108,17 @@ class TestALevelOfDifferentParts:
         capped = [skin for skin in model.mixer.skins if far in skin.meshes]
         assert [model.scene.node_names[int(skin.mesh_node)] for skin in capped] == ['Cap']
 
+    @pytest.mark.parametrize('suffix', ['_lod1', '.LOD2', '-lod1'])
+    def test_a_level_number_at_the_end_of_a_name_is_not_part_of_it(self, suffix):
+        model = _model(_with_parts(8, ('Bar', 'Cap')))
+
+        assert model.add_level(None, 20.0, document=_with_parts(3, ('Cap' + suffix,))) is True
+
+        (node,) = _lods(model.group)
+        (far,) = _skinned_under(node.level[1])
+        capped = [skin for skin in model.mixer.skins if far in skin.meshes]
+        assert [model.scene.node_names[int(skin.mesh_node)] for skin in capped] == ['Cap']
+
     def test_a_part_the_figure_has_no_place_for_refuses_the_level(self):
         model = _model(_with_parts(8, ('Bar', 'Cap')))
 
