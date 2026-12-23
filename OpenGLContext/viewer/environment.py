@@ -99,11 +99,16 @@ def count_backgrounds(node: Any) -> int:
 
 
 def sky_background() -> Background:
-    """A bright, clear Mediterranean afternoon: a strong blue zenith fading to a
-    pale hazy horizon, over sunlit stone."""
+    """A clear afternoon: a pale blue zenith fading to a hazy horizon, over
+    sunlit stone.
+
+    The colours light the scene as well as filling the backdrop, decoded from
+    sRGB to linear light. Averaged over the dome they give an upward surface
+    about twice as much blue as red, so ground in shade reads mildly blue.
+    """
     return Background(
-        skyColor=[(0.28, 0.50, 0.82), (0.45, 0.66, 0.90),
-                  (0.72, 0.84, 0.96), (0.88, 0.93, 0.98)],
+        skyColor=[(0.55, 0.66, 0.82), (0.64, 0.74, 0.87),
+                  (0.78, 0.85, 0.93), (0.88, 0.93, 0.98)],
         skyAngle=[1.05, 1.40, 1.5708],
         groundColor=[(0.62, 0.58, 0.50), (0.74, 0.70, 0.60)],
         groundAngle=[1.5708],
