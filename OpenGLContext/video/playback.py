@@ -46,6 +46,10 @@ NO_PACKAGE = ('MovieTexture reads movies through pyopengl-video, which is not '
               'installed (pip install OpenGLContext[video]); movies are drawn untextured')
 
 
+#: What a movie with a package that fails to import says.
+UNIMPORTABLE = 'pyopengl-video will not import, so movies are drawn untextured: %s'
+
+
 def report_once(reason: str) -> bool:
     """Log `reason` as a warning unless it has been logged; whether it was logged now"""
     with _reportedLock:
@@ -92,8 +96,12 @@ def open_movie(url: Sequence[str], base: Optional[str] = None) -> Optional[tuple
     """
     try:
         movie_class = _movie_class(url, base)
-    except ImportError:
-        report_once(NO_PACKAGE)
+    except ModuleNotFoundError as err:
+        report_once(NO_PACKAGE if err.name == 'pyopengl_video'
+                    else UNIMPORTABLE % (err,))
+        return None
+    except ImportError as err:
+        report_once(UNIMPORTABLE % (err,))
         return None
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
     for entry in url:
