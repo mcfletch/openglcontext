@@ -65,6 +65,7 @@ from OpenGLContext.loaders.gltf.textures import (
 from OpenGLContext.scenegraph.movietexture import MovieTexture
 from OpenGLContext.scenegraph.gaussiansplats import GaussianSplats
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture, x3d_image
+from OpenGLContext.scenegraph.imagetexture import PILImage
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import (
     NO_ATTENUATION, ChannelMaterial, appearance_alpha, pbr_material, source_of,
@@ -128,28 +129,35 @@ class InstanceSet:
         return counts.pop()
 
 
+class _DecodedOnRead(PILImage):
+    """The ``image`` of an :class:`EncodedImage`: its bytes opened at the first read."""
+
+    def __get__(self, client: Any, cls: Any = None) -> Any:
+        if client is not None and self.name not in client.__dict__ and client.__dict__.get('data'):
+            from PIL import Image  # noqa: PLC0415 opened only when the image is asked for
+            # Put in place with no signal: the picture is what the node has held all along.
+            client.__dict__[self.name] = Image.open(io.BytesIO(client.data))
+        return super().__get__(client, cls)
+
+    fget = __get__
+
+
 class EncodedImage(ImageDataTexture):
     """A texture whose image stays encoded, embedded without going through PIL
 
     A source JPEG stays a JPEG, at its authored size: re-encoding a
     photographic map as PNG multiplies a tile's weight for no gain in what it
     looks like. It is an :class:`ImageDataTexture`, so it goes in a material's
-    texture field; the image is decoded the first time the texture is drawn.
+    texture field; the image is decoded the first time it is read.
     """
 
     PROTO = 'EncodedImage'
+    image = _DecodedOnRead(' image', 1, None)
 
     def __init__(self, data: bytes = b'', mime_type: str = 'image/png', **named: Any) -> None:
         super().__init__(**named)
         self.data = bytes(data)
         self.mime_type = mime_type
-
-    def cached(self, mode: Any = None) -> Any:
-        """The GL texture, decoding the image the first time it is drawn"""
-        if self.image is None and self.data:
-            from PIL import Image  # noqa: PLC0415 decoded only when drawn
-            self.image = Image.open(io.BytesIO(self.data))
-        return super().cached(mode)
 
     def x3dEquivalent(self) -> Any:
         """An X3D `ImageTexture` of the image as a `data:` URL in its own format
