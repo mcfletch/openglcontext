@@ -95,7 +95,7 @@ def _check():
 
     # Lit shaders across every shadow permutation the driver tiers select.
     for lit, vert in (('pbr.frag', 'pbr.vert'),
-                      ('vrml97_lighting.frag', 'vrml97_lighting.vert')):
+                      ('vertex_color.frag', 'vertex_color.vert')):
         vsrc = SP.preprocess_shader(vert)
         for cube in (False, True):
             for n in (1, 2, 3, 4):

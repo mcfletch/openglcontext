@@ -150,9 +150,9 @@ in ``gl_TexCoord[0]`` and ``gl_Color``, so a fragment shader that reads them
 needs a vertex shader that writes them: your own, or
 ``res://simpleshader_vert_txt`` above. The light and material built-ins were
 global GL state, so a shader that reads them needs the application to supply
-the light and material as uniforms. The engine's own lit shader
-(``OpenGLContext/shaders/vrml97_lighting.*``) is one example: it packs the
-lights into a ``uniform vec4 lights[]`` array.
+the light and material as uniforms. The engine's own programs are one example:
+``OpenGLContext/shaders/_lights_inc.glsl`` declares the lights as a uniform
+block of arrays.
 
 Going the other way
 ~~~~~~~~~~~~~~~~~~~
@@ -202,4 +202,4 @@ Two files in ``OpenGLContext/resources/`` remain at GLSL 1.20:
 ``legacy_lighting.vert.txt`` and ``lights.vert.txt``. They reimplement the
 fixed-function lighting model using ``gl_LightSource`` and
 ``gl_FrontMaterial``, which exist only in the compatibility profile. The
-engine does not load them; its lit shader is ``vrml97_lighting.*``.
+engine does not load them; its lit shader is ``pbr.*``.

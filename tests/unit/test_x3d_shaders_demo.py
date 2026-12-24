@@ -35,12 +35,10 @@ def test_the_document_and_its_files_are_written(directory):
         assert os.path.exists(os.path.join(directory, name))
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_every_shader_is_selected_and_valid(directory, renderer):
+def test_every_shader_is_selected_and_valid(directory):
     showcase = x3d_shaders_demo.Showcase(directory)
     background.wait_for_idle(20.0)
-    with scene_context(showcase.scene, size=(240, 160),
-                       environment={'OPENGLCONTEXT_RENDERER': renderer}) as context:
+    with scene_context(showcase.scene, size=(240, 160)) as context:
         drawn_image(context)
         background.wait_for_idle(20.0)
         image = drawn_image(context)

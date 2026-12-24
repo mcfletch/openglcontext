@@ -268,7 +268,6 @@ LABELS: dict[str, tuple[str, ...]] = {
     'vertexLighting': ('Every pixel', 'Cutouts at the vertices', 'Everything at the vertices'),
     'shadowReads': ('Automatic', 'Where a light reaches', 'Every slot first'),
     'debugView': DEBUG_VIEW_LABELS,
-    'renderer': ('Physically Based','VRML97'),
     'lighting': ('By the scene', 'X3D', 'Engine'),
 }
 

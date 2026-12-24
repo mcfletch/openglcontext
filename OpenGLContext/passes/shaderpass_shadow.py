@@ -1,11 +1,11 @@
-"""Shadow-uniform subsystem for :class:`VRML97ShaderProgram`.
+"""Shadow-uniform subsystem for :class:`SceneShaderProgram`.
 
 Packs the shadow sampler-unit layout, the per-slot spot/CSM/point bind calls, and
 the global shadow parameters. Everything here targets ``self._shadow_prog``
 (retargetable onto the vertex-colour program) and leans on the uniform-cache
 substrate (``_set_uniform*`` / ``_get_location``) on the composing class.
 
-Mixed into ``VRML97ShaderProgram`` as a base, so ``self`` is the whole program
+Mixed into ``SceneShaderProgram`` as a base, so ``self`` is the whole program
 object. The class ``__init__`` owns the mutable shadow state
 (``_shadow_program``, ``_shadow_samplers_program``, ``shadow_cube_array``, the
 per-driver instance ``MAX_SHADOW_LIGHTS``) that these methods read.

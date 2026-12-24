@@ -7,13 +7,13 @@ from OpenGLContext.scenegraph.basenodes import (
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 
 
-def inside(geometry, renderer, environment=None):
+def inside(geometry, environment=None):
     """The centre pixel's green, seen from within `geometry`"""
     shape = Shape(geometry=geometry,
                   appearance=Appearance(material=Material(diffuseColor=(0, 0, 0),
                                                           emissiveColor=(0, 1, 0))))
     with scene_context([Viewpoint(position=(0, 0, 0)), Group(children=[shape])],
-                       renderer=renderer, environment=environment or {}) as context:
+                       environment=environment or {}) as context:
         drawn_image(context)
         return int(drawn_image(context)[48, 48, 1])
 
@@ -27,17 +27,16 @@ PRIMITIVES = [
 
 
 @pytest.mark.parametrize('make', PRIMITIVES)
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_a_primitive_that_is_not_solid_is_seen_from_inside(make, renderer):
-    assert inside(make(False), renderer) > 200
-    assert inside(make(True), renderer) < 40
+def test_a_primitive_that_is_not_solid_is_seen_from_inside(make):
+    assert inside(make(False)) > 200
+    assert inside(make(True)) < 40
 
 
 @pytest.mark.parametrize('make', PRIMITIVES)
 def test_the_compatibility_profile_draws_the_inside_too(make):
     environment = {'OPENGLCONTEXT_PROFILE': 'compatibility'}
-    assert inside(make(False), 'vrml97', environment) > 200
-    assert inside(make(True), 'vrml97', environment) < 40
+    assert inside(make(False), environment) > 200
+    assert inside(make(True), environment) < 40
 
 
 @pytest.mark.parametrize('make', PRIMITIVES)

@@ -30,12 +30,15 @@ import os, sys
 SCALE = float(sys.argv[1])
 PROFILE = sys.argv[2]
 os.environ['OPENGLCONTEXT_PROFILE'] = PROFILE
+# The pixel is read back with glReadPixels.
+os.environ['OPENGLCONTEXT_API'] = 'gl'
 os.environ['OPENGLCONTEXT_BACKEND'] = 'glfw'
 os.environ['OPENGLCONTEXT_DISABLE_FPS_DISPLAY'] = '1'
 os.environ['OPENGLCONTEXT_SHADOWS'] = '0'
-# The two profiles are compared in the VRML97 lighting model, which the
+# The two profiles are compared under X3D's lighting equation, which the
 # fixed-function pipeline is the other half of.
-os.environ['OPENGLCONTEXT_RENDERER'] = 'vrml97'
+os.environ['OPENGLCONTEXT_LIGHTING'] = 'x3d'
+os.environ['OPENGLCONTEXT_TONE_MAPPING'] = 'none'
 STATE = {'gl_ok': False, 'lum': -1.0}
 try:
     import glfw

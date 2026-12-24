@@ -48,12 +48,6 @@ def pick_context(monkeypatch):
 
     monkeypatch.setattr(selection.SelectionMixin, 'use_mrt_selection', False)
 
-    # renderer_is_pbr() caches the OPENGLCONTEXT_RENDERER verdict process-wide on
-    # first read. These tests run under the plain core pass (no pbr env), so clear
-    # the cache here and again at teardown: otherwise a stale verdict leaks either
-    # into or out of this fixture and flips another test's pass class.
-    pbrpass.reset_renderer_cache()
-
     windows = []
     contexts = []
 
@@ -99,7 +93,6 @@ def pick_context(monkeypatch):
     gc.collect()
     release_current()
     gc.collect()
-    pbrpass.reset_renderer_cache()
 
 
 def _box_target(size=(4, 4, 4), color=(0.2, 0.8, 0.3)):

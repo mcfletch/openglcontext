@@ -174,8 +174,7 @@ def test_colliders_and_mirrors_read_geo_coordinates_in_the_scene():
     assert _geometry_points(geometry)[0][1][1] == pytest.approx(111.32, abs=0.01)
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_geo_coordinate_geometry_draws_where_it_is(gl_context, renderer):
+def test_geo_coordinate_geometry_draws_where_it_is(gl_context):
     """A two-metre square on the equator, seen from five metres above"""
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
     scene = read('<NavigationInfo headlight="false"/>'
@@ -185,7 +184,7 @@ def test_geo_coordinate_geometry_draws_where_it_is(gl_context, renderer):
                  'point="-0.00001 -0.00001 0 -0.00001 0.00001 0 0.00001 0.00001 0 '
                  '0.00001 -0.00001 0"><GeoOrigin containerField="geoOrigin" geoCoords="0 0 0" '
                  'rotateYUp="true"/></GeoCoordinate></IndexedFaceSet></Shape>')
-    with scene_context(scene, size=(48, 48), renderer=renderer) as context:
+    with scene_context(scene, size=(48, 48)) as context:
         drawn_image(context)
         image = drawn_image(context).astype(int)
     assert image[24, 24, 0] > 200
@@ -217,15 +216,14 @@ def test_a_geo_elevation_grid_follows_its_fields_and_origin():
          ('rotateYUp', lambda: setattr(origin, 'rotateYUp', False))])
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_a_geo_elevation_grid_faces_up(gl_context, renderer):
+def test_a_geo_elevation_grid_faces_up(gl_context):
     """Solid, seen from above, a flat grid on the equator is drawn"""
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
     scene = read('<NavigationInfo headlight="false"/>'
                  '<Viewpoint position="0 5 0" orientation="1 0 0 -1.5707963"/>'
                  '<Shape><Appearance><Material diffuseColor="0 0 0" emissiveColor="1 0 0"/>'
                  '</Appearance>%s</Shape>' % (GEO_GRID % 0))
-    with scene_context(scene, size=(48, 48), renderer=renderer) as context:
+    with scene_context(scene, size=(48, 48)) as context:
         drawn_image(context)
         image = drawn_image(context).astype(int)
     assert image[24, 24, 0] > 200

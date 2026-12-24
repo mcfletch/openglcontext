@@ -1,62 +1,69 @@
-"""The generic render-pass dispatcher hard-depended on the
-experimental PBR module -- an unconditional `from ...pbrpass import ...` inside the
-core-profile branch. Any import-time fault in the PBR chain then broke plain core
-rendering for every user, PBR or not. The selection is now guarded and degrades to
-the base core FlatPass.
-"""
-import sys
-import types
+"""The core profile has one renderer, PBR; ``renderer='vrml97'`` is accepted and reported."""
+import logging
 
 import pytest
 
-from OpenGLContext.passes import renderpass, pbrpass
-from OpenGLContext.passes.flatcore import FlatPass
+from OpenGLContext import context as context_module
+from OpenGLContext.renderapi import contexts as renderapi_contexts
 
 
-class TestCorePassClassSelection:
-    def setup_method(self):
-        pbrpass._renderer_is_pbr_cache = None
-
-    def teardown_method(self):
-        pbrpass._renderer_is_pbr_cache = None
-
-    def test_plain_core_when_vrml97_selected(self, monkeypatch):
-        monkeypatch.setenv('OPENGLCONTEXT_RENDERER', 'vrml97')
-        assert renderpass._core_flatpass_class() is FlatPass
-
-    def test_pbr_pass_when_nothing_selected(self, monkeypatch):
-        monkeypatch.delenv('OPENGLCONTEXT_RENDERER', raising=False)
-        assert renderpass._core_flatpass_class() is pbrpass.PBRPass
-
-    def test_context_class_outranks_its_definition(self):
-        # A definition's renderer field always holds a value, so the class
-        # attribute has to be read first for a class to ask for VRML97.
-        context = types.SimpleNamespace(
-            renderer='vrml97',
-            contextDefinition=types.SimpleNamespace(renderer='pbr'),
-        )
-        assert renderpass._core_flatpass_class(context) is FlatPass
-
-    def test_definition_renderer_used_when_class_names_none(self):
-        context = types.SimpleNamespace(
-            renderer=None,
-            contextDefinition=types.SimpleNamespace(renderer='vrml97'),
-        )
-        assert renderpass._core_flatpass_class(context) is FlatPass
-
-    def test_pbr_pass_when_selected(self, monkeypatch):
-        monkeypatch.setenv('OPENGLCONTEXT_RENDERER', 'pbr')
-        assert renderpass._core_flatpass_class() is pbrpass.PBRPass
-
-    def test_falls_back_when_pbr_import_broken(self, monkeypatch):
-        # Simulate an import-time fault in the PBR chain: a stand-in module with no
-        # renderer_is_pbr makes `from pbrpass import renderer_is_pbr` raise.
-        broken = types.ModuleType('OpenGLContext.passes.pbrpass')
-        monkeypatch.setitem(sys.modules, 'OpenGLContext.passes.pbrpass', broken)
-        monkeypatch.setenv('OPENGLCONTEXT_RENDERER', 'pbr')
-        # Must not raise, and must degrade to the base core pass.
-        assert renderpass._core_flatpass_class() is FlatPass
+class Plain(context_module.Context):
+    pass
 
 
-if __name__ == '__main__':
-    raise SystemExit(pytest.main([__file__, '-v']))
+class AsksForVRML97(context_module.Context):
+    renderer = 'vrml97'
+    supportedAPIs = ('gl', 'gles')
+
+
+@pytest.fixture(autouse=True)
+def report_again():
+    renderapi_contexts.forget_reports()
+    yield
+    renderapi_contexts.forget_reports()
+
+
+def reported(caplog):
+    return [record.getMessage() for record in caplog.records
+            if record.levelno == logging.WARNING and 'vrml97' in record.getMessage()]
+
+
+@pytest.mark.parametrize('build', [
+    lambda: AsksForVRML97.resolveDefinition(),
+    lambda: Plain.resolveDefinition(renderer='vrml97'),
+], ids=['class', 'definition'])
+def test_asking_for_the_vrml97_renderer_is_reported_once(caplog, build):
+    with caplog.at_level(logging.WARNING):
+        build()
+        build()
+    (message,) = reported(caplog)
+    assert 'PBR' in message and "lighting='x3d'" in message
+
+
+def test_the_environment_asking_for_it_is_reported(caplog, monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_RENDERER', 'vrml97')
+    with caplog.at_level(logging.WARNING):
+        Plain.resolveDefinition()
+    assert reported(caplog)
+
+
+def test_pbr_is_not_reported(caplog, monkeypatch):
+    monkeypatch.delenv('OPENGLCONTEXT_RENDERER', raising=False)
+    with caplog.at_level(logging.WARNING):
+        Plain.resolveDefinition()
+    assert not reported(caplog)
+
+
+@pytest.mark.parametrize('asked', [{'renderer': 'vrml97'}, {'renderer': 'pbr'}, {}])
+def test_every_core_context_draws_with_the_pbr_pass(gl_context, asked):
+    from OpenGLContext.passes import renderpass  # noqa: PLC0415 kept with its use
+    from OpenGLContext.passes.pbrpass import PBRPass  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+
+    with scene_context([], size=(16, 16), **asked) as context:
+        drawn_image(context)
+        context.setCurrent()
+        try:
+            assert type(renderpass.current_pass()) is PBRPass
+        finally:
+            context.unsetCurrent()

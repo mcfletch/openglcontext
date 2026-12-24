@@ -10,7 +10,7 @@ from vrml.x3d import nodes as x3d
 
 from OpenGLContext.passes import renderpass
 from OpenGLContext.passes._flat import FlatPass
-from OpenGLContext.passes.shaderpass import VRML97ShaderProgram
+from OpenGLContext.passes.shaderpass import SceneShaderProgram
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -88,7 +88,7 @@ def test_a_clip_plane_enabled_after_quiet_frames_clips_the_next_one(core):
 
 def test_an_unchanged_int_or_float_uniform_is_answered_from_the_uniform_cache(core, monkeypatch):
     asked = []
-    real = VRML97ShaderProgram._uniform_unchanged
+    real = SceneShaderProgram._uniform_unchanged
 
     def counting(self, program, name, value):
         asked.append(name)
@@ -100,7 +100,7 @@ def test_an_unchanged_int_or_float_uniform_is_answered_from_the_uniform_cache(co
         shader.use(lit=True)
         shader._set_uniform1i('unlit', 1)
         shader._set_uniform1f('shininess', 0.5)
-        monkeypatch.setattr(VRML97ShaderProgram, '_uniform_unchanged', counting)
+        monkeypatch.setattr(SceneShaderProgram, '_uniform_unchanged', counting)
         shader._set_uniform1i('unlit', 1)
         shader._set_uniform1f('shininess', 0.5)
         assert not asked

@@ -6,11 +6,12 @@ context by driving the failure-handling paths directly.
 """
 import pytest
 
-from OpenGLContext.passes.shaderpass import VRML97ShaderProgram
+from OpenGLContext.passes.pbrpass import PBRShaderProgram
+from OpenGLContext.passes.shaderpass import SceneShaderProgram
 
 
 def _prog():
-    return VRML97ShaderProgram()
+    return PBRShaderProgram()
 
 
 class TestPartialCompileHandling:

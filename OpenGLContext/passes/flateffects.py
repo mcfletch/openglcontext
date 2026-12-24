@@ -253,8 +253,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
 
         ``prepared`` is this frame's :meth:`iblPrepare`, asked for here where
         it is not given. Binds the probe textures and the camera's eye-to-world
-        transform, and sets ``iblMode``. The VRML97 program is given the
-        camera's transform alone: its cube map textures are world-oriented.
+        transform, and sets ``iblMode``.
         Returns the effective mode string.
         """
         shader = self.shader_program

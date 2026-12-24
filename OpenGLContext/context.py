@@ -381,11 +381,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
     #: them, and the first is taken where the choice is outside them.  Empty
     #: declares nothing; :attr:`api` outranks it.
     supportedAPIs: ClassVar[tuple[str, ...]] = ()
-    #: The core-profile renderer a subclass needs: ``'pbr'`` draws this
-    #: context with the metallic/roughness pass whatever
-    #: ``OPENGLCONTEXT_RENDERER`` says, so a tool that needs it (a bake) asks
-    #: for it without changing the process environment every later context
-    #: reads.  ``None`` leaves the choice to ``OPENGLCONTEXT_RENDERER``.
+    #: The core-profile renderer a subclass names.  PBR is the only one:
+    #: ``'vrml97'`` is accepted and reported, and draws with PBR.
     renderer: str | None = None
     #: The window system a subclass opens on, when it has one it needs:
     #: ``windowSystemName = 'egl'`` on a bake that must never open a window.
@@ -940,6 +937,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
                 definition, apis, named=_fieldIsSet(definition, 'api'), program=cls.__name__)
         renderapi_contexts.settle(
             definition, profile_named=_fieldIsSet(definition, 'profile'))
+        renderapi_contexts.report_renderer(cls.renderer, definition.renderer)
         return definition
 
     def setDefinition(

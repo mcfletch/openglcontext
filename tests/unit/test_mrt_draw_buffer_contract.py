@@ -34,8 +34,8 @@ _OUT_RE = re.compile(r'layout\s*\(\s*location\s*=\s*(\d+)\s*\)\s*out\s+vec\d+\s+
 
 # Main-scene shaders that participate in MRT picking: colour + object id.
 MRT_SCENE_SHADERS = [
-    'vrml97_lighting.frag', 'vrml97_point.frag', 'vrml97_unlit.frag',
-    'vrml97_background.frag', 'vrml97_vertex_color.frag', 'vrml97_line.frag',
+    'point.frag', 'unlit.frag',
+    'background.frag', 'vertex_color.frag', 'line.frag',
     'pbr.frag',
 ]
 # Offscreen bake passes: single-attachment targets, must stay single-output.

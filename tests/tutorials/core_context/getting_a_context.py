@@ -81,7 +81,6 @@ if __name__ == "__main__":
     GUI library's native mainloop system.'''
     TestContext.ContextMainLoop(definition={
         'profile':'core', # use modern OpenGL backend
-        # 'renderer': 'pbr', # use vrml97 to use the older, less nice looking renderer
         'size':[1280,720], # arbitrary size for the window
         'title':'Hello 3D World',
     })

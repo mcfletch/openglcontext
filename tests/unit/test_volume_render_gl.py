@@ -228,13 +228,6 @@ def test_the_bloom_composite_shows_the_same_colour():
     assert centre(bloomed) == pytest.approx(centre(plain), abs=8)
 
 
-@pytest.mark.usefixtures('core')
-def test_the_vrml97_renderer_draws_volumes_too():
-    image = drawn([VolumeData(dimensions=(4, 4, 4), voxels=uniform(255))],
-                  environment={'OPENGLCONTEXT_RENDERER': 'flat'})
-    assert centre(image) == pytest.approx((255, 255, 255), abs=2)
-
-
 def test_the_compatibility_profile_draws_volumes_with_the_same_program():
     refused = profile_unavailable('compatibility')
     if refused:

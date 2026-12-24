@@ -473,8 +473,8 @@ class TestTheBackendsAgree:
 
 class TestTheFramesBackend:
     def test_a_programs_frame_holds_the_backend_its_geometry_draws_through(self, target):
-        from OpenGLContext.passes.shaderpass import VRML97ShaderProgram
-        program = VRML97ShaderProgram()
+        from OpenGLContext.passes.pbrpass import PBRShaderProgram
+        program = PBRShaderProgram()
         assert program.draw_backend is None
         program.begin_frame()
         assert program.draw_backend is target
@@ -482,8 +482,8 @@ class TestTheFramesBackend:
     def test_a_shared_multi_view_draw_goes_through_the_frames_backend(self, target):
         """The geometry's draw is made once for every view, as an instanced draw, by the backend the program holds"""
         from OpenGLContext.multiview import strategy
-        from OpenGLContext.passes.shaderpass import VRML97ShaderProgram
-        program = VRML97ShaderProgram()
+        from OpenGLContext.passes.pbrpass import PBRShaderProgram
+        program = PBRShaderProgram()
         program.begin_frame()
         mode = type('Mode', (), {'shader_program': program, 'viewCopies': 2})()
         vertex_array(target, corner('lower left'))

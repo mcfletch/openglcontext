@@ -8,9 +8,6 @@ from vrml.x3d import nodes as x3d
 
 from OpenGLContext.passes.generatedtextures import GeneratedSchedule
 
-RENDERERS = ['pbr', 'vrml97']
-
-
 class Node:
     def __init__(self, update='NONE'):
         self.update = update
@@ -59,16 +56,15 @@ def test_each_shape_asking_is_kept_once():
     assert schedule.take() == [(node, [first, second])]
 
 
-def drawn(body, renderer, frames=3, size=32, edit=None):
-    """`body` drawn by `renderer`, or by the fixed-function pipeline for 'compatibility'"""
+def drawn(body, frames=3, size=32, edit=None, profile='core'):
+    """`body` drawn by the PBR pass, or by the fixed-function pipeline for 'compatibility'"""
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
     scene = Loader.loads(b'<X3D version="4.0"><Scene><Background skyColor="0 0 0"/>'
                          b'<Viewpoint position="0 0 2.4"/>' + body + b'</Scene></X3D>',
                          'scene.x3d')
-    named = ({'environment': {'OPENGLCONTEXT_PROFILE': 'compatibility'}}
-             if renderer == 'compatibility' else {'renderer': renderer})
-    with scene_context(scene, size=(size, size), **named) as context:
+    environment = {'OPENGLCONTEXT_PROFILE': profile}
+    with scene_context(scene, size=(size, size), environment=environment) as context:
         for _frame in range(frames):
             context.OnDraw(force=1)
         image = drawn_image(context).astype(int)
@@ -106,28 +102,25 @@ def mirror(update=b'ALWAYS'):
             % update + SQUARE + b'</Shape>')
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_generated_cube_map_reflects_the_scene_around_the_shape(gl_context, renderer):
+def test_a_generated_cube_map_reflects_the_scene_around_the_shape(gl_context):
     # The wall behind the camera is what the square reflects toward it.
-    found = centre(drawn(mirror() + wall(b'0 1 0', b'6'), renderer))
+    found = centre(drawn(mirror() + wall(b'0 1 0', b'6')))
     assert close(found, (0, 255, 0)), found
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_generated_cube_map_left_at_none_keeps_its_first_drawing(gl_context, renderer):
+def test_a_generated_cube_map_left_at_none_keeps_its_first_drawing(gl_context):
     def recolour(scene):
         scene.getDEF('Wall').emissiveColor = (1, 0, 0)
-    before, after = drawn(mirror(b'NONE') + wall(b'0 1 0', b'6'), renderer, edit=recolour)
+    before, after = drawn(mirror(b'NONE') + wall(b'0 1 0', b'6'), edit=recolour)
     assert close(centre(before), (0, 255, 0)), centre(before)
     assert close(centre(after), (0, 255, 0)), centre(after)
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_generated_cube_map_set_to_next_frame_only_draws_again(gl_context, renderer):
+def test_a_generated_cube_map_set_to_next_frame_only_draws_again(gl_context):
     def recolour(scene):
         scene.getDEF('Wall').emissiveColor = (1, 0, 0)
         scene.getDEF('Cube').update = 'NEXT_FRAME_ONLY'
-    before, after = drawn(mirror(b'NONE') + wall(b'0 1 0', b'6'), renderer, edit=recolour)
+    before, after = drawn(mirror(b'NONE') + wall(b'0 1 0', b'6'), edit=recolour)
     assert close(centre(after), (255, 0, 0)), centre(after)
 
 
@@ -137,42 +130,37 @@ def picture(fields=b'', children=b''):
             b'</Appearance>' % (fields, children) + SQUARE + b'</Shape>')
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_rendered_texture_shows_its_viewpoints_view(gl_context, renderer):
+def test_a_rendered_texture_shows_its_viewpoints_view(gl_context):
     # Looking along +Z from the origin's far side at the blue wall behind the
     # camera, whatever the main camera sees.
     body = (picture(children=b'<Viewpoint containerField="viewpoint" position="0 0 1" '
                              b'orientation="0 1 0 3.14159"/>')
             + wall(b'0 0 1', b'6') + wall(b'1 0 0', b'-6', b'Back'))
-    found = centre(drawn(body, renderer))
+    found = centre(drawn(body))
     assert close(found, (0, 0, 255)), found
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_rendered_texture_draws_its_own_scene(gl_context, renderer):
+def test_a_rendered_texture_draws_its_own_scene(gl_context):
     scene = (b'<Group containerField="scene"><Transform translation="0 0 -3"><Shape>'
              b'<Appearance><UnlitMaterial emissiveColor="1 1 0"/></Appearance>'
              b'<Box size="40 40 0.1"/></Shape></Transform></Group>')
-    found = centre(drawn(picture(children=scene) + wall(b'1 0 0', b'-6'), renderer))
+    found = centre(drawn(picture(children=scene) + wall(b'1 0 0', b'-6')))
     assert close(found, (255, 255, 0)), found
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_rendered_texture_draws_its_own_background(gl_context, renderer):
+def test_a_rendered_texture_draws_its_own_background(gl_context):
     background = b'<Background containerField="background" skyColor="0 0 1"/>'
-    found = centre(drawn(picture(children=background), renderer))
+    found = centre(drawn(picture(children=background)))
     assert close(found, (0, 0, 255)), found
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_depth_map_is_the_depth_drawn_in_grey(gl_context, renderer):
+def test_a_depth_map_is_the_depth_drawn_in_grey(gl_context):
     # A wall half a metre in front of a viewpoint behind the square, whose
     # near plane is at 0.3: 0.4 of the depth buffer's range. Nothing is 1.
     viewpoint = (b'<Viewpoint containerField="viewpoint" position="0 0 -3" '
                  b'orientation="0 1 0 3.14159"/>')
-    near = centre(drawn(picture(b'depthMap="true"', viewpoint) + wall(b'1 0 0', b'-2.45'),
-                        renderer))
-    empty = centre(drawn(picture(b'depthMap="true"', viewpoint), renderer))
+    near = centre(drawn(picture(b'depthMap="true"', viewpoint) + wall(b'1 0 0', b'-2.45')))
+    empty = centre(drawn(picture(b'depthMap="true"', viewpoint)))
     assert near[0] == near[1] == near[2]
     assert 60 < near[0] < 200, near
     assert empty[0] > 250, empty
@@ -190,10 +178,10 @@ def test_the_compatibility_profile_draws_a_rendered_texture(gl_context_compat):
     body = (picture(children=b'<Viewpoint containerField="viewpoint" position="0 0 1" '
                              b'orientation="0 1 0 3.14159"/>')
             + wall(b'0 0 1', b'6') + wall(b'1 0 0', b'-6', b'Back'))
-    found = centre(drawn(body, 'compatibility'))
+    found = centre(drawn(body, profile='compatibility'))
     assert close(found, (0, 0, 255), tolerance=12), found
 
 
 def test_the_compatibility_profile_draws_a_generated_cube_map(gl_context_compat):
-    found = centre(drawn(mirror() + wall(b'0 1 0', b'6'), 'compatibility'))
+    found = centre(drawn(mirror() + wall(b'0 1 0', b'6'), profile='compatibility'))
     assert close(found, (0, 255, 0), tolerance=12), found

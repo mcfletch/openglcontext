@@ -30,25 +30,33 @@ on for you:
 
    oglc-view path/to/model.glb
 
-A core-profile context draws with the PBR renderer unless it asks for the
-VRML97 renderer, which shades with the legacy VRML97 lighting model. The
-environment chooses for every context in a process:
+Every core-profile context draws with the PBR renderer.
 
-.. code-block:: bash
+.. _pbr-vrml97-requests:
 
-   OPENGLCONTEXT_RENDERER=vrml97 python your_script.py
+``renderer = 'vrml97'``
+~~~~~~~~~~~~~~~~~~~~~~~
 
-``pbr`` and ``vrml97`` are the two values. A context class chooses for itself,
-which leaves the environment of the process, and so every other context in it,
-as it was:
+``renderer='vrml97'``, on a context class, a ``ContextDefinition`` or in
+``OPENGLCONTEXT_RENDERER``, is accepted and logs a warning that the scene is
+drawn with PBR. A definition that names it, or an environment that does, takes
+the ``gl`` API where no API is named (:doc:`rendering-apis`).
+
+A scene built in code is lit by the engine's rules: a ``Material`` is converted
+to metallic/roughness factors and the frame is tone mapped. For X3D's Phong
+lighting with colours written as computed, name both. X3D's rules add the
+headlight to a scene that binds no ``NavigationInfo``, so a scene with lights of
+its own also names ``headlight='off'``:
 
 .. code-block:: python
 
-   class MyContext(BaseContext):
-       renderer = 'vrml97'
+   from OpenGLContext.contextdefinition import ContextDefinition
 
-A ``ContextDefinition`` carries the choice as its ``renderer`` field, whose
-default is the environment's value. The class attribute outranks the field.
+   class MyContext(BaseContext):
+       contextDefinition = ContextDefinition(
+           lighting='x3d', toneMapping='none', headlight='off')
+
+A document is lit by X3D's rules, without a tone curve, by default.
 
 A ``Material`` read from a VRML97 or X3D document is drawn by X3D's Phong
 equation (ISO/IEC 19775-1, 17.2.2.5): the emissive colour, plus for each light
@@ -400,7 +408,7 @@ changes; a document's are drawn by X3D's Phong equation (above).
 A VRML97 ``Appearance`` keeps its maps beside the material rather than in it,
 and the PBR renderer reads them from there: the appearance's ``texture``
 (``ImageTexture`` or ``PixelTexture``) is the base colour map, multiplying the
-``Material``'s ``diffuseColor`` as it does under the VRML97 renderer, and its
+``Material``'s ``diffuseColor`` and its
 ``textureTransform`` is that map's UV transform.
 ``physicalmaterial.pbr_material(appearance)`` returns the material the renderer
 draws an appearance with: a ``PhysicalMaterial`` or ``UnlitMaterial`` as
@@ -771,8 +779,7 @@ In a document, the exposure and the curve apply to every colour drawn: a
 ``PhysicalMaterial``, a ``Material``, an unlit appearance, lines, points and
 the ``Background``. In any other scene they apply to the lit materials, the
 HDR sky, terrain and vegetation; a colour given as displayed (an unlit glTF
-material, a line) is written as it is. The VRML97 renderer applies none of
-the three. With bloom on, the composite applies the curve and the encoding to
+material, a line) is written as it is. With bloom on, the composite applies the curve and the encoding to
 the whole frame, and a colour given as displayed is written as the linear
 light the composite turns into that colour.
 
@@ -833,8 +840,7 @@ the emissive colour as well as the diffuse colour. Both light each fragment;
 neither interpolates colours from the vertices. A texture projector casts
 onto the diffuse colour under either. ``point`` and ``wireframe`` set the
 polygon mode for the scene's geometry, after the background is drawn; lines
-and points are drawn as they are. The VRML97 renderer reads ``point`` and
-``wireframe`` only.
+and points are drawn as they are.
 
 .. rst-class:: technical
 
@@ -908,8 +914,8 @@ The limits:
   order.
 * Particles, volume rendering and the X3D shader nodes are lit by 8 lights:
   the directional and shadowed ones, then the lamps nearest the camera.
-* The VRML97 renderer (``renderer='vrml97'``), the compatibility profile and
-  the WebGPU renderer light a scene with 8 lights.
+* The compatibility profile and the WebGPU renderer light a scene with 8
+  lights.
 * The lists take one texture unit of the fragment shader. A driver with none to
   spare binds the 8 lamps nearest the camera and logs a warning. On a driver
   with 32 units, the program compiled with every optional part has no unit

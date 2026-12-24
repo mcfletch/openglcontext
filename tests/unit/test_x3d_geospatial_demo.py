@@ -66,14 +66,13 @@ def test_the_keys_answer(directory):
     assert showcase.press('?') == ''
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_the_valley_is_drawn_and_placed(directory, renderer):
+def test_the_valley_is_drawn_and_placed(directory):
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
     refused = profile_unavailable('core')
     if refused:
         pytest.skip(refused)
     showcase = x3d_geospatial_demo.Showcase(directory)
-    with scene_context(showcase.scene, size=(160, 90), renderer=renderer) as context:
+    with scene_context(showcase.scene, size=(160, 90)) as context:
         for _ in range(3):
             drawn_image(context)
         assert background.wait_for_idle(20.0)

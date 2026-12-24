@@ -559,7 +559,7 @@ def test_mirror_views_are_drawn_one_at_a_time_where_the_shared_programs_fail(
     if renderpass.FLAT.multiviewStrategy != 'vertex':
         pytest.skip('this driver cannot draw with vertex')
     refused = []
-    real = shaderpass.VRML97ShaderProgram.select_program_set
+    real = shaderpass.SceneShaderProgram.select_program_set
 
     def select(self, views, strategy='geometry'):
         if views:
@@ -567,7 +567,7 @@ def test_mirror_views_are_drawn_one_at_a_time_where_the_shared_programs_fail(
             return False
         return real(self, views, strategy)
 
-    env.setattr(shaderpass.VRML97ShaderProgram, 'select_program_set', select)
+    env.setattr(shaderpass.SceneShaderProgram, 'select_program_set', select)
     alone = _red_anywhere(frames_of(render_scene, pair(), frames=3, size=SIZE)[-1])
     assert refused
     assert shared > 100 and alone >= 0.9 * shared

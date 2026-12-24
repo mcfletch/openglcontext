@@ -72,3 +72,28 @@ def test_shared_line_sets_are_drawn(instancing):
     assert proc.returncode == 0, (
         'shared line sets were not drawn (instancing=%s)\n'
         'stdout:\n%s\nstderr:\n%s' % (instancing, proc.stdout, proc.stderr))
+
+
+@pytest.mark.parametrize('colours, expected', [
+    ([(0, 1, 0), (0, 1, 0)], (0, 255, 0)),
+    (None, (255, 0, 0)),
+], ids=['vertex-colours', 'emissive'])
+def test_instanced_line_sets_are_unlit_in_their_own_colour(gl_context, colours, expected):
+    """A group of one line set's shapes draws each as a shape alone is drawn:
+    its Color node's colours, else the material's emissive colour, unlit"""
+    from OpenGLContext.scenegraph.basenodes import (  # noqa: PLC0415 the scenegraph imports GL
+        Appearance, Color, Coordinate, Group, IndexedLineSet, Material, Shape, Transform, Viewpoint,
+    )
+    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+
+    geometry = IndexedLineSet(coord=Coordinate(point=[(-1, 0, 0), (1, 0, 0)]), coordIndex=[0, 1, -1],
+                              color=Color(color=colours) if colours else None)
+    appearance = Appearance(material=Material(diffuseColor=(0, 0, 1), emissiveColor=(1, 0, 0)))
+    lines = [Transform(translation=(0, 0.3 * i - 0.6, 0), children=[Shape(geometry=geometry, appearance=appearance)])
+             for i in range(5)]
+    with scene_context([Viewpoint(position=(0, 0, 3)), Group(children=lines)], size=(64, 64),
+                       instancing=True) as context:
+        column = drawn_image(context).astype(int)[:, 32, :3]
+    drawn = column[column.sum(axis=1) > 20]
+    assert len(drawn) == 5, drawn
+    assert (abs(drawn - expected) <= 6).all(), drawn

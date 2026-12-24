@@ -49,14 +49,14 @@ try:
     # Record every uniform upload the depth pass makes against a program that is
     # not the one bound: that is the defect, whether or not the driver raises.
     wrong = []
-    _orig = shaderpass.VRML97ShaderProgram.set_matrices
+    _orig = shaderpass.SceneShaderProgram.set_matrices
     def watched(self, modelview, projection, program=None):
         if program is not None:
             current = int(gl.glGetIntegerv(gl.GL_CURRENT_PROGRAM))
             if current != int(program):
                 wrong.append((current, int(program)))
         return _orig(self, modelview, projection, program=program)
-    shaderpass.VRML97ShaderProgram.set_matrices = watched
+    shaderpass.SceneShaderProgram.set_matrices = watched
 
     def _quad(y):
         positions = np.array([(-4, y, -4), (4, y, -4), (4, y, 4), (-4, y, 4)], 'f')

@@ -63,7 +63,7 @@ def _shadow_units(n, cube_array):
 
 
 class TestFragmentSourcePacking:
-    @pytest.mark.parametrize('frag', ['vrml97_lighting.frag', 'pbr.frag'])
+    @pytest.mark.parametrize('frag', ['vertex_color.frag', 'pbr.frag'])
     def test_no_per_slot_2d_or_array_shadow_samplers(self, frag):
         # The old shadow2D_N / shadowArr_N / shadow2Draw_N unrolled samplers are gone.
         src = shaderpass.load_fragment_source(frag, 4, cube_array=False)
@@ -71,35 +71,35 @@ class TestFragmentSourcePacking:
         assert 'shadowArr_' not in src
         assert 'shadow2Draw_' not in src
 
-    @pytest.mark.parametrize('frag', ['vrml97_lighting.frag', 'pbr.frag'])
+    @pytest.mark.parametrize('frag', ['vertex_color.frag', 'pbr.frag'])
     def test_spot_and_csm_share_one_array_sampler(self, frag):
         samplers = _active_samplers(frag, 4, cube_array=False)
         assert samplers.get('shadowArray') == 'sampler2DArrayShadow'
         assert samplers.get('shadowArrayRaw') == 'sampler2DArray'
 
     def test_fallback_declares_one_cube_per_slot(self):
-        samplers = _active_samplers('vrml97_lighting.frag', 4, cube_array=False)
+        samplers = _active_samplers('vertex_color.frag', 4, cube_array=False)
         cubes = sorted(n for n in samplers if n.startswith('shadowCube_'))
         assert cubes == ['shadowCube_0', 'shadowCube_1', 'shadowCube_2', 'shadowCube_3']
         assert 'shadowCubeArray' not in samplers
 
     def test_fallback_cube_count_follows_max_shadow_lights(self):
-        samplers = _active_samplers('vrml97_lighting.frag', 2, cube_array=False)
+        samplers = _active_samplers('vertex_color.frag', 2, cube_array=False)
         cubes = sorted(n for n in samplers if n.startswith('shadowCube_'))
         assert cubes == ['shadowCube_0', 'shadowCube_1']
 
     def test_cube_array_path_uses_single_sampler(self):
-        samplers = _active_samplers('vrml97_lighting.frag', 4, cube_array=True)
+        samplers = _active_samplers('vertex_color.frag', 4, cube_array=True)
         assert samplers.get('shadowCubeArray') == 'samplerCubeArrayShadow'
         assert not [n for n in samplers if n.startswith('shadowCube_')]
 
     def test_cube_array_injects_extension_and_define(self):
-        src = shaderpass.load_fragment_source('vrml97_lighting.frag', 4, cube_array=True)
+        src = shaderpass.load_fragment_source('vertex_color.frag', 4, cube_array=True)
         assert '#extension GL_ARB_texture_cube_map_array : require' in src
         assert '#define SHADOW_CUBE_ARRAY' in src
 
     def test_max_shadow_lights_define_injected_after_version(self):
-        src = shaderpass.load_fragment_source('vrml97_lighting.frag', 3, cube_array=False)
+        src = shaderpass.load_fragment_source('vertex_color.frag', 3, cube_array=False)
         lines = src.split('\n')
         vi = next(i for i, l in enumerate(lines) if l.lstrip().startswith('#version'))
         head = '\n'.join(lines[vi:vi + 6])
@@ -110,14 +110,14 @@ class TestFragmentSourcePacking:
     @pytest.mark.parametrize('n', [1, 2, 3, 4])
     @pytest.mark.parametrize('cube_array', [True, False])
     def test_worst_case_unit_budget_within_16(self, n, cube_array):
-        samplers = _active_samplers('vrml97_lighting.frag', n, cube_array)
+        samplers = _active_samplers('vertex_color.frag', n, cube_array)
         # Every active shadow sampler maps to exactly one texture unit.
         shadow = [k for k in samplers if 'shadow' in k.lower()]
         assert len(shadow) == (3 if cube_array else 2 + n)
         assert _shadow_units(n, cube_array) <= 16
 
     def test_shadow_include_marker_expanded(self):
-        src = shaderpass.load_fragment_source('vrml97_lighting.frag', 4, cube_array=False)
+        src = shaderpass.load_fragment_source('vertex_color.frag', 4, cube_array=False)
         assert shaderpass.SHADOW_INCLUDE_MARKER not in src
         assert 'void resolveShadows' in src
 

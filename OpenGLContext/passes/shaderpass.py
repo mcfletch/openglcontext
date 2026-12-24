@@ -1,12 +1,10 @@
-"""Shader-based rendering pass implementing VRML97 lighting model
+"""The engine's shader programs: uniform upload, binding and the helper programs
 
-This module provides a shader-based alternative to the legacy fixed-function
-rendering pipeline. It implements the VRML97 lighting model using GLSL shaders.
-
-The shader pass is designed to:
-1. Work alongside the existing flatcompat rendering path
-2. Provide the same visual output as the fixed-function pipeline
-3. Be selectable as an alternative render path
+:class:`SceneShaderProgram` holds the programs a pass draws with -- the lit
+program and the unlit, per-vertex colour, point, line and depth programs -- and
+sets their uniforms. It compiles nothing:
+:class:`~OpenGLContext.passes.pbrpass.PBRShaderProgram` is the lit program the
+core profile draws with.
 """
 from __future__ import annotations
 
@@ -308,11 +306,11 @@ class ShaderAppearanceProgram(object):
         raise AttributeError(name)
 
 
-class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
-    """Manages the VRML97 lighting shader program and uniforms.
+class SceneShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
+    """The programs a pass draws with, and their uniforms.
 
-    This class encapsulates shader compilation, uniform management,
-    and provides methods for setting up material and light parameters.
+    Uniform management and binding for the lit program and its helpers, and
+    methods for setting up material and light parameters. A subclass compiles.
     """
 
     # Maximum lights supported (matches shader)
@@ -398,7 +396,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
     def begin_frame(self) -> None:
         """Reset per-frame bind tracking; call once at the top of each frame.
 
-        Within a frame every VRML97 program switch goes through use*(), so the
+        Within a frame every program switch goes through use*(), so the
         cached ``_active_program`` stays truthful and use*() can safely skip a
         redundant re-bind. Clearing it here bounds any staleness to a single
         frame (e.g. a background/legacy shader binding its own program).
@@ -524,38 +522,15 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
 
     def _compile_program_set(self, views: int,
                              strategy: str = 'geometry') -> dict[str, Optional[int]]:
-        """:data:`MULTIVIEW_PROGRAMS` compiled for a shared draw of ``views`` views."""
-        return {
-            'program': self._compile_one(
-                'lit', 'vrml97_lighting.vert', 'vrml97_lighting.frag',
-                validate=False, shadow_frag=True, views=views, strategy=strategy),
-            'vertex_color_program': self._compile_one(
-                'vertex_color', 'vrml97_vertex_color.vert', 'vrml97_vertex_color.frag',
-                validate=False, shadow_frag=True, views=views, strategy=strategy),
-        }
-
-    #: Where the lit program reads texture layers: the diffuse texture's unit
-    #: and three more, and a unit each for a cube map and a 3D texture.
-    LAYER_UNITS = LayerUnits((0, 1, 2, 3), cube=10, volume=11)
-
-    def layer_units(self) -> LayerUnits:
-        """Where the lit program reads texture layers (:data:`LAYER_UNITS`)"""
-        return self.LAYER_UNITS
-
-    #: The unit the texture projectors' pictures are bound on.
-    PROJECTOR_UNIT = 12
+        """The lit programs compiled for a shared draw of ``views`` views, by the attribute each is held in"""
+        raise NotImplementedError
 
     def projector_unit(self) -> Optional[int]:
         """The unit the lit program reads projectors' pictures from; None for none"""
-        return self.PROJECTOR_UNIT
+        return None
 
     def _init_lit_layers(self, program: int) -> None:
         """Point the lit program's layer and projector samplers at their units, once"""
-        for slot, unit in enumerate(self.LAYER_UNITS.flat[1:], 1):
-            self._set_uniform1i('textureLayerMap%d' % slot, unit, program)
-        self.init_layer_samplers(program)
-        self._set_uniform1i('projectorImages', self.PROJECTOR_UNIT, program)
-        self._set_uniform1i('projectorCount', 0, program)
 
     def _init_program_set(self) -> None:
         """The one-time setup a newly compiled set of lit programs needs."""
@@ -603,12 +578,12 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
     #: draw asks what the bound program cannot be drawn without, and this is
     #: how the handle it has leads back to the source that says so.
     VERTEX_SOURCES: dict[str, str] = {
-        'program': 'vrml97_lighting.vert',
-        'unlit_program': 'vrml97_unlit.vert',
-        'vertex_color_program': 'vrml97_vertex_color.vert',
-        'point_program': 'vrml97_point.vert',
-        'line_program': 'vrml97_line.vert',
-        'wide_line_program': 'vrml97_line.vert',
+        'program': 'pbr.vert',
+        'unlit_program': 'unlit.vert',
+        'vertex_color_program': 'vertex_color.vert',
+        'point_program': 'point.vert',
+        'line_program': 'line.vert',
+        'wide_line_program': 'line.vert',
         'depth_program': 'shadow_depth.vert',
         'layered_depth_program': 'shadow_depth.vert',
     }
@@ -671,104 +646,9 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         self._uniform_value_cache.clear()
         self._shadow_samplers_program = set()
 
-    def _compile_one(self, label: str, vert_name: str, frag_name: str,
-                     validate: bool = True,
-                     shadow_frag: bool = False, views: int = 0,
-                     strategy: str = 'geometry',
-                     geom_name: Optional[str] = None) -> Optional[int]:
-        """Compile one program in isolation; return its handle or None.
-
-        A break in any single shader must degrade only that feature, not take
-        down the whole shader system. Failures are logged and return
-        None so the caller can keep the programs that did compile.
-        """
-        try:
-            # preprocess_shader resolves shared #includes (the _objectid_inc /
-            # _lights_inc helpers); a shader with no includes
-            # round-trips unchanged. The lit fragment additionally needs the
-            # shadow-budget defines, so it goes through load_fragment_source.
-            vert_source = preprocess_shader(vert_name)
-            if shadow_frag:
-                frag_source = load_fragment_source(
-                    frag_name, self.MAX_SHADOW_LIGHTS, self.shadow_cube_array)
-            else:
-                frag_source = preprocess_shader(frag_name)
-            geometry = preprocess_shader(geom_name) if geom_name else None
-            return int(link_program(vert_source, frag_source, validate, views, strategy,
-                                    geometry_source=geometry))
-        except Exception as err:
-            log.error("Failed to compile %s shader (%s/%s): %s",
-                      label, vert_name, frag_name, err)
-            return None
-
     def compile(self) -> bool:
-        """Compile the shader programs from source files.
-
-        Each program is compiled in isolation so one broken shader degrades only
-        its feature; the lit program is the one the system can't do
-        without, so ``_ok`` (the return value) tracks it.
-
-        Returns:
-            True if the essential (lit) program compiled, False otherwise.
-        """
-        if self._compiled:
-            return self._ok
-
-        # Resolve how many shadow lights (and which cube path) this driver's
-        # texture-unit budget allows, then bake it into the fragment source.
-        self.MAX_SHADOW_LIGHTS, self.shadow_cube_array = resolve_shadow_config()
-
-        # validate=False on the lit program: it declares shadow samplers of
-        # several texture targets that all default to unit 0 at link time (a
-        # spurious "different type / same unit" validation failure). Real unit
-        # assignment happens via init_shadow_samplers() before drawing.
-        self.program = self._compile_one(
-            'lit', 'vrml97_lighting.vert', 'vrml97_lighting.frag',
-            validate=False, shadow_frag=True)
-        self.unlit_program = self._compile_one(
-            'unlit', 'vrml97_unlit.vert', 'vrml97_unlit.frag')
-        # shadow_frag: the vertex-colour shader now #includes _shadow_inc, so it
-        # needs the MAX_SHADOW_LIGHTS defines baked in like the lit program (2a)
-        # -- and validate=False for the same reason the lit program has it,
-        # since it now declares the same differently-targeted shadow samplers.
-        self.vertex_color_program = self._compile_one(
-            'vertex_color', 'vrml97_vertex_color.vert', 'vrml97_vertex_color.frag',
-            validate=False, shadow_frag=True)
-        self.point_program = self._compile_one(
-            'point', 'vrml97_point.vert', 'vrml97_point.frag')
-        self.line_program = self._compile_one(
-            'line', 'vrml97_line.vert', 'vrml97_line.frag')
-        self.wide_line_program = self._compile_one(
-            'wide_line', 'vrml97_line.vert', 'vrml97_wide_line.frag',
-            geom_name='vrml97_wide_line.geom')
-        # Position-only depth program for the shadow-map pass.
-        self.depth_program = self._compile_one(
-            'depth', 'shadow_depth.vert', 'shadow_depth.frag', validate=False)
-
-        self._compiled = True
-        self._ok = self.program is not None
-        if self._ok:
-            # Assign shadow samplers to distinct texture units immediately, even
-            # when shadows are disabled: the 2D-array and cube shadow samplers
-            # are active in every program that includes the shadow code, and
-            # must not alias unit 0 (a 2D target) or every draw fails with
-            # GL_INVALID_OPERATION.  Every shadow receiver, not just the lit
-            # program: the vertex-colour one includes the same samplers, and
-            # otherwise only gets its units when shadows are switched on.
-            try:
-                self._init_program_set()
-            except Exception as err:
-                log.error("Shadow sampler init failed: %s", err)
-            log.info("VRML97 shader programs compiled (lit ok; "
-                     "unlit=%s vc=%s point=%s line=%s depth=%s)",
-                     self.unlit_program is not None,
-                     self.vertex_color_program is not None,
-                     self.point_program is not None,
-                     self.line_program is not None,
-                     self.depth_program is not None)
-        else:
-            log.error("VRML97 lit shader failed to compile; shader rendering off")
-        return self._ok
+        """Compile the programs, once; whether the lit one is there to draw with"""
+        raise NotImplementedError
 
     def use(self, lit: bool = True, vertex_colors: bool = False) -> bool:
         """Activate the shader program.
@@ -1499,14 +1379,14 @@ class ShaderRenderMode:
     to use shader-based or legacy rendering.
     """
     shader_mode: bool = True
-    shader_program: Optional[VRML97ShaderProgram] = None
+    shader_program: Optional[SceneShaderProgram] = None
 
-    def __init__(self, base_mode: Any, shader_program: VRML97ShaderProgram) -> None:
+    def __init__(self, base_mode: Any, shader_program: SceneShaderProgram) -> None:
         """Wrap a base render mode with shader capabilities.
 
         Args:
             base_mode: The underlying render mode (from flatcompat)
-            shader_program: VRML97ShaderProgram instance
+            shader_program: SceneShaderProgram instance
         """
         self._base_mode = base_mode
         self.shader_program = shader_program
@@ -1517,15 +1397,15 @@ class ShaderRenderMode:
 
 
 #: The programs, per GL context, compiled on the first frame that asks.
-_shader_programs: dict[Optional[contextresources.ContextKey], VRML97ShaderProgram] = {}
+_shader_programs: dict[Optional[contextresources.ContextKey], SceneShaderProgram] = {}
 
 #: The identifier a cache keys on.  One implementation, in the module that owns
 #: the subject; this name is where the passes look for it.
 gl_context_key = contextresources.context_key
 
 
-def get_shader_program() -> VRML97ShaderProgram:
-    """The VRML97 shader programs for the context that is current.
+def get_shader_program() -> SceneShaderProgram:
+    """The engine's shader programs for the context that is current.
 
     Per context, not per process: a program is a *name* the context that
     created it issued, and it means nothing in another one.  A second window
@@ -1535,16 +1415,17 @@ def get_shader_program() -> VRML97ShaderProgram:
 
     A mapping rather than one slot, because a program holding two windows draws
     both of them: one slot belongs to whichever drew last, so every frame of
-    every context misses and recompiles six programs. Compiling is the cost of
-    the first frame *in a context*, which is where a shader compile belongs.
+    every context misses and recompiles. Compiling is the cost of the first
+    frame *in a context*, which is where a shader compile belongs.
 
     The same keying as the text renderers (``shadertext``) and the shadow
     capabilities (``shadowcaps``), for the same reason.
     """
+    from OpenGLContext.passes.pbrpass import PBRShaderProgram  # noqa: PLC0415 pbrpass imports this module
     context = gl_context_key()
     program = _shader_programs.get(context)
     if program is None:
-        program = _shader_programs[context] = VRML97ShaderProgram()
+        program = _shader_programs[context] = PBRShaderProgram()
     return program
 
 
@@ -1603,7 +1484,7 @@ def _ambient_intensity(light_node: Any) -> float:
 
 
 def configure_light_from_node(
-    shader_program: VRML97ShaderProgram,
+    shader_program: SceneShaderProgram,
     index: int,
     light_node: Any,
     modelview_matrix: Optional[Matrix4] = None,
@@ -1612,7 +1493,7 @@ def configure_light_from_node(
     """Configure shader light from a VRML97 Light node.
 
     Args:
-        shader_program: VRML97ShaderProgram instance
+        shader_program: SceneShaderProgram instance
         index: Light index (0 to MAX_LIGHTS-1)
         light_node: A VRML97 Light node (DirectionalLight, PointLight, SpotLight)
         modelview_matrix: Modelview matrix to transform light position/direction to eye space.
@@ -1772,13 +1653,13 @@ def appearance_solid_color(appearance: Any, x3d: bool = False) -> Color4:
 
 
 def configure_material_from_node(
-    shader_program: VRML97ShaderProgram,
+    shader_program: SceneShaderProgram,
     material_node: Optional[Any]
 ) -> None:
     """Configure shader material from a VRML97 Material node.
 
     Args:
-        shader_program: VRML97ShaderProgram instance
+        shader_program: SceneShaderProgram instance
         material_node: A VRML97 Material node
     """
     if material_node is None:

@@ -1,8 +1,8 @@
-"""X3D's ParticleSystem drawn: each geometry type, through each renderer.
+"""X3D's ParticleSystem drawn: each geometry type, through the PBR pass.
 
 A system of particles held at the origin, in front of the default viewpoint,
 is drawn as quads, triangles, sprites, lines, points and copies of a box, by
-the PBR and the VRML97 renderers and in the compatibility profile, and the
+the PBR renderer and in the compatibility profile, and the
 middle of the picture is the appearance's colour. A frame of a running system
 makes no GL objects and compiles nothing.
 """
@@ -62,13 +62,12 @@ def _centre(image):
 KINDS = ['QUAD', 'TRIANGLE', 'SPRITE', 'LINE', 'POINT', 'GEOMETRY']
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'flat'])
 @pytest.mark.parametrize('kind', KINDS)
-def test_each_geometry_type_draws_in_its_appearances_colour(kind, renderer):
+def test_each_geometry_type_draws_in_its_appearances_colour(kind):
     refused = profile_unavailable('core')
     if refused:
         pytest.skip(refused)
-    image = _drawn(_system(kind), {'OPENGLCONTEXT_RENDERER': renderer})
+    image = _drawn(_system(kind), {})
     centre = _centre(image).astype(int)
     reddest = centre[np.argmax(centre[:, 0] - centre[:, 1])]
     assert reddest[0] > 120 and reddest[1] < 60 and reddest[2] < 60, centre

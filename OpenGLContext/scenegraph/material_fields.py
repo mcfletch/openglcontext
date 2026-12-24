@@ -1,7 +1,7 @@
 """One place to read the raw VRML97 ``Material`` factors.
 
 Three renderers consume a VRML97 ``Material``: the legacy fixed-function
-``glMaterialfv`` path (``material.Material.compile``), the VRML97 shader path
+``glMaterialfv`` path (``material.Material.compile``), the uniform path
 (``shaderpass.configure_material_from_node``) and the PBR up-conversion
 (``physicalmaterial.material_to_pbr``). Each legitimately derives *different* values
 (a shader needs a shininess exponent, PBR needs a roughness), but they were each

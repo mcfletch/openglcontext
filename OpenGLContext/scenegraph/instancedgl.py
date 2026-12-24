@@ -1,8 +1,8 @@
 """Small GL helpers shared by the terrain and vegetation scenegraph nodes.
 
 These nodes drive raw core-profile GL inside their ``render()`` (VAOs, instanced
-draws, array textures) rather than going through the fixed-function/VRML97 shader
-path, so they need a couple of utilities the rest of the scenegraph doesn't:
+draws, array textures) rather than going through the pass's
+shader programs, so they need a couple of utilities the rest of the scenegraph doesn't:
 compile a standalone program from files under :data:`SHADER_DIR`, upload a
 2D texture, and draw with the program in a shared draw of several views
 (:class:`ViewPrograms`, :func:`view_copies`). Kept here so ``terrain`` and

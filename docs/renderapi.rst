@@ -870,10 +870,10 @@ is its own, one buffer per context serves every program, and
 
 The scene programs (lit, vertex-colour, unlit, point, line, wide-line, depth and the PBR variants)
 read their display, fog, clip planes, lights, multiview route and material factors from blocks.
-Their other uniforms (the per-draw matrices, the per-draw material of the VRML97 lit program, shadows, texture
+Their other uniforms (the per-draw matrices, the per-draw material of the vertex-colour program, shadows, texture
 layers, projectors, zones, wave, skinning, texture generation, fill style, point size, dashes and the
 sampler units) are set one at a time through ``render.uniforms.foreign_setter``, which calls the
-current backend, so no pass calls ``glUniform*``. ``VRML97ShaderProgram._set_uniform`` caches each
+current backend, so no pass calls ``glUniform*``. ``SceneShaderProgram._set_uniform`` caches each
 value and flushes the draw queue before a change; the blocks move these into buffers when there is
 a place before each draw to write a record once.
 

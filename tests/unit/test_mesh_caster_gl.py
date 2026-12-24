@@ -19,7 +19,7 @@ def floor():
         appearance=basenodes.Appearance(material=basenodes.Material(diffuseColor=(1, 1, 1))))
 
 
-def lit_floor(caster, renderer, shadows=True):
+def lit_floor(caster, shadows=True):
     """The frame's brightness: the floor under a spot light, with `caster` over it or not"""
     light = basenodes.SpotLight(location=(0, 0, 6), direction=(0, 0, -1), cutOffAngle=0.785,
                                 beamWidth=1.5)
@@ -32,13 +32,11 @@ def lit_floor(caster, renderer, shadows=True):
     environment = {'OPENGLCONTEXT_IBL': 'off'}
     if not shadows:
         environment['OPENGLCONTEXT_SHADOWS'] = '0'
-    with scene_context(children, size=(48, 48), renderer=renderer,
-                       environment=environment) as context:
+    with scene_context(children, size=(48, 48), environment=environment) as context:
         drawn_image(context)
         return int(drawn_image(context).astype(int).sum())
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
 @pytest.mark.parametrize('caster', [
     lambda: basenodes.Box(),
     lambda: basenodes.Sphere(),
@@ -46,10 +44,10 @@ def lit_floor(caster, renderer, shadows=True):
         (-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]), coordIndex=[0, 1, 2, 3, -1],
         solid=False),
 ], ids=['Box', 'Sphere', 'IndexedFaceSet'])
-def test_a_mesh_shadows_the_floor(gl_context, renderer, caster):
+def test_a_mesh_shadows_the_floor(gl_context, caster):
     """The caster itself is lit less than the floor it hides, so the frame
     with it is darker by more than its own area could make it"""
-    bare = lit_floor(None, renderer)
-    shadowed = lit_floor(caster(), renderer)
-    unshadowed = lit_floor(caster(), renderer, shadows=False)
+    bare = lit_floor(None)
+    shadowed = lit_floor(caster())
+    unshadowed = lit_floor(caster(), shadows=False)
     assert shadowed < unshadowed - 0.02 * bare, (bare, shadowed, unshadowed)

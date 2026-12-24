@@ -9,8 +9,8 @@ one texture per movie and context that keeps its name and its sampler for as
 long as the movie plays.
 
 The copy makes the texture what the engine's image textures are: ``GL_RGBA8``
-holding sRGB values, which the PBR program decodes and the VRML97 renderers
-draw as they are. pyopengl-video's own texture is ``GL_SRGB8_ALPHA8``, which
+holding sRGB values, which the PBR program decodes for a
+material lit in linear light and draws as they are otherwise. pyopengl-video's own texture is ``GL_SRGB8_ALPHA8``, which
 the hardware would decode a second time. ``glCopyImageSubData`` copies the
 bits between the two formats on the GPU.
 

@@ -7,7 +7,7 @@ from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 
 SIZE = (64, 64)
-PROFILES = [('pbr', 'core'), ('vrml97', 'core'), ('vrml97', 'compatibility')]
+PROFILES = ['core', 'compatibility']
 
 #: A square 8 units across facing +z, as a degree-1 patch whose knots run
 #: over the square itself.
@@ -27,9 +27,8 @@ def document(body, appearance='<Material diffuseColor="0 0 0" emissiveColor="1 0
                          '%s</Shape></Scene></X3D>' % (appearance, body)).encode(), 'scene.x3d')
 
 
-def drawn(scene, renderer='pbr', profile='core'):
-    with scene_context(scene, size=SIZE, renderer=renderer,
-                       environment={'OPENGLCONTEXT_PROFILE': profile}) as context:
+def drawn(scene, profile='core'):
+    with scene_context(scene, size=SIZE, environment={'OPENGLCONTEXT_PROFILE': profile}) as context:
         drawn_image(context)
         return drawn_image(context).astype(int)
 
@@ -43,36 +42,36 @@ def centre(mask):
     return mask[h // 2 - 2:h // 2 + 2, w // 2 - 2:w // 2 + 2].mean()
 
 
-@pytest.mark.parametrize('renderer, profile', PROFILES)
-def test_a_patch_surface_draws(gl_context, renderer, profile):
-    found = red(drawn(document(square()), renderer, profile))
+@pytest.mark.parametrize('profile', PROFILES)
+def test_a_patch_surface_draws(gl_context, profile):
+    found = red(drawn(document(square()), profile))
     assert centre(found) == 1.0
     assert 0.2 < found.mean() < 0.8
 
 
-@pytest.mark.parametrize('renderer, profile', PROFILES)
-def test_a_trimmed_surface_has_its_hole(gl_context, renderer, profile):
+@pytest.mark.parametrize('profile', PROFILES)
+def test_a_trimmed_surface_has_its_hole(gl_context, profile):
     hole = ('<Contour2D><ContourPolyline2D controlPoint="-4 -4 4 -4 4 4 -4 4 -4 -4"/></Contour2D>'
             '<Contour2D><ContourPolyline2D controlPoint="-1 -1 1 -1 1 1 -1 1 -1 -1"/></Contour2D>')
-    found = red(drawn(document(square('NurbsTrimmedSurface', children=hole)), renderer, profile))
+    found = red(drawn(document(square('NurbsTrimmedSurface', children=hole)), profile))
     assert centre(found) == 0.0
     assert found[SIZE[1] // 2, SIZE[0] // 2 - 10]
 
 
-@pytest.mark.parametrize('renderer, profile', PROFILES)
-def test_a_solid_surface_is_not_seen_from_behind(gl_context, renderer, profile):
+@pytest.mark.parametrize('profile', PROFILES)
+def test_a_solid_surface_is_not_seen_from_behind(gl_context, profile):
     behind = square(fields='solid="true"').replace('point="-4 -4 0 4 -4 0 -4 4 0 4 4 0"',
                                                      'point="4 -4 0 -4 -4 0 4 4 0 -4 4 0"')
-    assert red(drawn(document(behind), renderer, profile)).mean() == 0.0
+    assert red(drawn(document(behind), profile)).mean() == 0.0
     both = behind.replace('solid="true"', 'solid="false"')
-    assert red(drawn(document(both), renderer, profile)).mean() > 0.2
+    assert red(drawn(document(both), profile)).mean() > 0.2
 
 
-@pytest.mark.parametrize('renderer, profile', PROFILES)
-def test_a_texture_is_mapped_across_the_parameters(gl_context, renderer, profile):
+@pytest.mark.parametrize('profile', PROFILES)
+def test_a_texture_is_mapped_across_the_parameters(gl_context, profile):
     texture = ('<PixelTexture image="2 1 3 0xFF0000 0x00FF00" repeatS="false"/>'
                '<Material diffuseColor="1 1 1"/>')
-    image = drawn(document(square(), appearance=texture), renderer, profile)
+    image = drawn(document(square(), appearance=texture), profile)
     row = image[SIZE[1] // 2]
     left, right = row[SIZE[0] // 2 - 8], row[SIZE[0] // 2 + 8]
     assert left[0] > 2 * left[1] and right[1] > 2 * right[0]
@@ -87,24 +86,24 @@ def rows(image):
     return int((image[:, SIZE[0] // 2].sum(axis=1) > 200).sum())
 
 
-@pytest.mark.parametrize('renderer, profile', PROFILES)
-def test_a_curve_is_drawn_and_widened_by_line_properties(gl_context, renderer, profile):
+@pytest.mark.parametrize('profile', PROFILES)
+def test_a_curve_is_drawn_and_widened_by_line_properties(gl_context, profile):
     white = '<Material emissiveColor="1 1 1"/>'
-    plain = rows(drawn(document(CURVE, white), renderer, profile))
+    plain = rows(drawn(document(CURVE, white), profile))
     wide = rows(drawn(document(CURVE, white + '<LineProperties linewidthScaleFactor="5"/>'),
-                      renderer, profile))
+                      profile))
     assert 1 <= plain <= 2
     assert 4 <= wide <= 6
 
 
-@pytest.mark.parametrize('renderer, profile', PROFILES)
-def test_a_swept_surface_draws(gl_context, renderer, profile):
+@pytest.mark.parametrize('profile', PROFILES)
+def test_a_swept_surface_draws(gl_context, profile):
     sweep = ('<NurbsSweptSurface solid="false"><NurbsCurve2D containerField="crossSectionCurve" '
              'order="2" controlPoint="-1 -1 1 -1 1 1 -1 1 -1 -1"/>'
              '<NurbsCurve containerField="trajectoryCurve" order="2"><Coordinate '
              'containerField="controlPoint" point="-3 0 0 3 0 0"/></NurbsCurve>'
              '</NurbsSweptSurface>')
-    found = red(drawn(document(sweep), renderer, profile))
+    found = red(drawn(document(sweep), profile))
     assert centre(found) == 1.0
 
 

@@ -330,11 +330,9 @@ class Shape(basenodes.Shape):
 
     def _render_shader_drawn(self, mode: Any, shader_program: Any) -> Any:
         """Draw the geometry with the appearance's material through `shader_program`"""
-        from OpenGLContext.passes.shaderpass import (  # noqa: PLC0415 shaderpass imports the scenegraph
-            configure_material_from_node,
-        )
-        # PBR program: it configures its own material + texture maps (and
-        # up-converts VRML97 Material), then we just render the geometry.
+        # The program configures the material and texture maps of the appearance
+        # (and up-converts a Material); the selection pass paints in id colours
+        # and needs neither.
         if getattr(mode, 'visible', True) and hasattr(shader_program, 'configure_appearance'):
             if two_sided(self.drawnAppearance) and not getattr(self.geometry, 'solid', True):
                 # The front faces with the material, then the back faces with
@@ -350,53 +348,7 @@ class Shape(basenodes.Shape):
             self._render_pbr(mode, shader_program, back=False)
             return
 
-        # Skip material/texture setup during selection rendering (mode.visible=False)
-        # Selection uses solid colors with unlit shader, not materials
-        textured = False
-        if getattr(mode, 'visible', True):
-            # Set up material properties
-            if self.drawnAppearance and self.drawnAppearance.material:
-                configure_material_from_node(shader_program, self.drawnAppearance.material)
-            elif lighting.x3d_lit(self.geometry):
-                shader_program.set_unlit_material()
-            else:
-                shader_program.set_default_material()
-
-            # A MultiTexture, a cube map or a 3D texture is a chain of layers
-            # in place of the texture.
-            layered = self.drawnAppearance and is_layered(self.drawnAppearance.texture)
-            if hasattr(shader_program, 'set_texture_layers'):
-                shader_program.set_texture_layers(
-                    texture_layers(self.drawnAppearance, self.geometry) if layered else None,
-                    mode, self.geometry)
-            # Set up texture if present
-            if self.drawnAppearance and self.drawnAppearance.texture and not layered:
-                tex = self.drawnAppearance.texture.cached(mode)
-                if tex is not None:
-                    shader_program.bind_texture(tex)
-                    textured = True
-                    # Store texture ID in mode for geometry nodes that need direct access
-                    mode._bound_texture_id = tex.texture
-                    # Apply texture transform if present
-                    if self.drawnAppearance.textureTransform:
-                        shader_program.set_texture_transform(self.drawnAppearance.textureTransform)
-                    else:
-                        shader_program.set_default_texture_transform()
-
-            if not textured:
-                shader_program.set_texture_enabled(False)
-                mode._bound_texture_id = None
-            # One uniform for the pass: a mesh with colours sets it for its own
-            # draw, and every other shape is drawn with its material's colour.
-            if hasattr(shader_program, 'set_vertex_color'):
-                shader_program.set_vertex_color(False)
-
-        # Render the geometry (it will detect shader_mode and use shader path)
-        self.geometry.render(textured=textured, mode=mode)
-
-        # Cleanup texture
-        if textured:
-            shader_program.unbind_texture()
+        self.geometry.render(textured=False, mode=mode)
 
     def _render_pbr(self, mode: Any, shader_program: Any, back: bool) -> None:
         """Draw through the PBR program with the front or back faces' material"""

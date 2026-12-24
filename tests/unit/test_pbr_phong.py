@@ -82,22 +82,20 @@ LIT = (b"<X3D version='3.3'><Scene><Viewpoint position='0 0 0'/><NavigationInfo 
        + QUAD + b"</Shape></Scene></X3D>")
 
 
-def lit(light, ambient, renderer):
+def lit(light, ambient):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(Loader.loads(LIT % (light, ambient), 'a.x3d'), size=(32, 32),
-                       renderer=renderer) as context:
+    with scene_context(Loader.loads(LIT % (light, ambient), 'a.x3d'), size=(32, 32)) as context:
         drawn_image(context)
         return int(drawn_image(context)[16, 16][0])
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_a_lights_ambient_intensity(gl_context, renderer):
+def test_a_lights_ambient_intensity(gl_context):
     """X3D's ambient: the light's ambientIntensity times the Material's, times
     the diffuse colour; a document has no other ambient light"""
     light = b"<PointLight location='0 0 -1' intensity='0.5' ambientIntensity='%s'/>"
-    assert lit(light % b'0', b'0.5', renderer) == pytest.approx(128, abs=3)
-    assert lit(light % b'0.4', b'0.5', renderer) == pytest.approx(255 * 0.7, abs=3)
+    assert lit(light % b'0', b'0.5') == pytest.approx(128, abs=3)
+    assert lit(light % b'0.4', b'0.5') == pytest.approx(255 * 0.7, abs=3)
 
 
 SPECULAR = (b"<X3D version='3.3'><Scene><Viewpoint position='0 0 0'/>"
@@ -106,37 +104,33 @@ SPECULAR = (b"<X3D version='3.3'><Scene><Viewpoint position='0 0 0'/>"
             b"</Appearance>" + QUAD + b"</Shape></Scene></X3D>")
 
 
-def specular(light, shininess, renderer):
+def specular(light, shininess):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(Loader.loads(SPECULAR % (light, shininess), 'a.x3d'), size=(32, 32),
-                       renderer=renderer) as context:
+    with scene_context(Loader.loads(SPECULAR % (light, shininess), 'a.x3d'), size=(32, 32)) as context:
         drawn_image(context)
         return int(drawn_image(context)[16, 16][0])
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_a_shininess_of_zero_is_specular_everywhere(gl_context, renderer):
+def test_a_shininess_of_zero_is_specular_everywhere(gl_context):
     """(N.H)^(128 x 0) is 1 (17.2.2.5), as X_ITE draws it: the light from the
     side still gives the whole specular colour"""
     light = b"<DirectionalLight direction='1 0 -1'/>"
-    assert specular(light, b'0', renderer) == pytest.approx(128, abs=3)
+    assert specular(light, b'0') == pytest.approx(128, abs=3)
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_specular_does_not_ask_for_the_light_in_front(gl_context, renderer):
+def test_specular_does_not_ask_for_the_light_in_front(gl_context):
     """X3D's specular term has no N.L condition: a light behind the face, with
     N.H 0.38, gives 0.5 x 0.38^1.28"""
     light = b"<DirectionalLight direction='1 0 1'/>"
     import numpy as np  # noqa: PLC0415 kept with its use
     half = np.array([-2 ** -0.5, 0.0, 1.0 - 2 ** -0.5])
     expected = 255 * 0.5 * (half[2] / np.linalg.norm(half)) ** 1.28
-    assert specular(light, b'0.01', renderer) == pytest.approx(expected, abs=4)
+    assert specular(light, b'0.01') == pytest.approx(expected, abs=4)
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
 @pytest.mark.parametrize('colours', [b"", b"<Color color='1 0.5 0'/>"])
-def test_fog_fades_the_lights_sum_before_it_is_clamped(gl_context, renderer, colours):
+def test_fog_fades_the_lights_sum_before_it_is_clamped(gl_context, colours):
     """applyFog(emissive + the lights' sum) (17.2.2.5): two lights giving
     (2, 1, 0), half fogged to black, is (1, 0.5, 0), its hue kept"""
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
@@ -149,7 +143,7 @@ def test_fog_fades_the_lights_sum_before_it_is_clamped(gl_context, renderer, col
             b"<DirectionalLight direction='0 0 -1'/><Shape><Appearance>"
             b"<Material diffuseColor='1 0.5 0'/></Appearance>" + face
             + b"</Shape></Scene></X3D>")
-    with scene_context(Loader.loads(text, 'a.x3d'), size=(32, 32), renderer=renderer) as context:
+    with scene_context(Loader.loads(text, 'a.x3d'), size=(32, 32)) as context:
         drawn_image(context)
         centre = tuple(drawn_image(context)[16, 16].astype(int))
     assert centre == pytest.approx((255, 128, 0), abs=4)
@@ -242,12 +236,11 @@ def test_a_transparent_material_blends_over_what_is_behind(gl_context):
     assert centre(text) == pytest.approx((128, 0, 128), abs=4)
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_a_light_reaches_no_further_than_its_radius(gl_context, renderer):
+def test_a_light_reaches_no_further_than_its_radius(gl_context):
     """The quad is 3 from the light: a radius of 2 leaves it dark, 5 lights it"""
     light = b"<PointLight location='0 0 0' radius='%s' attenuation='1 0 0'/>"
-    assert lit(light % b'2', b'0', renderer) < 5
-    assert lit(light % b'5', b'0', renderer) > 200
+    assert lit(light % b'2', b'0') < 5
+    assert lit(light % b'5', b'0') > 200
 
 
 def test_a_document_inlined_into_a_scene_built_in_code(gl_context, tmp_path):
@@ -270,7 +263,6 @@ SPECULAR = (b"<X3D version='3.3'><Scene><Viewpoint position='0 0 0'/>"
             b"</Appearance>" + QUAD + b"</Shape></Scene></X3D>")
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
 @pytest.mark.parametrize('light, shininess, expected', [
     # shininess 0: the exponent is 0, so the factor is 1 wherever the light reaches
     (b"<DirectionalLight direction='0 0 -1'/>", b'0', 128),
@@ -280,11 +272,10 @@ SPECULAR = (b"<X3D version='3.3'><Scene><Viewpoint position='0 0 0'/>"
     # N.H 0.667: 0.5 x 0.667^1.28
     (b"<DirectionalLight direction='0 -0.9939 0.1104'/>", b'0.01', 76),
 ])
-def test_the_specular_term_is_x3ds(gl_context, renderer, light, shininess, expected):
+def test_the_specular_term_is_x3ds(gl_context, light, shininess, expected):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(Loader.loads(SPECULAR % (light, shininess), 'a.x3d'), size=(32, 32),
-                       renderer=renderer) as context:
+    with scene_context(Loader.loads(SPECULAR % (light, shininess), 'a.x3d'), size=(32, 32)) as context:
         drawn_image(context)
         found = tuple(drawn_image(context)[16, 16].astype(int))
     assert found == pytest.approx((expected,) * 3, abs=4)

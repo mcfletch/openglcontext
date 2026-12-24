@@ -86,6 +86,10 @@ class IndexedLineSet(
                else np.ones((len(pos), 3), dtype='f'))
         return pos, col
 
+    def drawnSingly(self, appearance: Any) -> bool:
+        """Whether a shape of ``appearance`` is drawn by itself: the instanced path draws a Color node's colours at one pixel wide"""
+        return not self.color or bool(getattr(appearance, 'lineProperties', None))
+
     def instanceGPU(self, mode: Any) -> "_LineInstanceGPU":
         """Cached ``GL_LINES`` GPU buffers for the shared instanced-line draw path."""
         gpu: Optional[_LineInstanceGPU] = mode.cache.getData(

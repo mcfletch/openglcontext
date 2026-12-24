@@ -1,7 +1,7 @@
 // Shared light + shadow enums, the scene light-uniform block, and the selection
 // object-id encode -- included by both lit fragment shaders (pbr.frag and
-// vrml97_lighting.frag) so the two stay in lock-step with the Python that fills
-// these uniforms (VRML97ShaderProgram.set_light). The including shader must
+// vertex_color.frag) so the two stay in lock-step with the Python that fills
+// these uniforms (SceneShaderProgram.set_light). The including shader must
 // #define MAX_LIGHTS before pulling this in.
 
 // Light types (matches lightType[] uploaded per light)
