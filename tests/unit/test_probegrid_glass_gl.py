@@ -25,7 +25,9 @@ def pane():
 def test_glass_reflects_what_the_grid_says_is_there(scene_context):
     def middle(*grid):
         children = [basenodes.NavigationInfo(headlight=False), basenodes.SimpleBackground(color=(0.0, 0.0, 0.0)), pane(), *grid]
-        with scene_context(children, size=SIZE, environment={'OPENGLCONTEXT_RENDERER': 'pbr'}) as context:
+        # Full transmission by name: a CPU rasteriser's default is the blended pane, which reflects a twelfth as much.
+        environment = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_TRANSMISSION': 'full'}
+        with scene_context(children, size=SIZE, environment=environment) as context:
             for _ in range(3):
                 picture = drawn_image(context)
         return int(picture[24:40, 24:40].max())
