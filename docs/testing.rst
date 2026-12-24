@@ -895,7 +895,9 @@ sets ``rays``, with the raster pass's traced shadows, reflections and bounce
 light and with glowing surfaces made into lights
 (``OPENGLCONTEXT_RAY_SHADOWS``, ``OPENGLCONTEXT_RAY_REFLECTIONS``,
 ``OPENGLCONTEXT_RAY_GI`` and ``OPENGLCONTEXT_EMISSIVE_LIGHTS``; see
-:doc:`vulkan`). It cannot be combined with ``--api gl``. ``--rays --bless``
+:doc:`vulkan`). Bounce light is traced at every pixel with 16 rays
+(``OPENGLCONTEXT_RAY_GI_FAR=0``, ``OPENGLCONTEXT_RAY_GI_RAYS=16``), where an
+interactive view traces one ray and takes the irradiance cache past 6 m. It cannot be combined with ``--api gl``. ``--rays --bless``
 blesses only renders whose JSON records ``"rays": true``, and a raster
 ``--bless`` leaves them. The suite compares each such view in
 ``test_ray_traced_view_matches_baseline``, and holds it to the Vulkan
