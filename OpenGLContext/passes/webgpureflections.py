@@ -9,7 +9,7 @@ The draws of :class:`~OpenGLContext.passes.screenspacereflections.ScreenSpaceRef
 3. ``shaders/slang/ssr_resolve.slang`` filters the rays, radiance and coverage together at the rays' size, and blends them with the frame before.
 4. ``shaders/slang/ssr_apply.slang`` replaces the covered share of the image-based specular light by what the rays found.
    What it leaves for ambient occlusion to scale is the uncovered share, or with traced rays only that of surfaces too rough to
-   send one, a traced ray that found nothing having seen the environment.
+   send one, a traced ray that leaves the scene bringing the sky it went toward.
 
 A frame whose reflections are traced by ray query (:mod:`~OpenGLContext.passes.webgpurayreflections`) has its rays from
 that pass in place of the second step, and traces them with or without a frame before.

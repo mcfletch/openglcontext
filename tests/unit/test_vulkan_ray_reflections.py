@@ -14,6 +14,7 @@ pytest.importorskip('OpenGL.vk')
 
 from PIL import Image  # noqa: E402 after the skip
 
+from OpenGLContext.passes import webgpudebug  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, UnlitMaterial, Viewpoint, Zone, ZoneEnvironment,
 )
@@ -303,3 +304,18 @@ def test_a_still_view_averages_out_the_grain_of_a_rough_reflection():
     region = (slice(30, 56), slice(16, 48))
     assert after[region][..., 0].mean() > 15, after[region][..., 0].mean()
     assert np.abs(after - before)[region].mean() < 0.6, np.abs(after - before)[region].mean()
+
+
+def test_a_ray_that_leaves_the_scene_brings_the_sky_it_went_toward():
+    """A miss that keeps the surface's environment light keeps the sky of the whole lobe, the part the scene blocks included."""
+    with opened(scene(panel()), ibl='analytic', rayTracedReflectionShare=1) as context:
+        device = context.windowsystem.device
+        if not (device.ray_queries and device.texture_table_size):
+            pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
+        settled(context)
+        traced = webgpudebug.read(context, 'reflections.traced')
+    # the floor's rays toward the sky about the panel: each found something, and it is the sky's light
+    height, width = traced.shape[:2]
+    low = traced[int(height * 0.75):, :]
+    assert (low[..., 3] == 1.0).all(), low[..., 3].min()
+    assert low[..., :3].max() > 0.05

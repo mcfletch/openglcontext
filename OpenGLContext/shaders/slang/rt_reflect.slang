@@ -4,8 +4,8 @@
 // here, from the material of the placement the ray met (HitRecord) and the textures of the table: emission, the
 // environment's diffuse and specular light, and the frame's lights with a ray toward each that casts.  The output is
 // that of ssr_trace.slang, which ssr_resolve.slang filters and ssr_apply.slang applies: radiance multiplied by the
-// coverage in rgb and the coverage in alpha, 1 for a hit and 0 for a ray that left the scene, where the surface keeps
-// the environment it was lit with.
+// coverage in rgb and the coverage in alpha: 1 for a ray traced, whether it met a surface or left the scene for the sky, and 0
+// for a pixel that sends none.
 //
 // Where the bounce light is traced, a hit's diffuse colour is lit by the light its irradiance cache held a frame ago where the hit is
 // (_gi_cache.slang), as a hit of the bounce light's own rays is, in place of the environment's diffuse and specular light: a wall of a
@@ -99,7 +99,14 @@ float4 trace_at(float2 clip) {
     RayQuery<ALPHA_RAY_FLAGS> query;
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, context.seen, ray);
     proceed_masked(query, ALPHA_BUDGET_SECONDARY);
-    if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return float4(0.0);
+    if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
+        // A ray that leaves the scene brings the sky in its own direction.  The surface's environment light, which is the
+        // sky averaged over the whole lobe, includes the directions the scene blocks.
+        clear_zone();
+        float3 sky = env_radiance(ray.Direction, 0.0);
+        if (ibl_mode() > 0.5) sky *= frame.ibl.z;
+        return float4(limited_sample(sky * frame.display.x, 12.0), 1.0);
+    }
 
     float distance = query.CommittedRayT();
     float3 position = ray.Origin + ray.Direction * distance;

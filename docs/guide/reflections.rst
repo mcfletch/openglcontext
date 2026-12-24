@@ -353,9 +353,10 @@ The start offset is at least 0.001 times the depth, because depth buffer precisi
    :caption: OpenGLContext/shaders/slang/rt_reflect.slang, the ray and its hit
 
 A hit that was on screen a frame ago takes the colour it had (``drawn_before`` in ``_rt_scene_hit.slang``, the test of the screen-space path
-applied to the ray's hit). Any other hit is shaded where it lies. A ray that finds nothing writes coverage 0: its surface keeps the
-environment it was lit with. A miss in the screen-space trace means "not found on screen". A miss in the traced pass means the ray left the scene, so
-the environment is the right answer, and ``ssr_apply`` treats the two accordingly (see below).
+applied to the ray's hit). Any other hit is shaded where it lies. A miss in the screen-space trace means "not found on screen" and writes
+coverage 0: the surface keeps the environment it was lit with. A miss in the traced pass means the ray left the scene, and writes the sky in the
+ray's own direction with coverage 1: the environment the surface was lit with is the sky averaged over its whole lobe, directions the scene
+blocks included.
 
 With ``rayTracedReflectionShare`` 2 half the pixels trace a frame, in a checkerboard that swaps each frame. ``compact_trace_compute`` writes the traced
 pixels of a row side by side into a target half as wide, so that every lane of a wave traces, and ``expand_compute`` puts them in their places and
@@ -507,8 +508,7 @@ reflection of the scene, because a reflected object is lit already, so what the 
 
 * In the screen-space path, the probe's share that no ray covered: :math:`(1 - f\,\hat c)\,S`. A ray that missed means "not found on screen", and the
   environment stands in its place.
-* In the traced path, the share of the surface too rough to send a ray: :math:`(1-f)\,S`. A traced ray that found nothing has left the scene, so
-  the environment it keeps is the right light, and occlusion leaves it as it is.
+* In the traced path, the share of the surface too rough to send a ray: :math:`(1-f)\,S`. A traced ray, met or missed, has its own light.
 
 .. figure:: ../images/frame/reflections.corrected.jpg
    :alt: The showcase hero frame with the reflections applied

@@ -825,8 +825,9 @@ unless it is traced itself (:ref:`water-traced`). A mirror rougher than
   a wall of a room the sky does not reach is mirrored as dark as it is drawn. A hit outside the cache's window, and every hit of the
   first frame, takes the environment light. Without the traced bounce light a hit takes the environment light as though nothing
   covered it.
-* A ray that leaves the scene keeps the environment the reflecting surface was
-  lit with, which ambient occlusion then leaves as it is.
+* A ray that leaves the scene brings the sky in the direction it went, held to
+  a luminance of 12 as a hit is. The reflecting surface's environment light, the
+  sky averaged over its whole lobe, is replaced as it is for a hit.
 * A surface reflects with or without an environment light.
 * A clear-coated surface (or one under a film of rain) is traced as one lobe of its two layers: the weight a ray's radiance is
   multiplied by is the base layer's, attenuated by the coat, plus the coat's Fresnel reflectance, and the roughness the ray is

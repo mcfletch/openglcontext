@@ -73,7 +73,7 @@ Applied apply_fragment(Screen input) {
     float3 result = colour.rgb - coverage * specular + found.rgb * fade * weight;
     applied.colour = float4(max(result, float3(0.0)), colour.a);
     // What ambient occlusion may still hide of the environment's light: what no ray found, and where the rays are traced,
-    // only the share of a surface too rough for one, since a traced ray that found nothing saw the environment.
+    // only the share of a surface too rough for one, since a traced ray has its own light, the sky's included.
     float untraced = ssr.traced.x > 0.5 ? 1.0 - fade : 1.0 - coverage;
     applied.specular = float4(untraced * specular, environment.a);
     return applied;
