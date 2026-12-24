@@ -10,11 +10,13 @@ are models from a content pack
 Textures are deterministic (seeded) so a scene is reproducible.
 """
 import os
+import tempfile
 from collections.abc import Callable, Sequence
 from typing import Any, Optional
 
 import numpy as np
 
+from OpenGLContext import atomicfiles
 from OpenGLContext.loaders import gltf
 from OpenGLContext.loaders.resolver import contained_source, read_contained
 
@@ -97,15 +99,23 @@ def ground_texture(size: int = 128, seed: int = 5) -> np.ndarray:
     return img
 
 
+def _temporary_png(relative: str, make: Callable[[], np.ndarray]) -> str:
+    """The path of the RGB PNG ``relative`` in the temporary directory, written from ``make()`` where it is absent.
+
+    The file is moved into place complete, so a process that finds it can read it.
+    """
+    from PIL import Image
+    path = os.path.join(tempfile.gettempdir(), relative)
+    if not os.path.exists(path):
+        with atomicfiles.staged_file(path) as target:
+            Image.fromarray(make(), "RGB").save(target, format="PNG")
+    return path
+
+
 def procedural_ground_maps(seed: int = 5) -> dict[str, str]:
     """A color-only ground map set (dict) for offline use; cached to a temp file."""
-    import tempfile
-    from PIL import Image
-    d = os.path.join(tempfile.gettempdir(), "oglc_proc_ground")
-    os.makedirs(d, exist_ok=True)
-    path = os.path.join(d, "ground_%d.png" % seed)
-    if not os.path.exists(path):
-        Image.fromarray(ground_texture(256, seed), "RGB").save(path)
+    path = _temporary_png(os.path.join("oglc_proc_ground", "ground_%d.png" % seed),
+                          lambda: ground_texture(256, seed))
     return {"color": path}
 
 
@@ -597,11 +607,7 @@ def branch_glb(bark_path: Optional[str] = None, length: float = 1.4,
     if bark_path:
         maps = {"color": bark_path}
     else:
-        import tempfile
-        from PIL import Image
-        p = os.path.join(tempfile.gettempdir(), "oglc_branch_bark.png")
-        if not os.path.exists(p):
-            Image.fromarray(bark_texture(64), "RGB").save(p)
+        p = _temporary_png("oglc_branch_bark.png", lambda: bark_texture(64))
         maps = {"color": p}
     return _scene_glb(V.astype("f4"), (UV * np.array([1, 3], "f4")).astype("f4"),
                       [{"indices": IDX, "maps": maps, "double_sided": False}])

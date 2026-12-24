@@ -84,3 +84,32 @@ def _collect_shapes(node):
             shapes.append(n)
         stack.extend(getattr(n, "children", None) or [])
     return shapes
+
+
+@pytest.mark.parametrize('make, name', [
+    (lambda: F.procedural_ground_maps(seed=96), 'oglc_proc_ground/ground_96.png'),
+    (lambda: F.branch_glb(seed=3), 'oglc_branch_bark.png'),
+])
+def test_a_generated_texture_is_never_half_written(make, name, tmp_path, monkeypatch):
+    """A write that stops part way leaves no file for a reader, another process or a later run, to open."""
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    whole = Image.Image.save
+
+    def stops_part_way(image, target, *args, **kwargs):
+        half = b'\x89PNG\r\n\x1a\n'
+        if hasattr(target, 'write'):
+            target.write(half)
+        else:
+            with open(target, 'wb') as opened:
+                opened.write(half)
+        raise OSError('no space left on device')
+
+    monkeypatch.setattr(Image.Image, 'save', stops_part_way)
+    with pytest.raises(OSError):
+        make()
+    assert not (tmp_path / name).exists()
+
+    monkeypatch.setattr(Image.Image, 'save', whole)
+    make()
+    with Image.open(str(tmp_path / name)) as image:
+        image.load()
