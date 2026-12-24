@@ -11,6 +11,7 @@ from OpenGLContext import renderoptions
 from OpenGLContext.context import Context
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.render import api as render_api
+from OpenGLContext.renderapi import contexts
 
 
 class DesktopOnly(Context):
@@ -24,6 +25,14 @@ class Shaded(Context):
 class Legacy(Context):
     api = 'gl'
     profile = 'compatibility'
+
+
+class DrawsItself(Context):
+    api = 'gl'
+    profile = 'compatibility'
+
+    def Render(self, mode=None):
+        pass
 
 
 @pytest.fixture
@@ -114,3 +123,12 @@ class TestSeveralAPIs:
 def test_a_class_that_declares_nothing_takes_the_default(settings):
     settings()
     assert Context.resolveDefinition().api == 'vulkan'
+
+
+@pytest.mark.parametrize('variable', [None, 'vulkan'])
+def test_a_class_that_declares_gl_and_draws_in_render_is_not_told_to(settings, caplog, variable):
+    settings(variable)
+    contexts.forget_reports()
+    with caplog.at_level(logging.WARNING):
+        assert DrawsItself.resolveDefinition().api == 'gl'
+    assert 'Render' not in caplog.text

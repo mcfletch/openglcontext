@@ -182,13 +182,16 @@ def settle_default(definition: Any, apis: Sequence[str], overrides_render: bool,
     A definition with ``profile='compatibility'`` or ``renderer='vrml97'``, and a
     context class that overrides ``Render``, are drawn by desktop GL.  ``apis``
     are those ``program`` declares, empty where it declares none.  A class that
-    overrides ``Render`` is logged once, naming what to set, and one that draws
-    with another API is told its ``Render`` is not called.
+    overrides ``Render`` is logged once where the API it would draw with is one it
+    declares, or it declares none: the message names what to set, or says that
+    ``Render`` is not called.
     """
     wanted = str(definition.api)
     named = not by_default(definition)
+    # An API outside the declared ones is replaced by one of them in settle_declared.
+    undeclared = bool(apis) and wanted not in apis
     if named or (apis and 'gl' not in apis):
-        if overrides_render and wanted not in ('gl', 'gles'):
+        if overrides_render and not undeclared and wanted not in ('gl', 'gles'):
             _report_once(
                 ('render', program, wanted),
                 "%s overrides Render(), which api=%r does not call. Set api = 'gl' on the class to draw with it.",
@@ -199,7 +202,7 @@ def settle_default(definition: Any, apis: Sequence[str], overrides_render: bool,
     why = _needs_gl(definition, overrides_render)
     if not why:
         return
-    if overrides_render:
+    if overrides_render and not undeclared:
         _report_once(
             ('render', program),
             "%s overrides Render(), which only the OpenGL passes call: it is drawn with api='gl'. "

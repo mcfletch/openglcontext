@@ -257,9 +257,9 @@ It takes ``gl`` instead, and logs one warning naming the reason, where:
 
 It also takes ``gl``, without a warning, where the definition has
 ``profile='compatibility'`` (``OPENGLCONTEXT_PROFILE=compatibility`` included)
-or ``renderer='vrml97'`` in the definition or environment. A context class that overrides ``Render``, which only
-the OpenGL passes call, takes ``gl`` with a warning that says to declare
-``api = 'gl'``.
+or ``renderer='vrml97'`` in the definition or environment. A context class that
+overrides ``Render``, which only the OpenGL passes call, takes ``gl``. A class
+that declares no API is warned to declare ``api = 'gl'``.
 
 A program that records itself to video reads the frame through OpenGL, and
 declares ``api = 'gl'`` too (:doc:`recording`).

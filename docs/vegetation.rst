@@ -75,7 +75,7 @@ has to be ordinary geometry, as in a glTF tile,
 A cut-out picture's transparent pixels are averaged into its mipmaps.
 ``OpenGLContext.scenegraph.cutout.bleed_colour`` gives them the colour of the
 pixels around them, so distant foliage keeps its colour; the vegetation nodes
-and ``treemesh`` apply it to the pictures they load.
+and ``treemesh`` apply it to the pictures they load, on every graphics API.
 
 ``texture=`` is called with each picture's path and answers a texture node. The
 default carries the bled picture; a baker passes a function answering a
@@ -237,7 +237,8 @@ none grows on the rock. The well is an opening (``holes``): the terrain's mesh
 is cut round it and nothing grows over it. ``o`` closes the opening and opens
 it again, and ``d`` steps ``density_scale`` through 1, 0.5 and 0. The plants'
 cards and the grass's clump are drawn by the demo itself and written to the
-per-user cache the first time it runs. ``OpenGLContext.bin.cover_demo.Meadow``
+per-user cache, and written again when what the demo draws changes.
+``OpenGLContext.bin.cover_demo.Meadow``
 builds the scene, and the :doc:`cover_meadow tutorial <tutorials/world/cover_meadow>`
 walks through it.
 
@@ -562,8 +563,9 @@ A baked world can carry a whole cover set: see :ref:`Ground cover as a recipe
 <cover>`.
 
 A card is lit by a flat share of the sun, the species' ``sunLevel``. The default,
-``CARD_SUN`` (1.0), gives a card the average brightness of the lit geometry it
-replaces at ``CLUMP_RADIUS``, so the hand-over shows no step in brightness. A
+``CARD_SUN`` (0.3), gives a card drawn in the colours of its clump the
+brightness of the lit geometry it replaces at ``CLUMP_RADIUS``, seen from eye
+height, so the hand-over shows no step in brightness. A
 ``cover.json`` records the ``sunLevel`` each species was written with and
 ``read_cover_manifest`` returns it; ``species.varied(sunLevel=CARD_SUN)`` takes
 the default instead.
