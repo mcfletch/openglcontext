@@ -2,7 +2,7 @@
 
 The molecular-model case: a field of DISTINCT Sphere nodes that share a radius and
 one Material must collapse (by content) into a single instanced draw, each atom
-still individually pickable. Runs the default core (VRML97 lit) renderer, reads
+still individually pickable. Runs the default renderer, reads
 the MRT id attachment, and checks N distinct ids at increasing x from one draw.
 Also covers Box. Skips when no usable GL context can be created.
 """
@@ -20,7 +20,7 @@ GEOM = sys.argv[1]
 os.environ['OPENGLCONTEXT_PROFILE'] = 'core'
 os.environ['OPENGLCONTEXT_API'] = 'gl'
 os.environ['OPENGLCONTEXT_BACKEND'] = 'glfw'
-os.environ.pop('OPENGLCONTEXT_RENDERER', None)   # default VRML97 core pass
+os.environ.pop('OPENGLCONTEXT_RENDERER', None)   # the default renderer
 os.environ['OPENGLCONTEXT_DISABLE_FPS_DISPLAY'] = '1'
 os.environ['OPENGLCONTEXT_SHADOWS'] = '0'
 os.environ['OPENGLCONTEXT_INSTANCE_MIN'] = '3'

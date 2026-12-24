@@ -64,8 +64,8 @@ each copy's transform, id and material.
 
 OpenGLContext packs three values per instance, at the attribute locations
 reserved in ``scenegraph/vertexsemantics.py`` (see :ref:`Fixed Attribute
-Locations <fixed-attribute-locations>`) and read by ``pbr.vert``,
-``vrml97_lighting.vert`` and ``shadow_depth.vert``: at *locations 5–8* a
+Locations <fixed-attribute-locations>`) and read by ``pbr.vert``
+and ``shadow_depth.vert``: at *locations 5–8* a
 ``mat4`` model-view matrix (a matrix takes four consecutive vec4 locations),
 at *location 9* a ``uint`` object id for picking, and at *location 10* a
 ``uint`` material index. The shaders multiply by the per-instance matrix
@@ -580,12 +580,13 @@ The engine is ``OpenGLContext/passes/instancing.py``: grouping keys,
 ``draw_instanced_mesh`` draw path. Each pass connects to it through
 ``instancing_enabled``, ``_instanceable``, ``_instanceKey`` and
 ``_drawInstanceGroup``: the PBR pass in ``passes/pbrpass.py`` (with the
-per-instance material array), the VRML97 lit pass in ``passes/flatcore.py``,
-and the shadow depth pass in ``passes/shadowmixin.py``, so an instanced scene
+per-instance material array), and the shadow depth pass in ``passes/shadowmixin.py``, so an instanced scene
 also casts its shadows with one draw per light. Geometry nodes opt in with
 ``instanceGPU(mode)`` and ``instanceContentKey()``; see
 ``scenegraph/box.py``, ``quadrics.py``, ``pbrmesh.py`` and
-``indexedfaceset.py``. The design notes, including hardware-accelerated paths
+``indexedfaceset.py``. An ``IndexedLineSet`` with a ``Color`` node and no
+``LineProperties`` is instanced and drawn unlit in its vertex colours, one
+pixel wide; any other line set is drawn by itself. The design notes, including hardware-accelerated paths
 not yet implemented (SSBO material arrays, multi-draw-indirect, bindless
 textures), are in ``plans/INSTANCED-GEOMETRY.md``.
 

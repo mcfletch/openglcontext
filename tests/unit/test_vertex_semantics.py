@@ -6,7 +6,8 @@ import pytest
 from OpenGL.GL import glGetAttribLocation
 
 from OpenGLContext.scenegraph import vertexsemantics as vs
-from OpenGLContext.passes.shaderpass import VRML97ShaderProgram
+from OpenGLContext.passes.pbrpass import PBRShaderProgram
+from OpenGLContext.passes.shaderpass import SceneShaderProgram
 
 SHADER_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -94,11 +95,11 @@ class TestTheShadersMatchIt:
 class TestThePassAgreesWithIt:
     @pytest.mark.usefixtures('gl_context')
     def test_every_compiled_program_reads_position_where_the_table_says(self):
-        shader_program = VRML97ShaderProgram()
-        assert shader_program.compile(), 'the VRML97 programs did not compile'
+        shader_program = PBRShaderProgram()
+        assert shader_program.compile(), 'the PBR programs did not compile'
         for attribute in ('aPosition', 'aNormal', 'aTexCoord', 'aColor'):
             expected = vs.BY_ATTRIBUTE[attribute].location
-            for held in VRML97ShaderProgram._PROGRAM_ATTRS:  # noqa: SLF001 the attributes the shader program holds its programs under
+            for held in SceneShaderProgram._PROGRAM_ATTRS:  # noqa: SLF001 the attributes the shader program holds its programs under
                 program = getattr(shader_program, held, None)
                 if not program:
                     continue

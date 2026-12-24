@@ -6,7 +6,7 @@ of the run in a few NumPy calls and read back by row.  The records hold arrays a
 GLES or WebGPU backend consumes them alike.
 
 A :class:`DrawRecords` is made for the matrices of the draws a pass is about to make
-(``VRML97ShaderProgram.set_draw_records``) and found again by the matrix object a draw is given
+(``SceneShaderProgram.set_draw_records``) and found again by the matrix object a draw is given
 (:meth:`DrawRecords.row_of`): the pass keeps the matrices alive while it draws them, so an object stands
 for its row.
 """

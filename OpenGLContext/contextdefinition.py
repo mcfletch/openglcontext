@@ -142,7 +142,7 @@ def settings_node(name: str, value: Any) -> Any:
 
 
 def _get_default_renderer() -> str:
-    """The render passes a definition asks for when its program names none.
+    """The renderer a definition names when its program names none.
 
     ``OPENGLCONTEXT_RENDERER`` names one of
     :data:`~OpenGLContext.renderoptions.CHOICES` ``['renderer']``; unset or
@@ -251,7 +251,7 @@ class ContextDefinition( node.Node ):
     # object-id buffer and its readback are all skipped (env: OPENGLCONTEXT_PICKING).
     pickEnabled = field.newField( "pickEnabled", "SFBool", 1, _get_default_picking )
 
-    # Use the PBR render passes or the older VRML97 render passes
+    # 'pbr', the core-profile renderer; 'vrml97' is accepted and draws with it
     # (env: OPENGLCONTEXT_RENDERER).
     renderer = field.newField("renderer", "SFString", 1, _get_default_renderer)
 
@@ -947,9 +947,6 @@ class ContextDefinition( node.Node ):
         'transmission': {'label': 'Glass refraction',
                          'options': renderoptions.CHOICES['transmission'],
                          'optionLabels': renderoptions.LABELS['transmission']},
-        'renderer': {'label': 'Render Engine',
-                     'options': renderoptions.CHOICES['renderer'],
-                     'optionLabels':renderoptions.LABELS['renderer']},
         'lighting': {'label': 'Lighting rules',
                      'options': renderoptions.CHOICES['lighting'],
                      'optionLabels': renderoptions.LABELS['lighting']},
@@ -1038,7 +1035,7 @@ class ContextDefinition( node.Node ):
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
         'depthPrepass', 'depthPrepassCutouts', 'depthPrepassAuto', 'opaqueDepthBlit', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'qualityTarget', 'levelDetail', 'litShadingRate', 'vertexLighting', 'shadowReads', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'sceneProbeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'drawRuns', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
-        'renderer', 'lighting',
+        'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself
     #: is drawn and how much of the display the window takes, as opposed to what

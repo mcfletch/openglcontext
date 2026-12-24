@@ -53,6 +53,10 @@ def _report(message: str) -> None:
         log.warning(message)
 
 
+def _report_no_sampler() -> None:
+    _report('Texture projectors are left out: the lit program has no sampler to spare for their pictures')
+
+
 def cast_projectors(light_paths: Sequence[Any]) -> list[Any]:
     """The paths of the projectors that cast this frame: on, at most :data:`MAX_PROJECTORS`"""
     found = [path for path in light_paths
@@ -163,6 +167,8 @@ class ProjectorsMixin:
         unit = getattr(shader, 'projector_unit', lambda: None)()
         program = getattr(shader, 'program', None)
         if unit is None or not program:
+            if program and cast_projectors(light_paths):
+                _report_no_sampler()
             self.castProjectors = []
             return
         cast: list[tuple[Any, Any, Any]] = []

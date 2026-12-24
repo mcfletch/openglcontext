@@ -97,7 +97,7 @@ if TYPE_CHECKING:
     from OpenGLContext.passes.renderfailures import RenderFailureLog
     from OpenGLContext.passes.renderstats import RenderStats
     from OpenGLContext.passes import tonemapping
-    from OpenGLContext.passes.shaderpass import VRML97ShaderProgram
+    from OpenGLContext.passes.shaderpass import SceneShaderProgram
 
 __all__ = (
     'SGObserver',
@@ -924,14 +924,14 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
 
         use_shaders -- whether to use shader-based rendering (core-profile compatible)
         shader_mode -- indicates shader mode is active (for geometry nodes to check)
-        shader_program -- the VRML97ShaderProgram instance when use_shaders is True
+        shader_program -- the SceneShaderProgram instance when use_shaders is True
         passCount -- not used, always set to 0 for code that expects a
         passCount to be available.
         transform -- ignored, legacy code only
     """
     passCount = 0
     #: Whether this pass writes its frame through a tone curve and exposure
-    #: (:meth:`frameDisplay`); the VRML97 passes write colours as they are.
+    #: (:meth:`frameDisplay`).
     toneMapped = False
     visible = True
     transparent = False
@@ -1030,8 +1030,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
     # Shader-based rendering support
     use_shaders: bool = False
     shader_mode: bool = False  # Set True during shader render passes
-    shader_program: Optional['VRML97ShaderProgram'] = None
-    _shader_program_instance: Optional['VRML97ShaderProgram'] = None
+    shader_program: Optional['SceneShaderProgram'] = None
+    _shader_program_instance: Optional['SceneShaderProgram'] = None
 
     # Shadow-mapping support (provided by ShadowMapMixin; no-ops on the base pass)
     use_shadows: bool = False
@@ -1160,15 +1160,15 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         for uniform in self.uniforms:
             uniform.render( shader, self )
 
-    def getShaderProgram(self) -> 'VRML97ShaderProgram':
+    def getShaderProgram(self) -> 'SceneShaderProgram':
         """Get or create the shader program for this render pass.
 
         Returns:
-            VRML97ShaderProgram instance
+            SceneShaderProgram instance
         """
         if self._shader_program_instance is None:
-            from OpenGLContext.passes.shaderpass import VRML97ShaderProgram
-            self._shader_program_instance = VRML97ShaderProgram()
+            from OpenGLContext.passes.pbrpass import PBRShaderProgram  # noqa: PLC0415 pbrpass imports this module
+            self._shader_program_instance = PBRShaderProgram()
         return self._shader_program_instance
 
     def current_program(self) -> int:
@@ -1177,9 +1177,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         A raw-GL geometry node (vegetation, terrain, particles) that binds its own
         program to draw restores to this afterwards, so the pass's meshes keep the
         program the pass bound for them -- without a ``glGetIntegerv(GL_CURRENT_PROGRAM)``
-        round-trip per node. Both the VRML97 and PBR passes track the live program on
-        their ``shader_program`` (the PBR pass's is a ``PBRShaderProgram`` subclass),
-        so one implementation serves both."""
+        round-trip per node. The live program is tracked on the pass's
+        ``shader_program``."""
         sp = self._shader_program_instance
         if sp is None:
             return 0
@@ -1722,8 +1721,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         if id_map is not None:
             disable_object_id_blend()   # don't blend the picking id
         # Straight (non-premultiplied) alpha src-over: src*srcA + dst*(1-srcA).
-        # The VRML97 (vrml97_lighting.frag: `alpha = 1.0 - transparency`) and
-        # PBR fragment shaders emit alpha as opacity, as the fixed-function
+        # The fragment shaders emit alpha as opacity, as the fixed-function
         # Material does (renderTransparent below uses the same factors).
         # tests/unit/test_transparent_blend.py holds both profiles to it.
         pipeline.set_depth(TRANSPARENT_DEPTH)
@@ -3007,7 +3005,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             except Exception as err:
                 log.debug("Could not query GL driver strings: %s", err)
 
-            # Colour is written already sRGB-encoded: the PBR/VRML97 shaders end
+            # Colour is written already sRGB-encoded: the PBR shaders end
             # with an explicit linearToSRGB() and the legacy path outputs
             # display-referred colour directly, so the framebuffer must NOT
             # re-encode. GL_FRAMEBUFFER_SRGB defaults off, but a backend that

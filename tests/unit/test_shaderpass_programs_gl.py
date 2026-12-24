@@ -1,4 +1,4 @@
-"""Every VRML97 sub-program links, and its shadow samplers get their own unit.
+"""Every scene sub-program links, and its shadow samplers get their own unit.
 
 Two things a driver will not let slide, and which only a real link shows:
 
@@ -22,7 +22,8 @@ from OpenGL.GL import (
     glGetUniformLocation,
 )
 
-from OpenGLContext.passes.shaderpass import VRML97ShaderProgram
+from OpenGLContext.passes.pbrpass import PBRShaderProgram
+from OpenGLContext.passes.shaderpass import SceneShaderProgram
 
 #: The handles compile() fills in, by the attribute each is kept on.
 SUB_PROGRAMS = (
@@ -41,7 +42,7 @@ FOGGED = tuple(name for name in SUB_PROGRAMS if name != 'depth_program')
 
 @pytest.fixture
 def compiled(gl_context):  # noqa: ARG001 requested for its effect: the GL context the programs compile in
-    program = VRML97ShaderProgram()
+    program = PBRShaderProgram()
     assert program.compile(), 'the lit program did not compile'
     return program
 

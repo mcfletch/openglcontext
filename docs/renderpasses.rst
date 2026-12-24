@@ -100,28 +100,29 @@ legacy background, legacy lights, opaque, transparent.
 Shader Programs
 ---------------
 
-``VRML97ShaderProgram`` (in ``passes/shaderpass.py``) compiles and holds the
+``PBRShaderProgram`` (in ``passes/pbrpass.py``) compiles and holds the
 core-profile programs, one for each kind of geometry:
 
-- ``program`` -- the main lit shader (``vrml97_lighting.vert/frag``), which
-  implements the VRML97 Phong lighting model.
+- ``program`` -- the main lit shader (``pbr.vert/frag``): the Cook-Torrance
+  BRDF, and X3D's Phong equation for a ``Material`` lit by X3D's rules.
 
-- ``unlit_program`` -- unlit drawing, selection and text (``vrml97_unlit.*``).
+- ``unlit_program`` -- unlit drawing, selection and text (``unlit.*``).
 
 - ``vertex_color_program`` -- geometry with per-vertex colour, such as NURBS
-  output (``vrml97_vertex_color.*``).
+  output (``vertex_color.*``), lit by X3D's Phong equation.
 
 - ``point_program`` -- ``PointSet`` and particles with per-vertex colour
-  (``vrml97_point.*``).
+  (``point.*``).
 
-- ``line_program`` -- ``IndexedLineSet`` (``vrml97_line.*``).
+- ``line_program`` -- ``IndexedLineSet`` (``line.*``).
 
 - ``depth_program`` -- position only, for the shadow depth passes
   (``shadow_depth.*``).
 
-Background nodes have their own small shader (``vrml97_background.*``). The
-:doc:`PBR pass <pbr>` subclasses ``VRML97ShaderProgram`` and replaces only the
-main lit program with its Cook-Torrance shader. It inherits the others.
+A helper program that does not compile is logged and costs its own feature; the
+lit program still draws. Background nodes have their own small shader
+(``background.*``). ``PBRShaderProgram`` subclasses ``SceneShaderProgram`` (in
+``passes/shaderpass.py``), which sets the uniforms and binds the programs.
 
 .. _fixed-attribute-locations:
 
@@ -210,7 +211,7 @@ places:
 
 - ``shadersource.required_inputs(filename)`` collects the required inputs of
   one shader file.
-- ``VRML97ShaderProgram.required_inputs()`` returns them for whichever program
+- ``SceneShaderProgram.required_inputs()`` returns them for whichever program
   is bound. The depth program requires a position and nothing else.
 - ``geometryarrays.report_missing_inputs`` names a geometry that does not
   supply a required input.
@@ -1156,7 +1157,8 @@ divide the work:
 - ``_flat.py`` -- the ``FlatPass`` base class, with both code paths.
 - ``flatcompat.py`` -- the compatibility-profile pass, using the
   fixed-function pipeline (``glLight*``, ``glMaterial*``).
-- ``flatcore.py`` -- the core-profile pass described on this page.
+- ``flatcore.py`` -- what a core-profile pass reads from the context (shadows,
+  lights, instancing); the base of ``PBRPass``.
 - ``flateffects.py`` -- the effects the core pass sequences: image-based
   lighting, transmission, bloom and cluster culling.
 - ``multiviewpass.py`` -- the pass's side of several views: laying them out,
@@ -1173,9 +1175,9 @@ divide the work:
   the scissor box, put back after a block (see :ref:`gl-state`).
 - ``disposal.py`` -- the chain that deletes a pass's GL objects (see
   :ref:`pass-resources`).
-- ``shaderpass.py`` -- ``VRML97ShaderProgram``, which compiles the
-  :ref:`shader programs <shader-programs>` from the GLSL sources in
-  ``shaders/``; ``shaderpass_shadow.py`` holds its shadow uniforms.
+- ``shaderpass.py`` -- ``SceneShaderProgram``, the uniforms and binding of the
+  :ref:`shader programs <shader-programs>`; ``shaderpass_shadow.py`` holds its
+  shadow uniforms.
 - ``shadersource.py`` -- the shader text: ``#include`` resolution, the
   per-driver defines, the geometry stage a shared multi-view draw adds, and
   the ``required``/``optional`` input markers.

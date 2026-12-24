@@ -297,13 +297,13 @@ own ``...TextureMapping`` label, as X_ITE draws them. The PBR program reads
 them through samplers a Phong draw has no other use for: the lightmap's, the
 metallic/roughness map's, and the specular colour map's where the extension
 maps are compiled in or else the split-sum table's
-(``pbrpass.draw_slots``). The VRML97 renderer draws the diffuse map alone.
+(``pbrpass.draw_slots``).
 A texture is sampled with its ``TextureProperties`` filters where it has
 one. Without, a document's image smaller than 16 texels on its longer side
 (``sampler.SMALL_IMAGE``) is sampled from its nearest texel, so a small
 ``PixelTexture`` is drawn as crisp squares; larger images, and textures made
 in code, are filtered trilinearly. An ``UnlitMaterial`` is drawn as its
-``emissiveColor`` and ``transparency``, times its texture, in both renderers.
+``emissiveColor`` and ``transparency``, times its texture.
 A geometry that is not ``solid`` draws its back faces with
 ``Appearance.backMaterial``, or with a ``TwoSidedMaterial``'s ``back...``
 fields where its ``separateBackColor`` is true, through the PBR program: the
@@ -446,19 +446,21 @@ itself, not batched with others.
 - The PBR program combines a ``PhysicalMaterial``'s chain, and that of an
   ``UnlitMaterial`` from glTF or code, in linear light, its textures decoded
   from sRGB as base colour maps are; a ``Material``'s, drawn by X3D's Phong
-  equation, a document's ``UnlitMaterial`` or appearance with no material,
-  and the VRML97 renderer's combine the colours as they are given. The PBR
+  equation, and a document's ``UnlitMaterial`` or appearance with no
+  material, combine the colours as they are given. The PBR
   program reads 2D layers through samplers the draw's material leaves free
   (``pbrpass.draw_slots``): the base colour map's, three of the glTF
   extension maps' where the driver has samplers for them (a material drawn
-  with a chain does not use those maps), the lightmap's, and for a
-  ``Material`` under X3D's lighting the metallic/roughness map's and the
-  split-sum table's. So a 16-sampler driver reads four 2D layers for a
-  ``Material``, two for a ``PhysicalMaterial`` or ``UnlitMaterial``. One
-  cube map and one 3D texture a draw are read where the fragment stage has
-  samplers left for them (``pbrpass.LAYER_SAMPLERS_NEEDED``). What does not
-  fit is reported once and left out. The VRML97 renderer reads four 2D
-  layers, a cube map and a 3D texture.
+  with a chain does not use those maps), and those of the lightmap, the
+  metallic/roughness, normal, occlusion and emissive maps the material does
+  not have, and for a ``Material`` under X3D's lighting the split-sum
+  table's. So a 16-sampler driver reads four 2D layers, fewer only for a
+  material with several of those maps of its own. One cube map and one 3D
+  texture a draw, and texture projectors, are read where the fragment stage
+  has samplers left for them (``pbrpass.LAYER_SAMPLERS_NEEDED``): a driver of
+  16 samplers without cube-map arrays, or lighting more than 8 lights, has
+  none. What does not fit is reported once and left out. The Vulkan and WebGPU
+  passes read four 2D layers, a cube map and a 3D texture on every device.
 - The compatibility profile draws a MultiTexture's first 2D layer, combined
   by its mode where the fixed-function texture environment has it
   (``MODULATE``, ``REPLACE``, ``ADD``, ``ADD_SIGNED``, ``SUBTRACT``), a cube
@@ -684,11 +686,10 @@ its texture's colour, or white; a ``Shape`` with no ``appearance`` is unlit
 white. A scene built in code draws either in a lit neutral grey. A
 ``PhysicalMaterial`` is drawn by the PBR pass's metallic/roughness BRDF, as
 glTF's materials are. A document's ``Material`` is drawn by X3D's Phong
-equation in both renderers (:doc:`pbr`), each light adding its
+equation (:doc:`pbr`), each light adding its
 ``ambientIntensity``; a document has no other ambient light. The PBR pass
 draws a ``Material`` in a scene built in code as an equivalent
-metallic/roughness material. ``oglc-x3d-regression --renderer vrml97`` draws
-the corpus with the VRML97 pass.
+metallic/roughness material.
 
 Which of these rules applies is the context definition's ``lighting`` field
 (``OPENGLCONTEXT_LIGHTING``, ``OpenGLContext.lighting``): ``auto``, the
@@ -720,7 +721,7 @@ shorter than the coordinates gives its last depth to the rest. It is read by
 the triangle and quad sets, ``IndexedFaceSet`` and ``ElevationGrid`` drawn
 by the PBR renderer; the depths reach the vertex shader in a buffer texture
 read by vertex index, and such a shape is drawn by itself rather than in an
-instanced group. Lines, points and the VRML97 renderer fog by distance.
+instanced group. Lines and points fog by distance.
 
 A ``Fog`` also describes a medium for volumetric fog on a Vulkan context (:ref:`vulkan-volumetric-fog`): ``extinction``, ``anisotropy``,
 ``ambientIntensity``, ``heightFalloff`` and ``baseHeight`` are fields of the engine's node, written to an X3D document in the
@@ -2193,8 +2194,6 @@ count, and 0 draws without.
      - the render size (792x465)
    * - ``--frames N``
      - frames drawn once the loads have arrived
-   * - ``--renderer pbr|vrml97``
-     - the pass the documents are drawn with (``pbr``)
    * - ``--backend glfw|offscreen|egl|wgl``
      - the window system the documents are drawn on: a hidden GLFW window
        (``glfw``), or none, for a machine with no display

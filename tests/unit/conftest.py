@@ -90,7 +90,6 @@ def reset_environment_memos() -> Iterator[None]:
     def clear() -> None:
         if ibl.get_equirect_env() is not None:
             ibl.set_equirect_env(None)
-        pbrpass.reset_renderer_cache()
         renderoptions.reset_env_cache()
         shadowcaps.reset_detected()
         shadersource.reset_shadow_config()

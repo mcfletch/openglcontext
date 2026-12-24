@@ -8,7 +8,7 @@ import pytest
 from OpenGLContext.passes.pbrpass import PBR_UNITS
 from OpenGLContext.passes.ibl import IBL_UNITS
 from OpenGLContext.passes.transmission import TRANSMISSION_UNIT
-from OpenGLContext.passes.shaderpass import VRML97ShaderProgram as V
+from OpenGLContext.passes.shaderpass import SceneShaderProgram as V
 
 BASELINE_UNITS = 16
 

@@ -31,8 +31,8 @@ def test_pbr_unlit_branch_writes_object_id():
     assert 'fragObjectId = vec4(0.0);' not in src
 
 
-def test_vrml97_unlit_writes_object_id_for_geometry():
-    src = _read('vrml97_unlit.frag')
+def test_unlit_writes_object_id_for_geometry():
+    src = _read('unlit.frag')
     assert 'uniform uint objectId;' in src
     # Text stays non-pickable (guarded), real geometry encodes the id via the
     # shared helper; the shader must not hard-zero the geometry id.

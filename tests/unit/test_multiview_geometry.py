@@ -21,7 +21,7 @@ from OpenGLContext.multiview import strategy as multiview
 from OpenGLContext.multiview.strategy import MultiviewCapabilities
 from OpenGLContext.passes import renderpass
 from OpenGLContext.passes.pbrpass import PBRShaderProgram
-from OpenGLContext.passes.shaderpass import VRML97ShaderProgram
+from OpenGLContext.passes.shaderpass import SceneShaderProgram
 
 WIDTH, HEIGHT = 240, 160
 
@@ -62,13 +62,10 @@ def _layout(strategy):
     return build
 
 
-@pytest.fixture(params=['pbr', 'vrml97'])
-def env(request, monkeypatch):
+@pytest.fixture
+def env(monkeypatch):
     base_env(monkeypatch, OPENGLCONTEXT_SHADOWS='1', OPENGLCONTEXT_SHADOW_CASCADES='2',
              OPENGLCONTEXT_INSTANCE_MIN='999')
-    if request.param == 'vrml97':
-        monkeypatch.delenv('OPENGLCONTEXT_RENDERER')
-    return request.param
 
 
 @pytest.fixture(params=['geometry', 'vertex'])
@@ -179,7 +176,7 @@ def test_programs_that_will_not_compile_leave_the_views_drawn_in_turn(render_sce
         attempts.append(strategy)
         return {name: None for name in self.MULTIVIEW_PROGRAMS}
 
-    monkeypatch.setattr(VRML97ShaderProgram, '_compile_program_set', refuse)
+    monkeypatch.setattr(SceneShaderProgram, '_compile_program_set', refuse)
     monkeypatch.setattr(PBRShaderProgram, '_compile_program_set', refuse)
     frames = frames_of(render_scene, _scene(), frames=5, shadows=True,
                        size=(WIDTH, HEIGHT), layout=_layout(shared))

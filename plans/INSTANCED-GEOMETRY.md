@@ -40,7 +40,7 @@ cluster culling with `OPENGLCONTEXT_INSTANCE_CLUSTER_CULL=1`.
 
 Tests: `test_instance_grouping`, `test_instance_capabilities`, `test_instance_material_table`,
 `test_instance_content_collapse`, `test_gltf_gpu_instancing`, `test_instanced_render_gl`,
-`test_instanced_material_gl`, `test_instanced_collapse_gl`, `test_instanced_vrml97_gl`,
+`test_instanced_material_gl`, `test_instanced_collapse_gl`, `test_instanced_object_ids_gl`,
 `test_instancing_performance`.
 
 ### Native primitives + shadow pass + demo worlds (2026-07, follow-up)

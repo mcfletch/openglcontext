@@ -12,8 +12,9 @@ that OpenGLContext makes available.  It also demonstrates basic
 use of ROUTEs to create simple animations of properties within the 
 scenegraph.
 
-Note that the legacy OpenGL lighting model described here can be 
-replaced when using shader-based geometry.
+The tutorial is run with X3D's lighting rules (``lighting='x3d'``), the
+colour values drawn as given (``toneMapping='none'``) and no headlight, so
+what is seen is the light these nodes give.
 '''
 from OpenGLContext.context import Context as BaseContext
 '''We'll load the whole set of VRML97 base nodes and get the value 
@@ -26,10 +27,6 @@ the whole tutorial is accomplished with scenegraph nodes, rather than
 raw OpenGL rendering.'''
 
 class TestContext( BaseContext ):
-    # The VRML97 light fields (color, ambientIntensity, attenuation) of the
-    # legacy lighting model this tutorial describes.
-    renderer = 'vrml97'
-    supportedAPIs = ('gl', 'gles')   # the vrml97 passes draw with GL
     angle = 0
     def OnInit( self ):
         """Load the image on initial load of the application"""
@@ -38,8 +35,8 @@ with rotating lighting in three colours.""")
         '''Each of the light types defined in VRML97 is going to be 
         defined for this tutorial.  Each of these lights includes 
         color, intensity, ambientIntensity and attenuation fields.
-        These are pretty much passed directly into the underlying 
-        (default) OpenGL lighting model.  The lights also have an 
+        These are passed to the lighting equation of the renderer.
+        The lights also have an 
         "on" field for turning them on/off.
         
         The DirectionalLight class represents the simplest type of 
@@ -226,4 +223,8 @@ with rotating lighting in three colours.""")
             light.intensity = value 
 
 if __name__ == "__main__":
-    TestContext.ContextMainLoop()
+    TestContext.ContextMainLoop(definition={
+        'lighting': 'x3d',
+        'toneMapping': 'none',
+        'headlight': 'off',
+    })

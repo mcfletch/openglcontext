@@ -2,20 +2,12 @@
 opacity in the shaders and in the fixed-function Material alike.
 """
 import inspect
-import os
-import re
 
 import pytest
 
 from OpenGLContext.passes import _flat
-from OpenGLContext.passes.shaderpass import SHADER_DIR
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-
-
-def _frag(name):
-    with open(os.path.join(SHADER_DIR, name)) as f:
-        return f.read()
 
 
 class TestShaderBlendFactors:
@@ -23,24 +15,18 @@ class TestShaderBlendFactors:
         src = inspect.getsource(_flat.FlatPass.shaderRenderTransparent)
         assert 'set_blend(BLEND_ALPHA)' in src
 
-    def test_lit_shader_outputs_opacity_alpha(self):
-        # the src-over factors are only correct because the shader emits opacity
-        src = _frag('vrml97_lighting.frag')
-        assert re.search(r'alpha\s*=\s*1\.0\s*-\s*transparency', src), \
-            "lit shader must output alpha as opacity (1 - transparency)"
-
 
 @pytest.mark.parametrize('profile', ['core', 'compatibility'])
 def test_a_quarter_transparent_shape_is_three_quarters_its_colour(profile):
     """The material's alpha is its opacity in both profiles
 
-    Drawn by the VRML97 renderer, which applies no tone mapping.
+    Lit by X3D's rules with no tone curve, so the colour is written as it is.
     """
     scene = [basenodes.Shape(
         geometry=basenodes.Box(size=(40, 40, 0.1)),
         appearance=basenodes.Appearance(material=basenodes.Material(
             diffuseColor=(0, 0, 0), emissiveColor=(1, 0, 0), transparency=0.25)))]
-    with scene_context(scene, size=(32, 32), renderer='vrml97',
+    with scene_context(scene, size=(32, 32), lighting='x3d', toneMapping='none',
                        environment={'OPENGLCONTEXT_PROFILE': profile}) as context:
         drawn_image(context)
         red = int(drawn_image(context)[16, 16, 0])

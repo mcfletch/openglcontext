@@ -1,8 +1,8 @@
 """GL smoke test for the shader-cleanup batch (needs GL, off-screen).
 
 After folding the shared `#include`s in the four non-lit shaders
-are now assembled through `preprocess_shader`, so this confirms every VRML97
-program still compiles and that lit / per-vertex-colour / point / line geometry
+are now assembled through `preprocess_shader`, so this confirms every scene
+program compiles and that lit / per-vertex-colour / point / line geometry
 all render (a blank frame or a compile error would fail). Skips without GL.
 """
 import os
@@ -57,7 +57,7 @@ try:
     for _ in range(6):
         glfw.poll_events(); inst.OnDraw(force=1)
     STATE['gl_ok'] = True
-    # All VRML97 programs must have compiled.
+    # Every program must have compiled.
     fp = getattr(__import__('OpenGLContext.passes.renderpass', fromlist=['FLAT']), 'FLAT', None)
     sp = getattr(fp, 'shader_program', None)
     STATE['programs_ok'] = bool(sp and sp.program and sp.unlit_program
@@ -82,11 +82,11 @@ os._exit(0 if STATE['nonblack'] > 3000 else 2)
 '''
 
 
-def test_all_vrml97_programs_compile_and_render():
+def test_all_scene_programs_compile_and_render():
     proc = subprocess.run([sys.executable, '-c', DRIVER],
                           capture_output=True, text=True, timeout=120, env=dict(os.environ))
     skip_if_child_had_no_context(proc.returncode, proc.stderr)
-    assert proc.returncode != 4, ('a VRML97 shader program failed to compile\n%s'
+    assert proc.returncode != 4, ('a scene shader program failed to compile\n%s'
                                   % proc.stderr)
     assert proc.returncode == 0, ('shader-cleanup broke rendering\nstdout:\n%s\nstderr:\n%s'
                                   % (proc.stdout, proc.stderr))

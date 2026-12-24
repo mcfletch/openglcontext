@@ -14,7 +14,7 @@ and sorts a frame, and how a redraw reaches it.
 
 The flat pass has two implementations: a fixed-function path for the
 compatibility profile and a shader path for the core profile. For the shader
-path's frame steps, shader programs and VRML97 lighting shaders, see
+path's frame steps and shader programs, see
 :doc:`Core-Profile Rendering <renderpasses>`. For the physically based
 renderer built on it, see :doc:`Physically Based Rendering <pbr>`.
 

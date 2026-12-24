@@ -1,7 +1,7 @@
 // X3D's Phong lighting (ISO/IEC 19775-1, 17.2.2.5) -- the attenuation, the
 // spot cone and each light's ambient, diffuse and specular terms, on the
-// colour values as given. Shared by the VRML97 pass's lit shaders and the PBR
-// shader's Phong mode. Needs _lights_inc (the lights) and MAX_LIGHTS.
+// colour values as given. Shared by vertex_color.frag and pbr.frag's
+// Phong mode. Needs _lights_inc (the lights) and MAX_LIGHTS.
 
 // X3D's 1 / max(c0 + c1 d + c2 d^2, floor): the floor is 1 for X3D's lights,
 // which never light more than their intensity, and near 0 for glTF's.

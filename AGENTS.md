@@ -356,7 +356,7 @@ OpenGLContext/
 ├── packaging/        # Shipping an application: /opt environments, .deb -- docs/packaging.rst
 ├── passes/           # Rendering passes -- docs/renderpasses.rst, flat.rst, pbr.rst
 │   ├── _flat.py      # What both flat passes share; not instantiated directly
-│   ├── flatcore.py   # Core-profile pass (GLSL)
+│   ├── flatcore.py   # What a core-profile pass reads from the context; the base of PBRPass
 │   ├── flatcompat.py # Compatibility-profile pass (fixed function)
 │   ├── renderpass.py # Chooses between the two and caches the choice
 │   ├── disposal.py   # The chain that deletes a pass's GL objects on a scene
@@ -561,7 +561,7 @@ OpenGLContext/
 │   │                 # pool, read by an index -- docs/renderpasses.rst#material-pool
 │   ├── uploadbudget.py # The time a frame may spend making GL objects --
 │   │                 # docs/renderpasses.rst#upload-budget
-│   ├── shaderpass.py # VRML97ShaderProgram -- compiles and holds the programs
+│   ├── shaderpass.py # SceneShaderProgram -- uniforms and binding of the programs
 │   ├── vulkanraytracepass.py  # The pass of an api='vulkan' context with rayTracing: the scene's
 │   │                 # shapes, materials and lights ray traced -- no API import
 │   │                 # -- docs/vulkan.rst
@@ -1159,8 +1159,8 @@ The system supports two rendering modes, controlled by `use_shaders` on FlatPass
 
 **Shader Mode (use_shaders=True)**:
 
-- `OpenGLContext.passes.pbrpass.PBRPass` (default) or `OpenGLContext.passes.flatcore.FlatPass` (vrml97)
-- Uses GLSL shaders implementing PBR or VRML97 lighting model respectively
+- `OpenGLContext.passes.pbrpass.PBRPass`
+- Uses GLSL shaders: PBR, and X3D's Phong equation for a document's `Material`
 - Compatible with OpenGL 3.3+ core profile
 - Geometry nodes check `mode.shader_mode` and use VAO/VBO rendering
 - Shader program manages uniforms for matrices, materials, lights
@@ -1179,7 +1179,7 @@ During rendering, geometry nodes receive a `mode` object with:
 
 ```python
 mode.shader_mode       # True if using shader-based rendering
-mode.shader_program    # VRML97ShaderProgram instance (if shader_mode)
+mode.shader_program    # PBRShaderProgram instance (if shader_mode)
 mode.matrix            # Current modelview matrix
 mode.projection        # Current projection matrix
 mode.visible           # True for visible pass, False for selection
@@ -1229,12 +1229,12 @@ raises for it.
 
 ### Shader Programs
 
-* `OpenGLContext.passes.pbrpass.PBRShaderProgram` -- PBR renderer
-* `OpenGLContext.passes.shaderpass.VRML97ShaderProgram` -- VRML97 renderer
+* `OpenGLContext.passes.pbrpass.PBRShaderProgram` -- compiles the programs
+* `OpenGLContext.passes.shaderpass.SceneShaderProgram` -- its base: uniforms and binding
 
 Manage multiple shader programs:
 
-- `program` - Main lit shader with VRML97 Phong lighting
+- `program` - Main lit shader (PBR, and X3D's Phong equation)
 - `unlit_program` - For selection/picking and unlit rendering
 - `vertex_color_program` - For per-vertex colored geometry (NURBS)
 - `point_program` - For PointSet/particles with per-vertex colors
@@ -1760,7 +1760,7 @@ each. There are two distinct instancing paths, and **neither goes through
 records that share geometry + a compatible appearance
 (`passes/instancing.build_instance_groups`) and draws each group with one
 one instanced draw (`draw_instanced_mesh`) — see `_drawInstanceGroup` in
-`passes/pbrpass.py` and `passes/flatcore.py`. A geometry node opts in by exposing
+`passes/pbrpass.py`. A geometry node opts in by exposing
 two methods; it does **not** touch its own `render()`:
 
 ```python
@@ -2180,6 +2180,6 @@ for reference-image regression.
 
 PyOpenGL raises `GLError` at the failing call while `PYOPENGL_ERROR_CHECKING`
 is on, which is its default; a run that sets it to `0` reports nothing. Shader
-compilation errors are logged by `VRML97ShaderProgram.compile()`. Attribute
+compilation errors are logged by `PBRShaderProgram.compile()`. Attribute
 locations are the `LOC_*` constants of `scenegraph/vertexsemantics.py`. The
 shaders read matrices column-major, as contiguous `float32` arrays.

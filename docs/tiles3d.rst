@@ -79,9 +79,7 @@ cards, instanced). Shadows are the engine's cascaded shadow maps
 
 .. rst-class:: technical
 
-The viewer is ``bin/terrain_view.py``. It sets ``OPENGLCONTEXT_RENDERER=pbr``
-and the GLFW backend itself, because terrain tiles are PBR glTF and their
-per-vertex colours render only under the PBR pass. Keys are bound on both
+The viewer is ``bin/terrain_view.py``. It sets the GLFW backend itself. Keys are bound on both
 key-down and character events, because some Wayland/GLFW setups deliver only
 character events. The avatar is a character in the context's physics world
 (``terrain_view.make_avatar``), stepped by the physics service once a frame; the

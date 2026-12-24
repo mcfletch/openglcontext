@@ -68,12 +68,11 @@ def brightness(radius, intensity=1.0, **definition):
     return float(np.asarray(image[16:32, 16:32], dtype=float).mean())
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_a_wall_past_the_radius_is_unlit(gl_context, renderer):
+def test_a_wall_past_the_radius_is_unlit(gl_context):
     """Past the radius the wall is as it is under a light of no intensity"""
-    unlit = brightness(50.0, intensity=0.0, renderer=renderer)
-    assert brightness(50.0, renderer=renderer) > unlit + 50
-    assert brightness(10.0, renderer=renderer) == pytest.approx(unlit, abs=1.0)
+    unlit = brightness(50.0, intensity=0.0)
+    assert brightness(50.0) > unlit + 50
+    assert brightness(10.0) == pytest.approx(unlit, abs=1.0)
 
 
 def test_an_infinite_radius_is_unbounded():

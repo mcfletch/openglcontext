@@ -159,6 +159,18 @@ def _report_once(key: tuple[str, ...], message: str, *arguments: Any) -> None:
         log.warning(message, *arguments)
 
 
+def report_renderer(*asked: Optional[str]) -> None:
+    """Log, once a process, that a context asking for ``renderer='vrml97'`` is drawn with PBR
+
+    ``asked`` is what the context's class and its definition name.
+    """
+    if 'vrml97' in asked:
+        _report_once(
+            ('renderer', 'vrml97'),
+            "renderer='vrml97' was asked for: the scene is drawn with PBR, the only core-profile renderer. "
+            "lighting='x3d' lights it by X3D's rules (Phong Materials).")
+
+
 def forget_reports() -> None:
     """Report each fallback again at its next occurrence."""
     _reported.clear()

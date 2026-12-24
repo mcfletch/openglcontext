@@ -23,7 +23,7 @@ def test_the_point_size_and_blend_are_put_back_when_the_draw_raises(monkeypatch)
     def broken(*arguments, **named):
         raise ValueError('the draw failed')
     monkeypatch.setattr(pointset.draws, 'draw_arrays', broken)
-    with scene_context(_scene(), size=(32, 32), renderer='vrml97') as context:
+    with scene_context(_scene(), size=(32, 32)) as context:
         context.OnDraw(force=1)
     assert sizes
     assert sizes[-1] is False

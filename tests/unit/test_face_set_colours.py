@@ -18,19 +18,17 @@ def _document(colour):
         + SQUARE % (colour,) + b"</Shape></Scene></X3D>", 'scene.x3d')
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
 @pytest.mark.parametrize('colour', [b"<Color color='1 0 0'/>",
                                     b"<ColorRGBA color='1 0 0 1'/>"])
-def test_the_face_is_its_colour(renderer, colour):
+def test_the_face_is_its_colour(colour):
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(_document(colour), size=(32, 32), renderer=renderer) as context:
+    with scene_context(_document(colour), size=(32, 32)) as context:
         drawn_image(context)
         centre = drawn_image(context)[16, 16].astype(int)
     assert centre[0] > 120 and centre[1] < 40 and centre[2] < 40, centre
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_used_twice_both_are_their_colour(renderer):
+def test_used_twice_both_are_their_colour():
     """Two uses of one Shape are drawn as one instanced draw"""
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
     scene = Loader.loads(
@@ -40,7 +38,7 @@ def test_used_twice_both_are_their_colour(renderer):
         + SQUARE % (b"<Color color='1 0 0'/>",) + b"</Shape></Transform>"
         b"<Transform translation='1.2 0 0'><Shape USE='S'/></Transform>"
         b"</Scene></X3D>", 'scene.x3d')
-    with scene_context(scene, size=(64, 32), renderer=renderer, instancing=True) as context:
+    with scene_context(scene, size=(64, 32), instancing=True) as context:
         drawn_image(context)
         image = drawn_image(context).astype(int)
     for pixel in (image[16, 24], image[16, 40]):
@@ -69,8 +67,7 @@ def test_the_instanced_mesh_follows_its_inputs(gl_context, check_memo_inputs):
         same=lambda a, b: a is b)
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_a_face_set_without_colours_after_one_with_them(renderer):
+def test_a_face_set_without_colours_after_one_with_them():
     """The uniform outlives the draw that set it: the white square drawn after
     the red one is white"""
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
@@ -80,7 +77,7 @@ def test_a_face_set_without_colours_after_one_with_them(renderer):
         b"</Appearance>" + SQUARE % (b"<Color color='1 0 0'/>",) + b"</Shape></Transform>"
         b"<Transform translation='1.2 0 0'><Shape><Appearance><Material diffuseColor='1 1 1'/>"
         b"</Appearance>" + SQUARE % (b"",) + b"</Shape></Transform></Scene></X3D>", 'scene.x3d')
-    with scene_context(scene, size=(64, 32), renderer=renderer) as context:
+    with scene_context(scene, size=(64, 32)) as context:
         drawn_image(context)
         image = drawn_image(context).astype(int)
     left, right = image[16, 24], image[16, 40]

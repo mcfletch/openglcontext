@@ -39,14 +39,14 @@ try:
 
     # Each time matrices are set for a named program, which program is bound
     from OpenGL.GL import glGetIntegerv, GL_CURRENT_PROGRAM
-    from OpenGLContext.passes.shaderpass import VRML97ShaderProgram
+    from OpenGLContext.passes.shaderpass import SceneShaderProgram
     bound = []
-    set_matrices = VRML97ShaderProgram.set_matrices
+    set_matrices = SceneShaderProgram.set_matrices
     def recording(self, *args, program=None, **named):
         if program:
             bound.append((int(glGetIntegerv(GL_CURRENT_PROGRAM)), int(program)))
         return set_matrices(self, *args, program=program, **named)
-    VRML97ShaderProgram.set_matrices = recording
+    SceneShaderProgram.set_matrices = recording
 
     class C(Base):
         def OnInit(self):
