@@ -41,8 +41,9 @@ from OpenGLContext.render.device import (
     BindGroup, BindingLayout, Device, Frame, Pipeline, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
 )
 from OpenGLContext.render.state import PipelineState
+from OpenGLContext.passes.reflectionsettling import ReflectionSettling
 
-__all__ = ['BLOCK_BYTES', 'CHANGING_FRAME', 'FILTER', 'FORMATS', 'SETTLED_FRAME', 'TRACED_MOVING_FRAME', 'HiZPair', 'ReflectionSettling', 'WebGPUHiZ', 'WebGPUReflections', 'block', 'has_pair',
+__all__ = ['BLOCK_BYTES', 'FILTER', 'FORMATS', 'HiZPair', 'WebGPUHiZ', 'WebGPUReflections', 'block', 'has_pair',
            'hiz_of', 'unsupported_reason']
 
 #: The bytes of the uniform block the draws read: three matrices and four vectors.
@@ -53,17 +54,6 @@ FORMATS = (TextureFormat.R32_FLOAT, TextureFormat.RGBA16_FLOAT)
 
 #: Whether the rays are filtered over their neighbours and accumulated over frames; off, a frame is its rays as they are traced.
 FILTER = True
-
-#: The least a new frame of the reflections weighs against the frames before it, in a view whose camera and ray scene stay as they are.
-SETTLED_FRAME = 1.0 / 32.0
-
-#: What a new frame of traced reflections weighs while the camera moves: a ray is one sample of a lobe, and a weight of 0.3 leaves the
-#: grain of a rough metal or a wet road visible as confetti.
-TRACED_MOVING_FRAME = 1.0 / 12.0
-
-#: The least a new frame of traced reflections weighs where the camera stays and the ray scene or the lights change, as they do under
-#: a car that drives past: the reflections of what does not move go on averaging while those of what does are held to the rays about them.
-CHANGING_FRAME = 1.0 / 16.0
 
 _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
 
@@ -84,7 +74,7 @@ def block(projection: np.ndarray, eye_to_previous: np.ndarray, size: tuple[int, 
     ``projection`` is the row-vector matrix the frame was drawn with, ``eye_to_previous`` takes the eye of this frame to the clip of
     the frame before, ``usable`` says that there is one, ``traced_rays`` that the rays are traced by ray query, ``filtered`` that
     the filter runs over them and ``checkerboard`` that half the pixels trace a frame.  ``new_frame`` is the weight of this frame's rays
-    against the frames before.  ``still`` says the camera and the ray scene are the frame before's (:class:`ReflectionSettling`), where
+    against the frames before.  ``still`` says the camera and the ray scene are the frame before's (:class:`~OpenGLContext.passes.reflectionsettling.ReflectionSettling`), where
     the filter takes the frame before as it is, and ``anchored`` that the ray scene is and the camera has moved, where it keeps the history
     of a rough surface; otherwise the history is held to the rays about the pixel.
     """
@@ -227,84 +217,6 @@ def hiz_of(device: Device) -> HiZPair:
     return device.kept(HiZPair, lambda: HiZPair(device))
 
 
-class ReflectionSettling:
-    """How much a frame of the reflections weighs against the frames before it, and the frames a still view still wants.
-
-    The first frames of a traced view are averaged evenly, a new one weighing ``1 / (n + 1)`` after ``n`` frames, as far as the weights
-    below allow.  Three views of a traced frame are then told apart:
-
-    * A camera that moves weighs a new frame ``traced_moving``, enough to follow what the reflections slide over.
-    * A camera that stays over a ray scene or lights that change weighs it ``1 / (n + 1)`` after ``n`` frames of the camera staying,
-      down to ``changing``; the history is held to the rays about the pixel, which keeps the reflection of what moves from trailing.
-    * A camera, ray scene and lights that all stay average their frames evenly, a new one weighing ``1 / (n + 1)`` after ``n`` still
-      frames, down to ``least``: the rays of a rough lobe that now and then find something bright average out only over that many
-      frames.  The history is then taken as it is.
-
-    A frame with no ray scene, whose version is None, is never still: what moves on its screen is not counted, and it weighs
-    :data:`~OpenGLContext.passes.screenspacereflections.NEW_FRAME` (``moving``).
-    """
-
-    def __init__(self, moving: float = NEW_FRAME, least: float = SETTLED_FRAME, traced_moving: float = TRACED_MOVING_FRAME,
-                 changing: float = CHANGING_FRAME) -> None:
-        self.moving = moving
-        self.least = least
-        self.traced_moving = traced_moving
-        self.changing = changing
-        self._camera: Optional[np.ndarray] = None
-        self._version: Optional[Hashable] = None
-        self._still = 0
-        self._camera_still = 0
-        self._anchored = False
-        #: The frames counted since the view was made or reset.
-        self._age = 0
-        self._counted = False
-
-    def frame(self, camera: np.ndarray, version: Optional[Hashable]) -> float:
-        """Count a frame drawn with the row-vector world-to-clip ``camera`` and traced against ``version``; the weight of its rays.
-
-        ``version`` is equal from frame to frame while what the rays meet and are lit by stays as it is
-        (:func:`~OpenGLContext.passes.webgpurayreflections.lit_by`), and None for a frame with no ray scene.
-        """
-        camera = np.asarray(camera, dtype=np.float64)
-        moved = self._camera is None or self._camera.shape != camera.shape or not bool((np.abs(camera - self._camera) <= 1e-7).all())
-        self._counted = version is not None
-        self._camera_still = 0 if moved else self._camera_still + 1
-        age, self._age = self._age, self._age + 1
-        self._still = 0 if moved or version is None or version != self._version else self._still + 1
-        self._anchored = moved and self._camera is not None and version is not None and version == self._version
-        self._camera, self._version = camera, version
-        if version is None:
-            return self.moving
-        if self._still:
-            weight = min(self.traced_moving, max(self.least, 1.0 / (self._still + 1)))
-        elif moved:
-            weight = self.traced_moving
-        else:
-            weight = min(self.traced_moving, max(self.changing, 1.0 / (self._camera_still + 1)))
-        return max(weight, 1.0 / (age + 1))
-
-    def reset(self) -> None:
-        """Forget the view, as releasing the pass does."""
-        self._camera = self._version = None
-        self._still = self._camera_still = self._age = 0
-        self._counted = self._anchored = False
-
-    @property
-    def still(self) -> bool:
-        """Whether the last frame's camera and ray scene were the frame before's."""
-        return self._still > 0
-
-    @property
-    def anchored(self) -> bool:
-        """Whether the camera moved in the last frame and the ray scene did not change."""
-        return self._anchored
-
-    @property
-    def wanted(self) -> int:
-        """The frames a view that stays as it is still wants before a new frame weighs ``least``; none for frames with no ray scene."""
-        return max(0, round(1.0 / self.least) - 1 - self._still) if self._counted else 0
-
-
 class WebGPUReflections:
     """The trace, the filter and the correction of one view's frames."""
 
@@ -373,7 +285,7 @@ class WebGPUReflections:
         convention, without jitter. ``traced_frame`` is what the rays are traced with by ray query, None for a walk through
         the depth pyramid; with ``share`` 2 half the pixels trace by ray query a frame, in a checkerboard the filter fills.
         ``unjittered`` is the projection without the frame's jitter, by which a still view is told from one that moves
-        (:class:`ReflectionSettling`); without it ``projection`` is.
+        (:class:`~OpenGLContext.passes.reflectionsettling.ReflectionSettling`); without it ``projection`` is.
         The texture answered is valid until the next call, which the correction (:meth:`apply`, or the one of
         :class:`~OpenGLContext.passes.webgpuscreenapply.WebGPUScreenApply`) reads.
         """

@@ -188,3 +188,25 @@ def test_a_hit_where_the_frame_before_had_a_different_surface_is_not_a_reflectio
         buffers.delete()
         for each in (depth_tex, shown, scene, near):
             each.delete()
+
+
+def test_a_still_view_of_a_rough_floor_settles(window):
+    """One ray a pixel is a sample of the lobe: a camera that stays averages them, so the picture stops crawling."""
+    depth_tex, buffers, hit, world, _normal = upload(0.3)
+    shown = make_texture(picture(world, hit))
+    scene = make_texture(np.zeros((SIZE, SIZE, 3)))
+    reflections = ScreenSpaceReflections()
+    identity = np.identity(4)
+    try:
+        reflections.remember(shown, PROJECTION)
+        frames = []
+        for frame in range(40):
+            corrected, _specular = reflections.apply(scene, depth_tex, buffers, PROJECTION, identity, PROJECTION, 0.6, frame=frame)
+            frames.append(read(corrected, 4, SIZE)[..., :3].copy())
+        change = np.abs(np.diff(np.stack(frames[-8:]), axis=0)).max(axis=-1)
+        assert change[:, hit].mean() < 0.006
+    finally:
+        reflections.release()
+        buffers.delete()
+        for each in (depth_tex, shown, scene):
+            each.delete()

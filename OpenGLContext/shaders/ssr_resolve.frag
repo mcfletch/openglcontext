@@ -27,6 +27,16 @@ uniform sampler2D previous;
 #include "_octahedral_inc.glsl"
 #include "_gbuffer_inc.glsl"
 
+// How many standard deviations of the 3 x 3 rays about a pixel the frame before may stray from their mean.
+const float HISTORY_SIGMAS = 1.5;
+// The rays taken to have met nothing, and as many taken to have met what the others did, beside those about a pixel
+// of a rough surface.
+const float UNSEEN_RAYS = 2.0;
+// The roughness below which a surface is a mirror, whose ray is the same every frame, and above which its rays are
+// samples of a lobe.
+const float MIRROR_ROUGHNESS = 0.08;
+const float LOBE_ROUGHNESS = 0.2;
+
 float eyeDistance(float depth) {
     return -viewPositionAt(vec2(0.5), depth).z;
 }
@@ -49,10 +59,26 @@ void main() {
     int reach = roughness < 0.25 * params.x ? 1 : 2;
 
     ivec2 limit = ivec2(1.0 / sizes.zw) - 1;
+    // The mean brightness of the rays about the pixel, which a ray far brighter than it is held to: a small bright
+    // thing in a rough lobe is found by a ray in a few.
+    float meanLuminance = 0.0;
+    float valid = 0.0;
+    for (int dy = -reach; dy <= reach; ++dy) {
+        for (int dx = -reach; dx <= reach; ++dx) {
+            ivec2 at = clamp(pixel + ivec2(dx, dy), ivec2(0), limit);
+            if (texelFetch(gSurface, at * 2, 0).b < 0.002) continue;
+            meanLuminance += dot(texelFetch(traced, at, 0).rgb, vec3(0.2126, 0.7152, 0.0722));
+            valid += 1.0;
+        }
+    }
+    meanLuminance /= max(valid, 1.0);
+
     vec4 sum = vec4(0.0);
     float total = 0.0;
-    vec4 low = vec4(1e9);
-    vec4 high = vec4(-1e9);
+    vec4 mean = vec4(0.0);
+    vec4 moment = vec4(0.0);
+    float near = 0.0;
+    float hits = 0.0;
     for (int dy = -reach; dy <= reach; ++dy) {
         for (int dx = -reach; dx <= reach; ++dx) {
             ivec2 at = clamp(pixel + ivec2(dx, dy), ivec2(0), limit);
@@ -66,15 +92,29 @@ void main() {
             float roughWeight = exp(-abs(otherSurface.r - roughness) * 8.0);
             float w = spatial * depthWeight * normalWeight * roughWeight + 1e-6;
             vec4 ray = texelFetch(traced, at, 0);
+            float brightness = dot(ray.rgb, vec3(0.2126, 0.7152, 0.0722));
+            float held = 2.0 * meanLuminance + 0.03;
+            w /= 1.0 + (brightness * brightness) / (held * held);
             sum += w * ray;
             total += w;
             if (abs(dx) <= 1 && abs(dy) <= 1) {
-                low = min(low, ray);
-                high = max(high, ray);
+                mean += ray;
+                moment += ray * ray;
+                near += 1.0;
+                hits += ray.a;
             }
         }
     }
-    vec4 filtered = total > 1e-5 ? sum / total : vec4(0.0);
+    vec4 filtered = total > 0.0 ? sum / total : vec4(0.0);
+
+    // The rays of a rough lobe that all met something do not show that every ray would: some are taken to have met
+    // nothing, and as many to have met what the others did, in the spread the frame before is held to.
+    float lobe = smoothstep(MIRROR_ROUGHNESS, LOBE_ROUGHNESS, roughness);
+    vec4 hitColour = vec4(mean.rgb / max(hits, 1.0), 1.0);
+    float unseen = lobe * UNSEEN_RAYS;
+    float counted = max(near + 2.0 * unseen, 1.0);
+    mean = (mean + unseen * hitColour) / counted;
+    moment = (moment + unseen * hitColour * hitColour) / counted;
 
     // The frame before, found where this surface was.
     vec3 P = viewPositionAt((vec2(source) + 0.5) * sizes.xy, depth);
@@ -82,8 +122,8 @@ void main() {
     vec2 previousUv = before.xy / before.w * 0.5 + 0.5;
     if (history.x > 0.5 && before.w > 0.0 && all(greaterThanEqual(previousUv, vec2(0.0))) && all(lessThanEqual(previousUv, vec2(1.0)))) {
         vec4 earlier = texture(previous, previousUv);
-        vec4 slack = 0.5 * (high - low) + 0.02;
-        earlier = clamp(earlier, low - slack, high + slack);
+        vec4 spread = HISTORY_SIGMAS * sqrt(max(moment - mean * mean, vec4(0.0))) + 0.02;
+        earlier = clamp(earlier, mean - spread, mean + spread);
         filtered = mix(earlier, filtered, history.w);
     }
     frag = filtered;

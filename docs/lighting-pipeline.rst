@@ -302,8 +302,10 @@ G-buffer as ambient occlusion, and the colour of the frame before.
   frame ago (on a device with volumetric fog, the lit colour before the medium is applied). A mirror facing a mirror gains a bounce a frame. Each sample's luminance is clamped at 32, so a
   bright sample does not grow through the frame to frame loop.
 - The rays are filtered with their coverage, radiance and coverage together, over a radius that grows with
-  roughness and is bounded by depth, normal and roughness, and blended with the frame before within the range
-  of the rays around the pixel.
+  roughness and is bounded by depth, normal and roughness, a ray far brighter than its neighbours counting for
+  less, and blended with the frame before within the spread of the rays around the pixel.
+- While the camera moves a new frame weighs 0.3. While it stays the frames are averaged, a new one weighing
+  down to 1/16, and the window draws up to 15 more frames to finish the average.
 - Where the rays cover a pixel, they replace that share of its image-based specular light, weighted as the
   environment is weighted. What the probe still supplies is occluded by ambient occlusion when that is on; a
   reflection is not occluded.

@@ -457,7 +457,8 @@ The filtered value is then blended with the filtered result of the frame before,
 The pixel's eye-space position goes through ``eye_to_previous`` and the previous filtered texture is sampled there. The history is not trusted
 as it is. It is clamped to the mean of the 3 by 3 rays around the pixel plus or minus 1.5 standard deviations (and 0.02), the neighbourhood
 clamp that TAA uses. History that disagrees with what the surface now shows (a surface that changed under it) is pulled to the new rays' range, which is the
-history rejection. The blend weight of the new frame is ``NEW_FRAME`` = 0.3.
+history rejection. The blend weight of the new frame is ``NEW_FRAME`` = 0.3 while the camera moves; while it stays the frames are averaged, down to
+1/16 (``ReflectionSettling``).
 
 Two textures ``filtered0`` and ``filtered1`` alternate as write target and history, so the pass never reads the texture it writes. A resize
 resets the history. ``webgpureflections.FILTER`` = False switches the filter and the accumulation off for measuring. A rough floor
@@ -646,8 +647,8 @@ Alternatives for reflections
      - yes (``rayTracedReflections``), with the engine's own filter in place of SVGF
 
 The GL passes ``passes/screenspacereflections.py`` and ``passes/hiz.py`` (GLSL: ``shaders/ssr_trace.frag``, ``ssr_resolve.frag``, ``ssr_apply.frag``,
-``hiz.frag``) are the same algorithm as the Slang passes, and the constants ``ITERATIONS``, ``DEFAULT_THICKNESS``, ``DEFAULT_REACH`` and
-``NEW_FRAME`` are shared by import. The GL lit pass writes the G-buffer as it shades. The Vulkan pass draws the opaque lit surfaces a second time into the G-buffer, except in
+``hiz.frag``) are the same algorithm as the Slang passes, and the constants ``ITERATIONS``, ``DEFAULT_THICKNESS``, ``DEFAULT_REACH``,
+``NEW_FRAME`` and the settling rule (``passes/reflectionsettling.py``) are shared by import. The GL lit pass writes the G-buffer as it shades. The Vulkan pass draws the opaque lit surfaces a second time into the G-buffer, except in
 a frame with traced shadows, where the lit pass writes the G-buffer beside the colour. The GL pass has no traced variant. The pages
 :ref:`screen-space-reflections` and :ref:`lighting-backends` describe the GL options and which backends run each.
 

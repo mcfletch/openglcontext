@@ -891,8 +891,9 @@ Limits of a hit that is shaded where the ray meets it:
     rays about the pixel, which would hold the reflection of a bright light that one ray in a few finds down to the dark of the others. Such a view
     draws up to 31 more frames for it.
 
-  This is ``webgpureflections.ReflectionSettling``. The screen-space trace has no ray scene to tell a change on screen by, and its frames
-  weigh 0.3 each, and their history is always held to the rays about the pixel.
+  This is ``reflectionsettling.ReflectionSettling``. The screen-space trace has no ray scene to tell a change on screen by: its
+  history is always held to the rays about the pixel, a new frame weighs 0.3 while the camera moves, and while the camera stays the
+  frames are averaged down to 1/16, such a view drawing up to 15 more frames for it.
 * ``webgpureflections.FILTER`` switches the filter off, for measuring: a rough ground rippled by a normal map under 20 small bright
   bulbs differs from the mean of 32 frames of the same view by 0.75 levels of 255 with the filter and 28 without
   (``tests/unit/test_vulkan_reflection_noise.py``).

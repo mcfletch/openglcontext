@@ -25,6 +25,7 @@ import numpy as np
 from OpenGLContext.passes.framehistory import FrameHistory
 from OpenGLContext.passes.gbuffer import GBufferTextures
 from OpenGLContext.passes.hiz import HiZ
+from OpenGLContext.passes.reflectionsettling import NEW_FRAME, ReflectionSettling
 from OpenGLContext.passes.shadersource import preprocess_shader
 from OpenGLContext.render import blocks, draws, programs, resources, targets, uniforms
 from OpenGLContext.render import state as render_state
@@ -46,9 +47,6 @@ DEFAULT_REACH = 100.0
 
 #: The steps a trace takes through the pyramid at most.
 ITERATIONS = 48
-#: The share of the filtered result a new frame has once there is a history.
-NEW_FRAME = 0.3
-
 
 def _texture(width: int, height: int, format: TextureFormat = TextureFormat.RGBA16_FLOAT,
              filter: FilterMode = FilterMode.LINEAR) -> TextureObject:
@@ -68,6 +66,8 @@ class ScreenSpaceReflections:
         self.history = history if history is not None else FrameHistory()
         self._owns_history = history is None
         self._programs: dict[str, int] = {}
+        #: How much each frame's rays weigh: less as a still camera's frames are averaged.
+        self._settling = ReflectionSettling()
         self._vao: Optional[VertexArrayObject] = None
         #: The pyramid of this frame and of the frame before: the second is what a hit is checked against.
         self._hizs = (HiZ(), HiZ())
@@ -78,6 +78,11 @@ class ScreenSpaceReflections:
         self._targets: dict[str, RenderTarget] = {}
         #: Which of the two filtered textures the next resolve writes, the other being the one before.
         self._write = 0
+
+    @property
+    def converging(self) -> int:
+        """The frames a view that stays as it is still wants for the reflections' grain to average out."""
+        return self._settling.wanted
 
     # -- set up --------------------------------------------------------------
     def _build(self, name: str, fragment: str, units: dict[str, int]) -> None:
@@ -106,6 +111,7 @@ class ScreenSpaceReflections:
         if self._size is not None:
             # a resize: what was kept is of another size's frame
             self.history.reset()
+            self._settling.reset()
         self._release_targets()
         width, height = size
         half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
@@ -146,7 +152,8 @@ class ScreenSpaceReflections:
         block.set('eyeToPrevious', eye_to_previous)
         block.set('params', (max_roughness, thickness, float(frame % 64), reach))
         block.set('sizes', (1.0 / width, 1.0 / height, 1.0 / traced.width, 1.0 / traced.height))
-        block.set('history', (1.0 if usable else 0.0, float(ITERATIONS), float(current_hiz.levels), NEW_FRAME))
+        block.set('history', (1.0 if usable else 0.0, float(ITERATIONS), float(current_hiz.levels),
+                              self._settling.frame(model_projection, None)))
 
         # With no frame before, the trace stops at its first test and reads neither history texture
         history = self.history.texture if usable and self.history.texture is not None else scene

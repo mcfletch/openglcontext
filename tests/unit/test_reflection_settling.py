@@ -4,9 +4,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.screenspacereflections import NEW_FRAME
 from OpenGLContext.passes.webgpurayreflections import lit_by
-from OpenGLContext.passes.webgpureflections import CHANGING_FRAME, SETTLED_FRAME, TRACED_MOVING_FRAME, ReflectionSettling
+from OpenGLContext.passes.reflectionsettling import CHANGING_FRAME, NEW_FRAME, SETTLED_FRAME, TRACED_MOVING_FRAME, ReflectionSettling
 
 CAMERA = np.identity(4)
 
@@ -92,12 +91,11 @@ def test_reset_forgets_the_view():
 
 
 def test_a_frame_with_no_ray_scene_to_tell_a_change_by_is_never_still():
-    """The screen-space trace's frames: what moves on screen is not counted, so each weighs as a moving view's and wants nothing more."""
+    """The screen-space trace's frames: what moves on screen is not counted, so the history is always held to the rays."""
     settling = ReflectionSettling()
-    weights = [settling.frame(CAMERA, None) for _ in range(50)]
-    assert weights == [NEW_FRAME] * 50
-    assert not settling.still
-    assert settling.wanted == 0
+    for _ in range(50):
+        settling.frame(CAMERA, None)
+        assert not settling.still
 
 
 def test_a_view_is_still_from_its_second_frame_alike():
@@ -240,3 +238,15 @@ def test_a_move_over_an_unchanged_world_is_told_from_a_change_of_the_world():
     assert settling.still and not settling.anchored
     settling.frame(moved(3.0), None)
     assert not settling.anchored
+
+
+def test_a_still_camera_averages_screen_space_rays_over_frames():
+    """With no ray scene, a camera that stays weighs each frame less, down to the changing view's least."""
+    settling = ReflectionSettling()
+    weights = [settling.frame(CAMERA, None) for _ in range(40)]
+    assert weights[1] == 0.5
+    assert weights[9] == pytest.approx(0.1)
+    assert weights[-1] == CHANGING_FRAME
+    assert settling.wanted == 0
+    assert settling.frame(moved(1.0), None) == NEW_FRAME
+    assert settling.wanted > 0

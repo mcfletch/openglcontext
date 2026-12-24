@@ -1095,12 +1095,14 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         picture a still camera converges on. :meth:`Context.noteConvergence
         <OpenGLContext.context.Context.noteConvergence>` keeps the count for the loop and for a
         settled capture; the request is the one a frame that is not finished makes.  A light-probe grid kept fresh by captures
-        wants frames until its light has settled as well.
+        wants frames until its light has settled as well, and screen-space reflections until their rays have averaged out.
         """
         wanted = self._temporal.frames_to_converge() if self._temporal is not None else 0
         grids = getattr(self, 'probeGridFramesToSettle', None)
         if grids is not None:
             wanted = max(wanted, int(grids()))
+        if self._reflections is not None and renderoptions.option_flag(self, 'screenSpaceReflections'):
+            wanted = max(wanted, self._reflections.converging)
         context = getattr(self, 'context', None)
         note = getattr(context, 'noteConvergence', None)
         if note is not None:

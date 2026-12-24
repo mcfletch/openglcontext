@@ -99,9 +99,10 @@ void main() {
     vec3 tangent = normalize(cross(up, N));
     vec3 bitangent = cross(N, tangent);
     vec3 view = vec3(dot(-I, tangent), dot(-I, bitangent), dot(-I, N));
-    float noise = params.z;
-    vec2 u = vec2(gradientNoise(gl_FragCoord.xy + 5.588238 * noise),
-                  gradientNoise(gl_FragCoord.yx * 1.7 + 11.2 * noise + 3.0));
+    // A per-pixel offset advanced each frame by the steps of the R2 sequence (Roberts), so the points one pixel
+    // takes over successive frames cover the square evenly.
+    vec2 offset = vec2(gradientNoise(gl_FragCoord.xy), gradientNoise(gl_FragCoord.yx * 1.7 + 3.0));
+    vec2 u = fract(offset + vec2(0.7548776662, 0.5698402910) * params.z);
     float alpha = max(roughness * roughness, 1e-3);
     vec3 h = sampleVisibleNormal(view, alpha, u);
     vec3 R = reflect(I, normalize(h.x * tangent + h.y * bitangent + h.z * N));
