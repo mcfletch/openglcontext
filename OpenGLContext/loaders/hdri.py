@@ -14,7 +14,14 @@ catalogue name or a direct source.
 """
 from __future__ import annotations
 
+import math
+import os
 from dataclasses import dataclass
+
+#: What an environment name starts with where it is a sky of one colour: ``uniform:R,G,B``, in linear radiance.
+UNIFORM_PREFIX = 'uniform:'
+#: The width and height of the panorama written for one.
+_UNIFORM_SIZE = (64, 32)
 
 
 @dataclass(frozen=True)
@@ -65,16 +72,42 @@ def default_url() -> str:
     return CATALOG[DEFAULT].url
 
 
+def uniform(colour: str) -> str:
+    """The path of a panorama that is ``colour`` in every direction, written to the user's cache where it is not there.
+
+    ``colour`` is three numbers of linear radiance, 0 or more, separated by commas. Raises ``ValueError`` for anything else.
+    """
+    import numpy as np
+
+    from OpenGLContext import userpaths
+    from OpenGLContext.loaders import hdr
+    try:
+        channels = [float(part) for part in colour.split(',')]
+    except ValueError:
+        channels = []
+    if len(channels) != 3 or not all(math.isfinite(channel) and channel >= 0.0 for channel in channels):
+        raise ValueError('a uniform sky is %sR,G,B of finite numbers of 0 or more, not %r' % (UNIFORM_PREFIX, colour))
+    folder = os.path.join(userpaths.appdatadirectory(), 'OpenGLContext', 'skies')
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    path = os.path.join(folder, 'uniform-%s.hdr' % '-'.join(repr(channel) for channel in channels))
+    if not os.path.exists(path):
+        width, height = _UNIFORM_SIZE
+        hdr.save_hdr(path, np.full((height, width, 3), channels, dtype=np.float64))
+    return path
+
+
 def resolve(name_or_source: str) -> str:
     """Resolve a catalogue name to its URL, or pass a path/URL through unchanged.
 
     Accepts ``studio_small_03``, ``polyhaven:studio_small_03``, an ``http(s)://``
-    URL, or a local filesystem path (anything containing a ``/`` or ending in a
+    URL, ``uniform:R,G,B`` for a sky of one colour (:func:`uniform`), or a local filesystem path (anything containing a ``/`` or ending in a
     panorama's suffix, :data:`~OpenGLContext.loaders.panorama.PANORAMA_SUFFIXES`,
     is treated as an explicit source). Raises ``KeyError`` for an unknown bare name.
     """
     from OpenGLContext.loaders import panorama
     s = name_or_source.strip()
+    if s.startswith(UNIFORM_PREFIX):
+        return uniform(s[len(UNIFORM_PREFIX):])
     if s.startswith(('http://', 'https://')) or '/' in s or panorama.is_panorama(s):
         return s
     if ':' in s:

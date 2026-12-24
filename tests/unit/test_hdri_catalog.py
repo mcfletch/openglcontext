@@ -1,7 +1,9 @@
 """The bundled CC0 HDRI catalogue: name resolution + provenance."""
+import numpy as np
 import pytest
 
 from OpenGLContext.loaders import hdri
+from OpenGLContext.loaders.hdr import load_hdr
 
 
 def test_catalog_names_resolve_to_urls():
@@ -39,3 +41,19 @@ def test_default_name_is_in_catalog():
 if __name__ == '__main__':
     import sys
     sys.exit(pytest.main([__file__, '-v']))
+
+
+def test_a_uniform_sky_is_a_panorama_of_that_colour():
+    path = hdri.resolve('uniform:0.3,0.5,2.0')
+    assert path.endswith('.hdr')
+    image = load_hdr(path)
+    assert image.shape[1] == 2 * image.shape[0]
+    # Radiance keeps each pixel to a 256th of its brightest channel.
+    assert np.allclose(image, (0.3, 0.5, 2.0), atol=2.0 / 256, rtol=0)
+    assert hdri.resolve('uniform:0.3,0.5,2.0') == path
+
+
+@pytest.mark.parametrize('named', ['uniform:', 'uniform:1,2', 'uniform:1,2,x', 'uniform:-1,0,0', 'uniform:nan,0,0'])
+def test_a_uniform_sky_that_is_no_colour_is_refused(named):
+    with pytest.raises(ValueError, match='uniform'):
+        hdri.resolve(named)

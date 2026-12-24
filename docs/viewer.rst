@@ -265,8 +265,10 @@ the sky against it, so the baselines do not move when the viewer's sky does.
 (``OpenGLContext.loaders.hdri``), an equirectangular panorama as a path or URL,
 or the common prefix of six cubemap faces. It lights and reflects the scene
 and is drawn as the sky. A panorama is a Radiance ``.hdr`` or ``.pic``, or an
-OpenEXR ``.exr``, which needs the ``OpenGLContext[exr]`` extra. The
-environment is not occluded, so a floor indoors receives the whole sky above
+OpenEXR ``.exr``, which needs the ``OpenGLContext[exr]`` extra.
+``uniform:R,G,B`` is a sky of one colour, the same in every direction, in linear
+radiance: ``--environment uniform:0.3,0.3,0.3`` lights the scene with an even
+grey. The environment is not occluded, so a floor indoors receives the whole sky above
 it: an interior under a sunlit sky reads brighter than its windows allow, and
 a studio panorama suits it better.
 

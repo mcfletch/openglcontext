@@ -10,11 +10,13 @@ import json
 import os
 import types
 
+import numpy as np
 import pytest
 from PIL import Image
 
 from OpenGLContext.bin import gltf_regression as R
 from OpenGLContext.loaders import gltf_demos
+from OpenGLContext.loaders.hdr import load_hdr
 from OpenGLContext.loaders.gltf_demos import SceneSpec
 from OpenGLContext.viewer import source as viewer_source
 
@@ -67,7 +69,7 @@ class TestTheRoster:
 
     def test_each_lit_by_a_panorama_has_its_sun_as_a_light(self):
         for spec in _research():
-            assert spec.sun_light == (spec.environment is not None), spec.name
+            assert spec.sun_light == (spec.environment or '').endswith('.hdr'), spec.name
 
     def test_each_is_shot_from_its_own_camera_with_no_khronos_picture(self):
         for spec in _research():
@@ -106,6 +108,14 @@ class TestTheReferenceLighting:
         assert spec.environment is None
         assert spec.capture_background == 'none'
 
+    def test_a_flat_coloured_sky_is_lit_by_that_colour_and_casts_no_sun(self):
+        spec = gltf_demos.scene_for('ResearchSpaceship')
+        assert spec.environment == 'uniform:0.3,0.3,0.3'
+        assert not spec.sun_light
+        source, strength = R._environment_for(spec)
+        assert strength == '1.0'
+        assert np.allclose(load_hdr(source), 0.3, atol=0.002)
+
     def test_a_shared_environment_is_the_common_file_at_the_references_strength(self):
         bmw, living = gltf_demos.scene_for('ResearchBmwM6'), gltf_demos.scene_for('ResearchLivingRoom')
         assert bmw.environment == gltf_demos.RESEARCH_ROOT + '/common/sunflowers_environment.hdr'
@@ -132,6 +142,10 @@ class TestTheReferenceLighting:
             if named and named.endswith('.hdr'):
                 assert spec.environment is not None and spec.environment.endswith('/' + named), spec.name
                 assert spec.environment_intensity == pytest.approx(float(render['environment_strength'])), spec.name
+            elif named and named.startswith('uniform color'):
+                colour = yaml.safe_load(named[len('uniform color'):])
+                assert spec.environment == 'uniform:' + ','.join(str(channel) for channel in colour), spec.name
+                assert spec.capture_background == 'cube', spec.name
             else:
                 assert spec.environment is None and spec.capture_background == 'none', spec.name
             assert spec.exposure == pytest.approx(float(render['exposure_multiplier'])), spec.name

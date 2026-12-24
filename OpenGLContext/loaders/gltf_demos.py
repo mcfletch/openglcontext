@@ -23,7 +23,7 @@ from collections.abc import Iterator
 from typing import Any, Optional
 
 from OpenGLContext import renderoptions
-from OpenGLContext.loaders import resolver
+from OpenGLContext.loaders import hdri, resolver
 
 
 @dataclass(frozen=True)
@@ -154,8 +154,7 @@ _RESEARCH_PICTURES = {'cornell-caustic': 'cornell-caustic_pbrt-sppm.png'}
 
 #: The environment each research scene's reference was rendered in, as its ``conversion.yaml``
 #: records it under ``reference_render``: the panorama, a member of the pack, and its strength.
-#: A scene not named here was rendered with no environment, lit by its own lights alone; the
-#: spaceship's world is a uniform grey (0.3), which is drawn as black.
+#: A scene not named here was rendered with no environment, lit by its own lights alone.
 _RESEARCH_WORLDS = {
     'bmw-m6': ('common/sunflowers_environment.hdr', 1.0),
     'breakfast-room': ('breakfast-room/gltf/breakfast_room_environment.hdr', 1.0),
@@ -165,6 +164,7 @@ _RESEARCH_WORLDS = {
     'living-room': ('common/sunflowers_environment.hdr', 13.004234),
     'material-testball': ('common/sunflowers_environment.hdr', 1.181245),
     'pontiac-gto': ('pontiac-gto/gltf/pontiac_gto_environment.hdr', 1.5),
+    'spaceship': ('uniform:0.3,0.3,0.3', 1.0),
     'teapot': ('common/sunflowers_environment.hdr', 1.181245),
     'vintage-car': ('common/sunflowers_environment.hdr', 0.7014),
 }
@@ -189,9 +189,11 @@ def _research(directory: str, document: str = '', **kw: Any) -> SceneSpec:
         kw.setdefault('background', 'none')
     else:
         kw.setdefault('background', 'cube')
-        kw['environment'] = '%s/%s' % (RESEARCH_ROOT, world[0])
+        # A sky of one colour is named as it is; a panorama is a member of the pack.
+        flat = world[0].startswith(hdri.UNIFORM_PREFIX)
+        kw['environment'] = world[0] if flat else '%s/%s' % (RESEARCH_ROOT, world[0])
         kw['environment_intensity'] = world[1]
-    kw.setdefault('sun_light', world is not None)
+    kw.setdefault('sun_light', world is not None and world[0].endswith('.hdr'))
     kw.setdefault('lights', 'off')
     kw.setdefault('shadows', True)
     kw.setdefault('probe_grid', True)

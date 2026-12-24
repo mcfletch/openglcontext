@@ -41,7 +41,7 @@ from typing import Any, cast
 from OpenGLContext import atomicfiles, renderoptions
 from OpenGLContext.testing import gltfconformance, renderregression
 from OpenGLContext.loaders import gltf
-from OpenGLContext.loaders import resolver
+from OpenGLContext.loaders import hdri, resolver
 from OpenGLContext.loaders import gltf_demos
 from OpenGLContext.viewer import environment as viewer_environment
 from OpenGLContext.viewer import source as viewer_source
@@ -176,6 +176,8 @@ def _environment_for(spec: gltf_demos.SceneSpec) -> tuple[Any, str]:
     scene of a content pack is a member of the pack.
     """
     env = getattr(spec, 'environment', None)
+    if env is not None and env.startswith(hdri.UNIFORM_PREFIX):
+        return hdri.resolve(env), repr(float(spec.environment_intensity or 1.0))
     if env is not None and spec.pack is not None:
         return viewer_source.open_pack(spec.in_pack(env)), repr(float(spec.environment_intensity or 1.0))
     if env in ('studio', 'studiobright'):
