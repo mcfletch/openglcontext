@@ -90,19 +90,25 @@ class Grounds:
 class Art:
     """The plants' cards and the grass's clump, drawn and written to ``where``.
 
-    Each file is written the first time it is asked for and read from there
-    after, since a species names its art by path.
+    A species names its art by path. The directory is a cache: a file is written
+    where it is missing or differs from what is drawn now.
     """
 
     def __init__(self, where: str) -> None:
         self.where = where
 
     def path(self, name: str, make: Callable[[], bytes]) -> str:
-        """Where ``name`` is, written from ``make()`` if it is not there yet."""
+        """Where ``name`` is, holding what ``make()`` returns."""
         from OpenGLContext import atomicfiles
         found = os.path.join(self.where, name)
-        if not os.path.exists(found):
-            atomicfiles.write_bytes(found, make())
+        data = make()
+        try:
+            with open(found, 'rb') as held:
+                current = held.read() == data
+        except FileNotFoundError:
+            current = False
+        if not current:
+            atomicfiles.write_bytes(found, data)
         return found
 
     def card(self, kind: str) -> str:
@@ -115,19 +121,33 @@ class Art:
         return self.path('grass-clump.glb', _clump_glb)
 
 
+#: The colour of a grass blade at its root; :func:`_blade_shade` darkens it towards the tip.
+BLADE_COLOUR = (70, 150, 40)
+
+
+def _blade_shade(along: np.ndarray) -> np.ndarray:
+    """How much of :data:`BLADE_COLOUR` a blade shows ``along`` it, 0 at the root and 1 at the tip."""
+    shade: np.ndarray = 1.0 - 0.45 * np.clip(along, 0.0, 1.0)
+    return shade
+
+
 def _grass_card(seed: int = 21) -> Image.Image:
-    """Tapered blades leaning every way, in greens, on a clear ground."""
+    """Tapered blades leaning every way, on a clear ground, each coloured as the clump's blades are."""
     rng = np.random.default_rng(seed)
-    card = Image.new('RGBA', (128, 256), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(card)
+    pixels = np.zeros((256, 128, 4), 'u1')
+    rows = np.arange(256)
     for _blade in range(18):
         root = rng.uniform(24, 104)
         tip = (root + rng.uniform(-30, 30), rng.uniform(20, 120))
         width = rng.uniform(2.5, 5.0)
-        colour = tuple(int(v) for v in (rng.uniform(55, 95), rng.uniform(110, 160),
-                                        rng.uniform(25, 55))) + (255,)
-        draw.polygon([(root - width, 256), (root + width, 256), tip], fill=colour)
-    return card
+        cut = Image.new('1', (128, 256), 0)
+        ImageDraw.Draw(cut).polygon([(root - width, 256), (root + width, 256), tip], fill=1)
+        inside = np.asarray(cut, dtype=bool)
+        shade = _blade_shade((256 - rows) / (256 - tip[1]))
+        colours = np.ones((256, 128, 4)) * (*BLADE_COLOUR, 255)
+        colours[..., :3] *= shade[:, None, None]
+        pixels[inside] = colours[inside].astype('u1')
+    return Image.fromarray(pixels, 'RGBA')
 
 
 def _fern_card(seed: int = 22) -> Image.Image:
@@ -175,15 +195,12 @@ _CARDS: dict[str, Callable[[], Image.Image]] = {
 
 
 def _blade_texture() -> Image.Image:
-    """One blade, root to tip, darker at the root, for the clump's geometry."""
-    rows = np.linspace(0.0, 1.0, 128)[:, None]
+    """One blade, root at the bottom, darker towards the tip, for the clump's geometry."""
+    along = np.linspace(0.0, 1.0, 128)[:, None]
     across = np.abs(np.linspace(-1.0, 1.0, 32))[None, :]
-    inside = across < (1.0 - rows)                 # tapers to a point at the top
-    shade = 0.55 + 0.45 * (1.0 - rows)
+    inside = across < (1.0 - along)                # tapers to a point at the tip
     pixels = np.zeros((128, 32, 4), 'u1')
-    pixels[..., 0] = (70 * shade).astype('u1')
-    pixels[..., 1] = (150 * shade).astype('u1')
-    pixels[..., 2] = (40 * shade).astype('u1')
+    pixels[..., :3] = (np.asarray(BLADE_COLOUR) * _blade_shade(along)[..., None]).astype('u1')
     pixels[..., 3] = np.where(inside, 255, 0).astype('u1')
     return Image.fromarray(pixels[::-1].copy(), 'RGBA')
 
@@ -237,6 +254,12 @@ def _clump_glb() -> bytes:
 def _default_art() -> str:
     from OpenGLContext.loaders.resolver import default_cache_dir
     return os.path.join(default_cache_dir(), 'oglc-cover')
+
+
+#: The share of the sun the grass's cards take. The cards' blades darken towards
+#: the root, and from eye height the distant ones hide all but each other's lit
+#: tips; this share matches them to the clumps where they take over.
+GRASS_CARD_SUN = 0.2
 
 
 class Meadow:

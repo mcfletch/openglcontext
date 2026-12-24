@@ -117,3 +117,10 @@ class TestTheCommand:
         assert 'usage: oglc-cover' in said
         for key in Meadow.KEYS:
             assert '  %s -- ' % (key,) in said
+
+
+def test_art_left_by_an_earlier_version_is_drawn_again(tmp_path):
+    """The art directory is a cache: a file that differs from what is drawn now is replaced."""
+    (tmp_path / 'grass-card.png').write_bytes(b'an earlier card')
+    path = cover_demo.Art(str(tmp_path)).card('grass')
+    assert Image.open(path).size == (128, 256)

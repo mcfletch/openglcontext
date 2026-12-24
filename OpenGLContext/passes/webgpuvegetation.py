@@ -31,6 +31,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
+from OpenGLContext.scenegraph.cutout import bleed_colour
 from OpenGLContext.scenegraph.instancedgl import INSTANCE_FLOATS, rgba_image
 from OpenGLContext.scenegraph.vegetation.base import LOD_FAR, LOD_NEAR
 
@@ -163,10 +164,13 @@ class _Rows:
 
 
 class _Texture:
-    """A vegetation picture on the device: an sRGB texture with its mip levels, and the sampler that repeats it or clamps it to its edges."""
+    """A vegetation picture on the device: an sRGB texture with its mip levels, and the sampler that repeats it or clamps it to its edges.
+
+    Its transparent pixels are coloured (:mod:`~OpenGLContext.scenegraph.cutout`), as on OpenGL.
+    """
 
     def __init__(self, device: Device, source: Any, wrap: str = 'repeat') -> None:
-        texels = np.ascontiguousarray(np.asarray(rgba_image(source)), dtype=np.uint8)
+        texels = np.ascontiguousarray(np.asarray(bleed_colour(rgba_image(source))), dtype=np.uint8)
         height, width = texels.shape[:2]
         levels = max(width, height).bit_length()
         self.texture = device.create_texture(width, height, TextureFormat.RGBA8_SRGB, TextureUsage.SAMPLED | TextureUsage.COPY_DST,

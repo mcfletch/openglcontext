@@ -971,17 +971,28 @@ reference image among the others is reported as ``UNBASELINED`` and does not fai
 
 .. _testing-scripts-api:
 
-The script suite under another API
-----------------------------------
+The script suite and the graphics API
+-------------------------------------
 
-``tests/test_all_scripts.py`` draws with the API ``OPENGLCONTEXT_API`` names,
-and with ``gl``, the API of its reference images, where it names none. A script
-that declares other APIs only (:ref:`rendering-apis-declaring`) runs on those.
-``oglc-gltf-regression`` and ``oglc-x3d-regression`` name ``gl`` in the same way
-unless ``--api`` or ``--rays`` says otherwise. ``hidden_window`` and the
-``gl_context`` fixtures make GL contexts. A context a test builds itself takes
-the engine's default, so a test about GL says ``api='gl'`` or asks for the
-``desktop_gl`` fixture.
+``tests/test_all_scripts.py`` runs each script as it runs from a shell. With
+``OPENGLCONTEXT_API`` unset, a script that declares its API
+(:ref:`rendering-apis-declaring`) runs on that API, and any other on the
+:ref:`default <rendering-apis-default>`: ``vulkan`` on Windows and Linux, with
+``gl`` where Vulkan is unusable, and ``gl`` elsewhere. Set
+``OPENGLCONTEXT_API`` to run every script on one API:
+
+.. code-block:: console
+
+   python -m pytest tests/test_all_scripts.py                          # each script's own default
+   OPENGLCONTEXT_API=gl python -m pytest tests/test_all_scripts.py     # desktop OpenGL
+
+Every run compares with the same reference images, so a failure on one API that
+passes on another is a difference between the two APIs' pictures.
+``oglc-gltf-regression`` and ``oglc-x3d-regression`` name ``gl`` where
+``OPENGLCONTEXT_API`` names none, unless ``--api`` or ``--rays`` says
+otherwise. ``hidden_window`` and the ``gl_context`` fixtures make GL contexts.
+A context a test builds itself takes the engine's default, so a test about GL
+says ``api='gl'`` or asks for the ``desktop_gl`` fixture.
 Where the variable names an API, the suite skips the scripts that cannot run on
 it, as ``OpenGLContext.testing.scriptapi.script_api_reason`` reads them from
 their declarations and source:
@@ -1000,9 +1011,6 @@ A module beside a script that the script imports counts as part of it.
 ``OpenGLContext.bin`` command that needs one of those APIs and declares none.
 It reads source, so a script that depends on desktop OpenGL through an engine
 node or pass is declared by hand, after the suite shows it.
-
-The reference images are drawn with ``gl``, so a comparison under another API also
-reports where the two APIs draw differently.
 
 .. _teardown:
 

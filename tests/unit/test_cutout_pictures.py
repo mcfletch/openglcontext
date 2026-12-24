@@ -1,7 +1,10 @@
 """The colour under the transparent pixels of a cut-out picture."""
+from unittest.mock import MagicMock
+
 import numpy as np
 from PIL import Image
 
+from OpenGLContext.passes import webgpunodes, webgpuvegetation
 from OpenGLContext.scenegraph.cutout import bled_png, bleed_colour
 
 
@@ -37,3 +40,13 @@ def test_an_encoded_picture_is_bled_to_png(tmp_path):
     held = tmp_path / 'bled.png'
     held.write_bytes(bled_png(path.read_bytes()))
     assert (np.asarray(Image.open(held))[0, 0] == (40, 120, 20, 0)).all()
+
+
+def test_a_vegetation_picture_on_a_graphics_device_is_bled(tmp_path, monkeypatch):
+    """Vulkan and WebGPU upload the texels OpenGL does, so their mipmaps keep the leaf's colour."""
+    uploaded = []
+    monkeypatch.setattr(webgpunodes, 'write_pictures', lambda device, texture, pictures, levels: uploaded.extend(pictures))
+    path = tmp_path / 'leaf.png'
+    _leaf(path)
+    webgpuvegetation._Texture(MagicMock(), str(path))  # noqa: SLF001 the drawer's upload, with no device
+    assert (uploaded[0][0, 0] == (40, 120, 20, 0)).all()

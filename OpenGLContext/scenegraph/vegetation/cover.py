@@ -176,12 +176,12 @@ COVER_JITTER = 1.7
 COVER_HEIGHT = 0.55
 CARD_WIDTH = 1.25
 
-#: How much of the sun a card takes, as the flat term the cards are lit by. At 1.0
-#: a card averages the brightness of the lit clump geometry it stands in for,
-#: measured over grasses, ferns and shrubs, so the cards that replace the geometry
-#: at ``CLUMP_RADIUS`` show no step in brightness. A species names its own in its
-#: ``sunLevel``, for a card that should be darker or lighter than its geometry.
-CARD_SUN = 1.0
+#: How much of the sun a card takes, as the flat term the cards are lit by. From
+#: eye height, a card drawn in the colours of its clump matches the clump's
+#: brightness at ``CLUMP_RADIUS`` at 0.3, so the cards that replace the geometry
+#: there show no step. A species names its own in its ``sunLevel``, for a card
+#: that should be darker or lighter than its geometry.
+CARD_SUN = 0.3
 
 #: Which way the sunlight travels for the clump geometry, which is lit per
 #: fragment rather than by the flat term the cards use. The same direction the
