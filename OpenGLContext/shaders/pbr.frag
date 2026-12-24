@@ -1702,11 +1702,11 @@ void shadeFragment() {
     // A clear coat's reflection is scaled, or taken from the grid, as the base layer's is.
     bool gridLights = hasProbeGrid && !hasLightmap && !hasLightGrid;
     vec3 gridWorld = (eyeToWorld * vec4(vPosition, 1.0)).xyz;
-    float gridSpecular = 1.0;
     if (gridLights) {
         vec3 gridDiffuse = probeGridCoverage(gridWorld) > 0.0 ? probeGridDiffuse(gridWorld, Nw) : vec3(0.0);
-        gridSpecular = probeGridNormalisationWith(gridWorld, gridDiffuse, envIrradiance(Nw), localLight);
-        ambSpecular *= gridSpecular;
+        if (any(greaterThan(ambSpecular, vec3(0.0)))) {
+            ambSpecular *= probeGridNormalisation(gridWorld, Rw, envIrradiance(Rw), localLight);
+        }
         ambDiffuse = probeGridBlendWith(ambDiffuse, gridWorld, gridDiffuse, albedo * (1.0 - metallic) * ao);
         if (iblMode == 0) {
             vec2 pgAB = envBRDFApprox(NdotV, roughness);
@@ -1741,7 +1741,8 @@ void shadeFragment() {
         // Reflect about the COAT normal (Nc), and use NcdotV for its Fresnel.
         vec3 Rwc = normalize(e2w * reflect(-V, Nc));
         // With the environment off the coat still reflects the analytic sky, or the grid's light where a grid covers it.
-        vec3 ccEnv = iblMode != 0 ? envRadiance(Rwc, ccRoughEff) * gridSpecular
+        vec3 ccEnv = iblMode != 0
+            ? envRadiance(Rwc, ccRoughEff) * (gridLights ? probeGridNormalisation(gridWorld, Rwc, envIrradiance(Rwc), localLight) : vec3(1.0))
             : mix(envColor(Rwc), vec3(0.5, 0.52, 0.55), ccRoughEff * 0.8)
               * iblIntensity * zoneAll;
         if (iblMode == 0 && gridLights) {

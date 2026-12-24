@@ -174,16 +174,15 @@ float3 probe_grid_diffuse(float3 world, float3 n) {
     return sum / max(kept, 1e-30);
 }
 
-// The factor a probe's reflection is scaled by where the grid covers the fragment: the grid's diffuse light and `direct`,
-// the E / pi the point and spot lights give the fragment, over `probe_diffuse`, the environment probe's own, by luminance
-// and held to 0 to 1 (probegrid.specular_normalisation).
-float probe_grid_normalisation(float3 world, float3 grid_diffuse, float3 probe_diffuse, float3 direct) {
+// The factor a probe's reflection is scaled by where the grid covers the fragment, channel by channel: `grid_along`, the
+// grid's light from the reflected direction, and `direct`, the E / pi the point and spot lights give the fragment, over
+// `probe_along`, the environment probe's own from that direction, held to 0 to 1 (probegrid.specular_normalisation).
+float3 probe_grid_normalisation(float3 world, float3 grid_along, float3 probe_along, float3 direct) {
     float coverage = probe_grid_coverage(world);
-    static const float3 LUMINANCE = float3(0.2126, 0.7152, 0.0722);
-    float probe = dot(probe_diffuse, LUMINANCE);
-    if (coverage <= 0.0 || probe <= 1e-4) return 1.0;
-    float grid = dot(grid_diffuse * probe_grid_intensity() + direct, LUMINANCE);
-    return lerp(1.0, clamp(grid / probe, 0.0, 1.0), coverage);
+    if (coverage <= 0.0) return float3(1.0);
+    float3 lit = grid_along * probe_grid_intensity() + direct;
+    float3 ratio = select(probe_along > float3(1e-4), clamp(lit / max(probe_along, float3(1e-4)), 0.0, 1.0), float3(1.0));
+    return lerp(float3(1.0), ratio, coverage);
 }
 
 #endif

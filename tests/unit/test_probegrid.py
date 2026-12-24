@@ -656,10 +656,10 @@ def test_a_dark_corner_reflects_in_proportion_to_the_light_the_grid_knows_there(
     assert probegrid.specular_normalisation(np.zeros(3), probe) == pytest.approx(0.0)
 
 
-def test_the_ratio_is_of_luminance_not_of_each_channel():
+def test_the_ratio_is_of_each_channel_so_a_reflection_takes_the_colour_of_the_light_there():
     probe = np.array([0.5, 0.5, 0.5])
-    grid_light = np.array([0.0, 0.25, 0.0])           # luminance 0.7152 * 0.25 against 0.5
-    assert probegrid.specular_normalisation(grid_light, probe) == pytest.approx(0.7152 * 0.25 / 0.5)
+    grid_light = np.array([0.5, 0.25, 0.0])
+    assert probegrid.specular_normalisation(grid_light, probe) == pytest.approx([1.0, 0.5, 0.0])
 
 
 def test_coverage_eases_the_factor_in():
@@ -673,13 +673,13 @@ def test_the_light_of_local_lights_counts_with_the_grids():
     assert probegrid.specular_normalisation(dark, probe, direct=np.full(3, 0.5)) == pytest.approx(0.75)
     assert probegrid.specular_normalisation(dark, probe, direct=np.full(3, 2.0)) == pytest.approx(1.0)
     many = probegrid.specular_normalisation(np.zeros((2, 3)), np.ones((2, 3)), direct=np.array([[0.1] * 3, [0.4] * 3]))
-    assert many == pytest.approx([0.1, 0.4])
+    assert many[:, 0] == pytest.approx([0.1, 0.4])
 
 
 def test_a_probe_with_no_light_of_its_own_is_left_alone_and_many_rows_are_read_at_once():
     assert probegrid.specular_normalisation(np.ones(3), np.zeros(3)) == pytest.approx(1.0)
     many = probegrid.specular_normalisation(np.array([[0.5, 0.5, 0.5], [2.0, 2.0, 2.0]]), np.ones((2, 3)))
-    assert many == pytest.approx([0.5, 1.0])
+    assert many[:, 0] == pytest.approx([0.5, 1.0])
 
 
 # Probes inside solids ----------------------------------------------------------------------------------

@@ -49,10 +49,10 @@ void main() {
         zoneShares(vPosition, true);
         colour = vec4(probeGridBlend(ambient, vPosition, vNormal, reflectance), 1.0);
     } else if (mode == 2) {
-        colour = vec4(vec3(probeGridNormalisation(vPosition, vNormal, ambient)), 1.0);
+        colour = vec4(probeGridNormalisation(vPosition, vNormal, ambient, vec3(0.0)), 1.0);
     } else if (mode == 3) {
         vec3 grid = probeGridCoverage(vPosition) > 0.0 ? probeGridDiffuse(vPosition, vNormal) : vec3(0.0);
-        colour = vec4(vec3(probeGridNormalisationWith(vPosition, grid, ambient, direct)), 1.0);
+        colour = vec4(probeGridNormalisationWith(vPosition, grid, ambient, direct), 1.0);
     } else {
         colour = vec4(probeGridDiffuse(vPosition, vNormal), 1.0);
     }
@@ -307,7 +307,7 @@ def test_a_zone_capture_wins_where_it_covers_the_fragment_and_the_grid_fills_the
 def test_the_normalisation_is_numpys_inside_the_box_and_none_outside(program):
     grid, stored, points, normals = _scene(count=32)
     probe = (0.6, 0.5, 0.4)
-    drawn = _drawn(program, grid, stored, None, points, normals, normalise=probe)[:, 0]
+    drawn = _drawn(program, grid, stored, None, points, normals, normalise=probe)
     lit = probegrid.sample_irradiance(grid, stored, None, points, normals)
     expected = probegrid.specular_normalisation(lit, np.tile(probe, (32, 1)), grid.coverage(points))
     assert drawn == pytest.approx(expected, abs=2e-4)
@@ -317,11 +317,11 @@ def test_the_normalisation_is_numpys_inside_the_box_and_none_outside(program):
 def test_the_light_of_local_lights_counts_in_the_normalisation_as_in_numpy(program):
     grid, stored, points, normals = _scene(count=32)
     probe, direct = (2.0, 1.8, 1.6), (0.3, 0.2, 0.1)
-    drawn = _drawn(program, grid, stored, None, points, normals, normalise=probe, direct=direct)[:, 0]
+    drawn = _drawn(program, grid, stored, None, points, normals, normalise=probe, direct=direct)
     lit = probegrid.sample_irradiance(grid, stored, None, points, normals)
     expected = probegrid.specular_normalisation(lit, np.tile(probe, (32, 1)), grid.coverage(points), direct=np.tile(direct, (32, 1)))
     assert drawn == pytest.approx(expected, abs=2e-4)
-    without = _drawn(program, grid, stored, None, points, normals, normalise=probe)[:, 0]
+    without = _drawn(program, grid, stored, None, points, normals, normalise=probe)
     assert (drawn > without + 1e-3)[grid.coverage(points) > 0.5].all()
 
 
