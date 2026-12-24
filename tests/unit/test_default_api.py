@@ -206,7 +206,12 @@ class TestWindowSystem:
 class TestUnfit:
     def test_vulkan_answers_why(self, monkeypatch):
         from OpenGL import vk
+        from OpenGLContext.backends.vulkan import device
 
+        # either of these settles the answer before the loader is asked
+        monkeypatch.delenv(device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv('LIBGL_ALWAYS_SOFTWARE', raising=False)
+        renderoptions.reset_env_cache()
         monkeypatch.setattr(vk, 'loader_available', lambda: False)
         assert 'loader' in render_api.for_api('vulkan').unfit_as_default()
 
