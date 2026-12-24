@@ -2861,6 +2861,11 @@ answer is kept for the life of the device.
   after the opaque draws and before the other blended ones, farthest first.
 * ``off``: the glass is solid.
 
+In a frame with screen-space or ray-traced corrections (ambient occlusion, reflections, bounce light), the glass and
+the blended draws are drawn after them, over the corrected picture, so that glass refracts the corrected light and a
+correction for the surface behind it is not added on top of it.  The corrections are not made to the glass or blended
+surfaces themselves.
+
 A fragment of glass reads the backdrop where the refracted ray leaves a volume of the
 material's ``thickness`` (in the draw's own units, times the mean scale of its model-view
 matrix), or of its measured thickness where that is less, at the mip level ``roughness * clamp(2 ior - 2, 0, 1) * (levels - 1)`` between levels.

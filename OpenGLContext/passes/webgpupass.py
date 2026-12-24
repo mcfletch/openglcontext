@@ -1422,11 +1422,13 @@ class _Step(NamedTuple):
     ``colour`` draws into the frame's target, which keeps what it holds after the first step; ``backdrop``
     copies the target for the glass that follows; ``weighted`` draws into the targets of order-independent
     transparency and lays them over the frame; ``sampled`` draws as ``colour`` does with the depth held read-only,
-    for the draws that sample it.
+    for the draws that sample it.  ``through`` marks the steps that draw what lets light through, which a frame
+    with screen-space corrections draws after them.
     """
 
     kind: str
     draws: list[Any]
+    through: bool = False
 
 
 class _CasterBatch(NamedTuple):
@@ -2142,6 +2144,8 @@ class WebGPUPass:
         #: encoded fills it, the buffer of no light that other draws read, and the samples a lit draw reads it by.
         self._scatter: Optional[webgpuscatter.ScatterTargets] = None
         self._reading_scatter: Optional[webgpuscatter.ScatterTargets] = None
+        #: The scatter targets drawn last, which the glass drawn after the corrections reads.
+        self._scattered: Optional[webgpuscatter.ScatterTargets] = None
         self._scattering = False
         self._no_scatter: Optional[Texture] = None
         self._scatter_samples: Optional[Buffer] = None
@@ -2527,6 +2531,10 @@ class WebGPUPass:
         self._lit_by = next((plan.probe for plan in reversed(stack) if plan.probe is not None), None)
         mask = self.encode_prepass(device, frame, stack[0], depth, maps, cubes) if prepassed else None
         first = True
+        # The screen-space and traced corrections read the surfaces a pixel shows and are added to its colour, so what lets
+        # light through is drawn over the corrected picture: its steps wait until the corrections are made.
+        corrects = len(stack) == 1 and planned.screen_space
+        later: list[int] = []
         for plan in stack:
             self._reading_backdrop = self._reading_back_faces = None
             self._reading_scatter = None
@@ -2548,50 +2556,13 @@ class WebGPUPass:
                         self.encode(device, encoder, plan.scatter_draws, plan.frame_slot, maps, cubes)
                 finally:
                     self._scattering = False
-                self._reading_scatter = scattered
+                self._reading_scatter = self._scattered = scattered
             for index, step in enumerate(plan.steps):
-                if step.kind == 'backdrop':
-                    backdrop = self.backdrop_for(device, target.width, target.height, webgpuglass.backdrop_format(target.format))
-                    backdrop.record(frame, target)
-                    self._reading_backdrop = backdrop
-                    glass = plan.steps[index + 1].draws if index + 1 < len(plan.steps) else []
-                    self._reading_back_faces = self.encode_back_faces(device, frame, plan, glass, target, rect, maps, cubes)
+                if step.through and corrects:
+                    later.append(index)
                     continue
-                if step.kind == 'weighted':
-                    targets = self.oit_targets(device, target.width, target.height)
-                    with begin_pass(frame, targets.accumulated, depth, clear=webgpuoit.CLEAR, keep_depth=True,
-                                    extra_colors=(targets.weights,), rect=rect) as encoder:
-                        self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
-                    targets.compose(frame, target)
-                else:
-                    sampling = step.kind == 'sampled'
-                    self._reading_depth = depth if sampling else None
-                    self._over_prepass = prepassed
-                    self._masking, self._mask_read, self._sampled_read = prepassed and self._traced, mask, self._sampled_prepass if prepassed else None
-                    self._selecting = prepassed and self._traced and plan.view_lights.selects
-                    try:
-                        draws = _over_prepass(step.draws) if prepassed else step.draws
-                        lit = [each for each in draws if each.prepassed and each.kind == 'mesh'] if prepassed and first else []
-                        if lit:
-                            # The surfaces the prepass drew are drawn in a pass of their own, which writes the G-buffer; what is drawn
-                            # ahead of the last of them is in the pass before it and the rest, with what blends over them, after.
-                            last = max(index for index, each in enumerate(draws) if each.prepassed and each.kind == 'mesh')
-                            before = [each for each in draws[:last] if not (each.prepassed and each.kind == 'mesh')]
-                            after = [each for each in draws[last + 1:]]
-                        else:
-                            before, after = draws, []
-                        with begin_pass(frame, target, depth, clear=stack[0].clear if first else None,
-                                        keep_depth=prepassed or not first, rect=rect, depth_read_only=sampling) as encoder:
-                            self.encode(device, encoder, before, plan.frame_slot, maps, cubes, backwards=prepassed)
-                        if lit:
-                            self.encode_lit_gbuffer(device, frame, plan, target, depth, lit, maps, cubes, rect, True)
-                            if after:
-                                with begin_pass(frame, target, depth, clear=None, keep_depth=True, rect=rect) as encoder:
-                                    self.encode(device, encoder, after, plan.frame_slot, maps, cubes, backwards=prepassed)
-                    finally:
-                        self._reading_depth = None
-                        self._masking, self._mask_read, self._sampled_read = False, None, None
-                        self._selecting = self._over_prepass = False
+                self.encode_step(device, frame, plan, index, target, depth, maps, cubes, rect,
+                                 stack[0].clear if first else None, prepassed or not first, prepassed, mask, opening=first)
                 first = False
         self._reading_backdrop = self._reading_back_faces = None
         self._reading_scatter = None
@@ -2604,6 +2575,8 @@ class WebGPUPass:
             corrected = self.encode_screen_space(context, device, frame, planned, target, depth, gbuffer)
         else:
             self.release_screen_space(keep_gbuffer=prepassed)
+        if later:
+            corrected = self.encode_through(device, frame, stack[0], later, corrected, target, depth, maps, cubes, prepassed, mask)
         unfogged = None
         if planned.fog is not None:
             unfogged = corrected if corrected is not None else target
@@ -2663,6 +2636,78 @@ class WebGPUPass:
         self.ask_for_convergence(context)
         context.presentFrame()
         return True
+
+    def encode_step(self, device: Device, frame: Frame, plan: '_Planned', index: int, target: Texture, depth: Texture, maps: Texture,
+                    cubes: Texture, rect: Optional[tuple[int, int, int, int]], clear: Optional[tuple], keep_depth: bool,
+                    prepassed: bool, mask: Optional[Texture], opening: bool = False) -> None:
+        """Record step ``index`` of the colour passes of ``plan`` into ``target`` and ``depth``.
+
+        ``clear`` is the colour the pass starts from, None to keep what the target holds, ``prepassed`` whether the depth of
+        the opaque surfaces is in ``depth`` already, ``mask`` the shadows traced for them, and ``opening`` whether this is the
+        first pass into ``target``, which draws the prepassed surfaces and their G-buffer.
+        """
+        step = plan.steps[index]
+        if step.kind == 'backdrop':
+            backdrop = self.backdrop_for(device, target.width, target.height, webgpuglass.backdrop_format(target.format))
+            backdrop.record(frame, target)
+            self._reading_backdrop = backdrop
+            glass = plan.steps[index + 1].draws if index + 1 < len(plan.steps) else []
+            self._reading_back_faces = self.encode_back_faces(device, frame, plan, glass, target, rect, maps, cubes)
+            return
+        if step.kind == 'weighted':
+            targets = self.oit_targets(device, target.width, target.height)
+            with begin_pass(frame, targets.accumulated, depth, clear=webgpuoit.CLEAR, keep_depth=True,
+                            extra_colors=(targets.weights,), rect=rect) as encoder:
+                self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
+            targets.compose(frame, target)
+            return
+        sampling = step.kind == 'sampled'
+        self._reading_depth = depth if sampling else None
+        self._over_prepass = prepassed
+        self._masking, self._mask_read, self._sampled_read = prepassed and self._traced, mask, self._sampled_prepass if prepassed else None
+        self._selecting = prepassed and self._traced and plan.view_lights.selects
+        try:
+            draws = _over_prepass(step.draws) if prepassed else step.draws
+            lit = [each for each in draws if each.prepassed and each.kind == 'mesh'] if prepassed and opening else []
+            if lit:
+                # The surfaces the prepass drew are drawn in a pass of their own, which writes the G-buffer; what is drawn
+                # ahead of the last of them is in the pass before it and the rest, with what blends over them, after.
+                last = max(at for at, each in enumerate(draws) if each.prepassed and each.kind == 'mesh')
+                before = [each for each in draws[:last] if not (each.prepassed and each.kind == 'mesh')]
+                after = [each for each in draws[last + 1:]]
+            else:
+                before, after = draws, []
+            with begin_pass(frame, target, depth, clear=clear, keep_depth=keep_depth, rect=rect, depth_read_only=sampling) as encoder:
+                self.encode(device, encoder, before, plan.frame_slot, maps, cubes, backwards=prepassed)
+            if lit:
+                self.encode_lit_gbuffer(device, frame, plan, target, depth, lit, maps, cubes, rect, True)
+                if after:
+                    with begin_pass(frame, target, depth, clear=None, keep_depth=True, rect=rect) as encoder:
+                        self.encode(device, encoder, after, plan.frame_slot, maps, cubes, backwards=prepassed)
+        finally:
+            self._reading_depth = None
+            self._masking, self._mask_read, self._sampled_read = False, None, None
+            self._selecting = self._over_prepass = False
+
+    def encode_through(self, device: Device, frame: Frame, plan: '_Planned', steps: list[int], corrected: Optional[Texture],
+                       target: Texture, depth: Texture, maps: Texture, cubes: Texture, prepassed: bool,
+                       mask: Optional[Texture]) -> Optional[Texture]:
+        """Record the ``steps`` of ``plan`` that draw what lets light through, over the corrected picture.
+
+        ``corrected`` is put back into ``target``, which the glass then refracts and the blended surfaces cover; what
+        follows reads ``target``, so no other corrected picture is returned.
+        """
+        if corrected is not None:
+            self.backdrop_for(device, target.width, target.height, target.format).copy_to(frame, corrected, target)
+        self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
+        self._reading_scatter = self._scattered if plan.scatter_draws else None
+        rect = self.part_rect(plan, target)
+        for index in steps:
+            self.encode_step(device, frame, plan, index, target, depth, maps, cubes, rect, None, True, prepassed, mask)
+        self._reading_backdrop = self._reading_back_faces = None
+        self._reading_scatter = None
+        self._shadow_slot = self._shadow_off_slot
+        return None
 
     def unmade(self) -> int:
         """How many shapes, levels of detail and ray structures are still to be made."""
@@ -3573,7 +3618,7 @@ class WebGPUPass:
         if node_frame is not None:
             node_frame.lighting = self._lighting_of(planned)
         planned.view_lights = view_lights
-        planned.steps = self.plan_steps(solid, glass, blended)
+        planned.steps = self.plan_steps(solid, glass, blended, apart=screen_space)
         planned.part = part
         planned.fill = fill is not None
         planned.clear = self.solid_background(walked, planned.clear, shown, bloom)
@@ -3937,21 +3982,22 @@ class WebGPUPass:
 
         return lighting
 
-    def plan_steps(self, solid: list[_Draw], glass: list[_Draw], blended: list[_Draw]) -> list[_Step]:
+    def plan_steps(self, solid: list[_Draw], glass: list[_Draw], blended: list[_Draw], apart: bool = False) -> list[_Step]:
         """The colour passes that draw a frame: ``solid`` first, then the glass, then the blended draws.
 
         Glass that refracts the opaque picture is drawn after a copy of it.  The blended draws are
         runs of weighted ones, which go through the targets of order-independent transparency where the
         definition has it on, and of ones that blend in order; a draw that blends in order after a
-        weighted run is drawn over its composite.
+        weighted run is drawn over its composite.  The steps that draw glass and blended surfaces are marked
+        ``through``; with ``apart`` they are kept out of the solid step, so that a frame can draw them later.
         """
         steps = [_Step('colour', solid)]
 
         def add(kind: str, draws: list[_Draw]) -> None:
-            if kind in ('colour', 'sampled') and steps[-1].kind == kind:
+            if kind in ('colour', 'sampled') and steps[-1].kind == kind and not (apart and len(steps) == 1):
                 steps[-1].draws.extend(draws)
             else:
-                steps.append(_Step(kind, list(draws)))
+                steps.append(_Step(kind, list(draws), through=True))
 
         def add_in_order(draws: list[_Draw]) -> None:
             # The draws that sample the depth buffer are drawn in passes of their own, which hold it read-only.

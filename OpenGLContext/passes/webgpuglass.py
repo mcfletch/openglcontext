@@ -166,6 +166,18 @@ class Backdrop:
                 bind_groups=(self.GROUP[:1] if entry == 'copy_fragment' else self.GROUP,), color_format=self.format))
         return self._pipelines[entry]
 
+    def copy_to(self, frame: Frame, source: Texture, target: Texture) -> None:
+        """Write ``source`` over ``target``, which is of this backdrop's size and format."""
+        pipeline = self.pipeline('copy_fragment')
+        key = ('copy_to', source)
+        group = self._groups.get(key)
+        if group is None:
+            group = self._groups[key] = self.device.create_bind_group(pipeline, 0, [TextureBinding(0, source)])
+        with frame.render_pass(target, None) as encoder:
+            encoder.set_pipeline(pipeline)
+            encoder.set_bind_group(0, group)
+            encoder.draw(3)
+
     def record(self, frame: Frame, scene: Texture) -> None:
         """Copy ``scene``, which is this backdrop's size, into level 0 and make the levels under it.
 

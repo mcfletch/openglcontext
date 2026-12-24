@@ -822,3 +822,26 @@ def test_the_top_of_a_wall_under_a_ceiling_is_lit_by_the_room_and_not_by_the_dar
     assert below > 0.0
     # Taking the probes above the ceiling for the wall's own leaves its top at 0.69 of the wall below it.
     assert top > 0.9 * below, (top, below)
+
+def pane(colour=(1.0, 1.0, 1.0)):
+    """A pane of glass before the back wall where the sun does not reach, refracting nothing: what shows through it
+    is what the rays bring that wall, in its ``colour``."""
+    glass = PhysicalMaterial(baseColor=colour, metallic=0.0, roughness=0.0, transmission=1.0, ior=1.0)
+    return Transform(translation=(0.9, 1.0, -1.0),
+                     children=[Shape(geometry=Box(size=(1.4, 1.6, 0.02)), appearance=Appearance(material=glass))])
+
+
+def in_the_pane(*more):
+    """The mean colour of the pixels :func:`pane` covers, in the corner with ``more`` in it."""
+    return drawn(corner(more=more), transmission='full')[92:126, 108:136].mean(axis=(0, 1))
+
+
+def test_clear_glass_shows_the_light_of_the_bounces_on_what_is_behind_it():
+    seen, through = in_the_pane(), in_the_pane(pane())
+    assert seen.mean() > 8.0, seen
+    assert through.mean() > 0.7 * seen.mean(), (seen, through)
+
+
+def test_black_glass_passes_none_of_the_light_of_the_bounces_behind_it():
+    seen, through = in_the_pane(), in_the_pane(pane((0.0, 0.0, 0.0)))
+    assert through.mean() < 0.2 * seen.mean(), (seen, through)
