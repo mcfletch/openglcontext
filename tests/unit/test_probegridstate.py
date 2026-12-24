@@ -114,6 +114,8 @@ def test_the_world_differs_when_a_path_moved():
     still = state.world(1, 2, False, [], 0.0)
     assert state.world(1, 2, False, [], 0.0) == still
     assert state.world(1, 2, True, [], 0.0) != still
+    # A frame that left shapes out to make later lights the probes differently once it has made them.
+    assert state.world(1, 2, False, [], 0.0, deferred=3) != state.world(1, 2, False, [], 0.0)
 
 
 def test_clearing_lets_go_of_the_grid_the_state_laid():

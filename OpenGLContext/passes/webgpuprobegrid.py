@@ -93,11 +93,11 @@ class DeviceProbeGrid:
             lambda: None if scene is None else boundingBox(getattr(scene, 'children', None) or ()))
 
     def update(self, context: Any, scene: Any, paths: Sequence[Any], *, generation: Any, shape_states: Any, moved: bool,
-               lights: Sequence[Any], glow_cutoff: float) -> bool:
+               lights: Sequence[Any], glow_cutoff: float, deferred: int) -> bool:
         """Take the captures that have been read into the grids of ``paths`` kept fresh, and ask for this frame's; whether
         another frame is wanted.
 
-        ``generation``, ``shape_states``, ``moved``, ``lights`` (their paths) and ``glow_cutoff`` are what the probes light
+        ``generation``, ``shape_states``, ``moved``, ``lights`` (their paths), ``glow_cutoff`` and ``deferred`` are what the probes light
         (:meth:`ProbeGridState.world <OpenGLContext.passes.probegridstate.ProbeGridState.world>`).
         """
         state = self.state
@@ -113,7 +113,7 @@ class DeviceProbeGrid:
         where = light_positions(lights)
         wants = state.update(
             found, None if position is None else position[:3], where,
-            state.world(generation, shape_states, moved, where, glow_cutoff),
+            state.world(generation, shape_states, moved, where, glow_cutoff, deferred),
             settling=bool(getattr(context, 'settlingCapture', False)),
             buried=lambda positions, reach: probegridbake.buried_in(scene, positions, reach),
             request=lambda point, faces: self.captures.request(point, faces, glow_cutoff))

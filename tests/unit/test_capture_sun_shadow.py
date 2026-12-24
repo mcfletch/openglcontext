@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 
+from OpenGLContext.passes import webgpupass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -43,6 +44,19 @@ def test_no_sunlight_reaches_the_probes_of_a_closed_room(api, scene_context):
     with scene_context(two_rooms(), size=SIZE, api=api, shadowCascades=3,
                        environment={'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_IBL': 'off'}) as context:
         for _ in range(20):
+            picture = drawn_image(context)
+    brightest = int(np.asarray(picture)[..., :3].max())
+    assert brightest < 20, 'the closed, unlit room is lit to %d' % brightest
+
+
+@pytest.mark.parametrize('api', ['webgpu', 'vulkan'])
+def test_probes_are_not_left_lit_by_a_room_that_was_still_being_built(api, scene_context, monkeypatch):
+    """A device pass makes a scene's shapes over several frames. With one shape made a frame, the walls arrive one by one."""
+    for name in ('LOADING_SECONDS', 'STATIC_SECONDS', 'STATIC_FREE_SECONDS'):
+        monkeypatch.setattr(webgpupass, name, 0.0)
+    with scene_context(two_rooms(), size=SIZE, api=api, shadowCascades=3,
+                       environment={'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_IBL': 'off'}) as context:
+        for _ in range(40):
             picture = drawn_image(context)
     brightest = int(np.asarray(picture)[..., :3].max())
     assert brightest < 20, 'the closed, unlit room is lit to %d' % brightest
