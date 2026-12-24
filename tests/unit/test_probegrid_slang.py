@@ -34,7 +34,7 @@ struct Query { float4 point; float4 normal; float4 probe; float4 direct; };
     Query q = queries[uint(at.x)];
     float3 grid = probe_grid_diffuse(q.point.xyz, q.normal.xyz);
     if (MODE == 1u) return float4(float3(probe_grid_coverage(q.point.xyz)), 1.0);
-    if (MODE == 2u) return float4(float3(probe_grid_normalisation(q.point.xyz, grid, q.probe.xyz, q.direct.xyz)), 1.0);
+    if (MODE == 2u) return float4(probe_grid_normalisation(q.point.xyz, grid, q.probe.xyz, q.direct.xyz), 1.0);
     return float4(grid, probe_grid_present() ? 1.0 : 0.0);
 }
 """
@@ -130,7 +130,7 @@ def test_coverage_and_the_reflection_scale_are_numpys(device, probe):
     coverage = lookup(device, probe, buffers, points, normals, mode=1)[:, 0]
     np.testing.assert_allclose(coverage, node.layout.coverage(points), atol=1e-4)
     light, direct = np.full(3, 1.5, 'f4'), np.full(3, 0.1, 'f4')
-    scale = lookup(device, probe, buffers, points, normals, light, direct, mode=2)[:, 0]
+    scale = lookup(device, probe, buffers, points, normals, light, direct, mode=2)[:, :3]
     wanted = probegrid.specular_normalisation(expected(node, stored, tiles, points, normals), np.tile(light, (COUNT, 1)),
                                               node.layout.coverage(points), np.tile(direct, (COUNT, 1)))
     np.testing.assert_allclose(scale, wanted, atol=4e-3)

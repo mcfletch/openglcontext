@@ -70,6 +70,13 @@ LightSlot light_slot(
     return slot;
 }
 
+// The factor the environment's reflection from the direction `r` is scaled by where the probe grid covers `world`: what the grid
+// holds from there, and `direct`, against what the environment holds from there.
+float3 probe_grid_reflection_scale(float3 world, float3 r, float3 direct) {
+    float3 along = probe_grid_coverage(world) > 0.0 ? probe_grid_diffuse(world, r) : float3(0.0);
+    return probe_grid_normalisation(world, along, env_irradiance(r), direct);
+}
+
 // The lit colour of a fragment of `surface`: a draw's own block, or one instance's record.  In the scatter pass it is the light
 // the surface's diffuse transmission takes in with the distance in front of the eye, for the scatter buffer.
 float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_pass) {
@@ -679,12 +686,12 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
     // environment to reflect, the reflection is the grid's light from the reflected direction.
     bool grid_lights = probe_grid_present() && (maps & 32u) == 0u && state.flags.w <= 0.5;
     float3 grid_world = mul(frame.eye_to_world, float4(input.eye, 1.0)).xyz;
-    float grid_specular = 1.0;
     if (grid_lights) {
         float share = probe_grid_coverage(grid_world) * probe_grid_share();
         float3 grid_diffuse = probe_grid_coverage(grid_world) > 0.0 ? probe_grid_diffuse(grid_world, n_world) : float3(0.0);
-        grid_specular = probe_grid_normalisation(grid_world, grid_diffuse, env_irradiance(n_world), local_light);
-        reflection = reflection * grid_specular;
+        if (any(reflection > float3(0.0))) {
+            reflection = reflection * probe_grid_reflection_scale(grid_world, r_world, local_light);
+        }
         ambient = lerp(ambient, grid_diffuse * probe_grid_intensity() * albedo * (1.0 - metallic) * occlusion, share);
         if (ibl_mode() <= 0.5) {
             float2 reflected_ab = env_brdf_approx(n_dot_v, roughness);
@@ -714,7 +721,8 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
         float3 coat_direction = to_world(reflect(-v, n_coat));
         float3 coat_environment;
         if (ibl_mode() > 0.5) {
-            coat_environment = env_radiance(coat_direction, coat_roughness) * grid_specular;
+            coat_environment = env_radiance(coat_direction, coat_roughness);
+            if (grid_lights) coat_environment = coat_environment * probe_grid_reflection_scale(grid_world, coat_direction, local_light);
         } else {
             coat_environment = lerp(env_color(coat_direction), float3(0.5, 0.52, 0.55), coat_roughness * 0.8)
                                * frame.ibl.y * zone_all;

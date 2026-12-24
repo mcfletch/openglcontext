@@ -102,15 +102,16 @@ The grid lights the diffuse term. Where it covers a fragment it takes the place 
   share the zones leave: the grid's weight is the coverage times one minus the zones' own shares.
 - A surface that a lightmap or a ``LightGrid`` lights is not lit by the probe grid.
 
-The probes' reflection is scaled by the ratio of the grid's diffuse light to the probe's own, by luminance, held
-between 0 and 1 and eased in by the coverage. A dark corner stops reflecting a bright room, and a probe with no
-diffuse light of its own is left as it is. The light the point and spot lights give the surface is counted with the
-grid's, since the captures do not see those lights: a room lit by lamps, or by the lights of its glowing shapes with
-``emissiveLights`` on, reflects as brightly as they light it. With the environment light off (``ibl`` off) there is no probe to reflect,
+The probes' reflection is scaled, channel by channel, by the ratio of the grid's light from the reflected direction to
+the probe's own from that direction, held between 0 and 1 and eased in by the coverage. A floor in a closed room stops
+reflecting the sky its probe was captured under, a surface takes the colour of what is along its reflected ray, and a
+channel the probe holds no light in is left as it is. The light the point and spot lights give the surface is counted
+with the grid's, since the captures do not see those lights: a room lit by lamps, or by the lights of its glowing shapes
+with ``emissiveLights`` on, reflects as brightly as they light it. With the environment light off (``ibl`` off) there is no probe to reflect,
 and a surface reflects the grid's light from the reflected direction, through the same split-sum reflectance as the
 environment: the light is as blurred as the probes' cosine lobe, so a mirror shows the colours of the room and not its
 shapes. A clear coat (``KHR_materials_clearcoat``) is treated as the base layer: its reflection of the
-environment is scaled by the same ratio, and with the environment light off it reflects the grid's light where the
+environment is scaled by the same ratio along its own reflected ray, and with the environment light off it reflects the grid's light where the
 grid covers it, rather than the analytic sky.
 
 ``shaders/_probegrid_inc.glsl`` is the shader's side. ``OpenGLContext.passes.probegrid`` is the same arithmetic in
@@ -316,8 +317,8 @@ Cost
 ----
 
 A lookup reads the weights of the cell's probes first (the visibility records, eight probes or four with ``TETRAHEDRAL``) and the nine
-coefficients of the probes that carry weight. The diffuse blend and the normalisation of a fragment share one lookup, and the
-reflection scale of a fragment takes a second. The eight probes are held in slots indexed by constants, which keeps them in registers.
+coefficients of the probes that carry weight. The diffuse blend of a fragment takes one lookup, its reflection's scale a second, along
+the reflected ray, where the surface reflects anything, and a clear coat a third. The eight probes are held in slots indexed by constants, which keeps them in registers.
 On a 3840 by 2160 walk of a streamed town the lookup cost 5.9 ms of a 11.4 ms frame with ``TRILINEAR`` and 3.8 ms with ``TETRAHEDRAL``.
 
 On a 1920 by 1080 frame of a closed room with the engine's own scene grid held (Radeon 8060S), the GPU time is 3.5 ms with ``TRILINEAR`` and

@@ -470,24 +470,23 @@ def bake_capture(radiance: np.ndarray, distances: np.ndarray) -> tuple[np.ndarra
             visibility_tile(project_visibility(metres)))
 
 
-def specular_normalisation(grid_diffuse: np.ndarray, probe_diffuse: np.ndarray, coverage: Any = 1.0,
+def specular_normalisation(grid_along: np.ndarray, probe_along: np.ndarray, coverage: Any = 1.0,
                            direct: Optional[np.ndarray] = None) -> np.ndarray:
-    """The factor a probe's reflection is scaled by where a grid knows the diffuse light there.
+    """The factor a probe's reflection is scaled by where a grid knows the light along the reflected ray, RGB.
 
-    The ratio of the grid's diffuse light to the probe's own, by luminance, held between 0 and 1, eased in by
-    ``coverage``: a dark corner stops reflecting the bright room its probe was captured in. A probe with no
-    diffuse light of its own is left as it is. ``direct`` is the light the point and spot lights give the
-    point, as E / pi like the grid's: the probes do not see those lights, and a room lit by them (the glowing
-    shapes of ``emissiveLights`` among them) is as bright as the light they give. ``grid_diffuse``,
-    ``probe_diffuse`` and ``direct`` are RGB, ``(..., 3)``.
+    The ratio of the grid's light from that direction to the probe's own, channel by channel, held between 0 and
+    1, eased in by ``coverage``: a floor in a closed room stops reflecting the sky its probe was captured under,
+    and takes the colour of what is there. A channel the probe holds no light in is left as it is. ``direct`` is
+    the light the point and spot lights give the point, as E / pi like the grid's: the probes do not see those
+    lights, and a room lit by them (the glowing shapes of ``emissiveLights`` among them) is as bright as the
+    light they give. ``grid_along``, ``probe_along`` and ``direct`` are ``(..., 3)``.
     """
-    grid = np.asarray(grid_diffuse, dtype='d') @ LUMINANCE
+    grid = np.asarray(grid_along, dtype='d')
     if direct is not None:
-        grid = grid + np.asarray(direct, dtype='d') @ LUMINANCE
-    probe = np.asarray(probe_diffuse, dtype='d') @ LUMINANCE
-    with np.errstate(divide='ignore', invalid='ignore'):
-        ratio = np.where(probe > _NORMALISATION_FLOOR, np.clip(grid / np.maximum(probe, _NORMALISATION_FLOOR), 0.0, 1.0), 1.0)
-    return np.asarray(1.0 + np.asarray(coverage, dtype='d') * (ratio - 1.0))
+        grid = grid + np.asarray(direct, dtype='d')
+    probe = np.asarray(probe_along, dtype='d')
+    ratio = np.where(probe > _NORMALISATION_FLOOR, np.clip(grid / np.maximum(probe, _NORMALISATION_FLOOR), 0.0, 1.0), 1.0)
+    return np.asarray(1.0 + np.asarray(coverage, dtype='d')[..., None] * (ratio - 1.0))
 
 
 def sh_volume(layout: ProbeLayout, coefficients: np.ndarray) -> np.ndarray:

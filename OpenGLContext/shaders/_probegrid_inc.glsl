@@ -184,22 +184,22 @@ vec3 probeGridBlend(vec3 ambient, vec3 world, vec3 n, vec3 reflectance) {
     return probeGridBlendWith(ambient, world, probeGridCoverage(world) > 0.0 ? probeGridDiffuse(world, n) : vec3(0.0), reflectance);
 }
 
-// The factor a probe's reflection is scaled by where the grid covers the fragment: the grid's diffuse light and
-// `direct`, the E / pi the point and spot lights give the fragment, over `probeDiffuse`, the probe's own, by
-// luminance and held to 0 to 1, so a dark corner stops reflecting the bright room its probe was captured in. The
-// probes do not see those lights, and a room lit by them is as bright as the light they give.
-float probeGridNormalisationWith(vec3 world, vec3 gridDiffuse, vec3 probeDiffuse, vec3 direct) {
+// The factor a probe's reflection is scaled by where the grid covers the fragment, channel by channel: the grid's
+// light and `direct`, the E / pi the point and spot lights give the fragment, over `probeAlong`, the probe's own,
+// held to 0 to 1. Both lights are those from the reflected direction `r`, so a floor in a closed room stops
+// reflecting the sky its probe was captured under, and takes the colour of what is there. The probes do not see the
+// point and spot lights, and a room lit by them is as bright as the light they give.
+vec3 probeGridNormalisationWith(vec3 world, vec3 gridAlong, vec3 probeAlong, vec3 direct) {
     float coverage = probeGridCoverage(world);
-    const vec3 luminance = vec3(0.2126, 0.7152, 0.0722);
-    float probe = dot(probeDiffuse, luminance);
-    if (coverage <= 0.0 || probe <= 1e-4) return 1.0;
-    float grid = dot(gridDiffuse * probeGridIntensity + direct, luminance);
-    return mix(1.0, clamp(grid / probe, 0.0, 1.0), coverage);
+    if (coverage <= 0.0) return vec3(1.0);
+    vec3 lit = gridAlong * probeGridIntensity + direct;
+    vec3 ratio = mix(vec3(1.0), clamp(lit / max(probeAlong, vec3(1e-4)), 0.0, 1.0), greaterThan(probeAlong, vec3(1e-4)));
+    return mix(vec3(1.0), ratio, coverage);
 }
 
-float probeGridNormalisation(vec3 world, vec3 n, vec3 probeDiffuse) {
-    return probeGridNormalisationWith(world, probeGridCoverage(world) > 0.0 ? probeGridDiffuse(world, n) : vec3(0.0), probeDiffuse,
-                                      vec3(0.0));
+vec3 probeGridNormalisation(vec3 world, vec3 r, vec3 probeAlong, vec3 direct) {
+    return probeGridNormalisationWith(world, probeGridCoverage(world) > 0.0 ? probeGridDiffuse(world, r) : vec3(0.0), probeAlong,
+                                      direct);
 }
 
 // The light the grid holds from the direction `r` at `world`, as blurred as the probes' cosine lobe, where the grid
@@ -215,11 +215,11 @@ const bool hasProbeGrid = false;
 vec3 probeGridReflected(vec3 world, vec3 r) { return vec3(0.0); }
 
 vec3 probeGridBlend(vec3 ambient, vec3 world, vec3 n, vec3 reflectance) { return ambient; }
-float probeGridNormalisation(vec3 world, vec3 n, vec3 probeDiffuse) { return 1.0; }
+vec3 probeGridNormalisation(vec3 world, vec3 r, vec3 probeAlong, vec3 direct) { return vec3(1.0); }
 float probeGridCoverage(vec3 world) { return 0.0; }
 float probeGridShare() { return 0.0; }
 vec3 probeGridDiffuse(vec3 world, vec3 n) { return vec3(0.0); }
 vec3 probeGridBlendWith(vec3 ambient, vec3 world, vec3 gridDiffuse, vec3 reflectance) { return ambient; }
-float probeGridNormalisationWith(vec3 world, vec3 gridDiffuse, vec3 probeDiffuse, vec3 direct) { return 1.0; }
+vec3 probeGridNormalisationWith(vec3 world, vec3 gridAlong, vec3 probeAlong, vec3 direct) { return vec3(1.0); }
 
 #endif
