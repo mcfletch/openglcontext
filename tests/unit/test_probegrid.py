@@ -769,3 +769,17 @@ def test_probes_never_captured_come_before_those_that_are_only_due_by_their_age(
     grid, plan = schedule(per_frame=1, max_age=2)
     first = [plan.batch(camera=(0.0, 0.0, 0.0))[0] for _ in range(10)]
     assert first == list(range(10))
+
+
+@pytest.mark.parametrize('solid,expected', [(True, True), (False, False)])
+def test_a_probe_is_buried_by_a_solid_and_not_by_a_surface_drawn_from_both_sides(solid, expected):
+    """A room exported with double-sided walls, their normals pointing out, has no inside to be buried in."""
+    from OpenGLContext.passes import probegridbake
+    from OpenGLContext.scenegraph.basenodes import Appearance, Group, Shape
+    from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+
+    triangles, facing = box_triangles(np.array([3.0, 3.0, 3.0]))
+    mesh = PBRMesh(positions=triangles.reshape(-1, 3).astype('f'), normals=np.repeat(facing, 3, axis=0).astype('f'), solid=solid)
+    scene = Group(children=[Shape(geometry=mesh, appearance=Appearance())])
+    found = probegridbake.buried_in(scene, np.array([[0.0, 0.0, 0.0]]), reach=20.0)
+    assert found.tolist() == [expected]
