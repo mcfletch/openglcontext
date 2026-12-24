@@ -37,6 +37,7 @@ from OpenGLContext.render import lodbias
 from OpenGLContext.passes.reflectionpass import ReflectionsMixin
 from OpenGLContext.debug.logs import getTraceback
 from OpenGLContext.passes import localfog, shading, shapestate, tonemapping
+from OpenGLContext.passes.variantdraw import VariantSelection
 from OpenGLContext.scenegraph import fog as fognode
 
 if TYPE_CHECKING:
@@ -482,6 +483,14 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                 disable_object_id_blend()   # don't blend the picking id
             self.pipeline.set_depth_write(False)
 
+        # Each shape of the glass is drawn with the lit program holding its parts
+        # and the frame's: the light-probe grid is not in every full program.
+        selection = VariantSelection.for_pass(self, shader, id_map is not None)
+        if selection is not None:
+            for _obj_index, record in records:
+                selection.variant_of(record[5])
+            selection.begin()
+
         self.transparent = (mode == 'blend')
         debugFrustum = self.context.contextDefinition.debugBBox
         self.refreshZones([record for _obj_index, record in records])
@@ -490,6 +499,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                 _key, mvmatrix, tmatrix, bvolume, path, node = record
                 self.matrix = mvmatrix
                 self.renderPath = path
+                if selection is not None:
+                    prog = selection.select(selection.variant_of(node))
                 shader.set_matrices(mvmatrix, self.projection, program=prog)
                 masked = self._writeShapeId(shader, path, node, prog, id_map)
                 self.applyLightGrid(shader, node, tmatrix, bvolume, prog)
@@ -509,6 +520,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                     self._restoreShapeId(masked)
         finally:
             self.transparent = False
+            if selection is not None:
+                selection.finish()
             shader.transmission_mode = 'off'
             if mode == 'full':
                 shader.clear_transmission_backdrop()

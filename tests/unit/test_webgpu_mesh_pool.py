@@ -14,6 +14,7 @@ from OpenGLContext.scenegraph.pbrmesh import PBRMesh  # noqa: E402 after the ski
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from tests.unit import webgpu_mirror_scenes as mirrors  # noqa: E402 after the skip
 from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
 
 SIZE = (64, 64)
@@ -155,3 +156,13 @@ def test_a_posed_mesh_is_on_a_page_of_posed_meshes_with_its_joints_and_weights_a
         assert pool.add(vertices, extras, np.arange(3), skin=bytes(8)) is None     # joints and weights for every vertex or none
     finally:
         device.close()
+
+
+def test_a_mirror_shows_the_meshes_of_a_run_as_it_shows_them_one_at_a_time(monkeypatch):
+    def before_a_mirror():
+        return [*mirrors.a_mirror_on_the_wall(), *field()[1:]]
+
+    pooled, draws, _passed = drawn(before_a_mirror(), monkeypatch)
+    alone, _single, _passed = drawn(before_a_mirror(), monkeypatch, pooled=False)
+    assert any(each.parts is not None for each in draws)
+    assert np.abs(pooled - alone).max() <= 1

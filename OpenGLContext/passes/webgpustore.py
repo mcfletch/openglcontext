@@ -533,8 +533,9 @@ class StaticStore:
     def runs(self, entries: Sequence[Entry], view: np.ndarray, flipped: bool,
              planes: Optional[np.ndarray] = None, slots: Optional[np.ndarray] = None) -> list[tuple[Run, bool]]:
         """The runs of ``entries`` seen through the row-vector ``view``, with whether each run's triangles are wound the
-        other way from their meshes: mirrored by their places, or by the view where ``flipped``.  A run's records are
-        in order of their distance from the eye, the nearest first.
+        other way from their meshes.  A shape's place, a ``view`` that mirrors (a mirror view's camera) and ``flipped``
+        (a target drawn upside down) each reverse the winding.  A run's records are in order of their distance from the
+        eye, the nearest first.
 
         ``planes`` are the ``(n, 4)`` world-space planes of the view's frustum, ``a, b, c, d`` with ``a x + b y + c z + d`` positive
         inside; a shape whose bounding sphere is wholly outside one is left out.
@@ -547,6 +548,7 @@ class StaticStore:
         if slots is None:
             slots = np.fromiter((entry.slot for entry in entries), np.int64, len(entries))
         make = self.runs_native if NATIVE is not None else self.runs_numpy
+        flipped = flipped != bool(webgpuscene.mirrored(view)[0])
         return [(Run(self._keys[kind >> 1], entries[int(members[0])], blocks, parts, self._moving_runs[kind >> 1], members), bool(kind & 1))
                 for kind, members, blocks, parts in make(
                     slots, view, flipped, np.empty((0, 4)) if planes is None else np.ascontiguousarray(planes, dtype=np.float64))]

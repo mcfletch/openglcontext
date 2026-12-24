@@ -128,6 +128,8 @@ class ShadowPlan:
     soft: bool = False
     #: The reads of a lamp's map across its source (``shadowSourceReads``).
     source_reads: int = 32
+    #: The view matrix the directional cascades were fitted to, and None for cascades no camera fitted (those of captures).
+    fitted_view: Optional[np.ndarray] = field(default=None, compare=False)
 
     @property
     def cubes(self) -> int:
@@ -660,7 +662,9 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
         arrays = caster_arrays(casters, bounded)
     if arrays is None:
         return plan
-    occluders, boxes = arrays
+    occluders, casting = arrays
+    if around is None:
+        plan.fitted_view = np.array(camera_view, dtype='d')
     planes_of = view_planes if callable(view_planes) else None
     planes_held: list[Any] = []
     camera_view = np.asarray(camera_view, dtype='d')
@@ -675,7 +679,7 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
         tmatrix = np.asarray(path.transformMatrix(), dtype='d')
         intensity = shadowmath.shadow_intensity(node)
         before = (len(plan.slots), len(plan.layers), len(plan.faces))
-        boxes, fitted = needed, occluders
+        boxes, fitted = casting if needed is None else needed, occluders
         if isinstance(node, (light_module.SpotLight, light_module.PointLight)):
             if planes_of is not None and not planes_held:
                 planes_held.append(planes_of())
@@ -717,7 +721,7 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
         elif isinstance(node, light_module.PointLight):
             _cube(plan, node, index, shadowmath.world_point(node.location, tmatrix), intensity, fitted, needed is not None,
                   before_planes.get((index, KIND_POINT)), previous)
-        if boxes is not None:
+        if needed is not None:
             _drop_empty(plan, before, boxes)
     return plan
 
@@ -905,8 +909,10 @@ def pack_shadows(plan: ShadowPlan, camera_view: np.ndarray, normal_offset: float
     Each layer's matrix takes an eye-space position to the light's clip space,
     as the GL pass's ``shadowMatrix`` does.  Rows: ``params`` (slots, normal
     offset, texel size, soft), then for each slot its light index, kind,
-    intensity and cascade count, its fade range and first layer (the cube of a
-    point light), and its splits; then each layer's matrix and its bias terms, then
+    intensity and cascade count, its fade range, first layer (the cube of a
+    point light) and 1 where ``camera_view`` is not the view the cascades were
+    fitted to (the shader then takes the first cascade whose map holds a point,
+    as desktop GL does), and its splits; then each layer's matrix and its bias terms, then
     each cube's centre and near plane, its far plane and bias terms, and the radius of its light's source and the reads across it.
     ``lamp_index`` gives the light a lamp's slot is for in the view's light buffer, None where the view has not got it.
     """
@@ -916,13 +922,14 @@ def pack_shadows(plan: ShadowPlan, camera_view: np.ndarray, normal_offset: float
     info = np.zeros((MAX_SHADOW_LIGHTS, 4), dtype=np.float32)
     fades = np.zeros((MAX_SHADOW_LIGHTS, 4), dtype=np.float32)
     splits = np.zeros((MAX_SHADOW_LIGHTS, 4), dtype=np.float32)
+    by_fit = plan.fitted_view is None or not np.allclose(plan.fitted_view, camera_view, atol=1e-6)
     for at, slot in enumerate(plan.slots):
         index: Optional[int] = slot.light_index
         if slot.lamp is not None:
             index = None if lamp_index is None else lamp_index(slot.lamp)
         info[at] = (NO_LIGHT if index is None else index, slot.kind, slot.intensity, slot.cascades)
         start, end = slot.fade if slot.fade is not None else (0.0, 0.0)
-        fades[at] = (start, end, slot.first_layer, 0.0)
+        fades[at] = (start, end, slot.first_layer, float(by_fit))
         splits[at, :len(slot.splits)] = slot.splits
     matrices = bytearray(64 * MAX_LAYERS)
     biases = np.zeros((MAX_LAYERS, 4), dtype=np.float32)
