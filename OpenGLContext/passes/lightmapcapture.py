@@ -113,24 +113,20 @@ def scene_shapes(root: Any) -> list[tuple[Any, np.ndarray]]:
     return found
 
 
-def scene_solids(placed: Iterable[tuple[Any, np.ndarray]], about: Optional[np.ndarray] = None) -> tuple[np.ndarray, np.ndarray]:
+def scene_solids(placed: Iterable[tuple[Any, np.ndarray]], two_sided_backs: bool = True) -> tuple[np.ndarray, np.ndarray]:
     """``(triangles, facing)`` of the shapes ``placed`` (the pairs :func:`scene_shapes` answers).
 
     ``triangles`` is ``(T, 3, 3)`` in the world and ``facing`` ``(T, 3)`` the unit direction each triangle's front looks
-    along, from its vertex normals: the side it is lit on, which is not always the side its winding gives.
-
-    ``about`` is points ``(P, 3)`` to be asked about. A geometry that is not ``solid`` and whose bounds hold every one of
-    them is a room drawn from both sides about those points, whichever way its normals point: it has no back, so its
-    triangles look along nought and no ray meets them from behind.
+    along, from its vertex normals: the side it is lit on, which is not always the side its winding gives. With
+    ``two_sided_backs`` False, the triangles of a geometry that is not ``solid`` look along nought, so that no ray meets
+    them from behind.
     """
-    points = None if about is None else np.asarray(about, dtype=np.float64).reshape(-1, 3)
     occluders, fronts = [], []
     for shape, matrix in placed:
         positions, normals, triangles = _world(geometry_arrays(shape.geometry), matrix)
         occluders.append(positions[triangles])
         sides = normals[triangles].sum(axis=1)
-        if (points is not None and len(points) and len(positions) and not getattr(shape.geometry, 'solid', True)
-                and (positions.min(axis=0) <= points.min(axis=0)).all() and (positions.max(axis=0) >= points.max(axis=0)).all()):
+        if not two_sided_backs and not getattr(shape.geometry, 'solid', True):
             sides = np.zeros_like(sides)
         fronts.append(sides)
     solids = np.concatenate(occluders) if occluders else np.zeros((0, 3, 3))

@@ -772,11 +772,11 @@ def test_probes_never_captured_come_before_those_that_are_only_due_by_their_age(
 
 
 @pytest.mark.parametrize('solid,probes,expected', [
-    (True, [[0.0, 0.0, 0.0]], [True]),                          # a solid, whatever it holds
-    (False, [[0.0, 0.0, 0.0], [2.0, -2.0, 2.0]], [False, False]),   # a room about the whole grid
-    (False, [[0.0, 0.0, 0.0], [5.0, 0.0, 0.0]], [True, False]),     # a body drawn from both sides, standing in the grid
+    (True, [[0.0, 0.0, 0.0]], [True]),                              # a solid, whatever it holds
+    (False, [[0.0, 0.0, 0.0], [2.0, -2.0, 2.0]], [False, False]),   # a room with its normals out, the grid in it
+    (False, [[0.0, 0.0, 0.0], [5.0, 0.0, 0.0], [6.0, 0.0, 0.0]], [True, False, False]),  # a body standing in the grid
 ])
-def test_a_room_drawn_from_both_sides_about_the_grid_buries_no_probe(solid, probes, expected):
+def test_a_grid_in_a_two_sided_room_keeps_its_probes(solid, probes, expected):
     """A room exported with double-sided walls, their normals pointing out, has no inside to be buried in."""
     from OpenGLContext.passes import probegridbake
     from OpenGLContext.scenegraph.basenodes import Appearance, Group, Shape
