@@ -825,6 +825,8 @@ unless it is traced itself (:ref:`water-traced`). A mirror rougher than
   a wall of a room the sky does not reach is mirrored as dark as it is drawn. A hit outside the cache's window, and every hit of the
   first frame, takes the environment light. Without the traced bounce light a hit takes the environment light as though nothing
   covered it.
+* A sampled direction that points below the surface is mirrored above it, so
+  every pixel that traces sends a ray.
 * A ray that leaves the scene brings the sky in the direction it went, held to
   a luminance of 12 as a hit is. The reflecting surface's environment light, the
   sky averaged over its whole lobe, is replaced as it is for a hit.

@@ -63,6 +63,13 @@ static const float INV_PI = 0.31830988618379;
 // The roughness from which a reflection is a sample of an estimate: the rays of a lobe that wide are filtered over 5 or more rays.
 static const float THINNED_ROUGHNESS = 0.25;
 
+// `r`, or its mirror image in the plane of `normal` where it points into that plane: every pixel that traces sends a ray.  A
+// pixel without one keeps the environment's specular light, which nothing occludes in the traced view.
+float3 above(float3 r, float3 normal) {
+    float below = dot(r, normal);
+    return below > 0.0 ? r : normalize(r + normal * (0.001 - 2.0 * below));
+}
+
 // The reflection of the pixel of the half-size target whose centre is `clip`, counted from the top left.
 float4 trace_at(float2 clip) {
     int2 extent = depth_size();
@@ -83,12 +90,11 @@ float4 trace_at(float2 clip) {
         context.seen = THINNED_SEEN;
         context.casts = THINNED_CASTS;
     }
-    float3 r = sample_reflection(incident, n, roughness, frag_pos, ssr.params.z);
-    if (dot(r, n) <= 0.0) return float4(0.0);
+    float3 r = above(sample_reflection(incident, n, roughness, frag_pos, ssr.params.z), n);
 
     // A ray below the triangle itself, which a normal map's tilt can ask for, would start inside the surface.
     float3 flat_normal = geometric_normal(ssr.inverse_projection, ssr.sizes.xy, pixel, p, n);
-    if (dot(r, flat_normal) <= 0.0) return float4(0.0);
+    r = above(r, flat_normal);
     // The surface is found from the depth buffer, whose precision falls with distance, so the ray starts further off it there.
     float3 start = p + flat_normal * max(ray_view.reach.x, 0.001 * -p.z);
     RayDesc ray;

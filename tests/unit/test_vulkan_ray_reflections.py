@@ -319,3 +319,15 @@ def test_a_ray_that_leaves_the_scene_brings_the_sky_it_went_toward():
     low = traced[int(height * 0.75):, :]
     assert (low[..., 3] == 1.0).all(), low[..., 3].min()
     assert low[..., :3].max() > 0.05
+
+
+def test_a_rough_surface_traces_a_ray_for_every_pixel():
+    """A rough lobe samples directions below the surface.  A pixel without a ray keeps the environment's specular light, unoccluded."""
+    with opened(scene(panel(), floor=mirror(roughness=0.55)), ibl='analytic', rayTracedReflectionShare=1) as context:
+        device = context.windowsystem.device
+        if not (device.ray_queries and device.texture_table_size):
+            pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
+        settled(context)
+        traced = webgpudebug.read(context, 'reflections.traced')
+    low = traced[int(traced.shape[0] * 0.5):, :]
+    assert (low[..., 3] == 1.0).all(), float((low[..., 3] != 1.0).mean())
