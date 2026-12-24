@@ -98,10 +98,13 @@ float spot_shadow(int layer, float3 eye) {
 float directional_shadow(uint slot, float3 eye, float3 receiver) {
     int cascades = int(shadows.info[slot].w + 0.5);
     int first = int(shadows.fades[slot].z + 0.5);
+    // Cascades fitted to this view are chosen by the depth along it; another view (a capture, a mirror) takes the first whose map holds
+    // the receiver.
+    bool by_fit = shadows.fades[slot].w > 0.5;
     int cascade = cascades - 1;
     float depth = -eye.z;
     for (int i = 0; i < cascades; i++) {
-        if (depth <= shadows.splits[slot][i]) {
+        if (by_fit ? in_map(light_clip(first + i, receiver)) : depth <= shadows.splits[slot][i]) {
             cascade = i;
             break;
         }
@@ -114,7 +117,7 @@ float directional_shadow(uint slot, float3 eye, float3 receiver) {
     if (shadows.params.w > 0.5) radius = 4.0;
     float lit = pcf(map_uv(p), layer, reference, radius);
     float2 fade = shadows.fades[slot].xy;
-    if (fade.y > 0.0) lit = lerp(lit, 1.0, smoothstep(fade.x, fade.y, depth));
+    if (fade.y > 0.0 && !by_fit) lit = lerp(lit, 1.0, smoothstep(fade.x, fade.y, depth));
     return lit;
 }
 
@@ -189,7 +192,11 @@ static uint mapped_lights = 0u;
 static bool mapped_late = false;
 
 void prepare_shadow_lookup(float2 pixel) {
-    source_turn = 6.2831853 * frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
+    // Counted up from the target's lower edge, as GL counts gl_FragCoord, so that the grain falls on the same pixels under both.
+    // A view drawn turned over, into a face or a tile at GL's rectangle, already counts its rows as GL does.
+    float row = frame.target_size.w > 0.5 ? pixel.y : frame.extras.z - pixel.y;
+    float2 counted = float2(pixel.x, row);
+    source_turn = 6.2831853 * frac(52.9829189 * frac(dot(counted, float2(0.06711056, 0.00583715))));
     mapped_lights = 0u;
     mapped_late = false;
     uint slots = uint(shadows.params.x + 0.5);

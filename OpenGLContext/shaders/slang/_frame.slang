@@ -65,7 +65,8 @@ struct Frame {
     float4 projector_aims[4];
     uint4 projector_count;
     // The rectangle this view or layer is drawn into, in pixels of the target from its top left (x, y, width, height), and
-    // the target's size in xy and the level-of-detail bias of the material maps in z
+    // the target's size in xy, the level-of-detail bias of the material maps in z, and in w 1 where the view is drawn turned
+    // over in y, its first row being what GL's first row holds (a cube face, a mirror's view)
     float4 area;
     float4 target_size;
     // the colour a view is cleared to (ViewStyle.background), which `fill_fragment` draws over the view's area

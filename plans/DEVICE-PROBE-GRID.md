@@ -1,6 +1,6 @@
 # Light-probe grids on the Vulkan and WebGPU raster passes
 
-Status: implemented on the branch `device-probe-grid`; the Vulkan research baselines are still to be reviewed and redrawn.
+Status: implemented; the Vulkan research baselines are still to be reviewed and redrawn.
 
 ## Findings
 
@@ -11,18 +11,21 @@ Status: implemented on the branch `device-probe-grid`; the Vulkan research basel
 - A capture holds the whole background as linear light. A batch of GL cube faces has every tile cleared before any
   background is drawn, since a clear reaches the gutter of the tiles beside it; a device capture is cleared to a bound
   `SimpleBackground`'s colour.
-- The 25 research views against desktop GL's baselines on an AMD 8060S, with the lamps' shadows: 22 are within 2% on
-  WebGPU and 20 on Vulkan (9 and 8 without them).
-- Over 2% on both: Bathroom (WebGPU 10.09%, Vulkan 21.82%), Classroom 2 (10.54%, 9.28%), Pontiac GTO (2.22%).
-  Over 2% on Vulkan alone: Bathroom 2 (3.51%) and Living room (3.61%), whose mirrors reflect another picture than
-  WebGPU's and desktop GL's.
+- Faults found against the 25 research views, each with a test:
+  - A mirror view drew the static store's meshes with the camera's winding, so it showed their insides.
+  - Desktop GL drew glass with the full lit program, which has no room for the grid's samplers, so glass reflected the
+    environment inside a lit grid. Glass is drawn with the variant holding its parts.
+  - `plan_shadows` fitted the sun's cascades to no casters where every caster is mapped, so a caster between the sun and
+    the view was clipped.
+  - A capture and a mirror chose a sun cascade by depth, where the cascades are not fitted to them. They take the first
+    cascade whose map holds the point, as desktop GL does. Classroom 2's probes held 1258 to desktop GL's 1038.
+  - The grain of a lamp's soft shadow counted rows from the top of the target, where desktop GL counts from the bottom.
+    A mirror's view and a cube face are drawn turned over, and count their rows from the target's first row.
 
 ## Open
 
-- Vulkan's mirror reflections in Bathroom and Living room.
-- The glasses and bottle on Living room's table are missing on both device APIs.
-- Spaceship's probes hold 17% less light on WebGPU than on desktop GL, with or without lamps and shadows.
-- Classroom 2's probes agree within 3% and its pictures differ in sunlit chair backs and door panels at the edges.
+- The volume scatter pass of desktop GL draws with the full lit program, and so without the grid.
+- Spaceship's probes held 17% less light on WebGPU than on desktop GL before the fixes above; not measured since.
 
 
 ## The gap
