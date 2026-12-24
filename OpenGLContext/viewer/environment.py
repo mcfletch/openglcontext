@@ -26,6 +26,7 @@ from OpenGLContext.viewer.options import ViewerOptions
 
 __all__ = ['count_nodes', 'count_lights', 'count_backgrounds', 'sky_background',
            'hdr_background', 'cube_background', 'background_for',
+           'environment_strength',
            'reference_sky_background', 'REFERENCE_SKY',
            'apply_render_env', 'viewer_defaults', 'VIEWER_DEFAULTS',
            'VIEWER_IBL_INTENSITY', 'VIEWER_STUDIO_FILL']
@@ -166,8 +167,21 @@ def horizon_background(haze: Any = HORIZON_HAZE) -> Background:
     )
 
 
-def hdr_background(sun_light: bool = False) -> Any:
+def environment_strength(given: Optional[float]) -> float:
+    """The multiplier on an environment's radiance: `given`, else ``OPENGLCONTEXT_IBL_INTENSITY``, else 1.
+
+    :data:`VIEWER_IBL_INTENSITY` is the ambient a model is lit with where neither says, and is not a strength of the
+    environment, so the sky of one is drawn as the panorama holds it.
+    """
+    if given is not None:
+        return given
+    return renderoptions.env_number('OPENGLCONTEXT_IBL_INTENSITY', 1.0)
+
+
+def hdr_background(sun_light: bool = False, strength: float = 1.0) -> Any:
     """The Radiance panorama the IBL probe is using, as a skybox, or None.
+
+    The sky is drawn at `strength` (:func:`environment_strength`), as the light it gives is.
 
     With `sun_light` the panorama is decoded here rather than on a loader thread, so that its sun
     (:attr:`~OpenGLContext.scenegraph.hdrbackground.HDRBackground.sun`) is known when the scene's lights are made.
@@ -177,9 +191,9 @@ def hdr_background(sun_light: bool = False) -> Any:
         return None
     from OpenGLContext.scenegraph.hdrbackground import HDRBackground
     if not sun_light:
-        return HDRBackground(url=[source])
+        return HDRBackground(url=[source], exposure=strength)
     from OpenGLContext.passes import ibl
-    return HDRBackground(sunLight=True, image=ibl.load_equirect_hdr(source))
+    return HDRBackground(sunLight=True, image=ibl.load_equirect_hdr(source), exposure=strength)
 
 
 def cube_background() -> Any:
@@ -202,7 +216,8 @@ def cube_background() -> Any:
     return CubeBackground(faceLayout='CUBEMAP', **urls)
 
 
-def background_for(spec: Optional[str], report: Any = None, sun_light: bool = False) -> Any:
+def background_for(spec: Optional[str], report: Any = None, sun_light: bool = False,
+                   strength: float = 1.0) -> Any:
     """The ``Background`` node a ``--background`` spec asks for.
 
     ``'none'`` draws nothing, ``'sky'`` the gradient of :func:`sky_background`,
@@ -215,7 +230,8 @@ def background_for(spec: Optional[str], report: Any = None, sun_light: bool = Fa
     colour falls back to the sky rather than failing, since a viewer that opens
     no window is worse than one with the wrong backdrop.
 
-    `sun_light` takes the sun of an HDR panorama out of its light (:func:`hdr_background`).
+    `sun_light` takes the sun of an HDR panorama out of its light, and `strength` scales an HDR panorama's sky
+    (:func:`hdr_background`).
     """
     if spec == 'none':
         return None
@@ -224,7 +240,7 @@ def background_for(spec: Optional[str], report: Any = None, sun_light: bool = Fa
     if spec == REFERENCE_SKY:
         return reference_sky_background()
     if spec in ('cube', 'hdr', None):
-        return hdr_background(sun_light) or cube_background() or sky_background()
+        return hdr_background(sun_light, strength) or cube_background() or sky_background()
     try:
         rgb = tuple(float(v) for v in spec.split(','))
         if len(rgb) != 3:

@@ -276,6 +276,12 @@ meter, which stops down a scene whose punctual lights would otherwise clip it.
 background: the multiplier on its light before the tone curve, for a picture
 compared with one shot at a known exposure.
 
+``--ibl-intensity`` is the strength of the environment. It scales the light an
+``--environment`` panorama gives and the sky drawn from it, so a window shows the
+light that comes through it. Where neither the option nor
+``OPENGLCONTEXT_IBL_INTENSITY`` is given, the sky is drawn as the panorama holds
+it, and the ambient light of a model is the viewer's own.
+
 ``--sun-light`` takes the sun out of an ``--environment`` panorama: the sun
 lights the scene as a directional light that casts shadows, at the panorama's
 illuminance times ``--ibl-intensity``, and the sky without it is the

@@ -161,6 +161,14 @@ class TestBuildingAScene:
         viewer.buildScenegraph(scene)
         assert [c for c in viewer.sg.children if isinstance(c, Background)]
 
+    @pytest.mark.parametrize('given,strength', [(None, 1.0), (13.0, 13.0)])
+    def test_the_environments_sky_is_drawn_at_its_strength(self, scene, monkeypatch, given, strength):
+        monkeypatch.setenv('OPENGLCONTEXT_ENV_HDR', '/tmp/sky.hdr')
+        monkeypatch.delenv('OPENGLCONTEXT_IBL_INTENSITY', raising=False)
+        viewer = _viewer(ibl_intensity=given)
+        (backdrop,) = viewer.backdropFor(scene)
+        assert backdrop.exposure == pytest.approx(strength)
+
     def test_a_scene_can_be_shown_against_nothing(self, scene):
         viewer = _viewer(background='none')
         viewer.source = MODEL
