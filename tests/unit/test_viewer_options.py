@@ -244,6 +244,10 @@ class TestTheNavigationAViewerDeclares:
             attributes['multiViewArrangement'] = declared
         return type('Viewer', (ViewerContext,), attributes).resolveDefinition(definition)
 
+    def test_reflections_and_occlusion_asked_for_are_on_the_definition(self):
+        definition = self.resolved(screen_reflections=True, ambient_occlusion='gtao')
+        assert definition.screenSpaceReflections and definition.ambientOcclusion == 'gtao'
+
     def test_the_user_switches_modes_by_key(self):
         navigation = self.resolved().navigation
         assert list(navigation.modeSwitching) == ['keys']

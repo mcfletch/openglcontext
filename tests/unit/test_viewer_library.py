@@ -189,12 +189,18 @@ class TestTheLightingTheRosterRecords:
         assert options['shadows'] is True
         assert options['exposure'] == 1.0
 
+    def test_a_research_scene_has_screen_space_reflections_and_ambient_occlusion(self):
+        options = self._options('ResearchLivingRoom')
+        assert options['screen_reflections'] is True
+        assert options['ambient_occlusion'] == 'gtao'
+
     def test_a_scene_names_its_mirrors(self):
         assert self._options('ResearchBathroom')['mirrors'] == ('Mirror',)
 
     def test_a_scene_that_says_nothing_adds_no_lighting_options(self):
         options = self._options('Duck')
-        for name in ('lights', 'shadows', 'exposure', 'mirrors', 'sun_light'):
+        for name in ('lights', 'shadows', 'exposure', 'mirrors', 'sun_light',
+                     'screen_reflections', 'ambient_occlusion'):
             assert name not in options, name
 
 

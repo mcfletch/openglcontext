@@ -52,7 +52,7 @@ See [docs/gltf.rst](../../docs/gltf.rst).
 import os
 from collections.abc import Callable
 from typing import (
-    TYPE_CHECKING, Any, List, NamedTuple, Optional, Sequence, Tuple, cast,
+    TYPE_CHECKING, Any, Dict, List, NamedTuple, Optional, Sequence, Tuple, cast,
 )
 
 from vrml.field import Field
@@ -114,6 +114,10 @@ def _isSet(definition: Any, name: str) -> bool:
     """
     declared = getField(definition, name)
     return isinstance(declared, Field) and bool(declared.fhas(definition))
+
+
+#: The :class:`ContextDefinition` field each rendering option of the viewer sets.
+RENDER_FIELDS = (('screen_reflections', 'screenSpaceReflections'), ('ambient_occlusion', 'ambientOcclusion'))
 
 
 class KeyBinding(NamedTuple):
@@ -195,8 +199,8 @@ class SceneViewerMixin( CaptionMixin,
     def resolveDefinition(cls, definition: Any = None, **named: Any) -> Any:
         """The context's definition, carrying the viewer's rendering settings.
 
-        :attr:`options` choose shadows and the ambient scale where they say
-        anything.  Where they do not, ``OPENGLCONTEXT_IBL_INTENSITY`` is left
+        :attr:`options` choose shadows, screen-space reflections, ambient
+        occlusion and the ambient scale where they say anything.  Where they do not, ``OPENGLCONTEXT_IBL_INTENSITY`` is left
         to supply the ambient scale, and failing that it is
         :data:`~OpenGLContext.viewer.environment.VIEWER_IBL_INTENSITY`.  The
         built-in studio is the environment a model is shown in, so it is not
@@ -211,6 +215,10 @@ class SceneViewerMixin( CaptionMixin,
             resolved.navigation = cls.viewerNavigation()
         if options.shadows is not None and not _isSet(resolved, 'shadows'):
             resolved.shadows = options.shadows
+        for option, name in RENDER_FIELDS:
+            value = getattr(options, option)
+            if value is not None and not _isSet(resolved, name):
+                setattr(resolved, name, value)
         if not _isSet(resolved, 'iblIntensity'):
             if options.ibl_intensity is not None:
                 resolved.iblIntensity = options.ibl_intensity
@@ -249,6 +257,8 @@ class SceneViewerMixin( CaptionMixin,
 
     #: Resolved scene source (path or URL).
     source: Optional[str] = None
+    #: What library entries have replaced on the context definition.
+    _displaced: Optional[Dict[str, Any]] = None
     #: How to read it.  Chosen from the source by :meth:`prepareSource`; a host
     #: with scenes of its own sets one directly.
     adapter: SceneAdapter = SceneAdapter()
@@ -470,11 +480,40 @@ class SceneViewerMixin( CaptionMixin,
         the next -- and they are applied to a *fresh* copy of the options the
         viewer started with, so nothing accumulates as someone browses.
         """
-        self.options = self.baseOptions.replace(**dict(entry.options))
+        named = dict(entry.options)
+        if self.baseOptions.rays:
+            # The traced view has reflections and occlusion of its own.
+            for option, _field in RENDER_FIELDS:
+                named.pop(option, None)
+        self.options = self.baseOptions.replace(**named)
         opened = self.openSource(entry.source)
         if opened:
             self.libraryEntry = entry
+            self._applyEntryRendering(named)
         return opened
+
+    def _applyEntryRendering(self, named: Dict[str, Any]) -> None:
+        """Set the running context's rendering fields to what an entry names.
+
+        A field no entry names is left alone. One an earlier entry set is given
+        back the value it had before that entry.
+        """
+        definition = getattr(self, 'contextDefinition', None)
+        if definition is None:
+            return
+        for option, name in RENDER_FIELDS:
+            if option in named:
+                self._displacedRendering.setdefault(name, getattr(definition, name))
+                setattr(definition, name, named[option])
+            elif name in self._displacedRendering:
+                setattr(definition, name, self._displacedRendering.pop(name))
+
+    @property
+    def _displacedRendering(self) -> Dict[str, Any]:
+        """The values :meth:`_applyEntryRendering` has replaced, by field name."""
+        if self._displaced is None:
+            self._displaced = {}
+        return self._displaced
 
     @property
     def baseOptions(self) -> ViewerOptions:

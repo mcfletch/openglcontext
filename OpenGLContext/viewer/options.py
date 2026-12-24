@@ -111,6 +111,10 @@ class ViewerOptions:
     shadows: Optional[bool] = None
     #: Traced shadows, reflections and bounce light, on Vulkan unless ``api`` names another API (``--rays``).
     rays: bool = False
+    #: Screen-space reflections on or off; None leaves the renderer's own setting.
+    screen_reflections: Optional[bool] = None
+    #: ``off`` or ``gtao`` (:attr:`ContextDefinition.ambientOcclusion`); None leaves the renderer's own setting.
+    ambient_occlusion: Optional[str] = None
     #: Scale on the analytic-sky ambient contribution.
     ibl_intensity: Optional[float] = None
     #: The camera exposure a glTF scene is drawn at, in place of the one its light meter sets; None meters it.

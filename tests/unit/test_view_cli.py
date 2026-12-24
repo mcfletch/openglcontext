@@ -43,6 +43,12 @@ class TestTheCommandLineFillsInTheOptions:
         assert options.size == (640, 480)
         assert options.yaw == pytest.approx(0.5)
 
+    def test_reflections_and_occlusion_can_be_asked_for(self):
+        options = V.parse_args([GLTF_MODEL, '--screen-reflections', '--ambient-occlusion', 'gtao'])
+        assert options.screen_reflections is True and options.ambient_occlusion == 'gtao'
+        unasked = V.parse_args([GLTF_MODEL])
+        assert unasked.screen_reflections is None and unasked.ambient_occlusion is None
+
     def test_the_command_line_and_the_dataclass_describe_one_viewer(self):
         """Anything the parser can set has to be somewhere to put it."""
         actions = V.build_parser()._actions  # noqa: SLF001 argparse has no public list of a parser's actions

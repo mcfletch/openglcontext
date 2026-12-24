@@ -81,6 +81,12 @@ class TestTheRoster:
         assert all(spec.probe_grid for spec in _research())
         assert not gltf_demos.scene_for('Duck').probe_grid
 
+    def test_each_is_drawn_with_screen_space_reflections_and_ambient_occlusion(self):
+        for spec in _research():
+            assert spec.screen_reflections and spec.ambient_occlusion == 'gtao', spec.name
+        duck = gltf_demos.scene_for('Duck')
+        assert not duck.screen_reflections and duck.ambient_occlusion == ''
+
     def test_the_two_scenes_with_restricted_terms_are_not_in_it(self):
         names = {spec.name for spec in gltf_demos.iter_scenes()}
         assert 'ResearchSssDragon' not in names and 'ResearchTransparentMachines' not in names
@@ -182,6 +188,24 @@ class TestTheReferenceLighting:
         R.render_view(SceneSpec('Duck', mirrors=('Mirror', 'Glass')), None, 'm.glb', 'o.png', (80, 60), 8, 0.5, 'gl', 'gl')
         cmd = recorded['cmd']
         assert [cmd[at + 1] for at, word in enumerate(cmd) if word == '--mirror'] == ['Mirror', 'Glass']
+
+    @pytest.mark.parametrize('rays', [False, True])
+    def test_the_screen_space_effects_are_for_the_raster_view(self, monkeypatch, rays):
+        """The traced view traces its own reflections and occlusion."""
+        recorded = {}
+
+        def fake_run(cmd, **kw):
+            recorded['cmd'] = cmd
+            return types.SimpleNamespace(stdout='', returncode=0, stderr='')
+        monkeypatch.setattr(R.subprocess, 'run', fake_run)
+        monkeypatch.setattr(R.os.path, 'exists', lambda _p: True)
+        spec = SceneSpec('Duck', screen_reflections=True, ambient_occlusion='gtao')
+        R.render_view(spec, None, 'm.glb', 'o.png', (80, 60), 8, 0.5, 'vulkan', 'vulkan', rays=rays)
+        cmd = recorded['cmd']
+        assert ('--screen-reflections' in cmd) is not rays
+        assert ('--ambient-occlusion' in cmd) is not rays
+        if not rays:
+            assert cmd[cmd.index('--ambient-occlusion') + 1] == 'gtao'
 
     def test_an_environment_of_the_pack_is_lit_at_the_scenes_strength(self, monkeypatch):
         monkeypatch.setattr(viewer_source, 'open_pack', lambda key: '/store/' + key.split('#')[1])
