@@ -117,13 +117,16 @@ def scene_solids(placed: Iterable[tuple[Any, np.ndarray]]) -> tuple[np.ndarray, 
     """``(triangles, facing)`` of the shapes ``placed`` (the pairs :func:`scene_shapes` answers).
 
     ``triangles`` is ``(T, 3, 3)`` in the world and ``facing`` ``(T, 3)`` the unit direction each triangle's front looks
-    along, from its vertex normals: the side it is lit on, which is not always the side its winding gives.
+    along, from its vertex normals: the side it is lit on, which is not always the side its winding gives. A geometry that
+    is not ``solid`` is drawn and lit from both sides and has no back, so its triangles look along nought and no ray meets
+    them from behind.
     """
     occluders, fronts = [], []
     for shape, matrix in placed:
         positions, normals, triangles = _world(geometry_arrays(shape.geometry), matrix)
         occluders.append(positions[triangles])
-        fronts.append(normals[triangles].sum(axis=1))
+        sides = normals[triangles].sum(axis=1)
+        fronts.append(sides if getattr(shape.geometry, 'solid', True) else np.zeros_like(sides))
     solids = np.concatenate(occluders) if occluders else np.zeros((0, 3, 3))
     facing = np.concatenate(fronts) if fronts else np.zeros((0, 3))
     facing /= np.maximum(np.linalg.norm(facing, axis=1, keepdims=True), 1e-12)
