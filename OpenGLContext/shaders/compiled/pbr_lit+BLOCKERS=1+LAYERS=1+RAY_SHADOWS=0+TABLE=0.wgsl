@@ -4733,7 +4733,16 @@ fn walk_lights_0( pixel_1 : vec2<f32>) -> LightWalk_0
 
 fn prepare_shadow_lookup_0( pixel_2 : vec2<f32>)
 {
-    source_turn_0 = 6.2831854820251465f * fract(52.982917785644531f * fract(dot(vec2<f32>(pixel_2.x, frame_0.extras_0.z - pixel_2.y), vec2<f32>(0.067110560834407806f, 0.0058371499180793762f))));
+    var row_0 : f32;
+    if(((frame_0.target_size_0.w) > 0.5f))
+    {
+        row_0 = pixel_2.y;
+    }
+    else
+    {
+        row_0 = frame_0.extras_0.z - pixel_2.y;
+    }
+    source_turn_0 = 6.2831854820251465f * fract(52.982917785644531f * fract(dot(vec2<f32>(pixel_2.x, row_0), vec2<f32>(0.067110560834407806f, 0.0058371499180793762f))));
     mapped_lights_0 = u32(0);
     mapped_late_0 = false;
     var _S327 : u32 = u32(shadows_0.params_1.x + 0.5f);
@@ -5621,10 +5630,10 @@ fn probe_grid_row_0( cell_5 : vec3<i32>) -> i32
     return i32(41) * (cell_5.x + _S398.x * (cell_5.y + _S398.y * cell_5.z));
 }
 
-fn probe_grid_texel_0( row_0 : i32,  x_8 : i32,  y_5 : i32) -> vec2<f32>
+fn probe_grid_texel_0( row_1 : i32,  x_8 : i32,  y_5 : i32) -> vec2<f32>
 {
     var at_16 : i32 = i32(8) * y_5 + x_8;
-    var pair_0 : vec4<f32> = probe_grid_probes_0[row_0 + i32(9) + at_16 / i32(2)];
+    var pair_0 : vec4<f32> = probe_grid_probes_0[row_1 + i32(9) + at_16 / i32(2)];
     var _S399 : vec2<f32>;
     if(((at_16 & (i32(1)))) == i32(0))
     {
@@ -5643,13 +5652,13 @@ fn probe_grid_record_0( cell_6 : vec3<i32>,  dir_1 : vec3<f32>) -> vec2<f32>
     var at_17 : vec2<f32> = vec2<f32>(0.5f) + (encode_normal_octahedral_0(dir_1) * _S400 + _S400) * vec2<f32>(6.0f);
     var _S401 : vec2<i32> = vec2<i32>(floor(at_17));
     var f_4 : vec2<f32> = at_17 - vec2<f32>(_S401);
-    var row_1 : i32 = probe_grid_row_0(cell_6);
+    var row_2 : i32 = probe_grid_row_0(cell_6);
     var _S402 : i32 = _S401.x;
     var _S403 : i32 = _S401.y;
     var _S404 : i32 = _S402 + i32(1);
     var _S405 : vec2<f32> = vec2<f32>(f_4.x);
     var _S406 : i32 = _S403 + i32(1);
-    return mix(mix(probe_grid_texel_0(row_1, _S402, _S403), probe_grid_texel_0(row_1, _S404, _S403), _S405), mix(probe_grid_texel_0(row_1, _S402, _S406), probe_grid_texel_0(row_1, _S404, _S406), _S405), vec2<f32>(f_4.y));
+    return mix(mix(probe_grid_texel_0(row_2, _S402, _S403), probe_grid_texel_0(row_2, _S404, _S403), _S405), mix(probe_grid_texel_0(row_2, _S402, _S406), probe_grid_texel_0(row_2, _S404, _S406), _S405), vec2<f32>(f_4.y));
 }
 
 fn probe_grid_visible_0( distance_1 : f32,  record_1 : vec2<f32>) -> f32

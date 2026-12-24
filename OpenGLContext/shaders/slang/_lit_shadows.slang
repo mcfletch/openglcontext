@@ -193,7 +193,9 @@ static bool mapped_late = false;
 
 void prepare_shadow_lookup(float2 pixel) {
     // Counted up from the target's lower edge, as GL counts gl_FragCoord, so that the grain falls on the same pixels under both.
-    float2 counted = float2(pixel.x, frame.extras.z - pixel.y);
+    // A view drawn turned over, into a face or a tile at GL's rectangle, already counts its rows as GL does.
+    float row = frame.target_size.w > 0.5 ? pixel.y : frame.extras.z - pixel.y;
+    float2 counted = float2(pixel.x, row);
     source_turn = 6.2831853 * frac(52.9829189 * frac(dot(counted, float2(0.06711056, 0.00583715))));
     mapped_lights = 0u;
     mapped_late = false;

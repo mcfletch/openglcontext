@@ -3513,7 +3513,7 @@ class WebGPUPass:
             projectors=projector_block, view=frame_view,
             target=target_size, fill=fill or (0.0, 0.0, 0.0, 0.0), lod_bias=0.0 if resolved_at is None else self._temporal_bias(),
             more_lights=0 if emitted is None else len(emitted), weather=self.weather_block(walked),
-            environment_turn=self.environment_turn(walked))
+            environment_turn=self.environment_turn(walked), flipped=part is not None and part.clip == 'flipped')
         view_lights = webgpulights.view_lights(
             lights, frame_clip, webgpuscene.frame_area(frame_view, target_size),
             more=emitted_rows, select_from=int(renderoptions.number(context, 'sampleLightsFrom', renderoptions.env_number_once(
