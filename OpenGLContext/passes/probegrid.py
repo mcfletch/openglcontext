@@ -605,7 +605,7 @@ def buried_probes(positions: np.ndarray, triangles: np.ndarray, facing: np.ndarr
     least :data:`BURIED_SHARE` of them meet the back of a triangle first. ``triangles`` ``(T, 3, 3)`` and ``facing``
     ``(T, 3)`` are the scene's, as :func:`~OpenGLContext.passes.lightmapcapture.scene_solids` makes them. The capture of
     a probe inside a wall sees the world behind the wall through the wall's culled back faces, and the surfaces beside
-    the wall would take that light. A surface drawn from both sides has a ``facing`` of nought and is never met from behind.
+    the wall would take that light. A triangle with a ``facing`` of nought is never met from behind.
     """
     points = np.asarray(positions, dtype='d').reshape(-1, 3)
     if not len(points) or not len(triangles):
