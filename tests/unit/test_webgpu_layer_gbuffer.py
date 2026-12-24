@@ -102,7 +102,7 @@ def test_the_sky_is_left_without_a_surface(meadow_frame):
     assert (classes[:4] == 0).all()
 
 
-@pytest.mark.parametrize('part', ['all', 'ground', 'cover'])
+@pytest.mark.parametrize('part', ['all', 'cover'])
 def test_occlusion_darkens_the_meadow_as_much_as_it_does_on_gl(part):
     gl = darkening('gl', part)
     on_device = darkening('webgpu', part)
@@ -110,11 +110,13 @@ def test_occlusion_darkens_the_meadow_as_much_as_it_does_on_gl(part):
     assert abs(on_device - gl) < AGREEMENT * gl
 
 
-def test_the_ground_alone_is_darkened_by_occlusion():
-    plain, _none = meadow_image('webgpu', 'ground')
-    occluded, classes = meadow_image('webgpu', 'ground', surface=True, ambientOcclusion='gtao', ambientOcclusionRadius=1.0)
-    assert (classes[SIZE // 2:] == 1).mean() > 0.75
-    assert (plain.mean(axis=2) - occluded.mean(axis=2)).mean() > 0.2
+@pytest.mark.parametrize('api', ['gl', 'webgpu'])
+def test_open_ground_with_nothing_over_it_is_left_alone_by_occlusion(api):
+    plain, _none = meadow_image(api, 'ground')
+    occluded, classes = meadow_image(api, 'ground', surface=api == 'webgpu', ambientOcclusion='gtao', ambientOcclusionRadius=1.0)
+    if classes is not None:
+        assert (classes[SIZE // 2:] == 1).mean() > 0.75
+    assert abs((plain.mean(axis=2) - occluded.mean(axis=2)).mean()) < 0.2
 
 
 def seen(children, **options):

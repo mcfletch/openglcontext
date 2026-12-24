@@ -13,9 +13,16 @@
 #include "_gbuffer_view.slang"
 #include "_ao.slang"
 #include "_gradient_noise.slang"
+#include "_geometric_normal.slang"
 
 static const int SLICES = 2;
 static const int STEPS = 6;
+
+// How far a sample stands above the triangle's plane, 0 in it and 1 from about three degrees up.  A tap is moved to its
+// texel's centre, off the slice's line, so a sample of the surface itself can read as above the horizon of a slanted surface.
+float above_plane(float3 flat_normal, float3 delta, float dist) {
+    return saturate((dot(flat_normal, delta) / dist - 0.01) * 20.0);
+}
 
 // The centre of the scene's texel that holds `at`: a depth is the depth of its texel's centre.
 float2 texel_centre(float2 at) {
@@ -40,6 +47,7 @@ float4 search_fragment(Screen input) : SV_Target {
     float3 n = view_normal_at(pixel);
     float3 p = view_position(ao.inverse_projection, centre, depth);
     float3 v = normalize(-p);
+    float3 flat_normal = geometric_normal(ao.inverse_projection, ao.sizes.xy, pixel, p, n);
     float radius = ao.params.x;
     float falloff_from = radius * (1.0 - ao.params.y);
     float falloff_mul = -1.0 / max(radius - falloff_from, 1e-4);
@@ -51,6 +59,7 @@ float4 search_fragment(Screen input) : SV_Target {
     float noise_step = frac(noise * 3.0 + 0.5 * ao.params.z);
 
     float visibility = 0.0;
+    float open_hemisphere = 0.0;
     float3 bent = float3(0.0);
     float3 bent_open = float3(0.0);
     for (int slice = 0; slice < SLICES; slice++) {
@@ -82,7 +91,7 @@ float4 search_fragment(Screen input) : SV_Target {
             // A sample in the pixel's own texel is the surface itself and says nothing of its horizon.
             if (dist0 > 1e-3) {
                 float shc = dot(delta0 / dist0, v);
-                shc = lerp(low0, shc, clamp(dist0 * falloff_mul + falloff_add, 0.0, 1.0));
+                shc = lerp(low0, shc, clamp(dist0 * falloff_mul + falloff_add, 0.0, 1.0) * above_plane(flat_normal, delta0, dist0));
                 horizon0 = max(horizon0, shc);
             }
             float3 delta1 = float3(0.0);
@@ -90,7 +99,7 @@ float4 search_fragment(Screen input) : SV_Target {
             float dist1 = length(delta1);
             if (dist1 > 1e-3) {
                 float shc = dot(delta1 / dist1, v);
-                shc = lerp(low1, shc, clamp(dist1 * falloff_mul + falloff_add, 0.0, 1.0));
+                shc = lerp(low1, shc, clamp(dist1 * falloff_mul + falloff_add, 0.0, 1.0) * above_plane(flat_normal, delta1, dist1));
                 horizon1 = max(horizon1, shc);
             }
         }
@@ -103,6 +112,7 @@ float4 search_fragment(Screen input) : SV_Target {
         float arc0 = (cos_n + 2.0 * h0 * sin(angle_n) - cos(2.0 * h0 - angle_n)) * 0.25;
         float arc1 = (cos_n + 2.0 * h1 * sin(angle_n) - cos(2.0 * h1 - angle_n)) * 0.25;
         visibility = visibility + projected_length * (arc0 + arc1);
+        open_hemisphere = open_hemisphere + projected_length * (cos_n + angle_n * sin(angle_n));
 
         // The cosine-weighted direction over the visible arc [h0, h1], in the plane of v and the slice.
         float3 tangent = normalize(ortho);
@@ -111,7 +121,8 @@ float4 search_fragment(Screen input) : SV_Target {
         bent = bent + projected_length * (along_v * v + along_t * tangent);
         bent_open = bent_open + projected_length * (0.5 * PI) * (cos(angle_n) * v + sin(angle_n) * tangent);
     }
-    visibility = clamp(visibility / float(SLICES), 0.0, 1.0);
+    // As a share of what the same slices give an open hemisphere, which two of them miss 1 by on a slanted surface
+    visibility = clamp(visibility / max(open_hemisphere, 1e-4), 0.0, 1.0);
     // Slices through v see the normal's projection, which leans towards v; what the occluders take away
     // from an open hemisphere is added to the normal instead of the sum being used as it is.
     bent = normalize(n + (bent - bent_open) / (float(SLICES) * 0.5 * PI));

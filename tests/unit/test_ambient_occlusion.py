@@ -25,20 +25,23 @@ ROTATION = np.array([[1.0, 0.0, 0.0],
                      [0.0, np.sin(PITCH), np.cos(PITCH)]])
 
 
-def scene_buffers(wall=True, size=SIZE):
+def scene_buffers(wall=True, size=SIZE, pitch=PITCH):
     """Depth, view-space normal, coverage and world position of each pixel, row 0 at the bottom as a texture has it."""
     ndc = (np.arange(size) + 0.5) / size * 2.0 - 1.0
     x, y = np.meshgrid(ndc, ndc)
     direction = np.stack([x * np.tan(0.5), y * np.tan(0.5), -np.ones_like(x)], axis=-1)
     camera = np.array([0.0, CAMERA_HEIGHT, 0.0])
+    rotation = np.array([[1.0, 0.0, 0.0],
+                         [0.0, np.cos(pitch), -np.sin(pitch)],
+                         [0.0, np.sin(pitch), np.cos(pitch)]])
     planes = [(np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 0.0]))]
     if wall:
         planes.append((np.array([0.0, 0.0, 1.0]), np.array([0.0, 0.0, -WALL_DISTANCE])))
     best = np.full(direction.shape[:2], np.inf)
     normal = np.zeros(direction.shape)
     for world_normal, through in planes:
-        n_eye = ROTATION @ world_normal
-        c_eye = n_eye @ (ROTATION @ (through - camera))
+        n_eye = rotation @ world_normal
+        c_eye = n_eye @ (rotation @ (through - camera))
         along = direction @ n_eye
         with np.errstate(divide='ignore', invalid='ignore'):
             t = np.where(np.abs(along) > 1e-9, c_eye / along, np.inf)
@@ -47,10 +50,12 @@ def scene_buffers(wall=True, size=SIZE):
         best = np.where(nearer, t, best)
         normal = np.where(nearer[..., None], n_eye, normal)
     hit = np.isfinite(best)
+    # a normal the G-buffer's encoding takes, where no surface was hit
+    normal = np.where(hit[..., None], normal, (0.0, 0.0, 1.0))
     point = np.where(hit[..., None], direction * np.where(hit, best, 0.0)[..., None], 0.0)
     clip = np.concatenate([point, np.ones_like(point[..., :1])], axis=-1) @ PROJECTION
     depth = np.where(hit, (clip[..., 2] / np.where(hit, clip[..., 3], 1.0)) * 0.5 + 0.5, 1.0)
-    world = point @ ROTATION + camera
+    world = point @ rotation + camera
     return depth, normal, hit, world
 
 
@@ -128,6 +133,33 @@ def test_a_plain_floor_is_all_visible(window):
     covered = hit[::2, ::2][: SIZE // 2, : SIZE // 2]
     assert visibility[covered].mean() > 0.97
     assert corrected[hit][:, :3].min() > 0.9
+
+
+#: A pitch at which the floor is seen nearly edge on towards the far rows.
+GRAZING = np.radians(8.0)
+
+
+def test_a_floor_seen_at_a_grazing_angle_is_all_visible_in_one_frame(window):
+    depth, normal, hit, _world = scene_buffers(wall=False, pitch=GRAZING)
+    scene, depth_tex, buffers = upload(depth, normal, hit)
+    occlusion = AmbientOcclusion()
+    try:
+        visibility = read(occlusion.search(depth_tex, buffers, PROJECTION, 1.0, 0), 4, SIZE // 2)[..., 3]
+    finally:
+        occlusion.release()
+        buffers.delete()
+        depth_tex.delete()
+        scene.delete()
+    covered = hit[::2, ::2]
+    assert np.percentile(visibility[covered], 1) > 0.97
+
+
+def test_occlusion_beside_a_wall_is_even_along_the_wall_in_one_frame(window):
+    search, _corrected, world, _hit = run(window, frames=1)
+    near = floor_rows(world, 0.15) // 2
+    row = search[near, 8:-8, 3]
+    assert row.mean() < 0.95
+    assert np.abs(np.diff(row)).mean() < 0.015
 
 
 def test_the_floor_darkens_towards_the_wall_it_meets(window):

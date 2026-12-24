@@ -157,7 +157,8 @@ def test_a_floor_rougher_than_the_limit_traces_no_ray(software_vulkan):
 
 
 def test_the_box_takes_the_light_from_the_floor_beside_it(software_vulkan):
-    found = floor.drawn_targets(('occlusion.occlusion',), ambientOcclusion='gtao')['occlusion.occlusion'][..., 3]
+    # 128 pixels: at 64 the occlusion radius is about a pixel of the floor beside the box.
+    found = floor.drawn_targets(('occlusion.occlusion',), size=(128, 128), ambientOcclusion='gtao')['occlusion.occlusion'][..., 3]
     assert found.max() == pytest.approx(1.0)
     assert 0.7 < found.min() < 0.9
 

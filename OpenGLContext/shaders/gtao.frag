@@ -22,6 +22,7 @@ uniform sampler2D gSurface;
 
 #include "_octahedral_inc.glsl"
 #include "_gbuffer_inc.glsl"
+#include "_geometric_normal_inc.glsl"
 
 const float PI = 3.14159265;
 const int SLICES = 2;
@@ -34,6 +35,12 @@ float gradientNoise(vec2 p) {
 // The centre of the scene's texel that holds `at`: a depth is the depth of its texel's centre.
 vec2 texelCentre(vec2 at) {
     return (floor(at / sizes.xy) + 0.5) * sizes.xy;
+}
+
+// How far a sample stands above the triangle's plane, 0 in it and 1 from about three degrees up.  A tap is moved to its
+// texel's centre, off the slice's line, so a sample of the surface itself can read as above the horizon of a slanted surface.
+float abovePlane(vec3 flatNormal, vec3 delta, float dist) {
+    return clamp((dot(flatNormal, delta) / dist - 0.01) * 20.0, 0.0, 1.0);
 }
 
 float horizonDepth(vec2 at) {
@@ -54,6 +61,7 @@ void main() {
     vec3 N = viewNormalAt(pixel);
     vec3 P = viewPositionAt(centre, depth);
     vec3 V = normalize(-P);
+    vec3 flatNormal = geometricNormal(sizes.xy, pixel, P, N);
     float radius = params.x;
     float falloffFrom = radius * (1.0 - params.y);
     float falloffMul = -1.0 / max(radius - falloffFrom, 1e-4);
@@ -65,6 +73,7 @@ void main() {
     float noiseStep = fract(noise * 3.0 + 0.5 * params.z);
 
     float visibility = 0.0;
+    float openHemisphere = 0.0;
     vec3 bent = vec3(0.0);
     vec3 bentOpen = vec3(0.0);
     for (int slice = 0; slice < SLICES; ++slice) {
@@ -95,14 +104,14 @@ void main() {
             // A sample in the pixel's own texel is the surface itself and says nothing of its horizon.
             if (dist0 > 1e-3) {
                 float shc = dot(delta0 / dist0, V);
-                shc = mix(low0, shc, clamp(dist0 * falloffMul + falloffAdd, 0.0, 1.0));
+                shc = mix(low0, shc, clamp(dist0 * falloffMul + falloffAdd, 0.0, 1.0) * abovePlane(flatNormal, delta0, dist0));
                 horizon0 = max(horizon0, shc);
             }
             vec3 delta1 = d1 < 1.0 ? viewPositionAt(at1, d1) - P : vec3(0.0);
             float dist1 = length(delta1);
             if (dist1 > 1e-3) {
                 float shc = dot(delta1 / dist1, V);
-                shc = mix(low1, shc, clamp(dist1 * falloffMul + falloffAdd, 0.0, 1.0));
+                shc = mix(low1, shc, clamp(dist1 * falloffMul + falloffAdd, 0.0, 1.0) * abovePlane(flatNormal, delta1, dist1));
                 horizon1 = max(horizon1, shc);
             }
         }
@@ -115,6 +124,7 @@ void main() {
         float arc0 = (cosN + 2.0 * h0 * sin(n) - cos(2.0 * h0 - n)) * 0.25;
         float arc1 = (cosN + 2.0 * h1 * sin(n) - cos(2.0 * h1 - n)) * 0.25;
         visibility += projectedLength * (arc0 + arc1);
+        openHemisphere += projectedLength * (cosN + n * sin(n));
 
         // The cosine-weighted direction over the visible arc [h0, h1], in the plane of V and the slice.
         vec3 tangent = normalize(ortho);
@@ -123,7 +133,8 @@ void main() {
         bent += projectedLength * (alongV * V + alongT * tangent);
         bentOpen += projectedLength * (0.5 * PI) * (cos(n) * V + sin(n) * tangent);
     }
-    visibility = clamp(visibility / float(SLICES), 0.0, 1.0);
+    // As a share of what the same slices give an open hemisphere, which two of them miss 1 by on a slanted surface
+    visibility = clamp(visibility / max(openHemisphere, 1e-4), 0.0, 1.0);
     // Slices through V see the normal's projection, which leans towards V; what the occluders take away
     // from an open hemisphere is added to the normal instead of the sum being used as it is.
     bent = normalize(N + (bent - bentOpen) / (float(SLICES) * 0.5 * PI));
