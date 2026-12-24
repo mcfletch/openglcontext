@@ -386,8 +386,8 @@ float4 trace_at(float2 clip, bool traced) {
     int reference = max(int(gi_view.dims.w + 0.5), 0);
     Gathered gathered = start_gathering();
     for (int number = 0; number < rays; number++) {
-        // The pixel's own offset, stepped along a low-discrepancy sequence by the frame's number and the ray's.
-        float2 u = frac(spread + (ssr.params.z + 0.5 * float(number)) * float2(GOLDEN_X, GOLDEN_Y));
+        // The pixel's own offset, stepped along a low-discrepancy sequence by the ray's number, which no other frame of the cycle sends.
+        float2 u = frac(spread + (gi_view.far.w + float(number)) * float2(GOLDEN_X, GOLDEN_Y));
         float3 direction = cosine_direction(n, u);
         if (dot(direction, flat_normal) <= 0.0) direction = reflect(direction, flat_normal);
         float3 world = normalize(mul(ray_view.eye_to_world, float4(direction, 0.0)).xyz);

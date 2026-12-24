@@ -46,12 +46,15 @@ from OpenGLContext.render.device import (
     TextureFormat, TextureUsage,
 )
 
-__all__ = ['cache_window', 'BOUNCE_FRAMES', 'BounceSettling', 'CACHE_BLEND', 'CACHE_CELLS', 'CACHE_STRIDE', 'SETTLED_BLEND', 'SETTLE_AFTER', 'cache_blend', 'cache_stride', 'DEFAULT_CELL', 'DEFAULT_FAR', 'DEFAULT_RANGE', 'GI_BYTES', 'LINKS_BLOCK_BYTES', 'LINKS_FRAMES', 'MAX_RAYS', 'STRIDES', 'WINDOW_AHEAD', 'WebGPURayGI', 'gi_block']
+__all__ = ['cache_window', 'BOUNCE_FRAMES', 'BounceSettling', 'CACHE_BLEND', 'CACHE_CELLS', 'CACHE_STRIDE', 'SETTLED_BLEND', 'SETTLE_AFTER', 'cache_blend', 'cache_stride', 'DEFAULT_CELL', 'DEFAULT_FAR', 'DEFAULT_RANGE', 'FRAME_CYCLE', 'first_ray', 'GI_BYTES', 'LINKS_BLOCK_BYTES', 'LINKS_FRAMES', 'MAX_RAYS', 'STRIDES', 'WINDOW_AHEAD', 'WebGPURayGI', 'gi_block']
 
 #: How far a ray goes before it takes the environment's light, in metres, where the definition names none.
 DEFAULT_RANGE = 30.0
 #: The most rays a pixel of the half-size target traces.
 MAX_RAYS = 16
+#: The frames after which a pixel's rays come round to the directions they started with.  A still view averages the light of some
+#: hundred frames, and what error its rays leave is a fixed pattern on a flat wall, the smaller the more directions went into it.
+FRAME_CYCLE = 1024
 #: The pixels between the neighbours each draw of the filter takes.  Each is odd, so that a pixel the checkerboard left out finds traced ones;
 #: the last draw takes its neighbours only for pixels of few frames (rt_gi_resolve.slang).
 STRIDES = (1, 3, 7)
@@ -104,9 +107,17 @@ def cache_stride(wanted: int, readable: bool) -> int:
     return CACHE_STRIDE if readable and wanted <= 0 else 1
 
 
+def first_ray(number: int, rays: int) -> int:
+    """The number, along a pixel's sequence of directions, of the first of the ``rays`` it sends in frame ``number``.
+
+    The numbers of one frame follow those of the frame before, so that no two frames of a :data:`FRAME_CYCLE` send the same one.
+    """
+    return (number % FRAME_CYCLE) * rays
+
+
 def gi_block(rays: int, intensity: float, cell: float = DEFAULT_CELL, window: Optional[np.ndarray] = None,
              before: Optional[np.ndarray] = None, blend: float = CACHE_BLEND, lamps: float = 0.0, reference: int = 0,
-             far: float = 0.0, stride: int = 1, phase: int = 0) -> bytes:
+             far: float = 0.0, stride: int = 1, phase: int = 0, first: int = 0) -> bytes:
     """The ``GiView`` block: ``rays`` a traced pixel (1 to :data:`MAX_RAYS`), the ``intensity`` of what they gather and the ``cell`` of the cache.
 
     ``window`` is the first cell of the cache's window, ``before`` the first cell of the window a frame ago where the cache of that frame
@@ -115,16 +126,17 @@ def gi_block(rays: int, intensity: float, cell: float = DEFAULT_CELL, window: Op
     for a hit, and the frame's colour is not read for that hit either, since it holds the emission.  ``far`` is the distance in metres beyond
     which a pixel takes the light of the cache in place of rays, 0 for none.  With a ``stride`` above 1 a probe already in the window is
     updated by the frames whose ``phase`` (a frame's number modulo the stride) is that of its group of rows of the atlas, and keeps what it held in the others.
+    ``first`` is the number of the first ray a pixel sends this frame (:func:`first_ray`).
     """
     stride = max(int(stride), 1)
-    first = np.zeros(3) if window is None else np.asarray(window, dtype=np.float64)
+    low = np.zeros(3) if window is None else np.asarray(window, dtype=np.float64)
     last = np.zeros(3) if before is None else np.asarray(before, dtype=np.float64)
     return np.array([
         (min(max(int(rays), 1), MAX_RAYS), intensity, cell, max(float(lamps), 0.0)),
-        (*first, 0.0 if before is None else 1.0),
+        (*low, 0.0 if before is None else 1.0),
         (*last, blend),
         (*CACHE_CELLS, float(int(reference))),
-        (max(float(far), 0.0), float(stride), float(int(phase) % stride), 0.0)], np.float32).tobytes()
+        (max(float(far), 0.0), float(stride), float(int(phase) % stride), float(first))], np.float32).tobytes()
 
 
 def cache_window(model_view: np.ndarray, cell: float) -> np.ndarray:
@@ -313,7 +325,8 @@ class WebGPURayGI:
         blend = cache_blend(self._cache_age, self._cache_still)
         stride = cache_stride(self._settling.wanted, readable)
         self._block = gi_block(rays, intensity, cell, window, self._window if readable else None, lamps=lamps, reference=reference, blend=blend,
-                               far=far, stride=stride, phase=number % stride)
+                               far=far, stride=stride, phase=number % stride,
+                               first=first_ray(number, min(max(rays, 1), MAX_RAYS)))
         self._gi.write(self._block)
         key = (traced.rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones, traced.lights)
         if self._group is None or self._group[0] != key:

@@ -11,7 +11,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpuraygi  # noqa: E402 after the skip
+from OpenGLContext.passes import webgpurayfilter, webgpuraygi  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, Viewpoint,
 )
@@ -402,6 +402,23 @@ def test_the_block_says_which_frames_update_which_probes():
     assert list(values[16:20]) == [6.0, 4.0, 2.0, 0.0]
     assert list(np.frombuffer(webgpuraygi.gi_block(1, 1.0), np.float32)[16:20]) == [0.0, 1.0, 0.0, 0.0]
     assert np.frombuffer(webgpuraygi.gi_block(1, 1.0, stride=0), np.float32)[17] == 1.0
+
+
+@pytest.mark.parametrize('rays', [1, 2, webgpuraygi.MAX_RAYS])
+def test_no_frame_of_a_cycle_sends_a_pixel_a_direction_another_frame_sends(rays):
+    sent = [webgpuraygi.first_ray(frame, rays) + ray for frame in range(webgpuraygi.FRAME_CYCLE) for ray in range(rays)]
+    assert len(set(sent)) == len(sent)
+    assert webgpuraygi.first_ray(webgpuraygi.FRAME_CYCLE, rays) == webgpuraygi.first_ray(0, rays)
+
+
+def test_the_cycle_is_far_longer_than_the_frames_a_still_view_averages():
+    """A pixel traces every other frame, and the filter averages ``SETTLED_FRAME``\'s worth of them."""
+    assert webgpuraygi.FRAME_CYCLE >= 8 / webgpurayfilter.SETTLED_FRAME
+
+
+def test_the_block_says_which_ray_a_frame_starts_at():
+    values = np.frombuffer(webgpuraygi.gi_block(16, 1.0, first=48), np.float32)
+    assert values[19] == 48.0
 
 
 def test_a_settled_cache_is_updated_by_one_group_of_probes_in_a_frame():
