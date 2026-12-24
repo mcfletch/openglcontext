@@ -646,9 +646,10 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
     } else {
         ab_table = env_brdf_approx(n_dot_v, roughness);
     }
+    // The weight a reflection found on screen or by a ray takes, whether or not there is an environment to reflect.
+    ibl_weight = f0 * ab_table.x + f90 * ab_table.y;
     if (ibl_mode() > 0.5) {
         float3 radiance = env_radiance(r_world, roughness) * lerp(fill, 1.0, metallic);
-        ibl_weight = f0 * ab_table.x + f90 * ab_table.y;
         reflection = radiance * ibl_weight * occlusion;
         if (retro > 0.0) {
             // Mirrored, the reflection is the light arriving from the eye's side.
@@ -656,10 +657,6 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
             float3 back = env_radiance(back_direction, roughness) * lerp(fill, 1.0, metallic);
             reflection = lerp(reflection, back * (f0 * ab_table.x + f90 * ab_table.y) * occlusion, retro);
         }
-    }
-    if ((GBUFFER_ONLY == 2u || TRACED_TERMS != 0u) && ibl_mode() <= 0.5) {
-        float2 traced_ab = env_brdf_approx(n_dot_v, roughness);
-        ibl_weight = f0 * traced_ab.x + f90 * traced_ab.y;
     }
     if ((maps & 32u) != 0u) {
         float2 baked_ab = env_brdf_approx(n_dot_v, roughness);
@@ -741,12 +738,10 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
         // smooth mirror it is.  The G-buffer's normal is the lobe's.
         float base_share = dot(ibl_weight * coat_attenuation, float3(0.2126, 0.7152, 0.0722));
         float coat_share = coat_f * coat;
-        if (ibl_mode() > 0.5 || GBUFFER_ONLY == 2u || TRACED_TERMS != 0u) {
-            float coat_weight = coat_share / max(coat_share + base_share, 1e-4);
-            reflection_roughness = lerp(roughness, clamp(coat_roughness, 0.04, 1.0), coat_weight);
-            reflection_normal = normalize(lerp(n, n_coat, coat_weight));
-            ibl_weight = ibl_weight * coat_attenuation + float3(coat_share);
-        }
+        float coat_weight = coat_share / max(coat_share + base_share, 1e-4);
+        reflection_roughness = lerp(roughness, clamp(coat_roughness, 0.04, 1.0), coat_weight);
+        reflection_normal = normalize(lerp(n, n_coat, coat_weight));
+        ibl_weight = ibl_weight * coat_attenuation + float3(coat_share);
     }
 
     // The terms enter the colour multiplied by the exposure, which the screen-space passes take out of it.

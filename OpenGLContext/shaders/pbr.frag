@@ -1639,6 +1639,9 @@ void shadeFragment() {
     vec3 ambDiffuse;
     vec3 ambSpecular;
     vec3 iblSpecularWeight = vec3(0.0);
+    // The roughness and normal of the lobe a screen-space reflection is traced for; a clear coat moves both.
+    float lobeRoughness = roughness;
+    vec3 lobeNormal = N;
     // Irradiance arriving on the BACK hemisphere (-N), for KHR_materials_diffuse_transmission:
     // a thin translucent surface (leaf, lampshade, wax) also scatters the light hitting
     // its far side through to the camera, so it glows with the environment behind it.
@@ -1651,9 +1654,10 @@ void shadeFragment() {
     if (diffuseTransFactorEff > 0.0) irrBack = envIrradiance(-Nw);
     vec2 ab = iblMode == 2 ? texture(brdfLUT, vec2(NdotV, roughness)).rg
                            : envBRDFApprox(NdotV, roughness);
+    // The weight a reflection found on screen takes, whether or not there is an environment to reflect.
+    iblSpecularWeight = F0 * ab.x + specF90 * ab.y;
     if (iblMode != 0) {                // a probe (split-sum LUT) or the analytic sky
         vec3 pre = envRadiance(Rw, roughness) * mix(iblFill, 1.0, metallic);
-        iblSpecularWeight = F0 * ab.x + specF90 * ab.y;
         ambSpecular = pre * iblSpecularWeight * ao;
         if (retroEff > 0.0) {
             // Mirrored, the reflection is the light arriving from the eye's side.
@@ -1753,6 +1757,15 @@ void shadeFragment() {
         float ccAtt = 1.0 - ccFactorEff * ccFr;
         ambDiffuse *= ccAtt;
         ambSpecular = ambSpecular * ccAtt + ccEnv * ccFr * ccFactorEff;
+        // The reflection is one lobe of the two layers' light: the weight it is traced with is theirs together, and its
+        // roughness and normal are theirs by the share each reflects, so that a mirror coat over a rough base is traced as the
+        // smooth mirror it is (_lit_shade.slang).
+        float baseShare = dot(iblSpecularWeight * ccAtt, vec3(0.2126, 0.7152, 0.0722));
+        float coatShare = ccFr * ccFactorEff;
+        float coatWeight = coatShare / max(coatShare + baseShare, 1e-4);
+        lobeRoughness = mix(roughness, clamp(ccRoughEff, 0.04, 1.0), coatWeight);
+        lobeNormal = normalize(mix(N, Nc, coatWeight));
+        iblSpecularWeight = iblSpecularWeight * ccAtt + vec3(coatShare);
     }
 #endif
 
@@ -1859,13 +1872,13 @@ void shadeFragment() {
 #if PBR_GBUFFER
     // Picking uses the region render while the G-buffer is written, so attachment 1 carries the diffuse colour.
     fragObjectId = vec4(albedo * (1.0 - metallic), 1.0);
-    gNormal = vec4(encodeNormalOctahedral(N), 0.0, 1.0);
+    gNormal = vec4(encodeNormalOctahedral(lobeNormal), 0.0, 1.0);
 #if PBR_PLANAR_REFLECTION
     float surfaceClass = hasPlanarReflection ? 5.0 : 1.0;
 #else
     float surfaceClass = 1.0;
 #endif
-    gSurface = vec4(roughness, metallic, surfaceClass / 255.0,
+    gSurface = vec4(lobeRoughness, metallic, surfaceClass / 255.0,
                     clamp(dot(albedo, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
     // The terms are written as they enter the colour, which the camera's exposure has multiplied.
     gAmbientDiffuse = vec4(ambDiffuse * cameraExposure, 1.0);
