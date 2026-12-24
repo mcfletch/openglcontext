@@ -54,8 +54,7 @@ class ContextConfigMixin:
             base,
             name,
         )
-        if not os.path.isdir(path):
-            os.makedirs(path, mode=0o770)
+        os.makedirs(path, mode=0o770, exist_ok=True)
         return path
 
     #: The system's TrueType fonts, scanned once for the process and cached
