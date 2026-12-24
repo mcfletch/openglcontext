@@ -44,10 +44,27 @@ env:
   OPENGLCONTEXT_BACKEND: glfw
 
 jobs:
+  # The suite, in two parts that each fit the time limit: the Vulkan tests
+  # (ray tracing on lavapipe is the slowest of the suite) and everything else.
+  # The WebGPU tests are in neither: the `webgpu` job runs them.
+  # test_webgpu_glx.py needs GLX windows, so it runs here.
   llvmpipe:
-    name: Linux / llvmpipe
+    name: Linux / llvmpipe (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: OpenGL
+            tests: >-
+              --ignore-glob=tests/unit/test_vulkan_*.py
+              --ignore-glob=tests/unit/test_webgpu_*.py
+              --ignore-glob=tests/unit/test_rhi_webgpu.py
+          - part: Vulkan
+            tests: >-
+              tests/unit/test_vulkan_*.py
+              tests/unit/test_webgpu_glx.py
     steps:
       - uses: actions/checkout@v4
 
@@ -65,8 +82,8 @@ jobs:
 
       # libgles2 is the library the suite's OpenGL ES tests load.
       # glslang-tools compiles the Vulkan tests' GLSL. Mesa's Vulkan drivers
-      # give lavapipe, the adapter the Vulkan and WebGPU tests run on; wgpu's
-      # OpenGL backend cannot run beside the GLX contexts of this job's windows.
+      # give lavapipe, the adapter the Vulkan tests run on; wgpu's OpenGL
+      # backend cannot run beside the GLX contexts of this job's windows.
       - name: Install Mesa, its Vulkan drivers, Xvfb, freeglut and the libraries GLFW links
         run: |
           sudo apt-get update
@@ -110,6 +127,10 @@ jobs:
           if description is None:
               raise SystemExit('no GL context could be created')
           print(description)
+          from OpenGLContext.testing.glcontext import vulkan_unavailable
+          reason = vulkan_unavailable(prefer='software')
+          if reason:
+              raise SystemExit('Vulkan: %s' % (reason,))
           "
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -120,6 +141,7 @@ jobs:
         run: >
           xvfb-run -a python -m pytest -v -n logical --dist loadgroup
           -m "not serial and not visual and not performance"
+          ${{ matrix.tests }}
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
 

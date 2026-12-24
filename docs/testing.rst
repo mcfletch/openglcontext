@@ -462,6 +462,12 @@ are billed per minute for all repositories. The comparisons with pictures drawn
 on a GPU, and the ``gpu`` and ``performance`` tests, are skipped there and run
 on a developer's machine.
 
+The workflow (``.github/workflows/test.yml``) divides the suite among jobs that
+run beside each other: the Vulkan tests (``tests/unit/test_vulkan_*.py``), the
+WebGPU tests (``tests/unit/test_webgpu_*.py``), the OpenGL ES files, and the
+rest. A new test file is run by the job its name puts it in. All of the suite
+in one run is:
+
 .. code-block:: bash
 
    xvfb-run -a python -m pytest -m "not serial and not visual and not performance"
