@@ -24,6 +24,20 @@ def frames(count, **definition):
         return [drawn_image(context).astype(int) for _ in range(count)]
 
 
+def room_without_an_environment():
+    """:func:`room` lit by one directional light, for a context with ``ibl='off'``."""
+    return room() + [basenodes.DirectionalLight(direction=(0, -0.4, -1), intensity=2.0)]
+
+
+def varnished_room():
+    """:func:`room` with a floor that is rough beneath a smooth clear coat."""
+    scene = room()
+    material = scene[0].children[0].appearance.material
+    material.metallic, material.roughness, material.baseColor = 0.0, 1.0, (0.2, 0.2, 0.2)
+    material.clearcoat, material.clearcoatRoughness = 1.0, 0.05
+    return scene
+
+
 def redness(image):
     lower = image[SIZE // 2 + 6:]
     return float((lower[..., 0] - lower[..., 2]).mean())
@@ -33,6 +47,22 @@ def test_the_wall_is_reflected_in_the_floor_once_there_is_a_frame_to_trace_in():
     plain = frames(1)[0]
     traced = frames(5, screenSpaceReflections=True)
     assert redness(traced[-1]) > redness(plain) + 4
+
+
+def test_a_scene_with_no_environment_reflects_the_wall_too():
+    with scene_context(room_without_an_environment(), size=(SIZE, SIZE), ibl='off') as context:
+        plain = drawn_image(context).astype(int)
+    with scene_context(room_without_an_environment(), size=(SIZE, SIZE), ibl='off', screenSpaceReflections=True) as context:
+        traced = [drawn_image(context).astype(int) for _ in range(5)][-1]
+    assert redness(traced) > redness(plain) + 4
+
+
+def test_a_smooth_clear_coat_over_a_rough_floor_reflects_the_wall():
+    with scene_context(varnished_room(), size=(SIZE, SIZE)) as context:
+        plain = drawn_image(context).astype(int)
+    with scene_context(varnished_room(), size=(SIZE, SIZE), screenSpaceReflections=True) as context:
+        traced = [drawn_image(context).astype(int) for _ in range(5)][-1]
+    assert redness(traced) > redness(plain) + 2
 
 
 def test_the_first_frame_has_nothing_to_trace_in_and_draws_as_without_the_option():

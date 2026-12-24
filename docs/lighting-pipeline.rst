@@ -307,6 +307,10 @@ G-buffer as ambient occlusion, and the colour of the frame before.
 - Where the rays cover a pixel, they replace that share of its image-based specular light, weighted as the
   environment is weighted. What the probe still supplies is occluded by ambient occlusion when that is on; a
   reflection is not occluded.
+- A surface reflects what is on screen whether or not it has an environment to reflect: in a scene with
+  none, a ray that finds nothing leaves the light the surface already had.
+- Under a clear coat one ray serves both layers, with the roughness and normal of each by the share it
+  reflects, so a smooth coat over a rough base reflects as the coat does.
 - ``ssrMaxRoughness`` (``OPENGLCONTEXT_SSR_MAX_ROUGHNESS``, default 0.6): surfaces rougher than this take no
   reflection, fading out over the last fifth. A planar reflector keeps its mirror.
 
