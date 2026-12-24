@@ -1,6 +1,7 @@
 """The grain of a lamp's soft shadow falls on the same pixels under GL, WebGPU and Vulkan."""
 import numpy as np
 import pytest
+from tests.unit import webgpu_mirror_scenes as mirrors
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -28,10 +29,16 @@ def room():
     ]
 
 
+def mirrored_room():
+    """The room with a mirror standing behind the bars, which shows the floor's shadow a second time."""
+    return room() + [mirrors.mirror((0.0, 0.25, -1.8), size=(6.0, 2.2))]
+
+
+@pytest.mark.parametrize('scene', [room, mirrored_room], ids=['seen', 'in-a-mirror'])
 @pytest.mark.parametrize('api', ['webgpu', 'vulkan'])
-def test_a_lamps_shadow_is_grained_as_desktop_gl_grains_it(api, scene_context):
+def test_a_lamps_shadow_is_grained_as_desktop_gl_grains_it(api, scene, scene_context):
     def picture(name):
-        with scene_context(room(), size=SIZE, api=name, emissiveLights=True,
+        with scene_context(scene(), size=SIZE, api=name, emissiveLights=True,
                            environment={'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_IBL': 'off'}) as context:
             for _ in range(3):
                 drawn = drawn_image(context)
@@ -39,5 +46,5 @@ def test_a_lamps_shadow_is_grained_as_desktop_gl_grains_it(api, scene_context):
 
     expected, drawn = picture('gl'), picture(api)
     assert expected[64:, :].std() > 10, 'no shadow to compare'
-    differing = (np.abs(expected - drawn).max(axis=2) > 8).mean()
-    assert differing < 0.01, '%.1f%% of the pixels differ from desktop GL' % (100 * differing)
+    differing = (np.abs(expected - drawn).max(axis=2) > 2).mean()
+    assert differing < 0.005, '%.1f%% of the pixels differ from desktop GL' % (100 * differing)

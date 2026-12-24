@@ -1046,7 +1046,7 @@ def pack_frame(clip: Any, lights: Sized, ambient: Sequence[float],
                projectors: bytes = webgpulayers.NO_PROJECTORS, view: Sequence[float] = (0.0, 0.0, 0.0, 0.0),
                target: Sequence[float] = (0.0, 0.0), fill: Sequence[float] = (0.0, 0.0, 0.0, 0.0),
                lod_bias: float = 0.0, more_lights: int = 0, weather: bytes = bytes(webgpuweather.WEATHER_BYTES),
-               environment_turn: Any = None) -> bytes:
+               environment_turn: Any = None, flipped: bool = False) -> bytes:
     """The frame's ``Frame`` block: projection, fill light, display settings, fog, the weather and the count of ``lights``, records or rows of the light buffer.
 
     ``document`` says the scene is drawn by X3D's rules, which tone-maps what a
@@ -1064,7 +1064,8 @@ def pack_frame(clip: Any, lights: Sized, ambient: Sequence[float],
     are read by; a ``view`` of zeros is the whole target.  ``fill`` is the colour the view is cleared to.  ``lod_bias`` is added to the
     mip level the material's maps are read at.  ``more_lights`` is how many lights the light buffer holds after ``lights``.
     ``weather`` is :func:`~OpenGLContext.passes.webgpuweather.frame_block`'s answer.  ``environment_turn`` is the 3x3 turn (row
-    vectors) from a world direction to the direction the environment is read in; None is none.
+    vectors) from a world direction to the direction the environment is read in; None is none.  ``flipped`` says the view is drawn
+    turned over in y (:func:`cube_face_clip`), so that the target's row 0 is what GL's row 0 holds.
     """
     mode, density, colour = fog if fog is not None else (0, 0.0, (0.0, 0.0, 0.0))
     head = np.array([
@@ -1079,7 +1080,7 @@ def pack_frame(clip: Any, lights: Sized, ambient: Sequence[float],
     light_info = np.array([(0, NO_TILES, 0, 0)], dtype=np.uint32).tobytes()
     area = frame_area(view, target)
     block = matrix_bytes(clip) + head + light_info + projectors + np.array(
-        [area, (float(target[0]), float(target[1]), float(lod_bias), 0.0), tuple(float(v) for v in fill)], dtype=np.float32).tobytes() + weather
+        [area, (float(target[0]), float(target[1]), float(lod_bias), 1.0 if flipped else 0.0), tuple(float(v) for v in fill)], dtype=np.float32).tobytes() + weather
     turn = np.eye(3) if environment_turn is None else np.asarray(environment_turn, dtype=np.float64)
     block += np.column_stack([turn, np.zeros(3)]).astype(np.float32).tobytes()
     assert len(block) == FRAME_BYTES

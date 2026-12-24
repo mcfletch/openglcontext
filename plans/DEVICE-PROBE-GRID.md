@@ -20,10 +20,10 @@ Status: implemented; the Vulkan research baselines are still to be reviewed and 
   - A capture and a mirror chose a sun cascade by depth, where the cascades are not fitted to them. They take the first
     cascade whose map holds the point, as desktop GL does. Classroom 2's probes held 1258 to desktop GL's 1038.
   - The grain of a lamp's soft shadow counted rows from the top of the target, where desktop GL counts from the bottom.
+    A mirror's view and a cube face are drawn turned over, and count their rows from the target's first row.
 
 ## Open
 
-- Bathroom is over 2% from desktop GL on WebGPU and Vulkan (see the roster's report).
 - The volume scatter pass of desktop GL draws with the full lit program, and so without the grid.
 - Spaceship's probes held 17% less light on WebGPU than on desktop GL before the fixes above; not measured since.
 
