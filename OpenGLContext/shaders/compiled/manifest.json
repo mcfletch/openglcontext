@@ -1,8 +1,11 @@
 {
  "compiler": "2026.24",
- "digest": "8e9549e21f5dc94f8778b6dc86232968f93917d1cdaed5156cdac5a779520467",
+ "digest": "b29707adfb93a4e642ddc7e121b6e27c123cb5a663a2eae5f18efa42ba159986",
  "modules": {
   "ao_apply": {
+   "constants": []
+  },
+  "ao_denoise": {
    "constants": []
   },
   "ao_resolve": {

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes.webgpuambientocclusion import WebGPUAmbientOcclusion
-from tests.unit.test_ambient_occlusion import PROJECTION, ROTATION, SIZE, floor_rows, scene_buffers
+from tests.unit.test_ambient_occlusion import GRAZING, PROJECTION, ROTATION, SIZE, floor_rows, scene_buffers
 from tests.unit.webgpu_screen_space import colour_texture, depth_texture, gbuffer_textures, read
 
 
@@ -47,6 +47,30 @@ def test_a_plain_floor_is_all_visible(device):
     covered = hit[::2, ::2][: SIZE // 2, : SIZE // 2]
     assert visibility[covered].mean() > 0.97
     assert corrected[hit][:, :3].min() > 0.9
+
+
+def test_a_floor_seen_at_a_grazing_angle_is_all_visible_in_one_frame(device):
+    depth, normal, hit, _world = scene_buffers(wall=False, pitch=GRAZING)
+    depth_tex = depth_texture(device, depth)
+    buffers = gbuffer_textures(device, normal, hit, 0.5)
+    occlusion = WebGPUAmbientOcclusion(device)
+    try:
+        commands = device.begin_frame()
+        half = occlusion.search(commands, depth_tex, buffers, PROJECTION, 1.0, 0)
+        device.submit(commands)
+        visibility = read(device, half)[..., 3]
+    finally:
+        occlusion.release()
+    covered = hit[::2, ::2][: SIZE // 2, : SIZE // 2]
+    assert np.percentile(visibility[covered], 1) > 0.97
+
+
+def test_occlusion_beside_a_wall_is_even_along_the_wall_in_one_frame(device):
+    search, _corrected, world, _hit = run(device, frames=1)
+    near = floor_rows(world, 0.15) // 2
+    row = search[near, 8:-8, 3]
+    assert row.mean() < 0.95
+    assert np.abs(np.diff(row)).mean() < 0.015
 
 
 def test_the_floor_darkens_towards_the_wall_it_meets(device):

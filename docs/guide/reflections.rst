@@ -50,7 +50,7 @@ screen-space pass printed on its line.
      - two RGBA16F, full size
      - ``reflections.corrected``, ``reflections.specular``
    * - occlusion search
-     - ``gtao.slang`` or ``rtao.slang``
+     - ``gtao.slang`` and ``ao_denoise.slang``, or ``rtao.slang``
      - depth, normal, surface
      - RGBA8, half size
      - ``occlusion.rays`` (traced only)
@@ -755,6 +755,9 @@ integral has a closed form (:math:`\gamma` is the angle of the projected normal)
 and ``STEPS`` = 6 taps along each side of each slice, at distances that grow as :math:`s^2 + 0.01` so the taps crowd near the pixel. The screen radius of the search
 comes from the occlusion radius and the depth, clamped between 2 and 96 pixels. Each tap's position is rebuilt from the depth. The tap that rises highest above the surface
 (smallest angle to the view) sets the horizon, with its contribution faded by distance.
+A tap also counts only as far as it stands above the plane of the pixel's triangle, which is taken from the depth: a tap is moved to the centre of its texel,
+off the line of its slice, so a tap on a slanted surface can read as above the horizon of that same surface. The visibility is the sum of the slices' arcs as a share
+of what the same slices give an open hemisphere, so an unoccluded surface reads 1.
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/gtao.slang
    :language: hlsl
@@ -767,6 +770,8 @@ comes from the occlusion radius and the depth, clamped between 2 and 96 pixels. 
 60% of the radius (``FALLOFF`` = 0.6), so an occluder counts whole as far as 40% of the radius and fades to nothing at the radius. The search is
 in the file ``webgpuambientocclusion.py`` as ``WebGPUAmbientOcclusion.search``. It writes the visibility in alpha and the bent normal in RGB as
 ``0.5 + 0.5 * direction`` (RGBA8, half size). The bent normal is the normal plus what the occluders take away from an open hemisphere, normalised.
+``ao_denoise.slang`` then averages the 4 x 4 texels about each, weighted by how near their surface is to the texel's plane and how alike the two face,
+which evens out the per-pixel rotation of the slices.
 
 .. figure:: ../images/frame/occlusion.occlusion.jpg
    :alt: The filtered visibility and bent normal of the showcase hero frame

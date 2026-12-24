@@ -1,7 +1,8 @@
 """Ambient occlusion on WebGPU: the search and the correction of one view's frames, from the G-buffer of :mod:`OpenGLContext.passes.webgpugbuffer`.
 
-The two draws of :class:`~OpenGLContext.passes.ambientocclusion.AmbientOcclusion`, in Slang: ``shaders/slang/gtao.slang`` finds the
-visibility and the bent normal of each pixel at half the scene's size, and ``shaders/slang/ao_apply.slang`` upsamples that with a
+The draws of :class:`~OpenGLContext.passes.ambientocclusion.AmbientOcclusion`, in Slang: ``shaders/slang/gtao.slang`` finds the
+visibility and the bent normal of each pixel at half the scene's size, ``shaders/slang/ao_denoise.slang`` averages them over the
+neighbouring texels of the same surface, and ``shaders/slang/ao_apply.slang`` upsamples that with a
 joint bilateral filter and takes the occluded share of the image-based light out of the lit colour. Direct light is not
 occluded, and a pixel no lit draw wrote (surface class 0) is left as it was. The projection is the one the frame was drawn
 with, the jittered one for a frame resolved over time. Where occlusion is traced by ray query, the search is
@@ -48,12 +49,16 @@ class WebGPUAmbientOcclusion:
         self._device = device
         self._search = ScreenPass(
             device, 'gtao', 'search_fragment', (TextureFormat.RGBA8_UNORM,), (DEPTH, COLOUR, COLOUR), BLOCK_BYTES)
+        self._denoise = ScreenPass(
+            device, 'ao_denoise', 'denoise_fragment', (TextureFormat.RGBA8_UNORM,), (COLOUR, DEPTH, COLOUR, COLOUR), BLOCK_BYTES)
         self._correct = ScreenPass(
             device, 'ao_apply', 'apply_fragment', (TextureFormat.RGBA16_FLOAT,),
             (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), BLOCK_BYTES)
         #: The rays traced by ray query, made when a frame first asks for them.
         self._rays: Optional[RayOcclusion] = None
         self._size: Optional[tuple[int, int]] = None
+        #: What the search writes, before its filter.
+        self._searched: Optional[Texture] = None
         self._occlusion: Optional[Texture] = None
         self._corrected: Optional[Texture] = None
         #: The occlusion the last frame's correction read: the search's, or the traced rays' once filtered.
@@ -64,9 +69,11 @@ class WebGPUAmbientOcclusion:
         if self._size != size or self._occlusion is None:
             width, height = size
             self._search.release()
+            self._denoise.release()
             self._correct.release()
-            self._occlusion = self._device.create_texture(max(1, (width + 1) // 2), max(1, (height + 1) // 2),
-                                                          TextureFormat.RGBA8_UNORM, _USAGE)
+            half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
+            self._searched = self._device.create_texture(*half, TextureFormat.RGBA8_UNORM, _USAGE)
+            self._occlusion = self._device.create_texture(*half, TextureFormat.RGBA8_UNORM, _USAGE)
             self._corrected = None
             self._size = size
         return self._occlusion
@@ -89,7 +96,9 @@ class WebGPUAmbientOcclusion:
             if self._rays is not None:
                 self._rays.release()
                 self._rays = None
-            self._search.run(frame, (occlusion,), packed, (depth, gbuffer.normal, gbuffer.surface))
+            assert self._searched is not None
+            self._search.run(frame, (self._searched,), packed, (depth, gbuffer.normal, gbuffer.surface))
+            self._denoise.run(frame, (occlusion,), packed, (self._searched, depth, gbuffer.normal, gbuffer.surface))
             found = occlusion
         else:
             if self._rays is None:
@@ -139,9 +148,10 @@ class WebGPUAmbientOcclusion:
     def release(self) -> None:
         """Give back the targets; the next call makes them again."""
         self._search.release()
+        self._denoise.release()
         self._correct.release()
         if self._rays is not None:
             self._rays.release()
             self._rays = None
-        self._occlusion = self._corrected = self._found = None
+        self._searched = self._occlusion = self._corrected = self._found = None
         self._size = None

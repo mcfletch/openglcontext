@@ -257,7 +257,11 @@ surface takes from behind, wherever the environment lights its front.
 
 - The search is ground-truth ambient occlusion (Jimenez et al., 2016): two screen-space slices through
   each pixel, six steps each way, at half the frame's resolution. It gives the visible fraction of the
-  hemisphere above the pixel and its mean direction, the bent normal.
+  hemisphere above the pixel and its mean direction, the bent normal. A sample counts only as far as it
+  stands above the plane of the pixel's triangle, taken from the depth, so a flat surface seen at a slant
+  reads as fully visible.
+- A filter averages the 4 x 4 half-size texels about each that lie on the same surface, which evens out the
+  per-pixel turning of the slices.
 - The result is upsampled with a filter guided by depth and normal, so occlusion does not cross a depth edge.
 - Diffuse light is scaled by the visibility, brightened for light surfaces by the multi-bounce
   approximation. Specular light is scaled by how much of the specular lobe the bent normal's visibility cone
@@ -265,7 +269,7 @@ surface takes from behind, wherever the environment lights its front.
 - ``ambientOcclusionRadius`` (``OPENGLCONTEXT_AO_RADIUS``, metres, default 0.6) is how far an occluder
   reaches. Occlusion fades out over the outer 60 per cent of the radius.
 - The slices turn from frame to frame, so a still camera under ``temporalAA`` converges on the full
-  integral; without it the result carries a little noise.
+  integral.
 
 Limits:
 

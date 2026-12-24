@@ -4,7 +4,8 @@
 
 1. ``shaders/gtao.frag`` finds the visible fraction of the hemisphere above each pixel and its mean
    direction (the bent normal), at half the scene's resolution (Jimenez et al. 2016).
-2. ``shaders/ao_apply.frag`` upsamples that to the scene's resolution with a joint bilateral filter
+2. ``shaders/ao_denoise.frag`` averages those over the neighbouring texels of the same surface.
+3. ``shaders/ao_apply.frag`` upsamples that to the scene's resolution with a joint bilateral filter
    guided by depth and normal, and takes out of the colour the part of the image-based diffuse and
    specular light the occlusion hides. Diffuse is scaled by the visibility with a multi-bounce
    approximation; specular by the overlap of the visibility cone and the specular lobe.
@@ -55,10 +56,14 @@ class AmbientOcclusion:
 
     def __init__(self) -> None:
         self._search: Optional[int] = None
+        self._denoise: Optional[int] = None
         self._correct: Optional[int] = None
         self._vao: Optional[VertexArrayObject] = None
         self._block = uniforms.BlockState(blocks.AO, records=2)
         self._size: Optional[tuple[int, int]] = None
+        #: What the search writes, before its filter.
+        self._searched: Optional[TextureObject] = None
+        self._searched_target: Optional[RenderTarget] = None
         self._occlusion: Optional[TextureObject] = None
         self._occlusion_target: Optional[RenderTarget] = None
         self._corrected: Optional[TextureObject] = None
@@ -70,6 +75,10 @@ class AmbientOcclusion:
                 vertex=preprocess_shader('fullscreen.vert'), fragment=preprocess_shader('gtao.frag'),
                 label='ambient occlusion search').id
             uniforms.set_sampler_units(self._search, {'sceneDepth': 0, 'gNormal': 1, 'gSurface': 2})
+            self._denoise = programs.build_program(
+                vertex=preprocess_shader('fullscreen.vert'), fragment=preprocess_shader('ao_denoise.frag'),
+                label='ambient occlusion filter').id
+            uniforms.set_sampler_units(self._denoise, {'searched': 0, 'sceneDepth': 1, 'gNormal': 2, 'gSurface': 3})
             self._correct = programs.build_program(
                 vertex=preprocess_shader('fullscreen.vert'), fragment=preprocess_shader('ao_apply.frag'),
                 label='ambient occlusion correction').id
@@ -82,6 +91,8 @@ class AmbientOcclusion:
         self._release_targets()
         width, height = size
         half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
+        self._searched = _texture(half[0], half[1], TextureFormat.RGBA8_UNORM, FilterMode.NEAREST)
+        self._searched_target = targets.create_target([TextureTarget(self._searched)], None, 'searched occlusion')
         self._occlusion = _texture(half[0], half[1], TextureFormat.RGBA8_UNORM, FilterMode.NEAREST)
         self._occlusion_target = targets.create_target([TextureTarget(self._occlusion)], None, 'occlusion')
         self._corrected = _texture(width, height, TextureFormat.RGBA16_FLOAT, FilterMode.NEAREST)
@@ -104,8 +115,11 @@ class AmbientOcclusion:
         """The visibility (alpha) and bent normal (rgb) of the frame, at half its size; valid until the next call."""
         self._ensure(gbuffer.size)
         self._record(gbuffer.size, projection, radius, 1.0, frame)
-        self._run(self._search, self._occlusion_target, self._occlusion,
+        self._run(self._search, self._searched_target, self._searched,
                   [depth, gbuffer.normal, gbuffer.surface])
+        assert self._searched is not None
+        self._run(self._denoise, self._occlusion_target, self._occlusion,
+                  [self._searched, depth, gbuffer.normal, gbuffer.surface])
         assert self._occlusion is not None
         return self._occlusion
 
@@ -149,7 +163,7 @@ class AmbientOcclusion:
         """Give back every GL object; the next call makes them again."""
         self._release_targets()
         self._block.release()
-        for name in ('_search', '_correct'):
+        for name in ('_search', '_denoise', '_correct'):
             program = getattr(self, name)
             setattr(self, name, None)
             if program is not None:
@@ -165,7 +179,7 @@ class AmbientOcclusion:
                 log.debug('deleting the ambient occlusion vertex array failed', exc_info=True)
 
     def _release_targets(self) -> None:
-        for name in ('_occlusion_target', '_occlusion', '_corrected_target', '_corrected'):
+        for name in ('_searched_target', '_searched', '_occlusion_target', '_occlusion', '_corrected_target', '_corrected'):
             held = getattr(self, name)
             setattr(self, name, None)
             if held is not None:
