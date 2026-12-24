@@ -126,10 +126,19 @@ def bake_probe_grid(context: Any, grid: LightProbeGrid, size: int = SIZE, bounce
 
 
 def buried_in(root: Any, positions: np.ndarray, reach: float) -> np.ndarray:
-    """Which of the probes at ``positions`` stand inside a solid of the scene under ``root`` (:func:`probegrid.buried_probes`)."""
+    """Which of the probes at ``positions`` stand inside a solid of the scene under ``root`` (:func:`probegrid.buried_probes`).
+
+    Where more than half of them would, the grid is in a room whose normals point out of it: a surface drawn from both sides
+    (a geometry that is not ``solid``) then buries no probe.
+    """
     from OpenGLContext.passes import lightmapcapture
-    triangles, facing = lightmapcapture.scene_solids(lightmapcapture.scene_shapes(root), about=positions)
-    return probegrid.buried_probes(positions, triangles, facing, reach)
+    shapes = lightmapcapture.scene_shapes(root)
+    triangles, facing = lightmapcapture.scene_solids(shapes)
+    buried = probegrid.buried_probes(positions, triangles, facing, reach)
+    if 2 * np.count_nonzero(buried) > len(buried):
+        triangles, facing = lightmapcapture.scene_solids(shapes, two_sided_backs=False)
+        buried = probegrid.buried_probes(positions, triangles, facing, reach)
+    return buried
 
 
 def _matrix_of(flat: Any, grid: LightProbeGrid) -> Optional[np.ndarray]:
