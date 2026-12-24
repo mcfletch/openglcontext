@@ -331,3 +331,20 @@ def test_a_rough_surface_traces_a_ray_for_every_pixel():
         traced = webgpudebug.read(context, 'reflections.traced')
     low = traced[int(traced.shape[0] * 0.5):, :]
     assert (low[..., 3] == 1.0).all(), float((low[..., 3] != 1.0).mean())
+
+
+def upright_glass():
+    """A clear pane facing the eye, standing on the floor, with what it mirrors behind the camera."""
+    glass = PhysicalMaterial(baseColor=(1.0, 1.0, 1.0), metallic=0.0, roughness=0.04, transmission=1.0, ior=1.5)
+    return panel(Appearance(material=glass), at=(0.0, 1.0, 0.0), size=(3.0, 2.0, 0.05), rotation=(1.0, 0.0, 0.0, -math.radians(35.0)))
+
+
+def test_glass_mirrors_what_stands_behind_the_eye():
+    # A wall of light behind the camera: the pane is tipped to face the eye, so its reflected ray goes back past it.
+    bright = Appearance(material=UnlitMaterial(emissiveColor=(1.0, 0.0, 0.0)))
+    behind = panel(bright, at=(0.0, 12.0, 10.0), size=(20.0, 30.0, 0.2))
+    dark = drawn(scene(upright_glass(), floor=mirror(roughness=1.0)), frames=8, transmission='full', ssrMaxRoughness=0.5)
+    lit = drawn(scene(upright_glass(), behind, floor=mirror(roughness=1.0)), frames=8, transmission='full', ssrMaxRoughness=0.5)
+    within = (slice(2, 20), slice(16, 48))
+    gain = lit[within].mean(axis=(0, 1)) - dark[within].mean(axis=(0, 1))
+    assert gain[0] > 20.0 and gain[1] < 10.0, gain

@@ -2002,6 +2002,10 @@ class WebGPUPass:
         self._occlusion: Optional[webgpuambientocclusion.WebGPUAmbientOcclusion] = None
         #: Screen-space reflections (``screenSpaceReflections``), made when the option is first on, and why this device cannot trace them.
         self._reflections: Optional[webgpureflections.WebGPUReflections] = None
+        #: The reflections of the glass, the G-buffer they read, and what puts a corrected picture back under the glass.
+        self._glass_reflections: Optional[webgpureflections.WebGPUReflections] = None
+        self._glass_gbuffer: Optional[webgpugbuffer.GBufferTextures] = None
+        self._copier: Optional[webgpuglass.Backdrop] = None
         self._reflections_reason: Optional[str] = None
         #: The one draw that applies both where the reflections and the occlusion are on and no bounce light is added between them.
         self._screen_apply: Optional[webgpuscreenapply.WebGPUScreenApply] = None
@@ -2576,7 +2580,7 @@ class WebGPUPass:
         else:
             self.release_screen_space(keep_gbuffer=prepassed)
         if later:
-            corrected = self.encode_through(device, frame, stack[0], later, corrected, target, depth, maps, cubes, prepassed, mask)
+            corrected = self.encode_through(context, device, frame, stack[0], later, corrected, target, depth, maps, cubes, prepassed, mask)
         unfogged = None
         if planned.fog is not None:
             unfogged = corrected if corrected is not None else target
@@ -2689,25 +2693,68 @@ class WebGPUPass:
             self._masking, self._mask_read, self._sampled_read = False, None, None
             self._selecting = self._over_prepass = False
 
-    def encode_through(self, device: Device, frame: Frame, plan: '_Planned', steps: list[int], corrected: Optional[Texture],
+    def encode_through(self, context: Any, device: Device, frame: Frame, plan: '_Planned', steps: list[int], corrected: Optional[Texture],
                        target: Texture, depth: Texture, maps: Texture, cubes: Texture, prepassed: bool,
                        mask: Optional[Texture]) -> Optional[Texture]:
         """Record the ``steps`` of ``plan`` that draw what lets light through, over the corrected picture.
 
         ``corrected`` is put back into ``target``, which the glass then refracts and the blended surfaces cover; what
-        follows reads ``target``, so no other corrected picture is returned.
+        follows reads ``target``, so no other corrected picture is returned.  Where the frame has reflections, those of
+        the glass are made once it is drawn.
         """
+        copier: Optional[webgpuglass.Backdrop] = None
         if corrected is not None:
-            self.backdrop_for(device, target.width, target.height, target.format).copy_to(frame, corrected, target)
+            copier = self.copier_for(device, target)
+            copier.copy_to(frame, corrected, target)
         self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
         self._reading_scatter = self._scattered if plan.scatter_draws else None
         rect = self.part_rect(plan, target)
         for index in steps:
             self.encode_step(device, frame, plan, index, target, depth, maps, cubes, rect, None, True, prepassed, mask)
+            if plan.screen_space_options[1] and index and plan.steps[index - 1].kind == 'backdrop':
+                reflected = self.encode_glass_reflections(context, device, frame, plan, plan.steps[index].draws, target, depth, maps, cubes)
+                copier = copier or self.copier_for(device, target)
+                copier.copy_to(frame, reflected, target)
         self._reading_backdrop = self._reading_back_faces = None
         self._reading_scatter = None
         self._shadow_slot = self._shadow_off_slot
         return None
+
+    def copier_for(self, device: Device, target: Texture) -> webgpuglass.Backdrop:
+        """What writes a corrected picture back over ``target``, made again when its size or format changes."""
+        size = (target.width, target.height)
+        if self._copier is None or self._copier.size != size or self._copier.format != target.format:
+            self._copier = webgpuglass.Backdrop(device, *size, target.format)
+        return self._copier
+
+    def encode_glass_reflections(self, context: Any, device: Device, frame: Frame, plan: '_Planned', glass: Sequence[_Draw], target: Texture,
+                                 depth: Texture, maps: Texture, cubes: Texture) -> Texture:
+        """``target`` with the reflections of the ``glass`` just drawn into it: the pass's reflections over a G-buffer of the glass alone.
+
+        The glass is drawn again at the depth it wrote, so what each pane shows of the environment is replaced by what its
+        reflected ray meets, as an opaque surface's is.
+        """
+        size = (depth.width, depth.height)
+        if self._glass_gbuffer is None or self._glass_gbuffer.size != size:
+            self._glass_gbuffer = webgpugbuffer.GBufferTextures(device, size)
+        gbuffer = self._glass_gbuffer
+        gbuffer.written += 1
+        self._gbuffering, self._weighing = True, plan.traced_reflections
+        try:
+            with begin_pass(frame, gbuffer.diffuse_colour, depth, clear=(0.0, 0.0, 0.0, 0.0), extra_colors=gbuffer.attachments[1:],
+                            depth_read_only=True) as encoder:
+                self.encode(device, encoder, list(glass), plan.frame_slot, maps, cubes)
+        finally:
+            self._gbuffering = self._weighing = False
+        assert self._frame_history is not None
+        if self._glass_reflections is None:
+            self._glass_reflections = webgpureflections.WebGPUReflections(device, self._frame_history)
+        corrected, _specular = self._glass_reflections.apply(
+            frame, target, depth, gbuffer, plan.clip_projection, plan.model_view,
+            float(renderoptions.option_number(context, 'ssrMaxRoughness')), number=self._screen_frames - 1,
+            traced_frame=self.traced_frame(device, plan) if plan.traced_reflections else None,
+            share=self._quality.number(context, 'rayTracedReflectionShare', 1), unjittered=plan.projection)
+        return corrected
 
     def unmade(self) -> int:
         """How many shapes, levels of detail and ray structures are still to be made."""
@@ -2730,6 +2777,8 @@ class WebGPUPass:
             wanted = max(wanted, self._occlusion.converging)
         if self._reflections is not None:
             wanted = max(wanted, self._reflections.converging)
+        if self._glass_reflections is not None:
+            wanted = max(wanted, self._glass_reflections.converging)
         if self._probe_grid is not None:
             wanted = max(wanted, self._probe_grid.frames_to_settle(self._probe_paths))
         if self._traced_bounce is not None:
@@ -8210,7 +8259,8 @@ class WebGPUPass:
         """Give back what the screen-space options hold: the passes' targets, the frame before and, unless ``keep_gbuffer``, the G-buffer, which a frame with the options off does not use."""
         if not keep_gbuffer:
             self._gbuffer = None
-        for name in ('_occlusion', '_reflections', '_screen_apply', '_bounce', '_traced_bounce', '_frame_history'):
+        self._glass_gbuffer = None
+        for name in ('_occlusion', '_reflections', '_glass_reflections', '_screen_apply', '_bounce', '_traced_bounce', '_frame_history'):
             held = getattr(self, name)
             setattr(self, name, None)
             if held is not None:

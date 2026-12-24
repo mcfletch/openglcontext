@@ -2863,8 +2863,10 @@ answer is kept for the life of the device.
 
 In a frame with screen-space or ray-traced corrections (ambient occlusion, reflections, bounce light), the glass and
 the blended draws are drawn after them, over the corrected picture, so that glass refracts the corrected light and a
-correction for the surface behind it is not added on top of it.  The corrections are not made to the glass or blended
-surfaces themselves.
+correction for the surface behind it is not added on top of it.  Where reflections are on, ``full`` glass has its own:
+it is drawn into a G-buffer of its own and the reflection pass runs a second time over it, at the cost of that pass
+again in a frame with glass.  Ambient occlusion and bounce light are not applied to glass, and none of the corrections
+to blended surfaces.
 
 A fragment of glass reads the backdrop where the refracted ray leaves a volume of the
 material's ``thickness`` (in the draw's own units, times the mean scale of its model-view
