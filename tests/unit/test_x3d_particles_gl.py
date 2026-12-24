@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext import entropy
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.x3dparticles import (
     ExplosionEmitter, ParticleSystem, PointEmitter,
@@ -176,7 +177,10 @@ def test_the_texture_transform_moves_a_particles_texture():
     assert left_of_centre(_drawn(moved, environment))[1] > 200
 
 
-def test_a_line_is_drawn_as_wide_as_its_line_properties():
+def test_a_line_is_drawn_as_wide_as_its_line_properties(monkeypatch):
+    # The line lies along the particle's random velocity, and one pointing at
+    # the camera is foreshortened to a few pixels: the same stream each draw.
+    monkeypatch.setattr(entropy, 'generator', lambda stream='': np.random.default_rng(1))
     refused = profile_unavailable('core')
     if refused:
         pytest.skip(refused)
