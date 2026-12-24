@@ -132,13 +132,15 @@ class ProbeGridState:
         return [(path, path[-1]) for path in paths
                 if not getattr(path, 'broken', False) and path[-1].enabled and int(path[-1].probesPerFrame) > 0]
 
-    def world(self, generation: Any, shape_states: Any, moved: bool, lights: Sequence[Any], glow_cutoff: float) -> tuple[Any, ...]:
+    def world(self, generation: Any, shape_states: Any, moved: bool, lights: Sequence[Any], glow_cutoff: float,
+              deferred: int = 0) -> tuple[Any, ...]:
         """What the probes light, as a value that differs when it may have changed: the paths drawn, the states of the shapes,
-        whether any path moved since the frame before, the lights' places and the glow the captures leave out. A light's colour
-        or a mesh deformed in place is not in it."""
+        whether any path moved since the frame before, the lights' places, the glow the captures leave out and ``deferred``, the
+        pass's count of the shapes it has left out of a frame to make later. A light's colour or a mesh deformed in place is not
+        in it."""
         if moved:
             self._moves += 1
-        return (generation, shape_states, self._moves, tuple(tuple(map(float, where)) for where in lights), glow_cutoff)
+        return (generation, shape_states, self._moves, tuple(tuple(map(float, where)) for where in lights), glow_cutoff, deferred)
 
     def note_cost(self, seconds: float) -> None:
         """Take the seconds one whole capture took, which the next :meth:`update` gives the grids' updaters."""

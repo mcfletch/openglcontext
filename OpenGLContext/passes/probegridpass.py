@@ -244,8 +244,10 @@ class ProbeGridMixin(PassResources):
         """What the probes light, as a value that differs when it may have changed (:meth:`ProbeGridState.world
         <OpenGLContext.passes.probegridstate.ProbeGridState.world>`)."""
         walk = getattr(self, '_walk', None)
+        uploads = getattr(self, '_uploads', None)
         return self.probeGrids.world(getattr(self, '_pathGeneration', None), shapestate.generation(),
-                                     walk is None or walk.moved(), self.lightPositions(), self.probeGlowCutoff())
+                                     walk is None or walk.moved(), self.lightPositions(), self.probeGlowCutoff(),
+                                     0 if uploads is None else uploads.deferred)
 
     def probeGlowCutoff(self) -> float:
         """The glow a probe grid's captures leave out: the ``emissiveLights`` threshold, whose shapes have lights of their own that light

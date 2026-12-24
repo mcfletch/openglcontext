@@ -181,12 +181,14 @@ time. The grid's light has settled once every probe has been captured three time
 and none has moved between its last two captures (a coefficient differing by more than 0.0002 and 2 per cent,
 ``MOVED_ABSOLUTE`` and ``MOVED_RELATIVE``), or after 8 captures of each (``MOST_SWEEPS``). Until then the context
 counts the frames it still wants in ``framesToConverge``, which a settled capture (``testing.scenes.settled_image``,
-``oglc-view --capture``) draws through.
+``oglc-view --capture``) draws through. WebGPU and Vulkan make a scene's shapes over the first frames it is drawn,
+and capture no probe until they are all made.
 
 A settled grid in a world that has not changed holds: it captures one probe every 8 frames
 (``probegridbake.REFRESH_FRAMES``), going round the grid, and asks the context for no frame. The world is what
-``probeWorld()`` answers: the paths drawn, the state of every shape, the places of the point and spot lights, and
-whether any path moved. A change in any of them starts the sweeps again at the full rate. A change the world
+``probeWorld()`` answers: the paths drawn, the state of every shape, the places of the point and spot lights,
+whether any path moved, and how many shapes the pass has left out of a frame to make later (``uploadMilliseconds`` on GL,
+the frame's build budget on WebGPU and Vulkan). A change in any of them starts the sweeps again at the full rate. A change the world
 does not report (a light's colour or intensity, a mesh deformed in place) shows when the one probe in 8 frames
 differs from what it held, which has every probe captured once more.
 

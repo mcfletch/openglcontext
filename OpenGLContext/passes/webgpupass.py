@@ -1889,6 +1889,8 @@ class WebGPUPass:
         self._level_nodes: frozenset[Any] = frozenset()
         #: How many shapes the last frame left unbuilt, which the levels' warm-up waits on.
         self._unbuilt = 0
+        #: The shapes left out of a walk to be made in a later frame, counted over the life of the pass.
+        self._deferred_shapes = 0
         self._level_generation = 0
         #: The GPU timer of the mirror views, made when the definition sets a ``reflectionMilliseconds`` and the device can time, and the time
         #: scale the views of the frame being drawn were planned at.
@@ -4794,16 +4796,20 @@ class WebGPUPass:
 
     def update_probe_grid(self, context: Any, scene: Any, walked: Any, device: Device) -> None:
         """Keep the grids captured from the scene fresh, and choose the one this frame is lit from: none where the bounce light
-        is traced, which the traced irradiance stands for."""
+        is traced, which the traced irradiance stands for.
+
+        Nothing is captured while the pass is loading a scene's shapes: a capture of part of a scene lets light into what its
+        walls close, and the captures after it are lit by what that one recorded."""
         grid = self.probe_grid(device)
         held = grid.buffers.generation
         structure = self._scene_walk.generation
         self._probe_paths = grid.paths(context, scene, walked.probe_grids, structure,
                                        off=self.traced_gi(context, device) and self.screen_space_options(context)[2])
-        if grid.state.recaptured(self._probe_paths) or grid.captures.waiting:
+        loading = self._loading and bool(walked.shapes)
+        if not loading and (grid.state.recaptured(self._probe_paths) or grid.captures.waiting):
             if grid.update(context, scene, self._probe_paths, generation=structure, shape_states=shapestate.generation(),
                            moved=self.shapes_moved(walked, structure), lights=[path for _node, path in walked.lights],
-                           glow_cutoff=self.lamp_threshold(context)):
+                           glow_cutoff=self.lamp_threshold(context), deferred=self._deferred_shapes):
                 self.request_redraw()
         grid.place(context, self._probe_paths)
         if grid.buffers.generation != held:
@@ -5224,6 +5230,7 @@ class WebGPUPass:
             self._loading = False
             self.stop_reading_ahead()
         self._unbuilt = budget.unbuilt
+        self._deferred_shapes += budget.deferred
         notice = getattr(self.context, 'notePreparing', None)
         if notice is not None:
             notice(budget.unbuilt + self._levels.warming)

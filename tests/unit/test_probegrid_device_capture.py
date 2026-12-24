@@ -212,6 +212,8 @@ def test_a_face_of_a_capture_is_planned_with_the_shapes_in_its_view(api, monkeyp
     monkeypatch.setattr(WebGPUPass, 'prepare_part', counting)
     node = LightProbeGrid(center=(0.0, 2.0, 0.0), size=(1.0, 1.0, 1.0), resolution=(1, 1, 1), probesPerFrame=1)
     with scene_context([*coloured_room(), node], size=SIZE, api=api, ibl='off', bloom=False) as context:
-        drawn_image(context)
+        # The first frame makes the room's shapes; the probe is captured in the one after it.
+        for _ in range(2):
+            drawn_image(context)
     assert len(planned) == 6
     assert max(planned) < 6 and min(planned) >= 1, planned
