@@ -174,6 +174,10 @@ def _options_for(spec: Any) -> dict[str, Any]:
         options['lights'] = spec.lights
     if spec.shadows:
         options['shadows'] = True
+    if spec.screen_reflections:
+        options['screen_reflections'] = True
+    if spec.ambient_occlusion:
+        options['ambient_occlusion'] = spec.ambient_occlusion
     if spec.exposure is not None:
         options['exposure'] = float(spec.exposure)
     if spec.sun_light:

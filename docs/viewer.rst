@@ -349,8 +349,15 @@ turned off for a run:
    oglc-view scene.glb --rays
    OPENGLCONTEXT_RAY_GI=0 oglc-view scene.glb --rays
 
-A scene opened from the library is drawn with the lights, exposure, mirrors and
-shadows the demo table records for it.
+``--screen-reflections`` turns on screen-space reflections and
+``--ambient-occlusion gtao`` shades where surfaces meet (:doc:`Temporal
+rendering <lighting-pipeline>`); ``--no-screen-reflections`` and
+``--ambient-occlusion off`` turn them off.
+
+A scene opened from the library is drawn with the lights, exposure, mirrors,
+shadows, screen-space reflections and ambient occlusion the demo table records
+for it. The research scenes record both of the last two. With ``--rays`` the
+traced reflections and bounce light are drawn instead.
 
 .. code-block:: bash
 
@@ -797,7 +804,8 @@ so each flag and its field share one default. The fields, by group:
   ``look_at``;
 - lighting and environment: ``lights``, ``point_lights`` (a tuple of
   ``PlacedLight``), ``shadows``, ``ibl_intensity``, ``environment``,
-  ``sun_light``, ``mirrors``, ``background``, ``exposure``, ``rays``;
+  ``sun_light``, ``mirrors``, ``background``, ``exposure``, ``rays``,
+  ``screen_reflections``, ``ambient_occlusion``;
 - animation: ``animate``, ``animation``, ``anim_time``, ``turntable``,
   ``no_rotate``;
 - ``physics``;

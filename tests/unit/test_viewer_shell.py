@@ -13,6 +13,7 @@ import zipfile
 import pytest
 
 from OpenGLContext.testing.paths import tests_root
+from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.move import modes as movemodes
 from OpenGLContext.viewer import source as viewersource, ViewerOptions
 from OpenGLContext.loaders.sceneloader import LoadRequest, SceneLoader
@@ -171,6 +172,45 @@ class TestOpeningSomethingElse:
                                options={'background': 'none'}))
         viewer.openEntry(Entry(name='B', source=VRML_WORLD))
         assert viewer.options.background == plain
+
+
+class TestAnEntrysRenderingSettings:
+    """An entry's reflections and occlusion reach the context that is drawing."""
+
+    ENTRY = Entry(name='A', source=VRML_WORLD, options={'screen_reflections': True, 'ambient_occlusion': 'gtao'})
+    PLAIN = Entry(name='B', source=VRML_WORLD)
+
+    def _running(self, **options):
+        viewer = _viewer(GLTF_MODEL, **options)
+        viewer.prepareSource()
+        viewer.contextDefinition = ContextDefinition(screenSpaceReflections=False, ambientOcclusion='off')
+        return viewer
+
+    def test_they_are_set_on_the_definition(self):
+        viewer = self._running()
+        viewer.openEntry(self.ENTRY)
+        assert viewer.contextDefinition.screenSpaceReflections
+        assert viewer.contextDefinition.ambientOcclusion == 'gtao'
+
+    def test_the_next_entry_has_the_runs_own_again(self):
+        viewer = self._running()
+        viewer.openEntry(self.ENTRY)
+        viewer.openEntry(self.PLAIN)
+        assert not viewer.contextDefinition.screenSpaceReflections
+        assert viewer.contextDefinition.ambientOcclusion == 'off'
+
+    def test_a_setting_the_user_changed_stays_where_no_entry_names_it(self):
+        viewer = self._running()
+        viewer.openEntry(self.PLAIN)
+        viewer.contextDefinition.ambientOcclusion = 'gtao'
+        viewer.openEntry(self.PLAIN)
+        assert viewer.contextDefinition.ambientOcclusion == 'gtao'
+
+    def test_a_traced_view_keeps_its_own_reflections_and_occlusion(self):
+        viewer = self._running(rays=True)
+        viewer.openEntry(self.ENTRY)
+        assert not viewer.contextDefinition.screenSpaceReflections
+        assert viewer.contextDefinition.ambientOcclusion == 'off'
 
 
 class TestTheLibraryItOffers:

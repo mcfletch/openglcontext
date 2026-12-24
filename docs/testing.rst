@@ -922,6 +922,10 @@ captured with its shadows, since its picture is path traced, and with no light
 but its own (``lights='off'``): the viewer's default rig is not added to a
 document with no punctual lights. A scene rendered with no environment is drawn
 against black with no image-based light, lit by its glowing surfaces alone.
+In the raster views each is drawn with screen-space reflections and ambient
+occlusion (``SceneSpec.screen_reflections`` and ``ambient_occlusion``, the
+viewer's ``--screen-reflections`` and ``--ambient-occlusion``); the ray-traced
+view traces its own.
 Desktop GL has no traced bounce light, so each scene is drawn there with a
 light-probe grid over it (``SceneSpec.probe_grid``, passed to the viewer as
 ``OPENGLCONTEXT_SCENE_PROBE_GRID``; :ref:`probegrid-scene`), and its capture

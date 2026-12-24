@@ -331,6 +331,12 @@ def render_view(spec: gltf_demos.SceneSpec, camera: int | None, model: str, out:
         args.append('--sun-light')
     for material in spec.mirrors:
         args += ['--mirror', material]
+    # The traced view has reflections and occlusion of its own.
+    if not rays:
+        if spec.screen_reflections:
+            args.append('--screen-reflections')
+        if spec.ambient_occlusion:
+            args += ['--ambient-occlusion', spec.ambient_occlusion]
 
     # Started from a *clean* rendering environment rather than from whatever
     # this process happens to be carrying: a baseline comparison whose result
