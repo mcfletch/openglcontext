@@ -128,7 +128,7 @@ def bake_probe_grid(context: Any, grid: LightProbeGrid, size: int = SIZE, bounce
 def buried_in(root: Any, positions: np.ndarray, reach: float) -> np.ndarray:
     """Which of the probes at ``positions`` stand inside a solid of the scene under ``root`` (:func:`probegrid.buried_probes`)."""
     from OpenGLContext.passes import lightmapcapture
-    triangles, facing = lightmapcapture.scene_solids(lightmapcapture.scene_shapes(root))
+    triangles, facing = lightmapcapture.scene_solids(lightmapcapture.scene_shapes(root), about=positions)
     return probegrid.buried_probes(positions, triangles, facing, reach)
 
 

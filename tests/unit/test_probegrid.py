@@ -771,8 +771,12 @@ def test_probes_never_captured_come_before_those_that_are_only_due_by_their_age(
     assert first == list(range(10))
 
 
-@pytest.mark.parametrize('solid,expected', [(True, True), (False, False)])
-def test_a_probe_is_buried_by_a_solid_and_not_by_a_surface_drawn_from_both_sides(solid, expected):
+@pytest.mark.parametrize('solid,probes,expected', [
+    (True, [[0.0, 0.0, 0.0]], [True]),                          # a solid, whatever it holds
+    (False, [[0.0, 0.0, 0.0], [2.0, -2.0, 2.0]], [False, False]),   # a room about the whole grid
+    (False, [[0.0, 0.0, 0.0], [5.0, 0.0, 0.0]], [True, False]),     # a body drawn from both sides, standing in the grid
+])
+def test_a_room_drawn_from_both_sides_about_the_grid_buries_no_probe(solid, probes, expected):
     """A room exported with double-sided walls, their normals pointing out, has no inside to be buried in."""
     from OpenGLContext.passes import probegridbake
     from OpenGLContext.scenegraph.basenodes import Appearance, Group, Shape
@@ -781,5 +785,5 @@ def test_a_probe_is_buried_by_a_solid_and_not_by_a_surface_drawn_from_both_sides
     triangles, facing = box_triangles(np.array([3.0, 3.0, 3.0]))
     mesh = PBRMesh(positions=triangles.reshape(-1, 3).astype('f'), normals=np.repeat(facing, 3, axis=0).astype('f'), solid=solid)
     scene = Group(children=[Shape(geometry=mesh, appearance=Appearance())])
-    found = probegridbake.buried_in(scene, np.array([[0.0, 0.0, 0.0]]), reach=20.0)
-    assert found.tolist() == [expected]
+    found = probegridbake.buried_in(scene, np.array(probes), reach=20.0)
+    assert found.tolist() == expected
