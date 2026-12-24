@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext import backends
+from OpenGLContext.backends.common import driver
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import capabilities, immediate
 from OpenGLContext.render.device import DeviceUnavailable, PolygonMode
@@ -64,11 +65,38 @@ class TestViewportLimit:
             assert caps.limit('max_viewports') == int(api.glGetIntegerv(api.GL_MAX_VIEWPORTS))
 
 
+class MemoryQueries:
+    """A binding whose memory queries answer ``kilobytes``, as a driver that fills them in part answers stack contents."""
+
+    GL_RENDERER = 0x1F01
+
+    def __init__(self, renderer, kilobytes):
+        self.renderer, self.kilobytes = renderer, kilobytes
+
+    def glGetString(self, name):
+        return self.renderer
+
+    def glGetIntegerv(self, name):
+        return self.kilobytes
+
+
 class TestVideoMemory:
     def test_the_memory_is_reported_only_where_the_driver_has_a_query(self, backend):
         caps = capabilities.RenderCapabilities.detect(force=True)
         has_query = caps.has_extension('GL_NVX_gpu_memory_info') or caps.has_extension('GL_ATI_meminfo')
-        assert (caps.limit('video_memory_kb') is not None) or not has_query
+        if driver.software_renderer(caps.renderer):
+            assert caps.limit('video_memory_kb') is None
+        else:
+            assert (caps.limit('video_memory_kb') is not None) or not has_query
+
+    @pytest.mark.parametrize('renderer', [b'llvmpipe (LLVM 22.1.2, 256 bits)', b'softpipe'])
+    def test_a_cpu_rasteriser_has_no_video_memory(self, renderer):
+        api = MemoryQueries(renderer, 483995277)
+        assert driver.video_memory_kb(api, ['GL_NVX_gpu_memory_info', 'GL_ATI_meminfo']) == 0
+
+    def test_a_gpu_reports_what_its_query_answers(self):
+        api = MemoryQueries(b'AMD Radeon 780M (radeonsi, phoenix)', 8388608)
+        assert driver.video_memory_kb(api, ['GL_NVX_gpu_memory_info']) == 8388608
 
 
 class TestPolygonModeEnum:

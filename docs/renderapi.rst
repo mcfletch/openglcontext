@@ -349,7 +349,7 @@ What a context reports and does outside a draw goes through the backend as well.
 :class:`~OpenGLContext.render.capabilities.RenderCapabilities` carries ``vendor``,
 ``renderer`` and ``version_text`` (the driver's strings), and the limits ``max_viewports``
 (desktop GL 4.1 or ``ARB_viewport_array``) and ``video_memory_kb`` (where the driver
-reports its memory). :mod:`~OpenGLContext.render.immediate` adds ``disable_attachment_blend``,
+reports its memory; llvmpipe and softpipe report none). :mod:`~OpenGLContext.render.immediate` adds ``disable_attachment_blend``,
 ``set_viewport_array``, ``set_clip_distances``, ``set_srgb_framebuffer`` and
 ``compatibility_context``; ``polygon_mode`` takes a
 :class:`~OpenGLContext.render.device.PolygonMode`. A backend names its binding's exception as
