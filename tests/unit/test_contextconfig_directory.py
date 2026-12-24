@@ -7,10 +7,14 @@ from OpenGLContext import contextconfig, userpaths
 
 def test_a_directory_another_process_made_meanwhile_is_used(tmp_path, monkeypatch):
     monkeypatch.setattr(userpaths, 'appdatadirectory', lambda: str(tmp_path))
+    make = os.mkdir
+
+    def made_by_the_other_first(path, *args, **named):
+        make(path, *args, **named)
+        raise FileExistsError(17, 'File exists', path)
+
+    monkeypatch.setattr(os, 'mkdir', made_by_the_other_first)
     path = os.path.join(str(tmp_path), 'OpenGLContext')
-    os.mkdir(path)
-    # The other process makes it between the look and the making.
-    monkeypatch.setattr(contextconfig.os.path, 'isdir', lambda name: False)
     assert contextconfig.ContextConfigMixin.getUserAppDataDirectory() == path
 
 
