@@ -3,7 +3,7 @@
 Locks two loadable worlds that show scenegraph instancing with no manual GL:
 
   tests/wrls/instanced_lattice.wrl   -- a 216-atom NaCl crystal (DEF/USE-shared
-      atom Shapes) rendered by the VRML97 core pass -> a couple of instanced draws.
+      atom Shapes) rendered by the core pass -> a couple of instanced draws.
   tests/wrls/instanced_lattice.gltf  -- 512 cubes via EXT_mesh_gpu_instancing,
       rendered by the PBR pass -> one instanced draw.
 

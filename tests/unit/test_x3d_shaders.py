@@ -14,7 +14,6 @@ from OpenGLContext.loaders.x3d import prototypes
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 
-RENDERERS = ('pbr', 'vrml97')
 
 VERTEX = """<![CDATA[#version 330 core
 in vec4 x3d_Vertex;
@@ -79,10 +78,9 @@ def _walk(start):
                     pending.append(child)
 
 
-def centre(scene, renderer, frames=2, size=(64, 64)):
+def centre(scene, frames=2, size=(64, 64)):
     """The colour at the middle of the frame after `frames` draws"""
-    with scene_context(scene, size=size,
-                       environment={'OPENGLCONTEXT_RENDERER': renderer}) as context:
+    with scene_context(scene, size=size) as context:
         for _ in range(frames - 1):
             context.OnDraw(force=1)
         background.wait_for_idle()
@@ -109,37 +107,34 @@ def core():
         pytest.skip(refused)
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
 class TestTheShaderDraws:
-    def test_a_field_is_the_uniform_of_its_name(self, renderer):
+    def test_a_field_is_the_uniform_of_its_name(self):
         scene = load(document(composed(
             fields='<field name="colour" type="SFColor" accessType="inputOutput" value="1 0 0"/>')))
-        assert reddish(centre(scene, renderer))
+        assert reddish(centre(scene))
         shader = named(scene, 'S')
         assert shader.isSelected is True
         assert shader.isValid is True
 
-    def test_setting_the_field_changes_the_uniform(self, renderer):
+    def test_setting_the_field_changes_the_uniform(self):
         scene = load(document(composed(
             fields='<field name="colour" type="SFColor" accessType="inputOutput" value="1 0 0"/>')))
         shader = named(scene, 'S')
-        with scene_context(scene, size=(64, 64),
-                           environment={'OPENGLCONTEXT_RENDERER': renderer}) as context:
+        with scene_context(scene, size=(64, 64)) as context:
             assert reddish(drawn_image(context)[32, 32])
             shader.colour = (0, 1, 0)
             assert greenish(drawn_image(context)[32, 32])
 
-    def test_an_input_only_field_takes_the_event_sent_to_it(self, renderer):
+    def test_an_input_only_field_takes_the_event_sent_to_it(self):
         scene = load(document(composed(
             fields='<field name="colour" type="SFColor" accessType="inputOnly"/>')))
         shader = named(scene, 'S')
-        with scene_context(scene, size=(64, 64),
-                           environment={'OPENGLCONTEXT_RENDERER': renderer}) as context:
+        with scene_context(scene, size=(64, 64)) as context:
             drawn_image(context)
             shader.colour = (0, 1, 0)
             assert greenish(drawn_image(context)[32, 32])
 
-    def test_the_material_is_offered_as_x3d_material(self, renderer):
+    def test_the_material_is_offered_as_x3d_material(self):
         fragment = """<![CDATA[#version 330 core
 uniform x3d_MaterialParameters x3d_Material;
 out vec4 c;
@@ -147,9 +142,9 @@ void main() { c = vec4(x3d_Material.diffuseColor, 1.0); }
 ]]>"""
         scene = load(document(composed(fragment),
                               material='<Material diffuseColor="0 1 0"/>'))
-        assert greenish(centre(scene, renderer))
+        assert greenish(centre(scene))
 
-    def test_a_light_is_offered_as_x3d_light_source(self, renderer):
+    def test_a_light_is_offered_as_x3d_light_source(self):
         fragment = """<![CDATA[#version 330 core
 uniform x3d_LightSourceParameters x3d_LightSource[x3d_MaxLights];
 out vec4 c;
@@ -162,10 +157,10 @@ void main() {
         scene = load(document(
             composed(fragment),
             scene='<DirectionalLight color="0 1 0" intensity="1" direction="0 0 -1"/>'))
-        assert greenish(centre(scene, renderer))
+        assert greenish(centre(scene))
 
     @pytest.mark.parametrize('member', ['color', 'ambientIntensity * 0.0 + light.color'])
-    def test_a_light_is_offered_to_a_program_that_reads_only_some_of_it(self, renderer, member):
+    def test_a_light_is_offered_to_a_program_that_reads_only_some_of_it(self, member):
         """The driver drops the members a program does not read, `type` among them"""
         fragment = """<![CDATA[#version 330 core
 uniform x3d_LightSourceParameters x3d_LightSource[x3d_MaxLights];
@@ -178,17 +173,17 @@ void main() {
         scene = load(document(
             composed(fragment),
             scene='<DirectionalLight color="0 1 0" intensity="1" direction="0 0 -1"/>'))
-        assert greenish(centre(scene, renderer))
+        assert greenish(centre(scene))
 
-    def test_a_glsl_1_shader_reading_only_a_lights_colour_is_given_it(self, renderer):
+    def test_a_glsl_1_shader_reading_only_a_lights_colour_is_given_it(self):
         vertex = '<![CDATA[void main() { gl_Position = ftransform(); }]]>'
         fragment = '<![CDATA[void main() { gl_FragColor = gl_LightSource[0].diffuse; }]]>'
         scene = load(document(
             composed(fragment, vertex=vertex),
             scene='<DirectionalLight color="0 1 0" intensity="1" direction="0 0 -1"/>'))
-        assert greenish(centre(scene, renderer))
+        assert greenish(centre(scene))
 
-    def test_an_unset_light_slot_is_none(self, renderer):
+    def test_an_unset_light_slot_is_none(self):
         fragment = """<![CDATA[#version 330 core
 uniform x3d_LightSourceParameters x3d_LightSource[x3d_MaxLights];
 out vec4 c;
@@ -199,9 +194,9 @@ void main() {
 ]]>"""
         scene = load(document(composed(fragment),
                               scene='<DirectionalLight direction="0 0 -1"/>'))
-        assert greenish(centre(scene, renderer))
+        assert greenish(centre(scene))
 
-    def test_the_appearance_texture_is_x3d_texture2d(self, renderer):
+    def test_the_appearance_texture_is_x3d_texture2d(self):
         fragment = """<![CDATA[#version 330 core
 uniform sampler2D x3d_Texture2D[x3d_MaxTextures];
 out vec4 c;
@@ -209,9 +204,9 @@ void main() { c = texture(x3d_Texture2D[0], vec2(0.5)); }
 ]]>"""
         scene = load(document(composed(fragment),
                               texture='<PixelTexture image="1 1 3 0x00FF00"/>'))
-        assert greenish(centre(scene, renderer, frames=3))
+        assert greenish(centre(scene, frames=3))
 
-    def test_a_texture_field_is_a_sampler(self, renderer):
+    def test_a_texture_field_is_a_sampler(self):
         fragment = """<![CDATA[#version 330 core
 uniform sampler2D picture;
 out vec4 c;
@@ -220,43 +215,42 @@ void main() { c = texture(picture, vec2(0.5)); }
         fields = ('<field name="picture" type="SFNode" accessType="inputOutput">'
                   '<PixelTexture image="1 1 3 0x00FF00"/></field>')
         scene = load(document(composed(fragment, fields=fields)))
-        assert greenish(centre(scene, renderer, frames=3))
+        assert greenish(centre(scene, frames=3))
 
-    def test_a_glsl_1_shader_is_translated(self, renderer):
+    def test_a_glsl_1_shader_is_translated(self):
         vertex = '<![CDATA[void main() { gl_Position = ftransform(); }]]>'
         fragment = '<![CDATA[void main() { gl_FragColor = gl_FrontMaterial.diffuse; }]]>'
         scene = load(document(composed(fragment, vertex=vertex),
                               material='<Material diffuseColor="0 1 0"/>'))
-        assert greenish(centre(scene, renderer))
+        assert greenish(centre(scene))
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
 class TestTheFirstThatRunsIsSelected:
-    def test_a_language_the_engine_does_not_run_is_passed_over(self, renderer):
+    def test_a_language_the_engine_does_not_run_is_passed_over(self):
         cg = ('<ComposedShader DEF="CG" language="Cg"><ShaderPart type="FRAGMENT">'
               '<![CDATA[float4 main() : COLOR { return 1; }]]></ShaderPart></ComposedShader>')
         scene = load(document(cg + composed(
             fields='<field name="colour" type="SFColor" accessType="inputOutput" value="1 0 0"/>')))
-        assert reddish(centre(scene, renderer))
+        assert reddish(centre(scene))
         assert named(scene, 'CG').isSelected is False
         assert named(scene, 'S').isSelected is True
 
-    def test_a_shader_that_does_not_compile_is_passed_over(self, renderer):
+    def test_a_shader_that_does_not_compile_is_passed_over(self):
         broken = ('<ComposedShader DEF="BROKEN" language="GLSL"><ShaderPart type="FRAGMENT">'
                   '<![CDATA[#version 330 core\nvoid main() { nonsense; }]]></ShaderPart>'
                   '</ComposedShader>')
         scene = load(document(broken + composed(
             fields='<field name="colour" type="SFColor" accessType="inputOutput" value="1 0 0"/>')))
-        assert reddish(centre(scene, renderer))
+        assert reddish(centre(scene))
         assert named(scene, 'BROKEN').isValid is False
         assert named(scene, 'BROKEN').isSelected is False
 
-    def test_with_no_shader_that_runs_the_material_is_drawn(self, renderer):
+    def test_with_no_shader_that_runs_the_material_is_drawn(self):
         empty = ('<ComposedShader DEF="EMPTY" language="GLSL">'
                  '<ShaderPart/><ShaderPart type="FRAGMENT"/></ComposedShader>')
         scene = load(document(
             empty, material='<Material diffuseColor="0 0 1" emissiveColor="0 0 1"/>'))
-        assert bluish(centre(scene, renderer))
+        assert bluish(centre(scene))
         assert named(scene, 'EMPTY').isValid is False
 
 
@@ -285,26 +279,25 @@ void main() { c = vec4(tint, 1.0); }
 ]]>"""
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
 class TestTheOtherShaders:
-    def test_a_geometry_stage_is_linked(self, renderer):
+    def test_a_geometry_stage_is_linked(self):
         shader = ('<ComposedShader DEF="S" language="GLSL">'
                   '<ShaderPart type="VERTEX">%s</ShaderPart>'
                   '<ShaderPart type="GEOMETRY">%s</ShaderPart>'
                   '<ShaderPart type="FRAGMENT">%s</ShaderPart></ComposedShader>'
                   % (VERTEX, GEOMETRY_STAGE, TINTED))
-        assert greenish(centre(load(document(shader)), renderer))
+        assert greenish(centre(load(document(shader))))
 
-    def test_a_program_shader_sets_each_programs_fields(self, renderer):
+    def test_a_program_shader_sets_each_programs_fields(self):
         shader = ('<ProgramShader DEF="S" language="GLSL"><ShaderProgram type="VERTEX">%s'
                   '</ShaderProgram><ShaderProgram type="FRAGMENT">'
                   '<field name="colour" type="SFColor" accessType="inputOutput" value="0 1 0"/>'
                   '%s</ShaderProgram></ProgramShader>' % (VERTEX, FLAT))
         scene = load(document(shader))
-        assert greenish(centre(scene, renderer))
+        assert greenish(centre(scene))
         assert named(scene, 'S').isSelected is True
 
-    def test_a_packaged_glsl_shader_holds_both_stages(self, renderer):
+    def test_a_packaged_glsl_shader_holds_both_stages(self):
         import urllib.parse
         text = ('#version 330 core\n'
                 '#ifdef X3D_VERTEX_SHADER\n'
@@ -317,16 +310,16 @@ class TestTheOtherShaders:
         shader = ('<PackagedShader DEF="S" language="GLSL" url=\'"%s"\'>'
                   '<field name="colour" type="SFColor" accessType="inputOutput" value="0 1 0"/>'
                   '</PackagedShader>' % url)
-        assert greenish(centre(load(document(shader)), renderer))
+        assert greenish(centre(load(document(shader))))
 
-    def test_a_packaged_shader_of_another_language_is_passed_over(self, renderer):
+    def test_a_packaged_shader_of_another_language_is_passed_over(self):
         shader = ('<PackagedShader DEF="FX" language="HLSL" url=\'"effect.fx"\'/>' + composed(
             fields='<field name="colour" type="SFColor" accessType="inputOutput" value="1 0 0"/>'))
         scene = load(document(shader))
-        assert reddish(centre(scene, renderer))
+        assert reddish(centre(scene))
         assert named(scene, 'FX').isSelected is False
 
-    def test_a_data_url_part_is_its_text(self, renderer):
+    def test_a_data_url_part_is_its_text(self):
         import urllib.parse
         fragment = ('#version 330 core\nout vec4 c;\n'
                     'void main() { c = vec4(0.0, 1.0, 0.0, 1.0); }\n')
@@ -334,7 +327,7 @@ class TestTheOtherShaders:
                   '<ShaderPart type="VERTEX">%s</ShaderPart>'
                   '<ShaderPart type="FRAGMENT" url=\'"data:text/plain,%s"\'/></ComposedShader>'
                   % (VERTEX, urllib.parse.quote(fragment)))
-        assert greenish(centre(load(document(shader)), renderer))
+        assert greenish(centre(load(document(shader))))
 
 
 class TestTessellation:
@@ -503,16 +496,15 @@ def _attribute_scene(geometry, attribute, vertex):
     return load(document(shader, geometry=geometry % attribute))
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
 @pytest.mark.parametrize('geometry', sorted(GEOMETRIES))
 class TestVertexAttributes:
-    def test_a_float_attribute_is_the_input_of_its_name(self, renderer, geometry):
+    def test_a_float_attribute_is_the_input_of_its_name(self, geometry):
         scene = _attribute_scene(GEOMETRIES[geometry], GREEN_HEAT, ATTRIBUTE_VERTEX)
-        assert greenish(centre(scene, renderer))
+        assert greenish(centre(scene))
 
-    def test_a_matrix_attribute_takes_a_location_a_column(self, renderer, geometry):
+    def test_a_matrix_attribute_takes_a_location_a_column(self, geometry):
         scene = _attribute_scene(GEOMETRIES[geometry], GREEN_FRAME, MATRIX_VERTEX)
-        assert greenish(centre(scene, renderer))
+        assert greenish(centre(scene))
 
 
 #: Clicks the middle of a document's frame; exits 0 where the click reached the
@@ -561,16 +553,14 @@ except BaseException as e:
 '''
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
 class TestThePassAroundTheShader:
-    def test_a_shape_drawn_by_its_shader_is_picked(self, renderer):
+    def test_a_shape_drawn_by_its_shader_is_picked(self):
         """The fragment stage writes the pass's object id beside the colour"""
         import os
         import subprocess
         import sys
         from OpenGLContext.testing.plugin import skip_if_child_had_no_context
-        environment = dict(os.environ, OPENGLCONTEXT_RENDERER=renderer,
-                           OPENGLCONTEXT_PROFILE='core', OPENGLCONTEXT_SHADOWS='0',
+        environment = dict(os.environ, OPENGLCONTEXT_PROFILE='core', OPENGLCONTEXT_SHADOWS='0',
                            OPENGLCONTEXT_DISABLE_FPS_DISPLAY='1')
         process = subprocess.run(
             [sys.executable, '-c', PICK_DRIVER, document(composed(fields=(
@@ -579,7 +569,7 @@ class TestThePassAroundTheShader:
         skip_if_child_had_no_context(process.returncode, process.stderr)
         assert process.returncode == 0, process.stderr
 
-    def test_the_next_shape_has_its_own_texture_back(self, renderer):
+    def test_the_next_shape_has_its_own_texture_back(self):
         """The shader's samplers take units the pass binds a material's maps on"""
         fragment = """<![CDATA[#version 330 core
 uniform sampler2D x3d_Texture2D[x3d_MaxTextures];
@@ -604,8 +594,7 @@ void main() {
             '<Transform translation="2.5 0 -1"><Shape><Appearance USE="LOOK"/>'
             '<Box size="1.5 1.5 1.5"/></Shape></Transform>'
             '</Scene></X3D>' % (textured, composed(fragment)))
-        with scene_context(scene, size=(96, 64),
-                           environment={'OPENGLCONTEXT_RENDERER': renderer}) as context:
+        with scene_context(scene, size=(96, 64)) as context:
             for _ in range(3):
                 image = drawn_image(context)
         left, middle, right = image[32, 29], image[32, 48], image[32, 67]
@@ -739,8 +728,7 @@ class TestTheMemosFollowTheirInputs:
         ], fresh=lambda: answer(node.buildMesh()))
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_shapes_sharing_a_shader_and_geometry_are_each_drawn_by_it(renderer):
+def test_shapes_sharing_a_shader_and_geometry_are_each_drawn_by_it():
     """Shapes the pass would draw as one instanced group are drawn by their shader"""
     shader = composed(
         fields='<field name="colour" type="SFColor" accessType="inputOutput" value="0 1 0"/>')
@@ -754,8 +742,7 @@ def test_shapes_sharing_a_shader_and_geometry_are_each_drawn_by_it(renderer):
     scene = load('<X3D profile="Full" version="4.0"><Scene><Viewpoint position="0 0 10"/>'
                  '<NavigationInfo headlight="false"/>%s</Scene></X3D>' % boxes)
     with scene_context(scene, size=(128, 64),
-                       environment={'OPENGLCONTEXT_RENDERER': renderer,
-                                    'OPENGLCONTEXT_INSTANCING': '1'}) as context:
+                       environment={'OPENGLCONTEXT_INSTANCING': '1'}) as context:
         image = drawn_image(context)
     row = image[32]
     lit = [pixel for pixel in row if pixel.max() > 100]
@@ -824,8 +811,7 @@ class TestTheCompatibilityProfile:
         assert named(scene, 'S').isSelected is False
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_shader_built_in_code_declares_its_fields(renderer):
+def test_a_shader_built_in_code_declares_its_fields():
     """What a document's <field> does, from Python"""
     from OpenGLContext.scenegraph import basenodes, x3dshaders
     from OpenGLContext.scenegraph.x3dshaders import ComposedShader, ShaderPart
@@ -838,9 +824,9 @@ def test_a_shader_built_in_code_declares_its_fields(renderer):
     shape = basenodes.Shape(geometry=basenodes.Box(size=(4, 4, 4)),
                             appearance=basenodes.Appearance(shaders=[shader]))
     scene = [basenodes.Viewpoint(position=(0, 0, 10)), shape]
-    assert reddish(centre(scene, renderer))
+    assert reddish(centre(scene))
     shader.colour = (0, 1, 0)
-    assert greenish(centre(scene, renderer))
+    assert greenish(centre(scene))
 
 
 NORMAL_SHADED = """#version 330 core
@@ -863,9 +849,8 @@ void main() {
 """
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
 @pytest.mark.parametrize('geometry', ['Box', 'Sphere', 'IndexedTriangleSet'])
-def test_a_shader_drawn_shape_mirrors(renderer, geometry):
+def test_a_shader_drawn_shape_mirrors(geometry):
     """Under a mirroring transform the shape shows its outside, lit as its mirror image"""
     from OpenGLContext.loaders.x3d import prototypes
     from OpenGLContext.scenegraph import basenodes
@@ -881,19 +866,17 @@ def test_a_shader_drawn_shape_mirrors(renderer, geometry):
     shader = ComposedShader(language='GLSL', parts=[
         ShaderPart(type='VERTEX', sourceCode=NORMAL_VERTEX),
         ShaderPart(type='FRAGMENT', sourceCode=NORMAL_SHADED)])
-    check_mirrored_render(made, appearance=basenodes.Appearance(shaders=[shader]),
-                          environment={'OPENGLCONTEXT_RENDERER': renderer})
+    check_mirrored_render(made, appearance=basenodes.Appearance(shaders=[shader]))
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
 @pytest.mark.parametrize('geometry', ['IndexedFaceSet', 'IndexedTriangleSet'])
-def test_a_short_attribute_does_not_move_the_others(renderer, geometry):
+def test_a_short_attribute_does_not_move_the_others(geometry):
     """One with fewer values than coordinates reads zero past them; the next is where it was"""
     short = '<FloatVertexAttribute name="cold" numComponents="4" value="1 1 1 1"/>'
     vertex = ATTRIBUTE_VERTEX.replace('in vec3 heat;', 'in vec4 cold;\nin vec3 heat;').replace(
         'tint = heat;', 'tint = heat + cold.xyz * 0.0;')
     scene = _attribute_scene(GEOMETRIES[geometry], short + GREEN_HEAT, vertex)
-    assert greenish(centre(scene, renderer))
+    assert greenish(centre(scene))
 
 
 class TestAPartsLoadState:
@@ -947,21 +930,20 @@ void main() {
 ]]>"""
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
 class TestTheSceneIsOffered:
     """The fog and clip planes, as X_ITE offers them, for the shader to apply
     (19775-1, I.3.2: fog is not applied to a fragment shader's colour)"""
 
-    def test_the_bound_fog_is_offered_as_x3d_fog(self, renderer):
+    def test_the_bound_fog_is_offered_as_x3d_fog(self):
         scene = load(document(composed(FOG_FRAGMENT),
                               scene='<Fog color="0 1 0" fogType="LINEAR" visibilityRange="100"/>'))
-        assert greenish(centre(scene, renderer))
+        assert greenish(centre(scene))
 
-    def test_no_fog_is_type_none(self, renderer):
+    def test_no_fog_is_type_none(self):
         scene = load(document(composed(FOG_FRAGMENT)))
-        assert bluish(centre(scene, renderer))
+        assert bluish(centre(scene))
 
-    def test_a_clip_plane_is_offered_in_eye_space(self, renderer):
+    def test_a_clip_plane_is_offered_in_eye_space(self):
         fragment = """<![CDATA[#version 330 core
 uniform vec4 x3d_ClipPlane[x3d_MaxClipPlanes];
 out vec4 c;
@@ -980,4 +962,4 @@ void main() {
         scene = load(body)
         # The plane cuts nothing of a shape drawn by its own program, so the
         # middle is drawn
-        assert greenish(centre(scene, renderer))
+        assert greenish(centre(scene))

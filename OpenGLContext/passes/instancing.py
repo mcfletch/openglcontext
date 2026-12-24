@@ -1123,10 +1123,15 @@ def build_instance_groups(
         members = [records[i] for i in indices]
         # The threshold is about the draws, not the nodes: one node holding a
         # placement set is already a batch worth making.
-        if sum(instance_counts(members)) < min_instances:
+        shape = shapes[indices[0]]
+        # A line set says for itself when the instanced line program cannot
+        # draw it.  It is asked here so that its draws keep the place in the
+        # frame a batch too small to make one has.
+        singly = getattr(shape.geometry, 'drawnSingly', None)
+        if (sum(instance_counts(members)) < min_instances
+                or (singly is not None and singly(getattr(shape, 'appearance', None)))):
             singles.extend(indices)
             continue
-        shape = shapes[indices[0]]
         made.append((InstanceGroup(
             key=k,
             geometry=shape.geometry,

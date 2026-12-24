@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import shaderpass
-from OpenGLContext.passes.shaderpass import VRML97ShaderProgram
+from OpenGLContext.passes.shaderpass import SceneShaderProgram
 
 
 PROG = 7
@@ -33,7 +33,7 @@ def rec(monkeypatch):
 
 
 def _program():
-    p = VRML97ShaderProgram.__new__(VRML97ShaderProgram)
+    p = SceneShaderProgram.__new__(SceneShaderProgram)
     p._uniform_value_cache = {}  # noqa: SLF001 a program made with __new__ is given its caches and location lookup
     p._location_cache = {}  # noqa: SLF001 a program made with __new__ is given its caches and location lookup
     p.program = PROG

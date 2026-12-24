@@ -61,7 +61,7 @@ from OpenGLContext.scenegraph.physicalmaterial import (
 
 if TYPE_CHECKING:
     from OpenGLContext.passes.renderstats import RenderStats
-    from OpenGLContext.passes.shaderpass import VRML97ShaderProgram
+    from OpenGLContext.passes.shaderpass import SceneShaderProgram
 
 __all__ = [
     'CUTOUT_MINIMUM', 'DepthPrepassMixin', 'PREPASS_ARMS', 'PREPASS_MINIMUM', 'cutout_shape', 'depth_geometry', 'writes_cutout_surface',
@@ -186,7 +186,7 @@ class DepthPrepassMixin:
 
     if TYPE_CHECKING:
         pipeline: Any
-        shader_program: Optional[VRML97ShaderProgram]
+        shader_program: Optional[SceneShaderProgram]
         projection: Any
         matrix: Any
         stats: RenderStats

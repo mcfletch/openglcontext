@@ -343,9 +343,8 @@ Choosing the renderer
    * - ``OPENGLCONTEXT_RENDERER``
      - ``pbr``, ``vrml97``
      - ``pbr``
-     - ``pbr`` selects the metallic/roughness renderer and ``vrml97`` the
-       renderer with the legacy VRML97 lighting model. A context class may set
-       ``renderer`` for itself instead. See :doc:`PBR <pbr>`.
+     - PBR is the only core-profile renderer. ``vrml97`` is accepted, logs a
+       warning and draws with PBR; see :ref:`pbr-vrml97-requests`.
    * - ``OPENGLCONTEXT_LIGHTING``
      - ``auto``, ``x3d``, ``engine``
      - ``auto``

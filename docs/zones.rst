@@ -463,12 +463,11 @@ Limits
   the other two scales. An uneven zone is best authored as a box.
 - A zone's lights are decided per object, and its environment per fragment.
 - A zone's environment applies to what the PBR program draws, which is the one
-  program that reads the environment probe. The VRML97 programs read no probe,
+  program that reads the environment probe. The vertex-colour program reads no probe,
   and the splat terrain, vegetation and water shaders light with a sun and a
   hemispheric ambient of their own; a zone's environment does not change them.
-- A zone's lights apply to the PBR program and to the VRML97 lighting programs
-  (material and per-vertex colour), in the PBR pass and the flat core pass
-  alike. The terrain, vegetation and water shaders read no punctual lights, so
+- A zone's lights apply to the PBR program and to the vertex-colour
+  program. The terrain, vegetation and water shaders read no punctual lights, so
   a ``ZoneLights`` changes nothing they draw, and neither does the
   compatibility-profile pass, whose fixed-function lights are switched per
   draw only by their scope and radius.

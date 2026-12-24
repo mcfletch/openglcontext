@@ -1,4 +1,4 @@
-"""Shapes in the VRML97 pass: per-vertex colours, and instanced groups' textures.
+"""Shapes of an X3D document: per-vertex colours, and instanced groups' textures.
 
 X3D (19775-1, 17.2.2.4): a Color node's colours replace the Material's
 diffuseColor. ElevationGrid and X3D's triangle sets draw as meshes through the
@@ -20,7 +20,7 @@ BOX = (b"<Transform translation='6 0 6'><Shape><Appearance><Material diffuseColo
 def drawn(document, size=(32, 32)):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(Loader.loads(document, 'a.x3d'), size=size, renderer='vrml97') as context:
+    with scene_context(Loader.loads(document, 'a.x3d'), size=size) as context:
         drawn_image(context)
         return drawn_image(context).astype(int)
 

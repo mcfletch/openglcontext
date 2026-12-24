@@ -62,10 +62,9 @@ def test_a_text_shape_is_blended():
     assert getattr(shape.geometry, 'softEdges', False)
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_both_renderers_draw_it(gl_context, renderer):
+def test_both_renderers_draw_it(gl_context):
     scene = [basenodes.Viewpoint(position=(0, 0, 6)), text_shape(['Hello'])]
-    with scene_context(scene, size=(160, 80), renderer=renderer) as context:
+    with scene_context(scene, size=(160, 80)) as context:
         drawn_image(context)
         image = drawn_image(context).astype(int)
     assert np.count_nonzero(image[:, :, 0] > 200) > 50

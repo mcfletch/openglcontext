@@ -1,8 +1,8 @@
-"""Regression: VRML97 shader lighting is two-sided for solid=FALSE (needs GL).
+"""Regression: shader lighting is two-sided for solid=FALSE (needs GL).
 
 The fixed-function path gave solid=FALSE geometry automatic two-sided lighting
 (GL_LIGHT_MODEL_TWO_SIDE). The core-profile shaders dropped it: neither
-vrml97_lighting.frag nor vrml97_vertex_color.frag flipped the normal on back
+the lit shader nor vertex_color.frag flipped the normal on back
 faces, so the reverse side of double-sided geometry rendered dark. The fix adds
 ``if (!gl_FrontFacing) normal = -normal;`` to both.
 

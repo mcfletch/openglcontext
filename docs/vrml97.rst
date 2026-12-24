@@ -195,10 +195,10 @@ specification:
 
 VRML97 scenes render through the same :doc:`rendering passes <renderpasses>`
 as the rest of OpenGLContext: the fixed-function pipeline in the
-compatibility profile, and GLSL shaders implementing the VRML97 lighting
-model in the core profile. Under the :doc:`PBR renderer <pbr>`, VRML97
-``Material`` nodes are converted to metallic/roughness materials, so a VRML97
-scene is lit by the same pipeline as glTF content.
+compatibility profile, and the :doc:`PBR renderer <pbr>` in the core profile.
+A loaded world is lit by X3D's rules, so its ``Material`` nodes are drawn by
+the Phong equation; a ``Material`` built in code is converted to
+metallic/roughness factors and lit as glTF content is.
 
 Loading VRML97 files
 --------------------

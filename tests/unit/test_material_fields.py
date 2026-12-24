@@ -1,6 +1,6 @@
-"""Shared VRML97 material field read.
+"""Reading a VRML97 Material's fields.
 
-The legacy glMaterial path, the VRML97 shader path and the PBR up-conversion now
+The legacy glMaterial path, the PBR pass's Phong path and its up-conversion
 read the raw factors through one helper, so they agree on the numbers before
 each applies its own lighting-model derivation.
 """

@@ -1,7 +1,6 @@
-"""Stage 5 end-to-end: instancing through the VRML97 lit shader (GL, core profile).
+"""Stage 5 end-to-end: instancing shapes that share a Material (GL, core profile).
 
-Runs the DEFAULT core renderer (not the PBR pass), so geometry draws through the
-VRML97 lighting program. N shapes share one mesh + one VRML97 Material and are
+Runs the core profile's renderer. N shapes share one mesh + one VRML97 Material and are
 placed left-to-right; the pass must collapse them into one instanced draw where
 each instance uses its own model matrix and keeps a distinct pick id. Reads the
 MRT id attachment directly and checks N distinct ids at increasing x. Skips when
@@ -20,7 +19,7 @@ import os, sys
 os.environ['OPENGLCONTEXT_PROFILE'] = 'core'
 os.environ['OPENGLCONTEXT_API'] = 'gl'
 os.environ['OPENGLCONTEXT_BACKEND'] = 'glfw'
-os.environ.pop('OPENGLCONTEXT_RENDERER', None)   # default VRML97 core pass, not PBR
+os.environ.pop('OPENGLCONTEXT_RENDERER', None)   # the default renderer
 os.environ['OPENGLCONTEXT_DISABLE_FPS_DISPLAY'] = '1'
 os.environ['OPENGLCONTEXT_SHADOWS'] = '0'
 os.environ['OPENGLCONTEXT_INSTANCE_MIN'] = '3'
@@ -68,7 +67,7 @@ try:
     quad = PBRMesh(
         positions=[(-.35, -.35, 0), (.35, -.35, 0), (.35, .35, 0), (-.35, .35, 0)],
         normals=[(0, 0, 1)] * 4, indices=[0, 1, 2, 0, 2, 3])
-    material = basenodes.Material(diffuseColor=(0, 1, 1))   # VRML97 material
+    material = basenodes.Material(diffuseColor=(0, 1, 1))   # a VRML97 Material
     xs = [-3.0, -1.5, 0.0, 1.5, 3.0]
 
     def inst(x):
@@ -113,12 +112,12 @@ except BaseException as e:
 '''
 
 
-def test_stage5_vrml97_shader_instancing():
+def test_shapes_sharing_a_material_instance_with_their_own_ids():
     proc = subprocess.run([sys.executable, '-c', DRIVER],
                           capture_output=True, text=True, timeout=120,
                           env=dict(os.environ))
     skip_if_child_had_no_context(proc.returncode, proc.stderr)
     assert proc.returncode == 0, (
-        'Stage 5 VRML97 instancing failed (expected one instanced draw of 5 shapes '
+        'instancing failed (expected one instanced draw of 5 shapes '
         'with 5 distinct, left-to-right object ids)\nstdout:\n%s\nstderr:\n%s'
         % (proc.stdout, proc.stderr))

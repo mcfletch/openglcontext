@@ -20,7 +20,7 @@ from OpenGLContext.scenegraph.geometryarrays import (
     program_inputs, report_missing_inputs,
 )
 from OpenGLContext.passes.pbrpass import PBRShaderProgram
-from OpenGLContext.passes.shaderpass import ShaderAppearanceProgram, VRML97ShaderProgram
+from OpenGLContext.passes.shaderpass import ShaderAppearanceProgram, SceneShaderProgram
 from OpenGLContext.scenegraph.pbrmesh import _MeshGPU
 
 FRAGMENT = """#version 330 core
@@ -98,8 +98,8 @@ class TestWhatTheEnginesShadersRequire:
         assert required_inputs('shadow_depth.vert') == frozenset(['aPosition'])
 
     def test_a_program_that_exists_for_the_colours_needs_them(self):
-        for name in ('vrml97_point.vert', 'vrml97_line.vert',
-                     'vrml97_vertex_color.vert'):
+        for name in ('point.vert', 'line.vert',
+                     'vertex_color.vert'):
             assert 'aColor' in required_inputs(name), name
 
     def test_every_program_a_pass_binds_says_what_it_needs(self):
@@ -107,7 +107,7 @@ class TestWhatTheEnginesShadersRequire:
 
         unmarked = []
         for name in sorted(set(PBRShaderProgram.VERTEX_SOURCES.values())
-                           | set(VRML97ShaderProgram.VERTEX_SOURCES.values())):
+                           | set(SceneShaderProgram.VERTEX_SOURCES.values())):
             for attribute, marker in input_markers(
                     preprocess_shader(name)).items():
                 if attribute in vertexsemantics.BY_ATTRIBUTE and not marker:
@@ -136,8 +136,8 @@ class TestTheProgramAnswersForWhatIsBound:
     def test_a_program_from_somewhere_else_is_owed_nothing(self):
         """Only the shaders the engine compiled are ones it can speak for."""
 
-        shader_program = VRML97ShaderProgram()
-        assert shader_program.compile(), 'the VRML97 programs did not compile'
+        shader_program = PBRShaderProgram()
+        assert shader_program.compile(), 'the PBR programs did not compile'
         assert shader_program.required_inputs(program_reading('aPosition')) == (
             frozenset())
 

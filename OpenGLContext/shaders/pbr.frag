@@ -11,7 +11,7 @@
 
 // Physically-based (metallic/roughness) fragment shader, glTF 2.0 aligned.
 // Cook-Torrance BRDF over the shared OpenGLContext light uniforms, with the same
-// shadow-mapping subsystem as the VRML97 shader.
+// shadow-mapping subsystem as vertex_color.frag.
 //
 // This is a single "uber" shader: clearcoat / sheen / transmission are selected
 // by uniform-valued branches (coherent across a draw, so cheap on desktop GPUs),
@@ -705,7 +705,8 @@ uniform mat4 eyeToWorld;
 // A 2D texture a draw reads through a sampler its material leaves free
 // (pbrpass.draw_slots): 0 the base colour map's, 1 to 3 extension maps',
 // 4 the lightmap's, 5 the metallic/roughness map's, 6 the split-sum table's,
-// pointed at another unit for a Phong draw, which reads no table.
+// pointed at another unit for a Phong draw, which reads no table, and 7 to 9
+// the normal, occlusion and emissive maps'.
 vec4 slotTexture(int slot, vec2 uv) {
     if (slot == 0) return texture(baseColorTexture, uv);
 #if PBR_EXT_TEXTURES
@@ -716,6 +717,9 @@ vec4 slotTexture(int slot, vec2 uv) {
     if (slot == 4) return texture(lightmapTexture, uv);
     if (slot == 5) return texture(metallicRoughnessTexture, uv);
     if (slot == 6) return texture(brdfLUT, uv);
+    if (slot == 7) return texture(normalTexture, uv);
+    if (slot == 8) return texture(occlusionTexture, uv);
+    if (slot == 9) return texture(emissiveTexture, uv);
     return vec4(1.0);
 }
 // A texture layer's 2D texture (_layers_inc.glsl), on the sampler of its slot
@@ -848,8 +852,8 @@ uint effectiveObjectId() {
     return instancingEnabled ? vObjectId : objectId;
 }
 
-// Shadow-map uniforms, samplers and sampling functions, shared verbatim with the
-// VRML97 shader (spot/CSM packed into one depth array; point into a cube-array or
+// Shadow-map uniforms, samplers and sampling functions, shared with
+// vertex_color.frag (spot/CSM packed into one depth array; point into a cube-array or
 // per-slot cubes). Needs the enums (above), the vPosition/vNormal varyings and
 // eyeToWorld, all declared before this point.
 #include "_shadow_inc.glsl"

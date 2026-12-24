@@ -247,16 +247,6 @@ class TestEnvironmentIsReadOnceAndOnlyOnce:
         monkeypatch.setenv('OPENGLCONTEXT_TEST_NUMBER', '9')
         assert renderoptions.env_number_once('OPENGLCONTEXT_TEST_NUMBER', 1) == 4
 
-    def test_instancing_does_not_re_read_the_environment_each_frame(
-            self, monkeypatch):
-        """The property said one thing and the helper beside it did another."""
-        renderoptions.reset_env_cache()
-        monkeypatch.setenv('OPENGLCONTEXT_INSTANCING', '1')
-        flat = flatcore.FlatPass.__new__(flatcore.FlatPass)
-        assert flat.instancing_enabled
-        monkeypatch.setenv('OPENGLCONTEXT_INSTANCING', '0')
-        assert flat.instancing_enabled, "re-read the environment mid-session"
-
     def test_the_pbr_pass_does_not_re_read_the_instancing_variable_each_frame(self, monkeypatch):
         from OpenGLContext.passes import pbrpass
         renderoptions.reset_env_cache()

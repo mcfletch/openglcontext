@@ -84,7 +84,6 @@ def panels():
 
 class TestContext(BaseContext):
     """Six VRML97 extrusions, three across and two down."""
-    supportedAPIs = ('gl', 'gles')   # Vulkan lights these darker than GL
 
     def OnInit(self):
         children = []
@@ -120,6 +119,9 @@ class TestContext(BaseContext):
 
 
 if __name__ == '__main__':
+    # X3D's lighting rules, with the colour values drawn as given
     TestContext.ContextMainLoop(definition={
-        'renderer': 'vrml97',
+        'lighting': 'x3d',
+        'toneMapping': 'none',
+        'headlight': 'off',
     })

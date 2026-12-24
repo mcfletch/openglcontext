@@ -1,4 +1,4 @@
-// The grid of a view (multiview/grid.py): lines in world coordinates with a colour at each end, as vrml97_line.vert and vrml97_line.frag draw
+// The grid of a view (multiview/grid.py): lines in world coordinates with a colour at each end, as line.vert and line.frag draw
 // them.  The colour is fogged by its distance from the eye, then displayed as a document's colours are (the exposure and the tone curve),
 // as `displayedX3D(x3dFogged(...))` does.
 

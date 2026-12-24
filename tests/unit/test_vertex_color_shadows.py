@@ -3,8 +3,7 @@ and samples shadows.
 
 Two guarantees:
 
-1. Source structure -- ``vrml97_lighting.frag``, ``vrml97_vertex_color.frag``
-   and ``pbr.frag`` take X3D's Phong terms and the light loop from
+1. Source structure -- ``vertex_color.frag`` and ``pbr.frag`` take X3D's Phong terms and the light loop from
    ``_phong_inc.glsl``, and the vertex-colour shader includes the shadow
    machinery.
 
@@ -38,7 +37,7 @@ def test_the_phong_terms_are_written_once():
     assert 'vec3 phongLights(' in phong and 'shadows[slot]' in phong
 
 
-@pytest.mark.parametrize('name', ['vrml97_lighting.frag', 'vrml97_vertex_color.frag', 'pbr.frag'])
+@pytest.mark.parametrize('name', ['vertex_color.frag', 'pbr.frag'])
 def test_every_phong_shader_sums_the_lights_through_the_include(name):
     src = _read(name)
     assert '#include "_phong_inc.glsl"' in src, name
@@ -49,7 +48,7 @@ def test_every_phong_shader_sums_the_lights_through_the_include(name):
 
 
 def test_vertex_color_shader_samples_shadows():
-    src = _read('vrml97_vertex_color.frag')
+    src = _read('vertex_color.frag')
     # The shadow machinery (enums, samplers, resolveShadows) is wired in.
     assert '#include "_lights_inc.glsl"' in src
     assert '#include "_shadow_inc.glsl"' in src

@@ -15,19 +15,19 @@ from OpenGLContext.move.followcam import look_at_orientation
 from OpenGLContext.move.viewplatform import ViewPlatform
 from OpenGLContext.multiview.views import View
 from OpenGLContext.passes.pbrpass import PBRShaderProgram
-from OpenGLContext.passes.shaderpass import VRML97ShaderProgram
+from OpenGLContext.passes.shaderpass import SceneShaderProgram
 
 
 PBR_VERTEX = shadersource.preprocess_shader('pbr.vert', ['#define PBR_SKINNING 1'])
-LIT_VERTEX = shadersource.preprocess_shader('vrml97_lighting.vert')
+LIT_VERTEX = shadersource.preprocess_shader('pbr.vert')
 
 
 class TestWhatTheVertexStageHandsOn:
     def test_every_output_is_found_with_its_type(self):
         found = {v.name: v for v in shadersource.vertex_outputs(LIT_VERTEX)}
-        assert set(found) == {'vNormal', 'vPosition', 'vTexCoord', 'vColor', 'vObjectId',
-                              'vTexCoord1', 'vLocalPosition', 'vLocalNormal', 'vLocalEye',
-                              'vTexCoord3D'}
+        assert {'vNormal', 'vPosition', 'vTexCoord', 'vColor', 'vObjectId',
+                'vTexCoord1', 'vLocalPosition', 'vLocalNormal', 'vLocalEye',
+                'vTexCoord3D'} <= set(found)
         assert found['vLocalEye'].flat
         assert found['vNormal'].type == 'vec3'
         assert found['vObjectId'].flat and not found['vNormal'].flat
@@ -97,7 +97,7 @@ class TestWhatTheVertexStageHandsOn:
     def test_each_output_is_renamed_for_the_geometry_stage_to_read(self):
         defines = shadersource.geometry_input_defines(LIT_VERTEX)
         assert '#define vNormal gs_vNormal' in defines
-        assert len(defines) == 10
+        assert len(defines) == len(shadersource.vertex_outputs(LIT_VERTEX, shadersource.SHARED_DRAW_DEFINES))
 
 
 class TestTheVertexRouting:
@@ -232,7 +232,7 @@ class TestOnTheDriver:
 
     @pytest.mark.usefixtures('programs')
     def test_the_lit_programs_link_with_the_geometry_stage(self):
-        shader = VRML97ShaderProgram()
+        shader = PBRShaderProgram()
         assert shader.compile()
         assert shader.select_program_set(4)
         assert shader.program and shader.vertex_color_program
@@ -264,7 +264,7 @@ class TestOnTheDriver:
     def test_a_set_compiled_for_more_views_serves_fewer(self):
         """Sets are compiled for a power of two of views, so a frame whose count
         of views changes compiles a set only when it passes the next one."""
-        shader = VRML97ShaderProgram()
+        shader = PBRShaderProgram()
         assert shader.compile()
         compiled = []
         build = shader._compile_program_set  # noqa: SLF001 wraps the program-set build to count how often it runs
@@ -283,7 +283,7 @@ class TestOnTheDriver:
 
     @pytest.mark.usefixtures('programs')
     def test_the_table_layout_is_the_drivers(self):
-        shader = VRML97ShaderProgram()
+        shader = PBRShaderProgram()
         assert shader.compile() and shader.select_program_set(3)
         assert shader.program_set == 4
         offsets = multiview.driver_view_offsets(shader.program)

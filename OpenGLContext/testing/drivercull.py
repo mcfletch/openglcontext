@@ -21,7 +21,7 @@ draws a frame or two meets the fault only when the variant is ready that
 soon, which beside the rest of a suite is a few runs in every 1,000.
 
 :func:`_probe` draws the Cone from inside in a second window while the first
-is open, through the engine's VRML97 pass. On the affected stack that draw
+is open, through the engine's render pass. On the affected stack that draw
 shows the fault on every run. Run in a child process before the session's
 first window, it answers whether this machine is affected, so the switch
 goes on only where the defect is, and a driver that culls correctly is run
@@ -195,9 +195,9 @@ def second_window_green(frames: int = FRAMES) -> tuple[int, str]:
     """
     from OpenGLContext.render.capabilities import RenderCapabilities  # noqa: PLC0415 imported for the child alone
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 opens windows
-    with scene_context(solid_cone_scene(), renderer='vrml97') as first:
+    with scene_context(solid_cone_scene(), api='gl') as first:
         drawn_image(first)
-        with scene_context(solid_cone_scene(), renderer='vrml97') as second:
+        with scene_context(solid_cone_scene(), api='gl') as second:
             green = 0
             for _frame in range(frames):
                 green = int(drawn_image(second)[48, 48, 1])

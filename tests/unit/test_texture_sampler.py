@@ -48,12 +48,11 @@ def test_a_pixel_texture_answers_its_size():
     assert basenodes.PixelTexture().imageSize() is None
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_a_documents_pixel_texture_is_drawn_crisp(gl_context, renderer):
+def test_a_documents_pixel_texture_is_drawn_crisp(gl_context):
     """Magnified, a 2x2 checker is four flat squares: nothing between black and white"""
     scene, texture = document_texture(
         '<UnlitMaterial emissiveColor="1 1 1"/><PixelTexture image="%s"/>' % CHECKER)
-    with scene_context(scene, size=(64, 64), renderer=renderer) as context:
+    with scene_context(scene, size=(64, 64)) as context:
         drawn_image(context)
         image = drawn_image(context).astype(int)[16:48, 16:48, 0]
     bright = image.max()

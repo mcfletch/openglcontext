@@ -88,7 +88,6 @@ def marker(colour, geometry):
 
 class TestContext(BaseContext):
     """Three emitters, one listener, and a camera you can walk with."""
-    supportedAPIs = ('gl', 'gles')   # Vulkan shades these differently from GL
 
     initialPosition = (0, 1.6, 6)
 
@@ -219,6 +218,8 @@ class TestContext(BaseContext):
 
 
 if __name__ == "__main__":
+    # X3D's lighting rules, with the colour values drawn as given
     TestContext.ContextMainLoop(definition={
-        'renderer':'vrml97',
+        'lighting': 'x3d',
+        'toneMapping': 'none',
     })

@@ -14,7 +14,7 @@ from unittest import mock
 from OpenGLContext.passes import shaderpass
 from OpenGLContext.passes.shaderpass import (
     configure_light_from_node, configure_material_from_node, get_shader_program, normal_matrix,
-    SHADER_DIR, ShaderRenderMode, texture_transform_matrix, VRML97ShaderProgram,
+    SHADER_DIR, ShaderRenderMode, texture_transform_matrix, SceneShaderProgram,
 )
 from OpenGLContext.scenegraph import shadergeometry
 from OpenGLContext.scenegraph.shadergeometry import get_or_build_vao, VBO_STRIDE, VertexFormat
@@ -33,7 +33,7 @@ class TestShaderPassModule(unittest.TestCase):
 
     def test_import_classes(self) -> None:
         """Key classes should be importable"""
-        self.assertIsNotNone(VRML97ShaderProgram)
+        self.assertIsNotNone(SceneShaderProgram)
         self.assertIsNotNone(ShaderRenderMode)
         self.assertIsNotNone(get_shader_program)
 
@@ -50,10 +50,10 @@ class TestShaderPassModule(unittest.TestCase):
         """Required shader files should exist"""
 
         expected_files = [
-            'vrml97_lighting.vert',
-            'vrml97_lighting.frag',
-            'vrml97_unlit.vert',
-            'vrml97_unlit.frag',
+            'pbr.vert',
+            'pbr.frag',
+            'unlit.vert',
+            'unlit.frag',
         ]
 
         for filename in expected_files:
@@ -64,13 +64,13 @@ class TestShaderPassModule(unittest.TestCase):
             )
 
 
-class TestVRML97ShaderProgramNoGL(unittest.TestCase):
-    """Test VRML97ShaderProgram without GL context"""
+class TestSceneShaderProgramNoGL(unittest.TestCase):
+    """Test SceneShaderProgram without GL context"""
 
     def test_init(self) -> None:
         """Constructor should initialize attributes"""
 
-        program = VRML97ShaderProgram()
+        program = SceneShaderProgram()
         self.assertIsNone(program.program)
         self.assertIsNone(program.unlit_program)
         self.assertFalse(program._compiled)  # noqa: SLF001 a program made with __new__, or a private helper under test
@@ -101,7 +101,7 @@ class TestShaderRenderMode(unittest.TestCase):
             some_attr = "test"
 
         mock_mode = MockMode()
-        shader_program = VRML97ShaderProgram()
+        shader_program = SceneShaderProgram()
 
         render_mode = ShaderRenderMode(mock_mode, shader_program)
 
@@ -117,7 +117,7 @@ class TestShaderRenderMode(unittest.TestCase):
                 return "method_result"
 
         mock_mode = MockMode()
-        shader_program = VRML97ShaderProgram()
+        shader_program = SceneShaderProgram()
 
         render_mode = ShaderRenderMode(mock_mode, shader_program)
 
@@ -195,7 +195,7 @@ class TestSetUniformCollapse(unittest.TestCase):
     and delegate to one shared _set_uniform(name, value, program, upload) body."""
 
     def _prog(self):
-        sp = VRML97ShaderProgram.__new__(VRML97ShaderProgram)
+        sp = SceneShaderProgram.__new__(SceneShaderProgram)
         sp._uniform_value_cache = {}  # noqa: SLF001 a program made with __new__, or a private helper under test
         sp.program = 1
         calls = []
@@ -232,7 +232,7 @@ class TestSetUniformCollapse(unittest.TestCase):
         self.assertEqual(program, 7)
 
     def test_shared_body_skips_unchanged_and_uploads_changed(self) -> None:
-        sp = VRML97ShaderProgram.__new__(VRML97ShaderProgram)
+        sp = SceneShaderProgram.__new__(SceneShaderProgram)
         sp.program = 1
         sp._uniform_value_cache = {}  # noqa: SLF001 a program made with __new__, or a private helper under test
         sp._get_location = lambda _name, _program: 5  # noqa: SLF001 a program made with __new__, or a private helper under test
@@ -245,7 +245,7 @@ class TestSetUniformCollapse(unittest.TestCase):
         self.assertEqual(uploaded, [(5, 3), (5, 4)])
 
     def test_shared_body_skips_when_location_absent(self) -> None:
-        sp = VRML97ShaderProgram.__new__(VRML97ShaderProgram)
+        sp = SceneShaderProgram.__new__(SceneShaderProgram)
         sp.program = 1
         sp._uniform_value_cache = {}  # noqa: SLF001 a program made with __new__, or a private helper under test
         sp._get_location = lambda _name, _program: -1  # noqa: SLF001 a program made with __new__, or a private helper under test
@@ -348,11 +348,11 @@ class TestNormalMatrix(unittest.TestCase):
 
 
 class TestDepthProgram(unittest.TestCase):
-    """The VRML97 program uses a real position-only depth program in
+    """The scene program uses a real position-only depth program in
     the shadow pass instead of falling back to the full lit+shadow shader."""
 
     def _program(self, depth):
-        p = shaderpass.VRML97ShaderProgram.__new__(shaderpass.VRML97ShaderProgram)
+        p = shaderpass.SceneShaderProgram.__new__(shaderpass.SceneShaderProgram)
         p._compiled = True  # noqa: SLF001 a program made with __new__, or a private helper under test
         p._ok = True  # simulate a fully-linked program  # noqa: SLF001 a program made with __new__, or a private helper under test
         p.program = 10
@@ -374,8 +374,9 @@ class TestDepthProgram(unittest.TestCase):
         self.assertEqual(result, 10)
 
     def test_compile_source_compiles_shadow_depth(self):
-        # lock that the base VRML97 compile path builds the depth program
-        src = inspect.getsource(VRML97ShaderProgram.compile)
+        # lock that the compile path builds the depth program
+        from OpenGLContext.passes.pbrpass import PBRShaderProgram
+        src = inspect.getsource(PBRShaderProgram.compile)
         self.assertIn('shadow_depth.vert', src)
         self.assertIn('self.depth_program', src)
 

@@ -29,11 +29,7 @@ from tests.unit.glrender import base_env
 
 @pytest.fixture(autouse=True)
 def shader_paths(monkeypatch):
-    """The VRML97 flat pass, which is what ``ImageTexture`` renders through.
-
-    The PBR renderer binds its own material textures and never reaches
-    ``_Texture.render``, so the path under test here is the flat core one.
-    """
+    """The core profile with the renderer a program gets by default."""
     base_env(monkeypatch)
     monkeypatch.delenv('OPENGLCONTEXT_RENDERER', raising=False)
 

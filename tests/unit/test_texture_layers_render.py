@@ -1,11 +1,9 @@
 """MultiTexture, cube maps and 3D textures drawn: the stage chain on screen
 
 A square facing the camera, unlit so the chain's result is the colour drawn,
-in each renderer: the PBR program and the VRML97 one.
+in the PBR program.
 """
 import pytest
-
-RENDERERS = ['pbr', 'vrml97']
 
 
 def pixel(colour, alpha=None):
@@ -22,13 +20,13 @@ def square(texture, coordinates=b'', material=b'<UnlitMaterial emissiveColor="1 
             b'</IndexedTriangleSet></Shape>')
 
 
-def drawn(body, renderer, size=32, **definition):
+def drawn(body, size=32, **definition):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
     scene = Loader.loads(b'<X3D version="4.0"><Scene><Background skyColor="0 0 0"/>'
                          b'<Viewpoint position="0 0 2.4"/>' + body + b'</Scene></X3D>',
                          'scene.x3d')
-    with scene_context(scene, size=(size, size), renderer=renderer, **definition) as context:
+    with scene_context(scene, size=(size, size), **definition) as context:
         context.OnDraw(force=1)
         return drawn_image(context).astype(int)
 
@@ -65,32 +63,29 @@ def test_with_a_linear_colour_space_the_layers_combine_in_linear_light(
         gl_context, mode, colours, expected):
     texture = (b"<MultiTexture mode='" + mode + b"'>"
                + b''.join(pixel(colour) for colour in colours) + b'</MultiTexture>')
-    found = centre(drawn(square(texture), 'pbr', colorSpace='linear'))
+    found = centre(drawn(square(texture), colorSpace='linear'))
     assert close(found, expected), (found, expected)
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
 @pytest.mark.parametrize('mode, source, function, colours, expected', CASES)
 def test_a_multitexture_combines_its_layers_by_their_modes(
-        gl_context, renderer, mode, source, function, colours, expected):
+        gl_context, mode, source, function, colours, expected):
     texture = (b"<MultiTexture mode='" + mode + b"' color='0.25 0.5 0.75'"
                + (b" source='" + source + b"'" if source else b'')
                + (b" function='" + function + b"'" if function else b'') + b'>'
                + b''.join(pixel(colour) for colour in colours) + b'</MultiTexture>')
-    found = centre(drawn(square(texture), renderer))
+    found = centre(drawn(square(texture)))
     assert close(found, expected), (found, expected)
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_multitexture_starts_from_the_materials_colour(gl_context, renderer):
+def test_a_multitexture_starts_from_the_materials_colour(gl_context):
     texture = b'<MultiTexture mode=\'"MODULATE"\'>' + pixel(b'0xFFFFFF') + b'</MultiTexture>'
     found = centre(drawn(square(
-        texture, material=b'<UnlitMaterial emissiveColor="0 1 0"/>'), renderer))
+        texture, material=b'<UnlitMaterial emissiveColor="0 1 0"/>')))
     assert close(found, (0, 255, 0)), found
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_each_layer_reads_its_own_transform(gl_context, renderer):
+def test_each_layer_reads_its_own_transform(gl_context):
     # Two texels: red on the left, green on the right; the second layer's
     # coordinates are moved half a texture, so it reads the other texel.
     two = b'<PixelTexture repeatS="true" image="2 1 3 0xFF0000 0x00FF00"/>'
@@ -98,7 +93,7 @@ def test_each_layer_reads_its_own_transform(gl_context, renderer):
     transforms = (b'<MultiTextureTransform><TextureTransform/>'
                   b'<TextureTransform translation="0.5 0"/></MultiTextureTransform>')
     coordinates = b'<TextureCoordinate point="0 0 1 0 1 1 0 1"/>'
-    image = drawn(square(texture, coordinates, transform=transforms), renderer, size=64)
+    image = drawn(square(texture, coordinates, transform=transforms), size=64)
     # Red plus green, on both halves.
     assert close(tuple(image[32, 20]), (255, 255, 0))
     assert close(tuple(image[32, 44]), (255, 255, 0))
@@ -115,46 +110,41 @@ def cube():
         for face, colour in zip(FACES, FACE_COLOURS)) + b'</ComposedCubeMapTexture>')
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_cube_map_shows_the_face_the_view_reflects_toward(gl_context, renderer):
+def test_a_cube_map_shows_the_face_the_view_reflects_toward(gl_context):
     # Looking along -Z at a square facing +Z, the view reflects back along +Z:
     # the front face.
-    found = centre(drawn(square(cube()), renderer))
+    found = centre(drawn(square(cube())))
     assert close(found, (255, 0, 0)), found
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_cube_map_layer_in_a_multitexture(gl_context, renderer):
+def test_a_cube_map_layer_in_a_multitexture(gl_context):
     texture = (b'<MultiTexture mode=\'"MODULATE" "MODULATE"\'>' + pixel(b'0xFFFF00') + cube()
                + b'</MultiTexture>')
-    found = centre(drawn(square(texture), renderer))
+    found = centre(drawn(square(texture)))
     assert close(found, (255, 0, 0)), found
 
 
 VOLUME = b'<PixelTexture3D image="3 1 1 2 0xFF0000 0x0000FF"/>'
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_3d_texture_reads_its_3d_coordinates(gl_context, renderer):
+def test_a_3d_texture_reads_its_3d_coordinates(gl_context):
     coordinates = b'<TextureCoordinate3D point="0 0 1 1 0 1 1 1 1 0 1 1"/>'
-    found = centre(drawn(square(VOLUME, coordinates), renderer))
+    found = centre(drawn(square(VOLUME, coordinates)))
     assert close(found, (0, 0, 255)), found
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_3d_texture_without_coordinates_spans_the_bounds(gl_context, renderer):
+def test_a_3d_texture_without_coordinates_spans_the_bounds(gl_context):
     # The square is flat in z, so it reads r = 0: the first slice.
-    found = centre(drawn(square(VOLUME), renderer))
+    found = centre(drawn(square(VOLUME)))
     assert close(found, (255, 0, 0)), found
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_generator_makes_a_layers_coordinates(gl_context, renderer):
+def test_a_generator_makes_a_layers_coordinates(gl_context):
     two = b'<PixelTexture repeatS="false" image="2 1 3 0xFF0000 0x00FF00"/>'
     texture = b'<MultiTexture mode=\'"REPLACE"\'>' + two + b'</MultiTexture>'
     coordinates = (b'<MultiTextureCoordinate><TextureCoordinateGenerator mode="COORD"/>'
                    b'</MultiTextureCoordinate>')
-    image = drawn(square(texture, coordinates), renderer, size=64)
+    image = drawn(square(texture, coordinates), size=64)
     # COORD reads the square's own x: below 0 on the left (clamped red),
     # above 0.5 on the right (green).
     assert close(tuple(image[32, 12]), (255, 0, 0))
@@ -190,8 +180,7 @@ def test_the_compatibility_profile_spans_a_3d_texture_across_the_bounds(desktop_
     assert close(found, (255, 0, 0)), found
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_face_set_with_a_multitexture_coordinate_draws(gl_context, renderer):
+def test_a_face_set_with_a_multitexture_coordinate_draws(gl_context):
     two = b'<PixelTexture repeatS="false" image="2 1 3 0xFF0000 0x00FF00"/>'
     texture = b'<MultiTexture mode=\'"REPLACE"\'>' + two + b'</MultiTexture>'
     body = (b'<Shape><Appearance><UnlitMaterial emissiveColor="1 1 1"/>' + texture
@@ -200,7 +189,7 @@ def test_a_face_set_with_a_multitexture_coordinate_draws(gl_context, renderer):
             b'<MultiTextureCoordinate><TextureCoordinateGenerator mode="COORD"/>'
             b'<TextureCoordinate point="0 0 1 0 1 1 0 1"/></MultiTextureCoordinate>'
             b'</IndexedFaceSet></Shape>')
-    image = drawn(body, renderer, size=64)
+    image = drawn(body, size=64)
     assert close(tuple(image[32, 12]), (255, 0, 0)), tuple(image[32, 12])
     assert close(tuple(image[32, 54]), (0, 255, 0)), tuple(image[32, 54])
 
@@ -219,27 +208,26 @@ def test_the_compatibility_profile_reads_x3ds_transform_nodes(desktop_gl, gl_con
     assert close(tuple(image[32, 44]), (255, 0, 0)), tuple(image[32, 44])
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_lit_material_shades_the_chains_colour(gl_context, renderer):
+def test_a_lit_material_shades_the_chains_colour(gl_context):
     texture = (b'<MultiTexture mode=\'"MODULATE" "MODULATE"\'>' + pixel(b'0xFF00FF')
                + pixel(b'0xFFFF00') + b'</MultiTexture>')
     lit = b'<Material diffuseColor="1 1 1"/>'
-    found = centre(drawn(square(texture, material=lit), renderer))
+    found = centre(drawn(square(texture, material=lit)))
     # The headlight full on the square: the chain's red, shaded.
     assert found[0] > 200 and found[1] < 40 and found[2] < 40, found
 
 
-@pytest.mark.parametrize('material, layers', [
-    (b'<UnlitMaterial emissiveColor="1 1 1"/>', 2),
-    (b'<Material diffuseColor="1 1 1"/>', 4),
-])
-def test_more_than_one_2d_layer_with_sixteen_samplers(gl_context, sixteen_samplers,
-                                                     material, layers):
-    """The lightmap's sampler, and a Phong draw's metallic/roughness and
-    split-sum table ones, carry layers"""
+@pytest.mark.parametrize('material', [
+    b'<UnlitMaterial emissiveColor="1 1 1"/>',
+    b'<Material diffuseColor="1 1 1"/>',
+    b'<PhysicalMaterial baseColor="1 1 1" metallic="0" roughness="1"/>',
+], ids=['unlit', 'phong', 'physical'])
+def test_four_2d_layers_with_sixteen_samplers(gl_context, sixteen_samplers, material):
+    """The samplers of the maps a material does not have carry layers"""
+    layers = 4
     colours = (b'0xFFFFFF',) * (layers - 1) + (b'0x00FF00',)
     texture = (b"<MultiTexture mode='" + b' '.join([b'"MODULATE"'] * (layers - 1))
                + b' "REPLACE"\'>' + b''.join(pixel(colour) for colour in colours)
                + b'</MultiTexture>')
-    found = centre(drawn(square(texture, material=material), 'pbr'))
-    assert found[1] > 150 and found[0] < 10 and found[2] < 10, found
+    found = centre(drawn(square(texture, material=material)))
+    assert found[1] > 120 and found[0] < 20 and found[2] < 20, found

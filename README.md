@@ -151,12 +151,29 @@ carries no environment, and a publisher that names one will not match.
 
 ### Unreleased
 
+- **PBR is the only core-profile renderer.** The VRML97 renderer is removed.
+  - `renderer='vrml97'` and `OPENGLCONTEXT_RENDERER=vrml97` are accepted, log a
+    warning and draw with PBR. A scene built in code changes appearance:
+    `lighting='x3d'` with `toneMapping='none'` gives X3D's Phong lighting, and
+    `headlight='off'` leaves a scene lit by its own lights.
+  - `oglc-x3d-regression` has no `--renderer` option.
+  - `passes.shaderpass.VRML97ShaderProgram` is `SceneShaderProgram`, which
+    compiles nothing; `PBRShaderProgram` compiles. `pbrpass.renderer_is_pbr`
+    and `reset_renderer_cache` are removed. The helper shaders lose their
+    `vrml97_` prefix.
+  - On a driver with 16 fragment samplers and no cube-map arrays, or lighting
+    more than 8 lights, a core-profile context leaves out cube map and 3D
+    texture layers and texture projectors, and logs it.
+  - PBR reads four 2D `MultiTexture` layers on 16-sampler drivers, draws line sets
+    unlit however many share a geometry, and keeps drawing when a helper shader
+    does not compile.
 - **Vulkan is the default graphics API on Windows and Linux.** macOS keeps
   desktop OpenGL. What to do on upgrading:
   - A program that calls `OpenGL.GL`, `OpenGL.GLU` or `OpenGL.GLUT` declares
     `api = 'gl'` on its context class. Without it such calls reach no GL context
     and most report no error. A class that overrides `Render`, asks for the
-    compatibility profile or uses `renderer='vrml97'` is given `gl` without it.
+    compatibility profile or names `renderer='vrml97'` in its definition is
+    given `gl` without it.
   - A program that records video declares `api = 'gl'`, or takes its options
     through `require_recording`, which selects it; `setupRecording` raises on a
     Vulkan context. `oglc-view --capture-video` selects `gl` itself.

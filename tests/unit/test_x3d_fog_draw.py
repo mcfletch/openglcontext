@@ -1,4 +1,4 @@
-"""X3D's fog in the VRML97 pass, which shades a Material by X3D's own equation.
+"""X3D's fog as drawn on a document's Material, which is shaded by X3D's own equation.
 
 X3D (19775-1, 17.2.2.3): the displayed colour is lerp(f, fogColor, colour),
 f the object's share: (range - d) / range for LINEAR, exp(-d / (range - d))
@@ -24,11 +24,11 @@ MATERIALS = {
 
 @pytest.mark.parametrize('fog_type', [b'LINEAR', b'EXPONENTIAL'])
 @pytest.mark.parametrize('appearance', sorted(MATERIALS))
-def test_x3ds_fog_in_the_vrml97_pass(gl_context, fog_type, appearance):
+def test_x3ds_fog_on_a_documents_shapes(gl_context, fog_type, appearance):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
     scene = Loader.loads(WALL % (fog_type, MATERIALS[appearance]), 'a.x3d')
-    with scene_context(scene, size=(32, 32), renderer='vrml97') as context:
+    with scene_context(scene, size=(32, 32)) as context:
         drawn_image(context)
         centre = drawn_image(context)[16, 16].astype(int)
     share = 0.5 if fog_type == b'LINEAR' else np.exp(-10.0 / 10.0)
@@ -51,23 +51,21 @@ def _grid(kind):
 
 
 @pytest.mark.parametrize('kind', ['lines', 'points'])
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_points_and_lines_are_fogged(gl_context, kind, renderer):
+def test_points_and_lines_are_fogged(gl_context, kind):
     """Points and lines are drawn by programs of their own, which take the
     frame's fog as the shapes' program does"""
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
     document = WALL.replace(b'%s</Appearance>', b'</Appearance>').split(b'<Shape>')[0]
     scene = Loader.loads(document % b'LINEAR' + _grid(kind) + b'</Scene></X3D>', 'a.x3d')
-    with scene_context(scene, size=(32, 32), renderer=renderer) as context:
+    with scene_context(scene, size=(32, 32)) as context:
         drawn_image(context)
         centre = drawn_image(context)[8:24, 8:24].astype(int)
     assert centre.max() == pytest.approx(255 * 0.5, abs=8)
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
 @pytest.mark.parametrize('fogged', [False, True])
-def test_a_shape_with_no_material_is_unlit_white(gl_context, renderer, fogged):
+def test_a_shape_with_no_material_is_unlit_white(gl_context, fogged):
     """X3D (17.2.2.4): no Material, no lighting, a white surface; fogged at
     half the range under black fog, half of it is left"""
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
@@ -78,7 +76,7 @@ def test_a_shape_with_no_material_is_unlit_white(gl_context, renderer, fogged):
     if fog:
         document = document.replace(b'fogType="%s"', b'fogType="LINEAR"')
     scene = Loader.loads(document % b'', 'a.x3d')
-    with scene_context(scene, size=(32, 32), renderer=renderer) as context:
+    with scene_context(scene, size=(32, 32)) as context:
         drawn_image(context)
         centre = drawn_image(context)[16, 16].astype(int)
     assert tuple(centre) == pytest.approx([127.5 if fogged else 255] * 3, abs=8)

@@ -134,14 +134,8 @@ class TestContext(BaseContext):
         self.timeSensor.enabled = not self.timeSensor.enabled
 
 if __name__ == "__main__":
-    TestContext.ContextMainLoop(definition={
-        # the default renderer (pbr) would work fine,
-        # but it tends to make vrml97 scenes look different 
-        # enough that you likely want to use the pyvrml97
-        # renderer if you actually want to view VRML97 scenes
-        # as they were authored
-        'renderer': 'pyvrml97',
-    })
+    # A scene read from a VRML97 file is lit by X3D's rules, as authored.
+    TestContext.ContextMainLoop()
 
 '''You can now run your Context from the command like like so::
 

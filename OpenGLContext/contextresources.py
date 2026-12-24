@@ -19,7 +19,7 @@ objects registers a callback with :func:`on_context_lost` to hear about it.
 
     contextresources.on_context_lost(drop_my_cached_objects)
 
-The engine's own caches -- the render pass, the VRML97 programs, the text
+The engine's own caches -- the render pass, the shader programs, the text
 renderers, the teapot's vertex arrays -- register themselves as they are
 imported, so a backend only has to make the announcement.
 

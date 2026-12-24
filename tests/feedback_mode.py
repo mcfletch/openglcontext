@@ -8,6 +8,7 @@ from OpenGLContext.context import Context as BaseContext
 from OpenGL.GL import *
 
 class TestContext( BaseContext ):
+    api = 'gl'  # Render() issues its own OpenGL calls
     """Feedback-mode testing context"""
     api = 'gl'   # calls desktop OpenGL itself
     def Render( self, mode = 0):
@@ -59,6 +60,5 @@ class TestContext( BaseContext ):
 
 if __name__ == "__main__":
     TestContext.ContextMainLoop(definition={
-        'renderer':'vrml97',
         'profile': 'compatibility',
     })

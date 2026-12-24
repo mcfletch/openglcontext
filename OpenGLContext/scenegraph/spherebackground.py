@@ -442,8 +442,8 @@ class _SphereBackground( object ):
         if compiled is not None:
             return compiled
 
-        vert_source = preprocess_shader('vrml97_background.vert')
-        frag_source = preprocess_shader('vrml97_background.frag')
+        vert_source = preprocess_shader('background.vert')
+        frag_source = preprocess_shader('background.frag')
 
         program = programs.build_program(vertex=vert_source, fragment=frag_source, label='gradient background')
 

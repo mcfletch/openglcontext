@@ -14,12 +14,12 @@ GL entry points are stubbed so no context is needed.
 import pytest
 
 from OpenGLContext.passes import shaderpass
-from OpenGLContext.passes.shaderpass import VRML97ShaderProgram
+from OpenGLContext.passes.shaderpass import SceneShaderProgram
 
 
 def _prog(monkeypatch):
     """A compiled-looking program with GL calls counted, not executed."""
-    sp = VRML97ShaderProgram.__new__(VRML97ShaderProgram)
+    sp = SceneShaderProgram.__new__(SceneShaderProgram)
     sp._compiled = True
     sp._ok = True
     sp.program = 11
