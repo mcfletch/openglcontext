@@ -1422,7 +1422,7 @@ class DrawStamps:
         self._wrap(flat, 'renderViewShader', self._view)
         self._wrap(flat, 'shaderRenderOpaque', self._opaque_pass)
         shaderpass = importlib.import_module('OpenGLContext.passes.shaderpass')
-        shaderpass.VRML97ShaderProgram.beginDrawQueue = lambda self: None
+        shaderpass.SceneShaderProgram.beginDrawQueue = lambda self: None
         for module, owner, method in self.DRAWS:
             self._wrap(getattr(importlib.import_module(module), owner), method, functools.partial(self._draw, method))
 

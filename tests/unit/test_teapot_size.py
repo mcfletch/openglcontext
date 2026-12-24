@@ -14,7 +14,7 @@ from OpenGLContext.scenegraph.teapot import Teapot
 
 
 class _Recorder:
-    """Stands in for VRML97ShaderProgram, keeping the matrices it is handed."""
+    """Stands in for SceneShaderProgram, keeping the matrices it is handed."""
 
     def __init__(self):
         self.matrices = []

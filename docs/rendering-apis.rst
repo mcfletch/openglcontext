@@ -257,7 +257,7 @@ It takes ``gl`` instead, and logs one warning naming the reason, where:
 
 It also takes ``gl``, without a warning, where the definition has
 ``profile='compatibility'`` (``OPENGLCONTEXT_PROFILE=compatibility`` included)
-or ``renderer='vrml97'``. A context class that overrides ``Render``, which only
+or ``renderer='vrml97'`` in the definition or environment. A context class that overrides ``Render``, which only
 the OpenGL passes call, takes ``gl`` with a warning that says to declare
 ``api = 'gl'``.
 
@@ -319,7 +319,7 @@ A program that runs on some APIs and not others says so on its context class:
 ``api`` is needed by a program that calls ``OpenGL.GL``, ``OpenGL.GLU`` or
 ``OpenGL.GLUT``, or that uses the compatibility profile. ``supportedAPIs`` is for
 a program that runs on more than one API and not on all of them, such as one
-with GLSL shader nodes or ``renderer = 'vrml97'``. Both apply whichever
+with GLSL shader nodes. Both apply whichever
 definition the context is made from, one passed to the constructor included, and
 ``api`` outranks ``supportedAPIs``.
 

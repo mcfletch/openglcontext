@@ -445,8 +445,8 @@ The limit is ``MAX_SHADOW_LIGHTS``, computed by
 ``ShadowCapabilities.max_shadow_lights()`` (``passes/shadowcaps.py``) and
 capped at 8 where the driver has cube-map arrays and at 4 where it has not. It is injected into the shader as a ``#define``, together with a
 ``SHADOW_CUBE_ARRAY`` flag (see :ref:`shader assembly <shader-assembly>`). The
-GLSL is in ``shaders/_shadow_inc.glsl``, shared by ``vrml97_lighting.frag`` and
-``pbr.frag``; its ``resolveShadows()`` reads the slots in a loop with cube-map arrays and is unrolled to the four slots without them.
+GLSL is in ``shaders/_shadow_inc.glsl``, shared by ``pbr.frag`` and
+``vertex_color.frag``; its ``resolveShadows()`` reads the slots in a loop with cube-map arrays and is unrolled to the four slots without them.
 The WebGPU and Vulkan passes have 8 maps. If a scene has more shadow-casting lights than the limit, only the first ones
 cast shadows. With ``emissiveLights`` the lights of glowing shapes take the maps the scene's lights leave
 (:ref:`device-emissive-shadows`, :ref:`gl-emissive-lights`).

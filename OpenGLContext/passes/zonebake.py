@@ -24,10 +24,9 @@ in, and when it moves on. ::
         for baked in bake_zone_lights(context):
             store(baked.zone, baked.irradiance, baked.mips)
 
-The context needs the PBR pass (:attr:`Context.renderer
-<OpenGLContext.context.Context.renderer>` or ``OPENGLCONTEXT_RENDERER``) and
-the ``full`` probe (the definition's ``ibl``), since a capture is a layer of
-that probe; with anything else no zone is captured and nothing is returned.
+The context needs the ``full`` probe (the definition's ``ibl``), since a
+capture is a layer of that probe; with anything else no zone is captured and
+nothing is returned.
 """
 from __future__ import annotations
 

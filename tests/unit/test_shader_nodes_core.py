@@ -49,7 +49,7 @@ TRIANGLE = [
 
 @pytest.fixture(autouse=True)
 def shader_paths(monkeypatch):
-    """The VRML97 flat pass: these nodes render through its shader path."""
+    """The core profile's pass: these nodes render through its shader path."""
     base_env(monkeypatch)
     monkeypatch.delenv('OPENGLCONTEXT_RENDERER', raising=False)
 

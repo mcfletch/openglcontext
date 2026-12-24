@@ -19,7 +19,7 @@ from OpenGLContext.passes.ibl import IBLProbe
 
 
 class _FakeProgram:
-    """Stand-in for VRML97ShaderProgram: records the prefilterMaxLod upload."""
+    """Stand-in for SceneShaderProgram: records the prefilterMaxLod upload."""
     program = 0
 
     def __init__(self):

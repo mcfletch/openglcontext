@@ -9,7 +9,7 @@ import pytest
 
 from OpenGLContext.passes import drawrecords, shaderpass
 from OpenGLContext.passes.drawrecords import DrawRecords
-from OpenGLContext.passes.shaderpass import VRML97ShaderProgram, normal_matrix
+from OpenGLContext.passes.shaderpass import SceneShaderProgram, normal_matrix
 
 
 def matrices(count=7, seed=3, dtype=np.float64):
@@ -88,7 +88,7 @@ class Recorded:
 
     def __init__(self, monkeypatch, records=None):
         self.uploads = []
-        program = VRML97ShaderProgram()
+        program = SceneShaderProgram()
         program.program = program.vertex_color_program = 11
         program._active_program = 11  # noqa: SLF001 a program made without a context
         program._mat4 = lambda location, value: self.uploads.append(('mat4', location, np.array(value)))  # noqa: SLF001 the setters a frame installs

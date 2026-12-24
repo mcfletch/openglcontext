@@ -3,7 +3,7 @@
 The timing is pyvrml97's (``vrml.x3d.media``); what is tested here is what the
 engine adds: the url read in the background and reported to a LoadSensor,
 ``duration_changed`` from the movie, the frame for the node's media time in
-each renderer, and the untextured draw with one logged reason where nothing
+each profile, and the untextured draw with one logged reason where nothing
 here decodes.
 
 ``tests/resources/colours.mp4`` is eight solid colours at four a second, 160 by
@@ -347,24 +347,22 @@ def assert_colour(found, expected):
         assert (channel > 0.7) if wanted else (channel < 0.5), (found, expected)
 
 
-RENDERERS = [
-    pytest.param({'OPENGLCONTEXT_RENDERER': 'pbr'}, id='pbr'),
-    pytest.param({'OPENGLCONTEXT_RENDERER': 'vrml97'}, id='vrml97'),
-    pytest.param({'OPENGLCONTEXT_PROFILE': 'compatibility',
-                  'OPENGLCONTEXT_RENDERER': 'vrml97'}, id='compatibility'),
+PROFILES = [
+    pytest.param({'OPENGLCONTEXT_PROFILE': 'core'}, id='core'),
+    pytest.param({'OPENGLCONTEXT_PROFILE': 'compatibility'}, id='compatibility'),
 ]
 
 
 @drawn_on_a_gpu
-@pytest.mark.parametrize('environment', RENDERERS)
-def test_its_frame_is_drawn_in_each_renderer(gl_context, clock, environment):
+@pytest.mark.parametrize('environment', PROFILES)
+def test_its_frame_is_drawn_in_each_profile(gl_context, clock, environment):
     clock.now = 0.6
     movie = loaded(url=[COLOURS_MOVIE], loop=True)
     assert_colour(centre([screen(movie)], environment), COLOURS[2])
 
 
 @drawn_on_a_gpu
-@pytest.mark.parametrize('environment', RENDERERS)
+@pytest.mark.parametrize('environment', PROFILES)
 def test_it_is_drawn_inside_a_multitexture(gl_context, clock, environment):
     clock.now = 0.5
     movie = loaded(url=[COLOURS_MOVIE], loop=True, speed=-1)

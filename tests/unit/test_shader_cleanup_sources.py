@@ -25,8 +25,8 @@ class TestSharedObjectId:
         assert os.path.exists(os.path.join(SHADER_DIR, '_objectid_inc.glsl'))
 
     @pytest.mark.parametrize('shader', [
-        'vrml97_unlit.frag', 'vrml97_point.frag',
-        'vrml97_line.frag', 'vrml97_vertex_color.frag'])
+        'unlit.frag', 'point.frag',
+        'line.frag', 'vertex_color.frag'])
     def test_shader_uses_helper_not_inline(self, shader):
         src = _read(shader)
         assert 'encodeObjectId(objectId)' in src, '%s should call the shared helper' % shader
@@ -40,10 +40,10 @@ class TestVertexColorFold:
     """2a (fold): vertex_color no longer re-declares the shared light block."""
 
     def test_includes_lights_inc(self):
-        assert '#include "_lights_inc.glsl"' in _read('vrml97_vertex_color.frag')
+        assert '#include "_lights_inc.glsl"' in _read('vertex_color.frag')
 
     def test_light_block_not_duplicated(self):
-        src = _read('vrml97_vertex_color.frag')
+        src = _read('vertex_color.frag')
         # the light-uniform array declarations now come from the include
         assert 'uniform int lightType[MAX_LIGHTS];' not in src
 
@@ -51,7 +51,7 @@ class TestVertexColorFold:
 class TestNormalMatrix:
     """2e: instancing branch uses the cheap affine 3x3 inverse-transpose."""
 
-    @pytest.mark.parametrize('vert', ['pbr.vert', 'vrml97_lighting.vert'])
+    @pytest.mark.parametrize('vert', ['pbr.vert'])
     def test_uses_mat3_inverse(self, vert):
         src = _read(vert)
         assert 'mat3(transpose(inverse(mv)))' not in src

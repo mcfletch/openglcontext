@@ -114,13 +114,13 @@ the compatibility pass leaves it ``False``.
 
    * -
      - Compatibility (``flatcompat.py``)
-     - Core (``flatcore.py``)
+     - Core (``pbrpass.py``)
    * - Selected by
      - ``profile = 'compatibility'``, or ``OPENGLCONTEXT_PROFILE=compatibility``
      - default
    * - Lighting
      - fixed-function ``glLight*``, ``glEnable(GL_LIGHTING)``
-     - VRML97 lighting model in GLSL; light properties uploaded as uniforms
+     - PBR, and X3D's Phong equation, in GLSL; light properties uploaded as uniforms
    * - Materials
      - ``glMaterial*``, ``glColorMaterial``
      - material uniforms set on the shader program
@@ -137,8 +137,8 @@ the compatibility pass leaves it ``False``.
 .. rst-class:: technical
 
 The dispatch is in ``passes/renderpass.py``. When the context definition has
-``profile == 'core'``, the renderer creates the core ``FlatPass`` from
-``passes/flatcore.py``; otherwise it creates the compatibility ``FlatPass``
+``profile == 'core'``, the renderer creates a ``PBRPass`` from
+``passes/pbrpass.py``; otherwise it creates the compatibility ``FlatPass``
 from ``passes/flatcompat.py``. The choice is made once per context, not per
 frame. :doc:`Core-Profile Rendering <renderpasses>` describes what the core
 pass does each frame.

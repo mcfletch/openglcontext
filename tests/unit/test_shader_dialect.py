@@ -207,7 +207,7 @@ class TestAFeatureThatIsAnExtension:
         with pytest.raises(ShaderDialectError, match='cube_map_array'):
             ShaderDialect.for_device(device(*ANGLE)).translate(text)
 
-    @pytest.mark.parametrize('name', ['pbr.vert', 'pbr.frag', 'shadow_depth.vert', 'shadow_depth.frag', 'vrml97_lighting.vert'])
+    @pytest.mark.parametrize('name', ['pbr.vert', 'pbr.frag', 'shadow_depth.vert', 'shadow_depth.frag', 'vertex_color.vert'])
     def test_the_scene_shaders_have_a_form_without_cube_map_arrays(self, name):
         from OpenGLContext.passes import shadersource
 
@@ -461,8 +461,7 @@ class TestEveryShaderCompilesOnEs:
 
     @pytest.mark.parametrize(('name', 'stage'), [
         (name, stage) for name, stage in _shader_files()
-        if name in ('pbr.vert', 'pbr.frag', 'shadow_depth.vert', 'shadow_depth.frag', 'vrml97_lighting.vert',
-                    'vrml97_unlit.vert', 'vrml97_line.vert', 'vrml97_point.vert', 'vrml97_vertex_color.vert')])
+        if name in ('pbr.vert', 'pbr.frag', 'shadow_depth.vert', 'shadow_depth.frag', 'unlit.vert', 'line.vert', 'point.vert', 'vertex_color.vert')])
     def test_the_text_made_for_an_es_31_device_compiles(self, es_context, name, stage):
         """The driver here is asked for ``#version 310 es``, in which an extension's type is reserved until it is asked for."""
         from OpenGL import GL

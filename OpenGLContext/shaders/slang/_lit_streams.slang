@@ -131,7 +131,7 @@ void clip_by_planes(DrawState state, uint plane_count, float3 local) {
 }
 
 // Lines and points: fogged, then displayed as X3D displays a given colour
-// (vrml97_line.frag, vrml97_point.frag).
+// (line.frag, point.frag).
 // A draw that carries a state (`object.scope.y`) is fogged by its LocalFog and cut by the planes of its ClipPlanes, as a lit surface is.
 [shader("fragment")]
 float4 line_fragment(LineOutput input) : SV_Target {

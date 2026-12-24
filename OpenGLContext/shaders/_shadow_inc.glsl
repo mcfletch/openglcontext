@@ -1,4 +1,4 @@
-// Shared shadow-map sampling, spliced into vrml97_lighting.frag and pbr.frag at
+// Shared shadow-map sampling, spliced into pbr.frag and vertex_color.frag at
 // their shadow-include marker line so both stay in lock-step.
 //
 // The including shader must, before the marker, define MAX_LIGHTS,

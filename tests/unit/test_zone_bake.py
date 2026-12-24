@@ -58,22 +58,6 @@ class TestThePlan:
             ZoneBakePlan([('a', (0, 0, 0))], frames_per_zone=0)
 
 
-class TestAContextNamesItsRenderer:
-    """A bake, a tool or a test asks for a renderer for its own context;
-    the process environment is left as it was."""
-
-    def test_the_context_asking_for_pbr_gets_it(self, monkeypatch):
-        monkeypatch.setenv('OPENGLCONTEXT_RENDERER', 'vrml97')
-        pbrpass.reset_renderer_cache()
-        try:
-            chosen = renderpass._core_flatpass_class(SimpleNamespace(renderer='pbr'))  # noqa: SLF001 the choice renderpass makes between the core passes
-            plain = renderpass._core_flatpass_class(SimpleNamespace(renderer=None))  # noqa: SLF001 the choice renderpass makes between the core passes
-        finally:
-            pbrpass.reset_renderer_cache()
-        assert chosen is pbrpass.PBRPass
-        assert plain is not pbrpass.PBRPass
-
-
 def test_a_zone_is_baked_offscreen_without_touching_the_environment():
     pytest.importorskip('OpenGL.EGL', exc_type=ImportError)
     done = subprocess.run([sys.executable, BAKE], capture_output=True, text=True,

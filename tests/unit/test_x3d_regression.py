@@ -157,7 +157,7 @@ def test_a_document_may_name_an_image_above_its_folder(tmp_path, where, url):
 def test_a_run_renders_records_blesses_and_reports(monkeypatch, tmp_path):
     root = write_corpus(str(tmp_path / 'corpus'), {'Geometry/Box/a.x3d': '', 'Geometry/Box/b.x3d': ''})
 
-    def fake_render(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, renderer='pbr', backend='glfw',
+    def fake_render(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, backend='glfw',
                 multisampling=4):
         Image.new('RGB', size, (200, 0, 0)).save(out)
         return True, {'problems': ['warning: something'], 'viewpoint': None}
@@ -183,7 +183,7 @@ def test_a_run_renders_records_blesses_and_reports(monkeypatch, tmp_path):
     assert record['gl_renderer'] == 'test'
     assert os.path.exists(report)
 
-    def different(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, renderer='pbr', backend='glfw',
+    def different(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, backend='glfw',
                 multisampling=4):
         Image.new('RGB', size, (0, 0, 200)).save(out)
         return True, {'problems': [], 'viewpoint': None}
@@ -195,7 +195,7 @@ def test_a_run_renders_records_blesses_and_reports(monkeypatch, tmp_path):
 def test_a_failed_render_fails_the_run(monkeypatch, tmp_path, capsys):
     root = write_corpus(str(tmp_path / 'corpus'), {'Geometry/Box/a.x3d': ''})
 
-    def crashed(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, renderer='pbr', backend='glfw',
+    def crashed(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, backend='glfw',
                 multisampling=4):
         return False, {'error': 'killed by SIGSEGV', 'returncode': -11}
 
@@ -254,7 +254,7 @@ def test_bless_promotes_what_was_drawn_and_reviewed(monkeypatch, tmp_path, capsy
     root = write_corpus(str(tmp_path / 'corpus'), {'Geometry/Box/a.x3d': '', 'Geometry/Box/b.x3d': ''})
     drawn = []
 
-    def counting(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, renderer='pbr', backend='glfw',
+    def counting(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, backend='glfw',
                 multisampling=4):
         drawn.append(scene.name)
         return _fake_render(scene, out, size, frames)
@@ -334,7 +334,7 @@ def test_no_corpus_says_how_to_fetch_one(tmp_path, capsys):
     assert '--fetch' in capsys.readouterr().out
 
 
-def _fake_render(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, renderer='pbr', backend='glfw',
+def _fake_render(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, backend='glfw',
                 multisampling=4):
     Image.new('RGB', size, (200, 0, 0)).save(out)
     return True, {'problems': [], 'viewpoint': None}
@@ -385,7 +385,7 @@ def render_document(tmp_path, scene_xml, **options):
     scene = R.find_scenes(root, ['ConformanceNist'])[0]
     with open(scene.path, 'w') as stream:
         stream.write('<X3D profile="Immersive" version="3.3"><Scene>%s</Scene></X3D>' % scene_xml)
-    out = str(tmp_path / ('%s.png' % options.get('renderer', 'pbr')))
+    out = str(tmp_path / ('%s.png' % 'drawn'))
     ok, report = R.render_scene(scene, out, size=(96, 64), frames=3, **options)
     assert ok, report
     return np.asarray(Image.open(out).convert('RGB')).astype(int)
@@ -432,22 +432,11 @@ def test_the_frame_captured_is_drawn_at_the_capture_time(tmp_path):
     assert 40 < red < 220, pixels[32, 48]
 
 
-LIT = '''
-  <NavigationInfo headlight="false"/>
-  <DirectionalLight direction="-0.3 -0.4 -1" intensity="1"/>
-  <Shape><Appearance><PhysicalMaterial baseColor="0.8 0.6 0.2" metallic="1"
-    roughness="0.3"/></Appearance><Sphere/></Shape>
-'''
-
-
-def test_the_renderer_a_document_is_drawn_with(tmp_path):
-    """The PBR pass by default, or the VRML97 pass: a PhysicalMaterial, which
-    the PBR pass shades by its BRDF, comes out differently in the two"""
-    assert R.build_parser().parse_args([]).renderer == 'pbr'
-    pbr = render_document(tmp_path, LIT)
-    phong = render_document(tmp_path, LIT, renderer='vrml97')
-    assert pbr[32, 48].sum() > 60 and phong[32, 48].sum() > 60
-    assert np.abs(pbr - phong).max() > 30
+def test_a_document_is_drawn_with_the_pbr_renderer():
+    """There is one core-profile renderer, and no option to ask for another"""
+    with pytest.raises(SystemExit):
+        R.build_parser().parse_args(['--renderer', 'vrml97'])
+    assert R._render_environment('out.png', 4)['OPENGLCONTEXT_RENDERER'] == 'pbr'
 
 
 def test_documents_drawn_at_a_time(monkeypatch):
@@ -462,7 +451,7 @@ def test_documents_drawn_at_a_time(monkeypatch):
 def test_the_backend_a_document_is_drawn_on():
     args = R.build_parser().parse_args(['--backend', 'egl'])
     assert args.backend == 'egl'
-    assert R._render_environment('out.png', 4, 'pbr', args.backend)['OPENGLCONTEXT_BACKEND'] == 'egl'
+    assert R._render_environment('out.png', 4, args.backend)['OPENGLCONTEXT_BACKEND'] == 'egl'
     assert R.build_parser().parse_args([]).backend == 'glfw'
 
 
@@ -483,7 +472,7 @@ def test_the_reference_column_is_named_for_its_reference(tmp_path):
 def test_documents_are_drawn_with_x_ites_four_samples():
     assert R.build_parser().parse_args([]).multisampling == 4
     assert R.build_parser().parse_args(['--multisampling', '0']).multisampling == 0
-    found = R._render_environment('out.png', 4, 'pbr', 'glfw', multisampling=4)
+    found = R._render_environment('out.png', 4, 'glfw', multisampling=4)
     assert found['OPENGLCONTEXT_MULTISAMPLING'] == '4'
 
 
@@ -530,8 +519,7 @@ class TestTheSamples:
         )
         drawn = {}
 
-        def fake_render(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, renderer='pbr',
-                        backend='glfw', multisampling=4):
+        def fake_render(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, backend='glfw', multisampling=4):
             drawn[scene.name] = frames
             Image.new('RGB', size, (200, 0, 0)).save(out)
             return True, {'problems': [], 'viewpoint': None}

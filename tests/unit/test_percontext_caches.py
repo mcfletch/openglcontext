@@ -61,23 +61,23 @@ class TestTheShaderProgramsAreHeldPerContext:
 
     def test_alternating_does_not_recompile(self, two_contexts):
         """Twelve calls over two contexts must cost two compiles, not twelve.
-        A VRML97ShaderProgram is six programs."""
+        A SceneShaderProgram is six programs."""
         first, second, current = two_contexts
         built = []
-        original = shaderpass.VRML97ShaderProgram.__init__
+        original = shaderpass.SceneShaderProgram.__init__
 
         def counting(self, *arguments, **named):
             built.append(1)
             return original(self, *arguments, **named)
 
-        shaderpass.VRML97ShaderProgram.__init__ = counting
+        shaderpass.SceneShaderProgram.__init__ = counting
         try:
             for _frame in range(6):
                 for window in (first, second):
                     current(window)
                     shaderpass.get_shader_program()
         finally:
-            shaderpass.VRML97ShaderProgram.__init__ = original
+            shaderpass.SceneShaderProgram.__init__ = original
         assert len(built) == 2, 'compiled %d times for two contexts' % (len(built),)
 
     def test_losing_one_context_leaves_the_other(self, two_contexts):

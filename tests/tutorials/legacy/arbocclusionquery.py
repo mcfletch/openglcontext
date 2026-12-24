@@ -41,6 +41,7 @@ sizes = [
 ]
 
 class TestContext( BaseContext ):
+    api = 'gl'  # Render() issues its own OpenGL calls
     api = 'gl'   # calls desktop OpenGL itself
     currentImage = 0
     currentSize = 0
@@ -114,6 +115,4 @@ class TestContext( BaseContext ):
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    TestContext.ContextMainLoop(definition={
-        'renderer':'vrml97',
-    })
+    TestContext.ContextMainLoop()

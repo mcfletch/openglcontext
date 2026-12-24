@@ -208,8 +208,8 @@ def _patch(image, dx=0):
     return image[y - 4:y + 4, x - 4:x + 4].reshape(-1, 3).mean(axis=0)
 
 
-def _drawn(appearance, renderer):
-    with scene_context([_box(appearance)], renderer=renderer) as context:
+def _drawn(appearance):
+    with scene_context([_box(appearance)]) as context:
         context.OnDraw(force=1)
         return drawn_image(context)
 
@@ -234,7 +234,7 @@ def pbr_frames(core):
         'pixels': Appearance(material=Material(diffuseColor=WHITE),
                              texture=PixelTexture(image=[1, 1, 3, 0x00FF00])),
     }
-    return {name: _patch(_drawn(appearance, 'pbr'))
+    return {name: _patch(_drawn(appearance))
             for name, appearance in appearances.items()}
 
 
@@ -266,9 +266,8 @@ TRANSFORMED = {
 }
 
 
-@pytest.mark.parametrize('renderer', ['vrml97', 'pbr'])
 @pytest.mark.parametrize('name', list(TRANSFORMED))
-def test_the_texture_transform_moves_the_texture(core, renderer, name):
+def test_the_texture_transform_moves_the_texture(core, name):
     translation, rotation, expected = TRANSFORMED[name]
     texture = ImageTexture(image=Image.frombytes(
         'RGB', (2, 1), bytes((255, 0, 0, 0, 255, 0))))
@@ -276,7 +275,7 @@ def test_the_texture_transform_moves_the_texture(core, renderer, name):
         material=Material(diffuseColor=WHITE), texture=texture,
         textureTransform=TextureTransform(translation=translation,
                                           rotation=rotation))
-    assert _halves(_drawn(appearance, renderer)) == expected
+    assert _halves(_drawn(appearance)) == expected
 
 
 if __name__ == '__main__':

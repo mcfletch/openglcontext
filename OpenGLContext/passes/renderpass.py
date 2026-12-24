@@ -1,8 +1,7 @@
 """Choosing the rendering pass for a context.
 
 One decision lives here: which :class:`~OpenGLContext.passes._flat.FlatPass`
-subclass renders a given context, given its profile and the renderer it asked
-for, and the caching of that pass across frames.
+subclass renders a given context, given its profile, and the caching of that pass across frames.
 
 The pass itself does the work -- ``_flat.FlatPass`` observes the scenegraph's
 structure and renders from the paths it knows are active. This module only picks
@@ -11,7 +10,7 @@ one and hands the context to it.
 from collections.abc import Callable
 from typing import Any, Optional
 
-from OpenGLContext import contextresources, renderoptions
+from OpenGLContext import contextresources
 from OpenGLContext.move import navigationinfo
 from OpenGLContext.passes import viewpointbinding
 from vrml.x3d.scene import X3DScene
@@ -70,43 +69,6 @@ def report_render_failures() -> None:
     """
     if FLAT is not None:
         FLAT.reportFailures()
-
-
-def _core_flatpass_class( context: Any = None ) -> type:
-    """Core-profile pass class, guarding the experimental PBR import.
-
-    The PBR pass where ``context`` names it as its :attr:`renderer
-    <OpenGLContext.context.Context.renderer>`, or where
-    ``OPENGLCONTEXT_RENDERER`` does.
-
-    The dispatcher must not name ``pbrpass`` unconditionally: an import-time fault
-    anywhere in the PBR chain (pbrpass -> physicalmaterial/transmission/ibl/flatcore)
-    would otherwise break plain core rendering for every user, PBR or not. The PBR
-    path is attempted defensively and falls back to the base core ``FlatPass``.
-    """
-    # What the context's class asks for outranks its definition, whose field
-    # always holds a value (the environment's, or PBR).
-    explicit = getattr( context, 'renderer', None ) or getattr(
-        getattr(context,'contextDefinition',None),
-        'renderer',
-        None
-    )
-    if explicit is None:
-        # No definition to ask: the environment names the renderer, and PBR
-        # where it names none.
-        explicit = renderoptions.env_text( 'OPENGLCONTEXT_RENDERER', 'pbr' ).lower()
-    want_pbr = explicit == 'pbr'
-    if want_pbr:
-        try:
-            from OpenGLContext.passes.pbrpass import PBRPass
-            log.info('Using core profile (PBR renderer)')
-            return PBRPass
-        except Exception as err:
-            log.warning("PBR pass unavailable (%s); using plain core", err)
-    else:
-        log.info('Using core profile')
-    from OpenGLContext.passes.flatcore import FlatPass
-    return FlatPass
 
 
 def _dispose( pass_: Any, why: str ) -> None:
@@ -174,12 +136,16 @@ class _defaultRenderPasses( object ):
         sg = context.getSceneGraph()
 
         def build() -> Any:
+            make: Callable[..., Any]
             if context.contextDefinition.profile == 'core':
-                FlatPass = _core_flatpass_class( context )
+                log.info( 'Using core profile (PBR renderer)' )
+                from OpenGLContext.passes.pbrpass import PBRPass
+                make = PBRPass
             else:
                 log.info( 'Using compatibility profile' )
                 from OpenGLContext.passes.flatcompat import FlatPass
-            built = FlatPass( sg, ( weakref.ref( context ), ) )
+                make = FlatPass
+            built = make( sg, ( weakref.ref( context ), ) )
             if sg is None:
                 built.integrate( context.renderedChildren()[0] )
             return built

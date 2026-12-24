@@ -31,7 +31,6 @@ SKIP_SET = {
     '__init__.py',
     # Different testing models that don't work with oglc-test
     'run_teapot_regression.py',
-    'test_shader_comparison.py',
     'test_shader_comprehensive.py',
     'test_shaderpass.py',
 }

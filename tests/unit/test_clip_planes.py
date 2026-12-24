@@ -150,19 +150,17 @@ def halves(image):
     return middle[: height // 3].max(), middle[2 * height // 3:].max()
 
 
-RENDERS = [
-    pytest.param({'renderer': 'pbr'}, {}, id='pbr'),
-    pytest.param({'renderer': 'vrml97'}, {}, id='vrml97'),
-    pytest.param({'renderer': 'vrml97'}, {'OPENGLCONTEXT_PROFILE': 'compatibility'},
-                 id='compatibility'),
+PROFILES = [
+    pytest.param({}, id='core'),
+    pytest.param({'OPENGLCONTEXT_PROFILE': 'compatibility'}, id='compatibility'),
 ]
 
 
-@pytest.mark.parametrize('definition, environment', RENDERS)
-def test_a_clip_plane_cuts_away_the_side_below_it(definition, environment):
+@pytest.mark.parametrize('environment', PROFILES)
+def test_a_clip_plane_cuts_away_the_side_below_it(environment):
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
     children, plane = clipped_scene()
-    with scene_context(children, environment=environment, **definition) as context:
+    with scene_context(children, environment=environment) as context:
         drawn_image(context)
         upper, lower = halves(drawn_image(context))
         assert upper > 200 and lower < 40
@@ -175,7 +173,7 @@ def test_a_plane_moves_with_its_transform():
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
     children, plane = clipped_scene()
     plane.plane = (0, -1, 0, 0)
-    with scene_context(children, renderer='pbr') as context:
+    with scene_context(children) as context:
         drawn_image(context)
         upper, lower = halves(drawn_image(context))
     assert upper < 40 and lower > 200
@@ -189,7 +187,7 @@ def test_lines_drawn_wide_are_clipped():
     children, _plane = clipped_scene(geometry=line)
     children[1].children[1].appearance.lineProperties = x3dnodes.LineProperties(
         linewidthScaleFactor=6)
-    with scene_context(children, renderer='pbr') as context:
+    with scene_context(children) as context:
         drawn_image(context)
         upper, lower = halves(drawn_image(context))
     assert upper > 200 and lower < 40
@@ -215,8 +213,7 @@ def shadowed_floor(clipped):
 @pytest.mark.parametrize('clipped', [True, False])
 def test_the_part_clipped_away_casts_no_shadow(clipped):
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(shadowed_floor(clipped), renderer='pbr',
-                       environment={'OPENGLCONTEXT_SHADOWS': '1',
+    with scene_context(shadowed_floor(clipped), environment={'OPENGLCONTEXT_SHADOWS': '1',
                                     'OPENGLCONTEXT_SHADOW_CASCADES': '1'}) as context:
         drawn_image(context)
         image = drawn_image(context).astype(int)
@@ -236,8 +233,7 @@ def test_shapes_that_would_be_instanced_are_each_clipped():
     row = [Transform(translation=(x - 2.0, 0, 0), children=[ball]) for x in range(5)]
     plane = x3d.ClipPlane(plane=(0, 1, 0, 0))
     children = [Viewpoint(position=(0, 0, 6)), Group(children=[plane, *row])]
-    with scene_context(children, renderer='pbr',
-                       environment={'OPENGLCONTEXT_INSTANCING': '1'}) as context:
+    with scene_context(children, environment={'OPENGLCONTEXT_INSTANCING': '1'}) as context:
         drawn_image(context)
         image = drawn_image(context)
     middle = image[:, :, 0].astype(int)

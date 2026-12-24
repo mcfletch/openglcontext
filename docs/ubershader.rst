@@ -288,7 +288,7 @@ Shadows
 ~~~~~~~
 
 ``resolveShadows()`` from ``_shadow_inc.glsl`` computes a shadow factor for
-each light into an array. The VRML97 shader uses the same function. Each
+each light into an array. ``vertex_color.frag`` uses the same function. Each
 factor (0 = fully shadowed, 1 = lit) multiplies that light's contribution in
 the loop below. See :doc:`Shadows <shadows>` for how the factors are made.
 

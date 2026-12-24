@@ -25,7 +25,7 @@ from OpenGLContext.passes.asyncpick import _AsyncPickMixin
 from OpenGLContext.passes.disposal import let_go
 
 if TYPE_CHECKING:
-    from OpenGLContext.passes.shaderpass import VRML97ShaderProgram
+    from OpenGLContext.passes.shaderpass import SceneShaderProgram
 
 log = logging.getLogger(__name__)
 
@@ -87,7 +87,7 @@ class SelectionMixin(_AsyncPickMixin):
         textured: bool
         renderPath: Any
         modelView: Any
-        shader_program: Optional["VRML97ShaderProgram"]
+        shader_program: Optional["SceneShaderProgram"]
 
         def getViewport(self) -> tuple[int, int, int, int]: ...
 

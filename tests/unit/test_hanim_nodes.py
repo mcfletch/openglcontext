@@ -377,16 +377,14 @@ def _extent(image):
     return columns.max() - columns.min() + 1, rows.max() - rows.min() + 1
 
 
-@pytest.mark.parametrize('renderer, profile, gpu', [
-    ('pbr', 'core', '1'), ('pbr', 'core', '0'), ('vrml97', 'core', '1'),
-    ('vrml97', 'compatibility', '0'),
+@pytest.mark.parametrize('profile, gpu', [
+    ('core', '1'), ('core', '0'), ('compatibility', '0'),
 ])
-def test_the_skin_is_drawn_where_the_pose_puts_it(gl_context, renderer, profile, gpu):
+def test_the_skin_is_drawn_where_the_pose_puts_it(gl_context, profile, gpu):
     """Along the X axis at rest, and stood up the Y axis turned."""
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
     scene = load(arm())
-    with scene_context(scene, size=(64, 64), renderer=renderer,
-                       environment={'OPENGLCONTEXT_GPU_SKINNING': gpu,
+    with scene_context(scene, size=(64, 64), environment={'OPENGLCONTEXT_GPU_SKINNING': gpu,
                                     'OPENGLCONTEXT_PROFILE': profile}) as context:
         rest = drawn_image(context)
         quarter_turn(scene)

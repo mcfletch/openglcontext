@@ -25,6 +25,7 @@ from vrml import cache
 from vrml.x3d import xite
 
 from OpenGLContext import contextresources, renderoptions
+from OpenGLContext.render.device import PrimitiveTopology
 from OpenGLContext.passes import flatcore, frameblocks, materialpool, shaderfeatures, shapestate, tonemapping
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import programs, resources, uniforms
@@ -42,7 +43,7 @@ from OpenGLContext.passes.instancemotion import INSTANCE_MOTION_UNIT, InstanceMo
 from OpenGLContext.passes.instancing import instance_collapse_is_enabled
 from OpenGLContext.passes.lightclusterpass import LIGHT_CLUSTER_UNIT
 from OpenGLContext.passes.shaderpass import (
-    VRML97ShaderProgram, link_program, load_fragment_source, resolve_shadow_config,
+    SceneShaderProgram, link_program, load_fragment_source, resolve_shadow_config,
     preprocess_shader, shadow_defines, _NOT_SET,
 )
 from OpenGLContext.scenegraph import vertexsemantics
@@ -222,12 +223,18 @@ LAYER_CHANNELS = ('transmission', 'iridescenceThickness', 'clearcoat')
 #: The slots of ``slotTexture`` in pbr.frag: 2D samplers a draw reads a
 #: texture through when its material leaves them free. 0 is the base colour
 #: map's and 1 to 3 the :data:`LAYER_CHANNELS`' (where the extension maps are
-#: compiled in); then the lightmap's, the metallic/roughness map's, and the
-#: split-sum table's, which a Phong draw does not read.
+#: compiled in); then the lightmap's, the metallic/roughness map's, the
+#: split-sum table's, which a Phong draw does not read, and the normal,
+#: occlusion and emissive maps'.
 SLOT_BASE = 0
 SLOT_LIGHTMAP = 4
 SLOT_METALLIC_ROUGHNESS = 5
 SLOT_BRDF = 6
+SLOT_NORMAL = 7
+SLOT_OCCLUSION = 8
+SLOT_EMISSIVE = 9
+#: The core maps' slots a draw frees where its material has no map of that channel, in the order they are taken.
+_SPARE_CORE_SLOTS = (('normal', SLOT_NORMAL), ('occlusion', SLOT_OCCLUSION), ('emissive', SLOT_EMISSIVE))
 #: The unit the split-sum table's sampler is pointed at while a draw borrows it.
 BORROWED_BRDF_UNIT = 35
 
@@ -250,21 +257,21 @@ def draw_slots(sampled: Iterable[str], ext: Iterable[str], phong: bool,
     `sampled` names the channels the material's own maps are bound on, `ext`
     the extension channels compiled in; `phong` says the draw is a Material
     under X3D's lighting, and `specular` that it has a ``specularTexture``.
-    The lightmap's sampler is free where no lightmap is sampled; a Phong draw
-    also frees the metallic/roughness map's, where no ``shininessTexture`` is
-    on it, and the split-sum table's. A specular map without its own sampler
-    takes the first free one, and the layers the rest after the base colour
-    map's and the extension maps'.
+    A core map's sampler is free where the draw samples no map of that
+    channel, and a Phong draw also frees the split-sum table's. A specular map
+    without its own sampler takes the first free one, and the layers the rest
+    after the base colour map's and the extension maps'.
     """
     sampled = set(sampled)
     ext = set(ext)
     free = []
     if 'lightmap' not in sampled:
         free.append(SLOT_LIGHTMAP)
+    if 'metallicRoughness' not in sampled:
+        free.append(SLOT_METALLIC_ROUGHNESS)
     if phong:
-        if 'metallicRoughness' not in sampled:
-            free.append(SLOT_METALLIC_ROUGHNESS)
         free.append(SLOT_BRDF)
+    free.extend(slot for channel, slot in _SPARE_CORE_SLOTS if channel not in sampled)
     found = None
     if phong and specular and 'specularColor' not in ext and free:
         found = free.pop(0)
@@ -600,10 +607,8 @@ def _pack_material_block(material: Any) -> np.ndarray:
 def _compile_file(vert_name: str, frag_name: str, validate: bool = True,
                   vertex_defines: Optional[list] = None,
                   geom_name: Optional[str] = None) -> Any:
-    # preprocess_shader resolves the shared #includes: the auxiliary
-    # VRML97 shaders the PBR pass reuses (unlit/point/line/vertex_color) now pull
-    # encodeObjectId in via `#include "_objectid_inc.glsl"`, which the GLSL
-    # compiler rejects unless spliced here first.
+    # preprocess_shader resolves the shared #includes, which the GLSL compiler
+    # rejects unless spliced here first.
     vert = preprocess_shader(vert_name, vertex_defines)
     frag = preprocess_shader(frag_name)
     geometry = preprocess_shader(geom_name) if geom_name else None
@@ -680,7 +685,7 @@ OPTIONAL_IN_BASE = frozenset({'probe-grid', CUTOUT_DEPTH, VERTEX_LIT})
 _UNBUILT: Any = object()
 
 
-class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
+class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
     """Cook-Torrance metallic/roughness program (+ the inherited shadow machinery)."""
 
     #: Every material map this program samples, with its unit: the core maps,
@@ -707,11 +712,6 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
     #: (:meth:`set_hdr_output`). A node drawing display colours through a
     #: program of its own reads it.
     hdr_output: bool = False
-
-    #: The lit program is the metallic/roughness one; the helper programs are
-    #: the VRML97 ones this inherits, from the same files.
-    VERTEX_SOURCES: dict[str, str] = dict(
-        VRML97ShaderProgram.VERTEX_SOURCES, program='pbr.vert')
 
     def __init__(self) -> None:
         super().__init__()
@@ -1205,8 +1205,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         if self._compiled:
             return self._ok
         try:
-            # Bake the driver's shadow-light budget / cube path into pbr.frag,
-            # mirroring the VRML97 program.
+            # Bake the driver's shadow-light budget / cube path into pbr.frag.
             self.MAX_SHADOW_LIGHTS, self.shadow_cube_array = resolve_shadow_config()
             # What the application declared (``shaderFeatures``); None is every
             # feature the driver has units for.
@@ -1235,19 +1234,23 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             self.program = _compile_shadow_frag(
                 'pbr.vert', 'pbr.frag', self.MAX_SHADOW_LIGHTS, self.shadow_cube_array,
                 extra_defines=ext_defines, vertex_defines=skin_defines + self._vertex_lit_defines(fixed, parts))
-            # selection + auxiliary geometry reuse the VRML97 helper programs
-            self.unlit_program = _compile_file('vrml97_unlit.vert', 'vrml97_unlit.frag')
-            # vertex_color now #includes _shadow_inc (2a), so bake the same shadow
-            # budget the pbr program uses.
-            self.vertex_color_program = _compile_shadow_frag(
-                'vrml97_vertex_color.vert', 'vrml97_vertex_color.frag',
-                self.MAX_SHADOW_LIGHTS, self.shadow_cube_array,
-                extra_defines=self._light_defines())
-            self.point_program = _compile_file('vrml97_point.vert', 'vrml97_point.frag')
-            self.line_program = _compile_file('vrml97_line.vert', 'vrml97_line.frag')
-            self.wide_line_program = _compile_file(
-                'vrml97_line.vert', 'vrml97_wide_line.frag',
-                geom_name='vrml97_wide_line.geom')
+            # Selection and auxiliary geometry.  Each compiles by itself: one that
+            # does not costs its own feature.
+            self.unlit_program = self._compile_helper(
+                'unlit', lambda: _compile_file('unlit.vert', 'unlit.frag'))
+            # vertex_color #includes _shadow_inc, so it takes the same shadow budget
+            # the pbr program uses.
+            self.vertex_color_program = self._compile_helper(
+                'vertex colour', lambda: _compile_shadow_frag(
+                    'vertex_color.vert', 'vertex_color.frag',
+                    self.MAX_SHADOW_LIGHTS, self.shadow_cube_array,
+                    extra_defines=self._light_defines()))
+            self.point_program = self._compile_helper(
+                'point', lambda: _compile_file('point.vert', 'point.frag'))
+            self.line_program = self._compile_helper(
+                'line', lambda: _compile_file('line.vert', 'line.frag'))
+            self.wide_line_program = self._compile_helper(
+                'wide line', lambda: _compile_file('line.vert', 'wide_line.frag', geom_name='wide_line.geom'))
             # Minimal position-only program for shadow depth passes (22+ per frame
             # with several lights); avoids running the full PBR fragment shader
             # just to write depth.
@@ -1269,6 +1272,14 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             self._compiled = True
             self._clear_programs()  # null every handle; leave _ok False
             return False
+
+    def _compile_helper(self, label: str, build: Callable[[], Any]) -> Optional[int]:
+        """``build()``'s program, or None where it does not compile, which is logged"""
+        try:
+            return cast('Optional[int]', build())
+        except Exception as err:
+            log.error("Failed to compile the %s shader: %s", label, err)
+            return None
 
     def _compile_layered_depth(self) -> Optional[int]:
         """The depth program that writes a copy of each instance to every face of a cube map, in the vertex stage."""
@@ -1318,6 +1329,9 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             return PBR_UNITS['metallicRoughness']
         if slot == SLOT_BRDF:
             return BORROWED_BRDF_UNIT
+        for channel, spare in _SPARE_CORE_SLOTS:
+            if slot == spare:
+                return PBR_UNITS[channel]
         if slot == SLOT_BASE:
             return PBR_UNITS['baseColor']
         return self.ext_channels[LAYER_CHANNELS[slot - 1]]
@@ -1430,7 +1444,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self.probe_grid_supported = parts.probe_grid_supported
 
     def select_program_set(self, views: int, strategy: str = 'geometry') -> bool:
-        """:meth:`~OpenGLContext.passes.shaderpass.VRML97ShaderProgram.select_program_set`, with the capabilities of the programs in place.
+        """:meth:`~OpenGLContext.passes.shaderpass.SceneShaderProgram.select_program_set`, with the capabilities of the programs in place.
 
         A set for shared views has the flags of :meth:`_shared_parts`; 0 views puts back those of the variant selected.
         """
@@ -1458,7 +1472,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
                     self.shadow_cube_array, extra_defines=ext_defines,
                     vertex_defines=skin_defines, views=views, strategy=strategy),
                 'vertex_color_program': _compile_shadow_frag(
-                    'vrml97_vertex_color.vert', 'vrml97_vertex_color.frag',
+                    'vertex_color.vert', 'vertex_color.frag',
                     self.MAX_SHADOW_LIGHTS, self.shadow_cube_array, views=views,
                     strategy=strategy, extra_defines=self._light_defines()),
             }
@@ -2406,7 +2420,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         found = getattr(getattr(self, 'context', None), 'uploadThread', None)
         return found() if callable(found) else None
 
-    def getShaderProgram(self) -> VRML97ShaderProgram:
+    def getShaderProgram(self) -> SceneShaderProgram:
         if self._shader_program_instance is None:
             program = PBRShaderProgram()
             text = renderoptions.choice(
@@ -2626,6 +2640,10 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
             per_instance,
         )
         geom = group.geometry
+        gpu = geom.instanceGPU(self)
+        if PrimitiveTopology.from_mode(getattr(gpu, 'draw_mode', 0)) is PrimitiveTopology.LINE_LIST:
+            self._drawLineGroup(group, shader, gpu, id_map)
+            return
         materials, indices = group_material_table(group)
 
         # Textures + pass uniforms from the representative appearance; the material
@@ -2642,7 +2660,6 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
             # surface (a VRML ``solid FALSE``) is drawn from both sides.
             apply_winding_cull(self, bool(getattr(geom, 'ccw', True)),
                                bool(getattr(geom, 'solid', True)))
-        gpu = geom.instanceGPU(self)
         if hasattr(shader, 'set_vertex_color'):
             shader.set_vertex_color(carries_colours(gpu))
         if hasattr(shader, 'set_texgen'):
@@ -2690,6 +2707,30 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
             shader._pool_page = None
             shader.repeatState = None
             shader.drawState = None
+
+    def _drawLineGroup(self, group: Any, shader: Any, gpu: Any, id_map: Optional[dict]) -> None:
+        """Draw a group of line sets in one call, unlit in the colours of their vertices"""
+        from OpenGLContext.passes.instancing import (  # noqa: PLC0415 kept with its use
+            draw_instanced_mesh, instance_counts, instance_matrices, per_instance,
+        )
+        program = getattr(shader, 'line_program', None)
+        if not program:
+            return
+        members = group.members
+        self.renderPath = members[0][4]
+        self.matrix = members[0][1]
+        modelviews = instance_matrices(members, visible=self.visiblePlacements)
+        oids = ([self._objectIdFor(rec[4]) if self._shapePickable(rec[5]) else 0 for rec in members]
+                if id_map is not None else [0] * len(members))
+        shader.use_line()
+        shader.set_matrices(self.matrix, self.projection, program=program)
+        shader.set_instancing(True, program=program)
+        try:
+            draw_instanced_mesh(gpu, modelviews, per_instance(oids, instance_counts(members, visible=self.visiblePlacements)),
+                                copies=self.viewCopies)
+        finally:
+            shader.set_instancing(False, program=program)
+            shader.use(lit=True)
 
     def instanceRunsOn(self, shader: Any, id_map: Optional[dict]) -> bool:
         """Whether neighbouring instanced groups are drawn with one call: draw runs are on, the driver has multi-draw indirect, and nothing is told of each group but its zones
@@ -2799,35 +2840,3 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         data = np.ascontiguousarray(np.concatenate(parts), dtype=np.float32)
         self._run_materials = (parts, data)
         return data
-
-
-_renderer_is_pbr_cache: Optional[bool] = None
-
-
-def renderer_is_pbr() -> bool:
-    """Whether the PBR renderer is selected (``OPENGLCONTEXT_RENDERER=pbr``).
-
-    Cached after the first read: the environment doesn't change within a process
-    and this is consulted on the per-frame render-dispatch path.  A test that
-    changes the variable calls :func:`reset_renderer_cache` to make the next
-    read see it.
-    """
-    global _renderer_is_pbr_cache
-    if _renderer_is_pbr_cache is None:
-        _renderer_is_pbr_cache = (
-            renderoptions.env_text('OPENGLCONTEXT_RENDERER').lower() == 'pbr')
-    return _renderer_is_pbr_cache
-
-
-def reset_renderer_cache() -> None:
-    """Forget the memoised renderer choice, so the next read consults the
-    environment again.
-
-    A process-lifetime memo of an environment variable needs one of these or it
-    is a one-way door: whichever value happened to be set the first time
-    anything rendered is the value for the rest of the session, and a test that
-    sets the variable is silently ignored -- or, worse, leaves the memo holding
-    *its* answer for every test that follows.
-    """
-    global _renderer_is_pbr_cache
-    _renderer_is_pbr_cache = None

@@ -96,8 +96,7 @@ def test_its_triangles_are_its_meshs():
     assert len(arrays.attributes['POSITION']) == 6
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_a_face_set_draws_as_the_triangle_set_of_its_faces(gl_context, renderer):
+def test_a_face_set_draws_as_the_triangle_set_of_its_faces(gl_context):
     """The same quad, as an IndexedFaceSet and as an IndexedTriangleSet, draws the same"""
     colours = '<Color color="1 0 0 0 1 0 0 0 1 1 1 0"/>'
     face = ('<IndexedFaceSet coordIndex="0 1 2 3 -1"><Coordinate point="-1 -1 0 1 -1 0 '
@@ -110,7 +109,7 @@ def test_a_face_set_draws_as_the_triangle_set_of_its_faces(gl_context, renderer)
             '<X3D version="4.0"><Scene><Viewpoint position="0 0 3"/><NavigationInfo '
             'headlight="false"/><Shape><Appearance><UnlitMaterial/></Appearance>%s</Shape>'
             '</Scene></X3D>' % geometry).encode(), 'scene.x3d')
-        with scene_context(scene, size=(48, 48), renderer=renderer) as context:
+        with scene_context(scene, size=(48, 48)) as context:
             drawn_image(context)
             return drawn_image(context).astype(int)
 

@@ -30,11 +30,10 @@ def column(image):
     return lit[:, 1].mean()
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_a_shape_far_from_the_origin_is_drawn_where_it_is(gl_context, renderer):
+def test_a_shape_far_from_the_origin_is_drawn_where_it_is(gl_context):
     """The box is 0.2 m left of a camera 1 m away; in single precision both round
     to the same half metre and it would be drawn in the middle"""
-    with scene_context([placed(FAR)], size=(64, 64), renderer=renderer) as context:
+    with scene_context([placed(FAR)], size=(64, 64)) as context:
         context.platform.setPosition((FAR + 0.2, 0.0, 1.0))
         drawn_image(context)
         image = drawn_image(context)

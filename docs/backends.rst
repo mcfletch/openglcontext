@@ -628,7 +628,7 @@ When a context goes away
 
 A GL object is identified by a *name*, and the name is valid only in the
 context that created it. The engine's caches of GL objects (the render pass,
-the VRML97 shader programs, the text renderers, the teapot's vertex arrays)
+the lit shader programs, the text renderers, the teapot's vertex arrays)
 are therefore keyed by the GL context as well as by the entry's own key.
 
 The key is the context's handle, which is a memory address, and a driver can

@@ -93,21 +93,19 @@ def test_a_projector_is_not_a_lamp():
     assert not is_projector(x3d.PointLight())
 
 
-RENDERERS = ['pbr', 'vrml97']
-
 RED = b'<PixelTexture containerField="texture" image="1 1 3 0xFF0000"/>'
 SQUARE = (b'<Shape DEF="Square"><Appearance><UnlitMaterial emissiveColor="1 1 1"/></Appearance>'
           b'<IndexedTriangleSet index="0 1 2 0 2 3" solid="false">'
           b'<Coordinate point="-1 -1 0 1 -1 0 1 1 0 -1 1 0"/></IndexedTriangleSet></Shape>')
 
 
-def drawn(body, renderer, size=64):
+def drawn(body, size=64):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
     scene = Loader.loads(b'<X3D version="4.0"><Scene><Background skyColor="0 0 0"/>'
                          b'<Viewpoint position="0 0 2.4"/>' + body + b'</Scene></X3D>',
                          'scene.x3d')
-    with scene_context(scene, size=(size, size), renderer=renderer) as context:
+    with scene_context(scene, size=(size, size)) as context:
         context.OnDraw(force=1)
         return drawn_image(context).astype(int)
 
@@ -121,39 +119,34 @@ def projector(fields=b''):
             % fields + RED + b'</TextureProjector>')
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_projector_casts_its_picture_where_it_falls(gl_context, renderer):
-    image = drawn(projector() + SQUARE, renderer)
+def test_a_projector_casts_its_picture_where_it_falls(gl_context):
+    image = drawn(projector() + SQUARE)
     assert close(tuple(image[32, 32]), (255, 0, 0)), tuple(image[32, 32])
     # Outside its narrow field, the square's own white.
     assert close(tuple(image[32, 6]), (255, 255, 255)), tuple(image[32, 6])
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_projector_casts_its_colour_by_its_intensity(gl_context, renderer):
-    image = drawn(projector(b'intensity="0.5"') + SQUARE, renderer)
+def test_a_projector_casts_its_colour_by_its_intensity(gl_context):
+    image = drawn(projector(b'intensity="0.5"') + SQUARE)
     found = tuple(image[32, 32])
     assert found[0] > 240 and 100 < found[1] < 230, found
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_projector_off_casts_nothing(gl_context, renderer):
-    image = drawn(projector(b'on="false"') + SQUARE, renderer)
+def test_a_projector_off_casts_nothing(gl_context):
+    image = drawn(projector(b'on="false"') + SQUARE)
     assert close(tuple(image[32, 32]), (255, 255, 255))
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_scoped_projector_casts_only_on_its_group(gl_context, renderer):
+def test_a_scoped_projector_casts_only_on_its_group(gl_context):
     body = b'<Group>' + projector(b'global="false"') + b'</Group>' + SQUARE
-    image = drawn(body, renderer)
+    image = drawn(body)
     assert close(tuple(image[32, 32]), (255, 255, 255)), tuple(image[32, 32])
     body = b'<Group>' + projector(b'global="false"') + SQUARE + b'</Group>'
-    image = drawn(body, renderer)
+    image = drawn(body)
     assert close(tuple(image[32, 32]), (255, 0, 0)), tuple(image[32, 32])
 
 
-@pytest.mark.parametrize('renderer', RENDERERS)
-def test_a_projector_does_not_light_as_a_lamp(gl_context, renderer):
+def test_a_projector_does_not_light_as_a_lamp(gl_context):
     # A lit grey square: the projector adds no light of its own.
     lit = (b'<Shape><Appearance><Material diffuseColor="0.5 0.5 0.5"/></Appearance>'
            b'<IndexedTriangleSet index="0 1 2 0 2 3" solid="false">'
@@ -161,7 +154,7 @@ def test_a_projector_does_not_light_as_a_lamp(gl_context, renderer):
     nav = b'<NavigationInfo headlight="false"/>'
     aside = (b'<TextureProjector location="5 0 2" direction="0 0 -1" fieldOfView="0.2">'
              + RED + b'</TextureProjector>')
-    image = drawn(nav + aside + lit, renderer)
+    image = drawn(nav + aside + lit)
     assert tuple(image[32, 32])[0] < 10
 
 

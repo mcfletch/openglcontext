@@ -9,8 +9,8 @@ from OpenGLContext.testing.scenes import drawn_image, scene_context
 SIZE = (64, 64)
 
 
-def drawn(scene, renderer='pbr'):
-    with scene_context(scene, size=SIZE, renderer=renderer) as context:
+def drawn(scene):
+    with scene_context(scene, size=SIZE) as context:
         drawn_image(context)
         return drawn_image(context).astype(int)
 
@@ -29,11 +29,10 @@ def lit(image):
 POINT = '<PointSet><Coordinate point="0 0 0"/></PointSet>'
 
 
-@pytest.mark.parametrize('renderer', ['pbr', 'vrml97'])
-def test_point_properties_size_a_point(gl_context, renderer):
-    plain = lit(drawn(document(POINT), renderer))
+def test_point_properties_size_a_point(gl_context):
+    plain = lit(drawn(document(POINT)))
     large = lit(drawn(document(POINT, '<PointProperties pointSizeScaleFactor="8" '
-                                      'pointSizeMaxValue="8"/>'), renderer))
+                                      'pointSizeMaxValue="8"/>')))
     assert plain <= 4
     assert 40 <= large <= 80
 
@@ -58,12 +57,11 @@ def test_a_point_sets_own_size_is_drawn(gl_context, coloured):
 LINE = '<IndexedLineSet coordIndex="0 1"><Coordinate point="-3 0 0 3 0 0"/></IndexedLineSet>'
 COLOURED_LINE = ('<IndexedLineSet coordIndex="0 1"><Coordinate point="-3 0 0 3 0 0"/>'
                  '<Color color="1 1 1 1 1 1"/></IndexedLineSet>')
-PROFILES = [('pbr', 'core'), ('vrml97', 'core'), ('vrml97', 'compatibility')]
+PROFILES = ['core', 'compatibility']
 
 
-def drawn_in(scene, renderer, profile):
-    with scene_context(scene, size=SIZE, renderer=renderer,
-                       environment={'OPENGLCONTEXT_PROFILE': profile}) as context:
+def drawn_in(scene, profile):
+    with scene_context(scene, size=SIZE, environment={'OPENGLCONTEXT_PROFILE': profile}) as context:
         drawn_image(context)
         return drawn_image(context).astype(int)
 
@@ -80,22 +78,22 @@ def runs(image):
     return int(np.count_nonzero(row[1:] & ~row[:-1]) + row[0])
 
 
-@pytest.mark.parametrize('renderer, profile', PROFILES)
+@pytest.mark.parametrize('profile', PROFILES)
 @pytest.mark.parametrize('line', [LINE, COLOURED_LINE])
-def test_the_scale_factor_widens_a_line(gl_context, renderer, profile, line):
-    plain = rows(drawn_in(document(line), renderer, profile))
+def test_the_scale_factor_widens_a_line(gl_context, profile, line):
+    plain = rows(drawn_in(document(line), profile))
     wide = rows(drawn_in(document(line, '<LineProperties linewidthScaleFactor="5"/>'),
-                         renderer, profile))
+                         profile))
     assert plain <= 2
     assert 4 <= wide <= 6
 
 
-@pytest.mark.parametrize('renderer, profile', PROFILES)
-def test_a_dashed_line_has_gaps(gl_context, renderer, profile):
+@pytest.mark.parametrize('profile', PROFILES)
+def test_a_dashed_line_has_gaps(gl_context, profile):
     solid = runs(drawn_in(document(LINE, '<LineProperties linewidthScaleFactor="2"/>'),
-                          renderer, profile))
+                          profile))
     dashed = runs(drawn_in(document(LINE, '<LineProperties linetype="2" '
-                                          'linewidthScaleFactor="2"/>'), renderer, profile))
+                                          'linewidthScaleFactor="2"/>'), profile))
     assert solid == 1
     assert dashed >= 2
 
@@ -119,20 +117,20 @@ def red_document(body, fill=''):
                         'scene.x3d')
 
 
-@pytest.mark.parametrize('renderer, profile', PROFILES)
-def test_a_hatch_is_drawn_over_the_fill(gl_context, renderer, profile):
-    plain_red, plain_green = colours(drawn_in(red_document(SQUARE), renderer, profile))
+@pytest.mark.parametrize('profile', PROFILES)
+def test_a_hatch_is_drawn_over_the_fill(gl_context, profile):
+    plain_red, plain_green = colours(drawn_in(red_document(SQUARE), profile))
     red, green = colours(drawn_in(red_document(
-        SQUARE, '<FillProperties hatchStyle="5" hatchColor="0 1 0"/>'), renderer, profile))
+        SQUARE, '<FillProperties hatchStyle="5" hatchColor="0 1 0"/>'), profile))
     assert plain_red > 0.5 and plain_green == 0
     assert 0.1 < green < 0.4 and red > 0.3
 
 
-@pytest.mark.parametrize('renderer, profile', PROFILES)
-def test_unfilled_draws_only_the_hatch(gl_context, renderer, profile):
+@pytest.mark.parametrize('profile', PROFILES)
+def test_unfilled_draws_only_the_hatch(gl_context, profile):
     red, green = colours(drawn_in(red_document(
         SQUARE, '<FillProperties filled="false" hatchStyle="1" hatchColor="0 1 0"/>'),
-        renderer, profile))
+        profile))
     assert red == 0 and 0.05 < green < 0.2
 
 
@@ -148,8 +146,8 @@ def test_a_shape_after_a_hatched_one_is_plain(gl_context):
     assert (centre[:, 1] < 80).all() and (centre[:, 2] > 150).all()
 
 
-@pytest.mark.parametrize('renderer, profile', PROFILES)
-def test_fill_properties_leave_a_line_alone(gl_context, renderer, profile):
+@pytest.mark.parametrize('profile', PROFILES)
+def test_fill_properties_leave_a_line_alone(gl_context, profile):
     image = drawn_in(document(LINE, '<FillProperties filled="false" hatched="false"/>'),
-                     renderer, profile)
+                     profile)
     assert rows(image) >= 1

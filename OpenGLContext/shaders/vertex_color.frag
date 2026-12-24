@@ -1,7 +1,6 @@
 #version 330 core
 
-// VRML97-compatible fragment shader with per-vertex color support.
-// Same lighting model as vrml97_lighting.frag but the diffuse term comes from the
+// X3D's Phong lighting with per-vertex colour support: the diffuse term is the
 // interpolated vertex colour (GL_COLOR_MATERIAL semantics) -- used for NURBS
 // surfaces and per-vertex-coloured IndexedFaceSets.
 
@@ -15,7 +14,7 @@
 #define MAX_CASCADES 4
 
 // Light enums, the scene light-uniform block and encodeObjectId() -- shared with
-// vrml97_lighting.frag / pbr.frag.
+// pbr.frag.
 #include "_lights_inc.glsl"
 
 // Inputs from vertex shader
@@ -46,7 +45,7 @@ layout(location = 0) out vec4 fragColor;
 // Output object ID (attachment 1) - for selection buffer
 layout(location = 1) out vec4 fragObjectId;
 
-// X3D's Phong terms, shared with vrml97_lighting.frag and pbr.frag.
+// X3D's Phong terms, shared with pbr.frag.
 #include "_phong_inc.glsl"
 #include "_x3d_fog_inc.glsl"
 #include "_displayed_inc.glsl"

@@ -153,7 +153,7 @@ class FakeShader:
     def set_zones(self, pack=None, program=None):  # noqa: ARG002 the signature of PBRShaderProgram.set_zones
         self.zones.append(pack)
 
-    def set_lights_off(self, mask=0, program=None):  # noqa: ARG002 the signature of VRML97ShaderProgram.set_lights_off
+    def set_lights_off(self, mask=0, program=None):  # noqa: ARG002 the signature of SceneShaderProgram.set_lights_off
         self.masks.append(mask)
 
 
