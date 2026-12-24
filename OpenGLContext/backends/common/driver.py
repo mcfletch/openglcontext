@@ -5,7 +5,7 @@ from typing import Any
 
 from OpenGLContext.render.capabilities import DriverReport, parse_version
 
-__all__ = ['LIMITS', 'extension_names', 'read_report', 'text', 'video_memory_kb']
+__all__ = ['LIMITS', 'extension_names', 'read_report', 'software_renderer', 'text', 'video_memory_kb']
 
 #: The limits a context is asked for, each with the name of the constant that asks for it.
 LIMITS: tuple[tuple[str, str], ...] = (
@@ -39,12 +39,21 @@ def extension_names(api: Any) -> list[str]:
     return [name for name in listed if name]
 
 
-def video_memory_kb(api: Any, extensions: Any) -> int:
-    """The driver's total video memory in kilobytes, or 0 where it offers no memory query.
+def software_renderer(renderer: str) -> bool:
+    """Whether the ``GL_RENDERER`` string names one of Mesa's CPU rasterisers, llvmpipe or softpipe."""
+    name = renderer.lower()
+    return 'llvmpipe' in name or 'softpipe' in name
 
-    ``GL_NVX_gpu_memory_info`` (NVIDIA) and ``GL_ATI_meminfo`` (AMD) answer it; Mesa's drivers
-    report neither.
+
+def video_memory_kb(api: Any, extensions: Any) -> int:
+    """The driver's total video memory in kilobytes, or 0 where it has none to report.
+
+    ``GL_NVX_gpu_memory_info`` and ``GL_ATI_meminfo`` answer it.  A CPU rasteriser has no video
+    memory and is not asked: Mesa 26.2's llvmpipe lists both extensions and fills in only the
+    staging fields of their answer, so the totals read back are whatever was on its stack.
     """
+    if software_renderer(_string(api, 'GL_RENDERER')):
+        return 0
     try:
         if 'GL_NVX_gpu_memory_info' in extensions:
             kilobytes = int(api.glGetIntegerv(0x9048))  # GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX
