@@ -763,12 +763,14 @@ class SceneViewerMixin( CaptionMixin,
         complete, and a second ``Background`` beside its sky is not a second sky
         but a fight over which of the two is bound.  An explicit
         ``--background`` still wins, since asking for one is asking to replace
-        whatever was there.
+        whatever was there.  The sky of an ``--environment`` panorama is drawn at
+        the environment's strength (:func:`~OpenGLContext.viewer.environment.environment_strength`).
         """
         spec = self.options.background
         if spec is None and env.count_backgrounds(scene.group):
             return []
-        backdrop = env.background_for(spec, commentary.warn, sun_light=self.options.sun_light)
+        backdrop = env.background_for(spec, commentary.warn, sun_light=self.options.sun_light,
+                                      strength=env.environment_strength(self.options.ibl_intensity))
         return [backdrop] if backdrop is not None else []
 
     def sunLightsFor(self, backdrops: List[Any]) -> List[Any]:

@@ -14,7 +14,7 @@ from OpenGLContext.scenegraph.background import Background
 from OpenGLContext.scenegraph.light import DirectionalLight, PointLight
 from OpenGLContext.viewer.environment import (
     REFERENCE_SKY, background_for, count_lights, cube_background, hdr_background,
-    horizon_background, sky_background,
+    environment_strength, horizon_background, sky_background,
 )
 from OpenGLContext.passes.ibl import _CUBE_FACES
 
@@ -200,3 +200,27 @@ class TestTheLoadedEnvironmentAsSkybox:
         assert background is not None
         assert list(background.topUrl) == [prefix + 'UP.jpg']
         assert list(background.rightUrl) == [prefix + 'RT.jpg']
+
+
+class TestTheSkyAtTheEnvironmentsStrength:
+    """``--ibl-intensity`` is the strength of the environment: its light and the sky it draws."""
+
+    def test_the_panorama_skybox_is_drawn_at_the_strength_given(self, monkeypatch):
+        monkeypatch.setenv('OPENGLCONTEXT_ENV_HDR', '/tmp/sky.hdr')
+        assert background_for('cube', strength=13.0).exposure == pytest.approx(13.0)
+
+    def test_the_strength_is_one_where_none_is_given(self, monkeypatch):
+        monkeypatch.setenv('OPENGLCONTEXT_ENV_HDR', '/tmp/sky.hdr')
+        assert background_for('cube').exposure == pytest.approx(1.0)
+
+    def test_the_gradient_sky_has_no_strength(self):
+        assert isinstance(background_for('sky', strength=13.0), Background)
+
+    def test_the_option_outranks_the_variable(self, monkeypatch):
+        monkeypatch.setenv('OPENGLCONTEXT_IBL_INTENSITY', '3')
+        assert environment_strength(8.0) == pytest.approx(8.0)
+        assert environment_strength(None) == pytest.approx(3.0)
+
+    def test_nothing_given_is_a_strength_of_one(self, monkeypatch):
+        monkeypatch.delenv('OPENGLCONTEXT_IBL_INTENSITY', raising=False)
+        assert environment_strength(None) == pytest.approx(1.0)
