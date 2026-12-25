@@ -251,7 +251,7 @@ class WebGPURayGI:
             return
         width, height = size
         half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
-        sizes = {'traced': half, 'compact': ((half[0] + 1) // 2, half[1]), 'corrected': size, 'diffuse': size, 'specular': size}
+        sizes = {'traced': half, 'compact': ((half[0] + 1) // 2, half[1])}
         self._textures = {name: self._device.create_texture(*extent, TextureFormat.RGBA16_FLOAT,
                                                             _TRACED_USAGE if name in ('traced', 'compact') else _USAGE)
                           for name, extent in sizes.items()}
@@ -285,6 +285,42 @@ class WebGPURayGI:
               ambient_specular: Optional[Texture] = None) -> tuple[Texture, Texture, Texture]:
         """Record the bounce light: ``scene`` with it traced, and the image-based diffuse and specular light it leaves uncovered.
 
+        This is :meth:`trace`, whose arguments these are, and :meth:`correct` after it.
+        """
+        found = self.trace(frame, scene, depth, gbuffer, projection, model_view, unjittered, traced, complete, rays, reach, intensity, number,
+                           cell, lamps, reference, far)
+        return self.correct(frame, scene, depth, gbuffer, projection, found, number, ambient_diffuse, ambient_specular)
+
+    def correct(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray, found: Texture,
+                number: int = 0, ambient_diffuse: Optional[Texture] = None,
+                ambient_specular: Optional[Texture] = None) -> tuple[Texture, Texture, Texture]:
+        """Record the light ``found`` by :meth:`trace` applied to ``scene``, and the image-based diffuse and specular light it leaves uncovered.
+
+        ``ambient_diffuse`` is the diffuse light to replace where it is not the G-buffer's, and ``ambient_specular`` the specular light the
+        reflections left where it is not the G-buffer's: it is scaled by the traced diffuse light over the environment's, since the walls that
+        keep the environment's diffuse light from a surface keep its reflection of the sky from it too.  The textures answered are valid
+        until the next call.
+        """
+        size = gbuffer.size
+        targets = tuple(self._textures.get(name) or self._full(name, size) for name in ('corrected', 'diffuse', 'specular'))
+        probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
+        reflected = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
+        covered = apply_block(projection, np.identity(4), size, (found.width, found.height), DEFAULT_RADIUS, number, False, True)
+        self._apply.run(frame, targets, covered,
+                        (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, found, reflected), clear=(0.0,) * 4)
+        return targets[0], targets[1], targets[2]
+
+    def _full(self, name: str, size: tuple[int, int]) -> Texture:
+        """The target ``name`` of the frame's size, which a frame that applies the light with the reflections and the occlusion has none of."""
+        made = self._textures[name] = self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE)
+        return made
+
+    def trace(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
+              model_view: np.ndarray, unjittered: np.ndarray, traced: TracedFrame, complete: bool = True, rays: int = 1, reach: float = DEFAULT_RANGE,
+              intensity: float = 1.0, number: int = 0, cell: float = DEFAULT_CELL, lamps: float = 0.0, reference: int = 0,
+              far: float = DEFAULT_FAR) -> Texture:
+        """Record the rays and their filter: the light that reaches each pixel, at half the frame's size, valid until the next call.
+
         ``projection`` is what the frame was drawn with and ``model_view`` and ``unjittered`` the camera's world-to-eye and projection
         matrices, in the row-vector convention, without jitter.  ``traced`` is what the rays are traced with and ``complete`` whether the ray
         scene holds everything the frame places: while it does not, what a hit is lit by is wrong (a light's shadow rays pass through what is
@@ -292,15 +328,12 @@ class WebGPURayGI:
         traced pixel sends, ``reach`` how far in metres a ray looks for a surface, ``intensity`` multiplies the light they gather, ``cell`` is the side in metres of a cell of the cache of the light that reaches
         the surfaces they hit, ``lamps`` the emissive channel from which a shape's emission is no light for a hit (:func:`gi_block`), ``reference`` the path
         length of the reference trace in place of the cache, and ``far`` the distance in metres beyond which a pixel takes the cache's light and sends no ray.
-        ``ambient_diffuse`` is the diffuse light to replace where it is not the G-buffer's, and ``ambient_specular`` the specular light the
-        reflections left where it is not the G-buffer's: it is scaled by the traced diffuse light over the environment's, since the walls that
-        keep the environment's diffuse light from a surface keep its reflection of the sky from it too.  The textures answered are valid
-        until the next call.
+        ``scene`` is the frame's lit colour, bound where there is no frame before to read.
         """
         size = gbuffer.size
         self._fit(size)
         if not complete:
-            return self._held(frame, scene, depth, gbuffer, projection, model_view, unjittered, traced, number, ambient_diffuse, ambient_specular)
+            return self._held(frame, depth, gbuffer, projection, model_view, unjittered, traced)
         self._atlases()
         # The rays read the depth of the frame before at the first level of its pyramid and no level of this frame's above it.
         pyramid, earlier, levels = self._hiz.step(frame, depth, full=False)
@@ -366,20 +399,12 @@ class WebGPURayGI:
         self._atlas_write = 1 - self._atlas_write
         guides = self._guides = guide_of(self._device, gbuffer)
         guide = guides.run(frame, depth, gbuffer, projection).shading
-        filtered = self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, lights, guide=guide,
-                                    previous_guide=guides.previous.shading if guides.previous is not None else None)
-        probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
-        reflected = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
-        corrected, diffuse, specular = self._textures['corrected'], self._textures['diffuse'], self._textures['specular']
-        covered = apply_block(projection, np.identity(4), size, (target.width, target.height), DEFAULT_RADIUS, number, False, True)
-        self._apply.run(frame, (corrected, diffuse, specular), covered,
-                        (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, filtered, reflected), clear=(0.0,) * 4)
-        return corrected, diffuse, specular
+        return self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, lights, guide=guide,
+                                previous_guide=guides.previous.shading if guides.previous is not None else None)
 
-    def _held(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray, model_view: np.ndarray,
-              unjittered: np.ndarray, traced: TracedFrame, number: int,
-              ambient_diffuse: Optional[Texture], ambient_specular: Optional[Texture]) -> tuple[Texture, Texture, Texture]:
-        """The frame while the ray scene is incomplete: nothing is traced, what a hit is lit by would be wrong, and the light the frames before gathered is applied.
+    def _held(self, frame: Frame, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray, model_view: np.ndarray,
+              unjittered: np.ndarray, traced: TracedFrame) -> Texture:
+        """The frame while the ray scene is incomplete: nothing is traced, what a hit is lit by would be wrong, and the light is what the frames before gathered.
 
         The filter reprojects its history over rays that found nothing, the cache is left as it is, and the frame is not counted toward the
         settling of the bounce light.
@@ -387,15 +412,8 @@ class WebGPURayGI:
         assert self._empty is not None
         guides = self._guides = guide_of(self._device, gbuffer)
         guide = guides.run(frame, depth, gbuffer, projection).shading
-        filtered = self._filter.run(frame, depth, gbuffer, self._empty, projection, model_view, unjittered, lit_by(traced, webgpuscene.inverse_of(model_view)), guide=guide,
-                                    previous_guide=guides.previous.shading if guides.previous is not None else None)
-        probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
-        reflected = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
-        corrected, diffuse, specular = self._textures['corrected'], self._textures['diffuse'], self._textures['specular']
-        covered = apply_block(projection, np.identity(4), gbuffer.size, (self._empty.width, self._empty.height), DEFAULT_RADIUS, number, False, True)
-        self._apply.run(frame, (corrected, diffuse, specular), covered,
-                        (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, filtered, reflected), clear=(0.0,) * 4)
-        return corrected, diffuse, specular
+        return self._filter.run(frame, depth, gbuffer, self._empty, projection, model_view, unjittered, lit_by(traced, webgpuscene.inverse_of(model_view)), guide=guide,
+                                previous_guide=guides.previous.shading if guides.previous is not None else None)
 
     def held_cache(self) -> Optional[HeldCache]:
         """The cache the last frame wrote and the block that places it, which the next frame's reflections light their hits with; None
@@ -412,7 +430,7 @@ class WebGPURayGI:
         """
         if not self._textures:
             return {}
-        found = {'traced': self._textures['traced'], 'corrected': self._textures['corrected'], 'diffuse': self._textures['diffuse']}
+        found: dict[str, Texture] = {name: self._textures[name] for name in ('traced', 'corrected', 'diffuse') if name in self._textures}
         if self._guides is not None:
             found.update(self._guides.debug_textures())
         found.update(self._filter.debug_textures())

@@ -11,7 +11,8 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpurayfilter, webgpuraygi  # noqa: E402 after the skip
+from OpenGLContext.passes import webgpurayfilter, webgpuraygi, webgpuscreenapply  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, Viewpoint,
 )
@@ -373,6 +374,19 @@ def test_switching_it_off_leaves_the_surface_dark():
 def test_with_traced_reflections_and_occlusion_it_is_drawn_too():
     picture = drawn(corner(), rayTracedReflections=True, rayTracedOcclusion=True)
     assert back_wall(picture, FAR).min() > 8.0, back_wall(picture, FAR)
+
+
+def test_one_draw_applies_it_with_the_reflections_and_the_occlusion_as_the_three_draws_do(monkeypatch):
+    pictures = []
+    for fuse in (True, False):
+        monkeypatch.setattr(webgpuscreenapply, 'FUSE', fuse)
+        with opened(corner(), rayTracedReflections=True, rayTracedOcclusion=True) as context:
+            pictures.append([drawn_image(context).astype(int) for _ in range(12)][-1])
+            assert (webgpu_pass(context)._screen_apply is not None) is fuse
+    one, three = pictures
+    assert one.max() > 40
+    assert np.abs(one - three).max() <= 4
+    assert abs(one.mean() - three.mean()) < 0.5
 
 
 def test_a_device_with_no_ray_queries_draws_without_it_and_says_so_once(caplog):

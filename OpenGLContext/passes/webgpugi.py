@@ -69,7 +69,7 @@ class WebGPUGI:
             return
         width, height = size
         half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
-        sizes = {'traced': half, 'filtered0': half, 'filtered1': half, 'corrected': size, 'diffuse': size, 'specular': size}
+        sizes = {'traced': half, 'filtered0': half, 'filtered1': half}
         self._textures = {name: self._device.create_texture(*extent, TextureFormat.RGBA16_FLOAT, _USAGE) for name, extent in sizes.items()}
         for each in (self._trace, self._resolve, self._apply):
             each.release()
@@ -81,9 +81,39 @@ class WebGPUGI:
               ambient_diffuse: Optional[Texture] = None, ambient_specular: Optional[Texture] = None) -> tuple[Texture, Texture, Texture]:
         """Record the bounce light: ``scene`` with it gathered, and the image-based diffuse and specular light it leaves uncovered.
 
-        ``projection`` is what the frame was drawn with and ``model_view`` the camera's world-to-eye matrix, in the row-vector
-        convention, without jitter. ``ambient_diffuse`` and ``ambient_specular`` are the image-based light where it is not the G-buffer's;
+        This is :meth:`trace` and :meth:`correct` after it.
+        """
+        found = self.trace(frame, scene, depth, gbuffer, projection, model_view, radius, number)
+        return self.correct(frame, scene, depth, gbuffer, projection, found, radius, number, ambient_diffuse, ambient_specular)
+
+    def correct(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray, found: Texture,
+                radius: float = DEFAULT_RADIUS, number: int = 0, ambient_diffuse: Optional[Texture] = None,
+                ambient_specular: Optional[Texture] = None) -> tuple[Texture, Texture, Texture]:
+        """Record the light ``found`` by :meth:`trace` applied to ``scene``, and the image-based diffuse and specular light it leaves uncovered.
+
+        ``ambient_diffuse`` and ``ambient_specular`` are the image-based light where it is not the G-buffer's;
         the specular light is passed on as it is. The textures answered are valid until the next call.
+        """
+        size = gbuffer.size
+        targets = tuple(self._textures.get(name) or self._full(name, size) for name in ('corrected', 'diffuse', 'specular'))
+        probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
+        reflected = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
+        packed = block(projection, np.identity(4), size, (found.width, found.height), radius, number, False)
+        self._apply.run(frame, targets, packed,
+                        (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, found, reflected), clear=(0.0,) * 4)
+        return targets[0], targets[1], targets[2]
+
+    def _full(self, name: str, size: tuple[int, int]) -> Texture:
+        """The target ``name`` of the frame's size, which a frame that applies the light with the reflections and the occlusion has none of."""
+        made = self._textures[name] = self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE)
+        return made
+
+    def trace(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
+              model_view: np.ndarray, radius: float = DEFAULT_RADIUS, number: int = 0) -> Texture:
+        """Record the search and its filter: the light seen from each pixel, at half the frame's size, valid until the next call.
+
+        ``projection`` is what the frame was drawn with and ``model_view`` the camera's world-to-eye matrix, in the row-vector
+        convention, without jitter. ``scene`` is the frame's lit colour, bound where there is no frame before to read.
         """
         size = gbuffer.size
         self._fit(size)
@@ -97,20 +127,15 @@ class WebGPUGI:
         self._trace.run(frame, (traced,), packed, (depth, gbuffer.normal, gbuffer.surface,
                                                    previous_colour if previous_colour is not None else scene), clear=(0.0,) * 4)
         self._resolve.run(frame, (written,), packed, (depth, gbuffer.normal, gbuffer.surface, traced, previous), clear=(0.0,) * 4)
-        probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
-        reflected = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
-        corrected, diffuse, specular = self._textures['corrected'], self._textures['diffuse'], self._textures['specular']
-        self._apply.run(frame, (corrected, diffuse, specular), packed,
-                        (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, written, reflected), clear=(0.0,) * 4)
         self._write = 1 - self._write
-        return corrected, diffuse, specular
+        return written
 
     def debug_textures(self) -> dict[str, Texture]:
         """The trace, the filtered result, the corrected colour and the diffuse light left uncovered, by name, for :mod:`~OpenGLContext.passes.webgpudebug`."""
         if not self._textures:
             return {}
-        return {'traced': self._textures['traced'], 'filtered': self._textures['filtered%d' % (1 - self._write)],
-                'corrected': self._textures['corrected'], 'diffuse': self._textures['diffuse']}
+        found: dict[str, Texture] = {name: self._textures[name] for name in ('traced', 'corrected', 'diffuse') if name in self._textures}
+        return {**found, 'filtered': self._textures['filtered%d' % (1 - self._write)]}
 
     def release(self) -> None:
         """Give back the targets; the next call makes them again."""

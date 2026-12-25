@@ -22,6 +22,7 @@
 #include "_fullscreen.slang"
 #include "_gbuffer_view.slang"
 #include "_ssgi.slang"
+#include "_bounce_terms.slang"
 
 struct Applied {
     float4 colour : SV_Target0;
@@ -62,26 +63,16 @@ Applied apply_fragment(Screen input) {
             int2 at = clamp(base + int2(dx, dy), int2(0), limit);
             int2 other = at * 2;
             float bilinear = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y);
-            float dz = abs(eye_distance(depth_at(other)) - z);
-            float w = bilinear * exp(-dz / (0.03 * z + 0.02)) * pow(max(dot(n, view_normal_at(other)), 0.0), 16.0) + 1e-5;
-            // The traced estimate's alpha counts the frames it holds (rt_gi_resolve.slang), and any of them covers the pixel.
-            float4 estimate = bounce.Load(int3(at.x, limit.y - at.y, 0));
-            found = found + w * float4(estimate.rgb, min(estimate.a, 1.0));
+            float w = bilinear * bounce_weight(z, eye_distance(depth_at(other)), n, view_normal_at(other)) + 1e-5;
+            found = found + w * bounce_estimate(bounce.Load(int3(at.x, limit.y - at.y, 0)));
             total = total + w;
         }
     }
     found = found / total;
-    float coverage = clamp(found.a, 0.0, 1.0);
     float3 diffuse_colour = g_colour.Load(int3(texel, 0)).rgb;
-    float3 gathered = diffuse_colour * diffuse_light.a * found.rgb;
-    float keep = 1.0;
-    if (ssgi.projection.z > 0.5 && environment.a > 1e-4) {
-        float arriving = dot(found.rgb, float3(0.2126, 0.7152, 0.0722));
-        keep = lerp(1.0, clamp(arriving / environment.a, 0.0, 1.0), coverage);
-    }
-    float3 result = colour.rgb - coverage * ambient + gathered - (1.0 - keep) * left;
-    applied.colour = float4(max(result, float3(0.0)), colour.a);
-    applied.diffuse = float4((1.0 - coverage) * ambient, 1.0);
+    float keep = bounce_keep(found, environment.a, ssgi.projection.z > 0.5);
+    applied.colour = float4(bounce_lit(colour.rgb, found, diffuse_light, diffuse_colour, left, keep), colour.a);
+    applied.diffuse = float4((1.0 - bounce_coverage(found)) * ambient, 1.0);
     applied.specular = float4(keep * left, environment.a);
     return applied;
 }

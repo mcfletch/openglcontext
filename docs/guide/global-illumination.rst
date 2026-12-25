@@ -194,7 +194,9 @@ The three routes in the engine
 
 Where ``rayTracedGI`` is on and the device cannot trace, ``screenSpaceGI`` decides, and the log says why once. The traced route replaces
 the screen-space one where both apply: ``WebGPUPass`` builds ``WebGPURayGI`` when the plan has ``traced_gi`` and ``WebGPUGI`` otherwise.
-Both replace the image-based diffuse light of the lit colour in one place, ``ssgi_apply.slang``, so the two share it.
+Both replace the image-based diffuse light of the lit colour by the terms of ``_bounce_terms.slang``. ``ssgi_apply.slang`` is the draw that does it. In a
+frame with reflections and occlusion on as well, ``screen_apply_bounced.slang`` applies all three in one draw, and ``corrected``, ``diffuse`` and
+``specular`` of the bounce light are not made.
 
 .. _guide-gi-ambient:
 
@@ -265,11 +267,18 @@ estimates around the pixel plus a slack.
 .. literalinclude:: ../../OpenGLContext/shaders/slang/ssgi_apply.slang
    :language: hlsl
    :start-at: found = found / total;
-   :end-at: applied.diffuse = float4((1.0 - coverage) * ambient, 1.0);
+   :end-at: applied.specular = float4(keep * left, environment.a);
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/ssgi_apply.slang, the correction
 
-The first excerpt shows a pixel no lit draw wrote (surface class 0), which keeps its colour. In the second, ``colour - coverage * ambient``
+.. literalinclude:: ../../OpenGLContext/shaders/slang/_bounce_terms.slang
+   :language: hlsl
+   :start-at: float3 bounce_lit(
+   :end-before: #endif
+   :lineno-match:
+   :caption: OpenGLContext/shaders/slang/_bounce_terms.slang, the colour with the light found
+
+The first excerpt shows a pixel no lit draw wrote (surface class 0), which keeps its colour. In the third, taking the coverage times ``ambient`` out of ``colour``
 removes the covered share of the environment's light, and ``gathered``, the diffuse colour times ``found.rgb``, adds the light of what is in the
 pixel's view. The second target, :math:`(1 - \text{coverage}) \cdot \text{ambient}`, is what ambient occlusion goes on to scale. Where the
 estimates are traced, ``keep`` is the light they found over the environment's irradiance on the surface (the alpha the lit pass writes beside
@@ -396,7 +405,7 @@ four rays on each (``CACHE_RAYS`` in ``rt_gi.slang``), 393,216 in all. The pixel
 .. literalinclude:: ../../OpenGLContext/passes/webgpuraygi.py
    :language: python
    :start-at: common = (depth, gbuffer.normal, gbuffer.surface, pyramid, previous_colour, previous_depth)
-   :end-at: filtered = self._filter.run(
+   :end-at: return self._filter.run(
    :lineno-match:
    :caption: OpenGLContext/passes/webgpuraygi.py, WebGPURayGI.apply
 

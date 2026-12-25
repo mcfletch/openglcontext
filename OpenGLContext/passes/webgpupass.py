@@ -8093,9 +8093,10 @@ class WebGPUPass:
         corrected: Optional[Texture] = None
         probe_specular: Optional[Texture] = None
         probe_diffuse: Optional[Texture] = None
-        fused = reflections and occlusion and not bounce and webgpuscreenapply.FUSE
+        fused = reflections and occlusion and webgpuscreenapply.FUSE
         reflected: Optional[Texture] = None
         reflected_block = b''
+        bounced: Optional[Texture] = None
         max_roughness = float(renderoptions.option_number(context, 'ssrMaxRoughness')) if reflections else 0.0
         if reflections:
             if self._reflections is None:
@@ -8121,24 +8122,30 @@ class WebGPUPass:
             if self._traced_bounce is None:
                 self._traced_bounce = webgpuraygi.WebGPURayGI(device, self._frame_history)
             self.scene_rays(device)
-            corrected, probe_diffuse, probe_specular = self._traced_bounce.apply(
-                frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection, plan.model_view,
+            source = corrected if corrected is not None else lit
+            bounced = self._traced_bounce.trace(
+                frame, source, depth, gbuffer, plan.clip_projection, plan.model_view,
                 plan.projection, self.traced_frame(device, plan), not self.rays_settling(),
                 int(renderoptions.option_number(context, 'rayTracedGIRays')),
                 float(renderoptions.option_number(context, 'rayTracedGIRange')),
                 float(renderoptions.option_number(context, 'rayTracedGIIntensity')), number,
                 cell=float(renderoptions.option_number(context, 'rayTracedGICell')),
                 lamps=self.lamp_threshold(context), reference=int(renderoptions.option_number(context, 'rayTracedGIReference')),
-                far=float(renderoptions.option_number(context, 'rayTracedGIFar')), ambient_specular=probe_specular)
+                far=float(renderoptions.option_number(context, 'rayTracedGIFar')))
+            if not fused:
+                corrected, probe_diffuse, probe_specular = self._traced_bounce.correct(
+                    frame, source, depth, gbuffer, plan.clip_projection, bounced, number, ambient_specular=probe_specular)
         elif self._traced_bounce is not None:
             self._traced_bounce.release()
             self._traced_bounce = None
         if bounce and not plan.traced_gi:
             if self._bounce is None:
                 self._bounce = webgpugi.WebGPUGI(device, self._frame_history)
-            corrected, probe_diffuse, probe_specular = self._bounce.apply(
-                frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection, plan.model_view,
-                webgpugi.DEFAULT_RADIUS, number, ambient_specular=probe_specular)
+            source = corrected if corrected is not None else lit
+            bounced = self._bounce.trace(frame, source, depth, gbuffer, plan.clip_projection, plan.model_view, webgpugi.DEFAULT_RADIUS, number)
+            if not fused:
+                corrected, probe_diffuse, probe_specular = self._bounce.correct(
+                    frame, source, depth, gbuffer, plan.clip_projection, bounced, webgpugi.DEFAULT_RADIUS, number, ambient_specular=probe_specular)
         elif self._bounce is not None:
             self._bounce.release()
             self._bounce = None
@@ -8153,16 +8160,20 @@ class WebGPUPass:
             if fused:
                 assert reflected is not None
                 found = self._occlusion.search(frame, depth, gbuffer, plan.clip_projection, radius, number, traced, share)
-                fused = webgpuscreenapply.can_fuse(reflected, found)
+                fused = webgpuscreenapply.can_fuse(reflected, found, *(() if bounced is None else (bounced,)))
                 if not fused:
                     assert self._reflections is not None
                     corrected, probe_specular = self._reflections.correct(frame, lit, depth, gbuffer, reflected, reflected_block)
+                    held_by = self._traced_bounce if plan.traced_gi else self._bounce
+                    if bounced is not None and held_by is not None:
+                        corrected, probe_diffuse, probe_specular = held_by.correct(
+                            frame, corrected, depth, gbuffer, plan.clip_projection, bounced, number=number, ambient_specular=probe_specular)
             if fused:
                 assert found is not None and reflected is not None
                 if self._screen_apply is None:
                     self._screen_apply = webgpuscreenapply.WebGPUScreenApply(device)
                 corrected = self._screen_apply.apply(frame, lit, depth, gbuffer, plan.clip_projection, max_roughness,
-                                                     plan.traced_reflections, 1.0, reflected, found)
+                                                     plan.traced_reflections, 1.0, reflected, found, bounced, plan.traced_gi)
             elif found is not None:
                 corrected = self._occlusion.correct(frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection,
                                                     found, radius, 1.0, number, ambient_specular=probe_specular, ambient_diffuse=probe_diffuse)

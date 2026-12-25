@@ -53,7 +53,7 @@ above unless it says otherwise.
 | 8 | 5. Scene updates off the main thread | 2.3 ms CPU | Open |
 | any | 9. One copy of the duplicated shader and filter code | none | Open |
 | any | 10. The glass backdrop in one dispatch | 0.45 ms CPU, 0.07 ms GPU | Open |
-| any | 11. The bounce light's three applies in one | 0.1 ms CPU, 0.2 to 0.4 ms GPU | Open |
+| any | 11. The bounce light's three applies in one | 0.1 ms CPU, 0.2 to 0.4 ms GPU | Built |
 | any | 12. The shadow filter's passes joined | 0.14 ms CPU, 0.28 ms GPU | Open |
 | any | 13. The fog's depth read once for each column | 0.2 ms GPU | Open |
 | any | 14. Only the probes in use refreshed | 0.4 to 0.9 ms GPU | Open |
@@ -237,6 +237,16 @@ the start of the next frame.
 - Measure: the frame interval, and the frames between an input and its picture.
 - Decision to make: nodes that record from Python (terrain, text, vegetation, the overlay) take the interpreter lock while they do. Either they
   hand the loop records too, or they are recorded before the scene code runs.
+
+### 11. The three applies in one
+
+`screen_apply_bounced.slang` applies the reflections, the bounce light and the occlusion in one draw. It is `_screen_apply.slang`, which
+`screen_apply.slang` is without the bounce light, and `_bounce_terms.slang` holds the bounce light's arithmetic for it and for `ssgi_apply.slang`.
+`trace` and `correct` are the two halves of `apply` in both bounce passes, and the full-size targets of `correct` are made when it first runs.
+
+- Test: `tests/unit/test_webgpu_screen_apply.py` and `tests/unit/test_vulkan_ray_gi.py` hold the picture to that of the separate draws.
+- Measured on the showcase hero path, 3840x2160 from half, `--gi`, the two forms in turn every 24 frames of one run: the three applies
+  0.27, 0.24 and 0.24 ms become one of 0.43, and the frame's GPU time 23.89 becomes 23.48 ms (means).
 
 ## Method
 

@@ -147,7 +147,8 @@ the G-buffer. At 1920 by 1080 each moves the RGBA16F colour twice (33 MB, 0.13 m
 writes the colour once saves two reads and two writes, 66 MB or 0.26 ms, and two pass records, 0.09 ms of CPU. The formulas do not commute: the occlusion's apply
 removes occlusion from the ambient light that the other two leave uncovered (``reflections.specular``, ``gi.diffuse``), so a merged pass has to keep their order
 inside one shader. Risk: moderate, because the three modules and their tests change together, and the options that are off make the merged shader take three
-variants. The 1.1 ms of the plan's "applies of the corrections" is the time of the passes themselves; the saving is the colour's traffic, not that time.
+variants. The 1.1 ms of the plan's "applies of the corrections" is the time of the passes themselves; the saving is the colour's traffic, not that time. Made for
+frames with reflections and occlusion on, with the bounce light or without it (``webgpuscreenapply``): 0.32 ms of GPU time on the showcase at 1080p, on a Radeon 8060S.
 
 4. Idle probes of the irradiance cache
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -207,7 +208,8 @@ GPU time (the pyramid column of the cost table) and 0.36 ms of CPU. Exact and ch
 
 ``ssr_apply`` writes ``reflections.specular`` and ``ssgi_apply`` writes ``gi.diffuse`` beside the corrected colour (two attachments of RGBA16F). Only the
 occlusion's apply reads them, as the ambient light it corrects. With ``ambientOcclusion`` off each write is 16.6 MB at 1080p for nothing, 0.07 ms apiece. A
-variant with one attachment is exact; the debug targets of the two textures are then absent in that configuration.
+variant with one attachment is exact; the debug targets of the two textures are then absent in that configuration. With the reflections and the occlusion both on, neither texture is made: one
+draw applies them and the bounce light (``webgpuscreenapply``).
 
 12. Two blended runs and their composites
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
