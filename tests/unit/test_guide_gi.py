@@ -68,7 +68,7 @@ def test_four_times_the_rays_halve_the_spread() -> None:
 def test_the_weight_matches_the_one_the_engine_writes_into_the_block_of_the_pass() -> None:
     from OpenGLContext.passes import webgpuraygi
     for age in (0, 1, 2, 5, 8, 9, 10, 40):
-        packed = np.frombuffer(webgpuraygi.gi_block(1, 1.0, blend=blend.blend_weight(age)), np.float32).reshape(5, 4)
+        packed = np.frombuffer(webgpuraygi.gi_block(1, 1.0, blend=blend.blend_weight(age)), np.float32).reshape(6, 4)
         assert packed[2, 3] == pytest.approx(max(webgpuraygi.CACHE_BLEND, 1.0 / (age + 1)))
 
 

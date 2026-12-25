@@ -1388,6 +1388,8 @@ How it is drawn, each frame of one view:
   down to 1/256, which takes the grain of the probes out of a still view (``webgpuraygi.cache_blend``). The cache and the filter's history
   are half floats, and a blend that small moves a texel by less than a half float's step: each is stored rounded down or up at random, so
   that it moves by the blend on average and a still view settles on the mean of its frames (``shaders/slang/_half_rounding.slang``).
+  While something in the scene moves, the probes the pixels' rays and the reflections read are updated each frame and the others one frame in 4;
+  the later bounces of a light that changes follow it up to 3 frames later.
 * A pixel more than ``rayTracedGIFar`` metres from the eye sends no ray: it takes the cache's light where it is, to the cache's resolution.
 * The rays are filtered by three draws over their neighbours: the 5 x 5 pixels about a pixel, the 5 x 5 three pixels apart,
   and, for a pixel that has gathered fewer than 16 frames of its own, the 5 x 5 seven pixels apart, so that a surface that has just

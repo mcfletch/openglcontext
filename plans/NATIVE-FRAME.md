@@ -56,7 +56,7 @@ above unless it says otherwise.
 | any | 11. The bounce light's three applies in one | 0.1 ms CPU, 0.2 to 0.4 ms GPU | Built |
 | any | 12. The shadow filter's passes joined | 0.14 ms CPU, 0.28 ms GPU | Open |
 | any | 13. The fog's depth read once for each column | 0.2 ms GPU | Open |
-| any | 14. Only the probes in use refreshed | 0.4 to 0.9 ms GPU | Open |
+| any | 14. Only the probes in use refreshed | 0.4 to 0.9 ms GPU | Built |
 
 Steps 3, 2 and 4 together remove at most 13.5 ms, which leaves about 10.5 ms of CPU. The GPU's 14.9 ms then sets the interval.
 
@@ -247,6 +247,23 @@ the start of the next frame.
 - Test: `tests/unit/test_webgpu_screen_apply.py` and `tests/unit/test_vulkan_ray_gi.py` hold the picture to that of the separate draws.
 - Measured on the showcase hero path, 3840x2160 from half, `--gi`, the two forms in turn every 24 frames of one run: the three applies
   0.27, 0.24 and 0.24 ms become one of 0.43, and the frame's GPU time 23.89 becomes 23.48 ms (means).
+
+### 14. Only the probes in use refreshed
+
+The lookups of the pixels and of the reflections write the frame's number at the first of the eight probes they read, in an R32F texture of a
+texel a probe. The cache's pass updates a probe with such a mark in the last 8 frames every frame and any other one frame in 4. It applies while
+the light gathers, which is always where something in the scene moves; a settled cache updates every probe one frame in 4 already.
+
+- Test: `tests/unit/test_vulkan_ray_gi.py`: how often each probe changes, and that the light is that of a cache whose probes are all updated.
+- Measured with the two forms in turn every 24 frames of one run, 3840x2160 from half (means, ms of GPU time):
+
+| Scene | Probes in use | Cache pass | Frame |
+|---|---|---|---|
+| Showcase, hero path, `--gi` | 0.2 | 1.88 to 1.06 | 22.97 to 22.14 |
+| Garden, canopy | 0.55 | 4.86 to 4.23 | 31.93 to 31.11 |
+| Bridge, underpass | 0.33 | 2.40 to 1.64 | 18.85 to 17.87 |
+
+The traced reflections are the garden's largest pass, 12.2 of its 31 ms.
 
 ## Method
 

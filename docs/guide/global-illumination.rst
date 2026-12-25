@@ -353,7 +353,7 @@ shadow casters' rays. Turn ``emissiveLights`` on for a scene lit by glowing surf
 Pass order in one frame
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-``WebGPURayGI.apply`` records these passes, in this order, after the lit pass and the reflections. Those of ``rt_gi`` and ``rt_gi_links`` are compute passes
+``WebGPURayGI.trace`` and ``WebGPURayGI.correct`` record these passes, in this order, after the lit pass and the reflections. Those of ``rt_gi`` and ``rt_gi_links`` are compute passes
 (``ComputeScreenPass``), and the others are full-screen draws:
 
 .. list-table::
@@ -399,15 +399,15 @@ Pass order in one frame
 
 The pass reads the frame's depth and the G-buffer (normal, surface class, ambient-diffuse, diffuse colour). It reads the first level of the depth
 pyramid of the frame before (``HiZPair``, which it asks for no level above the first), the colour of the frame before (``WebGPUFrameHistory``), the ray scene and the frame's light buffer. The cache has 32 x 16 x 32
-probes (``CACHE_CELLS``) of 6 faces each. Its atlas is 6 x 32 = 192 texels wide and 32 x 16 = 512 high, which is 98,304 texels. A frame spends
-four rays on each (``CACHE_RAYS`` in ``rt_gi.slang``), 393,216 in all. The pixels of a 1920 by 1080 frame take 259,200 rays (an eighth of its pixels).
+probes (``CACHE_CELLS``) of 6 faces each. Its atlas is 6 x 32 = 192 texels wide and 32 x 16 = 512 high, which is 98,304 texels. A frame that updates
+them all spends four rays on each (``CACHE_RAYS`` in ``rt_gi.slang``), 393,216 in all. The pixels of a 1920 by 1080 frame take 259,200 rays (an eighth of its pixels).
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpuraygi.py
    :language: python
    :start-at: common = (depth, gbuffer.normal, gbuffer.surface, pyramid, previous_colour, previous_depth)
    :end-at: return self._filter.run(
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpuraygi.py, WebGPURayGI.apply
+   :caption: OpenGLContext/passes/webgpuraygi.py, WebGPURayGI.trace
 
 The draws read the cache in order. The cache pass reads the atlas of the frame before (``before``) and writes ``written``. The trace pass
 reads ``written``, so a pixel's rays find the cache's light of this frame. The two atlases swap each frame.
@@ -509,7 +509,7 @@ sample is set on the CPU:
    :start-at: window = cache_window(model_view, cell)
    :end-at: self._gi.write(
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpuraygi.py, WebGPURayGI.apply
+   :caption: OpenGLContext/passes/webgpuraygi.py, WebGPURayGI.trace
 
 .. math::
 
@@ -530,6 +530,22 @@ of ``CACHE_STRIDE`` (4) groups of the probes in turn, the groups being sets of e
 probe held in the frames that are not its group's. A probe new to the window is written in the frame it enters. The weights above are
 those of an update: a probe averages the same samples and takes four times as many frames to do it, and a cache that has not gathered
 its light, or whose ray scene has changed, is updated every frame.
+
+While the light gathers, which in a scene where something moves is every frame, the probes that light what is on the screen are updated each
+frame and the others one frame in ``SPARE_STRIDE`` (4), in the same groups of rows. A lookup for a pixel's ray, for a pixel lit by the cache or for
+a reflection's hit writes the frame's number at the first of the eight probes it reads (``probe_marks``, one R32F texel for each probe), and a probe is in use for
+``USE_FRAMES`` (8) frames after such a mark:
+
+.. literalinclude:: ../../OpenGLContext/shaders/slang/rt_gi.slang
+   :language: hlsl
+   :start-at: bool in_use(float3 cell) {
+   :end-before: // The cache, a thread a texel of it
+   :lineno-match:
+   :caption: OpenGLContext/shaders/slang/rt_gi.slang, whether a probe is in use
+
+A probe that is not in use still lights the hits of the probes that are, so it is kept fresh, and its sample weighs what the samples of the four
+frames it stands for would, :math:`1 - (1 - w)^4`. In the showcase's town a fifth of the probes are in use, in the bridge a third and in the
+garden a half. ``WebGPURayGI.SPARE`` set false updates every probe alike.
 
 The age is the number of frames the cache has been written. It restarts at 0 where the cache cannot be read: the first frame, another cell
 size, or a frame drawn while the ray scene was being built. For the first 9 frames the weight is :math:`1/(\text{age}+1)`, which makes the texel
@@ -854,7 +870,7 @@ frames. The price is lag. A box is lit by its bounces after 400 frames, and a li
 response and the filter's 28. A game that needs a lamp to switch the room at once sees the
 direct light switch at once and the bounce follow.
 
-The cache has a cost of its own: 393,216 rays a frame, four for each face of each probe. On a GeForce RTX 3060 Ti the four rays cost 0.2 to
+The cache has a cost of its own: up to 393,216 rays a frame, four for each face of each probe updated. On a GeForce RTX 3060 Ti the four rays cost 0.2 to
 0.3 ms a frame more than one (``VeachBidir`` at 1920 by 1080, a frame of 15.4 ms with one and 15.65 with four). It is a world-space structure, so a hit that no pixel showed has light,
 and a pixel far from the eye can skip its rays. Cells of 1 m are a bias. A probe stands at the centre of its cell, so beside a wall it is half a cell nearer to everything the room
 sends than the wall is, and gives the wall more light than the wall receives. A box of 8 m lit through a hole settles to 1.21 of the

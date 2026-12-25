@@ -153,9 +153,10 @@ frames with reflections and occlusion on, with the bounce light or without it (`
 4. Idle probes of the irradiance cache
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The cache's pass (``rt_gi:cache_compute``) sends a ray for each texel of each face of each probe of its window, 98,304 rays a frame, whether or not a pixel or a hit
-read the probe that frame. Updating only the probes read within the last frames saves part of the cache column of the cost table (0.37 to 0.93 ms). It is not exact:
-a probe read for the first time holds an old value, and the update of a probe that comes into use needs a request pass. Not measured.
+The cache's pass (``rt_gi:cache_compute``) sends four rays for each face of each probe of its window, 393,216 rays a frame, whether or not a pixel or a hit
+read the probe that frame, and it does so in every frame of a scene where something moves. Made: the lookups mark the probes they read, and a probe
+with no mark in 8 frames is updated one frame in 4 (:ref:`guide-gi-traced`). On a Radeon 8060S at 1920 by 1080 the pass goes from 1.88 to 1.06 ms in the showcase, from 4.86 to
+4.23 ms in the garden and from 2.40 to 1.64 ms in the bridge. It is not exact: the light of the later bounces follows a change up to 3 frames later.
 
 5. The prepass shades what only discards
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -198,7 +199,7 @@ the pair moves about 33 MB less at 1920 by 1080, 0.13 ms. An 11-bit float has no
 10. The bounce light builds the whole depth pyramid
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``WebGPURayGI.apply`` calls ``self._hiz.step(frame, depth)``, which builds every level. ``rt_gi.slang`` declares the pyramid and does not read it:
+``WebGPURayGI.trace`` calls ``self._hiz.step(frame, depth)``, which builds every level. ``rt_gi.slang`` declares the pyramid and does not read it:
 ``previous_depth`` is level 0 of the pyramid of the frame before. ``step(frame, depth, full=False)`` builds the first level only, which is what
 the traced reflections ask for. With the screen-space reflections off, nothing reads the upper levels, and nine reduce passes at 1080p are recorded for nothing: 0.05 ms of
 GPU time (the pyramid column of the cost table) and 0.36 ms of CPU. Exact and cheap. Made: the bounce light asks for the first level alone.

@@ -53,6 +53,9 @@ static const float INV_PI = 0.31830988618379;
 
 // What the entry run writes.
 [[vk::binding(1, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> written;
+// The marks the lookups of the entries that trace the pixels leave, a texel for each probe (_gi_cache.slang), which cache_compute reads.
+[[vk::binding(2, 0)]] [[vk::image_format("r32f")]] RWTexture2D<float> probe_marks;
+#define GI_PROBE_MARKS
 
 // The rays each face of a probe of the cache traces a frame, over the cosine-weighted hemisphere of the face.
 static const int CACHE_RAYS = 4;
@@ -376,6 +379,7 @@ float4 trace_at(float2 clip, bool traced) {
     float3 origin = mul(ray_view.eye_to_world, float4(start, 1.0)).xyz;
     lookup_first = gi_view.window.xyz;
     lookup_usable = true;
+    lookup_marks = true;
 
     // A pixel far from the eye takes the light the cache holds where it is, the light of its place in the room to the cache's resolution.
     if (gi_view.dims.w < 0.5 && gi_view.far.x > 0.0 && -p.z > gi_view.far.x) {
@@ -452,6 +456,19 @@ void expand_compute(uint3 id : SV_DispatchThreadID) {
     written[id.xy] = expand_at(texel_centre(id.xy));
 }
 
+// Whether a lookup of a pixel's rays or of a reflection's read the probe of `cell` lately: a lookup marks the first of the eight probes it reads,
+// and the probe is one of the eight of any mark a cell or less before it on each axis.
+bool in_use(float3 cell) {
+    if (gi_view.marking.y <= 0.0) return true;
+    for (int corner = 0; corner < 8; corner++) {
+        float3 first = cell - float3(float(corner & 1), float((corner >> 1) & 1), float((corner >> 2) & 1));
+        float since = gi_view.marking.x - probe_marks[mark_texel(first)];
+        if (since < 0.0) since += gi_view.marking.w;
+        if (since <= gi_view.marking.y) return true;
+    }
+    return false;
+}
+
 // The cache, a thread a texel of it: the probe's cell from the texel, one ray over the cosine-weighted hemisphere of the face, blended
 // into what the texel held where its cell was in the window a frame before.  The alpha is whether the probe is outside geometry, which a ray
 // that meets the back of a surface first says it is not.
@@ -465,6 +482,13 @@ float4 cache_at(float2 clip) {
     old = float4(finite(old.rgb), old.a);
     // A probe in the window keeps what it held in the frames that are not its group's: the groups are eight rows of the atlas, a workgroup.
     if (kept && gi_view.far.y > 1.5 && (uint(texel.y / 8) + uint(gi_view.far.z)) % uint(gi_view.far.y) != 0u) return old;
+    float share = gi_view.before.w;
+    // A probe nothing on the screen reads gives its light to the probes that are read, so it is updated one frame in some, by the frame's weight
+    // for each of the frames it stands for.
+    if (kept && !in_use(cell_at)) {
+        if ((uint(texel.y / 8) + uint(gi_view.marking.x)) % uint(gi_view.marking.z) != 0u) return old;
+        share = 1.0 - pow(1.0 - share, gi_view.marking.z);
+    }
 
     float3 axis = face_axis(face);
     float3 centre = (cell_at + 0.5) * gi_view.params.z;
@@ -487,7 +511,7 @@ float4 cache_at(float2 clip) {
     // A probe whose rays meet the backs of surfaces is inside geometry, which its alpha says to the lookups.
     float4 sample = float4(gathered_light(gathered, axis), 1.0 - behind / float(CACHE_RAYS));
     // The blend moves a settled probe by less than a half float's step, so it is rounded to keep it on average.
-    return kept ? rounded_for_half(lerp(old, sample, gi_view.before.w), uint2(texel), uint(ssr.params.z)) : sample;
+    return kept ? rounded_for_half(lerp(old, sample, share), uint2(texel), uint(ssr.params.z)) : sample;
 }
 
 [shader("compute")]
