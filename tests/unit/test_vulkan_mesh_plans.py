@@ -179,7 +179,7 @@ def test_the_draws_of_a_crowd_name_their_static_and_do_not_hold_it():
 def test_the_draws_of_a_shadow_map_have_plans_of_their_own(monkeypatch):
     kinds = []
     real = WebGPUPass.make_mesh_plan
-    monkeypatch.setattr(WebGPUPass, 'make_mesh_plan', lambda self, device, system, draw, palette: kinds.append(draw.kind) or real(self, device, system, draw, palette))
+    monkeypatch.setattr(WebGPUPass, 'make_mesh_plan', lambda self, device, system, draw, state, palette: kinds.append(draw.kind) or real(self, device, system, draw, state, palette))
     with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True) as context:
         drawn_image(context)
         assert webgpu_pass(context).shadow_passes_drawn > 0
@@ -318,7 +318,14 @@ def test_the_motion_pass_is_the_same_picture_with_its_draws_recorded_together_an
 
 def test_the_draws_of_the_motion_pass_are_recorded_with_plans_and_bind_nothing_alone(monkeypatch):
     bound = []
-    original = WebGPUPass.bind_object
-    monkeypatch.setattr(WebGPUPass, 'bind_object', lambda self, *given: bound.append(self._moving) or original(self, *given))
+    original, encoded = WebGPUPass.bind_object, WebGPUPass.encode
+    moving = []
+
+    def encode(self, device, encoder, draws, slot, maps, cubes, state, **named):
+        moving.append(state.moving)
+        return encoded(self, device, encoder, draws, slot, maps, cubes, state, **named)
+
+    monkeypatch.setattr(WebGPUPass, 'encode', encode)
+    monkeypatch.setattr(WebGPUPass, 'bind_object', lambda self, *given: bound.append(moving[-1]) or original(self, *given))
     moving_picture()
-    assert not any(bound)
+    assert any(moving) and not any(bound)

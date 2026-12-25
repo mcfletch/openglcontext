@@ -1,0 +1,64 @@
+"""The state of a render pass (``passes/webgpupassstate.py``) is a value the pass hands to what it encodes, and nothing the pass object keeps."""
+import numpy as np
+import pytest
+
+from OpenGLContext.passes.webgpupassstate import PassState
+from OpenGLContext.testing.glcontext import api_unavailable, vulkan_unavailable
+from OpenGLContext.testing.scenes import drawn_image, scene_context
+from tests.unit import webgpu_scenes as scenes
+
+
+def test_equal_states_are_one_key():
+    assert {PassState(hdr=True): 'kept'}[PassState()._replace(hdr=True)] == 'kept'
+
+
+@pytest.mark.parametrize('name', PassState._fields)
+def test_each_part_of_a_state_makes_another_key(name):
+    default = PassState()
+    changed = default._replace(**{name: 2 if name == 'primed' else not getattr(default, name)})
+    assert changed != default and len({changed, default}) == 2
+
+
+def test_a_pass_keeps_no_state_of_the_passes_it_encodes():
+    """The scene has a scatter pass, colour passes and a G-buffer pass; what they are is in no attribute of the object after them."""
+    reason = api_unavailable('webgpu')
+    if reason:
+        pytest.skip(reason)
+    with scene_context(scenes.sphere_that_scatters(), size=(48, 48), api='webgpu', ibl='off') as context:
+        drawn_image(context)
+        frames = {'hdr', 'traced', 'mapped', 'weathered'}
+        assert not [name for name in PassState._fields if name not in frames and hasattr(context._webgpuPass, '_' + name)]
+
+
+def test_a_state_of_the_frame_says_what_the_frame_is_and_what_the_caller_says_of_the_pass():
+    reason = api_unavailable('webgpu')
+    if reason:
+        pytest.skip(reason)
+    with scene_context(scenes.sphere_that_scatters(), size=(48, 48), api='webgpu', ibl='off', bloom=True) as context:
+        drawn_image(context)
+        found = context._webgpuPass.pass_state(sighting=True)
+        assert found.hdr and found.sighting and not found.traced
+        assert not context._webgpuPass.pass_state(hdr=False).hdr
+
+
+def test_a_run_of_stored_shapes_is_drawn_wet_where_the_weather_is_switched_on_after_it_was_first_drawn(monkeypatch):
+    """The plan a run was given in dry frames is not the one the frames with weather draw it with."""
+    from OpenGLContext.scenegraph import basenodes
+    from tests.unit.test_webgpu_mesh_pool import field
+
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+
+    def picture(first, then):
+        weather = basenodes.Weather(wetness=1.0, puddles=1.0)
+        with scene_context([weather, *field()], size=(64, 64), api='vulkan', software=True, ibl='off', weather=first) as context:
+            for wet in (first, then):
+                context.contextDefinition.weather = wet
+                for _ in range(3):
+                    image = drawn_image(context)
+            return image.astype(int)
+
+    switched, always, never = picture(False, True), picture(True, True), picture(False, False)
+    assert np.abs(always - never).max() > 4
+    assert np.abs(switched - always).max() <= 1

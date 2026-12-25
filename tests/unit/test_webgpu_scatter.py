@@ -91,12 +91,12 @@ class TestInAFrame:
             planned = pass_.prepare(context)
             solid = planned.scatter_draws[0]
             pass_._reading_scatter = pass_.scatter_targets(pass_._device, 48, 48)
-            assert pass_.scatter_texture(pass_._device, solid) is pass_._reading_scatter.color
+            colour = pass_.pass_state()
+            assert pass_.scatter_texture(pass_._device, solid, colour) is pass_._reading_scatter.color
             solid.blended = True
-            assert pass_.scatter_texture(pass_._device, solid) is pass_._no_scatter
+            assert pass_.scatter_texture(pass_._device, solid, colour) is pass_._no_scatter
             solid.blended = False
-            pass_._scattering = True
-            assert pass_.scatter_texture(pass_._device, solid) is pass_._no_scatter
+            assert pass_.scatter_texture(pass_._device, solid, colour._replace(scattering=True)) is pass_._no_scatter
 
     def test_the_scatter_changes_the_picture(self):
         images = []

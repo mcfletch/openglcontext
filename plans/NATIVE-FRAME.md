@@ -44,7 +44,7 @@ above unless it says otherwise.
 | Order | Step | Saving at most | State |
 |---|---|---|---|
 | 1 | 1. A mesh is static until its vertices are written | 7.4 ms CPU for 1,000 meshes nobody marked; little on the hero path | Built |
-| 2 | 7. One immutable description of a pass in place of the flags on the pass object | none by itself | In progress |
+| 2 | 7. One immutable description of a pass in place of the flags on the pass object | none by itself | Built |
 | 3 | 6. The frame as a list of passes that declare what they read and write | not measured | Open |
 | 4 | 8. One draw route: the static store holds glass, blended, mirrored and repeated shapes | part of 4.7 ms CPU, by scene | Open |
 | 5 | 3. Draw records kept on the GPU, changes sent by row, culling in a compute pass | 5.4 ms CPU | Open |
@@ -75,7 +75,8 @@ pass holds for the mesh's shapes, and goes into copies of the arrays, since mesh
 ### 7. One description of a pass
 
 `PassState` (`passes/webgpupassstate.py`) holds what a pipeline and the shared bind groups depend on that differs between the passes of a frame.
-`encode` takes one, and hands it to whatever makes a pipeline, a plan or a bind group, none of which read it from the pass object.
+`encode` takes one, and hands it to whatever makes a pipeline, a plan or a bind group. The textures and buffers a pass reads (`_reading_*`,
+`_mask_read`, `_shadow_slot`) are still attributes of the pass object; step 6 moves them into the record of the pass.
 
 - Test: the state is a value (equal states are one key), and pictures of the suite are unchanged.
 - Measure: the hero path before and after; the change is to cost nothing.

@@ -179,7 +179,7 @@ store) and keeps it with the bind groups:
    :lineno-match:
    :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.run_plan
 
-The key of a plan includes the pass's flags (``run_flags``): whether the pass is the prepass, the lit pass with the G-buffer, the motion
+The key of a plan includes the state of the pass (``PassState``, ``passes/webgpupassstate.py``): whether the pass is the prepass, the lit pass with the G-buffer, the motion
 pass or a mirror's sight, among others. A draw has one plan for each kind of pass that draws it, and the pipeline of that pass is built
 once. ``WebGPUPass.encode`` then adds one record of offsets and draw arguments for each draw to a list and calls
 ``encoder.draw_meshes`` or ``encoder.draw_runs`` once (or ``draw_mesh_rows`` and ``draw_run_rows``, which take the records as rows of integers). A device with the native recorder (``record_meshes``, ``record_runs`` and ``record_run_rows`` in
@@ -365,8 +365,8 @@ may discard runs a fragment entry that evaluates the material with the lights sk
 .. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
    :language: python
    :pyobject: WebGPUPass.pipeline
-   :start-at: if self._depth_only and lit:
-   :end-before: elif self._primed and draw.prepassed and lit:
+   :start-at: if state.depth_only and lit:
+   :end-before: elif state.primed and draw.prepassed and lit:
    :lineno-match:
    :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.pipeline (the depth-only state)
 

@@ -35,10 +35,10 @@ def test_the_surfaces_a_mirror_views_prepass_drew_are_drawn_over_its_depth_witho
         current.append(named.get('depth_read_only', False))
         return made(self, color, depth, *args, **named)
 
-    def encode(self, device, encoder, draws, *args, **named):
-        if self._hdr and self._reading_atlas is not None and self._primed:
-            drawn.append((self._primed, current[-1], any(each.prepassed for each in draws)))
-        return encoded(self, device, encoder, draws, *args, **named)
+    def encode(self, device, encoder, draws, slot, maps, cubes, state, **named):
+        if state.hdr and self._reading_atlas is not None and state.primed:
+            drawn.append((state.primed, current[-1], any(each.prepassed for each in draws)))
+        return encoded(self, device, encoder, draws, slot, maps, cubes, state, **named)
 
     monkeypatch.setattr(vulkan_device._VulkanFrame, 'render_pass', render_pass)
     monkeypatch.setattr(WebGPUPass, 'encode', encode)

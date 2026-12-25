@@ -567,6 +567,8 @@ OpenGLContext/
 │   │                 # -- docs/vulkan.rst
 │   ├── webgpupass.py # The raster pass of an api='webgpu' or api='vulkan' context: opaque
 │   │                 # then blended draws through a render device -- docs/backends.rst#webgpu-window-system
+│   ├── webgpupassstate.py  # PassState: what one render pass is, as a value its pipelines,
+│   │                 # plans and bind groups are keyed on -- no device
 │   ├── webgpuscene.py  # What a WebGPU frame is made from, with no device: clip space,
 │   │                 # vertex and uniform packing, light records, the scene walk
 │   ├── webgpumaterial.py  # The glTF material extensions of a WebGPU draw: the factor
