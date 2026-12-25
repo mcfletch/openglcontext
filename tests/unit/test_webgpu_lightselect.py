@@ -362,6 +362,21 @@ class TestSurfaceNoBlockShows:
         assert np.abs(nearest - plain).mean() < 1.0, np.abs(nearest - plain).mean()
         assert abs(nearest.mean() - plain.mean()) < 0.5
 
+    def test_the_choice_made_while_a_scene_is_drawn_is_the_choice_made_before_it(self):
+        def last_of_eight(before, after):
+            with scene_context(thin_walls(), size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off', rayTracedShadows=True, bloom=False,
+                               sampleLightsFrom=24, sampleLightsNearest=before) as context:
+                for _ in range(6):
+                    drawn_image(context)
+                context.contextDefinition.sampleLightsNearest = after
+                drawn_image(context)
+                return drawn_image(context).astype(float)
+
+        nearest, plain = last_of_eight(True, True), last_of_eight(False, False)
+        assert np.abs(nearest - plain).max() > 0
+        assert np.array_equal(last_of_eight(False, True), nearest)
+        assert np.array_equal(last_of_eight(True, False), plain)
+
 
 class TestTilesMadeOnTheDevice:
     """The lists of the tiles a view's lights reach, made by ``light_bin.slang`` and by ``bin_rows``, give the picture the same lights."""
