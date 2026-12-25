@@ -337,6 +337,9 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
     return shade_hit(hit, position, direction, width, hit_context(hit_pixel), diffuse);
 }
 
+// The cosine of the angle from the line of sight past which a side is seen too nearly edge on to take its colour from the screen (76 degrees).
+static const float LEAST_FACING = 0.25;
+
 // The world normal of the triangle `primitive` of the record `instance`, placed by `placed`, on the side a ray along `direction` met.
 float3 side_met(uint instance, uint primitive, float3x4 placed, float3 direction) {
     HitRecord record = records[instance];
@@ -362,7 +365,8 @@ bool drawn_before(float3 position, float3 side, out float3 colour) {
     if (any(previous_uv < float2(0.0)) || any(previous_uv > float2(1.0))) return false;
     // Toward the near plane along the line of sight, which a perspective and an orthographic camera both have.
     float3 toward_eye = view_position(ssr.inverse_projection, previous_uv, 0.0) - eye;
-    if (dot(mul(ray_view.world_to_eye, float4(side, 0.0)).xyz, toward_eye) <= 0.0) return false;
+    // A side seen nearly edge on covers a sliver of the screen, and the colour read there is that of what lies beside it.
+    if (dot(mul(ray_view.world_to_eye, float4(side, 0.0)).xyz, normalize(toward_eye)) <= LEAST_FACING) return false;
     uint width, height;
     previous_depth.GetDimensions(width, height);
     int2 extent = int2(int(width), int(height));

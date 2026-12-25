@@ -886,3 +886,32 @@ def test_the_back_of_a_thin_surface_does_not_take_the_colour_of_its_front():
     beside = bounce[76:116, 76:94].mean(axis=(0, 1))
     # The wall is bright in the sun, so a level of the picture is near 0.01 of linear light.
     assert beside[0] - beside[1] < 0.02, beside
+
+
+def test_light_behind_a_wall_does_not_come_through_a_narrow_gap():
+    """The probes of the cache are a metre apart, and a hit in a gap narrower than that has probes on the far side of the walls about it."""
+    scene = panel_before_a_wall(WHITE)
+    glowing = block((0.0, 0.0, -0.9), (8.0, 8.0, 0.1), emissive=(1.0, 0.0, 0.0), strength=4.0)
+    bounce = linear(drawn(scene + [glowing])) - linear(drawn(scene))
+    beside = bounce[76:116, 76:94].mean(axis=(0, 1))
+    assert beside[0] < 0.02, beside
+
+
+def slab_seen_edge_on():
+    """A deep slab whose red front the sun lights, its left side seen almost edge on, with a white wall at the left that looks at that side."""
+    return [
+        Viewpoint(position=(0.0, 0.0, 3.0), orientation=(0.0, 1.0, 0.0, 0.0), fieldOfView=1.0),
+        NavigationInfo(headlight=False),
+        DirectionalLight(direction=(0.0, 0.0, -1.0), intensity=3.0),
+        block((0.62, 0.0, 0.01), (1.2, 4.0, 0.02), RED),
+        block((0.62, 0.0, -1.0), (1.2, 4.0, 2.0)),
+        block((-0.7, 0.0, -1.0), (0.1, 4.0, 2.0)),
+        block((0.0, 0.0, -2.1), (8.0, 8.0, 0.1)),
+    ]
+
+
+def test_a_side_seen_edge_on_does_not_take_the_colour_of_what_is_beside_it():
+    """The sliver of the screen such a side covers holds the colour of its neighbours."""
+    bounce = linear(drawn(slab_seen_edge_on())) - linear(drawn(slab_seen_edge_on(), rayTracedGI=False))
+    beside = bounce[60:132, 56:94].mean(axis=(0, 1))
+    assert beside[0] - beside[1] < 0.01, beside
