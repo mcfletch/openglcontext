@@ -1051,7 +1051,8 @@ class TestMemory:
         before = device.memory.blocks
         buffers = [device.create_buffer(BufferUsage.UNIFORM, data=np.full(16, number, np.uint32))
                    for number in range(2000)]
-        assert device.memory.blocks - before <= 1
+        # One block holds the buffers and, on a device whose buffers are written through copies, one the staging for their data.
+        assert device.memory.blocks - before <= 2
         for number, buffer in enumerate(buffers):
             assert np.frombuffer(buffer.read(64), np.uint32)[15] == number
 
