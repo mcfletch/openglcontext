@@ -46,8 +46,8 @@ above unless it says otherwise.
 | 1 | 1. A mesh is static until its vertices are written | 7.4 ms CPU for 1,000 meshes nobody marked; little on the hero path | Built |
 | 2 | 7. One immutable description of a pass in place of the flags on the pass object | none by itself | Built |
 | 3 | 6. The frame as a list of passes that say what they read and write | barrier calls; no CPU time by itself | Built |
-| 4 | 8. One draw route: the static store holds glass, blended, mirrored and repeated shapes | part of 4.7 ms CPU, by scene | Blended and glass built |
-| 5 | 3. Draw records kept on the GPU, changes sent by row, culling in a compute pass | 5.4 ms CPU | Open |
+| 4 | 8. One draw route: the static store holds glass, blended, mirrored and repeated shapes | part of 4.7 ms CPU, by scene | Built for the kinds the scenes have |
+| 5 | 3. Draw records kept on the GPU, changes sent by row, culling in a compute pass | 5.4 ms CPU | Moves by place built |
 | 6 | 2. Native recording of every pass | 5.2 ms CPU | Open |
 | 7 | 4. The ray scene updated off the main thread | 2.9 ms CPU | Open |
 | 8 | 5. Scene updates off the main thread | 2.3 ms CPU | Open |
@@ -167,7 +167,9 @@ On the hero path, Radeon 8060S:
 | Shapes outside the store a frame | 104 | 33 | 9 |
 | `shape_draws`, ms | 5.1 | 4.2 | 3.9 |
 
-The 9 are meshes marked `static=False`, whose vertices the application writes.
+The 9 are meshes marked `static=False`, whose vertices the application writes. In the bridge and garden scenes the shapes outside the store are such
+meshes (2 and 0) and the water sheet of each. No shape of the three scenes is outside for scatter, fog depths, back faces, an origin of its own or
+placements, so those kinds stay outside until a scene has them.
 
 ### 3. Draw records on the GPU
 
@@ -175,6 +177,22 @@ A shape has a permanent row in a device buffer. A frame sends the rows that chan
 
 - Test: the records the compute pass writes are those of `view_runs` for the same cameras.
 - Measure: bytes written a frame (365 KB today), visiting shapes, writing buffers.
+
+Where the time is, hero path, Radeon 8060S, after step 8: the native loop makes the records of 892 shapes in 0.35 ms (186 KB), the runs become draws
+in 0.22 ms and their upload is 0.25 ms. That is what a compute pass would take over: 0.8 ms at most. Placing the shapes that moved took 1.9 ms, so it
+was done first.
+
+Shapes under one transforming path are one `Place` of the store (`webgpustore.Place`): 98 places for the 521 shapes that move in a hero frame. A
+place is asked for its matrix once, and the columns of its shapes are written together.
+
+| | Before | By place |
+|---|---|---|
+| `place_moved`, hero path, ms | 1.9 | 1.2 |
+| `place_moved`, garden, ms | 4.1 | 3.7 |
+| Median interval, hero path, ms | 23.5 | 22.5 |
+
+What is left is the matrix of each moved node, about 20 microseconds of the scenegraph's Python: the garden's wind sets 101 rotations a frame. That is
+part of step 5, whose batch of changes can carry the matrices.
 
 ### 2. Native recording of every pass
 

@@ -182,8 +182,8 @@ def test_the_work_of_a_frame_in_which_three_shapes_move_does_not_grow_with_the_s
 def test_a_store_is_asked_to_move_only_the_entries_under_the_transforms_that_moved(monkeypatch):
     children, places = field()
     moved = []
-    real = StaticStore.move
-    monkeypatch.setattr(StaticStore, 'move', lambda self, entries, matrices, frame=0: moved.append(len(entries)) or real(self, entries, matrices, frame))
+    real = StaticStore.place
+    monkeypatch.setattr(StaticStore, 'place', lambda self, places, *given: moved.append(sum(map(len, places))) or real(self, places, *given))
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
         for _ in range(3):
             drawn_image(context)

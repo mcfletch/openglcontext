@@ -22,7 +22,7 @@ from OpenGLContext import nativecore
 from OpenGLContext.passes import webgpuemitters, webgpuscene
 from OpenGLContext.scenegraph.skinstate import SKIN_STATE
 
-__all__ = ['NATIVE', 'POSED_REACH', 'REST_FRAMES', 'Entry', 'Figures', 'Run', 'StaticStore', 'frustum_planes']
+__all__ = ['NATIVE', 'POSED_REACH', 'REST_FRAMES', 'Entry', 'Figures', 'Place', 'Run', 'StaticStore', 'frustum_planes']
 
 #: The native loop (``native/render_core``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
 NATIVE: Any = nativecore.load()
@@ -39,18 +39,16 @@ POSED_REACH = 2.0
 class Entry:
     """A shape held: its column, the static and the place it was made from, and what it casts and is seen by rays as."""
 
-    def __init__(self, slot: int, static: Any, matrix: Any, world: np.ndarray) -> None:
+    def __init__(self, slot: int, static: Any, placing: 'Place') -> None:
         self.slot = slot
         self.static = static
-        #: The path's matrix object the column was made from; a new object is a new place.
-        self.matrix = matrix
-        self.world = world
+        #: Where the shape is, with the others that are placed by the same path.
+        self.placing = placing
         #: The path the shape is drawn at, as a weak reference, and what its run is keyed by.
         self.path: Any = _NO_PATH
         self.key: tuple = ()
-        #: Whether the entry has moved lately, which keeps it in runs of its own, and the frame it last moved on.
+        #: Whether the entry has moved lately, which keeps it in runs of its own.
         self.dynamic = False
-        self.moved_at = -1
         #: What the pass keeps for the shape's shadow caster and for rays, made when first asked for.
         self.caster: Any = None
         self.seen: Any = None
@@ -62,33 +60,82 @@ class Entry:
         self.tail = b''
         #: What the pass last placed of the figure's pose, which it compares with the pose now.
         self.pose_version: Any = None
-        #: The path :meth:`place` found, with the reference to the entry's path it was found for.
-        self._place: Optional[tuple[Any, Any]] = None
-        #: Counts the holds and moves that gave the entry another static or place: what was made of the entry for one count is good for as long as it is.
+        #: Counts the holds that gave the entry another static or place, and the times it started or stopped moving: what was made of an entry
+        #: that stands still for one count is good for as long as it is.
         self.serial = 0
 
-    def place(self) -> Any:
-        """The path that ends at the last transforming node of the entry's path, or None where the entry has no path.
+    @property
+    def matrix(self) -> Any:
+        """The path's matrix object the column was made from; a new object is a new place."""
+        return self.placing.matrix
 
-        The nodes after it do not transform, so its matrix is the entry's, the same array: shapes under one transform with nothing below it that
-        transforms are placed by asking one path for its matrix.  Kept while the entry is drawn at the same path.
-        """
-        held = self._place
-        if held is not None and held[0] is self.path:
-            found = held[1]()
-            if found is not None:
-                return found
-        path = self.path()
-        if path is None:
-            return None
-        place = path
-        while len(place) and not isinstance(place[-1], nodetypes.Transforming):
-            parent = place.parent
-            if parent is None or len(parent) >= len(place):
-                break
-            place = parent
-        self._place = (self.path, weakref.ref(place))
-        return place
+    @property
+    def world(self) -> np.ndarray:
+        """The world matrix of the shape."""
+        return self.placing.world
+
+
+class Place:
+    """Where the entries under one transforming path are: they have one matrix, and move together.
+
+    An entry's place is the path that ends at the last transforming node of its own path. The nodes after it do not transform, so its matrix is
+    the entry's, the same array, and shapes under one transform are placed by asking one path for its matrix. An entry held with no path has a
+    place to itself.
+    """
+
+    def __init__(self, path: Any, matrix: Any) -> None:
+        self._path = _NO_PATH if path is None else weakref.ref(path)
+        self.matrix = matrix
+        self.world: np.ndarray = np.asarray(matrix, dtype=np.float64)
+        #: The frame the place last moved on.
+        self.moved_at = -1
+        #: Whether an entry came to the place, or began to stand still, since it last moved: such an entry is not in the runs of those that move.
+        self.fresh = True
+        #: The entries by their columns, held weakly, and the columns as an array made when it is asked for.
+        self._members: dict[int, weakref.ref[Entry]] = {}
+        self._slots: Optional[np.ndarray] = None
+
+    def __len__(self) -> int:
+        return len(self._members)
+
+    def path(self) -> Any:
+        """The path that ends at the transforming node, or None where the entry has none or the path is gone."""
+        return self._path()
+
+    def entries(self) -> list[Entry]:
+        """The entries at the place."""
+        return [entry for held in self._members.values() if (entry := held()) is not None]
+
+    def slots(self) -> np.ndarray:
+        """The columns of the entries at the place."""
+        if self._slots is None:
+            self._slots = np.fromiter(self._members, np.int64, len(self._members))
+        return self._slots
+
+    def join(self, entry: Entry) -> None:
+        """Take ``entry`` among the entries at the place."""
+        self._members[entry.slot] = weakref.ref(entry)
+        self._slots, self.fresh, entry.placing = None, True, self
+
+    def leave(self, slot: int) -> None:
+        """Let go of the entry of the column ``slot``."""
+        self._members.pop(slot, None)
+        self._slots = None
+
+    def put(self, matrix: Any) -> None:
+        """Say that the place is where ``matrix`` puts it."""
+        self.matrix, self.world = matrix, np.asarray(matrix, dtype=np.float64)
+
+
+def _place_of(path: Any) -> Any:
+    """The path that ends at the last transforming node of ``path``, or the first of its paths where it has none."""
+    place = path
+    while len(place) and not isinstance(place[-1], nodetypes.Transforming):
+        parent = place.parent
+        if parent is None or len(parent) >= len(place):
+            break
+        place = parent
+    return place
 
 
 _SLOT = operator.attrgetter('slot')
@@ -166,6 +213,7 @@ def _release(store: 'weakref.ref[StaticStore]', slot: int) -> None:
     held = store()
     if held is not None:
         held._leave(slot)
+        held._depart(slot)
         held._free.append(slot)
 
 
@@ -211,8 +259,15 @@ class StaticStore:
         self._figures: Optional[Figures] = None
         #: The entries whose statics are made of something that can arrive with no field being set, which a frame looks at (:meth:`watching`).
         self._watched: weakref.WeakSet[Entry] = weakref.WeakSet()
-        #: The entries under each transforming node of their paths.
-        self._under: weakref.WeakKeyDictionary[Any, weakref.WeakSet[Entry]] = weakref.WeakKeyDictionary()
+        self._moving_slots: tuple[int, np.ndarray] = (-1, np.zeros(0, np.int64))
+        #: The place of each column's entry, the places by the identity of their paths, those under each transforming node of their paths, and
+        #: those that moved lately.
+        self._place_at: dict[int, Place] = {}
+        self._places: dict[int, Place] = {}
+        self._under: weakref.WeakKeyDictionary[Any, weakref.WeakSet[Place]] = weakref.WeakKeyDictionary()
+        self._moving_places: set[Place] = set()
+        #: The frame last said by :meth:`rest` or a move.
+        self._now = 0
         #: The lights of the glowing shapes, with the generation and threshold they were made for.
         #: For each splitting asked for: the key, the lights of the shapes that stand still, the entries that moved lately, and
         #: the placing and lights of those.
@@ -295,14 +350,15 @@ class StaticStore:
                 slot, self._used = self._used, self._used + 1
                 if slot >= len(self._worlds):
                     self._grow(2 * len(self._worlds))
-            entry = Entry(slot, static, matrix, np.asarray(matrix, dtype=np.float64))
+            entry = Entry(slot, static, Place(None, matrix))
+            self._arrive(entry, entry.placing)
             if at is None:
                 self._entries[shape] = entry
             else:
                 held[id(at)] = entry  # noqa: OGC131 the entry holds its path weakly and find checks it is this one
             weakref.finalize(entry, _release, weakref.ref(self), slot)
         else:
-            entry.static, entry.matrix, entry.world = static, matrix, np.asarray(matrix, dtype=np.float64)
+            entry.static = static
             entry.caster = entry.seen = None
             entry.serial += 1
             self._leave(entry.slot)
@@ -311,6 +367,11 @@ class StaticStore:
             self.attach(entry, path)
         if at is not None:
             entry.path = weakref.ref(at, functools.partial(_path_gone, weakref.ref(self), weakref.ref(shape), id(at)))  # noqa: OGC131 the callback checks the entry's path is gone
+        if entry.matrix is not matrix:
+            if len(entry.placing) > 1:
+                self.place([entry.placing], self._now, [matrix])
+            else:
+                entry.placing.put(matrix)
         slot, mesh = entry.slot, static.mesh
         self._worlds[slot] = self._before[slot] = entry.world
         entry.tail = (static.tail if static.stored_tail is None else static.stored_tail) if tail is None else tail
@@ -328,7 +389,7 @@ class StaticStore:
         elif entry.posed:
             self._posed.discard(entry)
             entry.dynamic = False
-        entry.posed, entry.pose_version = posed, None
+        entry.posed, entry.pose_version, entry.placing.fresh = posed, None, True
         self._join(slot, key, entry.dynamic)
         self._turned[slot] = np.linalg.det(entry.world[:3, :3]) < 0.0
         return entry
@@ -362,62 +423,112 @@ class StaticStore:
         return list(self._watched)
 
     def attach(self, entry: Entry, path: Any) -> None:
-        """Say that ``entry`` is drawn at ``path``, so that :meth:`under` finds it by the transforming nodes of the path."""
-        entry.path = weakref.ref(path)
-        for node in path:
-            if isinstance(node, nodetypes.Transforming):
-                held = self._under.get(node)
-                if held is None:
-                    held = self._under[node] = weakref.WeakSet()
-                held.add(entry)
+        """Say that ``entry`` is drawn at ``path``: it is at the place of the path (:class:`Place`), which :meth:`under` finds by its transforming nodes.
 
-    def under(self, nodes: Iterable[Any]) -> list[Entry]:
-        """The entries whose paths hold one of the transforming ``nodes``."""
-        found: dict[int, Entry] = {}
+        The column stays where it is until the entry is moved, or takes the matrix of the entries that are at the place already.
+        """
+        entry.path = weakref.ref(path)
+        at = _place_of(path)
+        place = self._places.get(id(at))  # noqa: OGC131 the place holds its path weakly and is asked for it here
+        if place is None or place.path() is not at:
+            place = self._places[id(at)] = Place(at, entry.matrix)  # noqa: OGC131 the place holds its path weakly
+            for node in at:
+                if isinstance(node, nodetypes.Transforming):
+                    self._under.setdefault(node, weakref.WeakSet()).add(place)
+        if place is entry.placing:
+            return
+        before = entry.placing
+        self._depart(entry.slot)
+        self._arrive(entry, place)
+        if entry.dynamic and not entry.posed:
+            place.moved_at = max(place.moved_at, before.moved_at)
+            self._moving_places.add(place)
+        if place.matrix is not before.matrix:
+            self._write([entry.slot], place.world[None])
+
+    def _arrive(self, entry: Entry, place: Place) -> None:
+        """Put ``entry`` among the entries at ``place``."""
+        self._place_at[entry.slot] = place
+        place.join(entry)
+
+    def _depart(self, slot: int) -> None:
+        """Take the entry of the column ``slot`` from its place, and let go of a place that has none left."""
+        place = self._place_at.pop(slot, None)
+        if place is None:
+            return
+        place.leave(slot)
+        if not len(place):
+            self._moving_places.discard(place)
+            for number in [number for number, held in self._places.items() if held is place]:
+                del self._places[number]
+
+    def under(self, nodes: Iterable[Any]) -> list[Place]:
+        """The places whose paths hold one of the transforming ``nodes``, each once."""
+        found: dict[Place, None] = {}
         for node in nodes:
             held = self._under.get(node)
-            if held is None:
-                continue
-            if not held:
-                del self._under[node]
-                continue
-            for entry in held:
-                found[entry.slot] = entry
-        return list(found.values())
+            if held is not None:
+                found.update(dict.fromkeys(place for place in held if len(place)))
+        return list(found)
 
     def move(self, entries: Sequence[Entry], matrices: Sequence[Any], frame: int = 0) -> None:
-        """Place ``entries`` by ``matrices``, the matrices of the paths they are drawn at now: one write of the columns for all of them.
+        """Place ``entries`` by ``matrices``, the matrices of the paths they are drawn at now, and the others at their places with them."""
+        moved = {entry.placing: matrix for entry, matrix in zip(entries, matrices, strict=True)}
+        self.place(list(moved), frame, list(moved.values()))
 
-        An entry that moves is kept in runs of its own (:attr:`Entry.dynamic`) until it has stood still for :data:`REST_FRAMES`
-        frames (:meth:`rest`), so that what is made once for the entries that stand still is not made again for each move.
+    def place(self, places: Sequence[Place], frame: int, matrices: Optional[Sequence[Any]] = None) -> None:
+        """Put ``places`` where their paths put them now, or where ``matrices`` do: one write of the columns for all the entries at them.
+
+        A place whose path answers the matrix it has is left as it is.  An entry that moves is kept in runs of its own (:attr:`Entry.dynamic`)
+        until it has stood still for :data:`REST_FRAMES` frames (:meth:`rest`), so that what is made once for the entries that stand still is not
+        made again for each move.
         """
-        count = len(entries)
-        if not count:
+        self._now = frame
+        if matrices is None:
+            asked = [(place, None if (path := place.path()) is None else path.transformMatrix()) for place in places]
+            moved = [(place, matrix) for place, matrix in asked if matrix is not None and matrix is not place.matrix]
+        else:
+            moved = list(zip(places, matrices, strict=True))
+        if not moved:
             return
-        worlds = np.asarray(matrices, dtype=np.float64).reshape(count, 4, 4)
-        slots = np.fromiter((entry.slot for entry in entries), np.int64, count)
-        turned = webgpuscene.mirrored(worlds)
-        changed = turned != self._turned[slots]
-        first = np.fromiter((entry.moved_at != frame for entry in entries), np.bool_, count)
+        columns = [place.slots() for place, _matrix in moved]
+        counts = [len(each) for each in columns]
+        slots = np.concatenate(columns)
+        first = np.repeat([place.moved_at != frame for place, _matrix in moved], counts)
         self._before[slots[first]] = self._worlds[slots[first]]
-        self._worlds[slots] = worlds
-        self._turned[slots] = turned
+        for place, matrix in moved:
+            place.put(matrix)
+            place.moved_at = frame
+        turned = self._write(slots, np.repeat(np.asarray([place.world for place, _matrix in moved]), counts, axis=0))
         self.placed += 1
-        for number, (entry, matrix) in enumerate(zip(entries, matrices, strict=True)):
-            entry.matrix, entry.world, entry.moved_at = matrix, np.asarray(matrix, dtype=np.float64), frame
-            entry.serial += 1
-            drawn = entry.caster
-            if drawn is not None:
-                if changed[number]:
-                    entry.caster = None
-                else:
-                    drawn.world = entry.world
-            if not entry.dynamic:
-                self._regroup(entry, True)
+        for place, _matrix in moved:
+            for entry in place.entries():
+                drawn = entry.caster
+                if drawn is not None:
+                    drawn.world = place.world
+                if place.fresh and not entry.dynamic:
+                    self._regroup(entry, True)
+            if place.fresh:
+                place.fresh = False
+                self._moving_places.add(place)
+        for slot in turned.tolist():
+            # What an entry casts is wound as the entry is, so it is made again where that changed.
+            for entry in [found for found in self._place_at[slot].entries() if found.slot == slot]:
+                entry.caster = None
+
+    def _write(self, slots: Any, worlds: np.ndarray) -> np.ndarray:
+        """Put the columns ``slots`` at ``worlds``; the slots of those whose triangles are wound the other way from before."""
+        columns = np.asarray(slots, dtype=np.int64)
+        turned = webgpuscene.mirrored(worlds)
+        changed: np.ndarray = columns[turned != self._turned[columns]]
+        self._worlds[columns] = worlds
+        self._turned[columns] = turned
+        return changed
 
     def _regroup(self, entry: Entry, dynamic: bool) -> None:
         """Move ``entry`` between the runs of the entries that stand still and the runs of those that moved lately."""
         self._leave(entry.slot)
+        entry.serial += 1
         entry.dynamic = dynamic
         if dynamic:
             self._moving.add(entry)
@@ -429,7 +540,9 @@ class StaticStore:
         """Say that the frame about to be planned begins: the entries that moved lately and the posed ones are where they were a frame ago until :meth:`move` moves them."""
         figures = self.figures().slots
         if self._moving:
-            moving = np.fromiter(map(_SLOT, self._moving), np.int64, len(self._moving))
+            if self._moving_slots[0] != self.generation:
+                self._moving_slots = (self.generation, np.fromiter(map(_SLOT, self._moving), np.int64, len(self._moving)))
+            moving = self._moving_slots[1]
             self._before[moving] = self._worlds[moving]
         if len(figures):
             self._before[figures] = self._worlds[figures]
@@ -471,10 +584,17 @@ class StaticStore:
 
     def rest(self, frame: int) -> int:
         """Return the entries that have not moved for :data:`REST_FRAMES` frames to the runs of the entries that stand still; how many."""
-        tired = [entry for entry in self._moving if frame - entry.moved_at > REST_FRAMES]
-        for entry in tired:
-            self._regroup(entry, False)
-        return len(tired)
+        self._now = frame
+        tired = [place for place in self._moving_places if frame - place.moved_at > REST_FRAMES]
+        count = 0
+        for place in tired:
+            self._moving_places.discard(place)
+            place.fresh = True
+            for entry in place.entries():
+                if entry.dynamic and not entry.posed:
+                    self._regroup(entry, False)
+                    count += 1
+        return count
 
     def emitters(self, threshold: float, live: Optional[Sequence[Entry]] = None, token: Hashable = None,
                  max_parts: int = webgpuemitters.MAX_PARTS) -> Optional[webgpuemitters.Emitters]:
