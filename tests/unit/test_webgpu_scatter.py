@@ -90,13 +90,14 @@ class TestInAFrame:
             pass_ = webgpu_pass(context)
             planned = pass_.prepare(context)
             solid = planned.scatter_draws[0]
-            pass_._reading_scatter = pass_.scatter_targets(pass_._device, 48, 48)
-            colour = pass_.pass_state()
-            assert pass_.scatter_texture(pass_._device, solid, colour) is pass_._reading_scatter.color
+            scattered = pass_.scatter_targets(pass_._device, 48, 48).color
+            colour, reads = pass_.pass_state(), pass_.pass_reads(None, None, None)._replace(scatter=scattered)
+            assert pass_.scatter_texture(pass_._device, solid, colour, reads) is scattered
+            assert pass_.scatter_texture(pass_._device, solid, colour, reads._replace(scatter=None)) is pass_._no_scatter
             solid.blended = True
-            assert pass_.scatter_texture(pass_._device, solid, colour) is pass_._no_scatter
+            assert pass_.scatter_texture(pass_._device, solid, colour, reads) is pass_._no_scatter
             solid.blended = False
-            assert pass_.scatter_texture(pass_._device, solid, colour._replace(scattering=True)) is pass_._no_scatter
+            assert pass_.scatter_texture(pass_._device, solid, colour._replace(scattering=True), reads) is pass_._no_scatter
 
     def test_the_scatter_changes_the_picture(self):
         images = []

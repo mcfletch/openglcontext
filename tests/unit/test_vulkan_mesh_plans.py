@@ -321,9 +321,9 @@ def test_the_draws_of_the_motion_pass_are_recorded_with_plans_and_bind_nothing_a
     original, encoded = WebGPUPass.bind_object, WebGPUPass.encode
     moving = []
 
-    def encode(self, device, encoder, draws, slot, maps, cubes, state, **named):
+    def encode(self, device, encoder, draws, slot, reads, state, **named):
         moving.append(state.moving)
-        return encoded(self, device, encoder, draws, slot, maps, cubes, state, **named)
+        return encoded(self, device, encoder, draws, slot, reads, state, **named)
 
     monkeypatch.setattr(WebGPUPass, 'encode', encode)
     monkeypatch.setattr(WebGPUPass, 'bind_object', lambda self, *given: bound.append(moving[-1]) or original(self, *given))
