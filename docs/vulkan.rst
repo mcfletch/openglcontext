@@ -1848,6 +1848,20 @@ crowd and no others.  Shapes a frame left to be made later are among those it as
 ask for those shapes and not for the whole scene.  A shape the store holds that is made again, because its material or geometry was set,
 ends the kept walk.
 
+.. _vulkan-tape:
+
+A frame's other commands are recorded by one native call too. The encoders of a Vulkan frame write each command as a few 64-bit words on a tape
+(``TapedCommands`` in ``backends/vulkan/commands.py``), and ``record_tape`` (``native/render_core/src/tape.rs``) makes the calls in order. The tape is
+played before the frame is submitted and ahead of anything else that records into the frame's command buffer: a native list of draws, a copy, or a
+caller that asks for the buffer (``frame.recording()``). A device with no ``record_tape``, and a device whose audit is on, make each call as it is
+asked for (``DirectCommands``). ``device.taped`` says which, and may be set between frames. The pictures are the same.
+
+Most passes of a frame are the same commands with the same resources as a pass of a frame before. The device keeps the words of the passes of the
+last 12 frames (``KeptPasses``, ``device.kept_passes``), and a pass of the frame's list (:ref:`guide-frame-list`) that equals one of them is recorded
+by copying its words behind the barrier this frame needs. A pass equals another where its attachments, clear values, pipelines, bind groups, dynamic offsets,
+buffers and draw arguments all do. The table keeps no resource alive. A pass that draws rows of runs or meshes is recorded anew each frame, and so is every pass of a frame a
+``PassLog`` watches.
+
 The native loop is the Rust crate ``native/render_core`` (``opengl_render_core``).  It is installed with
 ``pip install ./native/render_core`` where a Rust toolchain (``rustup``) is present, which builds it with ``maturin``; a
 build of it found on ``PYTHONPATH`` is used the same way.  Without it the loops run in NumPy and draw the same pictures
@@ -1865,7 +1879,7 @@ A held shape that moves is placed by writing its columns: setting a field of a t
 into ``translation``, a ``rotation`` set in code) names the transform, the frame asks the shapes under that
 transform for their paths' matrices and writes them with one NumPy assignment, and nothing else of the held
 shapes is visited.  A shape's matrix is that of the path to the last transform of its path, the same array, so the shapes
-under one transform (a car's parts, a figure's meshes) are placed from one ask of that path (``webgpustore.Entry.place``).  The shapes' vertices, materials and signals stay as they were, the ray scene places the
+under one transform (a car's parts, a figure's meshes) are placed from one ask of that path (``webgpustore.Place``).  The shapes' vertices, materials and signals stay as they were, the ray scene places the
 moved shapes' instances again, and the motion pass draws them with the model-view they had a frame ago, so
 temporal anti-aliasing follows them.  A shape that moved is drawn in runs of its own, apart from the runs of the
 shapes that stand still, so that what is made once for those (the ray scene's fixed placements, the shadow

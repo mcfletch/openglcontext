@@ -146,6 +146,24 @@ def test_lists_changed_after_the_call_are_played_as_they_were_given(recording):
     assert drawn[1][:2] == given
 
 
+def test_lists_a_pass_is_opened_with_are_played_as_they_were_given(recording):
+    """A pass keeps its own copy of the targets and clear values, as numbers and tuples whatever they were given as."""
+    frame = FrameList(recording)
+    first, second = Texture('first'), Texture('second')
+    extra, clears, clear, writes = [second], [[0.0, 0.5]], np.array([1.0, 0.25]), [first]
+    with frame.render_pass(first, None, clear=clear, extra_colors=extra, extra_clears=clears):
+        pass
+    with frame.compute_pass(writes):
+        pass
+    clear[0] = 0.0
+    clears[0][0] = 9.0
+    for each in (extra, clears, writes):
+        each.clear()
+    frame.play()
+    assert recording.log[0] == ('render', (first, None), {'clear': (1.0, 0.25), 'extra_colors': (second,), 'extra_clears': ((0.0, 0.5),)})
+    assert recording.log[2] == ('compute', (), {'writes': (first,)})
+
+
 def test_a_read_back_is_answered_once_the_list_is_played(recording):
     frame = FrameList(recording)
     read = frame.read_texels([('picture', [(0, 0)])])
@@ -237,8 +255,9 @@ def test_every_command_of_an_encoder_is_captured():
 
 
 def test_every_command_of_a_frame_is_listed():
+    """``replay`` records a pass through the commands, and is no command of its own."""
     for name in (name for name, value in vars(Frame).items() if callable(value)):
-        if not name.startswith('_'):
+        if not name.startswith('_') and name != 'replay':
             assert name in vars(FrameList), name
 
 

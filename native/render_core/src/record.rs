@@ -48,8 +48,10 @@ impl Run {
 /// A descriptor set every run reads: its place in the layout, the set and its dynamic offsets.
 type Shared = (u32, u64, Vec<u32>);
 
-struct Loaded {
-    device: ash::Device,
+pub(crate) struct Loaded {
+    pub(crate) device: ash::Device,
+    /// `vkCmdSetFragmentShadingRateKHR`, None where the device was made without the extension.
+    pub(crate) shading_rate: Option<vk::PFN_vkCmdSetFragmentShadingRateKHR>,
     instance: ash::Instance,
     /// What the driver answered for `vkCmdDrawIndexed` when the device was loaded: a device made later at the same handle
     /// by another driver answers another address.
@@ -75,7 +77,7 @@ fn table() -> &'static Table {
 ///
 /// A handle is an address, and a device made after another was destroyed may have the address of the first, from another driver:
 /// an entry whose driver answers a different address for a command is loaded again.
-fn loaded(instance: u64, device: u64) -> PyResult<Arc<Loaded>> {
+pub(crate) fn loaded(instance: u64, device: u64) -> PyResult<Arc<Loaded>> {
     if instance == 0 || device == 0 {
         return Err(PyValueError::new_err("a null instance or device is not one to record on"));
     }
@@ -90,7 +92,11 @@ fn loaded(instance: u64, device: u64) -> PyResult<Arc<Loaded>> {
     let instance_loaded = unsafe { ash::Instance::load(entry.static_fn(), vk::Instance::from_raw(instance)) };
     let made = unsafe { ash::Device::load(instance_loaded.fp_v1_0(), vk::Device::from_raw(device)) };
     let canary = canary_of(&instance_loaded, device);
-    let found = Arc::new(Loaded { device: made, instance: instance_loaded, canary });
+    let shading_rate = unsafe {
+        (instance_loaded.fp_v1_0().get_device_proc_addr)(vk::Device::from_raw(device), c"vkCmdSetFragmentShadingRateKHR".as_ptr())
+            .map(|each| std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkCmdSetFragmentShadingRateKHR>(each))
+    };
+    let found = Arc::new(Loaded { device: made, shading_rate, instance: instance_loaded, canary });
     held.insert((instance, device), found.clone());
     Ok(found)
 }

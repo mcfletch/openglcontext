@@ -48,7 +48,7 @@ above unless it says otherwise.
 | 3 | 6. The frame as a list of passes that say what they read and write | barrier calls; no CPU time by itself | Built |
 | 4 | 8. One draw route: the static store holds glass, blended, mirrored and repeated shapes | part of 4.7 ms CPU, by scene | Built for the kinds the scenes have |
 | 5 | 3. Draw records kept on the GPU, changes sent by row, culling in a compute pass | 5.4 ms CPU | Moves by place built |
-| 6 | 2. Native recording of every pass | 5.2 ms CPU | Open |
+| 6 | 2. Native recording of every pass | 5.2 ms CPU | Built |
 | 7 | 4. The ray scene updated off the main thread | 2.9 ms CPU | Open |
 | 8 | 5. Scene updates off the main thread | 2.3 ms CPU | Open |
 | any | 9. One copy of the duplicated shader and filter code | none | Open |
@@ -200,7 +200,26 @@ part of step 5, whose batch of changes can carry the matrices.
 pass, makes its barriers, and records its draws or its full-screen draw or dispatch.
 
 - Test: each scene of the suite is the same picture from the native and the Python recorder, with the validation layers silent.
-- Measure: Vulkan calls made from Python a frame (581 today).
+- Measure: Vulkan calls made from Python a frame (581 at the start).
+
+Built. A Vulkan frame's encoders write words on a tape (`backends/vulkan/commands.py`) and `record_tape` makes the calls. A pass equal to one of the
+last 12 frames is recorded by copying its words. `tests/unit/test_vulkan_taped_frames.py` compares the two recorders command by command and over
+eight frames of a scene drawn plain, with the screen-space passes and with rays: every picture is the same, with synchronization validation silent.
+The same three scenes over 24 frames are the same on the Radeon 8060S.
+
+What was measured first, on the hero path of the showcase on the Radeon 8060S at 3840x2160:
+
+- The 556 calls a frame made through PyOpenGL took 0.9 ms, 1.6 microseconds each. The replay took 2.8 ms, so most of it was the Python around the calls.
+- 47 of the 55 passes of a frame were the same commands with the same resources as one of the six frames before. The other 8 draw rows.
+
+| | Calls | Tape |
+|---|---|---|
+| Vulkan calls made from Python a frame | 556 | 66 |
+| Native recorder calls a frame | 11 | 23 |
+| `FrameList.play`, mean ms, two runs in turn | 2.88, 2.77 | 2.35, 2.27 |
+
+The 66 are uploads and the allocation of command buffers. Of the 2.3 ms, 0.4 is the driver recording the tape, 0.25 the driver recording the rows
+of runs, and most of the rest the eight passes that draw rows.
 
 ### 4. The ray scene off the main thread
 

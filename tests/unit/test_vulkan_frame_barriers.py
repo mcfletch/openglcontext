@@ -66,8 +66,9 @@ def device(shared):
 
 
 @pytest.fixture
-def calls(monkeypatch):
-    """The arguments of each ``vkCmdPipelineBarrier`` made."""
+def calls(shared, monkeypatch):
+    """The arguments of each ``vkCmdPipelineBarrier`` made, by a device that makes each command as a call."""
+    monkeypatch.setattr(shared, 'taped', False)
     made = []
     original = vulkan_device.vk.vkCmdPipelineBarrier
     monkeypatch.setattr(vulkan_device.vk, 'vkCmdPipelineBarrier', lambda *given: made.append(given) or original(*given))

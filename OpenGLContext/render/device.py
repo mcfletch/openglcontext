@@ -31,9 +31,12 @@ import weakref
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple, Optional, Protocol, TypeVar, Union
+from typing import TYPE_CHECKING, Any, NamedTuple, Optional, Protocol, TypeVar, Union
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from OpenGLContext.render.framelist import FramePass
 
 __all__ = [
     'ALL_LAYERS', 'APIUnavailable', 'AccelerationBinding', 'Attachment', 'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
@@ -1871,6 +1874,15 @@ class Frame(abc.ABC):
 
     #: The module and function that opened the pass being recorded, where another object records it for them (:class:`~OpenGLContext.render.framelist.FrameList`).
     recorder: str = ''
+    #: Whether something replaces :meth:`render_pass` and :meth:`compute_pass` to see each pass opened (:mod:`OpenGLContext.debug.passlog`).
+    watched: bool = False
+
+    def replay(self, listed: 'FramePass') -> None:
+        """Record ``listed``, a pass of a :class:`~OpenGLContext.render.framelist.FrameList`.
+
+        A device may play it from what it kept of an equal pass, unless the frame is :attr:`watched`.
+        """
+        listed.play(self)
 
     def hold(self, group: BindGroup) -> None:
         """Count ``group`` as in use by this frame, before a command names it: a device that writes a group in place then leaves it as it is."""

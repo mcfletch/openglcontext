@@ -128,6 +128,19 @@ class FramePass:
                 yield from (group for each in given[0] for _index, group, _offsets in each)
                 yield from (plan.group for plan in _plans(name, given[1]))
 
+    def key(self) -> Optional[tuple[Any, ...]]:
+        """What the pass is, for a frame that keeps what it recorded of one: equal for two passes that record the same commands with the same resources.
+
+        None for a pass that draws lists made for its frame (those of :meth:`~OpenGLContext.render.device.RenderPassEncoder.draw_run_rows`
+        and its like).  A key has no hash where a command was given something that has none.
+        """
+        commands = self.commands
+        for each in commands:
+            if each[0] in _DRAWS_LISTS:
+                return None
+        return (self.kind, self.given, tuple(self.named.items()),
+                tuple([(name, given, tuple(named.items())) if named else (name, given) for name, given, named in commands]))
+
     def play(self, frame: Frame) -> None:
         """Record the pass into ``frame``."""
         opened = frame.render_pass if self.kind == 'render' else frame.compute_pass
@@ -141,6 +154,16 @@ class FramePass:
 
 #: The commands given lists of bind groups.
 _LISTED = frozenset({'draw_run_rows', 'draw_meshes', 'draw_mesh_rows', 'draw_mesh_set'})
+
+
+#: The commands a key cannot name.
+_DRAWS_LISTS = _LISTED | {'draw_runs'}
+
+def _own(value: Any) -> Any:
+    """``value`` with each list and array in it as a tuple, which its giver cannot change."""
+    if isinstance(value, np.ndarray):
+        value = value.tolist()
+    return tuple([_own(each) for each in value]) if isinstance(value, (list, tuple)) else value
 
 
 def _plans(name: str, given: Any) -> Sequence[Any]:
@@ -183,7 +206,7 @@ class RenderCapture(RenderPassEncoder):
 
     def set_bind_group(self, index: int, group: BindGroup, offsets: Sequence[int] = ()) -> None:
         self._hold(group)
-        self._add('set_bind_group', index, group, offsets)
+        self._add('set_bind_group', index, group, tuple(offsets))
 
     def set_vertex_buffer(self, slot: int, buffer: Buffer) -> None:
         self._add('set_vertex_buffer', slot, buffer)
@@ -245,7 +268,7 @@ class ComputeCapture(ComputePassEncoder):
 
     def set_bind_group(self, index: int, group: BindGroup, offsets: Sequence[int] = ()) -> None:
         self._hold(group)
-        self._commands.append(('set_bind_group', (index, group, offsets), {}))
+        self._commands.append(('set_bind_group', (index, group, tuple(offsets)), {}))
 
     def dispatch(self, x: int, y: int = 1, z: int = 1) -> None:
         self._commands.append(('dispatch', (x, y, z), {}))
@@ -328,7 +351,9 @@ class FrameList(Frame):
         for each in self.steps:
             if isinstance(each, FramePass):
                 self.frame.recorder = each.recorder
-            each.play(self.frame)
+                self.frame.replay(each)
+            else:
+                each.play(self.frame)
         self.frame.recorder = ''
 
     def _open(self) -> None:
@@ -386,12 +411,15 @@ class FrameList(Frame):
         self._open()
         if given:
             raise TypeError('what a pass is besides its colour and its depth is given by name')
+        for name, value in named.items():
+            if isinstance(value, (list, np.ndarray)):
+                named[name] = _own(value)
         listed = FramePass('render', caller(2), (color, depth), named)
         return _Open(self, listed, RenderCapture(listed.commands, self.hold))
 
     def compute_pass(self, writes: Sequence[Texture] = ()) -> AbstractContextManager[ComputePassEncoder]:
         self._open()
-        listed = FramePass('compute', caller(2), (), {'writes': writes})
+        listed = FramePass('compute', caller(2), (), {'writes': tuple(writes)})
         return _Open(self, listed, ComputeCapture(listed.commands, self.hold))
 
     def _call(self, name: str, *given: Any, **named: Any) -> _Call:

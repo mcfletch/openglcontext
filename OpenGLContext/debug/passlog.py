@@ -148,6 +148,7 @@ class PassLog:
         """Record the passes of ``frame``, a frame of the device this log is attached to."""
         records: list[PassRecord] = []
         self.frames.append(records)
+        frame.watched = True
         render, compute = frame.render_pass, getattr(frame, 'compute_pass', None)
 
         def render_pass(color: Any, depth: Any = None, *args: Any, **named: Any) -> Any:
