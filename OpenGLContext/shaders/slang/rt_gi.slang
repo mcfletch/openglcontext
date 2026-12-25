@@ -370,7 +370,7 @@ float4 trace_at(float2 clip, bool traced) {
     // A normal that is not a direction would send every ray of the pixel nowhere.
     if (!all(isfinite(n)) || dot(n, n) < 0.5) return float4(0.0);
     // A ray below the triangle itself, which a normal map's tilt can ask for, would start inside the surface.
-    float3 flat_normal = geometric_normal(ssr.inverse_projection, ssr.sizes.xy, pixel, p, n);
+    float3 flat_normal = resolved_normal(ssr.inverse_projection, ssr.sizes.xy, pixel, p, n);
     // The surface is found from the depth buffer, whose precision falls with distance, so the ray starts further off it there.
     float3 start = p + flat_normal * max(ray_view.reach.x, 0.001 * -p.z);
     float3 origin = mul(ray_view.eye_to_world, float4(start, 1.0)).xyz;

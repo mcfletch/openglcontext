@@ -47,7 +47,7 @@ float4 search_fragment(Screen input) : SV_Target {
     float3 n = view_normal_at(pixel);
     float3 p = view_position(ao.inverse_projection, centre, depth);
     float3 v = normalize(-p);
-    float3 flat_normal = geometric_normal(ao.inverse_projection, ao.sizes.xy, pixel, p, n);
+    float3 flat_normal = resolved_normal(ao.inverse_projection, ao.sizes.xy, pixel, p, n);
     float radius = ao.params.x;
     float falloff_from = radius * (1.0 - ao.params.y);
     float falloff_mul = -1.0 / max(radius - falloff_from, 1e-4);

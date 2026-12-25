@@ -16,7 +16,7 @@ UpsampleCentre upsample_centre(float4x4 inverse_projection, float2 texel, int2 p
     UpsampleCentre centre;
     float depth = depth_at(pixel);
     centre.position = view_position(inverse_projection, (float2(pixel) + 0.5) * texel, depth);
-    centre.flat_normal = geometric_normal(inverse_projection, texel, pixel, centre.position, shading);
+    centre.flat_normal = resolved_normal(inverse_projection, texel, pixel, centre.position, shading);
     centre.distance = -centre.position.z;
     return centre;
 }
@@ -26,7 +26,7 @@ UpsampleCentre upsample_centre(float4x4 inverse_projection, float2 texel, int2 p
 float upsample_weight(UpsampleCentre centre, float4x4 inverse_projection, float2 texel, int2 other) {
     float3 position = view_position(inverse_projection, (float2(other) + 0.5) * texel, depth_at(other));
     float off_plane = abs(dot(position - centre.position, centre.flat_normal));
-    float3 other_flat = geometric_normal(inverse_projection, texel, other, position, view_normal_at(other));
+    float3 other_flat = resolved_normal(inverse_projection, texel, other, position, view_normal_at(other));
     return exp(-off_plane / (0.01 * centre.distance + 0.01)) * pow(max(dot(centre.flat_normal, other_flat), 0.0), 8.0);
 }
 

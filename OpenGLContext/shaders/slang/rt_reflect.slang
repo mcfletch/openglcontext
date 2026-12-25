@@ -108,7 +108,7 @@ float4 trace_at(float2 clip) {
     float3 r = above(sample_reflection(incident, n, roughness, frag_pos, ssr.params.z), n);
 
     // A ray below the triangle itself, which a normal map's tilt can ask for, would start inside the surface.
-    float3 flat_normal = geometric_normal(ssr.inverse_projection, ssr.sizes.xy, pixel, p, n);
+    float3 flat_normal = resolved_normal(ssr.inverse_projection, ssr.sizes.xy, pixel, p, n);
     r = above(r, flat_normal);
     // The surface is found from the depth buffer, whose precision falls with distance, so the ray starts further off it there.
     float3 start = p + flat_normal * max(ray_view.reach.x, 0.001 * -p.z);

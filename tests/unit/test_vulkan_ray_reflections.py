@@ -348,3 +348,21 @@ def test_glass_mirrors_what_stands_behind_the_eye():
     within = (slice(2, 20), slice(16, 48))
     gain = lit[within].mean(axis=(0, 1)) - dark[within].mean(axis=(0, 1))
     assert gain[0] > 20.0 and gain[1] < 10.0, gain
+
+
+def from_far_away(children, times, near):
+    """``children`` seen through a lens ``times`` longer from ``times`` as far along the view, so that neighbouring pixels of the depth
+    buffer are nearer together than it can tell apart."""
+    pitch = math.radians(35.0)
+    aimed = (0.0, 0.0, 6.0 - 3.0 / math.tan(pitch))
+    distance = times * 3.0 / math.sin(pitch)
+    viewpoint = Viewpoint(position=(0.0, distance * math.sin(pitch), aimed[2] + distance * math.cos(pitch)),
+                          orientation=(1.0, 0.0, 0.0, -pitch), fieldOfView=0.785 / times,
+                          nearDistance=near, farDistance=10.0 * distance)
+    return [viewpoint, *children[1:]]
+
+
+def test_a_mirror_far_from_a_long_lens_shows_the_panel_without_lines():
+    """The rays of a reflection start off the triangle the depth buffer shows, found where the buffer cannot tell adjacent pixels apart."""
+    found = drawn(from_far_away(scene(panel()), 100.0, 0.125))[48:62, 8:56]
+    assert found[..., 0].min() > 100 and found[..., 1].max() < 40, found[..., 0].mean(axis=1)

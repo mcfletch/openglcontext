@@ -46,9 +46,6 @@ struct Masks {
     float4 second;
 };
 
-// The spacing of the depth buffer's 32-bit values at its far end, which bounds the error of a position found from them.
-static const float DEPTH_STEP = 5.9604645e-8;
-
 Masks mask_at(float2 clip) {
     int2 pixel = int2(int(clip.x), depth_size().y - 1 - int(clip.y));
     float depth = depth_at(pixel);

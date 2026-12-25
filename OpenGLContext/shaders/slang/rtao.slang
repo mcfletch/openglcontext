@@ -56,7 +56,7 @@ float4 trace_at(float2 clip, float2 noise_at, float frame_noise) {
     float3 n = view_normal_at(pixel);
     float3 p = view_position(ao.inverse_projection, (float2(pixel) + 0.5) * ao.sizes.xy, depth);
     // The triangle's own normal: a ray below it would start inside the surface, which a normal map's tilt asks for.
-    float3 flat_normal = geometric_normal(ao.inverse_projection, ao.sizes.xy, pixel, p, n);
+    float3 flat_normal = resolved_normal(ao.inverse_projection, ao.sizes.xy, pixel, p, n);
     float radius = ao.params.x;
     float falloff_from = radius * (1.0 - ao.params.y);
 
