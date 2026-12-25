@@ -42,7 +42,7 @@
 <g><title>Lit pass: reads depth, shadow terms, light lists, ray scene, environment; writes lit colour, gbuffer</title><rect class="box" x="296" y="342" width="126" height="40" rx="4"/>
 <text class="t" x="302" y="359">Lit pass</text>
 <text class="s" x="302" y="373">render size</text></g>
-<g><title>Blended surfaces: reads depth, light lists, environment; writes oit targets</title><rect class="box" x="432" y="342" width="126" height="40" rx="4"/>
+<g><title>Blended surfaces: reads depth, light lists, environment; writes oit targets, lit colour</title><rect class="box" x="432" y="342" width="126" height="40" rx="4"/>
 <text class="t" x="438" y="359">Blended surfaces</text>
 <text class="s" x="438" y="373">render size</text></g>
 <g><title>OIT composite: reads oit targets; writes lit colour</title><rect class="box" x="568" y="342" width="126" height="40" rx="4"/>
@@ -51,7 +51,7 @@
 <g><title>Rain: reads depth, light lists; writes lit colour</title><rect class="box" x="160" y="392" width="126" height="40" rx="4"/>
 <text class="t" x="166" y="409">Rain</text>
 <text class="s" x="166" y="423">render size</text></g>
-<g><title>Blended surfaces: reads depth, light lists, environment; writes oit targets</title><rect class="box" x="296" y="392" width="126" height="40" rx="4"/>
+<g><title>Blended surfaces: reads depth, light lists, environment; writes oit targets, lit colour</title><rect class="box" x="296" y="392" width="126" height="40" rx="4"/>
 <text class="t" x="302" y="409">Blended surfaces</text>
 <text class="s" x="302" y="423">render size</text></g>
 <g><title>OIT composite: reads oit targets; writes lit colour</title><rect class="box" x="432" y="392" width="126" height="40" rx="4"/>
