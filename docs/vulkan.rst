@@ -2105,6 +2105,10 @@ frame's GPU time falls from 50.4 ms to 35.6 ms, and the interval between frames 
 The passes of a frame
 ~~~~~~~~~~~~~~~~~~~~~
 
+A texture rests in the layout it is read in. A pass takes its targets to the layout they are drawn in and leaves them there, and the next
+pass, copy or read-back takes them to rest in the ``vkCmdPipelineBarrier`` it begins with. A frame therefore makes one barrier call for each
+pass, one between two dispatches of a pass, and one as it is submitted. A target the next pass draws into again changes no layout.
+
 Each render or compute pass costs the thread about 45 microseconds to record whatever it draws: its barriers, its attachments and
 its bind groups.  The crane shot of ``oglc-showcase`` at 3840 by 2160 from 1080p with every ray option on records 33 passes
 (49 with the bounce light traced): the prepass and the lit pass that writes the G-buffer as it shades, six passes of the traced
@@ -2282,7 +2286,7 @@ A depth-only pass (``Frame.render_pass(None, depth)``), with or without draws in
 #. ``vkCmdBeginRendering`` with no colour attachment and a depth attachment that is cleared to ``depth_clear`` and stored
    (loaded where ``keep_depth`` is set);
 #. ``vkCmdEndRendering``;
-#. the image barrier back to the resting layout.
+#. the image barrier back to the resting layout, in the barrier call the next command of the frame begins with, or the one at the end of the frame.
 
 The validation layer, with its core and synchronization checks, reports nothing for this sequence followed by a colour pass that
 samples the depth (``tests/unit/test_vulkan_resolve_finite.py``), and the pass, the barriers and the ``VkRenderingInfo`` follow the
