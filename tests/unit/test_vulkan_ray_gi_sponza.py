@@ -38,6 +38,8 @@ REGIONS = {
     'corner': {'courtyard wall': (0.35, 0.55, 0.75, 0.95), 'arcade floor': (0.9, 1.0, 0.7, 1.0)},
 }
 SIZE = (640, 360)
+#: The longest one picture may take to draw: a GPU other work shares takes minutes over the reference's rays.
+DRAWING_SECONDS = 600
 
 
 def look_along(direction):
@@ -88,7 +90,7 @@ def drawn(model, view, directory, name, **settings):
                                                   OPENGLCONTEXT_RENDER_SCALE='0.667', OPENGLCONTEXT_DISABLE_FPS_DISPLAY='1', **settings)
     command = [sys.executable, '-m', 'OpenGLContext.bin.view', str(model), '--capture', str(out), '--eye=%s' % ','.join(map(str, eye)),
                '--look-at=%s' % ','.join(map(str, look)), '--size', '%dx%d' % SIZE, '--frames', '220']
-    done = subprocess.run(command, env=environment, cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=600)
+    done = subprocess.run(command, env=environment, cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=DRAWING_SECONDS)
     assert done.returncode == 0 and out.is_file(), done.stderr[-2000:]
     return np.asarray(Image.open(out).convert('RGB'), dtype=float)
 
@@ -99,6 +101,7 @@ def region_means(picture, view):
             for name, (top, bottom, left, right) in REGIONS[view].items()}
 
 
+@pytest.mark.timeout(2 * DRAWING_SECONDS + 60)
 @pytest.mark.parametrize('view', sorted(VIEWS))
 def test_the_bounce_light_of_sponza_is_the_light_the_reference_trace_finds(sponza_with_a_sun, tmp_path, view):
     drawn_by_default = region_means(drawn(sponza_with_a_sun, view, tmp_path, 'default', OPENGLCONTEXT_RAY_GI='1'), view)

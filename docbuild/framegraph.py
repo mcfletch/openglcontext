@@ -76,9 +76,10 @@ CATALOGUE: tuple[Entry, ...] = (
        ['shadow terms']),
     _e('shadow-filter', 'Shadow filter', 'shadows', 'guide/lighting', ['rt_shadow_filter:filter_fragment'], ['depth', 'shadow terms'], ['shadow terms']),
     _e('sky', 'Sky', 'colour', 'guide/post', ['pbr_lit:panorama_fragment'], ['environment'], ['lit colour']),
-    _e('lit', 'Lit pass', 'colour', 'guide/geometry', ['webgpupass.encode_lit_gbuffer'], ['depth', 'shadow terms', 'light lists', 'ray scene', 'environment'],
+    _e('lit', 'Lit pass', 'colour', 'guide/geometry', ['webgpupass.encode_lit_gbuffer', 'webgpupass.encode_step:opening'], ['depth', 'shadow terms', 'light lists', 'ray scene', 'environment'],
        ['lit colour', 'gbuffer']),
-    _e('blended', 'Blended surfaces', 'colour', 'guide/media', ['webgpupass.draw_frame:weighted'], ['depth', 'light lists', 'environment'], ['oit targets']),
+    _e('blended', 'Blended surfaces', 'colour', 'guide/media', ['webgpupass.draw_frame:weighted', 'webgpupass.encode_step:weighted', 'webgpupass.encode_step:over'],
+       ['depth', 'light lists', 'environment'], ['oit targets', 'lit colour']),
     _e('oit-compose', 'OIT composite', 'colour', 'guide/media', ['oit:compose_fragment'], ['oit targets'], ['lit colour']),
     _e('rain', 'Rain', 'colour', 'guide/media', ['rain:rain_fragment'], ['depth', 'light lists'], ['lit colour']),
     _e('water', 'Water', 'media', 'guide/media',
@@ -137,6 +138,8 @@ def entry_for(record: dict[str, Any]) -> Entry:
     """The catalogue entry of a recorded pass: ``KeyError`` naming the pass where the catalogue has none."""
     program, recorder = record.get('program', ''), record.get('recorder', '')
     keys = [program] if program else []
+    if recorder == 'webgpupass.encode_step' and not program:
+        keys.append('webgpupass.encode_step:%s' % ('weighted' if record.get('extra_colors') else 'opening' if record.get('clears') else 'over'))
     if recorder == 'webgpupass.draw_frame' and not program:
         keys.append('webgpupass.draw_frame:%s' % ('weighted' if record.get('extra_colors') else 'depth'))
     keys.append(recorder)

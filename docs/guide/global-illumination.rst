@@ -484,7 +484,7 @@ is 0 where the ray met the back of a surface first.
 .. literalinclude:: ../../OpenGLContext/shaders/slang/rt_gi.slang
    :language: hlsl
    :start-at: float4 cache_at(float2 clip)
-   :end-at: return kept ? lerp(old, sample, gi_view.before.w) : sample;
+   :end-at: return kept ? rounded_for_half(
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/rt_gi.slang, cache_at
 
@@ -554,12 +554,12 @@ light for any normal. The weight of a probe is the product of
 - how far the probe is in front of the surface, and a factor that falls with the angle between the normal and the direction to the probe;
 - the validity in alpha of the faces read (a probe inside geometry weighs nothing).
 
-.. literalinclude:: ../../OpenGLContext/shaders/slang/rt_gi.slang
+.. literalinclude:: ../../OpenGLContext/shaders/slang/_gi_cache.slang
    :language: hlsl
    :start-at: float3 centre = (at + 0.5) * cell;
    :end-at: lights[corner] = squared.x * x.rgb
    :lineno-match:
-   :caption: OpenGLContext/shaders/slang/rt_gi.slang, cache_irradiance
+   :caption: OpenGLContext/shaders/slang/_gi_cache.slang, cache_irradiance
 
 The probe that weighs most is taken to be in the hit's own room. The other probes count only where the links join them to it along the edges of the cell, spread over three rounds. ``links_compute`` makes the links. A texel of a probe's face is 1 where nothing of the ray scene is between the probe's centre and its
 neighbour's centre along that axis.
@@ -627,14 +627,15 @@ at the rate its own frames allow however long the view about it has been gatheri
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpurayfilter.py
    :language: python
-   :start-at: weight = frame_weight(self._age, self._still)
+   :start-at: weight = view_weight(self._age, self._unchanged, self._still, moved)
    :end-at: source = target
    :lineno-match:
    :caption: OpenGLContext/passes/webgpurayfilter.py, RayFilter.run
 
 The history weight is :math:`\max(\min(0.08, \max(1/64, 1/(s+1))), 1/(\text{age}+1))` after :math:`s` still frames (``frame_weight``). The
 first frames are an even average, and later frames are an exponential average worth 24 samples with a 90 per cent step response of 28 frames
-while the camera or the scene changes. A still view goes on averaging evenly down to :math:`1/64`. A frame is still where the camera is
+while the scene changes. While the camera alone moves, :math:`s` counts the frames the scene was unchanged, and a frame weighs at least
+:math:`1/32` (``MOVED_FRAME``). A still view goes on averaging evenly down to :math:`1/64`. A frame is still where the camera is
 where it was and the serial the pass gives is the same: the ray scene's version for traced occlusion, and that with the frame's lights for the
 bounce light (``lit_by``). The history is found where the surface was (``eye_to_previous``). ``RayFilter`` counts the frames the camera and
 scene stood still (``SETTLE``, 64), and ``converging`` asks for them.

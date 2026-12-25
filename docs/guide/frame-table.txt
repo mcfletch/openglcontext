@@ -50,7 +50,7 @@
    * - Blended surfaces
      - render size
      - depth, light lists, environment
-     - oit targets
+     - oit targets, lit colour
      - :doc:`Fog, water, weather and transparency </guide/media>`
    * - OIT composite
      - render size
@@ -65,7 +65,7 @@
    * - Blended surfaces
      - render size
      - depth, light lists, environment
-     - oit targets
+     - oit targets, lit colour
      - :doc:`Fog, water, weather and transparency </guide/media>`
    * - OIT composite
      - render size
