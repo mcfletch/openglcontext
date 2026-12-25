@@ -238,12 +238,7 @@ float3 radiance_along(uint2 pixel, float3 origin, float3 direction, float width_
     context.emitted_share = counted ? 1.0 : 0.0;
     float3 diffuse;
     float3 direct = gi_shade_hit(hit, position, width_base + distance * width_slope, context, diffuse);
-    // The probes are read a little off the surface, as a surface is lit a little off its own, and no farther than half way to where the ray
-    // came from, measured off the surface: that space is open, and past it may be the other side of a wall.  A ray that came from
-    // that near has crossed a gap narrower than the lift, and asks which probe the point can see.
-    float lift = 0.3 * gi_view.params.z;
-    float across = distance * abs(dot(direction, hit.normal));
-    return direct + diffuse * cache_irradiance(position + hit.normal * min(lift, 0.5 * across), hit.normal, across < lift).rgb;
+    return direct + diffuse * cache_at_hit(position, hit.normal, direction, distance, false).rgb;
 }
 
 // The radiance the environment sends along the world `direction`, in the units of the lit colour: the diffuse light of a surface is its

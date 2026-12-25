@@ -128,7 +128,7 @@ float4 trace_at(float2 clip) {
         if (gi_view.dims.x > 0.5) {
             lookup_first = gi_view.window.xyz;
             lookup_usable = true;
-            held = cache_irradiance(position + hit.normal * (0.3 * gi_view.params.z), hit.normal, true);
+            held = cache_at_hit(position, hit.normal, ray.Direction, distance, true);
         }
         if (held.a > 0.5) context.ambient_share = 0.0;
         float3 diffuse;

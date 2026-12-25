@@ -915,3 +915,35 @@ def test_a_side_seen_edge_on_does_not_take_the_colour_of_what_is_beside_it():
     bounce = linear(drawn(slab_seen_edge_on())) - linear(drawn(slab_seen_edge_on(), rayTracedGI=False))
     beside = bounce[60:132, 56:94].mean(axis=(0, 1))
     assert beside[0] - beside[1] < 0.01, beside
+
+
+def slab_over_a_mirror(under, slab=(3.0, 2.0)):
+    """A slab standing 0.1 above a mirroring floor, seen from low enough that the floor beneath it shows, with a block below the floor."""
+    mirror = Appearance(material=PhysicalMaterial(baseColor=(0.9, 0.9, 0.9), metallic=1.0, roughness=0.04))
+    return [
+        Viewpoint(position=(0.0, 0.2, 3.0), orientation=(0.0, 1.0, 0.0, 0.0), fieldOfView=0.5),
+        NavigationInfo(headlight=False),
+        DirectionalLight(direction=(0.0, -1.0, 0.0), intensity=3.0),
+        Transform(translation=(0.0, -0.05, 0.0), children=[Shape(geometry=Box(size=(8.0, 0.1, 8.0)), appearance=mirror)]),
+        block((0.0, 0.2, 1.5 - slab[1] / 2.0), (slab[0], 0.2, slab[1])),
+        under,
+    ]
+
+
+def test_a_reflection_in_a_narrow_gap_takes_no_light_from_behind_the_surface_that_reflects():
+    """The cache is read a little off a surface a reflection meets, and in a gap narrower than that the point is on the far side of the floor."""
+    glowing = block((0.0, -0.65, 0.0), (8.0, 0.1, 8.0), emissive=(1.0, 0.0, 0.0), strength=4.0)
+    dark = block((0.0, -0.65, 0.0), (8.0, 0.1, 8.0))
+    through = linear(drawn(slab_over_a_mirror(glowing), rayTracedReflections=True)) - linear(drawn(slab_over_a_mirror(dark), rayTracedReflections=True))
+    beneath = through[125:145, 60:132].mean(axis=(0, 1))
+    assert beneath[0] < 0.02, beneath
+
+
+def test_a_reflection_in_a_narrow_gap_takes_no_environment_light_where_no_probe_is_in_sight():
+    """Under a slab no probe of the cache is in sight, and the underside is not under the sky."""
+    dark = block((0.0, -0.65, 0.0), (8.0, 0.1, 8.0))
+    with opened(slab_over_a_mirror(dark, slab=(7.0, 3.5)), rayTracedReflections=True) as context:
+        context.gltf_scene_ambient = 0.3
+        picture = linear(settled(context))
+    beneath = picture[125:145, 60:132].mean(axis=(0, 1))
+    assert beneath.max() < 0.05, beneath

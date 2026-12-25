@@ -28,9 +28,10 @@ int2 probe_texel(float3 cell, int face) {
 // the share of its faces that face along `normal` and by whether it is outside geometry.  One probe is taken to be in the surface's own
 // room, the reference: the others count only where the links between the probes (rt_gi_links.slang) join them to it along the edges of
 // the cell, so that the light of the room beyond a wall does not reach this side of it.  With `seeing` the reference is the probe that weighs
-// most of those a ray from `position` reaches, and the lookup is not valid (alpha 0) where the ray reaches none: a probe in front of the
-// surface's plane can still be beyond another surface, as one over a ceiling is from the top of a wall below it.  Without it the
-// reference is the probe that weighs most, which costs no ray.
+// most of those a ray from `position` reaches, and the lookup is not valid where the ray reaches none: a probe in front of the surface's
+// plane can still be beyond another surface, as one over a ceiling is from the top of a wall below it.  Without it the reference is the
+// probe that weighs most, which costs no ray.  A lookup that is not valid has alpha 0 where there are no probes about the point, and -1
+// where there are and the ray reaches none.
 float4 cache_irradiance(float3 position, float3 normal, bool seeing) {
     if (!lookup_usable) return float4(0.0);
     float3 dims = gi_view.dims.xyz;
@@ -86,7 +87,7 @@ float4 cache_irradiance(float3 position, float3 normal, bool seeing) {
             float distance = length(toward);
             if (distance < 1e-4 || lit_from(position, toward / distance, distance, CASTS)) reference = next;
         }
-        if (reference < 0) return float4(0.0);
+        if (reference < 0) return float4(0.0, 0.0, 0.0, -1.0);
     }
     // The link of the edge from `corner` along the axis `axis` (0, 1 or 2) to the corner a cell on, which the first of them holds.
     float reach[8];
@@ -127,6 +128,18 @@ float4 cache_irradiance(float3 position, float3 normal, bool seeing) {
 // The lookup with no ray, which takes the heaviest probe for the surface's own.
 float4 cache_irradiance(float3 position, float3 normal) {
     return cache_irradiance(position, normal, false);
+}
+
+// The light that arrives at a hit at `position`, on a side facing `normal`, of a ray that came `distance` along `direction`.  The probes are
+// read a little off the surface, as a surface is lit a little off its own, and no farther than half way to where the ray came from, measured
+// off the surface: that space is open, and past it may be the other side of a wall.  A ray that came from that near has crossed a gap
+// narrower than the lift, and asks which probe the point can see, as a caller does with `seeing`.  Where it sees none it is enclosed: the
+// lookup is valid and dark, so that the environment does not light it.
+float4 cache_at_hit(float3 position, float3 normal, float3 direction, float distance, bool seeing) {
+    float lift = 0.3 * gi_view.params.z;
+    float across = distance * abs(dot(direction, normal));
+    float4 held = cache_irradiance(position + normal * min(lift, 0.5 * across), normal, seeing || across < lift);
+    return across < lift && held.a < 0.0 ? float4(0.0, 0.0, 0.0, 1.0) : held;
 }
 
 #endif
