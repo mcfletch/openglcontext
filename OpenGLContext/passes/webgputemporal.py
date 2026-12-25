@@ -208,7 +208,7 @@ class WebGPUResolve:
             return self._grouped
         if self._pipeline is None:
             self._pipeline = self._device.create_pipeline(pipelines.description(
-                PipelineState(), program=slang.module_program(self._device, 'taa_resolve', vertex='resolve_vertex', fragment='resolve_fragment'),
+                PipelineState(), program=slang.module_program(self._device, 'taa_resolve', vertex='screen_vertex', fragment='resolve_fragment'),
                 bind_groups=(_SETTINGS_GROUP, _IMAGE_GROUP), color_format=HDR_FORMAT))
         return self._pipeline
 

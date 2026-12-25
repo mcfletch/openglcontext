@@ -39,17 +39,7 @@ float3 x3d_fogged(float3 color, float eye_distance) {
     float density = fog_state.w;
     if (mode <= 0 || density <= 0.0) return color;
     if (has_fog_depth) return lerp(color, fog_state.rgb, clamp(vertex_fog_depth, 0.0, 1.0));
-    float reach = density * eye_distance;
-    float fog;
-    if (mode == 1) {
-        fog = 1.0 - exp(-reach);
-    } else if (mode == 2) {
-        fog = reach;
-    } else {
-        float clear = 1.0 - reach;
-        fog = clear > 0.0 ? 1.0 - exp(-reach / max(clear, 1e-6)) : 1.0;
-    }
-    return lerp(color, fog_state.rgb, clamp(fog, 0.0, 1.0));
+    return lerp(color, fog_state.rgb, fog_share(mode, density * eye_distance));
 }
 
 // A colour as it is written out: fogged, through the tone curve where `toned`,

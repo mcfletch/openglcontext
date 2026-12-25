@@ -633,12 +633,12 @@ neighbour in place of the depth, the normal and the surface class of the G-buffe
 
 ``RayFilter`` (``webgpurayfilter.py``) runs ``rt_gi_resolve.slang`` three times with the strides ``STRIDES = (1, 3, 7)``.
 
-.. literalinclude:: ../../OpenGLContext/shaders/slang/rt_gi_resolve.slang
+.. literalinclude:: ../../OpenGLContext/shaders/slang/_ray_resolve.slang
    :language: hlsl
-   :start-at: float off_plane = abs(dot(eye_point(at, other.w) - p, n));
-   :end-at: total += weight;
+   :start-at: float neighbour_weight(
+   :end-at: * pow(max(dot(here.xyz, other.xyz), 0.0), 16.0) + 1e-6;
    :lineno-match:
-   :caption: OpenGLContext/shaders/slang/rt_gi_resolve.slang, one tap of the filter
+   :caption: OpenGLContext/shaders/slang/_ray_resolve.slang, the weight of one tap, which the occlusion's filter takes too
 
 The weight of a tap is :math:`\exp(-(dx^2 + dy^2)/3) \cdot \exp(-d_{\text{plane}} / (0.01 z + 0.01)) \cdot \max(n \cdot n', 0)^{16}`.
 Here :math:`d_{\text{plane}}` is the distance of the neighbour from this pixel's tangent plane, so a floor seen at a slant is one surface.

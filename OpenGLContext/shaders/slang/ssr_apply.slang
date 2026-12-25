@@ -18,6 +18,7 @@
 #include "_ssr.slang"
 #include "_geometric_normal.slang"
 #include "_upsample.slang"
+#include "_half_taps.slang"
 #include "_reflection_fade.slang"
 
 struct Applied {
@@ -46,35 +47,22 @@ Applied apply_fragment(Screen input) {
     float3 n = view_normal_at(pixel);
     float z = eye_distance(depth);
     UpsampleCentre centre = upsample_centre(ssr.inverse_projection, ssr.sizes.xy, pixel, n);
-    uint width, height;
-    reflection.GetDimensions(width, height);
-    int2 limit = int2(int(width), int(height)) - int2(1);
-    float2 half_position = float2(pixel) * 0.5;
-    int2 base = int2(floor(half_position));
-    float2 f = half_position - float2(base);
+    HalfTaps taps = half_taps(reflection, pixel);
     float4 found = float4(0.0);
     float total = 0.0;
     for (int dy = 0; dy < 2; dy++) {
         for (int dx = 0; dx < 2; dx++) {
-            int2 at = clamp(base + int2(dx, dy), int2(0), limit);
-            int2 other = at * 2;
-            float bilinear = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y);
+            HalfTap tap = half_tap(taps, dx, dy);
             // How alike the texel's surface is (the plane and the triangle's normal), and its roughness, which a rougher lobe's
             // reflection does not borrow a sharper one's by.
-            float rough_weight = exp(-abs(g_surface.Load(int3(flip_row(other), 0)).r - surface.r) * 8.0);
-            float w = bilinear * upsample_weight(centre, ssr.inverse_projection, ssr.sizes.xy, other) * rough_weight + 1e-5;
-            found = found + w * reflection.Load(int3(at.x, limit.y - at.y, 0));
+            float rough_weight = exp(-abs(g_surface.Load(int3(flip_row(tap.pixel), 0)).r - surface.r) * 8.0);
+            float w = tap.bilinear * upsample_weight(centre, ssr.inverse_projection, ssr.sizes.xy, tap.pixel) * rough_weight + 1e-5;
+            found = found + w * reflection.Load(tap.texel);
             total = total + w;
         }
     }
     found = found / total;
-    float coverage = clamp(found.a, 0.0, 1.0) * fade;
-    float3 weight = g_weight.Load(int3(texel, 0)).rgb;
-    float3 result = colour.rgb - coverage * specular + found.rgb * fade * weight;
-    applied.colour = float4(max(result, float3(0.0)), colour.a);
-    // What ambient occlusion may still hide of the environment's light: what no ray found, and where the rays are traced,
-    // only the share of a surface too rough for one, since a traced ray has its own light, the sky's included.
-    float untraced = ssr.traced.x > 0.5 ? 1.0 - fade : 1.0 - coverage;
-    applied.specular = float4(untraced * specular, environment.a);
+    applied.colour = float4(reflected_light(colour.rgb, specular, found, fade, g_weight.Load(int3(texel, 0)).rgb), colour.a);
+    applied.specular = float4(unreflected(found, fade, ssr.traced.x > 0.5) * specular, environment.a);
     return applied;
 }

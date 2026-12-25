@@ -228,7 +228,7 @@ the plan's above, which are medians of three runs. The first report has 344 fram
      3.184 ms  11.9%  56.2%  webgpuscreenpass.run | :sample_fragment z- vs=screen_vertex 960x540 rgba16float +1 clear
      2.065 ms   7.7%  63.9%  webgpuscreenpass.run | :resolve_fragment z- vs=screen_vertex 960x540 rgba16float +0 clear
      1.399 ms   5.2%  69.1%  webgpulightselect.run | compute +0 clear
-     1.195 ms   4.5%  73.5%  webgputemporal.resolve | :resolve_fragment z- vs=resolve_vertex 3840x2160 rgba16float +0 clear
+     1.195 ms   4.5%  73.5%  webgputemporal.resolve | :resolve_fragment z- vs=screen_vertex 3840x2160 rgba16float +0 clear
      1.079 ms   4.0%  77.6%  webgpuscreenpass.run | :apply_fragment z- vs=screen_vertex 1920x1080 rgba16float +0 clear
      0.822 ms   3.1%  80.6%  webgpuscreenpass.run | :trace_fragment z- vs=screen_vertex 960x540 rgba8unorm +0 clear
      0.471 ms   1.8%  between the passes and in the passes left out

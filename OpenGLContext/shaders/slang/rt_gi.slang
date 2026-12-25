@@ -95,21 +95,8 @@ struct GiPoint {
 // What light `index` gives the point's diffuse surface, with a ray toward it where it casts.  A surface that lets light through is lit from its
 // far side as well, by the light that passes through it, as a hit of the other rays is (light_term).
 float3 gi_light_term(Light light, uint index, GiPoint p) {
-    int kind = int(light.kind.x + 0.5);
-    if (kind == 0 || (index < 16u && (p.scope & (1u << index)) != 0u)) return float3(0.0);
-    float3 toward_eye;
-    float attenuation = light_attenuation(light, p.eye, toward_eye);
-    float3 l = normalize(mul(ray_view.eye_to_world, float4(toward_eye, 0.0)).xyz);
-    float n_dot_l = dot(p.n, l);
-    bool through = n_dot_l < 0.0 && any(p.transmit > float3(0.0));
-    if (through) n_dot_l = -n_dot_l;
-    if (attenuation <= 0.0 || n_dot_l <= 0.0) return float3(0.0);
-    bool own_ray = index < 32u && (ray_view.casting.x & (1u << index)) != 0u;
-    if (own_ray || light.spot.z > 0.5) {
-        float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - 2.0 * ray_view.reach.x;
-        if (!lit_from(p.position + (through ? -p.n : p.n) * ray_view.reach.x, l, distance, light_casts(light, p.casts))) return float3(0.0);
-    }
-    return (through ? p.transmit : p.diffuse) * INV_PI * light.color.rgb * light.kind.y * attenuation * n_dot_l;
+    Arriving found = light_arriving(light, index, p.position, p.eye, p.n, p.scope, any(p.transmit > float3(0.0)), true, p.casts);
+    return (found.through ? p.transmit : p.diffuse) * INV_PI * light.color.rgb * light.kind.y * found.attenuation * found.n_dot_l;
 }
 
 // How much a light that is not directional counts toward the choice among the lights for a point: its strength over the distance, with its

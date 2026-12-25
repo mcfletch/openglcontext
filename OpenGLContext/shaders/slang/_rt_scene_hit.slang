@@ -152,26 +152,53 @@ static const uint EXACT_LIGHTS = 8u;
 #endif
 #include "_light_select.slang"
 
+// The light of one lamp as it arrives at a surface: the direction to it, the cosine to that direction and the share of its radiance left by
+// distance, cone and shadow, 0 for none; `through` where it arrives on the far side of a surface that lets it through.
+struct Arriving {
+    float3 l;
+    float n_dot_l;
+    float attenuation;
+    bool through;
+};
+
+// What arrives of light `index` at a surface of normal `n` at `position`, `eye` in eye space.  `scope` has a bit for each light that does not light
+// the surface, `translucent` whether it lets light through, `sampled` whether a light with no ray of its own is tested for its shadow too, and
+// `casts` the mask of the shadow ray.
+Arriving light_arriving(Light light, uint index, float3 position, float3 eye, float3 n, uint scope, bool translucent, bool sampled, uint casts) {
+    Arriving found;
+    found.l = float3(0.0);
+    found.n_dot_l = 0.0;
+    found.attenuation = 0.0;
+    found.through = false;
+    int kind = int(light.kind.x + 0.5);
+    if (kind == 0 || (index < 16u && (scope & (1u << index)) != 0u)) return found;
+    float3 toward_eye;
+    float attenuation = light_attenuation(light, eye, toward_eye);
+    found.l = normalize(mul(ray_view.eye_to_world, float4(toward_eye, 0.0)).xyz);
+    found.n_dot_l = dot(n, found.l);
+    // A surface that lets light through is lit from its far side as well, by the light that passes through it.
+    found.through = found.n_dot_l < 0.0 && translucent;
+    if (found.through) found.n_dot_l = -found.n_dot_l;
+    if (attenuation <= 0.0 || found.n_dot_l <= 0.0) return found;
+    bool own_ray = index < 32u && (ray_view.casting.x & (1u << index)) != 0u;
+    if (own_ray || (sampled && light.spot.z > 0.5)) {
+        float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - eye) - 2.0 * ray_view.reach.x;
+        if (!lit_from(position + (found.through ? -n : n) * ray_view.reach.x, found.l, distance, light_casts(light, casts))) return found;
+    }
+    found.attenuation = attenuation;
+    return found;
+}
+
 // What light `index` gives the point, its own ray tested where it has one or is sampled.
 float3 light_term(Light light, uint index, LitPoint p) {
-    int kind = int(light.kind.x + 0.5);
-    if (kind == 0 || (index < 16u && (p.scope & (1u << index)) != 0u)) return float3(0.0);
-    float3 toward_eye;
-    float attenuation = light_attenuation(light, p.eye, toward_eye);
-    float3 l = normalize(mul(ray_view.eye_to_world, float4(toward_eye, 0.0)).xyz);
-    float n_dot_l = dot(p.n, l);
-    // A surface that lets light through is lit from its far side as well, by the light that passes through it.
-    bool through = n_dot_l < 0.0 && any(p.transmit > float3(0.0));
-    if (through) n_dot_l = -n_dot_l;
-    if (attenuation <= 0.0 || n_dot_l <= 0.0) return float3(0.0);
-    bool own_ray = index < 32u && (ray_view.casting.x & (1u << index)) != 0u;
     // A sampled light lights a hit whole unless the point asks for its shadow: the shadow is a ray more for each hit, and the shape of a reflected
     // light's shadow does not show.
-    if (own_ray || (p.shadow_sampled && light.spot.z > 0.5)) {
-        float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - 2.0 * ray_view.reach.x;
-        if (!lit_from(p.position + (through ? -p.n : p.n) * ray_view.reach.x, l, distance, light_casts(light, p.casts))) return float3(0.0);
-    }
-    if (through) return p.transmit * INV_PI * light.color.rgb * light.kind.y * attenuation * n_dot_l;
+    Arriving found = light_arriving(light, index, p.position, p.eye, p.n, p.scope, any(p.transmit > float3(0.0)), p.shadow_sampled, p.casts);
+    if (found.attenuation <= 0.0) return float3(0.0);
+    float3 l = found.l;
+    float n_dot_l = found.n_dot_l;
+    float attenuation = found.attenuation;
+    if (found.through) return p.transmit * INV_PI * light.color.rgb * light.kind.y * attenuation * n_dot_l;
     float3 h = normalize(l + p.v);
     float alpha = p.roughness * p.roughness;
     float3 f = f_schlick(max(dot(p.v, h), 0.0), p.f0, 1.0);

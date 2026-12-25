@@ -51,7 +51,7 @@ above unless it says otherwise.
 | 6 | 2. Native recording of every pass | 5.2 ms CPU | Built |
 | 7 | 4. The ray scene updated off the main thread | 2.9 ms CPU | Open |
 | 8 | 5. Scene updates off the main thread | 2.3 ms CPU | Open |
-| any | 9. One copy of the duplicated shader and filter code | none | Open |
+| any | 9. One copy of the duplicated shader and filter code | none | Built |
 | any | 10. The glass backdrop in one dispatch | 0.45 ms CPU, 0.07 ms GPU | Built, as blits |
 | any | 11. The bounce light's three applies in one | 0.1 ms CPU, 0.2 to 0.4 ms GPU | Built |
 | any | 12. The shadow filter's passes joined | 0.14 ms CPU, 0.28 ms GPU | Made cheaper, not joined |
@@ -237,6 +237,20 @@ the start of the next frame.
 - Measure: the frame interval, and the frames between an input and its picture.
 - Decision to make: nodes that record from Python (terrain, text, vegetation, the overlay) take the interpreter lock while they do. Either they
   hand the loop records too, or they are recorded before the scene code runs.
+
+### 9. One copy of the duplicated shader code
+
+| Include | Holds | Read by |
+|---|---|---|
+| `_light.slang`, `_phong.slang` | the light record and X3D's equation over it | the lit surfaces, the particles |
+| `_half_taps.slang` | the four texels of a half-size signal nearest a pixel | the four apply shaders |
+| `_ao_terms.slang`, `_reflection_fade.slang` | the light the occlusion hides, the light a reflection replaces | the separate and the joined apply |
+| `_ray_resolve.slang` | the block, the inputs and the weight of a neighbour | the filters of the traced occlusion and the bounce light |
+| `_rt_scene_hit.slang` | `light_arriving`, a lamp's light at a point with its shadow ray | reflection hits, bounce-light hits |
+| `_shadows_block.slang` | the depth a point light's cube is read at | the lit surfaces, the fog |
+| `_display.slang`, `_hash.slang`, `_fullscreen.slang` | the fog's curves, the hash of an index, the covering triangle | the shaders that had their own |
+
+- Test: the picture tests of the passes above, with validation on. The GPU times of the passes are the same before and after.
 
 ### 10. The glass backdrop in one step
 

@@ -6,6 +6,7 @@
 // where the frame has weather.
 #ifndef OGLC_WEATHER
 #define OGLC_WEATHER
+#include "_hash.slang"
 
 // Rings of the rain on a puddle: the cell each is kept in, the ring's reach as a share of its cell, and its wave in metres.
 static const float2 RIPPLE_CELLS = float2(0.55, 0.9);
@@ -22,19 +23,10 @@ static const float DAMP_FILM_ROUGHNESS_MIN = 0.12;
 static const float POOL_ROUGHNESS = 0.09;
 static const float PUDDLE_ROUGHNESS = 0.03;
 
-uint weather_hash(uint value) {
-    value ^= value >> 16u;
-    value *= 0x7feb352du;
-    value ^= value >> 15u;
-    value *= 0x846ca68bu;
-    value ^= value >> 16u;
-    return value;
-}
-
 // Six numbers in [0, 1) for a cell of the integer lattice and a stream.
 float weather_random(int2 cell, uint stream, uint which) {
-    uint seed = weather_hash(uint(cell.x) * 0x9e3779b1u ^ weather_hash(uint(cell.y) * 0x85ebca6bu + stream * 0xc2b2ae35u) ^ (which * 0x27d4eb2fu));
-    return float(weather_hash(seed) & 0xffffffu) / 16777216.0;
+    uint seed = hashed(uint(cell.x) * 0x9e3779b1u ^ hashed(uint(cell.y) * 0x85ebca6bu + stream * 0xc2b2ae35u) ^ (which * 0x27d4eb2fu));
+    return float(hashed(seed) & 0xffffffu) / 16777216.0;
 }
 
 float weather_noise(float2 p, uint stream) {

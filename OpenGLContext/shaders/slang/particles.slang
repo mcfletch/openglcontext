@@ -6,18 +6,7 @@
 // `point_size` pixels, which WebGPU has no point size for, so it is a quad of that many pixels.  A line wider than a pixel is the
 // quad's corners as a strip across it.
 
-struct Light {
-    // x: 0 off, 1 directional, 2 point, 3 spot. y: intensity. z: radius (0 for none). w: attenuation floor.
-    float4 kind;
-    // rgb: the colour, w: X3D's ambientIntensity
-    float4 color;
-    float4 position;
-    float4 direction;
-    // constant, linear, quadratic, range (0 for none)
-    float4 attenuation;
-    // beam width, cut-off angle (radians)
-    float4 spot;
-};
+#include "_phong.slang"
 
 struct Particles {
     // the view for a world-space system (whose particles are in world coordinates) and the full model-view for a local-space one
@@ -150,47 +139,6 @@ ParticleOutput particle_vertex(uint vertex : SV_VulkanVertexID,
     return result;
 }
 
-// X3D's Phong lighting (_phong_inc.glsl): the attenuation, the spot cone and each light's ambient, diffuse and specular terms.
-float x3d_attenuation(Light light, float away) {
-    if (light.kind.z > 0.0 && away > light.kind.z) return 0.0;
-    float3 a = light.attenuation.xyz;
-    return 1.0 / max(a.x + a.y * away + a.z * away * away, max(light.kind.w, 1e-4));
-}
-
-float x3d_spot_effect(Light light, float3 to_light) {
-    float cos_angle = dot(-to_light, normalize(light.direction.xyz));
-    float cutoff = cos(light.spot.y);
-    float beam = cos(light.spot.x);
-    if (cos_angle < cutoff) return 0.0;
-    if (cos_angle > beam) return 1.0;
-    return (cos_angle - cutoff) / (beam - cutoff);
-}
-
-float3 phong_light(Light light, float3 normal, float3 view, float3 eye, float3 diffuse,
-                   float3 ambient_material, float3 specular_material, float shininess) {
-    float3 to_light;
-    float attenuation = 1.0;
-    if (int(light.kind.x + 0.5) == 1) {
-        to_light = normalize(-light.direction.xyz);
-    } else {
-        float3 offset = light.position.xyz - eye;
-        float away = length(offset);
-        to_light = offset / max(away, 1e-4);
-        attenuation = x3d_attenuation(light, away);
-        if (int(light.kind.x + 0.5) == 3) attenuation *= x3d_spot_effect(light, to_light);
-    }
-    if (attenuation <= 0.0) return float3(0.0);
-    float3 color = light.color.rgb * light.kind.y;
-    float3 ambient = light.color.rgb * light.color.w * ambient_material;
-    float3 diffuse_light = diffuse * color * max(dot(normal, to_light), 0.0);
-    float3 half_vector = to_light + view;
-    float n_dot_h = 0.0;
-    if (dot(half_vector, half_vector) > 1e-12) n_dot_h = max(dot(normal, normalize(half_vector)), 0.0);
-    float highlight = 1.0;
-    if (shininess > 0.0) highlight = pow(n_dot_h, shininess * 128.0);
-    return attenuation * (ambient + diffuse_light + specular_material * color * highlight);
-}
-
 [shader("fragment")]
 float4 particle_fragment(ParticleOutput input, bool front : SV_IsFrontFace) : SV_Target {
     if (any(input.clip_low < float4(0.0)) || any(input.clip_high < float4(0.0))) discard;
@@ -214,7 +162,7 @@ float4 particle_fragment(ParticleOutput input, bool front : SV_IsFrontFace) : SV
         for (int i = 0; i < 8; i++) {
             if (i >= int(particles.material.w + 0.5)) break;
             sum += phong_light(particles.lights[i], n, view, input.eye, diffuse, particles.material.x * diffuse,
-                               particles.specular.rgb, particles.material.y);
+                               particles.specular.rgb, particles.material.y, 1.0);
         }
         color = float4(clamp(particles.emissive.rgb + sum, float3(0.0), float3(1.0)), color.a);
     }

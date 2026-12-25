@@ -23,6 +23,7 @@
 #include "_gbuffer_view.slang"
 #include "_ssgi.slang"
 #include "_bounce_terms.slang"
+#include "_half_taps.slang"
 
 struct Applied {
     float4 colour : SV_Target0;
@@ -50,21 +51,14 @@ Applied apply_fragment(Screen input) {
     float depth = depth_at(pixel);
     float3 n = view_normal_at(pixel);
     float z = eye_distance(depth);
-    uint width, height;
-    bounce.GetDimensions(width, height);
-    int2 limit = int2(int(width), int(height)) - int2(1);
-    float2 half_position = float2(pixel) * 0.5;
-    int2 base = int2(floor(half_position));
-    float2 f = half_position - float2(base);
+    HalfTaps taps = half_taps(bounce, pixel);
     float4 found = float4(0.0);
     float total = 0.0;
     for (int dy = 0; dy < 2; dy++) {
         for (int dx = 0; dx < 2; dx++) {
-            int2 at = clamp(base + int2(dx, dy), int2(0), limit);
-            int2 other = at * 2;
-            float bilinear = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y);
-            float w = bilinear * bounce_weight(z, eye_distance(depth_at(other)), n, view_normal_at(other)) + 1e-5;
-            found = found + w * bounce_estimate(bounce.Load(int3(at.x, limit.y - at.y, 0)));
+            HalfTap tap = half_tap(taps, dx, dy);
+            float w = tap.bilinear * bounce_weight(z, eye_distance(depth_at(tap.pixel)), n, view_normal_at(tap.pixel)) + 1e-5;
+            found = found + w * bounce_estimate(bounce.Load(tap.texel));
             total = total + w;
         }
     }

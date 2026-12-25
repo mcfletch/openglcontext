@@ -98,13 +98,8 @@ float light_visibility(uint index, Light light, float3 eye, float3 toward, float
             float4 range = shadows.cube_ranges[cube];
             float3 world = mul(fog.eye_to_world, float4(eye, 1.0)).xyz;
             float3 direction = world - centre.xyz;
-            float major = max(max(abs(direction.x), abs(direction.y)), abs(direction.z));
-            if (major > 0.0) {
-                float near_plane = centre.w;
-                float far_plane = range.x;
-                float ndc = (2.0 * far_plane * near_plane / major - (far_plane + near_plane)) / (near_plane - far_plane);
-                float depth = 0.5 * ndc + 0.5;
-                float reference = depth - (range.y * (range.z - depth) + range.w);
+            if (any(direction != float3(0.0))) {
+                float reference = cube_reference(cube_depth(direction, centre, range), range);
                 if (reference >= 0.0) lit = shadow_cubes.SampleCmpLevelZero(shadow_sampler, float4(direction, float(cube)), reference);
             }
         }

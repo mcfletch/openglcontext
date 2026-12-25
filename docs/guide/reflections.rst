@@ -493,6 +493,13 @@ A ray of a sharper surface is not borrowed by a rougher one.
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/ssr_apply.slang, the correction
 
+.. literalinclude:: ../../OpenGLContext/shaders/slang/_reflection_fade.slang
+   :language: hlsl
+   :start-at: float3 reflected_light(
+   :end-at: return traced ?
+   :lineno-match:
+   :caption: OpenGLContext/shaders/slang/_reflection_fade.slang, the light taken and what is left for the occlusion
+
 With :math:`\hat c` the filtered coverage, :math:`\hat L` the filtered radiance times coverage, :math:`S` the G-buffer's ambient specular and :math:`W` the
 specular weight:
 
@@ -837,12 +844,12 @@ The specular visibility :math:`V_s` is the overlap of two cones (Oat and Sander 
 :math:`\tfrac{\pi}{2} \cdot \text{roughness}` (at least 0.05) around the reflection. :math:`V_s` is their overlap, divided by the overlap the lobe would have with an
 open hemisphere, so the part of a lobe that points below the surface is not counted as occlusion.
 
-.. literalinclude:: ../../OpenGLContext/shaders/slang/ao_apply.slang
+.. literalinclude:: ../../OpenGLContext/shaders/slang/_ao_terms.slang
    :language: hlsl
    :start-at: float diffuse_visible = multi_bounce
-   :end-at: return float4(max(result, float3(0.0)), colour.a);
+   :end-at: return (1.0 - diffuse_visible) * diffuse
    :lineno-match:
-   :caption: OpenGLContext/shaders/slang/ao_apply.slang, what is taken out
+   :caption: OpenGLContext/shaders/slang/_ao_terms.slang, what is taken out
 
 A metal surface in a fold stops reflecting the open sky because its cone no longer overlaps the lobe. A planar mirror (class 5) takes the diffuse correction only.
 

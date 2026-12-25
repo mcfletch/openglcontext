@@ -4,6 +4,7 @@
 // sRGB where the frame is.
 
 #include "_display.slang"
+#include "_fullscreen.slang"
 
 struct Post {
     // x: the bright-pass threshold, y: the composite's strength, z: the tone curve code, w: 1 where the frame is encoded to sRGB
@@ -20,20 +21,6 @@ struct Post {
 [[vk::binding(0, 1)]] Texture2D<float4> image;
 [[vk::binding(1, 1)]] SamplerState image_sampler;
 [[vk::binding(2, 1)]] Texture2D<float4> glow;
-
-struct Screen {
-    float4 clip : SV_Position;
-    float2 uv : TEXCOORD0;
-};
-
-[shader("vertex")]
-Screen screen_vertex(uint index : SV_VulkanVertexID) {
-    Screen result;
-    float2 p = float2(float((index << 1u) & 2u), float(index & 2u));
-    result.uv = float2(p.x, 1.0 - p.y);
-    result.clip = float4(p * 2.0 - 1.0, 0.0, 1.0);
-    return result;
-}
 
 float3 tap(Texture2D<float4> source, float2 at) {
     return source.SampleLevel(image_sampler, clamp(at, post.bounds.xy, post.bounds.zw), 0.0).rgb;

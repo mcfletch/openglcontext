@@ -22,17 +22,7 @@ float3 ld_fogged(float3 color, float eye_distance, LayerDisplay display) {
     int mode = int(display.fog_mode.x + 0.5);
     float density = display.fog.w;
     if (mode <= 0 || density <= 0.0) return color;
-    float reach = density * eye_distance;
-    float fog;
-    if (mode == 1) {
-        fog = 1.0 - exp(-reach);
-    } else if (mode == 2) {
-        fog = reach;
-    } else {
-        float clear = 1.0 - reach;
-        fog = clear > 0.0 ? 1.0 - exp(-reach / max(clear, 1e-6)) : 1.0;
-    }
-    return lerp(color, display.fog.rgb, clamp(fog, 0.0, 1.0));
+    return lerp(color, display.fog.rgb, fog_share(mode, density * eye_distance));
 }
 
 float3 ld_srgb_to_linear(float3 value) {
