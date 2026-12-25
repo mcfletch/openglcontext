@@ -882,6 +882,27 @@ class VulkanDevice(Device):
     def generate_mipmaps(self, texture: Texture) -> None:
         self.alive()
         assert isinstance(texture, VulkanTexture)
+        self.make_levels(self.timeline.uploads(), texture)
+        self.timeline.keep(texture)
+
+    def make_levels(self, commands: Any, texture: VulkanTexture) -> None:
+        """Record the blits that make each level of ``texture`` below the first from the one above; every level is left at rest."""
+        blits = texture.mip_blits
+        if blits is None:
+            blits = texture.mip_blits = self._mip_blits(texture)
+        if not blits:
+            return
+        reading, writing = int(vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL), int(vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+        last = texture.mip_levels - 1
+        self.transitions(commands, [(texture, texture.resting, reading if level == 0 else writing, level, None) for level in range(last + 1)])
+        for level, blit in enumerate(blits, 1):
+            vk.vkCmdBlitImage(commands, texture.image, reading, texture.image, writing, 1, blit, vk.VK_FILTER_LINEAR)
+            if level < last:
+                self.transition(commands, texture, writing, reading, level=level)
+        self.transitions(commands, [(texture, reading if level < last else writing, texture.resting, level, None) for level in range(last + 1)])
+
+    def _mip_blits(self, texture: VulkanTexture) -> list[list[Any]]:
+        """The region of the blit that makes each level of ``texture`` below the first."""
         if texture.depth or texture.format.is_depth:
             raise ValueError('a %s texture has no levels to make' % ('3D' if texture.depth else 'depth',))
         needed = (vk.VK_FORMAT_FEATURE_BLIT_SRC_BIT | vk.VK_FORMAT_FEATURE_BLIT_DST_BIT
@@ -889,21 +910,15 @@ class VulkanDevice(Device):
         found = vk.vkGetPhysicalDeviceFormatProperties(self.physical, texture.vk_format)
         if found.optimalTilingFeatures & needed != needed:
             raise ValueError('the device does not filter a %s texture into another' % (texture.format.value,))
-        uploads = self.timeline.uploads()
-        reading, writing = vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+        made = []
         for level in range(1, texture.mip_levels):
-            self.transition(uploads, texture, texture.resting, reading, level=level - 1)
-            self.transition(uploads, texture, texture.resting, writing, level=level)
             sides = [vk.VkOffset3D(*texture.level_size(each), 1) for each in (level - 1, level)]
             regions = [vk.VkImageSubresourceLayers(
                 aspectMask=texture.aspect, mipLevel=each, baseArrayLayer=0, layerCount=texture.layers or 1)
                 for each in (level - 1, level)]
-            blit = vk.VkImageBlit(srcSubresource=regions[0], srcOffsets=[vk.VkOffset3D(0, 0, 0), sides[0]],
-                                  dstSubresource=regions[1], dstOffsets=[vk.VkOffset3D(0, 0, 0), sides[1]])
-            vk.vkCmdBlitImage(uploads, texture.image, reading, texture.image, writing, 1, [blit], vk.VK_FILTER_LINEAR)
-            self.transition(uploads, texture, reading, texture.resting, level=level - 1)
-            self.transition(uploads, texture, writing, texture.resting, level=level)
-        self.timeline.keep(texture)
+            made.append([vk.VkImageBlit(srcSubresource=regions[0], srcOffsets=[vk.VkOffset3D(0, 0, 0), sides[0]],
+                                        dstSubresource=regions[1], dstOffsets=[vk.VkOffset3D(0, 0, 0), sides[1]])])
+        return made
 
     # -- pipelines and bind groups ---------------------------------------------------------
 
@@ -1488,6 +1503,8 @@ class VulkanTexture(Texture):
         self.barriers: dict[tuple[Any, ...], Any] = {}
         self.attachments: dict[tuple[Any, ...], Any] = {}
         self._table_entry: Optional[Any] = None
+        #: The regions of the blits that make the mip levels, once they have been made.
+        self.mip_blits: Optional[list[list[Any]]] = None
         self.width, self.height, self.format, self.usage = width, height, format, usage
         self.layers, self.mip_levels, self.cube, self.depth = layers, mip_levels, cube, depth
         self.samples = samples
@@ -2480,6 +2497,12 @@ class _VulkanFrame(Frame):
             (source, vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, source.resting, None, None),
             (destination, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, destination.resting, None, None)])
         self.kept[source] = self.kept[destination] = None
+
+    def generate_mipmaps(self, texture: Texture) -> None:
+        assert isinstance(texture, VulkanTexture)
+        self._settle()
+        self.device.make_levels(self.recording(), texture)
+        self.kept[texture] = None
 
     def _reset_pass(self, width: int, height: int) -> None:
         """A pass with no draws, one colour attachment and one depth attachment over a ``width`` by ``height`` area, none loaded or stored.

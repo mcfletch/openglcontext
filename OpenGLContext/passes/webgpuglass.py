@@ -156,6 +156,8 @@ class Backdrop:
             width, height, format,
             TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC,
             mip_levels=levels_of(width, height))
+        #: Whether the device makes the levels under the picture; each is a draw where it does not.
+        self.generates = device.generates_mipmaps
         self._pipelines: dict[str, Pipeline] = {}
         self._groups: dict[tuple, Any] = {}
 
@@ -182,9 +184,10 @@ class Backdrop:
         """Copy ``scene``, which is this backdrop's size, into level 0 and make the levels under it.
 
         A level is one bilinear read of the level above at the middle of each of its texels, as a GPU
-        blit makes it: the 2 by 2 average where the level above has even sides.
+        blit makes it: the 2 by 2 average where the level above has even sides.  The blits of a device that
+        makes mip levels are one step of the frame, and the draws that make the same levels on one that does not a pass each.
         """
-        for level in range(self.texture.mip_levels):
+        for level in range(1 if self.generates else self.texture.mip_levels):
             entry = 'copy_fragment' if level == 0 else 'downsample_fragment'
             pipeline = self.pipeline(entry)
             key = (entry, level, scene)
@@ -198,3 +201,5 @@ class Backdrop:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, group)
                 encoder.draw(3)
+        if self.generates:
+            frame.generate_mipmaps(self.texture)

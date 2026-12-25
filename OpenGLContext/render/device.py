@@ -1949,6 +1949,13 @@ class Frame(abc.ABC):
         the destination a copy destination.  Origins are in texels from the top left.
         """
 
+    def generate_mipmaps(self, texture: Texture) -> None:
+        """Fill every mip level of ``texture`` below the first as :meth:`Device.generate_mipmaps` does, after the passes recorded so far.
+
+        :class:`DeviceUnavailable` where :attr:`Device.generates_mipmaps` is False.
+        """
+        raise DeviceUnavailable('this device makes no mip levels')
+
     @abc.abstractmethod
     def render_pass(
         self, color: Optional[Texture], depth: Optional[Texture] = None,
@@ -2040,7 +2047,7 @@ class Device(abc.ABC):
     ray_queries: bool = False
     #: The most textures a ``TEXTURE_TABLE`` slot holds, indexed by any value a shader computes; 0 where the device binds no table.
     texture_table_size: int = 0
-    #: Whether :meth:`generate_mipmaps` makes a texture's mip levels on the device.
+    #: Whether :meth:`generate_mipmaps`, and :meth:`Frame.generate_mipmaps`, make a texture's mip levels on the device.
     generates_mipmaps: bool = False
     #: Whether :meth:`RenderPassEncoder.draw_indexed_indirect_many` is one command, whose records may name a first instance.
     multi_draw: bool = False

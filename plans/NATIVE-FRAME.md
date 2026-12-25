@@ -52,7 +52,7 @@ above unless it says otherwise.
 | 7 | 4. The ray scene updated off the main thread | 2.9 ms CPU | Open |
 | 8 | 5. Scene updates off the main thread | 2.3 ms CPU | Open |
 | any | 9. One copy of the duplicated shader and filter code | none | Open |
-| any | 10. The glass backdrop in one dispatch | 0.45 ms CPU, 0.07 ms GPU | Open |
+| any | 10. The glass backdrop in one dispatch | 0.45 ms CPU, 0.07 ms GPU | Built, as blits |
 | any | 11. The bounce light's three applies in one | 0.1 ms CPU, 0.2 to 0.4 ms GPU | Built |
 | any | 12. The shadow filter's passes joined | 0.14 ms CPU, 0.28 ms GPU | Made cheaper, not joined |
 | any | 13. The fog's depth read once for each column | 0.2 ms GPU | Built |
@@ -237,6 +237,15 @@ the start of the next frame.
 - Measure: the frame interval, and the frames between an input and its picture.
 - Decision to make: nodes that record from Python (terrain, text, vegetation, the overlay) take the interpreter lock while they do. Either they
   hand the loop records too, or they are recorded before the scene code runs.
+
+### 10. The glass backdrop in one step
+
+`Frame.generate_mipmaps` makes a texture's mip levels between the passes of a frame, with a blit a level, and the backdrop uses it where the
+device makes mip levels. A level was a bilinear read at the middle of each texel, which is what a filtered blit is, so no shader was added.
+
+- Test: `tests/unit/test_vulkan_device.py` holds the levels of a 61 by 37 backdrop to those the draws make.
+- Measured on the showcase hero path: the eleven levels took 0.106 ms to list and 0.169 ms to record, and take 0 and 0.162. The frame's GPU
+  time, two runs of each in turn (medians), is 15.60 and 15.52 ms before and 15.48 and 15.45 after.
 
 ### 11. The three applies in one
 

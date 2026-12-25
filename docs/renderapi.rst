@@ -2861,7 +2861,9 @@ answer is kept for the life of the device.
   half floats where it is drawn as linear HDR for the bloom and screen-space passes, so light
   past 1 reaches the glass (``webgpuglass.backdrop_format``), as on GL.  Level 0 is the picture,
   and each level is one bilinear read of the level above at the middle of its texels, which is how a GPU blit
-  makes it: the 2 by 2 average where the level above has even sides.  The backdrop is made
+  makes it: the 2 by 2 average where the level above has even sides.  A device that makes mip levels
+  (``generates_mipmaps``) makes them with blits in one step of the frame (``Frame.generate_mipmaps``), and
+  on any other each level is a draw.  The backdrop is made
   again only when the target changes size or format, and a frame with no glass makes none.
 * ``blend``: the glass is a blended surface of opacity ``1 - transmission``, not under 0.08, drawn
   after the opaque draws and before the other blended ones, farthest first.

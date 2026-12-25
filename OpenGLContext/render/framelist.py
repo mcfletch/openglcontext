@@ -369,6 +369,8 @@ class FrameList(Frame):
                 yield at, each.reads(), each.writes()
             elif each.name == 'copy_texture':
                 yield at, (each.given[0],), (each.given[1],)
+            elif each.name == 'generate_mipmaps':
+                yield at, (each.given[0],), (each.given[0],)
             elif each.name == 'read_texels':
                 yield at, tuple(texture for texture, _points in each.given[0]), ()
 
@@ -450,3 +452,6 @@ class FrameList(Frame):
     def copy_texture(self, source: Texture, destination: Texture, width: int, height: int, source_origin: tuple[int, int] = (0, 0),
                      destination_origin: tuple[int, int] = (0, 0), source_level: int = 0, destination_level: int = 0) -> None:
         self._call('copy_texture', source, destination, width, height, source_origin, destination_origin, source_level, destination_level)
+
+    def generate_mipmaps(self, texture: Texture) -> None:
+        self._call('generate_mipmaps', texture)

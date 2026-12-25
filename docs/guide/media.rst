@@ -922,8 +922,8 @@ A material with ``KHR_materials_transmission`` lets light through and bends it. 
    :lineno-match:
    :caption: OpenGLContext/passes/webgpuglass.py, route
 
-In ``full`` the frame copies the opaque colour into a backdrop (``Backdrop.record``): an ``rgba8unorm`` texture with a mip chain down to one texel on the longer side, each level one bilinear read of the level above (``transmission.slang``), and
-the glass is drawn over it, farthest first. In a frame of 64 pixels that is 7 passes. ``blend`` draws glass as a blended surface of opacity ``1 - transmission``, no less than 0.08, which is what a software adapter does under ``auto``. ``off`` draws it solid. A draw that blends already goes with the blended ones and transmits nothing.
+In ``full`` the frame copies the opaque colour into a backdrop (``Backdrop.record``): an ``rgba8unorm`` texture with a mip chain down to one texel on the longer side, each level one bilinear read of the level above (blits in one step of the frame on Vulkan, a draw of ``transmission.slang`` for each on WebGPU), and
+the glass is drawn over it, farthest first. In a frame of 64 pixels that is 7 levels. ``blend`` draws glass as a blended surface of opacity ``1 - transmission``, no less than 0.08, which is what a software adapter does under ``auto``. ``off`` draws it solid. A draw that blends already goes with the blended ones and transmits nothing.
 
 The shader reads the backdrop where the refracted ray leaves the volume of the material's ``thickness``, at a mip chosen by the roughness, so that rough glass blurs what is behind it:
 

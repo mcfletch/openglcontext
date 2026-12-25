@@ -23,6 +23,7 @@ from OpenGLContext.backends.vulkan import submission  # noqa: E402 after the ski
 from OpenGLContext.backends.vulkan.device import VulkanDevice, choose_adapter  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.debug.passlog import PassLog  # noqa: E402 after the skip
+from OpenGLContext.render.framelist import FrameList  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import (  # noqa: E402 after the skip
     VULKAN_MEMORY, glsl_compiler_unavailable, software_unavailable, vulkan_memory_id, vulkan_unavailable)
 from OpenGLContext.render.device import (  # noqa: E402 after the skip
@@ -949,6 +950,28 @@ class TestMipLevelsMadeOnTheDevice:
         volume = device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST, depth=4)
         with pytest.raises(ValueError, match='3D'):
             device.generate_mipmaps(volume)
+
+    def test_the_levels_made_in_a_frame_are_those_a_draw_a_level_makes(self, device):
+        """The glass's backdrop both ways, of odd sides on the way down, where a level's texel lies between texels of the level above."""
+        from OpenGLContext.passes.webgpuglass import Backdrop
+        texels = np.random.default_rng(3).random((37, 61, 4)).astype(np.float16)
+        texels[..., 3] = 1.0
+        scene = device.create_texture(61, 37, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+        scene.write(texels)
+        found = []
+        for generates in (True, False):
+            made = Backdrop(device, 61, 37, TextureFormat.RGBA16_FLOAT)
+            assert made.generates
+            made.generates = generates
+            frame = FrameList(device.begin_frame())
+            made.record(frame, scene)
+            assert len(frame.steps) == (2 if generates else 6)
+            assert frame.lives()[made.texture] == (0, len(frame.steps) - 1)
+            frame.play()
+            device.submit(frame.frame)
+            found.append([device.read_texture(made.texture, level=level) for level in range(made.texture.mip_levels)])
+        for blitted, drawn in zip(*found, strict=True):
+            np.testing.assert_allclose(blitted, drawn, atol=0.006)
 
 
 class TestTheContractTheWebGPUDeviceKeeps:
