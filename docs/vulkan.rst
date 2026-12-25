@@ -1098,9 +1098,10 @@ cells near the eye are small.
      - The most lights whose glow is integrated at each pixel (:ref:`vulkan-fog-halos`), 0 to 8
        (env: ``OPENGLCONTEXT_FOG_HALO_LIGHTS``).
 
-Each frame is three passes between the lit colour and the temporal resolve
-(``shaders/slang/fog_inject.slang``, ``fog_integrate.slang``, ``fog_apply.slang``):
+Each frame is four passes between the lit colour and the temporal resolve
+(``shaders/slang/fog_columns.slang``, ``fog_inject.slang``, ``fog_integrate.slang``, ``fog_apply.slang``):
 
+* The depth of the nearest surface each column of cells covers is read from the depth buffer.
 * Each cell takes the light the medium scatters toward the eye. A light contributes its intensity and attenuation, the
   medium's phase function and the visibility of the light from the cell, for the 16 lights of the frame that matter most to the eye
   (rows of the light buffer of :ref:`vulkan-lights`, the lights of emissive shapes among them, except the headlight). The
@@ -1216,7 +1217,7 @@ Cost
 ~~~~
 
 The hall of ``oglc-fog-demo`` on a Radeon 8060S, drawn at 1920 by 1080 and upscaled to 3840 by 2160 (``temporalAA='taau'``,
-``renderScale=0.5``) with bloom, in ms for a frame, the mean of 200 to 300 frames. The three passes are timed on the card with
+``renderScale=0.5``) with bloom, in ms for a frame, the mean of 200 to 300 frames. The passes are timed on the card with
 timestamp queries.
 
 .. list-table::
@@ -1226,7 +1227,7 @@ timestamp queries.
    * - Visibility of the lights
      - Without fog
      - With fog
-     - The three passes
+     - The fog passes
    * - Shadow maps
      - 4.1
      - 4.6

@@ -107,7 +107,7 @@ Hillaire (2015) gives the grid physically based medium parameters. ``plans/RT-RE
 to 160 m with the local lights in it, which is the engine's default grid. The sections below say how the engine treats the distance beyond the grid and the lights.
 
 Source files: ``passes/webgpufog.py`` (the passes and their bindings), ``passes/fogvolume.py`` (the grid, the lights and the blocks, with no device),
-``shaders/slang/fog_inject.slang``, ``fog_integrate.slang``, ``fog_apply.slang`` and ``_fog_grid.slang``. The scene's ``Fog`` node
+``shaders/slang/fog_columns.slang``, ``fog_inject.slang``, ``fog_integrate.slang``, ``fog_apply.slang`` and ``_fog_grid.slang``. The scene's ``Fog`` node
 (``scenegraph/fog.py``) is the medium. Tests: ``tests/unit/test_fog_volume.py`` (the arithmetic), ``tests/unit/test_vulkan_volumetric_fog.py`` (drawn
 pictures against closed forms) and ``tests/unit/test_vulkan_aerial.py``.
 
@@ -200,9 +200,9 @@ Inject: lighting the cells
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Each thread takes one cell and a point inside it. A work group is 8 by 8 columns of one slice, and the dispatch runs the slices of a block of columns
-one after another (the slices are the dispatch's first axis), so the depth a column reads and the rays its cells send meet the caches the slice before filled. The point is the cell's corner plus the frame's jitter, a vector of three numbers in 0 to 1, so that the frames
+one after another (the slices are the dispatch's first axis), so the rays its cells send meet the caches the slice before filled. The point is the cell's corner plus the frame's jitter, a vector of three numbers in 0 to 1, so that the frames
 sample different points of the cell. The point's depth is the slice's depth, limited to just in front of the nearest surface in the column (0.97 of
-its depth, from 16 reads of the depth buffer over the column's footprint). Without the limit, a cell behind a wall in a room lit from outside would scatter the sun's light into the room.
+its depth, which a pass before this one writes once for each column from 16 reads of the depth buffer over its footprint: ``fog_columns.slang``). Without the limit, a cell behind a wall in a room lit from outside would scatter the sun's light into the room.
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/fog_inject.slang
    :language: hlsl
@@ -345,7 +345,7 @@ The engine script ``media_fog.py`` draws a wall in a medium and reads this targe
 On the software Vulkan device (lavapipe) at 64 by 64 pixels, with a medium of 0.05 per metre and the default grid, after 12 frames, the lit wall at 5, 10 and 20 m reads 0.802, 0.624 and 0.379
 against the closed form 0.783, 0.610 and 0.370 (2.3 to 2.4 per cent high). The black wall in an even light of 0.5 reads 0.099, 0.188 and 0.311 against 0.109, 0.195 and 0.315.
 The grid has 64 slices and a cell samples one point of itself, and the tests hold the reads to 4 per cent of the closed form for the lit wall and to 0.012 for the black one.
-The script lists the passes of the last frame, which for this scene are the colour pass, two compute passes recorded by ``webgpufog.apply`` (the inject and the integration), the apply pass into ``rgba16float``, and the final pass that tone-maps.
+The script lists the passes of the last frame, which for this scene are the colour pass, three compute passes recorded by ``webgpufog.apply`` (the columns' depths, the inject and the integration), the apply pass into ``rgba16float``, and the final pass that tone-maps.
 
 .. _guide-media-aerial:
 
@@ -390,7 +390,7 @@ The inject pass runs one thread for each cell and the apply pass one thread for 
 
    * - Scene
      - Setting
-     - ms for the three passes
+     - ms for the fog passes
    * - Hall of ``oglc-fog-demo``, 1920 by 1080 upscaled to 3840 by 2160, 901,120 cells
      - Shadow maps
      - 0.52
@@ -411,7 +411,7 @@ The inject pass runs one thread for each cell and the apply pass one thread for 
      - 1.07
 
 The hero frame of ``plans/VULKAN-GPU-TIME.md`` (global illumination off, 3840 by 2160 from 1080p, Radeon 8060S, 2026-12-08) spends 0.55 ms in the fog. The figures of the petrol station are the medians of one run of 520 frames in which the four
-configurations took turns, 30 frames each. The time follows the cells and the pixels and not the scene. The debug target is ``fog.corrected``. ``WebGPUFog.measure()`` times the three passes with timestamp queries, and the
+configurations took turns, 30 frames each. The time follows the cells and the pixels and not the scene. The debug target is ``fog.corrected``. ``WebGPUFog.measure()`` times the passes with timestamp queries, and the
 value is ``WebGPUFog.milliseconds``. Limits:
 
 * The haze reads the sky only where the frame has an environment of its own (``ibl`` ``full`` with an ``HDRBackground``, an image-based light, or a face set). With the studio or ``ibl`` ``off`` it takes the medium's own colour.

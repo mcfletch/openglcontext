@@ -1,7 +1,8 @@
-"""Volumetric fog and light shafts on a device with compute shaders: the grid of cells, its three passes and what the frame gives them.
+"""Volumetric fog and light shafts on a device with compute shaders: the grid of cells, its passes and what the frame gives them.
 
 :class:`WebGPUFog` keeps the froxel grid of :mod:`OpenGLContext.passes.fogvolume` as storage buffers and records, for a frame, the
-three passes of ``shaders/slang/fog_inject.slang``, ``fog_integrate.slang`` and ``fog_apply.slang``: the cells are lit by the
+passes of ``shaders/slang/fog_columns.slang``, ``fog_inject.slang``, ``fog_integrate.slang`` and ``fog_apply.slang``: the depth of the nearest
+surface in each column of the view is read, the cells in front of it are lit by the
 frame's lights and blended with the cells of the frame before, integrated along each column of the view, and composited over
 the lit colour.  A frame with halo lights draws their scattering first, at one pixel of each :data:`HALO_SCALE` by :data:`HALO_SCALE`
 block, and the composite takes it from the blocks about each pixel whose rays end on that pixel's surface.  A light's visibility in a cell is a ray from it into the frame's ray scene where the frame traces its shadows
@@ -47,8 +48,11 @@ _CELLS = (BindingLayout(0, BindingKind.UNIFORM, _COMPUTE), BindingLayout(1, Bind
 _RAY_GROUP = (BindingLayout(0, BindingKind.ACCELERATION_STRUCTURE, _COMPUTE), *alpha_layout(1, _COMPUTE))
 _MAP_GROUP = (BindingLayout(0, BindingKind.UNIFORM, _COMPUTE), BindingLayout(1, BindingKind.DEPTH_TEXTURE_ARRAY, _COMPUTE),
               BindingLayout(2, BindingKind.COMPARISON_SAMPLER, _COMPUTE), BindingLayout(3, BindingKind.DEPTH_CUBE_ARRAY, _COMPUTE))
-#: The frame's depth, which the inject pass limits its cells by.
-_DEPTH_GROUP = (BindingLayout(0, BindingKind.DEPTH_TEXTURE, _COMPUTE),)
+#: The depths of the nearest surfaces of the columns, which the inject pass limits its cells by.
+_SURFACE_GROUP = (BindingLayout(0, BindingKind.STORAGE, _COMPUTE),)
+#: The columns pass's group: the block, the frame's depth and the depths it writes, a float a column.
+_COLUMNS = (BindingLayout(0, BindingKind.UNIFORM, _COMPUTE), BindingLayout(1, BindingKind.DEPTH_TEXTURE, _COMPUTE),
+            BindingLayout(2, BindingKind.STORAGE_READ_WRITE, _COMPUTE))
 #: The apply pass's group 2: the integrated cells and the cells of the frame, the environment the haze is read from and its sampler,
 #: and the halo lights' scattering.
 _APPLY_GROUP = (BindingLayout(0, BindingKind.STORAGE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.STORAGE, ShaderStages.FRAGMENT),
@@ -141,11 +145,14 @@ class WebGPUFog:
         self._grid: Optional[FogGrid] = None
         self._cells: Optional[tuple[Buffer, Buffer]] = None
         self._integrated: Optional[Buffer] = None
+        #: The depth of the nearest surface of each column of the grid.
+        self._surfaces: Optional[Buffer] = None
         self._params = device.create_buffer(BufferUsage.UNIFORM, fogvolume.PARAMS_BYTES)
         self._shadows = device.create_buffer(BufferUsage.UNIFORM, SHADOWS_BYTES)
         self._sampler: Optional[Sampler] = None
         self._inject: dict[bool, Pipeline] = {}
         self._integrate: Optional[Pipeline] = None
+        self._columns: Optional[Pipeline] = None
         self._compose = ScreenPass(device, 'fog_apply', 'apply_fragment', (_FORMAT,), (COLOUR, DEPTH), fogvolume.APPLY_BYTES, further=_APPLY_GROUP)
         self._halo_pass = ScreenPass(device, 'fog_apply', 'halo_fragment', (_FORMAT,), (COLOUR, DEPTH), fogvolume.APPLY_BYTES)
         self._halos: Optional[Texture] = None
@@ -164,7 +171,7 @@ class WebGPUFog:
 
     @property
     def milliseconds(self) -> Optional[float]:
-        """The GPU time of the newest frame's three passes, once :meth:`measure` has been asked for and a frame has been read."""
+        """The GPU time of the newest frame's fog passes, once :meth:`measure` has been asked for and a frame has been read."""
         return None if self._timer is None else self._timer.milliseconds
 
     def measure(self) -> None:
@@ -181,6 +188,7 @@ class WebGPUFog:
             self._cells = (device.create_buffer(BufferUsage.STORAGE, grid.cells * _CELL_BYTES),
                            device.create_buffer(BufferUsage.STORAGE, grid.cells * _CELL_BYTES))
             self._integrated = device.create_buffer(BufferUsage.STORAGE, grid.cells * _CELL_BYTES)
+            self._surfaces = device.create_buffer(BufferUsage.STORAGE, grid.columns * grid.rows * 4)
             self._groups.clear()
             self._previous = None
             self._kept = False
@@ -206,7 +214,7 @@ class WebGPUFog:
         if found is None:
             found = self._inject[traced] = self._device.create_compute_pipeline(ComputePipelineDescription(
                 slang.module_program(self._device, 'fog_inject', compute='inject_cells', defines={'RAYS': int(traced)}),
-                (_CELLS, _RAY_GROUP if traced else _MAP_GROUP, _DEPTH_GROUP)))
+                (_CELLS, _RAY_GROUP if traced else _MAP_GROUP, _SURFACE_GROUP)))
         return found
 
     def _integrator(self) -> Pipeline:
@@ -214,6 +222,12 @@ class WebGPUFog:
             self._integrate = self._device.create_compute_pipeline(ComputePipelineDescription(
                 slang.module_program(self._device, 'fog_integrate', compute='integrate_columns'), (_CELLS,)))
         return self._integrate
+
+    def _column_reader(self) -> Pipeline:
+        if self._columns is None:
+            self._columns = self._device.create_compute_pipeline(ComputePipelineDescription(
+                slang.module_program(self._device, 'fog_columns', compute='column_depths'), (_COLUMNS,)))
+        return self._columns
 
     def _visibility_group(self, source: FogSource) -> BindGroup:
         """The bind group of what a cell's light is seen through: the ray scene, or the shadow block with its maps and cubes."""
@@ -250,12 +264,12 @@ class WebGPUFog:
 
     # -- the frame ---------------------------------------------------------
     def apply(self, frame: Frame, scene: Texture, depth: Texture, plan: FogPlan, source: FogSource) -> Texture:
-        """Record the three passes; ``scene`` as the medium leaves it, valid until the next call.
+        """Record the passes; ``scene`` as the medium leaves it, valid until the next call.
 
         ``depth`` is the frame's depth and ``source`` what the lights' visibility is read from.
         """
         corrected = self._fit(plan.grid, (scene.width, scene.height))
-        assert self._integrated is not None and self._cells is not None
+        assert self._integrated is not None and self._cells is not None and self._surfaces is not None
         traced = source.rays is not None
         written, before = self._cells[self._ping], self._cells[1 - self._ping]
         camera = np.asarray(plan.model_view, dtype=np.float64) @ np.asarray(plan.projection, dtype=np.float64)
@@ -275,7 +289,14 @@ class WebGPUFog:
         groups = ((grid.columns + _GROUP - 1) // _GROUP, (grid.rows + _GROUP - 1) // _GROUP)
         inject_cells = self._group(('inject', traced, self._ping), lambda: self._device.create_bind_group(self._pipeline(traced), 0, [
             BufferBinding(0, self._params, size=fogvolume.PARAMS_BYTES), BufferBinding(1, before), BufferBinding(2, written)]))
-        surfaces = self._group(('depth', depth), lambda: self._device.create_bind_group(self._pipeline(traced), 2, [TextureBinding(0, depth)]))
+        nearest = self._surfaces
+        surfaces = self._group(('surfaces', traced), lambda: self._device.create_bind_group(self._pipeline(traced), 2, [BufferBinding(0, nearest)]))
+        columns = self._group(('columns', depth), lambda: self._device.create_bind_group(self._column_reader(), 0, [
+            BufferBinding(0, self._params, size=fogvolume.PARAMS_BYTES), TextureBinding(1, depth), BufferBinding(2, nearest)]))
+        with frame.compute_pass() as encoder:
+            encoder.set_pipeline(self._column_reader())
+            encoder.set_bind_group(0, columns)
+            encoder.dispatch(groups[0], groups[1], 1)
         with frame.compute_pass() as encoder:
             encoder.set_pipeline(self._pipeline(traced))
             encoder.set_bind_group(0, inject_cells)
@@ -317,6 +338,6 @@ class WebGPUFog:
         self._halo_pass.release()
         self._groups.clear()
         self._grid = None
-        self._cells = self._integrated = self._corrected = self._previous = self._halos = None
+        self._cells = self._integrated = self._surfaces = self._corrected = self._previous = self._halos = None
         self._frames = self._ping = 0
         self._kept = False

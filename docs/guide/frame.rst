@@ -55,7 +55,7 @@ What runs in a frame
 6. The colour passes draw into the scene target: the sky, the lit pass that writes the colour and the G-buffer, the blended surfaces in weighted
    runs with the rain between them, and the water.
 7. The screen-space passes read the G-buffer and the depth: the depth pyramid, reflections, bounce light and occlusion in that order, each a trace, a filter and an apply.
-8. The fog grid is lit and integrated by two compute dispatches and applied over the colour.
+8. The fog grid is lit and integrated by three compute dispatches and applied over the colour.
 9. The motion pass draws the shapes that moved, the temporal resolve blends the frame into its history at the window's size, and the bloom and the composite
    tone map the result into the window's colour target.
 10. The overlay is drawn over the window's colour. The list of passes is recorded into the device's frame, which is submitted, and the picks the frame
@@ -257,7 +257,7 @@ Each option below is a field of the ``ContextDefinition`` with an environment va
    * - ``volumetricFog``
      - ``OPENGLCONTEXT_VOLUMETRIC_FOG``
      - off
-     - The two compute dispatches of the fog grid and the apply.
+     - The three compute dispatches of the fog grid and the apply.
    * - ``weather``
      - ``OPENGLCONTEXT_WEATHER``
      - off

@@ -178,9 +178,10 @@ the four steps reach, which needs a halo of 15 texels and so a tile that is most
 7. Fog cells read the surface depth sixteen times
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-In ``fog_inject.slang`` the function ``surface_depth(column)`` reads sixteen depths and each of the 64 cells of a column calls it, 14.4 million loads for the 160
+In ``fog_inject.slang`` the function ``surface_depth(column)`` read sixteen depths and each of the 64 cells of a column called it, 14.4 million loads for the 160
 by 88 grid against 0.23 million if the column were read once. The reads share cache lines, so the saving is smaller than the arithmetic. A pass that writes the
 depth of each column into a 160 by 88 R32F texture before the grid pass makes the reads one for each column. Exact, cheap, and the fog's whole cost (0.55 ms) is the bound.
+Made (``fog_columns.slang``, into a buffer): 0.68 to 0.65 ms of fog on the showcase hero path.
 
 8. The motion pass shades before it shifts
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

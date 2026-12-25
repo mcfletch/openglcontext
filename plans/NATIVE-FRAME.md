@@ -55,7 +55,7 @@ above unless it says otherwise.
 | any | 10. The glass backdrop in one dispatch | 0.45 ms CPU, 0.07 ms GPU | Open |
 | any | 11. The bounce light's three applies in one | 0.1 ms CPU, 0.2 to 0.4 ms GPU | Built |
 | any | 12. The shadow filter's passes joined | 0.14 ms CPU, 0.28 ms GPU | Open |
-| any | 13. The fog's depth read once for each column | 0.2 ms GPU | Open |
+| any | 13. The fog's depth read once for each column | 0.2 ms GPU | Built |
 | any | 14. Only the probes in use refreshed | 0.4 to 0.9 ms GPU | Built |
 
 Steps 3, 2 and 4 together remove at most 13.5 ms, which leaves about 10.5 ms of CPU. The GPU's 14.9 ms then sets the interval.
@@ -247,6 +247,14 @@ the start of the next frame.
 - Test: `tests/unit/test_webgpu_screen_apply.py` and `tests/unit/test_vulkan_ray_gi.py` hold the picture to that of the separate draws.
 - Measured on the showcase hero path, 3840x2160 from half, `--gi`, the two forms in turn every 24 frames of one run: the three applies
   0.27, 0.24 and 0.24 ms become one of 0.43, and the frame's GPU time 23.89 becomes 23.48 ms (means).
+
+### 13. The fog's depth read once for each column
+
+`fog_columns.slang` writes the depth of the nearest surface of each column into a buffer, which `fog_inject.slang` reads.
+
+- Test: `tests/unit/test_vulkan_volumetric_fog.py` holds the cells in front of a wall. A scene of 40 boxes at 640x360, with traced shadows and
+  with shadow maps, is drawn the same to the bit as with a read in each cell.
+- Measured on the showcase hero path, two runs of each in turn (medians): the fog 0.688 and 0.685 ms become 0.643 and 0.653.
 
 ### 14. Only the probes in use refreshed
 

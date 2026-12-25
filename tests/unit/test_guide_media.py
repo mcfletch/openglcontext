@@ -226,12 +226,12 @@ def test_a_black_wall_in_the_fog_shows_the_light_the_medium_scatters_toward_the_
     assert abs(found.measured - found.expected) < 0.012
 
 
-def test_the_frame_has_the_fog_target_and_two_compute_passes_before_its_apply_pass() -> None:
+def test_the_frame_has_the_fog_target_and_three_compute_passes_before_its_apply_pass() -> None:
     found = _seen()
     assert 'fog.corrected' in found.targets
     computes = [number for number, each in enumerate(found.passes) if each == 'compute webgpufog.apply']
     applies = [number for number, each in enumerate(found.passes) if each == 'render webgpuscreenpass.run rgba16float']
-    assert len(computes) == 2
+    assert len(computes) == 3
     assert applies and applies[-1] > computes[-1]
 
 
