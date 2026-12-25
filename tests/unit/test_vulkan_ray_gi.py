@@ -947,3 +947,24 @@ def test_a_reflection_in_a_narrow_gap_takes_no_environment_light_where_no_probe_
         picture = linear(settled(context))
     beneath = picture[125:145, 60:132].mean(axis=(0, 1))
     assert beneath.max() < 0.05, beneath
+
+
+def open_pocket():
+    """A small white-walled pocket with a mirroring floor, open to the sky and narrower than a cell of the cache, seen from above."""
+    mirror = Appearance(material=PhysicalMaterial(baseColor=(0.9, 0.9, 0.9), metallic=1.0, roughness=0.04))
+    return [
+        Viewpoint(position=(0.0, 2.82, 1.03), orientation=(1.0, 0.0, 0.0, math.radians(-70.0)), fieldOfView=0.14),
+        NavigationInfo(headlight=False),
+        Transform(translation=(0.0, -0.05, 0.0), children=[Shape(geometry=Box(size=(0.4, 0.1, 0.4)), appearance=mirror)]),
+        *(block((side * 0.25, 0.35, 0.0), (0.1, 0.7, 0.6)) for side in (-1, 1)),
+        *(block((0.0, 0.35, side * 0.25), (0.4, 0.7, 0.1)) for side in (-1, 1)),
+    ]
+
+
+def test_a_reflection_in_an_open_pocket_takes_the_environment_where_no_probe_is_in_sight():
+    """A surface no probe can see is under the sky still, where a ray from it gets out."""
+    with opened(open_pocket(), rayTracedReflections=True) as context:
+        context.gltf_scene_ambient = 0.3
+        picture = linear(settled(context))
+    floor = picture[28:60, 40:152].mean(axis=(0, 1))
+    assert floor.min() > 0.08, floor

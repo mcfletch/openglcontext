@@ -60,6 +60,21 @@ static const float INV_PI = 0.31830988618379;
 #include "_gi_view.slang"
 #include "_gi_cache.slang"
 
+// Whether there is room about `position`: whether any of five rays, along `normal` and 60 degrees from it on four sides, goes a cell of the
+// cache without meeting anything.
+bool has_room(float3 position, float3 normal) {
+    float3 tangent = normalize(cross(normal, abs(normal.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+    float3 bitangent = cross(normal, tangent);
+    float3 rays[5] = { normal,
+                       0.5 * normal + 0.866 * tangent, 0.5 * normal - 0.866 * tangent,
+                       0.5 * normal + 0.866 * bitangent, 0.5 * normal - 0.866 * bitangent };
+    float3 origin = position + normal * ray_view.reach.x;
+    for (int ray = 0; ray < 5; ray++) {
+        if (lit_from(origin, rays[ray], gi_view.params.z)) return true;
+    }
+    return false;
+}
+
 // The roughness from which a reflection is a sample of an estimate: the rays of a lobe that wide are filtered over 5 or more rays.
 static const float THINNED_ROUGHNESS = 0.25;
 
@@ -128,9 +143,18 @@ float4 trace_at(float2 clip) {
         if (gi_view.dims.x > 0.5) {
             lookup_first = gi_view.window.xyz;
             lookup_usable = true;
-            held = cache_at_hit(position, hit.normal, ray.Direction, distance, true);
+            // The probes are read a little off the hit.  Where that point is behind the surface that reflects, as under the floor is for the
+            // underside of a sofa, and the hit has no room about it, the probe is to be one in sight of the hit itself.  A hit with
+            // room, as inside a hubcap, keeps the probes in sight of the point they are read at.
+            float3 lifted = position + hit.normal * (0.3 * gi_view.params.z);
+            bool behind = dot(lifted - ray.Origin, mul(ray_view.eye_to_world, float4(flat_normal, 0.0)).xyz) < 0.0;
+            bool enclosed = behind && !has_room(position, hit.normal);
+            held = cache_irradiance(lifted, hit.normal, true, enclosed ? position + hit.normal * ray_view.reach.x : lifted);
         }
         if (held.a > 0.5) context.ambient_share = 0.0;
+        // A hit no probe is in sight of takes the environment where it has room about it, as inside a hubcap, and none where it has not, as
+        // under a sofa.
+        if (held.a < 0.0 && !has_room(position, hit.normal)) context.ambient_share = 0.0;
         float3 diffuse;
         radiance = shade_hit(hit, position, ray.Direction, width, context, diffuse);
         if (held.a > 0.5) radiance += diffuse * held.rgb;

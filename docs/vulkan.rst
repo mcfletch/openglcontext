@@ -811,10 +811,13 @@ unless it is traced itself (:ref:`water-traced`). A mirror rougher than
 
 * A hit that was on the screen a frame ago takes the colour it had there. The
   side of a surface that faces away from the camera, or is seen more than 76
-  degrees from the line of sight, is shaded where the ray met it. A ray that
-  crosses a gap narrower than 0.3 of a cache cell takes stored light only from a
-  probe the point it met can see, and where it can see none the point takes no
-  light from the environment either.
+  degrees from the line of sight, is shaded where the ray met it. A bounce ray
+  that crosses a gap narrower than 0.3 of a cache cell takes stored light only
+  from a probe the point it met can see. A reflected point has room about it
+  where one of five rays about its normal goes a cell without meeting anything.
+  A point with no room, within 0.3 of a cell of the far side of the surface that
+  reflects it, takes stored light only from a probe it can see, and one with no
+  probe in sight and no room takes no light from the environment.
 * Any other hit is shaded where the ray meets it: the material's base colour,
   metalness, roughness and emission with their maps and texture transforms,
   vertex colours, the environment light with the zones that reach the surface,
