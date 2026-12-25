@@ -862,3 +862,27 @@ def test_clear_glass_shows_the_light_of_the_bounces_on_what_is_behind_it():
 def test_black_glass_passes_none_of_the_light_of_the_bounces_behind_it():
     seen, through = in_the_pane(), in_the_pane(pane((0.0, 0.0, 0.0)))
     assert through.mean() < 0.2 * seen.mean(), (seen, through)
+
+
+def panel_before_a_wall(front):
+    """A thin panel the sun lights from the camera's side, its back white, standing just in front of a white wall that the back looks at.
+
+    The wall is seen past the panel's left edge, and the rays it sends to its right meet the back of the panel, which the sun does not reach.
+    """
+    return [
+        Viewpoint(position=(0.0, 0.0, 3.0), orientation=(0.0, 1.0, 0.0, 0.0), fieldOfView=1.0),
+        NavigationInfo(headlight=False),
+        DirectionalLight(direction=(0.0, 0.0, -1.0), intensity=3.0),
+        block((0.6, 0.0, 0.01), (1.2, 4.0, 0.02), front),
+        block((0.6, 0.0, -0.01), (1.2, 4.0, 0.02)),
+        block((0.0, 0.0, -0.17), (8.0, 8.0, 0.1)),
+    ]
+
+
+def test_the_back_of_a_thin_surface_does_not_take_the_colour_of_its_front():
+    """A ray that meets a side the camera does not see has no colour on the screen to take."""
+    scene = panel_before_a_wall(RED)
+    bounce = linear(drawn(scene)) - linear(drawn(scene, rayTracedGI=False))
+    beside = bounce[76:116, 76:94].mean(axis=(0, 1))
+    # The wall is bright in the sun, so a level of the picture is near 0.01 of linear light.
+    assert beside[0] - beside[1] < 0.02, beside

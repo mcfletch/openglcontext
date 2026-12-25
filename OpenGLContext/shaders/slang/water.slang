@@ -372,7 +372,7 @@ float3 reflection_along(float3 origin, float3 direction, float3 rippled, float e
     }
     if (trace_hit(ray, context.seen, met)) {
         distance = max(met.distance, 1e-3);
-        if (drawn_before(met.position, reflected)) {
+        if (drawn_before(met.position, side_met(met.instance, met.primitive, met.placed, ray.Direction), reflected)) {
             float3 moved;
             if (SHADED_RIPPLE && colour_before(ray.Origin + rippled * met.distance, moved)) reflected = moved;
         } else {

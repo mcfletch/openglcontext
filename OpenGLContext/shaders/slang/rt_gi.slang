@@ -230,7 +230,9 @@ float3 radiance_along(uint2 pixel, float3 origin, float3 direction, float width_
     // as much as the lamps' threshold.
     float3 glow = records[committed_record(query)].emissive.rgb;
     bool counted = gi_view.params.w <= 0.0 || max(glow.r, max(glow.g, glow.b)) < gi_view.params.w;
-    if (use_history && counted && drawn_before(position, colour)) return colour;
+    if (use_history && counted
+        && drawn_before(position, side_met(committed_record(query), query.CommittedPrimitiveIndex(), query.CommittedObjectToWorld3x4(), direction), colour))
+        return colour;
     Hit hit = build_hit(committed_record(query), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
                         query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), direction);
     context.emitted_share = counted ? 1.0 : 0.0;

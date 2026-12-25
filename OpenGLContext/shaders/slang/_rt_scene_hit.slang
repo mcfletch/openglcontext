@@ -337,8 +337,21 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
     return shade_hit(hit, position, direction, width, hit_context(hit_pixel), diffuse);
 }
 
-// The colour the frame before gave the world point `position`, where that point was on the screen and is what was there.
-bool drawn_before(float3 position, out float3 colour) {
+// The world normal of the triangle `primitive` of the record `instance`, placed by `placed`, on the side a ray along `direction` met.
+float3 side_met(uint instance, uint primitive, float3x4 placed, float3 direction) {
+    HitRecord record = records[instance];
+    uint first = record.geometry.y + 3u * primitive;
+    float3 a = hit_vertex_at(record.geometry.x + hit_indices[first]).position;
+    float3 b = hit_vertex_at(record.geometry.x + hit_indices[first + 1u]).position;
+    float3 c = hit_vertex_at(record.geometry.x + hit_indices[first + 2u]).position;
+    float3 n = normalize(cross(mul(placed, float4(b - a, 0.0)), mul(placed, float4(c - a, 0.0))));
+    return dot(n, direction) > 0.0 ? -n : n;
+}
+
+// The colour the frame before gave the world point `position`, where that point was on the screen and is what was there.  `side` is the
+// world normal of the side of the surface asked about: the screen has no colour for a side that faces away from the eye, however near
+// behind the side it shows.
+bool drawn_before(float3 position, float3 side, out float3 colour) {
     colour = float3(0.0);
     if (ssr.history.x < 0.5) return false;
     float3 eye = mul(ray_view.world_to_eye, float4(position, 1.0)).xyz;
@@ -347,6 +360,9 @@ bool drawn_before(float3 position, out float3 colour) {
     float3 ndc = before.xyz / before.w;
     float2 previous_uv = ndc.xy * 0.5 + 0.5;
     if (any(previous_uv < float2(0.0)) || any(previous_uv > float2(1.0))) return false;
+    // Toward the near plane along the line of sight, which a perspective and an orthographic camera both have.
+    float3 toward_eye = view_position(ssr.inverse_projection, previous_uv, 0.0) - eye;
+    if (dot(mul(ray_view.world_to_eye, float4(side, 0.0)).xyz, toward_eye) <= 0.0) return false;
     uint width, height;
     previous_depth.GetDimensions(width, height);
     int2 extent = int2(int(width), int(height));

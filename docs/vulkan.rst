@@ -809,7 +809,9 @@ mirror view drawn with the raster pass has not. Water keeps its mirror view
 unless it is traced itself (:ref:`water-traced`). A mirror rougher than
 ``ssrMaxRoughness`` shows the environment probe.
 
-* A hit that was on the screen a frame ago takes the colour it had there.
+* A hit that was on the screen a frame ago takes the colour it had there. The
+  side of a surface that faces away from the camera was not on the screen, and
+  is shaded where the ray met it.
 * Any other hit is shaded where the ray meets it: the material's base colour,
   metalness, roughness and emission with their maps and texture transforms,
   vertex colours, the environment light with the zones that reach the surface,
