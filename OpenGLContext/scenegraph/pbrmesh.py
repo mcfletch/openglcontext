@@ -362,6 +362,9 @@ class _MeshGPU(object):
 #: set, with the new appearance as ``value``.
 APPEARANCE_CHANGE_SIGNAL = 'PBRMesh.appearance'
 
+#: Sent from a mesh the first time its vertices are written, which ends its being :attr:`PBRMesh.is_static`.
+VERTICES_CHANGE_SIGNAL = 'PBRMesh.vertices'
+
 
 def _line_index(mode: int, corners: np.ndarray) -> list[int]:
     """An IndexedLineSet's `coordIndex` for GL line `corners` drawn in `mode`"""
@@ -378,10 +381,12 @@ class PBRMesh(x3d.X3DGeometryNode):
     """Indexed triangle mesh with PBR vertex attributes."""
     PROTO = 'PBRMesh'
 
-    #: The mesh never changes after it is made, so its vertices may be kept in a pool shared with other static
-    #: meshes and drawn with the ones beside it in one call (:mod:`OpenGLContext.scenegraph.meshpool`). A world
-    #: loaded in tiles sets it on each tile's meshes.
-    static: bool = False
+    #: Whether the application says the mesh never changes after it is made, so its vertices may be kept in a pool
+    #: shared with other static meshes and drawn with the ones beside it in one call
+    #: (:mod:`OpenGLContext.scenegraph.meshpool`). A world loaded in tiles sets it on each tile's meshes. None, the
+    #: default, says nothing: the Vulkan and WebGPU pass then takes the mesh as static until its vertices are written
+    #: (:attr:`is_static`). False keeps the mesh in buffers of its own from its first draw.
+    static: Optional[bool] = None
 
     #: The buffers an upload thread made for this mesh (:meth:`prepare`), until its first draw takes them.
     _prepared: Optional[_Prepared] = None
@@ -643,9 +648,10 @@ class PBRMesh(x3d.X3DGeometryNode):
         buffer is uploaded as dynamic is decided when the GPU buffers are built
         (:attr:`deforms_texcoords`).
         """
+        was_static = self.is_static
         self._capture_rest_pose()
         self._surface_deformer = deformer
-        self._apply_deform()
+        self._apply_deform(was_static)
 
     def refresh_surface(self) -> None:
         """Re-run the deform chain, picking up whatever the deformer now says."""
@@ -710,6 +716,24 @@ class PBRMesh(x3d.X3DGeometryNode):
                 or self._surface_deformer is not None or self._simulated)
 
     @property
+    def is_static(self) -> bool:
+        """Whether the mesh's vertices stay as they are: what :attr:`static` says, or where it is None whether nothing has written them.
+
+        A mesh with morph targets, a skin or a surface deformer is not static, nor is one whose vertices have been
+        written once. The first write of a mesh that was static sends :data:`VERTICES_CHANGE_SIGNAL` from it.
+        """
+        if self.static is not None:
+            return self.static
+        return self._deform_version == 0 and not self.is_deformable
+
+    def _written(self, was_static: bool) -> None:
+        """Count a write of the vertex arrays, and send the signal where it is the first of a mesh that ``was_static``"""
+        self._volume = None
+        self._deform_version += 1
+        if was_static and not self.is_static:
+            dispatcher.send(signal=VERTICES_CHANGE_SIGNAL, sender=self)
+
+    @property
     def deforms_vertices(self) -> bool:
         """Whether this mesh's vertex arrays change and so want dynamic buffers.
 
@@ -727,13 +751,20 @@ class PBRMesh(x3d.X3DGeometryNode):
         """Write vertex positions (V, 3), normals and tangents (V, 4) that a simulation moved, into the arrays.
 
         The arrays are written in place and keep their size, so the vertex
-        buffers are written into rather than made again. ``origin`` is the
+        buffers are written into rather than made again. The first write of a
+        mesh that :attr:`is_static` is into copies, since a renderer may hold the
+        arrays it has as those of other meshes too. ``origin`` is the
         point the positions are relative to (:attr:`origin`), None to leave
         it. Called before the mesh is first drawn, it is what makes the
         position, normal and tangent buffers ones that are written each change.
         """
         if self.positions is None:
             raise ValueError('a mesh with no positions has no vertices to move')
+        was_static = self.is_static
+        if was_static and self.static is None:
+            self.positions = self.positions.copy()
+            self.normals = None if self.normals is None else self.normals.copy()
+            self.tangents = None if self.tangents is None else self.tangents.copy()
         self.positions[...] = np.asarray(positions, dtype=np.float32).reshape(self.positions.shape)
         if normals is not None:
             if self.normals is None:
@@ -746,8 +777,7 @@ class PBRMesh(x3d.X3DGeometryNode):
         if origin is not None:
             self.origin = np.asarray(origin, dtype='d').reshape(3)
         self._simulated = True
-        self._volume = None
-        self._deform_version += 1
+        self._written(was_static)
 
     def set_morph_weights(self, weights: Any) -> None:
         """Set morph-target weights and recompute the deformed mesh (CPU)."""
@@ -778,8 +808,8 @@ class PBRMesh(x3d.X3DGeometryNode):
             return
         self._apply_deform()
 
-    def _apply_deform(self) -> None:
-        """Recompute positions/normals/tangents = skin(morph(base)).
+    def _apply_deform(self, was_static: bool = False) -> None:
+        """Recompute positions/normals/tangents = skin(morph(base)); ``was_static`` says the mesh was :attr:`is_static` before the call that asks.
 
         A mesh the vertex shader skins keeps the morphed rest pose in its
         arrays, which the shader then poses.
@@ -790,8 +820,7 @@ class PBRMesh(x3d.X3DGeometryNode):
         self.tangents = tan
         if uvs is not None:
             self.texcoords = np.ascontiguousarray(uvs, dtype=np.float32)
-        self._volume = None
-        self._deform_version += 1
+        self._written(was_static)
 
     def posed_positions(self) -> Any:
         """Where this mesh's vertices are in the pose it was last given.

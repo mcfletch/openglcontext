@@ -186,6 +186,8 @@ class SoftMesh:
             turned_tangents[:, :3] = quat_rotate(turn, tangents[:, :3])
         mesh.set_vertices(quat_rotate(turn, positions), turned_normals, origin=place,
                           tangents=turned_tangents)
+        # A mesh's first write is into a new positions array, which the authored vertices are then the record of.
+        _REST[mesh] = (mesh.positions, positions, normals, tangents)
         if turned_normals is None:
             turned_tangents = None
         return cls(physics, mesh, soft, index, turned_normals, turned_tangents)

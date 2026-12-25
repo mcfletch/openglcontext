@@ -1772,11 +1772,16 @@ entry, and the entry of a path that is collected is let go with it. A shape that
 one, is held again as the walk finds it.
 
 A static mesh is on a page of the pool whether or not another shape has the same triangles: shapes of equal triangles draw from one range, and meshes
-that differ from ranges of the same pages, so 1000 distinct static meshes are a few multi-draws. A mesh that is not ``static`` has buffers of its own and
-is drawn by its shape on every frame, at a few microseconds of Python for each shape; a loader marks the meshes of a document, and code that builds
-``PBRMesh`` nodes that never change sets ``static = True`` (``GLTFScene.mark_static()`` does it for a loaded model).
+that differ from ranges of the same pages, so 1000 distinct static meshes are a few multi-draws.
 
-Opaque meshes a loader marks ``static`` are kept as columns (``passes/webgpustore.py``)
+A ``PBRMesh`` is static until its vertices are written (``PBRMesh.is_static``), with nothing to set. The first call that writes them
+(``set_vertices``, ``set_surface_deformer``) gives the mesh buffers of its own from the next frame, and it is drawn by its shape on every frame from then
+on, at a few microseconds of Python for each shape. A mesh with morph targets or a skin is not static. ``PBRMesh.static`` says so in place of the engine:
+``True`` for a mesh that is never written, which the GL pass's pool needs (:ref:`mesh-pool`) and ``GLTFScene.mark_static()`` sets on a loaded model, and
+``False`` for one the application will write soon, which is then never put in the pool. Writing into ``mesh.positions`` directly is not seen; call
+``set_vertices``.
+
+Opaque static meshes are kept as columns (``passes/webgpustore.py``)
 and drawn as multi-draws: one call for each page of the shared mesh pool, set of
 samplers and winding, whose matrices, instance records and indirect records are made
 over the whole column at once, in the native loop of ``native/render_core`` where it is

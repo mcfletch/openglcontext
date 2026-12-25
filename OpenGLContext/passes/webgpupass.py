@@ -1045,7 +1045,7 @@ class _Static:
         self.discards = False
         #: Whether the geometry's arrays are relative to a point of its own (``PBRMesh.origin``), which places the shape.
         self.placed = False
-        #: A mesh whose vertices are written while it lives (not ``PBRMesh.static``) and the :attr:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh.deform_version` this was made at; None for any other shape.
+        #: A mesh whose vertices are written while it lives (not ``PBRMesh.is_static``) and the :attr:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh.deform_version` this was made at; None for any other shape.
         self.deformed: Optional[tuple[PBRMesh, int]] = None
         #: The shape's bounding volume where it has one with points, and whether it has, which lets the frame's projection be trimmed.
         self.volume: Any = None
@@ -6652,7 +6652,11 @@ class WebGPUPass:
             return _Static(device, 'text')
         if webgpunodes.drawer_class(geometry) is not None:
             return _Static(device, 'node')
+        # A mesh whose vertices are written in place: its arrays are the ones the last upload was made from.
+        written = None if not isinstance(geometry, PBRMesh) or geometry.is_static else geometry.deform_version
         ready = webgpuprepare.take_triangles(geometry)
+        if written is not None:
+            ready = None        # packed from the vertices the mesh had before they were written
         arrays = geometry_arrays(geometry) if ready is None else ready.arrays
         if arrays is None:
             built = self.stream_static(device, shape)
@@ -6662,12 +6666,11 @@ class WebGPUPass:
                       '%s draws no triangles and is not drawn on WebGPU' % type(geometry).__name__)
             return _Static(device, 'none')
         mesh = self._meshes.get(geometry)
-        # A mesh whose vertices are written in place: its arrays are the ones the last upload was made from.
-        written = None if not isinstance(geometry, PBRMesh) or geometry.static else geometry.deform_version
         if mesh is not None and written is not None and mesh.written != written:
             mesh = None
         fog = webgpustate.fog_depths_of(geometry)
         estimate = not isinstance(geometry, PBRMesh)
+        pools = device.multi_draw and isinstance(geometry, PBRMesh) and geometry.is_static
         skin = webgpuskin.skin_vertex_data(geometry) if webgpuskin.is_skinned(geometry) else None
         if mesh is None or not mesh.matches(arrays, fog, estimate, skin):
             if fog is not None:
@@ -6676,7 +6679,7 @@ class WebGPUPass:
             else:
                 # Figures of one build have the same triangles, joints and weights, and share one mesh.
                 content = None if written is not None and skin is None else webgpuscene.content_key(geometry, arrays)
-                if content is None and skin is None and device.multi_draw and not estimate and getattr(geometry, 'static', False):
+                if content is None and skin is None and pools:
                     mesh = self._meshes[geometry] = _Mesh.in_pool(device, self.mesh_pool(device), arrays, ready)
                 elif content is None and skin is not None and device.multi_draw:
                     # A skinned mesh's vertices are those of its rest pose for as long as it lives, so it is on a page of skinned meshes, which the
@@ -6691,7 +6694,7 @@ class WebGPUPass:
                     shared = self._contents.get(key)
                     if shared is None and skin is not None and device.multi_draw:
                         shared = self._contents[key] = _Mesh.in_pool(device, self.mesh_pool(device), arrays, None, skin=skin, estimate=estimate)
-                    elif shared is None and skin is None and device.multi_draw and not estimate and getattr(geometry, 'static', False):
+                    elif shared is None and skin is None and pools:
                         # The shapes of equal triangles draw from the one range of a page, and those that differ from ranges of the same pages.
                         shared = self._contents[key] = _Mesh.in_pool(device, self.mesh_pool(device), arrays, ready)
                     elif shared is None:
@@ -6726,7 +6729,7 @@ class WebGPUPass:
         geometry = shape.geometry
         static = _Static(device, 'mesh')
         static.mesh = mesh
-        if isinstance(geometry, PBRMesh) and not geometry.static:
+        if isinstance(geometry, PBRMesh) and not geometry.is_static:
             static.deformed = (geometry, geometry.deform_version)
         appearance = shape.appearance or None
         material = pbrpass.drawn_material(appearance, geometry, back)

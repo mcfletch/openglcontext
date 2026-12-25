@@ -1,0 +1,135 @@
+# A native frame loop for the Vulkan pass
+
+**Status:** in progress on branch `native-frame`, from `develop` at 72b56c23 (2026-12-25).
+
+## Goal
+
+The Vulkan pass draws a frame from work that Python does once, when the scene changes, and that native code does each frame. The target is
+the showcase hero path at 3840x2160 from 1920x1080 under 16.7 ms on a Radeon 8060S with the quality ladder held at full quality.
+
+## Where the time is
+
+Measured 2026-12-24 at d88476e0: `oglc-showcase` hero path, ray-traced shadows, reflections and occlusion on, bounce light off, ladder held at
+full quality.
+
+| | ms a frame |
+|---|---|
+| Frame interval, mean (p99) | 24.0 (27.1) |
+| Main thread busy | 23.9 |
+| GPU | 14.9 |
+
+One Python thread sets the interval. Its time by step, in ms: visiting shapes 4.72, planning the frame 3.70, the ray scene 2.86, recording
+geometry 2.73, recording screen passes 2.46, the scene between frames 2.29, the frame loop 1.29, the fog, motion and glow plans 1.09, level of
+detail 0.98, outside the pass 0.78, writing buffers 0.65, submit 0.51. A frame makes 581 Vulkan calls from Python.
+
+With bounce light on the GPU takes 20.5 ms, so the target is for bounce light off.
+
+## Decisions, 2026-12-25
+
+- Python keeps the scenegraph, the loaders, the tools, windowing, and the making of the device, memory, buffers, pipelines and surfaces
+  through PyOpenGL's `OpenGL.vk`.
+- `native/render_core` takes culling, the frame plan, the ray scene's per-frame update and command recording, over the integer handles of
+  `OpenGL.vk`, with the interpreter lock released.
+- The Python recorder stays. WebGPU records through it, and it is the reference the native recorder is compared with. The comparison keeps
+  PyOpenGL's per-frame Vulkan commands exercised.
+- Free-threaded Python is not required. The native loop reads its own copy of the scene, which Python changes in batches at the start of a
+  frame, so scene code can run on an ordinary interpreter while the frame is recorded.
+- This extends the decisions of 2026-12-06 in [rust-engine.md](rust-engine.md).
+
+## Steps
+
+Numbers are those of the list the decisions were made on. A saving is an upper bound: the whole time of the step it removes, from the table
+above unless it says otherwise.
+
+| Order | Step | Saving at most | State |
+|---|---|---|---|
+| 1 | 1. A mesh is static until its vertices are written | 7.4 ms CPU for 1,000 meshes nobody marked; little on the hero path | Built |
+| 2 | 7. One immutable description of a pass in place of the flags on the pass object | none by itself | In progress |
+| 3 | 6. The frame as a list of passes that declare what they read and write | not measured | Open |
+| 4 | 8. One draw route: the static store holds glass, blended, mirrored and repeated shapes | part of 4.7 ms CPU, by scene | Open |
+| 5 | 3. Draw records kept on the GPU, changes sent by row, culling in a compute pass | 5.4 ms CPU | Open |
+| 6 | 2. Native recording of every pass | 5.2 ms CPU | Open |
+| 7 | 4. The ray scene updated off the main thread | 2.9 ms CPU | Open |
+| 8 | 5. Scene updates off the main thread | 2.3 ms CPU | Open |
+| any | 9. One copy of the duplicated shader and filter code | none | Open |
+| any | 10. The glass backdrop in one dispatch | 0.45 ms CPU, 0.07 ms GPU | Open |
+| any | 11. The bounce light's three applies in one | 0.1 ms CPU, 0.2 to 0.4 ms GPU | Open |
+| any | 12. The shadow filter's passes joined | 0.14 ms CPU, 0.28 ms GPU | Open |
+| any | 13. The fog's depth read once for each column | 0.2 ms GPU | Open |
+| any | 14. Only the probes in use refreshed | 0.4 to 0.9 ms GPU | Open |
+
+Steps 3, 2 and 4 together remove at most 13.5 ms, which leaves about 10.5 ms of CPU. The GPU's 14.9 ms then sets the interval.
+
+### 1. A mesh is static until its vertices are written
+
+`PBRMesh.static` is None unless an application sets it. `PBRMesh.is_static` answers what it says, or where it says nothing whether the vertices
+have been written. The device pass pools and stores a mesh by `is_static`. The first write sends `VERTICES_CHANGE_SIGNAL`, which clears what the
+pass holds for the mesh's shapes, and goes into copies of the arrays, since meshes of equal content share the arrays of one of them.
+
+- Test: an unmarked mesh is drawn from the store; one moved after it was drawn is drawn where it went; its equal twin stays
+  (`tests/unit/test_mesh_still_by_default.py`).
+- Measure: CPU of `draw_frame` for 1,000 unmarked meshes.
+- Open: the GL pass pools by `static` alone. Its pooled arrays need a route back to buffers of their own before it can use `is_static`.
+- Open: geometry that is not a `PBRMesh` (a `Box`, an `IndexedFaceSet`) is not pooled. That is part of step 8.
+
+### 7. One description of a pass
+
+`PassState` (`passes/webgpupassstate.py`) holds what a pipeline and the shared bind groups depend on that differs between the passes of a frame.
+`encode` takes one, and hands it to whatever makes a pipeline, a plan or a bind group, none of which read it from the pass object.
+
+- Test: the state is a value (equal states are one key), and pictures of the suite are unchanged.
+- Measure: the hero path before and after; the change is to cost nothing.
+
+### 6. The frame as passes that declare their resources
+
+Each pass is a record: its attachments, what it reads, its `PassState`, and the call that records it. `draw_frame` builds the list, and the
+device works out barriers and the lives of targets from it.
+
+- Test: for each option set of the suite, the list names the passes that `debug/passlog.py` records today, in an order that satisfies every
+  read; the validation layers stay silent.
+- Measure: barrier calls a frame (137 today) and the GPU time between passes.
+
+### 8. One draw route
+
+The store takes a column for each state that keeps a shape out of it today (`WebGPUPass.storable`): blended, glass, mirror, scatter, fog depths,
+back faces, origin and placements. Blended runs are sorted by a key made in the native loop.
+
+- Test: a scene of each excluded kind is the same picture from the store and from its own draws.
+- Measure: shapes outside the store on the hero path, and the time spent visiting shapes.
+
+### 3. Draw records on the GPU
+
+A shape has a permanent row in a device buffer. A frame sends the rows that changed, and a compute pass writes the indirect records of each view.
+
+- Test: the records the compute pass writes are those of `view_runs` for the same cameras.
+- Measure: bytes written a frame (365 KB today), visiting shapes, writing buffers.
+
+### 2. Native recording of every pass
+
+`record_run_rows` and `record_mesh_rows` record the draws of a geometry pass today. The native loop takes the list of step 6: it begins each
+pass, makes its barriers, and records its draws or its full-screen draw or dispatch.
+
+- Test: each scene of the suite is the same picture from the native and the Python recorder, with the validation layers silent.
+- Measure: Vulkan calls made from Python a frame (581 today).
+
+### 4. The ray scene off the main thread
+
+The gather of moved placements and the instance rows are made by native code from the store's rows, on a thread beside the frame plan.
+
+- Test: the rows are those the Python gather makes; a moved shape's shadow is where the shape is.
+- Measure: the ray scene's step, and the frame's delay between a move and its shadow.
+
+### 5. Scene updates off the main thread
+
+Scene code runs while the native loop records the frame before. It changes the scenegraph, and the changes reach the native copy in one batch at
+the start of the next frame.
+
+- Test: a frame shows the whole of one update and no part of the next.
+- Measure: the frame interval, and the frames between an input and its picture.
+- Decision to make: nodes that record from Python (terrain, text, vegetation, the overlay) take the interpreter lock while they do. Either they
+  hand the loop records too, or they are recorded before the scene code runs.
+
+## Method
+
+Timings are taken offscreen on the Radeon 8060S under the GPU lock, base and head in turn in one sitting, the ladder held. Correctness is held on
+llvmpipe with the validation layers on.
