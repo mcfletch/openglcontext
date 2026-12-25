@@ -4,13 +4,14 @@ The physics world holds orientations as glTF quaternions ``(x, y, z, w)``; a
 VRML97 ``Transform`` holds an axis and an angle in radians. The service converts
 with :func:`vrml_rotation_to_quat` and :func:`quat_to_vrml_rotation`, and writes
 each frame's poses onto the nodes with :func:`write_poses` (or one at a time with
-:func:`write_pose`, as the debug overlay does).
+:func:`write_pose`, as the debug overlay does).  :func:`write_rotations` turns
+nodes that stay where they are, as the wind does.
 """
 from typing import Any
 
 import numpy as np
 
-__all__ = ['quat_to_vrml_rotation', 'vrml_rotation_to_quat', 'write_pose', 'write_poses']
+__all__ = ['quat_to_vrml_rotation', 'vrml_rotation_to_quat', 'write_pose', 'write_poses', 'write_rotations']
 
 _ROT_FIELD_CACHE: dict[type, Any] = {}
 
@@ -113,3 +114,20 @@ def write_poses(transforms: Any, positions: Any, axis_angles: Any) -> None:
             anywhere = heard_anywhere[rotation] = bool(getReceivers(anyone, turned))
         if anywhere or getReceivers(node, turned):
             announce(turned, node, value=turn)
+
+
+def write_rotations(transforms: Any, axis_angles: Any) -> None:
+    """Write row ``i`` of ``axis_angles`` ``(n, 4)`` onto ``transforms[i]`` as its ``rotation``, each announced as the field set by hand is.
+
+    The rows are made float32 once, which is what the field holds. A node whose field stores its value in a way of its own is set through it.
+    """
+    from vrml.event import announce  # noqa: PLC0415 the scenegraph's event machinery
+
+    turns = np.ascontiguousarray(axis_angles, dtype=np.float32)
+    for node, turn in zip(transforms, turns, strict=True):
+        _translation, rotation, plain = _pose_fields(type(node), node)
+        if plain:
+            node.__dict__['rotation'] = turn
+            announce(('set', rotation), node, value=turn)
+        else:
+            node.rotation = turn

@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.physics.poses import quat_to_vrml_rotation, vrml_rotation_to_quat, write_pose, write_poses
+from OpenGLContext.physics.poses import quat_to_vrml_rotation, vrml_rotation_to_quat, write_pose, write_poses, write_rotations
 from OpenGLContext.scenegraph.basenodes import Transform
 
 
@@ -96,3 +96,32 @@ def test_a_route_from_a_physics_driven_rotation_carries_it():
         assert keep
     finally:
         physics.close()
+
+
+def test_rotations_written_in_bulk_are_the_fields_set_one_by_one():
+    from pydispatch import dispatcher
+    from vrml import protofunctions
+
+    class Kept(Transform):
+        pass
+
+    turns = np.array([[0.0, 1.0, 0.0, 0.5], [1.0, 0.0, 0.0, 1.0], [0.0, 0.6, 0.8, 1.5]])
+    nodes, singly = [Transform(translation=(1.0, 2.0, 3.0)), Transform(), Kept()], [Transform(translation=(1.0, 2.0, 3.0)), Transform(), Kept()]
+    heard = []
+
+    def listener(signal, sender, value=None, **named):
+        heard.append((sender, tuple(np.round(value, 6))))
+
+    signal = ('set', protofunctions.getField(nodes[0], 'rotation'))
+    before = [node.localMatrices().data for node in nodes]
+    dispatcher.connect(listener, signal=signal, sender=nodes[0], weak=False)
+    try:
+        write_rotations(nodes, turns)
+    finally:
+        dispatcher.disconnect(listener, signal=signal, sender=nodes[0], weak=False)
+    for node, single, turn, old in zip(nodes, singly, turns, before, strict=True):
+        single.rotation = tuple(turn)
+        assert node.rotation.dtype == single.rotation.dtype and np.array_equal(node.rotation, single.rotation)
+        assert node.localMatrices().data is not old
+        assert np.array_equal(node.localMatrices().data[0], single.localMatrices().data[0])
+    assert heard == [(nodes[0], (0.0, 1.0, 0.0, 0.5))]

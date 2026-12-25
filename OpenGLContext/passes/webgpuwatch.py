@@ -37,28 +37,44 @@ _VALUE_SIGNALS = frozenset({'set', 'del', 'route'})
 
 
 class Stamp:
-    """A count of the signals sent by the nodes of the paths it watches.
+    """A count that rises where the nodes of the paths it watches have sent a signal since it was last read.
 
     Work that is made from where some nodes stand and what their fields say (the levels of the LOD nodes of a scene, the zones' places) is the same
     while the count is.  A signal of any kind counts, as a transform's field set and a zone's do, but for a node that chose another child
-    (``SWITCH_CHANGE_SIGNAL``), which changes no place and no field.  A stamp is made by :meth:`Changes.stamp`, which hands every signal to it.
+    (``SWITCH_CHANGE_SIGNAL``), which changes no place and no field.  A stamp is made by :meth:`Changes.stamp`, which keeps the
+    senders of the signals until a stamp is read or watches something else, so that a signal costs the same however many stamps there are.
     """
 
-    def __init__(self) -> None:
-        self.count = 0
+    def __init__(self, changes: Changes) -> None:
+        self._changes = changes
+        self._count = 0
         # Ids, as in Changes: a node that has gone leaves its id, which a node made later may take, and a signal from that one is then counted for nothing.
         self._ids: set[int] = set()
 
+    @property
+    def count(self) -> int:
+        """The count now."""
+        self._changes.settle()
+        return self._count
+
+    def heard(self, senders: set[int]) -> None:
+        """Count once where any of ``senders``, the ids of nodes, is watched."""
+        if not self._ids.isdisjoint(senders):
+            self._count += 1
+
     def watch_path(self, path: Iterable[Any]) -> None:
-        """Count the signals of the nodes of ``path``, the last among them."""
+        """Count the signals the nodes of ``path`` send from now on, the last among them."""
+        self._changes.settle()
         self._ids.update(id(node) for node in path)
 
     def watch(self, nodes: Iterable[Any]) -> None:
-        """Count the signals of ``nodes``."""
+        """Count the signals ``nodes`` send from now on."""
+        self._changes.settle()
         self._ids.update(id(node) for node in nodes)
 
     def forget(self) -> None:
         """Count the signals of no node; the paths are watched again by :meth:`watch_path`."""
+        self._changes.settle()
         self._ids.clear()
 
 
@@ -76,6 +92,8 @@ class Changes:
         self._placing: set[int] = set()
         self._moved: weakref.WeakSet[Any] = weakref.WeakSet()
         self._stamps: weakref.WeakSet[Stamp] = weakref.WeakSet()
+        #: The ids of the senders of the signals no stamp has been told of.
+        self._sent: set[int] = set()
         # A tap is called with the signal and the sender and no argument matching, which a receiver of every signal pays on each one; a
         # pydispatcher without taps connects it.
         tap = getattr(dispatcher, 'tap', None)
@@ -86,9 +104,17 @@ class Changes:
 
     def stamp(self) -> Stamp:
         """A new :class:`Stamp`, which counts the signals of the paths it is told to watch for as long as the caller holds it."""
-        made = Stamp()
+        self.settle()
+        made = Stamp(self)
         self._stamps.add(made)
         return made
+
+    def settle(self) -> None:
+        """Tell the stamps of the signals sent since the last call."""
+        if self._sent:
+            sent, self._sent = self._sent, set()
+            for stamp in self._stamps:
+                stamp.heard(sent)
 
     def watch(self, nodes: Iterable[Any]) -> None:
         """Count the signals ``nodes`` send."""
@@ -112,12 +138,11 @@ class Changes:
         self.generation += 1
 
     def _signal(self, signal: Any = None, sender: Any = None, **_named: Any) -> None:
+        if signal == SWITCH_CHANGE_SIGNAL:
+            return
         ident = id(sender)
-        if self._stamps and signal != SWITCH_CHANGE_SIGNAL:
-            for stamp in self._stamps:
-                if ident in stamp._ids:  # noqa: SLF001 the stamp's own set, read by the tap that feeds it
-                    stamp.count += 1
-        if ident not in self._ids or signal == SWITCH_CHANGE_SIGNAL:
+        self._sent.add(ident)
+        if ident not in self._ids:
             return
         if ident in self._placing and _sets_a_value(signal):
             self._moved.add(sender)
