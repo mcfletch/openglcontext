@@ -127,6 +127,8 @@ A pass of the frame has the same parts, held by ``WebGPUPass`` and recorded in `
       python record_frame_passes.py docs/guide/frame-passes.json    # in openglcontext-raytrace-demo/scripts
       python -m docbuild.framegraph --write
 
+   The names of an ``Entry``'s resources are for the reader. What the pass binds is in the frame's list (:ref:`guide-frame-list`): a texture the pass
+   keeps from one frame to the next is added to ``histories`` in ``tests/unit/test_frame_list_options.py``.
 7. A test. Draw a tiny scene with the option on, on the software device, and assert what the pass changes. The pattern is
    ``tests/unit/test_vulkan_ray_occlusion.py`` for a traced pass and ``tests/unit/test_frame_debug_targets.py`` for reading targets:
 

@@ -457,6 +457,11 @@ render and compute passes, and submits it. The module holds:
   ``RenderPassEncoder``, ``ComputePassEncoder``, ``Buffer``, ``Texture``, ``Sampler``,
   ``Pipeline``, ``BindGroup``, ``Readback``, ``GpuTimer`` and ``Surface``, with the
   ``BufferBinding``, ``TextureBinding`` and ``SamplerBinding`` a bind group is made from.
+  ``BindGroup.textures()`` answers the textures a group shows, and ``Frame.hold(group)`` counts a
+  group as in use before a command names it.
+
+``FrameList`` (``OpenGLContext.render.framelist``) is a ``Frame`` that keeps the passes opened on it as a
+list and records them into a device's frame when it is played (:ref:`guide-frame-list`).
 
 ``WebGPUDevice`` (``OpenGLContext.renderapi.webgpu``) implements ``Device``. Its calls take
 plain arguments where a frame makes many of them (``create_buffer``, ``create_texture``,
@@ -535,7 +540,7 @@ A GL-family frame, as ``gl`` and ``gles`` draw it.
        P->>C: presentFrame()
        C->>W: SwapBuffers() calls swap(), which presents to the window or leaves the frame for readFrame()
 
-A WebGPU frame. The device records every pass into one ``Frame`` and ``submit`` runs it.
+A WebGPU frame. The passes are listed, recorded into one ``Frame`` of the device, and ``submit`` runs it.
 
 .. _renderapi-lifetime:
 

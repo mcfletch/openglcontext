@@ -787,6 +787,9 @@ OpenGLContext/
 │   ├── draws.py      # draw_arrays, draw_elements, multi_draw_*, draw_indirect and
 │   │                 # create_mesh (a vertex array or vertex buffers with a
 │   │                 # topology), on the current backend -- docs/renderapi.rst#draws
+│   ├── framelist.py  # FrameList: a frame as a list of its passes with their commands, and so what
+│   │                 # each reads and writes, recorded into the device's frame by play()
+│   │                 # -- docs/guide/frame.rst#guide-frame-list
 │   ├── immediate.py  # The calls the APIs spell differently (depth range,
 │   │                 # draw buffers, read-back, polygon mode), on the current backend
 │   ├── lodbias.py    # The LOD bias the mipmapped textures of a context are

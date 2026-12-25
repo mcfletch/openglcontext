@@ -1500,6 +1500,10 @@ class Pipeline:
 class BindGroup:
     """The resources one group of a pipeline reads."""
 
+    def textures(self) -> tuple[Texture, ...]:
+        """The textures the group shows, those of a texture table left out."""
+        return ()
+
 
 class RenderPassEncoder(abc.ABC):
     """The commands of one render pass."""
@@ -1864,6 +1868,13 @@ class OcclusionQueries(abc.ABC):
 
 class Frame(abc.ABC):
     """The commands recorded for one submission."""
+
+    #: The module and function that opened the pass being recorded, where another object records it for them (:class:`~OpenGLContext.render.framelist.FrameList`).
+    recorder: str = ''
+
+    def hold(self, group: BindGroup) -> None:
+        """Count ``group`` as in use by this frame, before a command names it: a device that writes a group in place then leaves it as it is."""
+        return None
 
     def abandon(self) -> None:
         """Give up a frame that will not be submitted: its commands are dropped, and a timer or occlusion query it was to measure is free to measure the next frame.

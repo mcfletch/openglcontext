@@ -3,8 +3,8 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
+from OpenGLContext.render.framelist import FrameList  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
@@ -28,7 +28,7 @@ def test_the_surfaces_a_mirror_views_prepass_drew_are_drawn_over_its_depth_witho
         pytest.skip(reason)
     current = []
     drawn = []
-    made = vulkan_device._VulkanFrame.render_pass
+    made = FrameList.render_pass
     encoded = WebGPUPass.encode
 
     def render_pass(self, color, depth=None, *args, **named):
@@ -40,7 +40,7 @@ def test_the_surfaces_a_mirror_views_prepass_drew_are_drawn_over_its_depth_witho
             drawn.append((state.primed, current[-1], any(each.prepassed for each in draws)))
         return encoded(self, device, encoder, draws, slot, reads, state, **named)
 
-    monkeypatch.setattr(vulkan_device._VulkanFrame, 'render_pass', render_pass)
+    monkeypatch.setattr(FrameList, 'render_pass', render_pass)
     monkeypatch.setattr(WebGPUPass, 'encode', encode)
     with scene_context([*scenes.a_mirror_on_the_wall(), *stored_triangles()], size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
         for _ in range(10):

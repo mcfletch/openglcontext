@@ -18,11 +18,11 @@ size and format of its target::
 from __future__ import annotations
 
 import dataclasses
-import os
-import sys
 import weakref
 from collections import deque
 from typing import Any, Optional
+
+from OpenGLContext.render.framelist import caller
 
 __all__ = ['PassLog', 'PassRecord']
 
@@ -57,19 +57,6 @@ class PassRecord:
     def name(self) -> str:
         """``program`` where the pass names one, else ``recorder``: what a table of the frame lists the pass as."""
         return self.program or self.recorder
-
-
-#: Functions that only open a pass for their caller, which the log names in their place.
-OPENERS = frozenset({'begin_pass'})
-
-
-def _caller(depth: int) -> str:
-    """The module and function ``depth`` frames up, past the helpers that only open a pass."""
-    frame = sys._getframe(depth)
-    while frame.f_back is not None and frame.f_code.co_name in OPENERS:
-        frame = frame.f_back
-    code = frame.f_code
-    return '%s.%s' % (os.path.basename(code.co_filename)[:-3], code.co_name)
 
 
 class _Pass:
@@ -167,7 +154,7 @@ class PassLog:
             shown = color if color is not None else depth
             size = (shown.width, shown.height) if shown is not None else None
             clear = named.get('clear', args[0] if args else (0.0, 0.0, 0.0, 1.0))
-            return _Pass(self, records, render(color, depth, *args, **named), 'render', _caller(2), size,
+            return _Pass(self, records, render(color, depth, *args, **named), 'render', frame.recorder or caller(2), size,
                          shown.format.value if shown is not None else '', len(named.get('extra_colors', ())), depth is not None,
                          color is not None and clear is not None)
 
@@ -175,7 +162,7 @@ class PassLog:
         if compute is not None:
             def compute_pass(writes: Any = ()) -> Any:
                 shown = writes[0] if writes else None
-                return _Pass(self, records, compute(writes=writes), 'compute', _caller(2),
+                return _Pass(self, records, compute(writes=writes), 'compute', frame.recorder or caller(2),
                              (shown.width, shown.height) if shown is not None else None,
                              shown.format.value if shown is not None else '', max(len(writes) - 1, 0), False, False)
 

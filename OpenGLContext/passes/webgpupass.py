@@ -96,6 +96,7 @@ from OpenGLContext.render.device import (
     VertexLayout,
 )
 from OpenGLContext.render import slang
+from OpenGLContext.render.framelist import FrameList
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.passes import webgpuparticles, webgputext
 from OpenGLContext.passes import fogvolume, quality
@@ -2398,7 +2399,7 @@ class WebGPUPass:
         self.upload(device, planned)
         if self._traced or (planned.stack or [planned])[0].traces_surfaces:
             self.upload_rays(device, planned)
-        frame = device.begin_frame()
+        frame = FrameList(device.begin_frame())
         self._quality.start(frame)
         self.bin_lights(device, frame, planned)
         self.begin_sight(device, frame, planned.stack or [planned])
@@ -2569,7 +2570,8 @@ class WebGPUPass:
         if self._frames % GROUP_FRAMES == 0:
             self.let_go_groups()
         self._quality.stop(frame, 1.0 if self._temporal is None else self._temporal.driver.plan.effective_scale)
-        device.submit(frame)
+        frame.play()
+        device.submit(frame.frame)
         gcpacing.collect_between_frames()
         self.remember_shadows(planned)
         if reading is not None and picks is not None:

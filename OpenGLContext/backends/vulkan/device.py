@@ -1767,6 +1767,9 @@ class _VulkanBindGroup(BindGroup):
         self._entries = entries
         self.buffers = tuple(entry.buffer for entry in entries if isinstance(entry, BufferBinding))
 
+    def textures(self) -> tuple[Texture, ...]:
+        return tuple(entry.texture for entry in self._entries if isinstance(entry, TextureBinding))
+
 
 class _Encoder:
     """What a render pass and a compute pass both record.
@@ -2328,6 +2331,10 @@ class _VulkanFrame(Frame):
     def abandon(self) -> None:
         self.commands = None
         self.device.abandon(self.recorded)
+
+    def hold(self, group: BindGroup) -> None:
+        assert isinstance(group, _VulkanBindGroup)
+        self.hold_group(group)
 
     def hold_group(self, group: _VulkanBindGroup) -> None:
         """Hold ``group`` until the frame has run, which uses it from here on.

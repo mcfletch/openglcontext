@@ -45,7 +45,7 @@ above unless it says otherwise.
 |---|---|---|---|
 | 1 | 1. A mesh is static until its vertices are written | 7.4 ms CPU for 1,000 meshes nobody marked; little on the hero path | Built |
 | 2 | 7. One immutable description of a pass in place of the flags on the pass object | none by itself | Built |
-| 3 | 6. The frame as a list of passes that declare what they read and write | not measured | Open |
+| 3 | 6. The frame as a list of passes that say what they read and write | barrier calls; no CPU time by itself | Built |
 | 4 | 8. One draw route: the static store holds glass, blended, mirrored and repeated shapes | part of 4.7 ms CPU, by scene | Open |
 | 5 | 3. Draw records kept on the GPU, changes sent by row, culling in a compute pass | 5.4 ms CPU | Open |
 | 6 | 2. Native recording of every pass | 5.2 ms CPU | Open |
@@ -86,20 +86,42 @@ neither shown nor ruled out; the `encode` stage is about 0.15 ms longer.
 ### 7. One description of a pass
 
 `PassState` (`passes/webgpupassstate.py`) holds what a pipeline and the shared bind groups depend on that differs between the passes of a frame.
-`encode` takes one, and hands it to whatever makes a pipeline, a plan or a bind group. The textures and buffers a pass reads (`_reading_*`,
-`_mask_read`, `_shadow_slot`) are still attributes of the pass object; step 6 moves them into the record of the pass.
+`encode` takes one, and hands it to whatever makes a pipeline, a plan or a bind group. The textures a pass reads are a value beside it, `PassReads`, which step 6 added.
 
 - Test: the state is a value (equal states are one key), and pictures of the suite are unchanged.
 - Measure: the hero path before and after; the change is to cost nothing.
 
-### 6. The frame as passes that declare their resources
+### 6. The frame as a list of passes
 
-Each pass is a record: its attachments, what it reads, its `PassState`, and the call that records it. `draw_frame` builds the list, and the
-device works out barriers and the lives of targets from it.
+Three parts:
 
-- Test: for each option set of the suite, the list names the passes that `debug/passlog.py` records today, in an order that satisfies every
-  read; the validation layers stay silent.
-- Measure: barrier calls a frame (137 today) and the GPU time between passes.
+- The Vulkan frame leaves a pass's targets in the layout they were drawn in. The next command of the frame returns them to rest in the barrier
+  call it begins with, so two passes have one call between them.
+- `PassReads` (`passes/webgpupassstate.py`) holds the textures a geometry pass reads. `encode` takes one beside the `PassState`.
+- `FrameList` (`render/framelist.py`) is the frame `draw_frame` opens its passes on. Each `FramePass` has its attachments, its commands, and what
+  it reads and writes. `play()` records the list into the device's frame.
+
+What a pass reads is taken from the bind groups it sets and the attachments it keeps. The first form of this step had each pass declare it. A
+declaration can disagree with the commands and this cannot.
+
+The body of a pass runs where it is written and only the recording is put off, because the draws carry flags (`draw.prepassed`) that change
+between the passes of a frame.
+
+- Test: for five sets of options the list names the passes `debug/passlog.py` records, in the same order; a texture read before it is written is
+  a known history; the validation layer's synchronization checks report nothing (`tests/unit/test_frame_list_options.py`).
+- Open: memory shared between targets. `FrameList.lives()` says which targets are never in use together; every target still has memory of its own.
+- Open: the list says nothing of buffers or of textures reached through a texture table.
+- Open: the catalogue of the guide's diagram (`docbuild/framegraph.py`) names reads and writes by hand.
+
+Barrier calls of one frame of a small scene on llvmpipe, 2026-12-25; the pictures are identical:
+
+| Options | Passes | Before | After |
+|---|---|---|---|
+| Traced shadows, reflections and occlusion | 37 | 87 | 41 |
+| Screen-space reflections, bounce light and occlusion | 35 | 75 | 39 |
+| None of them | 3 | 6 | 4 |
+
+The hero path on the Radeon 8060S (frame interval, CPU of the capture and the replay, GPU time) is still to be measured.
 
 ### 8. One draw route
 

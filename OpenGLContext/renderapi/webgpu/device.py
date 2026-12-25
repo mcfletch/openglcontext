@@ -1180,7 +1180,8 @@ class WebGPUDevice(Device):
                 made.append({'binding': entry.index, 'resource': sampler.wgpu})
             else:
                 raise TypeError('%r is not a binding' % (entry,))
-        return _BindGroupHandle(self.wgpu.create_bind_group(layout=pipeline.layouts[index], entries=made))
+        return _BindGroupHandle(self.wgpu.create_bind_group(layout=pipeline.layouts[index], entries=made),
+                                tuple(entry.texture for entry in entries if isinstance(entry, TextureBinding)))
 
     # -- frames ---------------------------------------------------------------
     def begin_frame(self) -> Frame:
@@ -1328,5 +1329,9 @@ class _SamplerHandle(Sampler):
 class _BindGroupHandle(BindGroup):
     """The wgpu bind group, which the pass hands to ``set_bind_group`` as it is."""
 
-    def __init__(self, group: Any) -> None:
+    def __init__(self, group: Any, shown: tuple[Texture, ...] = ()) -> None:
         self.group = group
+        self._shown = shown
+
+    def textures(self) -> tuple[Texture, ...]:
+        return self._shown
