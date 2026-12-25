@@ -225,3 +225,25 @@ class TestAPictureOnDiskIsReadOnce:
         picture.write_bytes(_png((200, 10, 10), size=16))
         second = _texture_of(gltf.load_gltf(self._external(tmp_path, 'b.gltf')))
         assert first is not second
+
+
+def test_threads_decoding_one_image_at_once_end_with_one_texture(monkeypatch):
+    """Both threads find no texture and decode the image; the texture remembered first is the one both answer."""
+    import threading
+
+    raw = io.BytesIO()
+    Image.new('RGB', (4, 4), (12, 34, 56)).save(raw, 'PNG')
+    both, decode, found = threading.Barrier(2, timeout=30), textures._decode, []
+
+    def together(data):
+        image = decode(data)
+        both.wait()
+        return image
+
+    monkeypatch.setattr(textures, '_decode', together)
+    threads = [threading.Thread(target=lambda: found.append(textures._shared_texture(raw.getvalue(), (None,) * 4))) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(found) == 2 and found[0] is found[1]
