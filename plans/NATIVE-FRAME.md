@@ -46,7 +46,7 @@ above unless it says otherwise.
 | 1 | 1. A mesh is static until its vertices are written | 7.4 ms CPU for 1,000 meshes nobody marked; little on the hero path | Built |
 | 2 | 7. One immutable description of a pass in place of the flags on the pass object | none by itself | Built |
 | 3 | 6. The frame as a list of passes that say what they read and write | barrier calls; no CPU time by itself | Built |
-| 4 | 8. One draw route: the static store holds glass, blended, mirrored and repeated shapes | part of 4.7 ms CPU, by scene | Open |
+| 4 | 8. One draw route: the static store holds glass, blended, mirrored and repeated shapes | part of 4.7 ms CPU, by scene | Blended built |
 | 5 | 3. Draw records kept on the GPU, changes sent by row, culling in a compute pass | 5.4 ms CPU | Open |
 | 6 | 2. Native recording of every pass | 5.2 ms CPU | Open |
 | 7 | 4. The ray scene updated off the main thread | 2.9 ms CPU | Open |
@@ -135,6 +135,18 @@ The interval is not shorter: the main thread sets it, and the calls saved are 74
 0.5 ms of the main thread. The second sitting has the names of the passes looked up once and each bind group held once a frame, which made no
 difference that these runs show. Step 2 takes the replay out of Python.
 
+The same on an RTX 3060 Ti (driver 580.196.07), two runs of each in turn:
+
+| | Before | Joined barriers | List (8a4f128c) |
+|---|---|---|---|
+| Barrier calls a frame | 113, 114 | 62, 63 | 63, 62 |
+| Median interval, ms | 18.5, 18.5 | 18.7, 18.8 | 18.8, 18.5 |
+| CPU of the main thread, ms | 9.3, 9.2 | 9.3, 9.5 | 9.4, 9.2 |
+| GPU, ms | 17.9, 17.8 | 18.0, 18.1 | 18.1, 17.9 |
+
+The GPU sets the interval there and the main thread is idle for half of it. On that card steps 10 to 14 shorten a frame and steps 2 to 5 do not,
+where on the Radeon 8060S it is the other way about.
+
 ### 8. One draw route
 
 The store takes a column for each state that keeps a shape out of it today (`WebGPUPass.storable`): blended, glass, mirror, scatter, fog depths,
@@ -142,6 +154,18 @@ back faces, origin and placements. Blended runs are sorted by a key made in the 
 
 - Test: a scene of each excluded kind is the same picture from the store and from its own draws.
 - Measure: shapes outside the store on the hero path, and the time spent visiting shapes.
+
+Blended shapes under order-independent transparency are in the store, in runs of their own. A run is split at each draw that blends in order. Their
+fragment stage reads the material from the instance's record (`fragment_instanced_weighted`). Blended shapes that are drawn in order stay outside.
+
+On the hero path, Radeon 8060S:
+
+| | Before | Blended in the store |
+|---|---|---|
+| Shapes outside the store a frame | 104 | 33 |
+| `shape_draws`, ms | 5.0 to 5.5 | 3.7 |
+
+Of the 33, 24 are glass and 9 are meshes marked `static=False`, whose vertices the application writes.
 
 ### 3. Draw records on the GPU
 

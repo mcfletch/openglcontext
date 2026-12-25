@@ -352,7 +352,7 @@ Limits:
 * The environment's light on a leaf from behind (the sky through it) is not applied to a hit, whose ambient is that of the environment on
   the side the ray met.
 * Instanced tree meshes of a vegetation layer stand in the ray scene as proxies (:ref:`vegetation-rays`); clumps, billboards and terrain do not.
-* Blended surfaces are not in the ray scene and so cast no traced shadow.
+* A blended surface casts the whole shadow of an opaque one, traced or from a shadow map. Reflections, occlusion and bounce light pass it by.
 
 .. _vulkan-joined-rays:
 
@@ -1781,7 +1781,7 @@ on, at a few microseconds of Python for each shape. A mesh with morph targets or
 ``False`` for one the application will write soon, which is then never put in the pool. Writing into ``mesh.positions`` directly is not seen; call
 ``set_vertices``.
 
-Opaque static meshes are kept as columns (``passes/webgpustore.py``)
+Opaque static meshes, and those blended in any order, are kept as columns (``passes/webgpustore.py``)
 and drawn as multi-draws: one call for each page of the shared mesh pool, set of
 samplers and winding, whose matrices, instance records and indirect records are made
 over the whole column at once, in the native loop of ``native/render_core`` where it is
@@ -1800,13 +1800,18 @@ graphics API's pass chooses the levels of its level-of-detail nodes in it too
 (``native/render_core/src/lod.rs``, ``passes/levelchoice.py``): 400 nodes take 10 microseconds where
 NumPy takes 130.
 
+With order-independent transparency on (:ref:`webgpu-oit`) the store holds blended static meshes as well, in runs of their own that the
+weighted pass draws. A draw that blends in order (text, particles, a volume, a shape with a ``BlendMode``) splits a run into the shapes behind it and the
+shapes before it, by the depth of each shape's origin (``WebGPUPass.stored_through``). With the option off, a blended shape is drawn by itself, farthest
+first. Switching the option lets the blended shapes of the store go, or has them asked for again; until the store takes them each is drawn by itself.
+
 The runs of the store are rows too (``RenderPassEncoder.draw_run_rows``, ``record_run_rows``): a row of five integers names the run's ``RunPlan`` by its
 place in the pass's table of plans, the list of shared groups it reads, its mapping offset, and the byte offset and number of its records in the frame's
 indirect buffer, and one call records the runs of a pass between draws of another kind, binding the shared groups again where the list changes. A
 plan is registered under a number with ``register_plan``, as a mesh plan is, with its vertex buffers (vertices, extras and the joints and weights of a
 skinned run, in the slots they take). A device with no ``record_run_rows``, and a device whose audit is on, record each list of rows with ``draw_runs``.
 
-The draws that are not runs of the store, a skinned figure's, a shape that blends, a car's shapes, and those of the shadow maps, are recorded
+The draws that are not runs of the store, a skinned figure's, a shape that blends in order, a car's shapes, and those of the shadow maps, are recorded
 together too (``RenderPassEncoder.draw_mesh_rows``, ``record_mesh_rows`` in ``native/render_core/src/record.rs``): what a
 draw binds that does not change from frame to frame (its pipeline, its group at index 1, its vertex and index buffers) is a
 ``MeshPlan``, made once for the draw's static and the state of the pass and kept with the bind groups, so a frame

@@ -1,7 +1,7 @@
 """Static shapes of the device pass held as columns, a view's draws of them made over the whole column at once.
 
 A shape whose triangles are on a shared page (:mod:`~OpenGLContext.passes.webgpumeshpool`) and whose draw is the same
-in every view but for where it is seen from -- opaque, unposed, with no state of its own -- is held by a
+in every view but for where it is seen from -- opaque or blended in any order, with no state of its own -- is held by a
 :class:`StaticStore`: its place in the world, the material half of its object block and its range on the page.
 :meth:`StaticStore.runs` then makes the matrices, the instance records and the indirect records of every such shape of
 a view with NumPy, one run for each page, set of maps and winding, so nothing is made for each shape in Python.  It
@@ -489,10 +489,11 @@ class StaticStore:
         key = (self.generation, float(threshold), None if live is None else (len(live), token))
         held = self._emitters.get(max_parts)
         if held is None or held[0] != key:
-            entries = self.entries() if live is None else live
+            # A surface that is seen through gives no light, whether the store holds it or not.
+            entries = [entry for entry in (self.entries() if live is None else live) if not entry.static.blended]
             still = self._emitters_of([entry for entry in entries if not entry.dynamic], threshold, max_parts)
             # An entry starts or stops being one that moved lately with a new generation, so which they are is found once for the key.
-            movers = self.dynamic_entries() if live is None else [entry for entry in live if entry.dynamic]
+            movers = [entry for entry in entries if entry.dynamic]
             held = self._emitters[max_parts] = [key, still, movers, None, None]
         if held[3] != self.placed:
             held[3], held[4] = self.placed, self._emitters_of(held[2], threshold, max_parts)
@@ -529,6 +530,12 @@ class StaticStore:
             del self._groups[(self._keys[group], self._moving_runs[group])]
             self._keys[group] = None
             self._spare.append(group)
+
+    def origin_depths(self, slots: np.ndarray, view: np.ndarray) -> np.ndarray:
+        """The eye-space z of the origin of each of the columns ``slots`` through the row-vector ``view``, which blended draws are ordered by."""
+        eye = np.asarray(view, dtype=np.float64)
+        found: np.ndarray = self._worlds[slots][:, 3, :] @ eye[:, 2]
+        return found
 
     def runs(self, entries: Sequence[Entry], view: np.ndarray, flipped: bool,
              planes: Optional[np.ndarray] = None, slots: Optional[np.ndarray] = None) -> list[tuple[Run, bool]]:
