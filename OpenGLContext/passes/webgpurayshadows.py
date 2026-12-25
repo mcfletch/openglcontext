@@ -254,7 +254,7 @@ class SampledShadows:
         self._device = device
         self._sample = ComputeScreenPass(device, 'rt_shadow_sampled', 'sample_compute', 2, (DEPTH,), _SAMPLE_BYTES, further=_SAMPLE_GROUP)
         # a pass writes its block once a frame, so each step of the filter is a pass of its own
-        self._filters = [ScreenPass(device, 'rt_shadow_filter', 'filter_fragment', (TextureFormat.RGBA16_FLOAT,), (DEPTH, COLOUR, COLOUR),
+        self._filters = [ScreenPass(device, 'rt_shadow_filter', 'filter_fragment', (TextureFormat.RGBA16_FLOAT,), (COLOUR, COLOUR),
                                     _FILTER_BYTES) for _ in FILTER_STEPS]
         self._frame = device.create_buffer(BufferUsage.UNIFORM, webgpuscene.FRAME_BYTES)
         self._select = LightSelect(device)
@@ -303,7 +303,7 @@ class SampledShadows:
         source, target = first, second
         for each, step in zip(self._filters, FILTER_STEPS, strict=True):
             block = inverse + texel + np.array([step, 0.0, 0.0, 0.0], np.float32).tobytes()
-            each.run(frame, (target,), block, (depth, source, normals))
+            each.run(frame, (target,), block, (source, normals))
             source, target = target, source
         self._result = source
         return source

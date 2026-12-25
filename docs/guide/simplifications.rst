@@ -170,10 +170,12 @@ would. Only the store's runs know they have no cutout (``Draw.cutout``). A draw 
 6. The four filter passes of the sampled shadows
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``rt_shadow_filter`` runs at steps 1, 2, 4 and 8 as four render passes at half size (``FILTER_STEPS``). Each pass is recorded (45 microseconds) and reads the
-depth, the source and the normals of its neighbourhood again. One compute dispatch with shared memory would read each texel once and write the result once:
-the filter's 0.35 ms (the plan) is the bound, and 0.14 ms of CPU the certain part. The change is exact only if the shared tile reaches the 15 pixels
-the four steps reach, which needs a halo of 15 texels and so a tile that is mostly halo; a separate pass for the last step or two keeps the tile small.
+``rt_shadow_filter`` runs at steps 1, 2, 4 and 8 as four render passes at half size (``FILTER_STEPS``). Each step read the depth of its nine taps and took each
+through the inverse projection, though the shares carry the eye distance in alpha. Made: a tap's place comes from that distance, which takes a step from 0.065 to 0.034 ms,
+0.13 ms for the four on the showcase hero path. The place is as near as a half float holds the distance, 0.05% of it, where the weight falls off over 1%.
+
+One compute dispatch for two steps, with the pixels its taps reach read once into shared memory, takes 0.148 ms against 0.13 for two render passes on a Radeon 8060S:
+a group of 16 by 8 pixels takes the first step for the 20 by 12 the second reads, 1.9 times its own. The filter stays four passes.
 
 7. Fog cells read the surface depth sixteen times
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

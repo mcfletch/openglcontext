@@ -33,7 +33,7 @@
 <g><title>Sampled shadows: reads depth, ray scene, light choices; writes shadow terms</title><rect class="box" x="432" y="274" width="126" height="40" rx="4"/>
 <text class="t" x="438" y="291">Sampled shadows</text>
 <text class="s" x="438" y="305">half render size</text></g>
-<g><title>Shadow filter: reads depth, shadow terms; writes shadow terms</title><rect class="box" x="568" y="274" width="126" height="40" rx="4"/>
+<g><title>Shadow filter: reads shadow terms; writes shadow terms</title><rect class="box" x="568" y="274" width="126" height="40" rx="4"/>
 <text class="t" x="574" y="291">Shadow filter x4</text>
 <text class="s" x="574" y="305">half render size</text></g>
 <g><title>Sky: reads environment; writes lit colour</title><rect class="box" x="160" y="342" width="126" height="40" rx="4"/>

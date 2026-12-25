@@ -74,7 +74,7 @@ CATALOGUE: tuple[Entry, ...] = (
     _e('light-select', 'Light select', 'shadows', 'guide/lighting', ['webgpulightselect.run'], ['depth', 'light lists'], ['light choices']),
     _e('sampled-shadows', 'Sampled shadows', 'shadows', 'guide/lighting', ['rt_shadow_sampled:sample_compute'], ['depth', 'ray scene', 'light choices'],
        ['shadow terms']),
-    _e('shadow-filter', 'Shadow filter', 'shadows', 'guide/lighting', ['rt_shadow_filter:filter_fragment'], ['depth', 'shadow terms'], ['shadow terms']),
+    _e('shadow-filter', 'Shadow filter', 'shadows', 'guide/lighting', ['rt_shadow_filter:filter_fragment'], ['shadow terms'], ['shadow terms']),
     _e('sky', 'Sky', 'colour', 'guide/post', ['pbr_lit:panorama_fragment'], ['environment'], ['lit colour']),
     _e('lit', 'Lit pass', 'colour', 'guide/geometry', ['webgpupass.encode_lit_gbuffer', 'webgpupass.encode_step:opening'], ['depth', 'shadow terms', 'light lists', 'ray scene', 'environment'],
        ['lit colour', 'gbuffer']),

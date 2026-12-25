@@ -5,17 +5,15 @@
 // a pixel of another surface, and the sky, count for nothing.
 // Four steps of 1, 2, 4 and 8 pixels reach 15 of them about a pixel, 30 of the frame's.
 //
-// Pixels are counted from the bottom as _gbuffer_view.slang says.
+// A pixel's place comes from the distance the shares carry in alpha, so a step reads no depth.  Pixels of the frame are counted from the bottom.
 //
 // spirv only
 
-[[vk::binding(0, 1)]] DepthTexture2D scene_depth;
-[[vk::binding(1, 1)]] Texture2D<float4> visibility;
-[[vk::binding(2, 1)]] Texture2D<float4> normals;
+// The shares in rgb, and in alpha the surface's distance from the eye along the view axis.
+[[vk::binding(0, 1)]] Texture2D<float4> visibility;
+[[vk::binding(1, 1)]] Texture2D<float4> normals;
 
-#define OGLC_NO_G_NORMAL
 #include "_fullscreen.slang"
-#include "_gbuffer_view.slang"
 
 struct FilterView {
     float4x4 inverse_projection;   // eye from clip, for the projection the frame is drawn with
@@ -24,6 +22,15 @@ struct FilterView {
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<FilterView> filter_block;
+
+// The eye-space place of the surface at `pixel` of the frame, `distance` along the view axis from the eye.  The rays of a perspective
+// projection, whose clip w is a multiple of the distance, spread with it, and those of an orthographic one do not.
+float3 place(int2 pixel, float distance) {
+    float4x4 inverse = filter_block.inverse_projection;
+    float2 clip = (float2(pixel) + 0.5) * filter_block.sizes.xy * 2.0 - 1.0;
+    float2 across = clip * float2(inverse[0][0], inverse[1][1]) + float2(inverse[0][3], inverse[1][3]);
+    return float3(inverse[3][2] != 0.0 ? across * distance : across, -distance);
+}
 
 [shader("fragment")]
 float4 filter_fragment(Screen input) : SV_Target {
@@ -37,7 +44,7 @@ float4 filter_fragment(Screen input) : SV_Target {
     float4 own_normal = normals.Load(int3(top, 0));
     float3 n = own_normal.xyz;
     int2 own_pixel = int2(top.x, size.y - 1 - top.y) * 2;
-    float3 p = view_position(filter_block.inverse_projection, (float2(own_pixel) + 0.5) * filter_block.sizes.xy, depth_at(own_pixel));
+    float3 p = place(own_pixel, own.a);
     int step = int(filter_block.params.x);
     float3 sum = float3(0.0);
     float total = 0.0;
@@ -47,7 +54,7 @@ float4 filter_fragment(Screen input) : SV_Target {
             float4 other = visibility.Load(int3(at, 0));
             if (other.a <= 0.0) continue;
             int2 other_pixel = int2(at.x, size.y - 1 - at.y) * 2;
-            float3 there = view_position(filter_block.inverse_projection, (float2(other_pixel) + 0.5) * filter_block.sizes.xy, depth_at(other_pixel));
+            float3 there = place(other_pixel, other.a);
             float off_plane = abs(dot(there - p, n));
             float kernel = float((2 - abs(dx)) * (2 - abs(dy)));
             float4 other_normal = normals.Load(int3(at, 0));

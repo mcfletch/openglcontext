@@ -34,7 +34,7 @@
      - :doc:`Lighting and shadows </guide/lighting>`
    * - Shadow filter (4)
      - half render size
-     - depth, shadow terms
+     - shadow terms
      - shadow terms
      - :doc:`Lighting and shadows </guide/lighting>`
    * - Sky

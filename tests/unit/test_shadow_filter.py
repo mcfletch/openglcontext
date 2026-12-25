@@ -1,72 +1,71 @@
-"""The 3x3 shadow filter of a hard shadow is written as constant loops, and the frame is the one the variable loop draws."""
+"""The filter of the sampled lights' shadows (``rt_shadow_filter.slang``) against the same weights in NumPy, on the picture of the guide's example."""
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import pbrpass
-from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_lazy_shadows import _scene
+pytest.importorskip('OpenGL.vk')
 
-UNROLLED = '#define PCF_UNROLL_3X3 1'
+from OpenGLContext.passes import webgpurayshadows, webgpuscene  # noqa: E402 after the skip
+from OpenGLContext.passes.webgpuscreenpass import COLOUR, ScreenPass  # noqa: E402 after the skip
+from OpenGLContext.render.device import TextureFormat, TextureUsage  # noqa: E402 after the skip
+from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
+from tests.unit.test_guide_lighting import load  # noqa: E402 after the skip
 
-
-def _frame(monkeypatch, unrolled, lights):
-    real = pbrpass.load_fragment_source
-
-    def edited(filename, *args, **kwargs):
-        text = real(filename, *args, **kwargs)
-        if filename != 'pbr.frag':
-            return text
-        assert text.count(UNROLLED) == 1
-        return text if unrolled else text.replace(UNROLLED, '#define PCF_UNROLL_3X3 0')
-    monkeypatch.setattr(pbrpass, 'load_fragment_source', edited)
-    with scene_context(_scene(lights), size=(160, 120), shaderFeatures='all') as context:
-        for _ in range(3):
-            context.OnDraw(force=1)
-        return drawn_image(context).astype(int)
+#: Row-vector projections with an off-centre view, as a jittered frame has: a perspective one and an orthographic one, near 0.5 and far 50.
+PERSPECTIVE = np.array([[1.4, 0.0, 0.0, 0.0], [0.0, 1.8, 0.0, 0.0], [0.03, -0.02, -1.0202, -1.0], [0.0, 0.0, -1.0101, 0.0]])
+ORTHOGRAPHIC = np.array([[0.4, 0.0, 0.0, 0.0], [0.0, 0.5, 0.0, 0.0], [0.0, 0.0, -0.0404, 0.0], [0.03, -0.02, -1.0202, 1.0]])
 
 
-@pytest.mark.parametrize('lights', ['sun and spot', 'point', 'all'])
-def test_the_frame_is_the_one_the_variable_loop_draws(monkeypatch, lights):
-    unrolled = _frame(monkeypatch, True, lights)
-    looped = _frame(monkeypatch, False, lights)
-    assert np.array_equal(unrolled, looped), 'the frames differ by up to %d' % np.abs(unrolled - looped).max()
+@pytest.fixture(scope='module')
+def device():
+    from OpenGLContext.backends.vulkan.device import VulkanDevice
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    made = VulkanDevice.create(prefer='software', validation=True)
+    yield made
+    made.close()
 
 
-SLOT_LOOP = '#define SHADOW_SLOT_LOOP 1'
+def places(projection, distance):
+    """The eye-space place of each pixel, ``distance`` from the eye, of a picture whose first row is the top, each a 2 by 2 block of the frame."""
+    size = distance.shape[0]
+    rows, columns = np.mgrid[0:size, 0:size]
+    x = (columns * 2 + 0.5) / size - 1.0
+    y = ((size - 1 - rows) * 2 + 0.5) / size - 1.0
+    clip_w = distance if projection[2, 3] else np.ones_like(distance)
+    across = [(clip * clip_w - (projection[3, axis] - distance * projection[2, axis])) / projection[axis, axis] for axis, clip in enumerate((x, y))]
+    return np.stack([*across, -distance], axis=-1)
 
 
-def _slot_frame(monkeypatch, looped, lights, order):
-    real = pbrpass.load_fragment_source
+@pytest.mark.parametrize('projection', [PERSPECTIVE, ORTHOGRAPHIC], ids=['perspective', 'orthographic'])
+@pytest.mark.parametrize('step', webgpurayshadows.FILTER_STEPS)
+def test_a_step_is_the_weighted_mean_the_guide_gives(device, projection, step):
+    example = load('lighting_filter')
+    picture = example.make_picture()
+    distance = -picture.position[..., 2]
+    # Places that lie as the projection has them, so that the weight of the distance from a pixel's plane follows its form.
+    picture.position = places(projection, distance)
+    # Noise on the tilted wall too, where a tap up or down lies off the pixel's plane by an amount that depends on the projection.
+    picture.share = np.random.default_rng(3).random(distance.shape)
+    picture.spread[:] = 0.5
+    expected = example.atrous_step(picture, picture.share, step)
+    size = distance.shape[0]
 
-    def edited(filename, *args, **kwargs):
-        text = real(filename, *args, **kwargs)
-        if filename != 'pbr.frag':
-            return text
-        assert text.count(SLOT_LOOP) == 1
-        return text if looped else text.replace(SLOT_LOOP, '#define SHADOW_SLOT_LOOP 0')
-    monkeypatch.setattr(pbrpass, 'load_fragment_source', edited)
-    # The slots written out are four; a program of more reads them in the loop.
-    monkeypatch.setattr(pbrpass, 'resolve_shadow_config', lambda: (4, True))
-    with scene_context(_scene(lights), size=(160, 120), shaderFeatures='all', shadowReads=order) as context:
-        for _ in range(3):
-            context.OnDraw(force=1)
-        return drawn_image(context).astype(int)
+    def texture(values):
+        made = device.create_texture(size, size, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+        made.write(values.astype(np.float16))
+        return made
 
-
-@pytest.mark.parametrize('order', ['lazy', 'eager'])
-@pytest.mark.parametrize('lights', ['sun and spot', 'point', 'all'])
-def test_the_slots_read_in_a_loop_draw_the_frame_the_written_out_slots_draw(monkeypatch, lights, order):
-    looped = _slot_frame(monkeypatch, True, lights, order)
-    unrolled = _slot_frame(monkeypatch, False, lights, order)
-    assert np.array_equal(looped, unrolled), 'the frames differ by up to %d' % np.abs(looped - unrolled).max()
-
-
-def test_the_shader_holds_the_unrolled_kernel_by_default():
-    from OpenGLContext.passes.shadersource import load_fragment_source
-    text = load_fragment_source('pbr.frag', 4, True)
-    assert UNROLLED in text
-    assert text.count('if (r == 1)') == 1
-
-
-if __name__ == '__main__':
-    raise SystemExit(pytest.main([__file__, '-v']))
+    shares = texture(np.dstack([picture.share] * 3 + [distance]))
+    normals = texture(np.dstack([picture.normal, picture.spread]))
+    target = device.create_texture(size, size, TextureFormat.RGBA16_FLOAT, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+    block = (webgpuscene.matrix_bytes(webgpuscene.inverse_of(projection))
+             + np.array([0.5 / size, 0.5 / size, size, size, step, 0.0, 0.0, 0.0], np.float32).tobytes())
+    screen = ScreenPass(device, 'rt_shadow_filter', 'filter_fragment', (TextureFormat.RGBA16_FLOAT,), (COLOUR, COLOUR), len(block))
+    frame = device.begin_frame()
+    screen.run(frame, (target,), block, (shares, normals))
+    device.submit(frame)
+    found = np.asarray(device.read_texture(target))
+    np.testing.assert_allclose(found[..., 0], expected, atol=0.01)
+    np.testing.assert_array_equal(found[..., 3], distance.astype(np.float16))
+    assert not device.messages

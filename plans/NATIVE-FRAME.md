@@ -54,7 +54,7 @@ above unless it says otherwise.
 | any | 9. One copy of the duplicated shader and filter code | none | Open |
 | any | 10. The glass backdrop in one dispatch | 0.45 ms CPU, 0.07 ms GPU | Open |
 | any | 11. The bounce light's three applies in one | 0.1 ms CPU, 0.2 to 0.4 ms GPU | Built |
-| any | 12. The shadow filter's passes joined | 0.14 ms CPU, 0.28 ms GPU | Open |
+| any | 12. The shadow filter's passes joined | 0.14 ms CPU, 0.28 ms GPU | Made cheaper, not joined |
 | any | 13. The fog's depth read once for each column | 0.2 ms GPU | Built |
 | any | 14. Only the probes in use refreshed | 0.4 to 0.9 ms GPU | Built |
 
@@ -247,6 +247,15 @@ the start of the next frame.
 - Test: `tests/unit/test_webgpu_screen_apply.py` and `tests/unit/test_vulkan_ray_gi.py` hold the picture to that of the separate draws.
 - Measured on the showcase hero path, 3840x2160 from half, `--gi`, the two forms in turn every 24 frames of one run: the three applies
   0.27, 0.24 and 0.24 ms become one of 0.43, and the frame's GPU time 23.89 becomes 23.48 ms (means).
+
+### 12. The shadow filter
+
+Joined, two steps a compute dispatch with the texels in shared memory, the filter takes 0.296 ms against 0.26 for four render passes: a group
+filters the first step for 1.9 times the pixels it writes. The four passes stay, and each finds its taps' places from the eye distance in the
+alpha of the shares in place of a depth read and an inverse projection a tap.
+
+- Test: `tests/unit/test_shadow_filter.py` holds each step to the guide's NumPy of the same weights, with a perspective and an orthographic view.
+- Measured on the showcase hero path, medians: a step 0.060 and 0.063 ms becomes 0.030, so 0.13 ms for the four.
 
 ### 13. The fog's depth read once for each column
 
