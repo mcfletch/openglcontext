@@ -381,7 +381,9 @@ float4 trace_at(float2 clip, bool traced) {
     if (!traced) return float4(0.0);
     uint2 traced_pixel = uint2(clip);
     float2 at = float2(clip.x, float(half_height) - clip.y);
-    float2 spread = float2(gradient_noise(at), gradient_noise(at.yx * 1.7 + 11.0));
+    // The pixel's offset in the unit square, with no pattern from pixel to pixel: what error its rays leave is grain.  An offset that repeats
+    // as a lattice leaves an error that does, which the filter's neighbourhoods turn into stripes across a wide picture.
+    float2 spread = hash_square(uint2(clip), 0u, 0u);
     int rays = max(int(gi_view.params.x + 0.5), 1);
     int reference = max(int(gi_view.dims.w + 0.5), 0);
     Gathered gathered = start_gathering();

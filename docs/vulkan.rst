@@ -1328,7 +1328,8 @@ The rays, those of the irradiance cache and the shadow rays of what they hit mee
      - 1
      - Rays a traced pixel sends each frame it is traced, from 1 to 16. A traced pixel stands for 2 x 2 pixels of the frame, and
        half of them are traced each frame, so the default is a ray for an eighth of the frame's pixels. Each ray takes the next
-       direction of a pixel's low-discrepancy sequence, which comes round after 1,024 frames.
+       direction of a pixel's low-discrepancy sequence, which comes round after 1,024 frames. Each pixel's sequence is
+       offset by a hash of its place, so what error the rays leave is grain.
    * - ``rayTracedGICell`` (``OPENGLCONTEXT_RAY_GI_CELL``)
      - 1
      - The side of a cell of the irradiance cache in metres, from 0.25 to 16. The cache is 32 x 16 x 32 cells about the camera.
