@@ -20,7 +20,6 @@ from vrml.vrml97 import nodetypes
 
 from OpenGLContext import nativecore
 from OpenGLContext.passes import webgpuemitters, webgpuscene
-from OpenGLContext.passes.pathmatrices import path_matrices
 from OpenGLContext.scenegraph.skinstate import SKIN_STATE
 
 __all__ = ['NATIVE', 'POSED_REACH', 'REST_FRAMES', 'Entry', 'Figures', 'Place', 'Run', 'StaticStore', 'frustum_planes']
@@ -486,9 +485,8 @@ class StaticStore:
         """
         self._now = frame
         if matrices is None:
-            pathed = [(place, path) for place in places if (path := place.path()) is not None]
-            asked = zip(pathed, path_matrices([path for _place, path in pathed]), strict=True)
-            moved = [(place, matrix) for (place, _path), matrix in asked if matrix is not place.matrix]
+            asked = [(place, None if (path := place.path()) is None else path.transformMatrix()) for place in places]
+            moved = [(place, matrix) for place, matrix in asked if matrix is not None and matrix is not place.matrix]
         else:
             moved = list(zip(places, matrices, strict=True))
         if not moved:
