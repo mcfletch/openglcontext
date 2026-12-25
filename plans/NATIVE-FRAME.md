@@ -72,6 +72,17 @@ pass holds for the mesh's shapes, and goes into copies of the arrays, since mesh
 - Open: the GL pass pools by `static` alone. Its pooled arrays need a route back to buffers of their own before it can use `is_static`.
 - Open: geometry that is not a `PBRMesh` (a `Box`, an `IndexedFaceSet`) is not pooled. That is part of step 8.
 
+Measured 2026-12-25 on the Radeon 8060S, 72b56c23 against fb73a17a (steps 1 and 7 together), two runs of each in turn:
+
+| Scene | Before | After |
+|---|---|---|
+| 1,000 meshes nobody marked, 1080p, median CPU of a draw | 8.53, 8.43 ms | 0.58, 0.57 ms |
+| Hero path, 4K from 1080p, median frame interval | 23.7, 24.3 ms | 24.4, 24.4 ms |
+| Hero path, mean of the `encode` stage | 2.41, 2.57 ms | 2.67, 2.61 ms |
+
+The hero path's interval is not shorter. The two runs before are 0.5 ms apart, so a cost of a few tenths of a millisecond from step 7 is
+neither shown nor ruled out; the `encode` stage is about 0.15 ms longer.
+
 ### 7. One description of a pass
 
 `PassState` (`passes/webgpupassstate.py`) holds what a pipeline and the shared bind groups depend on that differs between the passes of a frame.
