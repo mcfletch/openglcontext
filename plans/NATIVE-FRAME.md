@@ -47,10 +47,10 @@ above unless it says otherwise.
 | 2 | 7. One immutable description of a pass in place of the flags on the pass object | none by itself | Built |
 | 3 | 6. The frame as a list of passes that say what they read and write | barrier calls; no CPU time by itself | Built |
 | 4 | 8. One draw route: the static store holds glass, blended, mirrored and repeated shapes | part of 4.7 ms CPU, by scene | Built for the kinds the scenes have |
-| 5 | 3. Draw records kept on the GPU, changes sent by row, culling in a compute pass | 5.4 ms CPU | Moves by place built |
+| 5 | 3. Draw records kept on the GPU, changes sent by row, culling in a compute pass | 5.4 ms CPU | Moves by place built; the rest is 0.8 ms at most |
 | 6 | 2. Native recording of every pass | 5.2 ms CPU | Built |
-| 7 | 4. The ray scene updated off the main thread | 2.9 ms CPU | Open |
-| 8 | 5. Scene updates off the main thread | 2.3 ms CPU | Open |
+| 7 | 4. The ray scene updated off the main thread | 2.9 ms CPU | Measured: with step 5, 1.5 ms at most until more is native; not built |
+| 8 | 5. Scene updates off the main thread | 2.3 ms CPU | Measured: with step 4, 1.5 ms at most until more is native; not built |
 | any | 9. One copy of the duplicated shader and filter code | none | Built |
 | any | 10. The glass backdrop in one dispatch | 0.45 ms CPU, 0.07 ms GPU | Built, as blits |
 | any | 11. The bounce light's three applies in one | 0.1 ms CPU, 0.2 to 0.4 ms GPU | Built |
@@ -223,19 +223,45 @@ of runs, and most of the rest the eight passes that draw rows.
 
 ### 4. The ray scene off the main thread
 
-The gather of moved placements and the instance rows are made by native code from the store's rows, on a thread beside the frame plan.
+The design was to gather the moved placements and make the instance rows in native code, from the store's rows, on a thread beside the frame plan.
 
-- Test: the rows are those the Python gather makes; a moved shape's shadow is where the shape is.
-- Measure: the ray scene's step, and the frame's delay between a move and its shadow.
+Measured, not built. On the hero path (Radeon 8060S, 2026-12-25) the step takes 2.2 ms of the main thread, median 1.5, spread over about 50 Python
+functions with none above a few tenths. In the bridge scene it takes 3.9 ms of 26.9. A thread that runs this Python takes the interpreter lock from
+the main thread and saves nothing. The parts that are arithmetic over arrays, and so could be native, come to about 1 ms.
+
+- What would make it worth building: native code that keeps the placements themselves (which shapes the rays meet, their structures and records), so
+  that Python names only what changed. That is a second static store, for the rays.
+- Test, if it is built: the rows are those the Python gather makes; a moved shape's shadow is where the shape is.
 
 ### 5. Scene updates off the main thread
 
-Scene code runs while the native loop records the frame before. It changes the scenegraph, and the changes reach the native copy in one batch at
-the start of the next frame.
+The design was to run scene code while the native loop records the frame before, its changes reaching the native copy in one batch at the start of
+the next frame.
 
-- Test: a frame shows the whole of one update and no part of the next.
+Measured, not built. Scene code is Python, so it can overlap only what runs with the interpreter lock released. In a hero frame that is about 1.0 ms:
+0.4 recording the tape, 0.25 recording the rows of runs, 0.35 making the records of the shapes. The submit adds at most 0.5. So steps 4 and 5 together
+gain 1.5 ms at most of a 23.8 ms interval until more of the frame is native. The garden is limited by its GPU and gains nothing.
+
+Two costs of a moved node were taken down instead:
+
+- `physics.poses.write_rotations` writes a frame's rotations from one array, and the wind uses it.
+- A signal is kept once and told to the stamps of `passes/webgpuwatch.py` when one is read. It was compared with each stamp as it was sent.
+
+| Garden, canopy, two runs of each in turn | Before | After |
+|---|---|---|
+| `WindSway.update`, ms | 3.00, 2.94 | 2.17, 2.06 |
+| Main thread, ms | 22.38, 21.45 | 20.81, 20.75 |
+| Frame interval, ms (GPU limited) | 31.50, 31.17 | 31.35, 31.30 |
+
+The hero path is the same (23.9, 24.1 before; 24.5, 23.4 after).
+
+Tried and not kept: the matrices of a frame's moved paths worked out together in NumPy, a depth at a time, into the paths' own cache. It takes 45% less
+time for 600 paths under one parent. In the scenes it was 2.45 to 2.29 ms for the garden's 139 paths and 0.71 to 1.15 ms for the hero path's 99,
+where most moved paths are under a moved parent and do not turn themselves.
+
+- Test, if the overlap is built: a frame shows the whole of one update and no part of the next.
 - Measure: the frame interval, and the frames between an input and its picture.
-- Decision to make: nodes that record from Python (terrain, text, vegetation, the overlay) take the interpreter lock while they do. Either they
+- Decision to make then: nodes that record from Python (terrain, text, vegetation, the overlay) take the interpreter lock while they do. Either they
   hand the loop records too, or they are recorded before the scene code runs.
 
 ### 9. One copy of the duplicated shader code
