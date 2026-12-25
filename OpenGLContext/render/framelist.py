@@ -21,8 +21,9 @@ import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from types import TracebackType
+from types import CodeType, TracebackType
 from typing import Any, Optional
+from weakref import WeakKeyDictionary
 
 import numpy as np
 
@@ -42,16 +43,23 @@ Command = tuple[str, tuple[Any, ...], dict[str, Any]]
 Shared = Sequence[tuple[int, BindGroup, Sequence[int]]]
 
 
+#: The name of each function that has opened a pass, by its code.
+_NAMES: 'WeakKeyDictionary[CodeType, str]' = WeakKeyDictionary()
+
+
 def caller(depth: int) -> str:
     """The module and function ``depth`` frames up (``webgpuscreenpass.run``), past the helpers that only open a pass."""
     frame = sys._getframe(depth)
     while frame.f_back is not None and frame.f_code.co_name in OPENERS:
         frame = frame.f_back
     code = frame.f_code
-    return '%s.%s' % (os.path.basename(code.co_filename)[:-3], code.co_name)
+    name = _NAMES.get(code)
+    if name is None:
+        name = _NAMES[code] = '%s.%s' % (os.path.basename(code.co_filename)[:-3], code.co_name)
+    return name
 
 
-@dataclass(eq=False)
+@dataclass(eq=False, slots=True)
 class FramePass:
     """One render or compute pass of a frame."""
 
@@ -125,7 +133,10 @@ class FramePass:
         opened = frame.render_pass if self.kind == 'render' else frame.compute_pass
         with opened(*self.given, **self.named) as encoder:
             for name, given, named in self.commands:
-                getattr(encoder, name)(*given, **named)
+                if named:
+                    getattr(encoder, name)(*given, **named)
+                else:
+                    getattr(encoder, name)(*given)
 
 
 #: The commands given lists of bind groups.
@@ -303,6 +314,7 @@ class FrameList(Frame):
         self.frame = frame
         self.steps: list[FramePass | _Call] = []
         self._played = False
+        self._held: set[BindGroup] = set()
 
     @property
     def passes(self) -> list[FramePass]:
@@ -362,7 +374,10 @@ class FrameList(Frame):
     # -- the frame's own interface -----------------------------------------------------------
 
     def hold(self, group: BindGroup) -> None:
-        self.frame.hold(group)
+        """Hold ``group`` in the device's frame, once however often the list names it; recording a command holds it again."""
+        if group not in self._held:
+            self._held.add(group)
+            self.frame.hold(group)
 
     def abandon(self) -> None:
         self.frame.abandon()
@@ -372,12 +387,12 @@ class FrameList(Frame):
         if given:
             raise TypeError('what a pass is besides its colour and its depth is given by name')
         listed = FramePass('render', caller(2), (color, depth), named)
-        return _Open(self, listed, RenderCapture(listed.commands, self.frame.hold))
+        return _Open(self, listed, RenderCapture(listed.commands, self.hold))
 
     def compute_pass(self, writes: Sequence[Texture] = ()) -> AbstractContextManager[ComputePassEncoder]:
         self._open()
         listed = FramePass('compute', caller(2), (), {'writes': writes})
-        return _Open(self, listed, ComputeCapture(listed.commands, self.frame.hold))
+        return _Open(self, listed, ComputeCapture(listed.commands, self.hold))
 
     def _call(self, name: str, *given: Any, **named: Any) -> _Call:
         self._open()

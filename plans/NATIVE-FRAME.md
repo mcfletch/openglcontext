@@ -121,7 +121,19 @@ Barrier calls of one frame of a small scene on llvmpipe, 2026-12-25; the picture
 | Screen-space reflections, bounce light and occlusion | 35 | 75 | 39 |
 | None of them | 3 | 6 | 4 |
 
-The hero path on the Radeon 8060S (frame interval, CPU of the capture and the replay, GPU time) is still to be measured.
+Hero path on the Radeon 8060S, 4K from 1080p, ladder held, 2026-12-25. Each figure is a run; versions are measured in turn, in two sittings:
+
+| | Before (b06393da) | Joined barriers (9c6b3f6c) | List |
+|---|---|---|---|
+| Barrier calls a frame | 156 | 82 | 82 |
+| Median interval, ms, first sitting | 23.8, 23.9 | 23.9, 24.2 | 24.5, 24.5 |
+| Median interval, ms, second sitting | | 24.1, 24.4, 24.3 | 24.7, 24.5, 24.4 |
+| Mean interval, ms, second sitting | | 24.5, 24.6, 24.3 | 24.6, 24.6, 24.5 |
+| GPU, ms | 15.7, 15.7 | 15.8, 15.4, 15.6, 15.5, 15.5 | 15.5, 15.5, 15.6, 15.4, 15.6 |
+
+The interval is not shorter: the main thread sets it, and the calls saved are 74 short ones. Keeping the commands and recording them after costs 0.1 to
+0.5 ms of the main thread. The second sitting has the names of the passes looked up once and each bind group held once a frame, which made no
+difference that these runs show. Step 2 takes the replay out of Python.
 
 ### 8. One draw route
 

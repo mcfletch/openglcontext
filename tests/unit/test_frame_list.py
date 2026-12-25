@@ -271,3 +271,22 @@ def test_a_group_answers_the_textures_it_shows(api):
     drawn = {each for one in frame.passes for each in one.writes()}
     assert len(drawn) >= 2 and any(drawn & set(each.reads()) for each in frame.passes[1:])
     assert dataclasses.is_dataclass(frame.passes[0])
+
+
+def test_a_group_is_held_once_however_many_passes_bind_it():
+    class Held(Frame):
+        def __init__(self):
+            self.groups = []
+
+        def hold(self, group):
+            self.groups.append(group)
+
+    Held.__abstractmethods__ = frozenset()
+    device, group, other = Held(), BindGroup(), BindGroup()
+    frame = FrameList(device)
+    for _ in range(3):
+        with frame.render_pass(Texture('colour')) as encoder:
+            encoder.set_bind_group(0, group)
+        with frame.compute_pass() as encoder:
+            encoder.set_bind_group(0, other)
+    assert device.groups == [group, other]
