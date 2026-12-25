@@ -1099,6 +1099,11 @@ class _Static:
         """Whether the static is made of something that can arrive or change with no field being set: a picture a texture node has not yet, a mesh that deforms, a source read each frame."""
         return self.deformed is not None or bool(self.sources) or any(image is None for _node, image in self.pictures)
 
+    @property
+    def through(self) -> bool:
+        """Whether the surface is seen through, blended or glass: rays that are not shadows pass it by, and it gives no light."""
+        return self.blended or self.glass
+
     def current(self) -> bool:
         """Whether every texture is the picture it was made with, and a deforming mesh is as deformed as it was."""
         if self.deformed is not None and self.deformed[0].deform_version != self.deformed[1]:
@@ -1270,7 +1275,7 @@ def _ray_parts(stored: Sequence[webgpustore.Entry], proxies: Sequence[Any], stan
         if key is others:
             return itertools.chain((item for found in proxies for item in found.items()), _proxy_placements(stand_ins, materials))
         entry = cast(tuple, key)[0]
-        if entry.static.blended:
+        if entry.static.through:
             return ()
         if entry.seen is None:
             entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
@@ -1295,7 +1300,7 @@ def _caster_material(draw: _Draw) -> Optional[webgpurays.HitMaterial]:
 def _stored_caster(entry: webgpustore.Entry, threshold: float = 0.0) -> tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial], bool]:
     """``(mesh, world, material, glows)`` of a shape of the static store that casts, the material where it is alpha-masked, and whether it glows at
     ``threshold`` (:func:`_tail_glows`)."""
-    glows = not entry.static.blended and _tail_glows(entry.static.tail, threshold)
+    glows = not entry.static.through and _tail_glows(entry.static.tail, threshold)
     if not entry.static.cutout:
         return entry.static.mesh, entry.world, None, glows
     if entry.seen is None:
@@ -1324,7 +1329,7 @@ def _traced_figure(entry: webgpustore.Entry) -> bool:
 def _stored_seen(plan: '_Planned') -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
     """What reflections of the view ``plan`` show of the shapes the static store holds, each with its material: the opaque ones."""
     for entry in plan.stored:
-        if not entry.static.rays or entry.static.blended:
+        if not entry.static.rays or entry.static.through:
             continue
         if entry.seen is None:
             entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
@@ -2310,7 +2315,7 @@ class WebGPUPass:
                 if entry.seen is None and (static.cutout or (shown and materials)):
                     entry.seen = webgpurays.HitMaterial(static.tail, static.mapping, static.resources)
                 found.append(webgpurays.MovedEntry(static.mesh, bool(static.casts), entry.seen if static.cutout else None, entry.seen if materials else None,
-                                                   glows=not static.blended and _tail_glows(static.tail, threshold), seen=not static.blended))
+                                                   glows=not static.through and _tail_glows(static.tail, threshold), seen=not static.through))
             for entry, geometry in zip(figures, geometries, strict=True):
                 static = entry.static
                 if entry.seen is None and static.cutout:
@@ -3560,7 +3565,8 @@ class WebGPUPass:
         blended.sort(key=lambda d: d.depth)
         stored, stored_runs = self._stored, self._stored_runs
         planned_stored_casters = self.stored_casters(stored)
-        opaque = crowd_draws + self.collapse(device, opaque, crowd_used + len(stored)) + [run for run in stored_runs if not run.blended]
+        opaque = crowd_draws + self.collapse(device, opaque, crowd_used + len(stored)) + [run for run in stored_runs if not _lets_through(run)]
+        glass.extend(run for run in stored_runs if run.glass)
         # A shape with a BlendMode or DepthMode is drawn after the rest, as the GL pass orders them.
         opaque.sort(key=_has_modes)
         if not self._node_shapes:
@@ -3677,7 +3683,7 @@ class WebGPUPass:
             poses.extend(group.movers.poses)
             worlds.append(group.movers.worlds)
         found = self._shape_motion.step(tokens, np.concatenate(worlds), model_view, projection, poses)
-        runs = [each for each in planned.draws if each.dynamic and not each.blended]
+        runs = [each for each in planned.draws if each.dynamic and not _lets_through(each)]
         if found.camera is None or not (found.rows or runs):
             return
         place = 0
@@ -5195,7 +5201,7 @@ class WebGPUPass:
             elif static.kind != 'none' and not self.draws_nothing(shape):
                 if held_here and self.storable(static, shape):
                     if entry is None and holds_some and not loading and self._frames % HOLD_EVERY:
-                        if static.skin is not None or static.blended or (self._level_nodes and any(node in self._level_nodes for node in path)):
+                        if static.skin is not None or static.through or (self._level_nodes and any(node in self._level_nodes for node in path)):
                             # A level that came into view (a figure's, or any shape under a LOD node) or a shape seen through is drawn alone until the frame that holds it.
                             entries.append((shape, static, matrix, path))
                             bounded = bounded and static.bounded
@@ -5205,7 +5211,7 @@ class WebGPUPass:
                         continue
                     assert static.mesh is not None and static.mesh.pooled is not None, 'storable() holds a pooled mesh'
                     key = (static.mesh.pooled.page, self.run_resources(device, static), static.mapping, static.extras, static.cull,
-                           static.front_face, static.cutout, static.blended)
+                           static.front_face, static.cutout, static.blended, static.glass)
                     tail = None
                     if static.skin is not None:
                         base = self.joint_base(static.skin)
@@ -5260,6 +5266,8 @@ class WebGPUPass:
             latest.age = 0 if settled is None else settled.age
             # A view with the same shapes hidden has its answer replaced, so that shapes it no longer walks are let go.
             self._settled = [latest, *[each for each in self._settled if each.hidden != latest.hidden][:1]]
+        if self._capturing and any(entry.static.captured is not None for entry in self._stored):
+            entries.extend(self.solid_stored())
         # The scenegraph answers a path's transform from the matrix object it gave last, which
         # it holds weakly: keeping this frame's is what lets the next frame's ask hit.
         self._held_worlds = worlds
@@ -5405,16 +5413,29 @@ class WebGPUPass:
         """Whether every view that stores draws ``shape`` alike but for where it is seen from.
 
         A blended shape is where it may be drawn in any order (order-independent transparency), and is then in runs of its own.
+        Glass is where it refracts the picture behind it: it writes its depth and blends with nothing, so the nearest shows in whatever order it is drawn.
 
         A skinned figure is, its pose being the palette's: its record names the first joint of its range, which the frame keeps
         (:meth:`pose_stored`).  The store's skinned runs are recorded natively where the native loop binds their joints and weights.
         """
         return (static.kind == 'mesh' and static.mesh is not None and static.mesh.pooled is not None
-                and static.group_key is not None and not (static.glass or static.scatters
-                or (static.blended and not (static.weighted and self._any_order)) or static.mirror or static.fog_depths or static.transmissive)
+                and static.group_key is not None and not (static.scatters
+                or (static.blended and (static.glass or not (static.weighted and self._any_order))) or static.mirror or static.fog_depths)
                 and static.back is None and static.wave is None and static.card is None and not static.placed
                 and (static.skin is None or self.stores_figures())
                 and not static.shadow_only and not static.generated and not hasattr(shape, 'instancePlacements'))
+
+    def solid_stored(self) -> list[tuple[Any, _Static, Any, Any]]:
+        """The store's shapes that a capture draws otherwise than the frame does (glass, as a solid), taken out of what the view draws from the store,
+        as the ``(shape, static, matrix, path)`` of a shape drawn by itself."""
+        found = []
+        for entry in self._stored:
+            path = entry.path() if entry.static.captured is not None else None
+            if path is not None:
+                found.append((path[-1], entry.static, entry.matrix, path))
+        self._stored = [entry for entry in self._stored if entry.static.captured is None]
+        self._stored_snapshot = None
+        return found
 
     def order_changed(self) -> None:
         """Let the static store's blended shapes go, or be asked for, where the frame draws them in another order than the frame before did."""
@@ -5468,14 +5489,14 @@ class WebGPUPass:
 
     def stored_draw(self, run: webgpustore.Run, turned: bool) -> _Draw:
         """The multi-draw of one run of the store."""
-        _page, resources, mapping, extras, cull, front_face, cutout, blended = run.key
+        _page, resources, mapping, extras, cull, front_face, cutout, blended, glass = run.key
         draw = _Draw(run.first.static.mesh, b'', resources, cull, webgpuscene.turned_front_face(front_face, turned), blended, 0.0,
                      kind='mesh', mapping=mapping, extras=extras)
         draw.instanced, draw.instances, draw.instance_blocks, draw.parts = True, len(run.parts), run.blocks, run.parts
         draw.run_key = (*run.key, turned)
         draw.tabled = resources.tabled
         draw.cutout = draw.discards = cutout
-        draw.weighted = blended
+        draw.weighted, draw.glass = blended, glass
         draw.dynamic, draw.members = run.dynamic, run.members
         # The figures of a run of skinned meshes are posed from the palette, each from the first joint its record names.
         draw.skin = run.first.static.skin
@@ -5533,7 +5554,7 @@ class WebGPUPass:
             made = _Draw(static.mesh, b'', static.resources, static.cull, webgpuscene.turned_front_face(static.front_face, turned),
                          False, 0.0, kind='mesh', mapping=static.mapping, extras=static.extras)
             made.world, made.caster, made.stored_caster, made.rays = entry.world, True, True, static.rays
-            made.slot, made.blended = entry.slot, static.blended
+            made.slot, made.blended, made.glass = entry.slot, static.blended, static.glass
             made.proxied = static.proxied
             if entry.posed:
                 # A figure casts in its pose, from the first joint its record names.
@@ -6752,9 +6773,9 @@ class WebGPUPass:
             static.wave = geometry
         atlas = maps.get('baseColor') or maps.get('emissive')
         static.card = webgpustate.card_row(material, atlas.width if atlas is not None and atlas.width else 1)
-        # Glass draws alone, in the order of its origins; so does water, which each draw moves by a wave of its own.  Shapes of one skinned mesh
+        # Glass that blends draws alone, in the order of its origins; so does water, which each draw moves by a wave of its own.  Shapes of one skinned mesh
         # are in one pose, so they group.
-        static.group_key = None if routed.glass or sides or static.wave is not None else (
+        static.group_key = None if (routed.glass and routed.blended) or sides or static.wave is not None else (
             static.mesh, static.resources, static.mapping, static.extras, static.cull, static.front_face)
         self.with_modes(static, appearance, shape)
         return static

@@ -1,7 +1,7 @@
 """Static shapes of the device pass held as columns, a view's draws of them made over the whole column at once.
 
 A shape whose triangles are on a shared page (:mod:`~OpenGLContext.passes.webgpumeshpool`) and whose draw is the same
-in every view but for where it is seen from -- opaque or blended in any order, with no state of its own -- is held by a
+in every view but for where it is seen from -- opaque or blended in any order or glass, with no state of its own -- is held by a
 :class:`StaticStore`: its place in the world, the material half of its object block and its range on the page.
 :meth:`StaticStore.runs` then makes the matrices, the instance records and the indirect records of every such shape of
 a view with NumPy, one run for each page, set of maps and winding, so nothing is made for each shape in Python.  It
@@ -490,7 +490,7 @@ class StaticStore:
         held = self._emitters.get(max_parts)
         if held is None or held[0] != key:
             # A surface that is seen through gives no light, whether the store holds it or not.
-            entries = [entry for entry in (self.entries() if live is None else live) if not entry.static.blended]
+            entries = [entry for entry in (self.entries() if live is None else live) if not entry.static.through]
             still = self._emitters_of([entry for entry in entries if not entry.dynamic], threshold, max_parts)
             # An entry starts or stops being one that moved lately with a new generation, so which they are is found once for the key.
             movers = [entry for entry in entries if entry.dynamic]

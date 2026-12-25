@@ -46,7 +46,7 @@ above unless it says otherwise.
 | 1 | 1. A mesh is static until its vertices are written | 7.4 ms CPU for 1,000 meshes nobody marked; little on the hero path | Built |
 | 2 | 7. One immutable description of a pass in place of the flags on the pass object | none by itself | Built |
 | 3 | 6. The frame as a list of passes that say what they read and write | barrier calls; no CPU time by itself | Built |
-| 4 | 8. One draw route: the static store holds glass, blended, mirrored and repeated shapes | part of 4.7 ms CPU, by scene | Blended built |
+| 4 | 8. One draw route: the static store holds glass, blended, mirrored and repeated shapes | part of 4.7 ms CPU, by scene | Blended and glass built |
 | 5 | 3. Draw records kept on the GPU, changes sent by row, culling in a compute pass | 5.4 ms CPU | Open |
 | 6 | 2. Native recording of every pass | 5.2 ms CPU | Open |
 | 7 | 4. The ray scene updated off the main thread | 2.9 ms CPU | Open |
@@ -157,15 +157,17 @@ back faces, origin and placements. Blended runs are sorted by a key made in the 
 
 Blended shapes under order-independent transparency are in the store, in runs of their own. A run is split at each draw that blends in order. Their
 fragment stage reads the material from the instance's record (`fragment_instanced_weighted`). Blended shapes that are drawn in order stay outside.
+Glass in the `full` mode of transmission is in the store: it writes depth and does not blend, so its order does not show. Views that capture draw it
+as a solid, by itself.
 
 On the hero path, Radeon 8060S:
 
-| | Before | Blended in the store |
-|---|---|---|
-| Shapes outside the store a frame | 104 | 33 |
-| `shape_draws`, ms | 5.0 to 5.5 | 3.7 |
+| | Before | Blended in the store | Glass too |
+|---|---|---|---|
+| Shapes outside the store a frame | 104 | 33 | 9 |
+| `shape_draws`, ms | 5.1 | 4.2 | 3.9 |
 
-Of the 33, 24 are glass and 9 are meshes marked `static=False`, whose vertices the application writes.
+The 9 are meshes marked `static=False`, whose vertices the application writes.
 
 ### 3. Draw records on the GPU
 

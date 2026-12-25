@@ -44,7 +44,7 @@ class Skin:
 class Static:
     volume = None
     stored_tail = None
-    blended = False
+    through = False
 
     def __init__(self, tail, mesh):
         self.tail, self.mesh = tail, mesh

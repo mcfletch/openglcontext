@@ -1,4 +1,4 @@
-"""Shapes that blend in any order, held by the static store: drawn as they are one at a time, in the order of the draws that blend over them."""
+"""Shapes that are seen through, held by the static store: those that blend in any order, drawn in the order of the draws that blend over them, and glass."""
 import numpy as np
 import pytest
 
@@ -140,3 +140,81 @@ def test_the_shapes_leave_the_store_where_the_option_is_switched_off():
         assert sum(held(context)) == PANES
     with scene_context(panes(), size=SIZE, api='vulkan', software=True, ibl='off', orderIndependentTransparency=False) as context:
         assert np.array_equal(drawn(context), switched)
+
+
+GLASS = {'transparency': 0.0, 'transmission': 0.9, 'ior': 1.5, 'roughness': 0.1}
+
+
+def glazed(between=()):
+    """The shapes of :func:`panes` as glass."""
+    return [scenes.sun(), *panes()[1:2], *(pane(n, **GLASS) for n in range(PANES)), *between]
+
+
+def held_glass(context):
+    planned = webgpu_pass(context).prepare(context)
+    return [len(draw.parts) for draw in planned.draws if draw.run_key is not None and draw.glass]
+
+
+@pytest.mark.parametrize('definition', [
+    {}, {'shadows': True}, {'bloom': True}, {'rayTracedShadows': True, 'rayTracedReflections': True, 'rayTracedOcclusion': True},
+    {'temporalAA': 'taa', 'rayTracedReflections': True},
+], ids=['plain', 'shadow maps', 'bloom', 'rays', 'temporal'])
+@pytest.mark.parametrize('thick', [False, True], ids=['thin', 'measured'])
+def test_the_store_draws_glass_as_the_shapes_draw_one_at_a_time(monkeypatch, definition, thick):
+    def make():
+        children = glazed([lettered(0.0)])
+        if thick:
+            for each in children[2:2 + PANES]:
+                material = each.children[0].appearance.material
+                material.thickness, material.attenuationColor, material.attenuationDistance = 0.4, (0.4, 0.9, 0.5), 0.5
+        return children
+
+    pictures = []
+    for storing in (True, False):
+        if not storing:
+            monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+        with scene_context(make(), size=SIZE, api='vulkan', software=True, ibl='off', transmission='full', **definition) as context:
+            pictures.append(drawn(context))
+            assert sum(held_glass(context)) == (PANES if storing else 0)
+    assert pictures[0].std() > 5
+    assert np.abs(pictures[0] - pictures[1]).max() <= 1
+
+
+def test_glass_that_blends_is_drawn_by_itself_in_order(monkeypatch):
+    pictures = []
+    for storing in (True, False):
+        if not storing:
+            monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+        with scene_context(glazed(), size=SIZE, api='vulkan', software=True, ibl='off', transmission='blend') as context:
+            pictures.append(drawn(context))
+            assert not held_glass(context)
+    assert np.array_equal(*pictures)
+
+
+def test_glass_that_glows_gives_no_light_and_is_not_seen_by_reflections():
+    children = [scenes.sun(), *(pane(n, emissiveColor=(4.0, 1.0, 1.0), **GLASS) for n in range(PANES))]
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', transmission='full') as context:
+        drawn(context)
+        device_pass = webgpu_pass(context)
+        planned = device_pass.prepare(context)
+        assert len(planned.stored) == PANES
+        assert not list(webgpupass._stored_seen(planned))
+        assert device_pass._store.emitters(0.5) is None
+
+
+def test_a_generated_texture_shows_the_stores_glass_as_a_solid(monkeypatch):
+    """The panes about a mirror ball that a generated cube map draws, with the store and without it."""
+    def make():
+        ball = basenodes.Transform(translation=(0.4, 0.2, 2.0), children=[basenodes.Shape(
+            geometry=basenodes.Sphere(radius=0.5),
+            appearance=basenodes.Appearance(material=basenodes.Material(diffuseColor=(1.0, 1.0, 1.0)), texture=basenodes.GeneratedCubeMapTexture(size=32, update='ALWAYS')))])
+        return [*glazed(), ball]
+
+    pictures = []
+    for storing in (True, False):
+        if not storing:
+            monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+        with scene_context(make(), size=SIZE, api='vulkan', software=True, ibl='off', transmission='full') as context:
+            pictures.append(drawn(context, 4))
+            assert sum(held_glass(context)) == (PANES if storing else 0)
+    assert np.abs(pictures[0] - pictures[1]).max() <= 1
