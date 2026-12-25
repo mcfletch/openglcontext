@@ -406,6 +406,8 @@ OpenGLContext/
 │   │                 # view's colour draw and those drawn inside a query
 │   ├── pathanswers.py # What a pass works out for a path, found by the path's
 │   │                 # identity and held weakly -- no GL
+│   ├── pathmatrices.py # The transform matrices of many paths whose nodes moved, worked
+│   │                 # out a depth at a time in NumPy into the paths' own cache -- no GL
 │   ├── walklooks.py  # What each path of a walk is drawn with (appearance group,
 │   │                 # blend or depth state, lit program parts), asked of the
 │   │                 # shapes a frame draws and kept as columns of the walk
