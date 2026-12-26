@@ -107,11 +107,18 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
     bool baked_light = (flags & 64u) != 0u;
     bool document = frame.ambient.w > 0.5;
     bool unlit = surface.flags.x > 0.5;
+#if TABLE
+    // `scope.y` names the row of the draw's maps. A draw of the table is in the scope of every light, and `scope.x` is its place in the table of states.
+    uint lights_off = 0u;
+    uint state_at = uint(surface.scope.x + 0.5);
+#else
     uint lights_off = uint(surface.scope.x + 0.5);
+    uint state_at = uint(surface.scope.y + 0.5);
+#endif
     environment_scoped_out = surface.scope.z > 0.5;
     // The state is the zero one, which reads as none of its effects, where the pipeline has none of its draws read it.
     DrawState state = {};
-    if ((FEATURES & FEATURE_STATE) != 0u) state = draw_states[uint(surface.scope.y + 0.5)];
+    if ((FEATURES & FEATURE_STATE) != 0u) state = draw_states[state_at];
     // The planes of X3D's ClipPlane: a fragment beyond one is where the clip distance of the vertices' interpolation is negative.
     uint plane_count = 0u;
     if ((FEATURES & FEATURE_PLANES) != 0u) plane_count = uint(state.flags.z + 0.5);

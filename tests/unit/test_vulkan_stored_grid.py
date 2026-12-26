@@ -182,6 +182,38 @@ def test_posed_figures_under_a_grid(available, monkeypatch):
     assert np.abs(held[0] - dark[0]).max() > 10
 
 
+def patterned(name, colours):
+    """A texture of a few squares of ``colours``."""
+    from PIL import Image
+
+    texels = np.array(colours, np.uint8)[np.indices((8, 8)).sum(axis=0) // 2 % len(colours)]
+    picture = Image.fromarray(texels)
+    picture.info['url'] = 'memory:stored-grid-' + name
+    texture = basenodes.ImageTexture()
+    texture.setImage(picture)
+    return texture
+
+
+def test_textured_shapes_wear_their_own_pictures(available, monkeypatch):
+    """The maps of a stored shape are found through a table, by a number in its record beside that of its light."""
+    def run():
+        nodes = plates()
+        looks = [basenodes.Appearance(material=PhysicalMaterial(baseColor=(1.0, 1.0, 1.0), roughness=0.6, metallic=0.0, baseTexture=patterned(name, colours)))
+                 for name, colours in {'red': [(250, 30, 30), (90, 0, 0)], 'green': [(30, 250, 30), (0, 90, 0)], 'blue': [(30, 30, 250), (0, 0, 90)]}.items()]
+        for index, node in enumerate(nodes):
+            node.children[0].appearance = looks[index % 3]
+        with opened([grid(), *nodes]) as context:
+            image = frames(context, 4)
+            return image, len(webgpu_pass(context)._stored)
+
+    found, stored = run()
+    assert stored == 15
+    singly(monkeypatch)
+    expected, _alone = run()
+    assert np.abs(found - expected).max() <= 1
+    assert all((expected[..., channel] > 1.5 * np.delete(expected, channel, axis=2).max(axis=2)).sum() > 40 for channel in range(3)), 'each picture is seen'
+
+
 class TestTheTable:
     def test_a_row_held_is_there_after_a_reset_and_is_nobody_elses(self):
         table = webgpustate.StateTable(4)

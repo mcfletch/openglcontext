@@ -5228,7 +5228,8 @@ class WebGPUPass:
                         continue
                     assert static.mesh is not None and static.mesh.pooled is not None, 'storable() holds a pooled mesh'
                     lit = self._grid_lights.grid is not None and not webgpustate.carries_lightmap(shape)
-                    key = (static.mesh.pooled.page, self.run_resources(device, static), static.mapping, static.extras, static.cull,
+                    bound = self.run_resources(device, static)
+                    key = (static.mesh.pooled.page, bound, static.mapping, static.extras, static.cull,
                            static.front_face, static.cutout, static.blended, static.glass, lit)
                     tail = None
                     if static.skin is not None:
@@ -5245,7 +5246,7 @@ class WebGPUPass:
                         self._changes.bump()
                     entry = self._store.hold(shape, static, matrix, key, path, tail=tail, posed=static.skin is not None, at=at)
                     if lit:
-                        self._grid_lights.hold(entry, self.bounds_of(shape))
+                        self._grid_lights.hold(entry, self.bounds_of(shape), bound.tabled)
                     else:
                         self._grid_lights.leave(entry)
                     if static.skin is not None:

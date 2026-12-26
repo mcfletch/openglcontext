@@ -64,8 +64,11 @@ class StoredGridLights:
             self._store.take_placed()
         return turned
 
-    def hold(self, entry: webgpustore.Entry, bounds: Any) -> None:
-        """Give ``entry``, held just now, a row for the grid's light at the middle of ``bounds``, a bounding volume or None for one that has none."""
+    def hold(self, entry: webgpustore.Entry, bounds: Any, tabled: bool) -> None:
+        """Give ``entry``, held just now, a row for the grid's light at the middle of ``bounds``, a bounding volume or None for one that has none.
+
+        ``tabled`` is whether the shape's maps are in the table of textures (:func:`~OpenGLContext.passes.webgpustate.state_scope`).
+        """
         slot = entry.slot
         if slot >= len(self._rows):
             more = max(2 * len(self._rows), slot + 1, 256) - len(self._rows)
@@ -75,7 +78,7 @@ class StoredGridLights:
             self._rows[slot] = self._states.hold()
         centre = getattr(bounds, 'center', None)
         self._centres[slot] = (0.0, 0.0, 0.0) if centre is None else np.asarray(centre, dtype=np.float64)[:3]
-        self._store.retail(entry, webgpustate.state_scope(entry.tail, int(self._rows[slot])))
+        self._store.retail(entry, webgpustate.state_scope(entry.tail, int(self._rows[slot]), tabled))
         self._came.append(slot)
 
     def leave(self, entry: webgpustore.Entry) -> None:

@@ -216,7 +216,8 @@ struct CasterView {
 [[vk::binding(33, 1)]] StructuredBuffer<MirrorState> mirror_states;
 #if TABLE
 // With TABLE 1 (Vulkan: passes/webgpumaptable.py) the maps of a lit draw are textures of one table, and each draw
-// reads the places of its six maps from the row of `table_materials` that `Object.scope.y` names.  Draws that differ only
+// reads the places of its six maps from the row of `table_materials` that `Object.scope.y` names.  Its place in the table of states
+// is `Object.scope.x` (webgpustate.state_scope), a draw of the table being in the scope of every light.  Draws that differ only
 // in their maps are then one multi-draw.  The table is the last bind group of the pipeline: after the rays' where they are traced.
 #define MAP_TABLE_SIZE 2048
 #if RAY_SHADOWS

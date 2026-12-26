@@ -150,10 +150,16 @@ def pack_grid_states(ambient: np.ndarray, directional: np.ndarray, direction: np
     return [data[at:at + STATE_BYTES] for at in range(0, len(data), STATE_BYTES)]
 
 
-def state_scope(tail: bytes, index: int) -> bytes:
-    """``tail``, the material half of an object block, with ``index`` as the draw's place in the table of states."""
+def state_scope(tail: bytes, index: int, tabled: bool = False) -> bytes:
+    """``tail``, the material half of an object block, with ``index`` as the draw's place in the table of states.
+
+    The place is the scope row's second float. A draw whose maps are in the table of textures (``tabled``) has the row of its maps there
+    (:func:`~OpenGLContext.passes.webgpumaptable.with_row`), and the place in the first float, the lights it is outside the scope of in any other draw.
+    """
     if not index:
         return tail
+    if tabled:
+        return tail[:-16] + np.array([float(index)], dtype=np.float32).tobytes() + tail[-12:]
     return tail[:-12] + np.array([float(index)], dtype=np.float32).tobytes() + tail[-8:]
 
 
