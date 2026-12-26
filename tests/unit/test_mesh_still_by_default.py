@@ -134,6 +134,23 @@ class TestTheVulkanPass:
             assert self.stored(context) == 2
             assert not context.windowsystem.device.messages
 
+    def test_draws_a_mesh_that_arrives_in_the_next_frame_whichever_frame_that_is(self):
+        """The store takes in new shapes on some frames only; a mesh nobody marked is on screen in the frames before that."""
+        from OpenGLContext.passes import webgpupass
+        from OpenGLContext.testing.scenes import drawn_image, settled_image
+
+        with self.context([quad(-1.0)]) as context:
+            look = context.getSceneGraph().children[-1].appearance
+            settled_image(context)
+            assert self.stored(context) == 1
+            for arrival in range(webgpupass.HOLD_EVERY + 1):
+                added = basenodes.Shape(geometry=quad(1.0), appearance=look)
+                context.getSceneGraph().children.append(added)
+                assert self.columns(drawn_image(context)).max() > 32, arrival
+                context.getSceneGraph().children.remove(added)
+                assert self.columns(drawn_image(context)).max() < 32, arrival
+            assert not context.windowsystem.device.messages
+
     def test_draws_a_mesh_where_it_was_moved_to_after_it_was_drawn(self):
         from OpenGLContext.testing.scenes import settled_image
 

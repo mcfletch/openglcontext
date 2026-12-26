@@ -5254,8 +5254,10 @@ class WebGPUPass:
                 elif held_here and self.storable(static) and (
                         not hasattr(shape, 'instancePlacements') or (placements := self.still_placements(static, shape, matrix)) is not None):
                     if entry is None and holds_some and not loading and self._frames % HOLD_EVERY:
-                        if static.skin is not None or static.through or placements is not None or (self._level_nodes and any(node in self._level_nodes for node in path)):
-                            # A level that came into view (a figure's, or any shape under a LOD node) or a shape seen through is drawn alone until the frame that holds it.
+                        if (static.skin is not None or static.through or placements is not None or getattr(shape.geometry, 'static', None) is not True
+                                or (self._level_nodes and any(node in self._level_nodes for node in path))):
+                            # A level that came into view (a figure's, or any shape under a LOD node), a shape seen through, or a mesh the application has not
+                            # declared static (an object of a game, where a streamed tile's meshes are declared) is drawn alone until the frame that holds it.
                             entries.append((shape, static, matrix, path))
                             bounded = bounded and static.bounded
                             continue

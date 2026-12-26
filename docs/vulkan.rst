@@ -1723,7 +1723,8 @@ makes that for the first shape that has none, for up to 16 more while it has spe
 frames that follow, so a world that arrives does not stop the frame it arrives in: shapes that take 25 ms each to make,
 a mesh and several maps of a megapixel or more, are one to a frame, where sixteen of them would be a frame of 400 ms.  Shapes the pass
 holds as columns (:ref:`vulkan-static-store`) join the columns on every eighth frame once it holds
-any, which also leaves a few frames between a tile's shapes being made and being drawn.  The views of a frame, its mirrors' among them,
+any.  A mesh declared static (``PBRMesh.static = True``, as a streamed tile's are) is first drawn in that frame; any other shape is drawn by
+itself until then, from the first frame after it is made.  The views of a frame, its mirrors' among them,
 share the allowance.  A frame that takes shapes into the columns, and one after a frame whose ray scene left meshes to take in, makes
 one new shape (``STATIC_BUSY_SECONDS`` is what it has after that one, 0), so that a frame does not do both kinds of work for a tile.
 A shape whose field was set is made again at the same pace in every frame.  The
