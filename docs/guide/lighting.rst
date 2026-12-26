@@ -599,7 +599,7 @@ The filter
 ~~~~~~~~~~
 
 One sample of :math:`\hat V` is 0 or 1 per light, so a pixel in a penumbra is noise. The filter averages pixels of one surface. It is an à-trous (with holes) wavelet filter (Dammertz et al., 2010):
-a 3 by 3 kernel whose taps lie ``step`` pixels apart, applied four times with steps 1, 2, 4 and 8 (``FILTER_STEPS``). Each step reads the picture the step before wrote. The taps reach 1 + 2 + 4 + 8 = 15 pixels about a pixel, 30 pixels of the frame.
+a 3 by 3 kernel whose taps lie ``step`` pixels apart, applied four times with steps 1, 2, 4 and 8 (``FILTER_STEPS``). Each step reads the picture the step before wrote, and finds each tap's place from the eye distance the picture carries in alpha. The taps reach 1 + 2 + 4 + 8 = 15 pixels about a pixel, 30 pixels of the frame.
 That is a 31 by 31 kernel for the cost of 36 taps. A tap's weight is
 
 .. math::

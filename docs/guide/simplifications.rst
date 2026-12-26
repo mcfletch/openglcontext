@@ -147,14 +147,16 @@ the G-buffer. At 1920 by 1080 each moves the RGBA16F colour twice (33 MB, 0.13 m
 writes the colour once saves two reads and two writes, 66 MB or 0.26 ms, and two pass records, 0.09 ms of CPU. The formulas do not commute: the occlusion's apply
 removes occlusion from the ambient light that the other two leave uncovered (``reflections.specular``, ``gi.diffuse``), so a merged pass has to keep their order
 inside one shader. Risk: moderate, because the three modules and their tests change together, and the options that are off make the merged shader take three
-variants. The 1.1 ms of the plan's "applies of the corrections" is the time of the passes themselves; the saving is the colour's traffic, not that time.
+variants. The 1.1 ms of the plan's "applies of the corrections" is the time of the passes themselves; the saving is the colour's traffic, not that time. Made for
+frames with reflections and occlusion on, with the bounce light or without it (``webgpuscreenapply``): 0.32 ms of GPU time on the showcase at 1080p, on a Radeon 8060S.
 
 4. Idle probes of the irradiance cache
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The cache's pass (``rt_gi:cache_compute``) sends a ray for each texel of each face of each probe of its window, 98,304 rays a frame, whether or not a pixel or a hit
-read the probe that frame. Updating only the probes read within the last frames saves part of the cache column of the cost table (0.37 to 0.93 ms). It is not exact:
-a probe read for the first time holds an old value, and the update of a probe that comes into use needs a request pass. Not measured.
+The cache's pass (``rt_gi:cache_compute``) sends four rays for each face of each probe of its window, 393,216 rays a frame, whether or not a pixel or a hit
+read the probe that frame, and it does so in every frame of a scene where something moves. Made: the lookups mark the probes they read, and a probe
+with no mark in 8 frames is updated one frame in 4 (:ref:`guide-gi-traced`). On a Radeon 8060S at 1920 by 1080 the pass goes from 1.88 to 1.06 ms in the showcase, from 4.86 to
+4.23 ms in the garden and from 2.40 to 1.64 ms in the bridge. It is not exact: the light of the later bounces follows a change up to 3 frames later.
 
 5. The prepass shades what only discards
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -168,17 +170,20 @@ would. Only the store's runs know they have no cutout (``Draw.cutout``). A draw 
 6. The four filter passes of the sampled shadows
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``rt_shadow_filter`` runs at steps 1, 2, 4 and 8 as four render passes at half size (``FILTER_STEPS``). Each pass is recorded (45 microseconds) and reads the
-depth, the source and the normals of its neighbourhood again. One compute dispatch with shared memory would read each texel once and write the result once:
-the filter's 0.35 ms (the plan) is the bound, and 0.14 ms of CPU the certain part. The change is exact only if the shared tile reaches the 15 pixels
-the four steps reach, which needs a halo of 15 texels and so a tile that is mostly halo; a separate pass for the last step or two keeps the tile small.
+``rt_shadow_filter`` runs at steps 1, 2, 4 and 8 as four render passes at half size (``FILTER_STEPS``). Each step read the depth of its nine taps and took each
+through the inverse projection, though the shares carry the eye distance in alpha. Made: a tap's place comes from that distance, which takes a step from 0.065 to 0.034 ms,
+0.13 ms for the four on the showcase hero path. The place is as near as a half float holds the distance, 0.05% of it, where the weight falls off over 1%.
+
+One compute dispatch for two steps, with the pixels its taps reach read once into shared memory, takes 0.148 ms against 0.13 for two render passes on a Radeon 8060S:
+a group of 16 by 8 pixels takes the first step for the 20 by 12 the second reads, 1.9 times its own. The filter stays four passes.
 
 7. Fog cells read the surface depth sixteen times
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-In ``fog_inject.slang`` the function ``surface_depth(column)`` reads sixteen depths and each of the 64 cells of a column calls it, 14.4 million loads for the 160
+In ``fog_inject.slang`` the function ``surface_depth(column)`` read sixteen depths and each of the 64 cells of a column called it, 14.4 million loads for the 160
 by 88 grid against 0.23 million if the column were read once. The reads share cache lines, so the saving is smaller than the arithmetic. A pass that writes the
 depth of each column into a 160 by 88 R32F texture before the grid pass makes the reads one for each column. Exact, cheap, and the fog's whole cost (0.55 ms) is the bound.
+Made (``fog_columns.slang``, into a buffer): 0.68 to 0.65 ms of fog on the showcase hero path.
 
 8. The motion pass shades before it shifts
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -197,7 +202,7 @@ the pair moves about 33 MB less at 1920 by 1080, 0.13 ms. An 11-bit float has no
 10. The bounce light builds the whole depth pyramid
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``WebGPURayGI.apply`` calls ``self._hiz.step(frame, depth)``, which builds every level. ``rt_gi.slang`` declares the pyramid and does not read it:
+``WebGPURayGI.trace`` calls ``self._hiz.step(frame, depth)``, which builds every level. ``rt_gi.slang`` declares the pyramid and does not read it:
 ``previous_depth`` is level 0 of the pyramid of the frame before. ``step(frame, depth, full=False)`` builds the first level only, which is what
 the traced reflections ask for. With the screen-space reflections off, nothing reads the upper levels, and nine reduce passes at 1080p are recorded for nothing: 0.05 ms of
 GPU time (the pyramid column of the cost table) and 0.36 ms of CPU. Exact and cheap. Made: the bounce light asks for the first level alone.
@@ -207,7 +212,8 @@ GPU time (the pyramid column of the cost table) and 0.36 ms of CPU. Exact and ch
 
 ``ssr_apply`` writes ``reflections.specular`` and ``ssgi_apply`` writes ``gi.diffuse`` beside the corrected colour (two attachments of RGBA16F). Only the
 occlusion's apply reads them, as the ambient light it corrects. With ``ambientOcclusion`` off each write is 16.6 MB at 1080p for nothing, 0.07 ms apiece. A
-variant with one attachment is exact; the debug targets of the two textures are then absent in that configuration.
+variant with one attachment is exact; the debug targets of the two textures are then absent in that configuration. With the reflections and the occlusion both on, neither texture is made: one
+draw applies them and the bounce light (``webgpuscreenapply``).
 
 12. Two blended runs and their composites
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

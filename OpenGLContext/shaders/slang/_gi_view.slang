@@ -16,6 +16,9 @@ struct GiView {
     // x: the distance in metres beyond which a pixel takes the cache's light in place of rays, 0 for never, y: the frames between the updates of a
     // probe of the cache (1 for every frame), z: which of them this frame is, w: the number of the first ray a pixel sends this frame
     float4 far;
+    // x: the frame's number as a lookup marks the probes it reads with, y: the frames a probe counts as in use after such a lookup, 0 where every
+    // probe is updated alike, z: the frames between the updates of a probe that is not in use, w: what x wraps at
+    float4 marking;
 };
 
 // The binding of group 2 the block is at: after the hit bindings of passes/webgpurayreflections.py, or where a module that has more of its own

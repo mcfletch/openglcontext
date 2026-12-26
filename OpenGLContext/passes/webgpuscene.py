@@ -51,7 +51,7 @@ __all__ = [
     'pack_depth_object', 'pack_layer_frame', 'object_tail', 'scoped_tail', 'with_pick_id', 'object_heads', 'point_tail',
     'EXTRAS_LAYOUT', 'LIGHTMAP_DIRECTIONAL', 'MAPPING_BYTES', 'MAP_BITS', 'MAP_CHANNELS', 'SamplerState', 'map_bits',
     'mapping_bytes', 'mip_chain', 'sampler_state', 'vertex_extras', 'wants_extras',
-    'CASTER_BYTES', 'caster_groups', 'caster_views', 'content_key', 'mirrored', 'object_head_rows', 'placed_blocks', 'turned_front_face',
+    'CASTER_BYTES', 'caster_groups', 'caster_views', 'content_key', 'mirrored', 'object_head_rows', 'placed_block_runs', 'placed_blocks', 'turned_front_face',
     'FACE_INDICES', 'FACE_LAYOUT', 'SKYBOX_INDICES', 'SKYBOX_LAYOUT', 'SKYBOX_POSITIONS', 'face_vertices',
     'half_panorama', 'panorama_tail', 'SceneWalk', 'StructureWatch', 'box_corners', 'cube_face_clip', 'world_corners', 'world_corners_of', 'box_weights',
     'NO_GLASS', 'pack_glass', 'frame_area', 'with_light_info',
@@ -117,6 +117,8 @@ MAPPING_BYTES = 16 + 8 * 16 + 2 * 16 + webgpumaterial.EXTENSION_BYTES + webgpula
 #: Two matrices and five vectors: the shader's ``Object``.  The last vector is the draw's scope: x, the lights that
 #: do not light it (:func:`scoped_tail`).
 OBJECT_BYTES = 2 * 64 + 5 * 16
+#: The part of it the two matrices fill.
+_HEAD_BYTES = 2 * 64
 #: One light as the shader's ``Light`` holds it.
 LIGHT_BYTES = 6 * 16
 _ROW = LIGHT_BYTES // 4
@@ -388,9 +390,22 @@ def placed_blocks(model_view: Any, placements: Any, tail: bytes) -> bytes:
     A placement is a local matrix in the row-vector convention, so it is applied before the shape's own
     ``model_view``.  ``tail`` is the shape's material half, the same for every placement.
     """
-    stack = np.matmul(np.asarray(placements, dtype=np.float64).reshape(-1, 4, 4),
-                      np.asarray(model_view, dtype=np.float64))
-    return b''.join(head + tail for head in object_heads(stack))
+    return placed_block_runs([model_view], [placements], [tail])[0]
+
+
+def placed_block_runs(model_views: Sequence[Any], placements: Sequence[Any], tails: Sequence[bytes]) -> list[bytes]:
+    """The blocks :func:`placed_blocks` makes of each shape, for many shapes in one piece of arithmetic."""
+    if not model_views:
+        return []
+    placed = [np.asarray(one, dtype=np.float64).reshape(-1, 4, 4) for one in placements]
+    counts = np.array([len(one) for one in placed])
+    views = np.asarray(model_views, dtype=np.float64).reshape(-1, 4, 4)
+    stack = np.matmul(np.concatenate(placed), np.repeat(views, counts, axis=0))
+    blocks = np.empty((len(stack), OBJECT_BYTES), np.uint8)
+    blocks[:, :_HEAD_BYTES] = object_head_rows(stack).view(np.uint8)
+    blocks[:, _HEAD_BYTES:] = np.repeat(np.frombuffer(b''.join(tails), np.uint8).reshape(len(placed), -1), counts, axis=0)
+    ends = np.cumsum(counts).tolist()
+    return [blocks[start:end].tobytes() for start, end in zip([0, *ends], ends, strict=False)]
 
 
 #: A shadow caster's record in an instanced draw: its model-view in the light's view, then a vector whose first float is the first

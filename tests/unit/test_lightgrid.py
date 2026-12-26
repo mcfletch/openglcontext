@@ -135,3 +135,32 @@ class TestChoosingTheGridAScenePutsIn:
     def test_the_first_filled_grid_wins(self):
         first, second = grid(), grid()
         assert bound_grid([[LightGrid()], [first], [second]]) is first
+
+
+class TestManyPoints:
+    """``LightGrid.samples`` answers for each point what ``sample`` does."""
+
+    @staticmethod
+    def filled(counts=(4, 3, 5), spacing=(1.0, 2.0, 0.5)):
+        rng = np.random.default_rng(11)
+        size = int(np.prod(counts))
+        return LightGrid(origin=(-1.0, 0.5, 2.0), spacing=spacing, counts=counts, intensity=1.7, ambient=rng.random((size, 3)),
+                         directional=rng.random((size, 3)), direction=rng.normal(size=(size, 3)))
+
+    @pytest.mark.parametrize('counts, spacing', [((4, 3, 5), (1.0, 2.0, 0.5)), ((1, 1, 1), (1.0, 1.0, 1.0)), ((4, 3, 1), (1.0, 0.0, 1.0))])
+    def test_inside_outside_and_on_the_edges(self, counts, spacing):
+        grid = self.filled(counts, spacing)
+        points = np.concatenate([np.random.default_rng(5).uniform(-6.0, 9.0, (60, 3)), [(-1.0, 0.5, 2.0), (2.0, 4.5, 4.0), (1e30, -1e30, 0.0)]])
+        found = grid.samples(points)
+        for index, point in enumerate(points):
+            for many, one in zip(found, grid.sample(point), strict=True):
+                assert many[index] == pytest.approx(one, abs=1e-9)
+
+    def test_an_empty_grid_and_no_points(self):
+        ambient, directional, direction = LightGrid().samples([(1.0, 2.0, 3.0)])
+        assert not ambient.any() and not directional.any() and direction.tolist() == [[0.0, 1.0, 0.0]]
+        assert [each.shape for each in self.filled().samples(np.empty((0, 3)))] == [(0, 3)] * 3
+
+    def test_directions_that_cancel(self):
+        grid = LightGrid(counts=(2, 1, 1), ambient=[(1, 1, 1)] * 2, directional=[(1, 1, 1)] * 2, direction=[(1, 0, 0), (-1, 0, 0)])
+        assert grid.samples([(0.5, 0.0, 0.0)])[2].tolist() == [[0.0, 1.0, 0.0]]

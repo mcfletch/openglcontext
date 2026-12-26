@@ -127,6 +127,7 @@ def test_objects_are_a_stride_apart_that_the_device_binds_at(alignment, stride):
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
+from OpenGLContext.passes import webgpupass  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
@@ -263,6 +264,51 @@ def test_the_columns_of_casters_that_stand_still_are_made_once_and_again_where_o
         pool.prepare(context)
         assert pool._steady_casters[3] is not kept[3]
         assert len(pool._steady_casters[3]) == 6, 'the caster that moved is not one of the columns of casters that stand still'
+
+
+def props(places=((-2.0, 1.2, 1.0), (2.0, 1.2, 1.0))):
+    """A shape drawn at two placements, over the casters that stand still."""
+    from OpenGLContext.scenegraph.instancedshape import InstancedShape
+
+    placed = np.tile(np.eye(4, dtype='f'), (len(places), 1, 1))
+    placed[:, 3, :3] = places
+    return InstancedShape(geometry=basenodes.Box(size=(0.6, 0.6, 0.6)), appearance=basenodes.Appearance(material=basenodes.Material()), placements=placed)
+
+
+@pytest.mark.parametrize('instancing', [True, False])
+def test_a_shape_of_placements_that_stands_still_is_in_the_columns_made_once(available, instancing):
+    shape = props()
+    with scene_context([*casters(), shape], size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2, instancing=instancing) as context:
+        for _ in range(3):
+            drawn_image(context)
+        pool = webgpu_pass(context)
+        scenes.shadows_every_frame(context)
+        pool.prepare(context)
+        kept = pool._steady_casters[3]
+        assert len(kept) == 9
+        assert any(np.allclose(world[3, :3], (2.0, 1.2, 1.0)) for world in kept.worlds)
+        pool.prepare(context)
+        assert pool._steady_casters[3] is kept
+        shape.placements[1, 3, 0] = 1.0     # the array the node holds, edited in place: nothing is announced
+        for expected in (7, 7):
+            pool.prepare(context)
+            assert len(pool._steady_casters[3]) == expected, 'placements that changed are not among the casters that stand still'
+        for _ in range(webgpupass.STILL_FRAMES):
+            pool.prepare(context)
+        assert len(pool._steady_casters[3]) == 9
+        assert any(np.allclose(world[3, :3], (1.0, 1.2, 1.0)) for world in pool._steady_casters[3].worlds)
+
+
+def test_the_shadows_of_placements_are_the_same_kept_and_made_each_frame(available, monkeypatch):
+    def drawn():
+        with scene_context([*casters(), props()], size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2) as context:
+            for _ in range(4):
+                image = drawn_image(context)
+        return image.astype(int)
+
+    kept = drawn()
+    monkeypatch.setattr(WebGPUPass, 'steady_casters', lambda self, plain: (self.steady_columns([], (True, 4)), plain))
+    assert np.abs(kept - drawn()).max() == 0
 
 
 def test_a_picture_is_the_same_with_the_columns_of_casters_that_stand_still_made_each_frame(available, monkeypatch):

@@ -11,7 +11,8 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpurayfilter, webgpuraygi  # noqa: E402 after the skip
+from OpenGLContext.passes import webgpurayfilter, webgpuraygi, webgpuscreenapply  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, Viewpoint,
 )
@@ -355,11 +356,60 @@ def test_the_light_follows_what_moves():
 def test_a_frame_drawn_while_the_ray_scene_is_incomplete_is_lit_by_the_light_gathered_before(monkeypatch):
     with opened(corner()) as context:
         lit = back_wall(settled(context), FAR).mean()
-        original = webgpuraygi.WebGPURayGI.apply
+        original = webgpuraygi.WebGPURayGI.trace
         # the pass says the ray scene is incomplete, as it does while a build is pending: `complete` is its ninth argument
-        monkeypatch.setattr(webgpuraygi.WebGPURayGI, 'apply', lambda self, *args, **named: original(self, *args[:8], False, *args[9:], **named))
+        monkeypatch.setattr(webgpuraygi.WebGPURayGI, 'trace', lambda self, *args, **named: original(self, *args[:8], False, *args[9:], **named))
         held = [back_wall(drawn_image(context).astype(float), FAR).mean() for _ in range(3)]
     assert min(held) > 0.8 * lit, (lit, held)
+
+
+def atlas_changes(context, nudge):
+    """How often each probe of the cache changed over eight frames in which ``nudge`` moves, and which are in use: ``(16, 32, 32)`` arrays."""
+    device, light = context.windowsystem.device, webgpu_pass(context)._traced_bounce
+    changed = np.zeros((16, 32, 32), int)
+    held = None
+    for frame in range(9):
+        nudge.translation = (0.0, 9.0 + 0.001 * frame, 0.0)
+        drawn_image(context)
+        atlas = np.asarray(device.read_texture(light.held_cache().atlas)).reshape(16, 32, 32, 6, 4)
+        if held is not None:
+            changed += (atlas != held).any(axis=(3, 4))
+        held = atlas
+    marks = np.asarray(device.read_texture(light.held_cache().marks)).reshape(16, 32, 32)
+    first = marks.max() - marks < webgpuraygi.USE_FRAMES
+    used = np.zeros_like(first)
+    for offset in np.ndindex(2, 2, 2):
+        used |= np.roll(first, offset, (0, 1, 2))
+    return changed, used
+
+
+def test_while_the_scene_moves_the_probes_nothing_on_the_screen_reads_are_updated_one_frame_in_four():
+    nudge = block((0.0, 9.0, 0.0), (0.2, 0.2, 0.2))
+    with opened(corner(more=[nudge])) as context:
+        settled(context)
+        changed, used = atlas_changes(context, nudge)
+    assert 0.0 < used.mean() < 0.5
+    # A probe under an open sky takes the same light from any direction, so only those that see a surface tell how often they are updated.
+    assert np.median(changed[used & (changed > 0)]) >= 7
+    assert changed[~used].max() <= 3
+    assert (changed[~used] > 0).any()
+
+
+def test_the_light_is_the_same_where_the_probes_nothing_reads_are_updated_less_often(monkeypatch):
+    light = []
+    for spare in (True, False):
+        monkeypatch.setattr(webgpuraygi.WebGPURayGI, 'SPARE', spare)
+        nudge = block((0.0, 9.0, 0.0), (0.2, 0.2, 0.2))
+        with opened(corner(more=[nudge])) as context:
+            pictures = []
+            settled(context)
+            for frame in range(96):
+                nudge.translation = (0.0, 9.0 + 0.001 * frame, 0.0)
+                pictures.append(linear(drawn_image(context).astype(float)))
+        light.append(np.mean(pictures[32:], axis=0).mean(axis=2))
+    for columns in (NEAR, FAR):
+        few, every = (back_wall(np.repeat(each[..., None], 3, axis=2), columns).mean() for each in light)
+        assert few == pytest.approx(every, rel=0.05)
 
 
 def test_switching_it_off_leaves_the_surface_dark():
@@ -375,11 +425,36 @@ def test_with_traced_reflections_and_occlusion_it_is_drawn_too():
     assert back_wall(picture, FAR).min() > 8.0, back_wall(picture, FAR)
 
 
+def test_one_draw_applies_it_with_the_reflections_and_the_occlusion_as_the_three_draws_do(monkeypatch):
+    pictures = []
+    for fuse in (True, False):
+        monkeypatch.setattr(webgpuscreenapply, 'FUSE', fuse)
+        with opened(corner(), rayTracedReflections=True, rayTracedOcclusion=True) as context:
+            pictures.append([drawn_image(context).astype(int) for _ in range(12)][-1])
+            assert (webgpu_pass(context)._screen_apply is not None) is fuse
+    one, three = pictures
+    assert one.max() > 40
+    assert np.abs(one - three).max() <= 4
+    assert abs(one.mean() - three.mean()) < 0.5
+
+
 def test_a_device_with_no_ray_queries_draws_without_it_and_says_so_once(caplog):
     caplog.set_level(logging.INFO)
     picture = drawn(corner(), api='webgpu')
     assert back_wall(picture, FAR).max() < 3.0
     assert caplog.text.count('rayTracedGI is off') == 1
+
+
+def test_every_probe_is_updated_alike_unless_the_frame_spares_those_not_in_use():
+    def marking(**named):
+        return list(np.frombuffer(webgpuraygi.gi_block(1, 1.0, **named), np.float32)[20:24])
+
+    kept, stride, cycle = webgpuraygi.USE_FRAMES, webgpuraygi.SPARE_STRIDE, webgpuraygi.MARK_CYCLE
+    assert marking(number=7) == [7.0, 0.0, stride, cycle]
+    assert marking(number=7, spares=True) == [7.0, kept, stride, cycle]
+    assert marking(number=cycle + 3, spares=True) == [3.0, kept, stride, cycle]
+    # A cache whose light has gathered updates every probe one frame in CACHE_STRIDE already.
+    assert marking(number=7, spares=True, stride=4)[1] == 0.0
 
 
 def test_the_options_are_held_to_their_ranges():

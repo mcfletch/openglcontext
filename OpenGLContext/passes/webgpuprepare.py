@@ -129,7 +129,7 @@ def factors_of(material: Any) -> dict:
 
 def _wants_triangles(geometry: Any) -> bool:
     """Whether ``geometry`` is a mesh whose triangles can be packed ahead of the frame and have not been."""
-    return (isinstance(geometry, PBRMesh) and geometry.static and not webgpuskin.is_skinned(geometry)
+    return (isinstance(geometry, PBRMesh) and geometry.is_static and not webgpuskin.is_skinned(geometry)
             and webgpustate.fog_depths_of(geometry) is None and cache.CACHE.getData(geometry, _TRIANGLES) is None)
 
 

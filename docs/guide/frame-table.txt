@@ -34,7 +34,7 @@
      - :doc:`Lighting and shadows </guide/lighting>`
    * - Shadow filter (4)
      - half render size
-     - depth, shadow terms
+     - shadow terms
      - shadow terms
      - :doc:`Lighting and shadows </guide/lighting>`
    * - Sky
@@ -50,7 +50,7 @@
    * - Blended surfaces
      - render size
      - depth, light lists, environment
-     - oit targets
+     - oit targets, lit colour
      - :doc:`Fog, water, weather and transparency </guide/media>`
    * - OIT composite
      - render size
@@ -65,7 +65,7 @@
    * - Blended surfaces
      - render size
      - depth, light lists, environment
-     - oit targets
+     - oit targets, lit colour
      - :doc:`Fog, water, weather and transparency </guide/media>`
    * - OIT composite
      - render size

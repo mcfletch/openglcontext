@@ -12,8 +12,10 @@ map of a different circuit.
 import numpy as np
 import pytest
 
+from OpenGLContext.ui.draw import OverlayRenderer
 from OpenGLContext.ui.hudwidgets import MiniMap
 from OpenGLContext.ui.layout import Rect
+from OpenGLContext.ui.skin import Skin
 
 
 def _oval(count=64, across=800.0, along=400.0):
@@ -158,3 +160,70 @@ class TestKeepingTheStrokes:
         before = found.strokes()
         found.route = _oval(across=400.0, along=800.0)
         assert found.strokes() != before
+
+
+class _Gathering(OverlayRenderer):
+    """An overlay renderer that keeps the vertices it would draw."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.metrics, self.skin = _Metrics(), Skin()
+        self._white, self._disc = 1, 2
+        self.runs: list[np.ndarray] = []
+
+    def flush(self) -> None:
+        found = self.gathered()
+        if found is not None:
+            self.runs.append(found)
+
+    def painted(self, found: MiniMap) -> np.ndarray:
+        """The vertices of ``found``, painted alone."""
+        self.runs = []
+        found.paint(self)
+        self.flush()
+        return np.concatenate(self.runs)
+
+
+def _singly(self, strokes, width, colour):
+    for start, end in strokes:
+        self.segment(start, end, width, colour)
+
+
+class TestTheRouteAsOneArray:
+    """The route's quads are made when it, its place or its look changes, and handed to the batch whole."""
+
+    def test_the_quads_are_those_of_a_segment_each(self, monkeypatch) -> None:
+        found = _map(_oval())
+        found.marks = [(0.0, 0.0, 'crosshair')]
+        whole = _Gathering().painted(found)
+        monkeypatch.setattr(OverlayRenderer, 'segments', _singly)
+        np.testing.assert_allclose(whole, _Gathering().painted(found), atol=1e-4)
+
+    @pytest.mark.parametrize('edit', [
+        lambda found, skin: setattr(found, 'lineWidth', 5.0), lambda found, skin: setattr(found, 'route', _oval(across=300.0)),
+        lambda found, skin: setattr(found, 'rect', Rect(3, 4, 90, 90)), lambda found, skin: setattr(skin, 'hudText', (1.0, 0.0, 0.0, 1.0)),
+        lambda found, skin: setattr(found, 'inset', 20.0)], ids=['width', 'route', 'box', 'colour', 'inset'])
+    def test_an_edit_is_drawn(self, edit) -> None:
+        found, renderer = _map(_oval()), _Gathering()
+        before = renderer.painted(found)
+        np.testing.assert_array_equal(renderer.painted(found), before)
+        edit(found, renderer.skin)
+        after = renderer.painted(found)
+        assert after.shape != before.shape or not np.allclose(after, before)
+        fresh = _Gathering()
+        fresh.skin = renderer.skin
+        np.testing.assert_array_equal(after, fresh.painted(found))
+
+    def test_a_still_route_is_made_once(self) -> None:
+        found, renderer = _map(_oval()), _Gathering()
+        renderer.painted(found)
+        made = renderer.stroke_shape(found.strokes(), 2.0, (1.0, 1.0, 1.0, 1.0))
+        assert renderer.stroke_shape(found.strokes(), 2.0, (1.0, 1.0, 1.0, 1.0)) is made
+
+    def test_strokes_of_no_length_or_colour_draw_nothing(self) -> None:
+        renderer = _Gathering()
+        renderer.segments([((1.0, 1.0), (1.0, 1.0))], 2.0, (1.0, 1.0, 1.0, 1.0))
+        renderer.segments([((1.0, 1.0), (5.0, 1.0))], 2.0, (1.0, 1.0, 1.0, 0.0))
+        renderer.segments([((1.0, 1.0), (5.0, 1.0))], 0.0, (1.0, 1.0, 1.0, 1.0))
+        renderer.segments([], 2.0, (1.0, 1.0, 1.0, 1.0))
+        assert renderer.gathered() is None

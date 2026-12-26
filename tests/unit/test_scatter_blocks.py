@@ -9,6 +9,7 @@ only the ground newly reached.
 import threading
 
 import numpy as np
+import pytest
 
 from OpenGLContext.scenegraph.terrain import HeightField
 from OpenGLContext.scenegraph.vegetation.grid import ScatterBlocks, world_grid_scatter
@@ -156,6 +157,38 @@ class TestBlocksMadeOnOtherThreads:
         assert len(results) == 4
         assert blocks.built == len(blocks)
         assert all(_rows(*found) == _rows(*results[0]) for found in results)
+
+    def test_a_block_is_held_from_the_moment_it_is_no_longer_being_made(self):
+        blocks, _field_ = _blocks()
+        gaps = []
+
+        class Watched:
+            """The blocks' lock, looking at what is held each time it is let go."""
+
+            def __init__(self, lock):
+                self.lock = lock
+
+            def __enter__(self):
+                return self.lock.__enter__()
+
+            def __exit__(self, *exc):
+                if (0, 0) not in blocks._making and (0, 0) not in blocks._blocks:
+                    gaps.append(blocks.built)
+                return self.lock.__exit__(*exc)
+
+        blocks._lock = Watched(blocks._lock)
+        blocks._block(0, 0)
+        assert not gaps
+
+    def test_a_block_whose_scatter_fails_is_made_by_the_next_that_asks(self):
+        blocks, _field_ = _blocks()
+        blocks.finish = lambda *found: 1 / 0
+        with pytest.raises(ZeroDivisionError):
+            blocks._block(0, 0)
+        assert not blocks._making and not len(blocks)
+        blocks.finish = None
+        blocks._block(0, 0)
+        assert blocks.built == len(blocks) == 1
 
     def test_a_block_being_made_when_the_blocks_are_cleared_is_not_kept(self):
         entered, gate = threading.Event(), threading.Event()

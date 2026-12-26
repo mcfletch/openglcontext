@@ -70,6 +70,11 @@ class InstancedVegBase(vnodes.PointSet, GLLayer):
     #: camera, which costs the clusters it reaches and not the whole set.
     disc: "Optional[tuple[float, float, float]]" = None
 
+    #: Whether the layer's last GL or device objects cull its instances on the GPU, for each
+    #: view and within the :attr:`disc`. False until the layer has been drawn. A layer that does
+    #: can be staged with everything it will ever draw, once.
+    culledOnGPU: bool = False
+
     #: The texture unit each sampler of the node's program reads.
     SAMPLERS: "dict[str, int]" = {}
 

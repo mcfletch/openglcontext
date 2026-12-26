@@ -999,9 +999,10 @@ far through that range it is. The artist controls the limits of the movement.
 .. _gltf-mark-static:
 
 ``scene.mark_static()`` says that the meshes of the model keep their vertex
-arrays, and returns how many meshes it marked. A static mesh is drawn from the
-shared mesh pool (:ref:`mesh-pool`) and, in the Vulkan renderer,
-held in the static store, so a model made of many parts (a car's body, glass,
+arrays, and returns how many meshes it marked. The OpenGL renderer draws a
+marked mesh from the shared mesh pool (:ref:`mesh-pool`). The Vulkan renderer
+holds it in the static store (:ref:`vulkan-static-store`), as it does any mesh whose
+vertices have not been written, so a model made of many parts (a car's body, glass,
 wheels and lamps) costs no per-frame preparation while its nodes stand still or
 move as rigid bodies. A wheel turning or a door swinging moves the node and not
 the mesh. Meshes with skin joints or morph targets are left as they are. Call it

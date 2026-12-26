@@ -31,19 +31,20 @@ __all__ = ['GI_VIEW_BYTES', 'LAYOUT', 'VIEW_BYTES', 'HeldCache', 'RayReflections
 
 #: The bytes of the ``RayView`` block: two matrices and two vectors.
 VIEW_BYTES = 2 * 64 + 2 * 16
-#: The bytes of the ``GiView`` block of ``shaders/slang/_gi_view.slang``: five vectors.
-GI_VIEW_BYTES = 5 * 16
+#: The bytes of the ``GiView`` block of ``shaders/slang/_gi_view.slang``: six vectors.
+GI_VIEW_BYTES = 6 * 16
 
 
 class HeldCache(NamedTuple):
     """The traced bounce light's irradiance cache as a frame left it (:mod:`~OpenGLContext.passes.webgpuraygi`).
 
-    ``atlas`` holds the probes' light, ``links`` which probes see their neighbours, and ``block`` the ``GiView`` block the atlas was
+    ``atlas`` holds the probes' light, ``links`` which probes see their neighbours, ``marks`` which probes were read lately, which the hits add to, and ``block`` the ``GiView`` block the atlas was
     written with, whose window places it in the world.
     """
 
     atlas: Texture
     links: Texture
+    marks: Texture
     block: bytes
 
 
@@ -196,9 +197,9 @@ class RayReflections:
         # The frame's depth, normals and surface, the colour and depth of the frame before, the compact target, and the bounce
         # light's cache and its links.
         inputs = (DEPTH, COLOUR, COLOUR, SAMPLED, COLOUR, COLOUR, COLOUR, COLOUR)
-        self._pass = ComputeScreenPass(device, 'rt_reflect', 'trace_compute', 1, inputs, block_bytes, filter='linear', further=_REFLECTION_LAYOUT)
+        self._pass = ComputeScreenPass(device, 'rt_reflect', 'trace_compute', 2, inputs, block_bytes, filter='linear', further=_REFLECTION_LAYOUT)
         #: The checkerboard of :attr:`share` 2: its traced pixels side by side, and them put in their places.
-        self._compact = ComputeScreenPass(device, 'rt_reflect', 'compact_trace_compute', 1, inputs, block_bytes, filter='linear',
+        self._compact = ComputeScreenPass(device, 'rt_reflect', 'compact_trace_compute', 2, inputs, block_bytes, filter='linear',
                                           further=_REFLECTION_LAYOUT)
         self._expand = ComputeScreenPass(device, 'rt_reflect', 'expand_compute', 1, inputs, block_bytes, filter='linear', further=_REFLECTION_LAYOUT)
         self._grid = LightGrid(device)
@@ -209,9 +210,10 @@ class RayReflections:
         self._group: Optional[tuple[tuple[object, ...], BindGroup, BindGroup, BindGroup]] = None
         #: The ``GiView`` block of the cache a frame's hits read: all zero where there is none, which the shader reads as no cache.
         self._gi = device.create_buffer(BufferUsage.UNIFORM, GI_VIEW_BYTES)
-        #: What is bound in place of a cache's atlas and links where there is none.
+        #: What is bound in place of a cache's atlas, links and marks where there is none.
         self._no_atlas = device.create_texture(1, 1, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         self._no_links = device.create_texture(1, 1, TextureFormat.R8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+        self._no_marks = device.create_texture(1, 1, TextureFormat.R32_FLOAT, TextureUsage.STORAGE)
         self._no_atlas.write(np.zeros((1, 1, 4), np.float16))
         self._no_links.write(np.zeros((1, 1), np.uint8))
 
@@ -230,6 +232,7 @@ class RayReflections:
         cache = traced.cache
         self._gi.write(cache.block if cache is not None else bytes(GI_VIEW_BYTES))
         held = (cache.atlas, cache.links) if cache is not None else (self._no_atlas, self._no_links)
+        marks = cache.marks if cache is not None else self._no_marks
         key = (traced.rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones, traced.lights, grid)
         if self._group is None or self._group[0] != key:
             bindings = [*hit_bindings(traced, self._view, self._frame, self._sampler), BufferBinding(len(LAYOUT), grid),
@@ -237,14 +240,14 @@ class RayReflections:
             self._group = (key, self._pass.group(bindings), self._compact.group(bindings), self._expand.group(bindings))
         # The passes that read no compact target are given the normals in its place.
         if share < 2:
-            self._pass.run(frame, (output,), block, (*inputs, inputs[1], *held), further=self._group[1])
+            self._pass.run(frame, (output, marks), block, (*inputs, inputs[1], *held), further=self._group[1])
             return
         halved = (max(1, (output.width + 1) // 2), output.height)
         if self._halved is None or (self._halved.width, self._halved.height) != halved:
             self._halved = self._device.create_texture(*halved, TextureFormat.RGBA16_FLOAT, TextureUsage.STORAGE | TextureUsage.SAMPLED)
             self._compact.release()
             self._expand.release()
-        self._compact.run(frame, (self._halved,), block, (*inputs, inputs[1], *held), further=self._group[2])
+        self._compact.run(frame, (self._halved, marks), block, (*inputs, inputs[1], *held), further=self._group[2])
         self._expand.run(frame, (output,), block, (*inputs, self._halved, *held), further=self._group[3])
 
     def release(self) -> None:

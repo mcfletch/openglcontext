@@ -11,6 +11,11 @@
 static float3 lookup_first = float3(0.0);
 static bool lookup_usable = false;
 
+// The mark a lookup leaves of the probes it reads: the frame's number, at the first of the eight, in a texel for each probe.  The probes no lookup
+// of a pixel's rays or of a reflection's has read are updated less often (cache_at of rt_gi.slang).  A module that marks them declares
+// `probe_marks` and defines GI_PROBE_MARKS, and an entry whose lookups are such ones sets `lookup_marks`.
+static bool lookup_marks = false;
+
 // `light` where it is finite, and none where it is not: the cache is read from half float textures.
 float3 finite(float3 light) {
     return all(isfinite(light)) ? light : float3(0.0);
@@ -21,6 +26,13 @@ int2 probe_texel(float3 cell, int face) {
     float3 dims = gi_view.dims.xyz;
     int3 wrapped = int3(positive_modulo(cell, dims));
     return int2(wrapped.x * 6 + face, wrapped.z + int(dims.z) * wrapped.y);
+}
+
+// The texel of `probe_marks` for the probe of `cell`.
+int2 mark_texel(float3 cell) {
+    float3 dims = gi_view.dims.xyz;
+    int3 wrapped = int3(positive_modulo(cell, dims));
+    return int2(wrapped.x, wrapped.z + int(dims.z) * wrapped.y);
 }
 
 // The light that arrives at `position`, a little off a surface facing `normal`, from the eight probes about it: each weighted by
@@ -71,6 +83,9 @@ float4 cache_irradiance(float3 position, float3 normal, bool seeing, float3 view
         }
     }
     if (biggest <= 1e-3) return float4(0.0);
+#ifdef GI_PROBE_MARKS
+    if (lookup_marks) probe_marks[mark_texel(base)] = gi_view.marking.x;
+#endif
     if (seeing) {
         // The probes from the heaviest down, until one is in sight of the point.
         bool tried[8] = { false, false, false, false, false, false, false, false };

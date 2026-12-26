@@ -394,25 +394,27 @@ class ScatterBlocks:
                     generation = self._generation
                     break
             making.wait()
+        made: Optional[tuple] = None
         try:
             i0, j0 = bi * self.cells, bj * self.cells
-            found = _scatter_cells(
+            scattered = _scatter_cells(
                 i0, i0 + self.cells - 1, j0, j0 + self.cells - 1, self.cell,
                 self.height_field, self.scale_mul, self.jitter, self.mask,
                 self.salt, self.scale_range)
             if self.finish is not None:
-                found = tuple(self.finish(*found))
-            found = _spatially(found)
+                scattered = tuple(self.finish(*scattered))
+            made = _spatially(scattered)
         finally:
+            # The block is held before a thread that waits for it looks again.
             with self._lock:
+                if made is not None:
+                    # A block made while the blocks were cleared is for the mask and ground they had.
+                    if generation == self._generation:
+                        self._blocks[key] = made
+                    self.built += 1
                 del self._making[key]
                 making.set()
-        with self._lock:
-            # A block made while the blocks were cleared is for the mask and ground they had.
-            if generation == self._generation:
-                self._blocks[key] = found
-            self.built += 1
-        return found
+        return made
 
     def _reaching(self, cx: float, cz: float, radius: float) -> "list[tuple[int, int]]":
         """The blocks a disc of ``radius`` about ``(cx, cz)`` touches."""

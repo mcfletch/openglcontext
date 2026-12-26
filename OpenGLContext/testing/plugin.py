@@ -436,6 +436,7 @@ def pytest_configure(config: Any) -> None:
     recording = config.getoption('record_costs', None)
     if recording and not hasattr(config, 'workerinput'):
         config.pluginmanager.register(CostRecorder(str(recording)), 'openglcontext-cost-recorder')
+    _keep_last_words(config)
     # Before any fixture runs, because what it settles is what happens when the
     # first window closes.  Only where this run makes GLFW windows: a run on an
     # offscreen backend frees nothing through GLFW, and asking would spend a
@@ -459,6 +460,19 @@ def pytest_configure(config: Any) -> None:
     # A handler that raises fails the test that runs it, rather than being logged.
     os.environ.setdefault('OPENGLCONTEXT_PHYSICS_HANDLER_ERRORS', 'raise')
     _start_open_audit(config)
+
+
+def _keep_last_words(config: Any) -> None:
+    """In a ``-n`` run, have what a worker wrote to standard error outlive it: :mod:`OpenGLContext.testing.lastwords`."""
+    from OpenGLContext.testing import lastwords
+
+    given = getattr(config, 'workerinput', None)
+    if given is not None:
+        path = given.get(lastwords.INPUT)
+        if path:
+            lastwords.capture_to(config, path)
+    elif config.pluginmanager.hasplugin('dsession') or getattr(config.option, 'numprocesses', None):
+        config.pluginmanager.register(lastwords.LastWords(), 'openglcontext-last-words')
 
 
 @pytest.hookimpl(tryfirst=True, optionalhook=True)
@@ -713,6 +727,10 @@ def collection_changed() -> dict[str, str]:
     return dict(_COLLECTION_CHANGED)
 
 
+#: The session of an xdist worker process, which :func:`unavailable` asks to stop; empty in any other process.
+_WORKER_SESSION: dict[str, Any] = {}
+
+
 def pytest_collection(session: Any) -> None:
     """Settle the run's configuration, before a single test module is imported.
 
@@ -721,6 +739,8 @@ def pytest_collection(session: Any) -> None:
     on its own account. A project's ``conftest.py`` has already run by now,
     which is right: configuring the session is what a conftest is for.
     """
+    if hasattr(session.config, 'workerinput'):
+        _WORKER_SESSION['session'] = session
     gl_env.settle_run()
 
 
@@ -784,8 +804,16 @@ def unavailable(error: GLUnavailable) -> None:
     test after it would skip or fail for a reason that is in none of them, so
     the session ends there, with what happened, rather than reporting the driver
     a few hundred times over.
+
+    A worker of a parallel run asks its session to stop and fails the test:
+    xdist passes the reason of a session that asked to the other workers and
+    prints it, and reads one that exited with tests left as an internal error.
     """
     if isinstance(error, DriverGone):
+        session = _WORKER_SESSION.get('session')
+        if session is not None:
+            session.shouldstop = str(error)
+            pytest.fail(str(error))
         pytest.exit(str(error), returncode=1)
     pytest.skip(str(error))
 

@@ -35,7 +35,7 @@ import time
 import weakref
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from typing import Any, Callable, Optional, cast
+from typing import TYPE_CHECKING, Any, Callable, Optional, cast
 
 import numpy as np
 from OpenGL import vk
@@ -44,6 +44,7 @@ from OpenGL.vk import debug
 from OpenGLContext import nativecore, processexit, renderoptions
 from OpenGLContext.backends.vulkan import formats, shaders
 from OpenGLContext.backends.vulkan import audit as auditing
+from OpenGLContext.backends.vulkan import commands as recorders
 from OpenGLContext.backends.vulkan import pipelinecache
 from OpenGLContext.backends.vulkan import quirks as driver_quirks
 from OpenGLContext.backends.vulkan.audit import ints_of as ints_of_native
@@ -59,6 +60,9 @@ from OpenGLContext.render.device import (
     RenderPassEncoder, Sampler, SamplerBinding, ShaderStage, Texture, TextureBinding, TextureFormat,
     TextureTableBinding, TextureUsage, WrapMode,
 )
+
+if TYPE_CHECKING:
+    from OpenGLContext.render.framelist import FramePass
 
 log = logging.getLogger(__name__)
 
@@ -100,9 +104,8 @@ QUERY_EXTENSIONS = ('VK_KHR_acceleration_structure', 'VK_KHR_ray_query', 'VK_KHR
 RAY_TRACING_EXTENSIONS = (
     'VK_KHR_acceleration_structure', 'VK_KHR_ray_tracing_pipeline', 'VK_KHR_deferred_host_operations',
 )
-#: What a fragment shading rate other than every pixel needs, and the two combiners that leave the rate a pass sets as it is.
+#: What a fragment shading rate other than every pixel needs.
 SHADING_RATE_EXTENSION = 'VK_KHR_fragment_shading_rate'
-_KEEP_PIPELINE_RATE = [vk.VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR] * 2
 
 _FILTER_WORDS = {'nearest': FilterMode.NEAREST, 'linear': FilterMode.LINEAR}
 _WRAP_WORDS = {'repeat': WrapMode.REPEAT, 'clamp': WrapMode.CLAMP_TO_EDGE, 'mirror': WrapMode.MIRROR_REPEAT}
@@ -306,10 +309,15 @@ class VulkanDevice(Device):
             commandPool=self.command_pool, level=vk.VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount=1)
         self._beginning = vk.VkCommandBufferBeginInfo(flags=vk.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)
         self.timeline = Timeline(self)
+        #: The passes of the last few frames, played again from their words.
+        self.kept_passes = recorders.KeptPasses()
         mode = auditing.audit_mode(audit)
         if mode:
             self.audit = auditing.DeviceAudit(self, serial=mode == 'serial', raising=mode != 'log')
             auditing.install_command_hooks()
+        #: Whether frames are recorded as a tape the native recorder plays (:mod:`~OpenGLContext.backends.vulkan.commands`): it is installed,
+        #: and no audit watches the calls.
+        self.taped = self.audit is None and hasattr(NATIVE, 'record_tape')
 
     # -- making the device ----------------------------------------------------------
 
@@ -618,6 +626,7 @@ class VulkanDevice(Device):
             return
         self._closed = True
         self.release_kept()
+        self.kept_passes.clear()
         self.timeline.close()
         for serial in sorted(self._live, reverse=True):
             self._live.pop(serial)()
@@ -709,14 +718,9 @@ class VulkanDevice(Device):
     @staticmethod
     def barrier(commands: Any) -> None:
         """Make every earlier write visible to every later command."""
-        global _MEMORY_BARRIER
-        if _MEMORY_BARRIER is None:
-            _MEMORY_BARRIER = [vk.VkMemoryBarrier(
-                srcAccessMask=vk.VK_ACCESS_MEMORY_WRITE_BIT,
-                dstAccessMask=vk.VK_ACCESS_MEMORY_READ_BIT | vk.VK_ACCESS_MEMORY_WRITE_BIT)]
         vk.vkCmdPipelineBarrier(
             commands, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
-            1, _MEMORY_BARRIER, 0, None, 0, None)
+            1, recorders.memory_barrier(), 0, None, 0, None)
 
     @staticmethod
     def _image_barrier(texture: VulkanTexture, old: int, new: int, level: Optional[int], layer: Optional[int]) -> Any:
@@ -773,15 +777,10 @@ class VulkanDevice(Device):
     def transitions(commands: Any, moves: Sequence[tuple[VulkanTexture, int, int, Optional[int], Optional[int]]],
                     memory: bool = False) -> None:
         """Every ``(texture, old, new, level, layer)`` of ``moves`` as :meth:`transition` makes it, in one call, and the earlier writes visible to the later commands where ``memory``."""
-        global _MEMORY_BARRIER
-        if memory and _MEMORY_BARRIER is None:
-            _MEMORY_BARRIER = [vk.VkMemoryBarrier(
-                srcAccessMask=vk.VK_ACCESS_MEMORY_WRITE_BIT,
-                dstAccessMask=vk.VK_ACCESS_MEMORY_READ_BIT | vk.VK_ACCESS_MEMORY_WRITE_BIT)]
         images = [VulkanDevice._image_barrier(*move) for move in moves]
         vk.vkCmdPipelineBarrier(
             commands, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
-            1 if memory else 0, _MEMORY_BARRIER if memory else None, 0, None, len(images), images or None)
+            1 if memory else 0, recorders.memory_barrier() if memory else None, 0, None, len(images), images or None)
 
     # -- resources ------------------------------------------------------------------------
 
@@ -883,6 +882,27 @@ class VulkanDevice(Device):
     def generate_mipmaps(self, texture: Texture) -> None:
         self.alive()
         assert isinstance(texture, VulkanTexture)
+        self.make_levels(self.timeline.uploads(), texture)
+        self.timeline.keep(texture)
+
+    def make_levels(self, commands: Any, texture: VulkanTexture) -> None:
+        """Record the blits that make each level of ``texture`` below the first from the one above; every level is left at rest."""
+        blits = texture.mip_blits
+        if blits is None:
+            blits = texture.mip_blits = self._mip_blits(texture)
+        if not blits:
+            return
+        reading, writing = int(vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL), int(vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+        last = texture.mip_levels - 1
+        self.transitions(commands, [(texture, texture.resting, reading if level == 0 else writing, level, None) for level in range(last + 1)])
+        for level, blit in enumerate(blits, 1):
+            vk.vkCmdBlitImage(commands, texture.image, reading, texture.image, writing, 1, blit, vk.VK_FILTER_LINEAR)
+            if level < last:
+                self.transition(commands, texture, writing, reading, level=level)
+        self.transitions(commands, [(texture, reading if level < last else writing, texture.resting, level, None) for level in range(last + 1)])
+
+    def _mip_blits(self, texture: VulkanTexture) -> list[list[Any]]:
+        """The region of the blit that makes each level of ``texture`` below the first."""
         if texture.depth or texture.format.is_depth:
             raise ValueError('a %s texture has no levels to make' % ('3D' if texture.depth else 'depth',))
         needed = (vk.VK_FORMAT_FEATURE_BLIT_SRC_BIT | vk.VK_FORMAT_FEATURE_BLIT_DST_BIT
@@ -890,21 +910,15 @@ class VulkanDevice(Device):
         found = vk.vkGetPhysicalDeviceFormatProperties(self.physical, texture.vk_format)
         if found.optimalTilingFeatures & needed != needed:
             raise ValueError('the device does not filter a %s texture into another' % (texture.format.value,))
-        uploads = self.timeline.uploads()
-        reading, writing = vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+        made = []
         for level in range(1, texture.mip_levels):
-            self.transition(uploads, texture, texture.resting, reading, level=level - 1)
-            self.transition(uploads, texture, texture.resting, writing, level=level)
             sides = [vk.VkOffset3D(*texture.level_size(each), 1) for each in (level - 1, level)]
             regions = [vk.VkImageSubresourceLayers(
                 aspectMask=texture.aspect, mipLevel=each, baseArrayLayer=0, layerCount=texture.layers or 1)
                 for each in (level - 1, level)]
-            blit = vk.VkImageBlit(srcSubresource=regions[0], srcOffsets=[vk.VkOffset3D(0, 0, 0), sides[0]],
-                                  dstSubresource=regions[1], dstOffsets=[vk.VkOffset3D(0, 0, 0), sides[1]])
-            vk.vkCmdBlitImage(uploads, texture.image, reading, texture.image, writing, 1, [blit], vk.VK_FILTER_LINEAR)
-            self.transition(uploads, texture, reading, texture.resting, level=level - 1)
-            self.transition(uploads, texture, writing, texture.resting, level=level)
-        self.timeline.keep(texture)
+            made.append([vk.VkImageBlit(srcSubresource=regions[0], srcOffsets=[vk.VkOffset3D(0, 0, 0), sides[0]],
+                                        dstSubresource=regions[1], dstOffsets=[vk.VkOffset3D(0, 0, 0), sides[1]])])
+        return made
 
     # -- pipelines and bind groups ---------------------------------------------------------
 
@@ -1232,9 +1246,10 @@ class VulkanDevice(Device):
         """``(commands, resources)`` of ``frame``, which records nothing more; its resources are marked as used by the next submission."""
         self.alive()
         assert isinstance(frame, _VulkanFrame)
-        commands, frame.commands = frame.commands, None
-        if commands is None:
+        if frame.commands is None:
             raise ValueError('the frame has been submitted already')
+        frame.finish()
+        commands, frame.commands, frame.record = frame.recording(), None, None
         frame.recorded.commands = None
         kept, frame.kept = list(frame.kept), {}
         frame.planned = set()
@@ -1488,6 +1503,8 @@ class VulkanTexture(Texture):
         self.barriers: dict[tuple[Any, ...], Any] = {}
         self.attachments: dict[tuple[Any, ...], Any] = {}
         self._table_entry: Optional[Any] = None
+        #: The regions of the blits that make the mip levels, once they have been made.
+        self.mip_blits: Optional[list[list[Any]]] = None
         self.width, self.height, self.format, self.usage = width, height, format, usage
         self.layers, self.mip_levels, self.cube, self.depth = layers, mip_levels, cube, depth
         self.samples = samples
@@ -1766,6 +1783,9 @@ class _VulkanBindGroup(BindGroup):
         self._entries = entries
         self.buffers = tuple(entry.buffer for entry in entries if isinstance(entry, BufferBinding))
 
+    def textures(self) -> tuple[Texture, ...]:
+        return tuple(entry.texture for entry in self._entries if isinstance(entry, TextureBinding))
+
 
 class _Encoder:
     """What a render pass and a compute pass both record.
@@ -1783,8 +1803,13 @@ class _Encoder:
         self.vertex_buffers: dict[int, VulkanBuffer] = {}
         self.index_buffer: Optional[VulkanBuffer] = None
         self.index_format: Optional[IndexFormat] = None
-        #: The command buffer the pass records into, which the frame holds until it is submitted.
-        self.commands: Any = frame.recording()
+        #: What the pass records its commands with, the frame's.
+        self.record = frame.open_record()
+
+    @property
+    def commands(self) -> Any:
+        """The command buffer the pass records into, with every command of the pass so far in it."""
+        return self.frame.recording()
 
     def set_pipeline(self, pipeline: Pipeline) -> None:
         assert isinstance(pipeline, _VulkanPipeline)
@@ -1793,7 +1818,7 @@ class _Encoder:
         self.pipeline = pipeline
         self.unbound = set(self.groups)
         self.frame.kept[pipeline] = None
-        vk.vkCmdBindPipeline(self.commands, pipeline.point, pipeline.handle)
+        self.record.bind_pipeline(pipeline.point, pipeline.handle)
 
     def set_bind_group(self, index: int, group: BindGroup, offsets: Sequence[int] = ()) -> None:
         assert isinstance(group, _VulkanBindGroup)
@@ -1811,9 +1836,7 @@ class _Encoder:
         for index in sorted(self.unbound):
             if index < len(pipeline.bind_groups):
                 group, offsets = self.groups[index]
-                vk.vkCmdBindDescriptorSets(
-                    self.commands, pipeline.point, pipeline.layout, index, 1, [group.set],
-                    len(offsets), list(offsets) or None)
+                self.record.bind_group(pipeline.point, pipeline.layout, index, group.set, offsets)
         self.unbound.clear()
 
 
@@ -1886,30 +1909,17 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         self.set_scissor(x, y, width, height)
 
     def set_viewport(self, x: int, y: int, width: int, height: int) -> None:
-        # A viewport of negative height puts clip space's y up, as the interface draws it.
-        key = ('viewport', x, y, width, height)
-        found = _AREAS.get(key)
-        if found is None:
-            found = _remember(key, [vk.VkViewport(x, y + height, width, -height, 0.0, 1.0)])
-        vk.vkCmdSetViewport(self.commands, 0, 1, found)
+        self.record.viewport(x, y, width, height)
 
     def set_scissor(self, x: int, y: int, width: int, height: int) -> None:
-        key = ('scissor', x, y, width, height)
-        found = _AREAS.get(key)
-        if found is None:
-            found = _remember(key, [vk.VkRect2D(vk.VkOffset2D(x, y), vk.VkExtent2D(width, height))])
-        vk.vkCmdSetScissor(self.commands, 0, 1, found)
+        self.record.scissor(x, y, width, height)
 
     def set_shading_rate(self, width: int, height: int) -> None:
         if not self.frame.device.coarse_shading:
             super().set_shading_rate(width, height)
             return
-        key = ('rate', width, height)
-        found = _AREAS.get(key)
-        if found is None:
-            found = _remember(key, [vk.VkExtent2D(width, height)])
         # The rate set here is the whole of it: no rate a primitive or an attachment names changes it.
-        vk.vkCmdSetFragmentShadingRateKHR(self.commands, found[0], _KEEP_PIPELINE_RATE)
+        self.record.shading_rate(width, height)
 
     def set_vertex_buffer(self, slot: int, buffer: Buffer) -> None:
         assert isinstance(buffer, VulkanBuffer)
@@ -1917,7 +1927,7 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
             return
         self.vertex_buffers[slot] = buffer
         self.frame.kept[buffer] = None
-        vk.vkCmdBindVertexBuffers(self.commands, slot, 1, [buffer.handle], [0])
+        self.record.vertex_buffer(slot, buffer.handle)
 
     def set_index_buffer(self, buffer: Buffer, format: IndexFormat = IndexFormat.UINT32) -> None:
         assert isinstance(buffer, VulkanBuffer)
@@ -1925,24 +1935,23 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
             return
         self.index_buffer, self.index_format = buffer, format
         self.frame.kept[buffer] = None
-        vk.vkCmdBindIndexBuffer(self.commands, buffer.handle, 0, formats.INDEX[IndexFormat(format)])
+        self.record.index_buffer(buffer.handle, formats.INDEX[IndexFormat(format)])
 
     def draw(self, vertex_count: int, instance_count: int = 1, first_instance: int = 0, *,
              first_vertex: int = 0) -> None:
         self.bind()
-        vk.vkCmdDraw(self.commands, vertex_count, instance_count, first_vertex, first_instance)
+        self.record.draw(vertex_count, instance_count, first_vertex, first_instance)
 
     def draw_indexed(self, index_count: int, instance_count: int = 1, first_instance: int = 0, *,
                      first_index: int = 0, base_vertex: int = 0) -> None:
         self.bind()
-        vk.vkCmdDrawIndexed(self.commands, index_count, instance_count, first_index, base_vertex, first_instance)
+        self.record.draw_indexed(index_count, instance_count, first_index, base_vertex, first_instance)
 
     def draw_indirect(self, buffer: Buffer, offset: int = 0, indexed: bool = False) -> None:
         assert isinstance(buffer, VulkanBuffer)
         self.frame.kept[buffer] = None
         self.bind()
-        draw = vk.vkCmdDrawIndexedIndirect if indexed else vk.vkCmdDrawIndirect
-        draw(self.commands, buffer.handle, offset, 1, 20 if indexed else 16)
+        self.record.draw_indirect(buffer.handle, offset, 1, indexed)
 
     def draw_runs(self, shared: Sequence[tuple[int, BindGroup, Sequence[int]]],
                   runs: Sequence[tuple[RunPlan, int, Buffer, int, int]]) -> None:
@@ -2124,11 +2133,11 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
 
     def begin_occlusion(self, queries: OcclusionQueries, index: int) -> None:
         assert isinstance(queries, _VulkanOcclusion)
-        vk.vkCmdBeginQuery(self.commands, queries.queries, index, 0)
+        self.record.begin_query(queries.queries, index)
 
     def end_occlusion(self, queries: OcclusionQueries, index: int) -> None:
         assert isinstance(queries, _VulkanOcclusion)
-        vk.vkCmdEndQuery(self.commands, queries.queries, index)
+        self.record.end_query(queries.queries, index)
 
     def draw_indexed_indirect_many(self, buffer: Buffer, offset: int, count: int) -> None:
         assert isinstance(buffer, VulkanBuffer)
@@ -2139,15 +2148,20 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         self.bind()
         most = self.frame.device.most_draws
         for at in range(0, count, most):
-            vk.vkCmdDrawIndexedIndirect(self.commands, buffer.handle, offset + 20 * at, min(most, count - at), 20)
+            self.record.draw_indirect(buffer.handle, offset + 20 * at, min(most, count - at), True)
 
 
 class _VulkanComputeEncoder(_Encoder, ComputePassEncoder):
+    #: Whether the pass has dispatched.
+    dispatched = False
+
     def dispatch(self, x: int, y: int = 1, z: int = 1) -> None:
         self.bind()
-        vk.vkCmdDispatch(self.commands, x, y, z)
-        # What one dispatch writes, the next of the pass reads.
-        self.frame.device.barrier(self.commands)
+        if self.dispatched:
+            # What one dispatch writes, the next of the pass reads.
+            self.record.barrier([], True)
+        self.dispatched = True
+        self.record.dispatch(x, y, z)
 
 
 class _VulkanReadback(Readback):
@@ -2309,14 +2323,32 @@ class _VulkanFrame(Frame):
         self.timers: list[Any] = []
         #: The passes begun in this command buffer, for the quirk that a pass after a certain one is preceded by a reset pass.
         self.passes = driver_quirks.PassTracker(driver_quirks.COLOUR_ONLY_AFTER_DEPTH in device.quirks)
+        #: The layout each ``(texture, level, layer)`` drawn into was left in, where that is not the one it rests in.  The next command that may
+        #: read one is preceded by a barrier that takes all of them to rest (:meth:`_settle`), so a pass ends with no barrier of its own.
+        self.left: dict[tuple[VulkanTexture, int, int], int] = {}
+        #: Whether a dispatch has written what no barrier has made visible.
+        self.unseen = False
         self.recorded = _OpenFrame(self.commands, self.readbacks, self.timers)
+        #: What the frame's commands are recorded with, None once it is submitted.
+        self.record: Any = (recorders.TapedCommands(NATIVE, device.instance, device.handle, self.commands) if device.taped
+                            else recorders.DirectCommands(self.commands))
+        #: Where the pass being recorded begins on the tape (its words, what they name by address and the flushes before it), and its
+        #: attachments, area and signature.
+        self._began = (0, 0, 0)
+        self._about: tuple[Any, ...] = ((), (0, 0), None)
+        #: Whether a pass of a list has been played.
+        self._replayed = False
         weakref.finalize(self, device._abandoned.append, self.recorded).atexit = False
         #: Where the frame was begun, for the device's audit.
         self.site = auditing.caller() if device.audit is not None else ''
 
     def abandon(self) -> None:
-        self.commands = None
+        self.commands = self.record = None
         self.device.abandon(self.recorded)
+
+    def hold(self, group: BindGroup) -> None:
+        assert isinstance(group, _VulkanBindGroup)
+        self.hold_group(group)
 
     def hold_group(self, group: _VulkanBindGroup) -> None:
         """Hold ``group`` until the frame has run, which uses it from here on.
@@ -2327,22 +2359,55 @@ class _VulkanFrame(Frame):
         self.kept[group] = None
         group.used = max(group.used, self.device.timeline.next_number)
 
-    def recording(self) -> Any:
-        if self.commands is None:
+    def open_record(self) -> Any:
+        """What the frame's commands are recorded with; ``ValueError`` once it is submitted."""
+        if self.record is None:
             raise ValueError('the frame has been submitted')
+        return self.record
+
+    def recording(self) -> Any:
+        """The command buffer, holding every command recorded so far, for a caller that records into it itself.
+
+        A command recorded through the frame after this is behind it only where the caller asks again.
+        """
+        self.open_record().flush()
         return self.commands
+
+    def _settle(self, wanted: Sequence[tuple[VulkanTexture, int, int, int]] = (), memory: bool = True) -> None:
+        """One barrier call that takes each ``(texture, layout, level, layer)`` of ``wanted`` to its layout and everything else drawn into to rest.
+
+        Every earlier write is visible to the commands after it where ``memory``; without it, those of the images it moves are.
+        """
+        left = self.left
+        moves: list[tuple[VulkanTexture, int, int, Optional[int], Optional[int]]] = []
+        for texture, layout, level, layer in wanted:
+            old = left.pop((texture, level, layer), texture.resting)
+            if old != layout:
+                moves.append((texture, old, layout, level, layer))
+        for (texture, level, layer), old in left.items():
+            moves.append((texture, old, texture.resting, level, layer))
+        left.clear()
+        if moves or memory:
+            self.open_record().barrier([VulkanDevice._image_barrier(*move) for move in moves], memory)
+        if memory:
+            self.unseen = False
+
+    def finish(self) -> None:
+        """Take everything the frame drew into to rest, and make what it wrote visible to what is submitted after it; the last command recorded."""
+        self._settle(memory=self.unseen)
 
     @contextmanager
     def compute_pass(self, writes: Sequence[Texture] = ()) -> Iterator[ComputePassEncoder]:
-        self.device.barrier(self.recording())
+        self._settle()
+        self.unseen = True
+        self._mark()
         yield _VulkanComputeEncoder(self)
-        self.device.barrier(self.recording())
 
     def stamp(self, timer: GpuTimer, index: int) -> None:
         assert isinstance(timer, _VulkanTimer)
-        commands = self.recording()
-        vk.vkCmdResetQueryPool(commands, timer.queries, index, 1)
-        vk.vkCmdWriteTimestamp(commands, vk.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timer.queries, index)
+        record = self.open_record()
+        record.reset_queries(timer.queries, index, 1)
+        record.timestamp(timer.queries, index)
         self.kept[timer] = None
 
     def resolve(self, timer: GpuTimer, tag: Any = None) -> None:
@@ -2352,7 +2417,7 @@ class _VulkanFrame(Frame):
 
     def reset_occlusion(self, queries: OcclusionQueries) -> None:
         assert isinstance(queries, _VulkanOcclusion)
-        vk.vkCmdResetQueryPool(self.recording(), queries.queries, 0, queries.count)
+        self.open_record().reset_queries(queries.queries, 0, queries.count)
         self.kept[queries] = None
 
     def resolve_occlusion(self, queries: OcclusionQueries, used: int, tag: Any = None) -> None:
@@ -2361,8 +2426,9 @@ class _VulkanFrame(Frame):
         self.timers.append(queries)
 
     def read_texels(self, reads: Sequence[tuple[Texture, Sequence[tuple[int, int]]]]) -> Readback:
-        commands = self.recording()
         device = self.device
+        self._settle()
+        commands = self.recording()
         parts: list[tuple[VulkanBuffer, int, type, int]] = []
         for texture, points in reads:
             assert isinstance(texture, VulkanTexture)
@@ -2395,8 +2461,8 @@ class _VulkanFrame(Frame):
                 or source_offset + size > source.size or destination_offset + size > destination.size):
             raise ValueError('a copy of %d bytes from %d to %d does not fit the buffers in words'
                              % (size, source_offset, destination_offset))
+        self._settle()
         commands = self.recording()
-        self.device.barrier(commands)
         vk.vkCmdCopyBuffer(commands, source.handle, destination.handle, 1,
                            [vk.VkBufferCopy(source_offset, destination_offset, size)])
         self.device.barrier(commands)
@@ -2413,10 +2479,12 @@ class _VulkanFrame(Frame):
             level_width, level_height = texture.level_size(level)
             if x < 0 or y < 0 or x + width > level_width or y + height > level_height:
                 raise ValueError('the rectangle leaves the %dx%d level' % (level_width, level_height))
-        commands = self.recording()
         device = self.device
-        device.transition(commands, source, source.resting, vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
-        device.transition(commands, destination, destination.resting, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+        self._settle()
+        commands = self.recording()
+        device.transitions(commands, [
+            (source, source.resting, vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, None, None),
+            (destination, destination.resting, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, None, None)])
         first = source.copy_region(source_level, 0, source_origin[0], source_origin[1], width, height)
         second = destination.copy_region(
             destination_level, 0, destination_origin[0], destination_origin[1], width, height)
@@ -2425,11 +2493,18 @@ class _VulkanFrame(Frame):
             destination.image, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
             [vk.VkImageCopy(first.imageSubresource, first.imageOffset,
                             second.imageSubresource, second.imageOffset, first.imageExtent)])
-        device.transition(commands, source, vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, source.resting)
-        device.transition(commands, destination, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, destination.resting)
+        device.transitions(commands, [
+            (source, vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, source.resting, None, None),
+            (destination, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, destination.resting, None, None)])
         self.kept[source] = self.kept[destination] = None
 
-    def _reset_pass(self, commands: Any, width: int, height: int) -> None:
+    def generate_mipmaps(self, texture: Texture) -> None:
+        assert isinstance(texture, VulkanTexture)
+        self._settle()
+        self.device.make_levels(self.recording(), texture)
+        self.kept[texture] = None
+
+    def _reset_pass(self, width: int, height: int) -> None:
         """A pass with no draws, one colour attachment and one depth attachment over a ``width`` by ``height`` area, none loaded or stored.
 
         The Intel Windows driver faults at a colour-only pass after a pass with depth and other than one colour attachment
@@ -2453,10 +2528,12 @@ class _VulkanFrame(Frame):
         info = vk.VkRenderingInfo(
             renderArea=vk.VkRect2D(extent=vk.VkExtent2D(width, height)), layerCount=1, pColorAttachments=[made])
         info.pDepthAttachment = made_depth
-        self.device.transitions(commands, [(colour, colour.resting, drawn, 0, 0), (depth, depth.resting, deep, 0, 0)], memory=True)
-        vk.vkCmdBeginRendering(commands, info)
-        vk.vkCmdEndRendering(commands)
-        self.device.transitions(commands, [(colour, drawn, colour.resting, 0, 0), (depth, deep, depth.resting, 0, 0)])
+        moved = VulkanDevice._image_barrier
+        record = self.open_record()
+        record.barrier([moved(colour, colour.resting, drawn, 0, 0), moved(depth, depth.resting, deep, 0, 0)], True)
+        record.begin_rendering(info)
+        record.end_rendering()
+        record.barrier([moved(colour, drawn, colour.resting, 0, 0), moved(depth, deep, depth.resting, 0, 0)], False)
         self.kept[colour] = None
         self.kept[depth] = None
 
@@ -2470,7 +2547,7 @@ class _VulkanFrame(Frame):
     ) -> Iterator[RenderPassEncoder]:
         if color is None and depth is None:
             raise ValueError('a render pass has a colour or a depth target')
-        commands = self.recording()
+        record = self.open_record()
         device = self.device
         colours: list[tuple[VulkanTexture, int, int, Optional[Sequence[float]]]] = []
         if color is not None:
@@ -2489,10 +2566,10 @@ class _VulkanFrame(Frame):
         drawn = vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
         attachments = []
         named: list[tuple[Any, ...]] = []
-        moves: list[tuple[VulkanTexture, int, int, Optional[int], Optional[int]]] = []
+        wanted: list[tuple[VulkanTexture, int, int, int]] = []
         for texture, layer, level, value in colours:
             texture.check_layer(level, layer)
-            moves.append((texture, texture.resting, drawn, level, layer))
+            wanted.append((texture, drawn, level, layer))
             key = (level, layer, None if value is None else tuple(value))
             attached = texture.attachments.get(key)
             if attached is None:
@@ -2502,7 +2579,6 @@ class _VulkanFrame(Frame):
                     storeOp=vk.VK_ATTACHMENT_STORE_OP_STORE, clearValue=_clear_colour(texture.format, value))
             attachments.append(attached)
             named.append((weakref.ref(texture), key))
-        deep: Optional[tuple[VulkanTexture, int]] = None
         deepest: Any = None
         if depth is not None:
             assert isinstance(depth, VulkanTexture)
@@ -2514,9 +2590,7 @@ class _VulkanFrame(Frame):
                 layout = int(vk.VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
                 load = vk.VK_ATTACHMENT_LOAD_OP_LOAD if keep_depth else vk.VK_ATTACHMENT_LOAD_OP_CLEAR
                 store = vk.VK_ATTACHMENT_STORE_OP_STORE
-            if layout != depth.resting:
-                moves.append((depth, depth.resting, layout, 0, depth_layer))
-                deep = (depth, layout)
+            wanted.append((depth, layout, 0, depth_layer))
             depth_key = ('depth', depth_layer, layout, int(load), int(store), depth_clear)
             attached = depth.attachments.get(depth_key)
             if attached is None:
@@ -2529,40 +2603,96 @@ class _VulkanFrame(Frame):
             self.kept[depth] = None
         info = device.rendering_info((width, height, *named), width, height, attachments, deepest, depth is not None and depth.format.has_stencil)
         if device.audit is not None:
-            device.audit.uses_resources(commands, [each[0] for each in colours] + ([depth] if depth is not None else []))
-        if self.passes.begin(driver_quirks.PassSignature(len(colours), depth is not None)):
-            self._reset_pass(commands, width, height)
-        # Every earlier write is visible, and the attachments are in the layouts they are drawn in, with one call.
-        device.transitions(commands, moves, memory=True)
+            device.audit.uses_resources(self.recording(), [each[0] for each in colours] + ([depth] if depth is not None else []))
+        signature = driver_quirks.PassSignature(len(colours), depth is not None)
+        if self.passes.begin(signature):
+            self._reset_pass(width, height)
+        # Every earlier write is visible, the attachments are in the layouts they are drawn in and what was drawn into before is at rest, with one call.
+        self._settle(wanted)
         encoder = _VulkanRenderEncoder(self)
-        vk.vkCmdBeginRendering(commands, info)
+        self._mark(tuple(wanted), (width, height), signature)
+        record.begin_rendering(info)
         try:
             encoder.set_area(0, 0, width, height)
             encoder.set_shading_rate(1, 1)
             yield encoder
         finally:
-            vk.vkCmdEndRendering(commands)
-            back: list[tuple[VulkanTexture, int, int, Optional[int], Optional[int]]] = []
-            for texture, layer, level, _value in colours:
-                back.append((texture, drawn, texture.resting, level, layer))
+            record.end_rendering()
+            for texture, layout, level, layer in wanted:
                 self.kept[texture] = None
-            if deep is not None:
-                back.append((deep[0], deep[1], deep[0].resting, 0, depth_layer))
-            device.transitions(commands, back)
+                if layout != texture.resting:
+                    self.left[texture, level, layer] = layout
 
+    # -- the passes of a list ---------------------------------------------------------------
 
-#: The global memory barrier of :meth:`VulkanDevice.barrier`, made when first needed.
-_MEMORY_BARRIER: Optional[list[Any]] = None
-#: The viewports, scissor rectangles and fragment sizes made, by what they say; the few sizes a program draws at.
-_AREAS: dict[tuple[Any, ...], list[Any]] = {}
+    def _mark(self, wanted: tuple[tuple[VulkanTexture, int, int, int], ...] = (), area: tuple[int, int] = (0, 0), signature: Any = None) -> None:
+        """The commands of a pass begin here: what a kept pass needs of it besides its words."""
+        record = self.record
+        if type(record) is recorders.TapedCommands:
+            self._began = (len(record.words), len(record.alive), record.flushes)
+            self._about = (wanted, area, signature)
 
+    def replay(self, listed: FramePass) -> None:
+        """Record ``listed``, from the words kept of it where one of the last frames had a pass like it."""
+        record = self.open_record()
+        if self.watched or type(record) is not recorders.TapedCommands:
+            super().replay(listed)
+            return
+        kept_passes = self.device.kept_passes
+        if not self._replayed:
+            self._replayed = True
+            kept_passes.begin_frame()
+        key = listed.key()
+        if key is None:
+            super().replay(listed)
+            return
+        try:
+            found = kept_passes.get(key)
+        except TypeError:
+            # A command was given a list, so the pass has nothing to be found by.
+            super().replay(listed)
+            return
+        if found is not None:
+            self._replay_kept(record, found)
+            return
+        before, self.kept = self.kept, {}
+        try:
+            super().replay(listed)
+        finally:
+            named, self.kept = self.kept, before
+            before.update(named)
+        words, alive, flushes = self._began
+        if record.flushes == flushes:
+            wanted, area, signature = self._about
+            kept_passes.put(key, recorders.KeptPass(
+                record.words[words:], tuple(record.alive[alive:]), tuple([weakref.ref(each) for each in named]),
+                tuple([(weakref.ref(texture), layout, level, layer) for texture, layout, level, layer in wanted]), area, signature))
 
-def _remember(key: tuple[Any, ...], made: list[Any]) -> list[Any]:
-    """Keep ``made`` as the answer for ``key``, and the table small where sizes keep changing."""
-    if len(_AREAS) > 512:
-        _AREAS.clear()
-    _AREAS[key] = made
-    return made
+    def _replay_kept(self, record: recorders.TapedCommands, found: recorders.KeptPass) -> None:
+        """Record the pass ``found`` was made from, behind the barrier this frame needs ahead of it.
+
+        The pass being played names each resource of ``found``, so each is alive.
+        """
+        wanted = [(cast(VulkanTexture, texture()), layout, level, layer) for texture, layout, level, layer in found.wanted]
+        if wanted:
+            if self.passes.begin(found.signature):
+                self._reset_pass(*found.area)
+            self._settle(wanted)
+        else:
+            self._settle()
+            self.unseen = True
+        record.words.extend(found.words)
+        record.alive.append(found)
+        kept = self.kept
+        number = self.device.timeline.next_number
+        for each in found.resources:
+            resource = each()
+            kept[resource] = None
+            if type(resource) is _VulkanBindGroup and resource.used < number:
+                resource.used = number
+        for texture, layout, level, layer in wanted:
+            if layout != texture.resting:
+                self.left[texture, level, layer] = layout
 
 
 def _clear_colour(format: TextureFormat, value: Optional[Sequence[float]]) -> Any:

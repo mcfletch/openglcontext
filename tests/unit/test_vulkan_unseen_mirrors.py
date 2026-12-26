@@ -64,10 +64,10 @@ def test_a_mirror_view_traces_shadows_unless_the_setting_says_not(monkeypatch, r
     seen = []
     original = WebGPUPass.encode
 
-    def encode(self, device, encoder, draws, *given, **named):
-        if self._hdr and self._reading_atlas is not None:
-            seen.append(self._traced)
-        return original(self, device, encoder, draws, *given, **named)
+    def encode(self, device, encoder, draws, slot, reads, state, **named):
+        if state.hdr and reads.atlas is not None:
+            seen.append(state.traced)
+        return original(self, device, encoder, draws, slot, reads, state, **named)
 
     monkeypatch.setattr(WebGPUPass, 'encode', encode)
     with scene_context(scenes.a_mirror_on_the_wall(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:

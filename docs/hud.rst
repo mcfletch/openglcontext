@@ -8,7 +8,8 @@ health bar, an ammunition count, a message that fades. It never takes input.
 The **developer overlay** is a HUD layer that shows diagnostics, such as the
 frame rate, from registered providers. Its plate widens for a longer reading
 and keeps that width while the same rows are shown, so changing digits do not
-resize it; adding or removing a row measures it afresh. HUD layers are drawn under any open
+resize it; adding or removing a row measures it afresh. The providers are asked
+for their rows ten times a second (``DebugOverlay.REFRESH_SECONDS``). HUD layers are drawn under any open
 :doc:`overlay panel <overlayui>`, by the same batched renderer, in the same
 few draw calls.
 
@@ -448,7 +449,10 @@ width and height of the map in pixels.
 ``MiniMap`` is the one widget that draws lines that are not axis-aligned. It
 uses ``Renderer.segment(start, end, width, colour)``, which draws a thick
 line as one rotated quad in the same batch as everything else. A compass, a
-trajectory or a radar sweep can use the same call.
+trajectory or a radar sweep can use the same call. The route itself is drawn by
+``Renderer.segments(strokes, width, colour)``, which takes many ``(start, end)``
+pairs and keeps their quads while it is passed the same sequence object: pass a
+new sequence when the lines change.
 
 .. _messagequeue:
 

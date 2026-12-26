@@ -125,7 +125,8 @@ OpenGLContext/
 │   │                 # ShaderDialect, the ES compile and the ES forms of each call
 │   ├── vulkan/       # Vulkan 1.3 through OpenGL.vk: device.py (render/device.py's
 │   │                 # Device), memory.py (resources in shared blocks, no API),
-│   │                 # submission.py (frames in flight and uploads), surface.py
+│   │                 # submission.py (frames in flight and uploads), commands.py (a frame's
+│   │                 # commands as calls or as a tape, and the passes kept), surface.py
 │   │                 # (the swapchain), acceleration.py (ray scenes), shaders.py (WGSL and GLSL to SPIR-V, with naga and
 │   │                 # glslang), raytracing.py (RayTracer: acceleration structures,
 │   │                 # the pipeline over shaders/vulkan/), formats.py (the enums as
@@ -567,6 +568,8 @@ OpenGLContext/
 │   │                 # -- docs/vulkan.rst
 │   ├── webgpupass.py # The raster pass of an api='webgpu' or api='vulkan' context: opaque
 │   │                 # then blended draws through a render device -- docs/backends.rst#webgpu-window-system
+│   ├── webgpupassstate.py  # PassReads: the textures one render pass reads, and PassState: what it is, as a value its pipelines,
+│   │                 # plans and bind groups are keyed on -- no device
 │   ├── webgpuscene.py  # What a WebGPU frame is made from, with no device: clip space,
 │   │                 # vertex and uniform packing, light records, the scene walk
 │   ├── webgpumaterial.py  # The glTF material extensions of a WebGPU draw: the factor
@@ -639,6 +642,8 @@ OpenGLContext/
 │   │                 # instances and shaders/slang/splats.slang -- docs/renderapi.rst#webgpu-splats
 │   ├── webgpucrowd.py  # A crowd's figures on WebGPU kept as columns from frame to
 │   │                 # frame, drawn as instanced groups -- no device
+│   ├── webgpugridlight.py  # A light grid's light on the shapes of the static store: a row of the
+│   │                 # table of states for each, rewritten as it moves -- docs/vulkan.rst#vulkan-static-store
 │   ├── webgpurayfigures.py  # The static store's skinned figures in the ray scene: a
 │   │                 # compute pass poses their positions, their structures are
 │   │                 # refitted each frame -- docs/vulkan.rst#vulkan-ray-figures
@@ -785,6 +790,9 @@ OpenGLContext/
 │   ├── draws.py      # draw_arrays, draw_elements, multi_draw_*, draw_indirect and
 │   │                 # create_mesh (a vertex array or vertex buffers with a
 │   │                 # topology), on the current backend -- docs/renderapi.rst#draws
+│   ├── framelist.py  # FrameList: a frame as a list of its passes with their commands, and so what
+│   │                 # each reads and writes, recorded into the device's frame by play()
+│   │                 # -- docs/guide/frame.rst#guide-frame-list
 │   ├── immediate.py  # The calls the APIs spell differently (depth range,
 │   │                 # draw buffers, read-back, polygon mode), on the current backend
 │   ├── lodbias.py    # The LOD bias the mipmapped textures of a context are
@@ -1014,6 +1022,8 @@ OpenGLContext/
 │   │                 # oglc-gltf-regression -- no GL -- docs/testing.rst#reference-images
 │   ├── groups.py     # The scheduler of a --dist loadgroup run, which goes on
 │   │                 # past a worker that dies -- docs/testing.rst#testing-tiers
+│   ├── lastwords.py  # What an xdist worker wrote to standard error in the test it died in,
+│   │                 # printed at the end of the run -- docs/testing.rst#testing-tiers
 │   ├── renderregression.py  # The comparison, report and exit status the two
 │   │                 # regression commands share
 │   ├── conformance.py  # The cases a graphics API's backend passes, one class
@@ -1080,6 +1090,8 @@ OpenGLContext/
 │   │                 # api='webgpu', the frame read back -- docs/backends.rst#webgpu-window-system
 │   ├── pixelsize.py  # A window asked for in pixels: the toolkit size whose framebuffer
 │   │                 # has them on a scaled display -- ContextDefinition.sizeInPixels
+│   ├── glfwdestroy.py  # destroy_window: a GLFW window destroyed once the messages
+│   │                 # sent to it have been delivered -- docs/backends.rst
 │   ├── webgpuwindow.py  # api='webgpu' in a GLFW window: those targets presented to a
 │   │                 # surface -- docs/renderapi.rst#webgpu-window
 │   └── webgpupresent.py # The surface format and present mode, the copy into a surface and

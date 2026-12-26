@@ -457,6 +457,11 @@ render and compute passes, and submits it. The module holds:
   ``RenderPassEncoder``, ``ComputePassEncoder``, ``Buffer``, ``Texture``, ``Sampler``,
   ``Pipeline``, ``BindGroup``, ``Readback``, ``GpuTimer`` and ``Surface``, with the
   ``BufferBinding``, ``TextureBinding`` and ``SamplerBinding`` a bind group is made from.
+  ``BindGroup.textures()`` answers the textures a group shows, and ``Frame.hold(group)`` counts a
+  group as in use before a command names it.
+
+``FrameList`` (``OpenGLContext.render.framelist``) is a ``Frame`` that keeps the passes opened on it as a
+list and records them into a device's frame when it is played (:ref:`guide-frame-list`).
 
 ``WebGPUDevice`` (``OpenGLContext.renderapi.webgpu``) implements ``Device``. Its calls take
 plain arguments where a frame makes many of them (``create_buffer``, ``create_texture``,
@@ -535,7 +540,7 @@ A GL-family frame, as ``gl`` and ``gles`` draw it.
        P->>C: presentFrame()
        C->>W: SwapBuffers() calls swap(), which presents to the window or leaves the frame for readFrame()
 
-A WebGPU frame. The device records every pass into one ``Frame`` and ``submit`` runs it.
+A WebGPU frame. The passes are listed, recorded into one ``Frame`` of the device, and ``submit`` runs it.
 
 .. _renderapi-lifetime:
 
@@ -1622,7 +1627,7 @@ Texture memory: the pass identifies the picture of a texture node by its shape a
 the CPU memory of a scene's textures is the nodes' own.
 
 Present mode: ``WgpuSurface.configure`` sets the ``vsync`` flag with which wgpu-py picks the mode that was asked for (``fifo`` or ``mailbox`` with the flag set, ``immediate``, ``mailbox`` or
-``fifo`` with it clear), so ``Presenter.mode`` is the mode in use.  A ``submit`` that raises leaves no timer resolving and gives the staging buffers of its reads back to the pool.
+``fifo`` with it clear), so ``Presenter.mode`` is the mode in use.  A ``submit`` that raises leaves no timer resolving and gives the staging buffers of its reads back to the pool.  wgpu-native ends the process, with no Python exception, at the submit of a frame that uses a destroyed or a mapped buffer: a read released while its frame is being recorded keeps its buffer until the frame is submitted, and a staging buffer that could not be unmapped is not used again.
 
 .. _webgpu-backends:
 
@@ -2584,13 +2589,14 @@ Reflections
     :class:`~OpenGLContext.passes.webgpuframehistory.WebGPUFrameHistory` after the resolve, for the rays of the next frame. The first
     frame, a frame after a resize and a frame after the option was off trace nothing.
 
-Reflections and occlusion together
-    A frame with ``screenSpaceReflections`` and ``ambientOcclusion`` on and no bounce light applies both in one draw,
+Reflections, bounce light and occlusion together
+    A frame with ``screenSpaceReflections`` and ``ambientOcclusion`` on applies both in one draw,
     ``shaders/slang/screen_apply.slang`` (:mod:`OpenGLContext.passes.webgpuscreenapply`), which weighs the four half-size texels nearest
-    a pixel by how alike their surface is once for the two signals, and passes the colour the reflections leave and the image-based
-    specular light they leave uncovered to the occlusion as values. The picture is the one the two draws make, to the rounding of the
-    half-float texture between them (``tests/unit/test_webgpu_screen_apply.py``). ``webgpuscreenapply.FUSE`` set false draws the two
-    passes. A frame with only one of the options, or with bounce light, uses the passes above.
+    a pixel by how alike their surface is once for the two signals. Where the frame has bounce light too, screen-space or ray traced,
+    ``screen_apply_bounced.slang`` applies it between them in the same draw. The colour each leaves and the image-based light it leaves
+    uncovered pass to the next as values. The picture is the one the draws make apart, to the rounding of the half-float textures between
+    them (``tests/unit/test_webgpu_screen_apply.py``), and the frame has none of those textures: three of the frame's size for the bounce
+    light. ``webgpuscreenapply.FUSE`` set false gives each option a draw of its own, as a frame with only some of them has.
 
 Bounce light
     :mod:`OpenGLContext.passes.webgpugi` gathers the light of what is on screen: ``ssgi_trace.slang`` searches two slices through each
@@ -2855,7 +2861,9 @@ answer is kept for the life of the device.
   half floats where it is drawn as linear HDR for the bloom and screen-space passes, so light
   past 1 reaches the glass (``webgpuglass.backdrop_format``), as on GL.  Level 0 is the picture,
   and each level is one bilinear read of the level above at the middle of its texels, which is how a GPU blit
-  makes it: the 2 by 2 average where the level above has even sides.  The backdrop is made
+  makes it: the 2 by 2 average where the level above has even sides.  A device that makes mip levels
+  (``generates_mipmaps``) makes them with blits in one step of the frame (``Frame.generate_mipmaps``), and
+  on any other each level is a draw.  The backdrop is made
   again only when the target changes size or format, and a frame with no glass makes none.
 * ``blend``: the glass is a blended surface of opacity ``1 - transmission``, not under 0.08, drawn
   after the opaque draws and before the other blended ones, farthest first.

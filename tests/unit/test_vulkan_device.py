@@ -23,6 +23,7 @@ from OpenGLContext.backends.vulkan import submission  # noqa: E402 after the ski
 from OpenGLContext.backends.vulkan.device import VulkanDevice, choose_adapter  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.debug.passlog import PassLog  # noqa: E402 after the skip
+from OpenGLContext.render.framelist import FrameList  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import (  # noqa: E402 after the skip
     VULKAN_MEMORY, glsl_compiler_unavailable, software_unavailable, vulkan_memory_id, vulkan_unavailable)
 from OpenGLContext.render.device import (  # noqa: E402 after the skip
@@ -950,6 +951,28 @@ class TestMipLevelsMadeOnTheDevice:
         with pytest.raises(ValueError, match='3D'):
             device.generate_mipmaps(volume)
 
+    def test_the_levels_made_in_a_frame_are_those_a_draw_a_level_makes(self, device):
+        """The glass's backdrop both ways, of odd sides on the way down, where a level's texel lies between texels of the level above."""
+        from OpenGLContext.passes.webgpuglass import Backdrop
+        texels = np.random.default_rng(3).random((37, 61, 4)).astype(np.float16)
+        texels[..., 3] = 1.0
+        scene = device.create_texture(61, 37, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+        scene.write(texels)
+        found = []
+        for generates in (True, False):
+            made = Backdrop(device, 61, 37, TextureFormat.RGBA16_FLOAT)
+            assert made.generates
+            made.generates = generates
+            frame = FrameList(device.begin_frame())
+            made.record(frame, scene)
+            assert len(frame.steps) == (2 if generates else 6)
+            assert frame.lives()[made.texture] == (0, len(frame.steps) - 1)
+            frame.play()
+            device.submit(frame.frame)
+            found.append([device.read_texture(made.texture, level=level) for level in range(made.texture.mip_levels)])
+        for blitted, drawn in zip(*found, strict=True):
+            np.testing.assert_allclose(blitted, drawn, atol=0.006)
+
 
 class TestTheContractTheWebGPUDeviceKeeps:
     """What the raster pass and its tests rely on of any device."""
@@ -1051,7 +1074,8 @@ class TestMemory:
         before = device.memory.blocks
         buffers = [device.create_buffer(BufferUsage.UNIFORM, data=np.full(16, number, np.uint32))
                    for number in range(2000)]
-        assert device.memory.blocks - before <= 1
+        # One block holds the buffers and, on a device whose buffers are written through copies, one the staging for their data.
+        assert device.memory.blocks - before <= 2
         for number, buffer in enumerate(buffers):
             assert np.frombuffer(buffer.read(64), np.uint32)[15] == number
 
@@ -1301,6 +1325,7 @@ class TestTextureTables:
 def test_a_vertex_and_an_index_buffer_set_again_in_a_pass_are_bound_once(device, monkeypatch):
     """Two draws of one mesh bind its buffers once; a draw of another binds its own, and the picture is the draws'."""
     binds = []
+    monkeypatch.setattr(device, 'taped', False)
     for name in ('vkCmdBindVertexBuffers', 'vkCmdBindIndexBuffer'):
         original = getattr(vulkan_device.vk, name)
         monkeypatch.setattr(vulkan_device.vk, name, lambda *given, _original=original, _name=name: binds.append(_name) or _original(*given))
@@ -1343,9 +1368,10 @@ def test_buffers_written_while_in_flight_are_barriered_only_where_one_is_written
     assert [bytes(each.read(64))[0] for each in buffers] == [1, 9, 3]
 
 
-def test_a_render_pass_makes_its_barriers_in_one_call_at_each_end(device, monkeypatch):
-    """The earlier writes and the layouts of the attachments are one call before the pass, and the layouts back are one after it."""
+def test_a_frame_of_one_pass_makes_one_barrier_call_ahead_of_it_and_one_as_it_is_submitted(device, monkeypatch):
+    """The earlier writes and the layouts of the attachments are one call before the pass, and the layouts back are one at the end of the frame."""
     calls = []
+    monkeypatch.setattr(device, 'taped', False)
     original = vulkan_device.vk.vkCmdPipelineBarrier
     monkeypatch.setattr(vulkan_device.vk, 'vkCmdPipelineBarrier', lambda *given: calls.append(given) or original(*given))
     color = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
@@ -1355,9 +1381,11 @@ def test_a_render_pass_makes_its_barriers_in_one_call_at_each_end(device, monkey
     calls.clear()
     with frame.render_pass(color, depth, extra_colors=[extra]):
         inside = len(calls)
-    made = list(calls)
+    assert inside == 1 and len(calls) == 1
+    commands = frame.commands
     device.submit(frame)
-    assert inside == 1 and len(made) == 2
+    made = [each for each in calls if each[0] is commands]
+    assert len(made) == 2
     before, after = made
     assert before[4] == 1 and before[8] >= 2 and after[4] == 0 and after[8] == before[8]
     assert device.read_texture(color).shape == (8, 8, 4)

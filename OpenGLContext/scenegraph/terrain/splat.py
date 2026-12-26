@@ -8,6 +8,7 @@ and :class:`~OpenGLContext.scenegraph.terrain.ground.GroundPatch`, the same
 ground a streamed world's tiles are drawn with; this node works out the light
 baked into the landscape, and where cover and trees stand in it.
 """
+import functools
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -135,6 +136,11 @@ class SplatTerrain(vnodes.PointSet):
         return self._sampled(self.shading, x, z)
 
     @property
+    def sunlight(self) -> "Callable[[Any, Any], Any]":
+        """:meth:`shade` as a function that holds the light worked out by now and not this node, so it can be pickled."""
+        return functools.partial(_read_grid, self.shading, float(self.hf.extent))
+
+    @property
     def closure(self) -> np.ndarray:
         """How closed the canopy is over each cell: 0 open, 1 a crown deep.
 
@@ -165,13 +171,7 @@ class SplatTerrain(vnodes.PointSet):
 
     def _sampled(self, grid: np.ndarray, x: Any, z: Any) -> Any:
         """A grid over this terrain's extent, read at world positions."""
-        size = grid.shape[0]
-        extent = self.hf.extent
-        u = np.clip((np.asarray(x, 'd') + extent / 2.0) / extent * (size - 1),
-                    0, size - 1).astype(int)
-        v = np.clip((np.asarray(z, 'd') + extent / 2.0) / extent * (size - 1),
-                    0, size - 1).astype(int)
-        return np.asarray(grid[v, u])
+        return _read_grid(grid, self.hf.extent, x, z)
 
     @property
     def ground(self) -> GroundShading:
@@ -259,3 +259,13 @@ class SplatTerrain(vnodes.PointSet):
         if not self.drawn:
             return 1
         return self.patch.render(mode, **kw)
+
+
+def _read_grid(grid: np.ndarray, extent: float, x: Any, z: Any) -> Any:
+    """The cells of a square grid ``extent`` metres on a side, centred on the origin, at world positions."""
+    size = grid.shape[0]
+    u = np.clip((np.asarray(x, 'd') + extent / 2.0) / extent * (size - 1),
+                0, size - 1).astype(int)
+    v = np.clip((np.asarray(z, 'd') + extent / 2.0) / extent * (size - 1),
+                0, size - 1).astype(int)
+    return np.asarray(grid[v, u])

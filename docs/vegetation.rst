@@ -148,8 +148,17 @@ Most of the cost of a four-kilometre forest is in the far cards, so
 - neither - the cards are chosen by distance only. Use this for an orbiting or
   top-down view.
 
-Choosing again reads every tree in the table, which in a forest of hundreds of
-thousands takes longer than a frame has. ``background=True``, given to the field
+Where the GPU can run a compute pass (WebGPU, Vulkan, OpenGL 4.3 and OpenGL ES
+3.1), it does this choosing. Once the cards have been drawn, the next ``update``
+stages the whole table, and each frame the GPU keeps the cards inside the view and
+within ``far_radius`` of the camera. A camera that moves then uploads no cards,
+and a mirror sees the trees behind the camera. The table takes 24 bytes of
+GPU memory a tree, and 36 more for each view it is drawn in.
+``OPENGLCONTEXT_GPU_CULL=0`` keeps the choice on the processor under OpenGL.
+
+Elsewhere the processor chooses the cards from the trees sorted by 48 m squares
+of ground, which in a forest of hundreds of thousands can still take a good part
+of a frame. ``background=True``, given to the field
 or set on it, chooses on a worker thread: the last set stays drawn and the first
 ``update`` after the next one is ready shows it. The first set, and the one after
 ``replant()`` or ``lit_by()``, are chosen at once. Leave it off for a capture that
@@ -414,8 +423,24 @@ Scattering in a child process
 
 A scatter on a worker thread shares the interpreter lock with the thread that renders. At a
 vehicle's speed the scatter is running most of the time, and each time it holds the lock
-the frame waits for it. ``GroundCover.use_process(process)`` hands the scatter to a child
-process instead (``vegetation.coverprocess``).
+the frame waits for it. A cover made with ``background=True`` can have a child process scatter
+instead:
+
+.. code-block:: python
+
+   cover = GroundCover(field, species, mask=meadow, background=True)
+   cover.scatter_in_process()
+
+The next ``update`` starts the child, which works on a copy of the ground and the rules. Setting
+``mask``, ``holes``, ``shade`` or ``canopy`` starts another with the new rule. The copy is made by
+pickling, so a rule is a function defined in a module, a ``functools.partial`` of one, or a method
+of an object that pickles; a lambda or a function defined inside another is neither. Where the
+ground or a rule does not pickle, the scatter stays on the threads and the log says so.
+``SplatTerrain.control_weight``, ``SplatTerrain.sunlight``, ``roadworks.bore_opening`` and
+``roadworks.any_opening`` can all be copied.
+
+``GroundCover.use_process(process)`` uses a child the caller made (``vegetation.coverprocess``),
+which suits a cover whose rules are quicker to make again than to copy.
 
 ``CoverProcess(factory, args)`` starts a child that builds ``factory(*args)``, named as
 ``"package.module:function"``, and holds what it returns: a ``CoverScatterMaker`` made from a
@@ -427,8 +452,8 @@ cover does. Draw nodes are not needed in the child.
 
 The child starts in the background. The cover scatters in line until ``CoverProcess.ready`` is
 true, and again if the child stops or cannot answer a request. ``wait_until_ready`` waits
-for the child. ``GroundCover.shutdown`` closes it. The cover takes its rules from the child's
-factory while it has a process: changing ``mask``, ``holes``, ``shade`` or ``canopy`` afterwards
+for the child. ``GroundCover.shutdown`` closes it. A process given to ``use_process`` keeps the
+rules its factory made: changing ``mask``, ``holes``, ``shade`` or ``canopy`` afterwards
 changes the parent's and not the child's.
 
 .. _vegetation-gpu-cull:
@@ -464,7 +489,12 @@ Vegetation on WebGPU
 WebGPU has compute, so the cull is always the GPU's: a compute pass
 (``shaders/slang/vegetation_cull.slang``) keeps the instances in view and the ``disc`` and counts them in an
 indirect draw command, as ``veg_cull.comp`` does on GL. ``OPENGLCONTEXT_GPU_CULL`` does not apply.
-A node whose ``cull`` is False draws its whole set from the staged buffer.
+A node whose ``cull`` is False draws its whole set from the staged buffer. A set staged in place of
+another is written into the same buffers where it fits; they are made a little larger than the first set.
+
+``instancedgl.instance_columns(positions, yaws, scales, shades)`` makes the rows a layer is drawn from
+and answers them as four columns. A thread that prepares a set calls it, and ``update_instances`` with
+those columns then copies nothing on the render thread. ``GroundCover`` does this for its scatters.
 
 .. _wheretheygrow:
 

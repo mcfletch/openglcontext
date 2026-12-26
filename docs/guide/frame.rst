@@ -55,10 +55,11 @@ What runs in a frame
 6. The colour passes draw into the scene target: the sky, the lit pass that writes the colour and the G-buffer, the blended surfaces in weighted
    runs with the rain between them, and the water.
 7. The screen-space passes read the G-buffer and the depth: the depth pyramid, reflections, bounce light and occlusion in that order, each a trace, a filter and an apply.
-8. The fog grid is lit and integrated by two compute dispatches and applied over the colour.
+8. The fog grid is lit and integrated by three compute dispatches and applied over the colour.
 9. The motion pass draws the shapes that moved, the temporal resolve blends the frame into its history at the window's size, and the bloom and the composite
    tone map the result into the window's colour target.
-10. The overlay is drawn over the window's colour, the frame is submitted, and the picks the frame carried are read back later.
+10. The overlay is drawn over the window's colour. The list of passes is recorded into the device's frame, which is submitted, and the picks the frame
+    carried are read back later.
 
 The end of the frame, from the water to the fog, is:
 
@@ -72,6 +73,35 @@ The end of the frame, from the water to the fog, is:
 ``encode_screen_space`` records the corrections in the order reflections, bounce light, occlusion, and each reads the colour the one before wrote.
 The order matters: the occlusion's apply removes occlusion from the ambient light that the reflections' and the bounce light's passes leave
 uncovered (the ``reflections.specular`` and ``gi.diffuse`` targets), so it runs last.
+
+.. _guide-frame-list:
+
+The list of passes
+~~~~~~~~~~~~~~~~~~
+
+``draw_frame`` opens its passes on a ``FrameList`` (``OpenGLContext/render/framelist.py``), a ``Frame`` over the device's own. The body of a pass runs
+where it is written, and the encoder it is given keeps its commands. ``play()`` records the whole list into the device's frame:
+
+.. code-block:: python
+
+   frame = FrameList(device.begin_frame())
+   ...                          # every pass of the frame
+   frame.play()
+   device.submit(frame.frame)
+
+Each ``FramePass`` of ``frame.passes`` has its attachments, its commands, ``reads()`` and ``writes()``. A pass reads the textures its bind groups show
+(``BindGroup.textures()``) and the attachments it keeps or tests against. A compute pass writes the textures it is opened with. Nothing is declared
+beside the commands, with two limits: a texture reached through a texture table is not listed, and neither is a buffer.
+
+``frame.carried()`` holds the textures the frame reads before it writes them, which are the ones that keep something of the frame before: the finished
+colour the reflections shade with (``WebGPUFrameHistory``), and which probes of the traced bounce light see each other. Any other texture there is a pass recorded ahead of the
+one that draws what it reads. ``frame.lives()`` gives the first and last step that uses each target.
+``tests/unit/test_frame_list_options.py`` holds both for five sets of options.
+
+``play()`` gives each pass to the device's frame (``Frame.replay``). The Vulkan device plays a pass that equals one of a frame before from what it kept of
+it (:ref:`vulkan-tape`); ``FramePass.key()`` is what it compares.
+
+A bind group is counted as in use when it is set, before the list is recorded (``Frame.hold``), so a device that rewrites a group in place leaves that one as it is.
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
    :language: python
@@ -227,7 +257,7 @@ Each option below is a field of the ``ContextDefinition`` with an environment va
    * - ``volumetricFog``
      - ``OPENGLCONTEXT_VOLUMETRIC_FOG``
      - off
-     - The two compute dispatches of the fog grid and the apply.
+     - The three compute dispatches of the fog grid and the apply.
    * - ``weather``
      - ``OPENGLCONTEXT_WEATHER``
      - off

@@ -221,13 +221,22 @@ struct WeightedOutput {
     float4 weight : SV_Target1;
 };
 
-[shader("fragment")]
-WeightedOutput fragment_weighted(VertexOutput input, bool front : SV_IsFrontFace) {
-    float4 shaded = shade(input, front, object, false);
+WeightedOutput weigh(float4 shaded, VertexOutput input) {
     float a = shaded.a;
     float w = clamp(pow(min(1.0, a * 10.0) + 0.01, 3.0) * 1e8 * pow(1.0 - input.clip.z * 0.9, 3.0), 1e-2, 3e3);
     WeightedOutput result;
     result.accumulated = float4(shaded.rgb * a * w, a);
     result.weight = float4(a * w, 0.0, 0.0, 0.0);
     return result;
+}
+
+[shader("fragment")]
+WeightedOutput fragment_weighted(VertexOutput input, bool front : SV_IsFrontFace) {
+    return weigh(shade(input, front, object, false), input);
+}
+
+// The same for the draws whose material is in their instance's record.
+[shader("fragment")]
+WeightedOutput fragment_instanced_weighted(VertexOutput input, bool front : SV_IsFrontFace) {
+    return weigh(shade(input, front, instances[input.instance], false), input);
 }

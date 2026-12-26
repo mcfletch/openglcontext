@@ -67,3 +67,39 @@ class TestAStamp:
         del stamp
         gc.collect()
         assert len(changes._stamps) == 0  # noqa: SLF001 read as the case states
+
+
+def test_a_signal_sent_before_a_node_was_watched_is_not_counted():
+    changes, node = webgpuwatch.Changes(), basenodes.Transform()
+    stamp = changes.stamp()
+    node.translation = (1.0, 0.0, 0.0)
+    stamp.watch([node])
+    assert stamp.count == 0
+    node.translation = (2.0, 0.0, 0.0)
+    assert stamp.count == 1
+
+
+def test_a_signal_sent_before_the_nodes_were_forgotten_is_counted():
+    changes, node = webgpuwatch.Changes(), basenodes.Transform()
+    stamp = changes.stamp()
+    stamp.watch([node])
+    node.translation = (1.0, 0.0, 0.0)
+    stamp.forget()
+    node.translation = (2.0, 0.0, 0.0)
+    assert stamp.count == 1
+
+
+def test_a_signal_is_kept_once_however_many_stamps_there_are():
+    """What a signal costs does not grow with the stamps: they are told when one is read."""
+    changes, node = webgpuwatch.Changes(), basenodes.Transform()
+    stamps = [changes.stamp() for _ in range(50)]
+    for stamp in stamps:
+        stamp.watch([node])
+    told = []
+    for stamp in stamps:
+        stamp.heard = told.append
+    for number in range(20):
+        node.translation = (number, 0.0, 0.0)
+    assert not told
+    changes.settle()
+    assert len(told) == len(stamps)

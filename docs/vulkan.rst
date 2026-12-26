@@ -352,7 +352,7 @@ Limits:
 * The environment's light on a leaf from behind (the sky through it) is not applied to a hit, whose ambient is that of the environment on
   the side the ray met.
 * Instanced tree meshes of a vegetation layer stand in the ray scene as proxies (:ref:`vegetation-rays`); clumps, billboards and terrain do not.
-* Blended surfaces are not in the ray scene and so cast no traced shadow.
+* A blended surface casts the whole shadow of an opaque one, traced or from a shadow map. Reflections, occlusion and bounce light pass it by.
 
 .. _vulkan-joined-rays:
 
@@ -1098,9 +1098,10 @@ cells near the eye are small.
      - The most lights whose glow is integrated at each pixel (:ref:`vulkan-fog-halos`), 0 to 8
        (env: ``OPENGLCONTEXT_FOG_HALO_LIGHTS``).
 
-Each frame is three passes between the lit colour and the temporal resolve
-(``shaders/slang/fog_inject.slang``, ``fog_integrate.slang``, ``fog_apply.slang``):
+Each frame is four passes between the lit colour and the temporal resolve
+(``shaders/slang/fog_columns.slang``, ``fog_inject.slang``, ``fog_integrate.slang``, ``fog_apply.slang``):
 
+* The depth of the nearest surface each column of cells covers is read from the depth buffer.
 * Each cell takes the light the medium scatters toward the eye. A light contributes its intensity and attenuation, the
   medium's phase function and the visibility of the light from the cell, for the 16 lights of the frame that matter most to the eye
   (rows of the light buffer of :ref:`vulkan-lights`, the lights of emissive shapes among them, except the headlight). The
@@ -1216,7 +1217,7 @@ Cost
 ~~~~
 
 The hall of ``oglc-fog-demo`` on a Radeon 8060S, drawn at 1920 by 1080 and upscaled to 3840 by 2160 (``temporalAA='taau'``,
-``renderScale=0.5``) with bloom, in ms for a frame, the mean of 200 to 300 frames. The three passes are timed on the card with
+``renderScale=0.5``) with bloom, in ms for a frame, the mean of 200 to 300 frames. The passes are timed on the card with
 timestamp queries.
 
 .. list-table::
@@ -1226,7 +1227,7 @@ timestamp queries.
    * - Visibility of the lights
      - Without fog
      - With fog
-     - The three passes
+     - The fog passes
    * - Shadow maps
      - 4.1
      - 4.6
@@ -1388,6 +1389,8 @@ How it is drawn, each frame of one view:
   down to 1/256, which takes the grain of the probes out of a still view (``webgpuraygi.cache_blend``). The cache and the filter's history
   are half floats, and a blend that small moves a texel by less than a half float's step: each is stored rounded down or up at random, so
   that it moves by the blend on average and a still view settles on the mean of its frames (``shaders/slang/_half_rounding.slang``).
+  While something in the scene moves, the probes the pixels' rays and the reflections read are updated each frame and the others one frame in 4;
+  the later bounces of a light that changes follow it up to 3 frames later.
 * A pixel more than ``rayTracedGIFar`` metres from the eye sends no ray: it takes the cache's light where it is, to the cache's resolution.
 * The rays are filtered by three draws over their neighbours: the 5 x 5 pixels about a pixel, the 5 x 5 three pixels apart,
   and, for a pixel that has gathered fewer than 16 frames of its own, the 5 x 5 seven pixels apart, so that a surface that has just
@@ -1772,11 +1775,16 @@ entry, and the entry of a path that is collected is let go with it. A shape that
 one, is held again as the walk finds it.
 
 A static mesh is on a page of the pool whether or not another shape has the same triangles: shapes of equal triangles draw from one range, and meshes
-that differ from ranges of the same pages, so 1000 distinct static meshes are a few multi-draws. A mesh that is not ``static`` has buffers of its own and
-is drawn by its shape on every frame, at a few microseconds of Python for each shape; a loader marks the meshes of a document, and code that builds
-``PBRMesh`` nodes that never change sets ``static = True`` (``GLTFScene.mark_static()`` does it for a loaded model).
+that differ from ranges of the same pages, so 1000 distinct static meshes are a few multi-draws.
 
-Opaque meshes a loader marks ``static`` are kept as columns (``passes/webgpustore.py``)
+A ``PBRMesh`` is static until its vertices are written (``PBRMesh.is_static``), with nothing to set. The first call that writes them
+(``set_vertices``, ``set_surface_deformer``) gives the mesh buffers of its own from the next frame, and it is drawn by its shape on every frame from then
+on, at a few microseconds of Python for each shape. A mesh with morph targets or a skin is not static. ``PBRMesh.static`` says so in place of the engine:
+``True`` for a mesh that is never written, which the GL pass's pool needs (:ref:`mesh-pool`) and ``GLTFScene.mark_static()`` sets on a loaded model, and
+``False`` for one the application will write soon, which is then never put in the pool. Writing into ``mesh.positions`` directly is not seen; call
+``set_vertices``.
+
+Opaque static meshes, glass and meshes blended in any order are kept as columns (``passes/webgpustore.py``)
 and drawn as multi-draws: one call for each page of the shared mesh pool, set of
 samplers and winding, whose matrices, instance records and indirect records are made
 over the whole column at once, in the native loop of ``native/render_core`` where it is
@@ -1795,13 +1803,24 @@ graphics API's pass chooses the levels of its level-of-detail nodes in it too
 (``native/render_core/src/lod.rs``, ``passes/levelchoice.py``): 400 nodes take 10 microseconds where
 NumPy takes 130.
 
+With order-independent transparency on (:ref:`webgpu-oit`) the store holds blended static meshes as well, in runs of their own that the
+weighted pass draws. A draw that blends in order (text, particles, a volume, a shape with a ``BlendMode``) splits a run into the shapes behind it and the
+shapes before it, by the depth of each shape's origin (``WebGPUPass.stored_through``). With the option off, a blended shape is drawn by itself, farthest
+first. Glass that refracts the picture behind it (``transmission`` in its ``full`` mode) is in runs of its own too: it writes its depth and
+blends with nothing, so the nearest shows in whatever order it is drawn. A generated texture or a probe draws glass as a solid, each shape by itself. In the ``blend`` mode glass is drawn by itself, farthest first. Switching the option lets the blended shapes of the store go, or has them asked for again; until the store takes them each is drawn by itself.
+
+A shape that a light grid lights (``LightGrid``, :doc:`pbr`) has a row of its own in the table of states, which stays from frame to frame, and is in runs of its own
+beside the lightmapped shapes, which read no grid (``passes/webgpugridlight.py``). The grid is read again for the shapes that came or moved, in one call,
+and for every shape where a field of the grid is set; an array written in place is not seen, so set the field. The views of a frame that draw from the store have one grid:
+a layer with another draws its shapes by themselves. A LocalFog, a ClipPlane or a zone that is in the scene has every static shape drawn by itself. A shape whose material, texture transform or picture is set in four frames close together (a scrolling texture, a pulsing colour) is drawn by itself until it has been left alone for 120 frames, and the frames in between ask nothing of the shapes the store holds.
+
 The runs of the store are rows too (``RenderPassEncoder.draw_run_rows``, ``record_run_rows``): a row of five integers names the run's ``RunPlan`` by its
 place in the pass's table of plans, the list of shared groups it reads, its mapping offset, and the byte offset and number of its records in the frame's
 indirect buffer, and one call records the runs of a pass between draws of another kind, binding the shared groups again where the list changes. A
 plan is registered under a number with ``register_plan``, as a mesh plan is, with its vertex buffers (vertices, extras and the joints and weights of a
 skinned run, in the slots they take). A device with no ``record_run_rows``, and a device whose audit is on, record each list of rows with ``draw_runs``.
 
-The draws that are not runs of the store, a skinned figure's, a shape that blends, a car's shapes, and those of the shadow maps, are recorded
+The draws that are not runs of the store, a skinned figure's, a shape that blends in order, a car's shapes, and those of the shadow maps, are recorded
 together too (``RenderPassEncoder.draw_mesh_rows``, ``record_mesh_rows`` in ``native/render_core/src/record.rs``): what a
 draw binds that does not change from frame to frame (its pipeline, its group at index 1, its vertex and index buffers) is a
 ``MeshPlan``, made once for the draw's static and the state of the pass and kept with the bind groups, so a frame
@@ -1837,6 +1856,20 @@ crowd and no others.  Shapes a frame left to be made later are among those it as
 ask for those shapes and not for the whole scene.  A shape the store holds that is made again, because its material or geometry was set,
 ends the kept walk.
 
+.. _vulkan-tape:
+
+A frame's other commands are recorded by one native call too. The encoders of a Vulkan frame write each command as a few 64-bit words on a tape
+(``TapedCommands`` in ``backends/vulkan/commands.py``), and ``record_tape`` (``native/render_core/src/tape.rs``) makes the calls in order. The tape is
+played before the frame is submitted and ahead of anything else that records into the frame's command buffer: a native list of draws, a copy, or a
+caller that asks for the buffer (``frame.recording()``). A device with no ``record_tape``, and a device whose audit is on, make each call as it is
+asked for (``DirectCommands``). ``device.taped`` says which, and may be set between frames. The pictures are the same.
+
+Most passes of a frame are the same commands with the same resources as a pass of a frame before. The device keeps the words of the passes of the
+last 12 frames (``KeptPasses``, ``device.kept_passes``), and a pass of the frame's list (:ref:`guide-frame-list`) that equals one of them is recorded
+by copying its words behind the barrier this frame needs. A pass equals another where its attachments, clear values, pipelines, bind groups, dynamic offsets,
+buffers and draw arguments all do. The table keeps no resource alive. A pass that draws rows of runs or meshes is recorded anew each frame, and so is every pass of a frame a
+``PassLog`` watches.
+
 The native loop is the Rust crate ``native/render_core`` (``opengl_render_core``).  It is installed with
 ``pip install ./native/render_core`` where a Rust toolchain (``rustup``) is present, which builds it with ``maturin``; a
 build of it found on ``PYTHONPATH`` is used the same way.  Without it the loops run in NumPy and draw the same pictures
@@ -1854,7 +1887,7 @@ A held shape that moves is placed by writing its columns: setting a field of a t
 into ``translation``, a ``rotation`` set in code) names the transform, the frame asks the shapes under that
 transform for their paths' matrices and writes them with one NumPy assignment, and nothing else of the held
 shapes is visited.  A shape's matrix is that of the path to the last transform of its path, the same array, so the shapes
-under one transform (a car's parts, a figure's meshes) are placed from one ask of that path (``webgpustore.Entry.place``).  The shapes' vertices, materials and signals stay as they were, the ray scene places the
+under one transform (a car's parts, a figure's meshes) are placed from one ask of that path (``webgpustore.Place``).  The shapes' vertices, materials and signals stay as they were, the ray scene places the
 moved shapes' instances again, and the motion pass draws them with the model-view they had a frame ago, so
 temporal anti-aliasing follows them.  A shape that moved is drawn in runs of its own, apart from the runs of the
 shapes that stand still, so that what is made once for those (the ray scene's fixed placements, the shadow
@@ -1897,6 +1930,14 @@ the palette of the frame before; it is not one of the shapes that moved lately, 
 (``WebGPUPass.pose_stored``); a pose a compute pass writes is in the palette already.  It casts into the shadow maps in its pose, from its record's
 first joint and the box of its pose, or, in a traced frame, stands in the ray scene in its pose (:ref:`vulkan-ray-figures`).  A figure not yet posed, and one that arrives on a frame that holds no new shapes
 (``HOLD_EVERY``), is drawn alone until it is held.  ``OPENGLCONTEXT_STORED_FIGURES=0`` draws figures from the crowds' columns instead.
+
+An ``InstancedShape`` that stands still is held by the static store as one entry with a column for each placement (``webgpustore.Entry.columns``,
+``StaticStore.hold(placements=...)``), so each placement is culled, ordered by distance and drawn in the run of the shapes that draw as it does.  It is held once its
+path and its placements have been the same for ``webgpupass.PLACED_STILL`` (30) frames, and stays held while the path moves: a move is one product over
+the placements.  Placements that change, whether the field is set or the array is edited in place, let the entry go, and the set is one instanced draw made each frame until it has stood still again.  A set
+that is skinned, blended or glass, that a ``LightGrid`` lights, or that has a placement turned inside out is always that one draw
+(``WebGPUPass.still_placements``).  On the Radeon 8060S at 1920x1080, a glisteel circuit with 49 such sets of 1,600 placements in all takes 12.0 to 12.5 ms a frame
+where it took 13.8.
 
 Where the store does not hold them (a device without multi-draws, or a frame with picking, scoped lights or zones), a shape posed by a skeleton is
 drawn from the crowds' columns however few shapes draw as it does (``WebGPUPass.crowd_minimum``): a figure whose mesh and
@@ -2100,6 +2141,10 @@ frame's GPU time falls from 50.4 ms to 35.6 ms, and the interval between frames 
 The passes of a frame
 ~~~~~~~~~~~~~~~~~~~~~
 
+A texture rests in the layout it is read in. A pass takes its targets to the layout they are drawn in and leaves them there, and the next
+pass, copy or read-back takes them to rest in the ``vkCmdPipelineBarrier`` it begins with. A frame therefore makes one barrier call for each
+pass, one between two dispatches of a pass, and one as it is submitted. A target the next pass draws into again changes no layout.
+
 Each render or compute pass costs the thread about 45 microseconds to record whatever it draws: its barriers, its attachments and
 its bind groups.  The crane shot of ``oglc-showcase`` at 3840 by 2160 from 1080p with every ray option on records 33 passes
 (49 with the bounce light traced): the prepass and the lit pass that writes the G-buffer as it shades, six passes of the traced
@@ -2277,7 +2322,7 @@ A depth-only pass (``Frame.render_pass(None, depth)``), with or without draws in
 #. ``vkCmdBeginRendering`` with no colour attachment and a depth attachment that is cleared to ``depth_clear`` and stored
    (loaded where ``keep_depth`` is set);
 #. ``vkCmdEndRendering``;
-#. the image barrier back to the resting layout.
+#. the image barrier back to the resting layout, in the barrier call the next command of the frame begins with, or the one at the end of the frame.
 
 The validation layer, with its core and synchronization checks, reports nothing for this sequence followed by a colour pass that
 samples the depth (``tests/unit/test_vulkan_resolve_finite.py``), and the pass, the barriers and the ``VkRenderingInfo`` follow the

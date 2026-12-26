@@ -705,6 +705,62 @@ def test_a_write_to_many_skips_a_body_that_has_been_removed(physics):
     assert kept.velocity == pytest.approx((0, 0, 4))
 
 
+def _turned(angles):
+    return [(0.0, 1.0, 0.0, angle) for angle in angles]
+
+
+def test_one_write_puts_many_bodies_where_a_write_each_would(physics, monkeypatch):
+    together, apart = _drifting(physics, 3), _drifting(physics, 3)
+    physics.frame(0.02)
+    places, turns = [(9.0 * index, 40.0, 1.0) for index in range(3)], _turned((0.0, 0.7, -2.5))
+    writes = []
+    world = physics._engine.world
+    put = world.set_transforms
+    monkeypatch.setattr(world, 'set_transforms', lambda uids, *rest: writes.append(len(uids)) or put(uids, *rest))
+
+    physics.set_transforms(together, places, turns)
+    assert writes == [3]
+    assert [tuple(body.position) for body in together] == places, 'the new place is read at once'
+    for body, place, turn in zip(apart, places, turns, strict=True):
+        body.set_transform((place[0], place[1], place[2] + 50.0), turn)
+    physics.frame(0.02)
+
+    one, other = physics.poses(together, interpolated=False), physics.poses(apart, interpolated=False)
+    assert one.position == pytest.approx(other.position - (0, 0, 50.0), abs=1e-5)
+    assert np.abs((one.orientation * other.orientation).sum(axis=1)) == pytest.approx(np.ones(3))
+    for body, place in zip(together, places, strict=True):
+        spec = physics._specs[body.uid]
+        assert spec.position == pytest.approx(place)
+        assert spec.orientation == pytest.approx(physics._specs[apart[together.index(body)].uid].orientation)
+
+
+def test_a_body_put_somewhere_with_others_is_drawn_there_and_not_on_the_way(physics):
+    body, _other = bodies = _drifting(physics, 2)
+    physics.frame(0.02)
+    physics.set_transforms(bodies, [(100.0, 0, 0), (200.0, 0, 0)], _turned((0, 0)))
+    physics.frame(0.02 + 0.007)
+    assert body.position[0] == pytest.approx(100.0)
+
+
+def test_a_write_of_many_places_skips_a_body_that_has_been_removed(physics):
+    gone, kept = _drifting(physics, 2)
+    physics.frame(0.02)
+    gone.remove()
+    physics.set_transforms([gone, kept], [(5, 0, 0), (0, 0, 4)], _turned((0, 0)))
+    physics.frame(0.02)
+    assert kept.position == pytest.approx((0, 0, 4))
+    physics.set_transforms([], np.zeros((0, 3)), np.zeros((0, 4)))
+
+
+@pytest.mark.parametrize(('places', 'turns', 'named'), [
+    ([(0, 0, NAN)], [(0, 1, 0, 0)], 'finite'), ([(0, 0, 0)], [(0, 1, 0, INF)], 'finite'),
+    ([(0, 0)], [(0, 1, 0, 0)], 'shape'), ([(0, 0, 0)], [(0, 1, 0)], 'shape'), ([(0, 0, 0)] * 2, [(0, 1, 0, 0)] * 2, 'shape')])
+def test_a_write_of_an_impossible_place_is_refused(physics, places, turns, named):
+    body = _drifting(physics, 1)[0]
+    with pytest.raises(ValueError, match=named):
+        physics.set_transforms([body], places, turns)
+
+
 def test_a_write_to_no_bodies_sends_the_world_nothing(physics, monkeypatch):
     sent = []
     monkeypatch.setattr(physics, '_send_world', lambda *args: sent.append(args))

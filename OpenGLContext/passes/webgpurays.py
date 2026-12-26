@@ -651,6 +651,8 @@ class MovedEntry(NamedTuple):
     seen_material: Optional['HitMaterial']
     posed: Optional[PosedRayGeometry] = None
     glows: bool = False
+    #: Whether rays that are not shadows meet the mesh: false for a blended one, which reflections and occlusion pass by.
+    seen: bool = True
 
 
 class Moved:
@@ -1169,7 +1171,7 @@ class FrameRays:
                 placed.clear()
                 needs: dict[tuple[Any, ...], None] = {}
                 casters: list[Caster] = [(entry.mesh, _UNPLACED, entry.cast_material, entry.glows)] if entry.cast else []
-                shown = [(entry.mesh, _UNPLACED, entry.seen_material)] if seen else None
+                shown = [(entry.mesh, _UNPLACED, entry.seen_material)] if seen and entry.seen else None
                 self._gather(casters, shown, placed, needs)
                 gathered = (tuple((geometry, mask, record) for (geometry, _world), (mask, record) in placed.items()), tuple(needs))
                 # What was left out for want of room, or placed before its picture's alpha was counted, is asked for again by the next frame, not kept.

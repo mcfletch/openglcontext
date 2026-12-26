@@ -19,11 +19,8 @@
 #include "_ao.slang"
 #include "_geometric_normal.slang"
 #include "_upsample.slang"
+#include "_half_taps.slang"
 #include "_ao_terms.slang"
-
-float eye_distance(float depth) {
-    return -view_position(ao.inverse_projection, float2(0.5), depth).z;
-}
 
 [shader("fragment")]
 float4 apply_fragment(Screen input) : SV_Target {
@@ -35,57 +32,26 @@ float4 apply_fragment(Screen input) : SV_Target {
     float depth = scene_depth.Load(int3(texel, 0));
     if (kind < 0.5 || depth >= 1.0) return colour;
     float3 n = view_normal_at(pixel);
-    float z = eye_distance(depth);
     UpsampleCentre here = upsample_centre(ao.inverse_projection, ao.sizes.xy, pixel, n);
 
     // The occlusion target is half the scene's size: its four nearest texels, weighted by how near they are
     // and how alike their surface is, so the occlusion does not bleed across a depth edge.
-    uint width, height;
-    occlusion.GetDimensions(width, height);
-    int2 limit = int2(int(width), int(height)) - int2(1);
-    float2 half_position = float2(pixel) * 0.5;
-    int2 base = int2(floor(half_position));
-    float2 f = half_position - float2(base);
+    HalfTaps taps = half_taps(occlusion, pixel);
     float visibility = 0.0;
     float3 bent = float3(0.0);
     float total = 0.0;
     for (int dy = 0; dy < 2; dy++) {
         for (int dx = 0; dx < 2; dx++) {
-            int2 at = clamp(base + int2(dx, dy), int2(0), limit);
-            int2 source = at * 2;
-            float bilinear = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y);
-            float w = bilinear * upsample_weight(here, ao.inverse_projection, ao.sizes.xy, source) + 1e-5;
-            float4 taken = occlusion.Load(int3(at.x, limit.y - at.y, 0));
+            HalfTap tap = half_tap(taps, dx, dy);
+            float w = tap.bilinear * upsample_weight(here, ao.inverse_projection, ao.sizes.xy, tap.pixel) + 1e-5;
+            float4 taken = occlusion.Load(tap.texel);
             visibility = visibility + w * taken.a;
             bent = bent + w * (taken.rgb * 2.0 - 1.0);
             total = total + w;
         }
     }
     visibility = pow(clamp(visibility / total, 0.0, 1.0), ao.params.w);
-    if (dot(bent, bent) > 1e-8) bent = normalize(bent);
-    else bent = n;
-    // A surface seen edge on has too little of its area in a pixel for the search to read: its occlusion
-    // fades out as the angle between its normal and the view closes to a right angle.
-    float2 centre = (float2(pixel) + 0.5) * ao.sizes.xy;
-    float3 position = view_position(ao.inverse_projection, centre, depth);
-    visibility = lerp(1.0, visibility, smoothstep(0.0, 0.12, dot(n, normalize(-position))));
-    // Where nothing occludes, the bent normal is the normal; it leans only as far as the occlusion says.
-    bent = normalize(lerp(n, bent, smoothstep(0.0, 0.3, 1.0 - visibility)));
-
-    float diffuse_visible = multi_bounce(visibility, surface.a);
-    float specular_visible = 1.0;
-    if (kind < 4.5) {
-        float3 r = reflect(normalize(position), n);
-        float lobe = clamp(0.5 * PI * surface.r, 0.05, 0.5 * PI);
-        float cone = asin(sqrt(clamp(visibility, 0.0, 1.0)));
-        float delta = acos(clamp(dot(bent, r), -1.0, 1.0));
-        // Against what the lobe overlaps of an open hemisphere: the part of a lobe that points below the
-        // surface is not occlusion.
-        float open_overlap = cap_overlap(0.5 * PI, lobe, acos(clamp(dot(n, r), -1.0, 1.0)));
-        specular_visible = clamp(cap_overlap(cone, lobe, delta) / max(open_overlap, 1e-3), 0.0, 1.0);
-    }
-    float3 diffuse = g_diffuse.Load(int3(texel, 0)).rgb;
-    float3 specular = g_specular.Load(int3(texel, 0)).rgb;
-    float3 result = colour.rgb - (1.0 - diffuse_visible) * diffuse - (1.0 - specular_visible) * specular;
-    return float4(max(result, float3(0.0)), colour.a);
+    float3 lost = occluded_light(visibility, bent, n, here.position, surface.r, surface.a, kind, g_diffuse.Load(int3(texel, 0)).rgb,
+                                 g_specular.Load(int3(texel, 0)).rgb);
+    return float4(max(colour.rgb - lost, float3(0.0)), colour.a);
 }

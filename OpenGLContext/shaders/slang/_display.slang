@@ -1,4 +1,4 @@
-// How a linear colour is shown: the tone curves of passes/tonemapping.py and the sRGB encoding.
+// How a linear colour is shown: the tone curves of passes/tonemapping.py and the sRGB encoding, and the curves of a scene's Fog.
 #ifndef OGLC_DISPLAY
 #define OGLC_DISPLAY
 
@@ -104,6 +104,21 @@ float3 untone_curve(float3 shown, int code) {
         return color + (original - low);
     }
     return y;
+}
+
+// The share of a surface's colour the fog takes at `reach`, the distance over the visibility range, by the fog's mode: 1 aerial, 2 linear,
+// 3 exponential.
+float fog_share(int mode, float reach) {
+    float fog;
+    if (mode == 1) {
+        fog = 1.0 - exp(-reach);
+    } else if (mode == 2) {
+        fog = reach;
+    } else {
+        float clear = 1.0 - reach;
+        fog = clear > 0.0 ? 1.0 - exp(-reach / max(clear, 1e-6)) : 1.0;
+    }
+    return clamp(fog, 0.0, 1.0);
 }
 
 #endif

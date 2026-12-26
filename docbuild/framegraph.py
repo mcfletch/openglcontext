@@ -74,11 +74,12 @@ CATALOGUE: tuple[Entry, ...] = (
     _e('light-select', 'Light select', 'shadows', 'guide/lighting', ['webgpulightselect.run'], ['depth', 'light lists'], ['light choices']),
     _e('sampled-shadows', 'Sampled shadows', 'shadows', 'guide/lighting', ['rt_shadow_sampled:sample_compute'], ['depth', 'ray scene', 'light choices'],
        ['shadow terms']),
-    _e('shadow-filter', 'Shadow filter', 'shadows', 'guide/lighting', ['rt_shadow_filter:filter_fragment'], ['depth', 'shadow terms'], ['shadow terms']),
+    _e('shadow-filter', 'Shadow filter', 'shadows', 'guide/lighting', ['rt_shadow_filter:filter_fragment'], ['shadow terms'], ['shadow terms']),
     _e('sky', 'Sky', 'colour', 'guide/post', ['pbr_lit:panorama_fragment'], ['environment'], ['lit colour']),
-    _e('lit', 'Lit pass', 'colour', 'guide/geometry', ['webgpupass.encode_lit_gbuffer', 'webgpupass.encode_step:opaque'], ['depth', 'shadow terms', 'light lists', 'ray scene', 'environment'],
+    _e('lit', 'Lit pass', 'colour', 'guide/geometry', ['webgpupass.encode_lit_gbuffer', 'webgpupass.encode_step:opening'], ['depth', 'shadow terms', 'light lists', 'ray scene', 'environment'],
        ['lit colour', 'gbuffer']),
-    _e('blended', 'Blended surfaces', 'colour', 'guide/media', ['webgpupass.draw_frame:weighted', 'webgpupass.encode_step:weighted'], ['depth', 'light lists', 'environment'], ['oit targets']),
+    _e('blended', 'Blended surfaces', 'colour', 'guide/media', ['webgpupass.draw_frame:weighted', 'webgpupass.encode_step:weighted', 'webgpupass.encode_step:over'],
+       ['depth', 'light lists', 'environment'], ['oit targets', 'lit colour']),
     _e('oit-compose', 'OIT composite', 'colour', 'guide/media', ['oit:compose_fragment'], ['oit targets'], ['lit colour']),
     _e('rain', 'Rain', 'colour', 'guide/media', ['rain:rain_fragment'], ['depth', 'light lists'], ['lit colour']),
     _e('water', 'Water', 'media', 'guide/media',
@@ -107,9 +108,9 @@ CATALOGUE: tuple[Entry, ...] = (
        ['occlusion samples']),
     _e('occlusion-filter', 'Occlusion filter', 'screen', 'guide/reflections', ['ao_resolve:resolve_fragment'], ['depth', 'gbuffer', 'occlusion samples'], ['occlusion']),
     _e('occlusion-apply', 'Occlusion apply', 'screen', 'guide/reflections', ['ao_apply:apply_fragment'], ['lit colour', 'gbuffer', 'occlusion'], ['lit colour']),
-    _e('screen-apply', 'Reflection and occlusion apply', 'screen', 'guide/reflections', ['screen_apply:apply_fragment'],
-       ['lit colour', 'gbuffer', 'reflections', 'occlusion'], ['lit colour'], 'one draw in place of the reflection and occlusion applies'),
-    _e('fog-grid', 'Fog grid', 'media', 'guide/media', ['webgpufog.apply'], ['depth', 'lights', 'ray scene', 'environment'], ['fog cells'], 'two compute dispatches'),
+    _e('screen-apply', 'Reflection, bounce and occlusion apply', 'screen', 'guide/reflections', ['screen_apply:apply_fragment', 'screen_apply_bounced:apply_fragment'],
+       ['lit colour', 'gbuffer', 'reflections', 'bounce light', 'occlusion'], ['lit colour'], 'one draw in place of the applies of each'),
+    _e('fog-grid', 'Fog grid', 'media', 'guide/media', ['webgpufog.apply'], ['depth', 'lights', 'ray scene', 'environment'], ['fog cells'], 'three compute dispatches'),
     _e('fog-apply', 'Fog apply', 'media', 'guide/media', ['fog_apply:apply_fragment'], ['lit colour', 'depth', 'fog cells'], ['lit colour']),
     _e('motion', 'Motion', 'present', 'guide/geometry', ['webgpupass.encode_motion'], ['depth'], ['motion'], 'drawn only where a shape moved on its own'),
     _e('temporal-resolve', 'Temporal resolve', 'present', 'guide/temporal', ['taa_resolve:resolve_fragment', 'taa_compute:resolve_compute'], ['lit colour', 'depth', 'motion', 'history'], ['history', 'resolved']),
@@ -137,10 +138,10 @@ def entry_for(record: dict[str, Any]) -> Entry:
     """The catalogue entry of a recorded pass: ``KeyError`` naming the pass where the catalogue has none."""
     program, recorder = record.get('program', ''), record.get('recorder', '')
     keys = [program] if program else []
+    if recorder == 'webgpupass.encode_step' and not program:
+        keys.append('webgpupass.encode_step:%s' % ('weighted' if record.get('extra_colors') else 'opening' if record.get('clears') else 'over'))
     if recorder == 'webgpupass.draw_frame' and not program:
         keys.append('webgpupass.draw_frame:%s' % ('weighted' if record.get('extra_colors') else 'depth'))
-    if recorder == 'webgpupass.encode_step' and not program:
-        keys.append('webgpupass.encode_step:%s' % ('weighted' if record.get('extra_colors') else 'opaque'))
     keys.append(recorder)
     for entry in CATALOGUE:
         if any(key in entry.names for key in keys):

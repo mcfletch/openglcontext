@@ -472,18 +472,30 @@ class _Readback(Readback):
         #: The format and texel count of each read, in the order of the copies.
         self._reads = reads
         self._promise: Optional[Any] = None
+        #: Whether the frame that fills the buffer is still being recorded, and whether its reader has let go of the read meanwhile.
+        self._recording = True
+        self._dropped = False
 
     def start(self) -> None:
         """Ask for the buffer to be mapped, which the GPU does when it has finished the frame."""
         assert self._buffer is not None and self._promise is None
-        self._promise = self._buffer.map_async('READ')
+        self._recording = False
+        if self._dropped:
+            self.release()
+        else:
+            self._promise = self._buffer.map_async('READ')
+
+    def abandon(self) -> None:
+        """Give the buffer back: the frame that would fill it is not submitted."""
+        self._recording = False
+        self.release()
 
     def ready(self) -> bool:
-        return self._buffer is None or (self._promise is not None and _transferred(self._promise))
+        return self._buffer is None or self._dropped or (self._promise is not None and _transferred(self._promise))
 
     def result(self) -> list[np.ndarray]:
         buffer, promise = self._buffer, self._promise
-        if buffer is None or promise is None:
+        if buffer is None or promise is None or self._dropped:
             raise RuntimeError('the readback has no texels: it was read or released, or its frame was not submitted')
         promise.sync_wait()
         data = bytes(buffer.read_mapped())
@@ -497,6 +509,15 @@ class _Readback(Readback):
         return found
 
     def release(self) -> None:
+        """Give the staging buffer back.
+
+        wgpu ends the process at the submit of a frame that uses a buffer which is destroyed or still mapped.  So the
+        buffer of a frame still being recorded is kept until that frame is submitted, and one that could not be
+        unmapped is dropped rather than pooled.
+        """
+        if self._recording:
+            self._dropped = True
+            return
         buffer, self._buffer = self._buffer, None
         promise, self._promise = self._promise, None
         if buffer is None:
@@ -505,8 +526,9 @@ class _Readback(Readback):
             try:
                 promise.sync_wait()
                 buffer.unmap()
-            except Exception:  # noqa: BLE001 a buffer that could not be mapped has nothing to unmap
+            except Exception:  # noqa: BLE001 wgpu raises its own errors for a map the driver refused
                 log.debug('unmapping a readback buffer failed', exc_info=True)
+                return
         self._device.pool_readback(buffer)
 
 
@@ -518,11 +540,16 @@ class _Timer(GpuTimer):
         self._device = device
         self.queries = device.wgpu.create_query_set(type='timestamp', count=2)
         self._resolved = device.wgpu.create_buffer(size=16, usage=wgpu.BufferUsage.QUERY_RESOLVE | wgpu.BufferUsage.COPY_SRC)
-        self._staging = device.wgpu.create_buffer(size=16, usage=wgpu.BufferUsage.MAP_READ | wgpu.BufferUsage.COPY_DST)
+        self._staging = self._make_staging()
         self._promise: Optional[Any] = None
         self._tag: Any = None
         #: Whether the frame being recorded resolves this timer, so that a submission starts the mapping.
         self.resolving = False
+
+    def _make_staging(self) -> Any:
+        """The buffer the two timestamps are copied into and read from."""
+        wgpu = _wgpu()
+        return self._device.wgpu.create_buffer(size=16, usage=wgpu.BufferUsage.MAP_READ | wgpu.BufferUsage.COPY_DST)
 
     @property
     def idle(self) -> bool:
@@ -555,9 +582,16 @@ class _Timer(GpuTimer):
     def _collect(self) -> None:
         promise, self._promise = self._promise, None
         assert promise is not None
-        promise.sync_wait()
-        begin, end = np.frombuffer(bytes(self._staging.read_mapped()), dtype=np.uint64, count=2)
-        self._staging.unmap()
+        try:
+            promise.sync_wait()
+            begin, end = np.frombuffer(bytes(self._staging.read_mapped()), dtype=np.uint64, count=2)
+            self._staging.unmap()
+        except Exception:  # noqa: BLE001 wgpu raises its own errors for a map the driver refused
+            log.debug('mapping the buffer of a GPU timer failed', exc_info=True)
+            # The buffer may still be mapped, and wgpu ends the process at the submit of a frame that copies into one.
+            if self._device.usable:
+                self._staging = self._make_staging()
+            return
         if end >= begin:
             self.milliseconds = float(end - begin) * self._device.timestamp_period * 1e-6
             self.reading += 1
@@ -578,7 +612,7 @@ class _Frame(Frame):
         for timer in self.timers:
             timer.cancel()
         for readback in self.readbacks:
-            readback.release()
+            readback.abandon()
         self.timers, self.readbacks = [], []
 
     @contextmanager
@@ -1180,7 +1214,8 @@ class WebGPUDevice(Device):
                 made.append({'binding': entry.index, 'resource': sampler.wgpu})
             else:
                 raise TypeError('%r is not a binding' % (entry,))
-        return _BindGroupHandle(self.wgpu.create_bind_group(layout=pipeline.layouts[index], entries=made))
+        return _BindGroupHandle(self.wgpu.create_bind_group(layout=pipeline.layouts[index], entries=made),
+                                tuple(entry.texture for entry in entries if isinstance(entry, TextureBinding)))
 
     # -- frames ---------------------------------------------------------------
     def begin_frame(self) -> Frame:
@@ -1202,7 +1237,7 @@ class WebGPUDevice(Device):
             for timer in frame.timers:
                 timer.cancel()
             for readback in frame.readbacks:
-                readback.release()
+                readback.abandon()
             frame.timers, frame.readbacks = [], []
             raise
         for readback in frame.readbacks:
@@ -1328,5 +1363,9 @@ class _SamplerHandle(Sampler):
 class _BindGroupHandle(BindGroup):
     """The wgpu bind group, which the pass hands to ``set_bind_group`` as it is."""
 
-    def __init__(self, group: Any) -> None:
+    def __init__(self, group: Any, shown: tuple[Texture, ...] = ()) -> None:
         self.group = group
+        self._shown = shown
+
+    def textures(self) -> tuple[Texture, ...]:
+        return self._shown

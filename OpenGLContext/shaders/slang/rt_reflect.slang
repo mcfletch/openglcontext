@@ -42,6 +42,9 @@
 
 // What the entry run writes.
 [[vk::binding(1, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> reflected;
+// The marks the lookups of the bounce light's cache leave of the probes they read (_gi_cache.slang).
+[[vk::binding(2, 0)]] [[vk::image_format("r32f")]] RWTexture2D<float> probe_marks;
+#define GI_PROBE_MARKS
 
 static const float PI = 3.14159265358979;
 static const float INV_PI = 0.31830988618379;
@@ -143,6 +146,7 @@ float4 trace_at(float2 clip) {
         if (gi_view.dims.x > 0.5) {
             lookup_first = gi_view.window.xyz;
             lookup_usable = true;
+            lookup_marks = true;
             // The probes are read a little off the hit.  Where that point is behind the surface that reflects, as under the floor is for the
             // underside of a sofa, and the hit has no room about it, the probe is to be one in sight of the hit itself.  A hit with
             // room, as inside a hubcap, keeps the probes in sight of the point they are read at.

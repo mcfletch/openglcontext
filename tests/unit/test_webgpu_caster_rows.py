@@ -98,7 +98,8 @@ def _rows_made_by_an_arrival(settled, arrivals):
     stored = [_shape(n, 0.0) for n in range(settled)]
     loose = [_shape(n, 0.5, 0.5) for n in range(settled)]
     more = [_shape(n, 1.0) for n in range(arrivals)]
-    with scene_context([scenes.sun(), *stored, *loose], size=(64, 64), api='vulkan', software=True, ibl='off', shadows=True) as context:
+    with scene_context([scenes.sun(), *stored, *loose], size=(64, 64), api='vulkan', software=True, ibl='off', shadows=True,
+                       orderIndependentTransparency=False) as context:    # which leaves the blended shapes out of the store
         for _ in range(40):
             drawn_image(context)
         pool = webgpu_pass(context)

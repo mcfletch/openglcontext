@@ -4,13 +4,15 @@ The physics world holds orientations as glTF quaternions ``(x, y, z, w)``; a
 VRML97 ``Transform`` holds an axis and an angle in radians. The service converts
 with :func:`vrml_rotation_to_quat` and :func:`quat_to_vrml_rotation`, and writes
 each frame's poses onto the nodes with :func:`write_poses` (or one at a time with
-:func:`write_pose`, as the debug overlay does).
+:func:`write_pose`, as the debug overlay does).  :func:`write_rotations` turns
+nodes that stay where they are, as the wind does.
 """
+import math
 from typing import Any
 
 import numpy as np
 
-__all__ = ['quat_to_vrml_rotation', 'vrml_rotation_to_quat', 'write_pose', 'write_poses']
+__all__ = ['quat_to_vrml_rotation', 'vrml_rotation_to_quat', 'vrml_rotations_to_quats', 'write_pose', 'write_poses', 'write_rotations']
 
 _ROT_FIELD_CACHE: dict[type, Any] = {}
 
@@ -23,20 +25,27 @@ def vrml_rotation_to_quat(rotation: Any) -> np.ndarray:
     return np.array([x * s, y * s, z * s, np.cos(0.5 * a)])
 
 
+def vrml_rotations_to_quats(rotations: Any) -> np.ndarray:
+    """Each ``(x, y, z, angle)`` row of ``rotations`` as the row :func:`vrml_rotation_to_quat` makes of it."""
+    rows = np.asarray(rotations, dtype='d').reshape(-1, 4)
+    half = 0.5 * rows[:, 3]
+    length = np.maximum(np.sqrt((rows[:, :3] ** 2).sum(axis=1)), 1e-12)
+    return np.concatenate([rows[:, :3] * (np.sin(half) / length)[:, None], np.cos(half)[:, None]], axis=1)
+
+
 def quat_to_vrml_rotation(quat: Any) -> np.ndarray:
     """A glTF quaternion ``(x, y, z, w)`` as VRML axis-angle ``(x, y, z, angle)``.
 
     A rotation of nothing has no axis of its own and answers ``(0, 1, 0, 0)``.
     """
-    q = np.asarray(quat, dtype='d')
-    q = q / max(float(np.linalg.norm(q)), 1e-12)
-    w = np.clip(q[3], -1.0, 1.0)
-    angle = 2.0 * np.arccos(w)
-    s = np.sqrt(max(1.0 - w * w, 0.0))
+    x, y, z, w = (float(v) for v in quat)
+    length = max(math.sqrt(x * x + y * y + z * z + w * w), 1e-12)
+    w = min(max(w / length, -1.0), 1.0)
+    s = math.sqrt(max(1.0 - w * w, 0.0))
     if s < 1e-9:
         return np.array([0.0, 1.0, 0.0, 0.0])
-    axis = q[:3] / s
-    return np.array([axis[0], axis[1], axis[2], angle])
+    s *= length
+    return np.array([x / s, y / s, z / s, 2.0 * math.acos(w)])
 
 
 def write_pose(transform: Any, pos_row: Any, aa_row: Any) -> None:
@@ -113,3 +122,20 @@ def write_poses(transforms: Any, positions: Any, axis_angles: Any) -> None:
             anywhere = heard_anywhere[rotation] = bool(getReceivers(anyone, turned))
         if anywhere or getReceivers(node, turned):
             announce(turned, node, value=turn)
+
+
+def write_rotations(transforms: Any, axis_angles: Any) -> None:
+    """Write row ``i`` of ``axis_angles`` ``(n, 4)`` onto ``transforms[i]`` as its ``rotation``, each announced as the field set by hand is.
+
+    The rows are made float32 once, which is what the field holds. A node whose field stores its value in a way of its own is set through it.
+    """
+    from vrml.event import announce  # noqa: PLC0415 the scenegraph's event machinery
+
+    turns = np.ascontiguousarray(axis_angles, dtype=np.float32)
+    for node, turn in zip(transforms, turns, strict=True):
+        _translation, rotation, plain = _pose_fields(type(node), node)
+        if plain:
+            node.__dict__['rotation'] = turn
+            announce(('set', rotation), node, value=turn)
+        else:
+            node.rotation = turn

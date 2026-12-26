@@ -174,3 +174,73 @@ class TestWhichWayIsAcross:
         line = _straight()
         line = np.vstack([line[:5], line[4:5], line[5:]])
         assert np.allclose(RoadCourse(line).across(4), (1.0, 0.0, 0.0))
+
+
+def test_across_the_last_point_of_an_open_road_is_that_of_the_segment_before_it() -> None:
+    line = np.array([(0, 0, 0), (0, 0, -10), (10, 0, -10), (20, 0, -10)], 'd')
+    np.testing.assert_allclose(RoadCourse(line, closed=False).across(3), (0.0, 0.0, 1.0), atol=1e-12)
+
+
+def test_the_direction_across_is_the_callers_own() -> None:
+    road = RoadCourse(_straight())
+    road.across(5)[:] = 7.0
+    assert np.allclose(road.across(5), (1.0, 0.0, 0.0))
+
+
+class TestPlacingManyThings:
+    """`places` answers for an array of stations what `point` and `across` answer for one point of the line."""
+
+    @staticmethod
+    def _hilly(closed: bool) -> RoadCourse:
+        turn = np.linspace(0.0, 2.0 * np.pi, 60, endpoint=False)
+        line = np.stack([200.0 * np.cos(turn), 9.0 * np.sin(3.0 * turn), 150.0 * np.sin(turn)], axis=-1)
+        return RoadCourse(line, closed=closed, bank=0.06 * np.sin(2.0 * turn))
+
+    @pytest.mark.parametrize('closed', [False, True])
+    def test_at_a_point_of_the_line_it_is_that_point(self, closed: bool) -> None:
+        road = self._hilly(closed)
+        found = road.places(road.stations[:-1])
+        for index in range(len(road.stations) - 1):
+            np.testing.assert_allclose(found.centre[index], road.point(index), atol=1e-9)
+            np.testing.assert_allclose(found.across[index], road.across(index), atol=1e-9)
+            assert found.lean[index] == pytest.approx(road.bank_at(index))
+            step = road.point(index + 1) - road.point(index)
+            np.testing.assert_allclose(found.along[index], step / np.linalg.norm(step), atol=1e-9)
+
+    def test_between_points_the_place_and_the_lean_are_blended(self) -> None:
+        road = self._hilly(False)
+        middle = (road.stations[4] + road.stations[5]) / 2.0
+        found = road.places([middle])
+        np.testing.assert_allclose(found.centre[0], (road.point(4) + road.point(5)) / 2.0, atol=1e-9)
+        assert found.lean[0] == pytest.approx((road.bank_at(4) + road.bank_at(5)) / 2.0)
+
+    def test_a_closed_road_goes_on_from_its_last_point_to_its_first(self) -> None:
+        road = self._hilly(True)
+        last = float(road.stations[-1])
+        found = road.places([(last + road.length) / 2.0, road.length + 3.0, 3.0, -2.0, road.length - 2.0])
+        np.testing.assert_allclose(found.centre[0], (road.point(-1) + road.point(0)) / 2.0, atol=1e-9)
+        np.testing.assert_allclose(found.centre[1], found.centre[2], atol=1e-6)
+        np.testing.assert_allclose(found.centre[3], found.centre[4], atol=1e-6)
+
+    def test_an_open_road_holds_what_is_past_its_ends(self) -> None:
+        road = self._hilly(False)
+        found = road.places([-50.0, road.length + 50.0])
+        np.testing.assert_allclose(found.centre, [road.point(0), road.point(-1)], atol=1e-9)
+
+    @pytest.mark.parametrize('closed', [False, True])
+    def test_a_point_written_twice_takes_the_direction_that_follows_it(self, closed: bool) -> None:
+        line = [(0, 0, 0), (0, 0, -10), (0, 0, -10), (10, 0, -10), (10, 0, 0), (0, 0, 0)]
+        road = RoadCourse(np.array(line, 'd'), closed=closed)
+        found = road.places([10.0, road.length])
+        assert np.isfinite(np.concatenate([found.across, found.along])).all()
+        np.testing.assert_allclose(np.linalg.norm(found.across, axis=1), 1.0)
+        np.testing.assert_allclose(np.linalg.norm(found.along, axis=1), 1.0)
+
+    def test_none_is_none(self) -> None:
+        found = self._hilly(True).places([])
+        assert found.centre.shape == (0, 3) and found.lean.shape == (0,)
+
+    @pytest.mark.parametrize('station', [np.nan, np.inf, -np.inf])
+    def test_a_station_that_is_no_number_is_refused(self, station: float) -> None:
+        with pytest.raises(ValueError, match='station'):
+            self._hilly(True).places([station])

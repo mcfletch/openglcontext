@@ -783,7 +783,7 @@ Source, tests, debugging
        (``WebGPUTemporal``, ``WebGPUResolve``, ``ResolveSettings``, ``SceneTarget``), ``passes/taapass.py`` (the GL resolve and the shared functions), ``passes/dynamicresolution.py``,
        ``passes/webgpurayfilter.py`` (``RayFilter``), ``passes/webgpupass.py`` (``begin_temporal``, ``ask_for_convergence``).
    * - Shaders
-     - ``shaders/slang/_taa.slang`` (the resolve's arithmetic), ``taa_resolve.slang`` (entries ``resolve_vertex`` and ``resolve_fragment``) and ``taa_compute.slang`` (``resolve_compute``, the Vulkan device's pass, which also writes the bloom's bright pass); ``shaders/taa_resolve.frag`` and ``taa_resolve.vert`` for GL.
+     - ``shaders/slang/_taa.slang`` (the resolve's arithmetic), ``taa_resolve.slang`` (entries ``screen_vertex`` and ``resolve_fragment``) and ``taa_compute.slang`` (``resolve_compute``, the Vulkan device's pass, which also writes the bloom's bright pass); ``shaders/taa_resolve.frag`` and ``taa_resolve.vert`` for GL.
    * - Tests
      - ``tests/unit/test_temporal_plan.py`` and ``test_temporal_driver.py`` (no device), ``test_webgpu_temporal_frame.py`` (a device), ``test_webgpu_dynamic_resolution.py``,
        ``test_dynamic_resolution.py``, ``test_taau_quality.py`` (the error against the reference), ``test_taa_on_demand.py`` (convergence), ``test_taa_resolve.py``, ``test_taau_frame.py``

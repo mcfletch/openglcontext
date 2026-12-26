@@ -31,9 +31,12 @@ import weakref
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple, Optional, Protocol, TypeVar, Union
+from typing import TYPE_CHECKING, Any, NamedTuple, Optional, Protocol, TypeVar, Union
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from OpenGLContext.render.framelist import FramePass
 
 __all__ = [
     'ALL_LAYERS', 'APIUnavailable', 'AccelerationBinding', 'Attachment', 'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
@@ -1500,6 +1503,10 @@ class Pipeline:
 class BindGroup:
     """The resources one group of a pipeline reads."""
 
+    def textures(self) -> tuple[Texture, ...]:
+        """The textures the group shows, those of a texture table left out."""
+        return ()
+
 
 class RenderPassEncoder(abc.ABC):
     """The commands of one render pass."""
@@ -1865,6 +1872,22 @@ class OcclusionQueries(abc.ABC):
 class Frame(abc.ABC):
     """The commands recorded for one submission."""
 
+    #: The module and function that opened the pass being recorded, where another object records it for them (:class:`~OpenGLContext.render.framelist.FrameList`).
+    recorder: str = ''
+    #: Whether something replaces :meth:`render_pass` and :meth:`compute_pass` to see each pass opened (:mod:`OpenGLContext.debug.passlog`).
+    watched: bool = False
+
+    def replay(self, listed: 'FramePass') -> None:
+        """Record ``listed``, a pass of a :class:`~OpenGLContext.render.framelist.FrameList`.
+
+        A device may play it from what it kept of an equal pass, unless the frame is :attr:`watched`.
+        """
+        listed.play(self)
+
+    def hold(self, group: BindGroup) -> None:
+        """Count ``group`` as in use by this frame, before a command names it: a device that writes a group in place then leaves it as it is."""
+        return None
+
     def abandon(self) -> None:
         """Give up a frame that will not be submitted: its commands are dropped, and a timer or occlusion query it was to measure is free to measure the next frame.
 
@@ -1925,6 +1948,13 @@ class Frame(abc.ABC):
         Both textures have the same format and the rectangles are inside them; the source is a copy source and
         the destination a copy destination.  Origins are in texels from the top left.
         """
+
+    def generate_mipmaps(self, texture: Texture) -> None:
+        """Fill every mip level of ``texture`` below the first as :meth:`Device.generate_mipmaps` does, after the passes recorded so far.
+
+        :class:`DeviceUnavailable` where :attr:`Device.generates_mipmaps` is False.
+        """
+        raise DeviceUnavailable('this device makes no mip levels')
 
     @abc.abstractmethod
     def render_pass(
@@ -2017,7 +2047,7 @@ class Device(abc.ABC):
     ray_queries: bool = False
     #: The most textures a ``TEXTURE_TABLE`` slot holds, indexed by any value a shader computes; 0 where the device binds no table.
     texture_table_size: int = 0
-    #: Whether :meth:`generate_mipmaps` makes a texture's mip levels on the device.
+    #: Whether :meth:`generate_mipmaps`, and :meth:`Frame.generate_mipmaps`, make a texture's mip levels on the device.
     generates_mipmaps: bool = False
     #: Whether :meth:`RenderPassEncoder.draw_indexed_indirect_many` is one command, whose records may name a first instance.
     multi_draw: bool = False

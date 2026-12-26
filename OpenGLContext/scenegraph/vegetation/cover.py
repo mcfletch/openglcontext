@@ -50,8 +50,10 @@ from __future__ import annotations
 # posixpath, not os.path: these join a reference rather than open a file,
 # and a baked world is as likely to be served over http as read off disk.
 # Forward slashes are a path on every platform and a URL as well.
+import functools
 import logging
 import math
+import pickle
 import posixpath
 import threading
 import time
@@ -71,11 +73,12 @@ from OpenGLContext.loaders.documentvalues import (
 )
 from OpenGLContext.loaders.resolver import contain, contained_source, read_contained
 from OpenGLContext.scenegraph.group import Group
+from OpenGLContext.scenegraph.instancedgl import instance_columns
 from OpenGLContext.scenegraph.varied import Varied
 from OpenGLContext.scenegraph.vegetation.billboards import InstancedBillboards
 from OpenGLContext.scenegraph.vegetation.grid import BLOCK_METRES, Ground, Patches, ScatterBlocks
 from OpenGLContext.scenegraph.vegetation.coverprocess import (
-    CoverProcess, CoverProcessError, CoverProcessInterrupted,
+    CoverProcess, CoverProcessError, CoverProcessInterrupted, CoverScatterMaker,
 )
 from OpenGLContext.scenegraph.vegetation.viewcull import DISC_MARGIN_METRES
 
@@ -383,15 +386,18 @@ def control_weight(image: Any, wanted: Sequence[str], layers: Sequence[str],
                 if name in set(wanted) and index < pixels.shape[2]]
     weight = (pixels[..., channels].sum(axis=-1) if channels
               else np.zeros(pixels.shape[:2]))
+    return functools.partial(_map_weight, weight, float(extent))
+
+
+def _map_weight(weight: np.ndarray, extent: float, x: Any, z: Any) -> Any:
+    """The texels of ``weight``, a map ``extent`` metres on a side centred on the origin, at positions."""
     rows, columns = weight.shape
 
     def texel(position: Any, count: int) -> Any:
         across = (np.asarray(position, 'd') + extent / 2.0) / extent
         return np.clip(across * (count - 1), 0, count - 1).astype(int)
 
-    def at(x: Any, z: Any) -> Any:
-        return np.clip(weight[texel(z, rows), texel(x, columns)], 0.0, 1.0)
-    return at
+    return np.clip(weight[texel(z, rows), texel(x, columns)], 0.0, 1.0)
 
 
 class CoverRung:
@@ -545,6 +551,8 @@ class GroundCover(Group):
         self._tables = threading.RLock()
         #: The child process that scatters for this cover, once it has one; see :meth:`use_process`.
         self._remote: Optional[CoverProcess] = None
+        #: Whether the cover makes that process itself, from its own rules, and whether one is due.
+        self._own_process = self._process_due = False
         #: Whether :meth:`shutdown` is stopping the scatter: ground not yet made is left unmade.
         self._closing = False
         self._near_at: Optional[np.ndarray] = None
@@ -620,6 +628,7 @@ class GroundCover(Group):
         # left there rather than put into this one.
         self._replace_tables()
         self._near_at = self._far_at = None
+        self._renew_process()
 
     @property
     def mask(self) -> Optional[Callable[[Any, Any], Any]]:
@@ -768,7 +777,42 @@ class GroundCover(Group):
         process's, so a cover given a process takes them from the process's factory.
         :meth:`shutdown` stops the process.
         """
+        self._own_process = self._process_due = False
         self._remote = process
+
+    def scatter_in_process(self) -> None:
+        """Have a child process scatter for a cover with :attr:`background`, from a copy of its ground and rules.
+
+        The scatter's threads otherwise share the interpreter with the frame, which waits for them. The
+        child is started by the next :meth:`update`, and started again with the new rule when
+        ``mask``, ``holes``, ``shade`` or ``canopy`` is set. The ground and the rules are copied by pickling: a rule
+        is a function of a module, a :func:`functools.partial` of one or a method of an object that pickles.
+        Where one is not, the scatter stays on the threads, and the log says so.
+        """
+        if not self._own_process:
+            self._own_process = self._process_due = True
+
+    def _renew_process(self) -> None:
+        """Stop a process of the cover's own, whose rules are no longer this cover's; the next update starts another."""
+        if not self._own_process:
+            return
+        remote, self._remote = self._remote, None
+        self._process_due = True
+        if remote is not None:
+            remote.close()
+
+    def _start_process(self) -> None:
+        """Start the process :meth:`scatter_in_process` asked for."""
+        self._process_due = False
+        recipe = {'field': self.field, 'species': [CoverSpecies.to_json(one) for one in self.species],
+                  'clump_radius': self.clump_radius, 'card_radius': self.card_radius, 'far_radius': self.far_radius,
+                  'mask': self.mask, 'holes': self.holes, 'shade': self.shade, 'canopy': self.canopy}
+        try:
+            copied = pickle.dumps(recipe, protocol=pickle.HIGHEST_PROTOCOL)
+        except (pickle.PicklingError, AttributeError, TypeError) as err:
+            log.info('ground cover is scattered on threads and not in a process: %s', err)
+            return
+        self._remote = CoverProcess('OpenGLContext.scenegraph.vegetation.cover:scatter_maker', (copied,))
 
     def _stop_using_process(self, error: Exception, remote: CoverProcess) -> None:
         """Scatter in line from now on, if ``remote`` is still the process asked: it stopped, or
@@ -843,11 +887,11 @@ class GroundCover(Group):
         for rung in self.rungs:
             kind = rung.species
             density = kind.density * self.density_scale
-            cards = self._scatter(rung, 'cards', x, z, self.card_radius,
-                                  density * CARD_SHARE, kind.height)
-            clumps = (None if rung.clumps_far is None else self._scatter(
+            cards = _columns(self._scatter(rung, 'cards', x, z, self.card_radius,
+                                           density * CARD_SHARE, kind.height))
+            clumps = (None if rung.clumps_far is None else _columns(self._scatter(
                 rung, 'clumps', x, z, self.clump_radius + self._stream_margin, density,
-                kind.height))
+                kind.height)))
             out.append((cards, clumps))
         return out
 
@@ -872,10 +916,10 @@ class GroundCover(Group):
         none (:attr:`has_far`). No GL."""
         if not self.has_far:
             return []
-        return [self._scatter(rung, 'far', x, z, self.far_radius,
-                              rung.species.density * self.density_scale
-                              * FAR_SHARE,
-                              rung.species.height * FAR_SCALE)
+        return [_columns(self._scatter(rung, 'far', x, z, self.far_radius,
+                                       rung.species.density * self.density_scale
+                                       * FAR_SHARE,
+                                       rung.species.height * FAR_SCALE))
                 for rung in self.rungs]
 
     def apply_far(self, payload: list) -> None:
@@ -1026,6 +1070,8 @@ class GroundCover(Group):
         thread, and what they made is staged on a later call, so no frame waits for them and
         the near cover does not wait for the far.
         """
+        if self._process_due and self.background:
+            self._start_process()
         at = np.asarray(position, dtype='d').reshape(-1)[:3]
         x, z = float(at[0]), float(at[2])
         centre = self._ahead(at)
@@ -1199,6 +1245,7 @@ class GroundCover(Group):
         """Stop the background scatter's threads and the process given to :meth:`use_process`,
         if there are any; the cover scatters in line afterwards."""
         self._closing = True
+        self._process_due = False
         try:
             if self._stop_workers is not None:
                 self._stop_workers()
@@ -1246,6 +1293,18 @@ class GroundCover(Group):
         for rung in self.rungs:
             for node in rung.nodes:
                 node.dispose()
+
+
+def _columns(found: tuple) -> tuple:
+    """A scatter as the columns of the rows it is drawn from, so staging it copies nothing."""
+    return found if found[3] is None else instance_columns(*found)
+
+
+def scatter_maker(copied: bytes) -> CoverScatterMaker:
+    """The child's end of :meth:`GroundCover.scatter_in_process`: a cover made from what that pickled."""
+    recipe = pickle.loads(copied)
+    species = [CoverSpecies.from_json(record) for record in recipe.pop('species')]
+    return CoverScatterMaker(GroundCover(recipe.pop('field'), species, **recipe))
 
 
 def _stop_all(*workers: Any) -> None:

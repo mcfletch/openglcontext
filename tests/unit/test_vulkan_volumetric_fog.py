@@ -277,3 +277,11 @@ def test_the_frame_the_rays_read_back_is_the_light_before_the_medium(option):
         settled(context, 14)
         kept = context.windowsystem.device.read_texture(webgpu_pass(context)._frame_history.texture)    # noqa: SLF001 the frame before is the pass's own
     assert kept[28:36, 28:36, :3].mean() == pytest.approx(1.0, rel=0.1)
+
+
+def test_the_sun_behind_a_wall_does_not_light_the_medium_in_front_of_it():
+    """The slices are metres deep where the wall stands, so a cell that holds it reaches into the lit air behind; its point is held before the wall."""
+    sun = DirectionalLight(direction=(0.0, 0.0, 1.0), intensity=5.0)
+    picture = drawn(scene(wall(20.0, emissive=(0.0, 0.0, 0.0)), sun, fog=Fog(extinction=0.05, ambientIntensity=0.0)),
+                    rayTracedShadows=True, volumetricFogGrid=(16, 16, 8))
+    assert picture.max() < 0.01

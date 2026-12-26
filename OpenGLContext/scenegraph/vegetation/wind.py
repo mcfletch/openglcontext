@@ -22,6 +22,8 @@ from typing import Any, Optional
 
 import numpy as np
 
+from OpenGLContext.physics.poses import write_rotations
+
 __all__ = ['GUSTS', 'LEAN', 'PERIOD', 'WindSway', 'gust', 'rotation_vector', 'rotations_about', 'sway']
 
 #: The seconds a clock wraps at, which the rates of the motion divide into whole turns.
@@ -214,7 +216,11 @@ class WindSway:
         # Each rotation vector in the frame of its group, as the axis and the angle a field holds.
         local = np.einsum('nij,nj->ni', self._into[chosen], rotations)
         angles = np.linalg.norm(local, axis=1)
-        for number, axis, angle in zip(chosen.tolist(), (local / np.where(angles < 1e-12, 1.0, angles)[:, None]).tolist(), angles.tolist(), strict=True):
-            self._parts[number].transform.rotation = (0.0, 1.0, 0.0, 0.0) if angle < 1e-12 else (*axis, angle)
+        turning = angles >= 1e-12
+        turns = np.zeros((len(chosen), 4))
+        turns[:, 1] = 1.0
+        turns[turning, :3] = local[turning] / angles[turning, None]
+        turns[turning, 3] = angles[turning]
+        write_rotations([self._parts[number].transform for number in chosen.tolist()], turns)
         self.moved = len(chosen)
         return self.moved

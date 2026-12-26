@@ -60,6 +60,8 @@ class LivePose(NamedTuple):
     velocity: np.ndarray
     angular_velocity: np.ndarray
     asleep: bool
+    #: The orientation as an axis and an angle in radians.
+    axis_angle: np.ndarray
 
 
 class Engine(abc.ABC):

@@ -25,6 +25,7 @@ from OpenGLContext.scenegraph.instancedgl import (
 from OpenGLContext.scenegraph.vegetation.base import (
     InstancedVegBase, _BIG, LOD_NEAR, LOD_FAR)
 from OpenGLContext.scenegraph.vegetation.gpucull import GPUCulledRows, gpu_cull_is_available
+from OpenGLContext.scenegraph.vegetation.patches import PlantPatches
 from OpenGLContext.scenegraph.terrain.splat import DEFAULT_SUN
 from OpenGLContext.render import draws
 
@@ -71,6 +72,8 @@ class InstancedMeshLOD(InstancedVegBase):
         self.all_sp = np.asarray(species_id, int)
         #: Optional (N,) sun reaching each instance, in [0, 1].
         self.all_shade: "Optional[np.ndarray]" = None
+        #: ``all_pos`` by patch of ground, made for the first set chosen from it.
+        self._patches: "Optional[PlantPatches]" = None
         self.species = species
         self.sun = np.asarray(sun, 'd')
         self.sun /= np.linalg.norm(self.sun)
@@ -88,15 +91,16 @@ class InstancedMeshLOD(InstancedVegBase):
         no GL and no node state, so a background streaming thread can build the next
         near-set off the render thread. The caller hands the result to
         :meth:`stage` on the GL thread, and the next draw uploads it."""
-        d2 = (self.all_pos[:, 0] - cx) ** 2 + (self.all_pos[:, 2] - cz) ** 2
-        near = d2 < radius * radius
-        return {
-            s: instance_rows(self.all_pos[near & (self.all_sp == s)],
-                             self.all_yaw[near & (self.all_sp == s)],
-                             self.all_scale[near & (self.all_sp == s)],
-                             None if self.all_shade is None
-                             else self.all_shade[near & (self.all_sp == s)])
-            for s in range(len(self.species))}
+        if self._patches is None or self._patches.positions is not self.all_pos:
+            self._patches = PlantPatches(self.all_pos)
+        near = self._patches.within(cx, cz, radius)
+        kinds = self.all_sp[near]
+        chosen = {}
+        for s in range(len(self.species)):
+            rows = near[kinds == s]
+            chosen[s] = instance_rows(self.all_pos[rows], self.all_yaw[rows], self.all_scale[rows],
+                                      None if self.all_shade is None else self.all_shade[rows])
+        return chosen
 
     def update(self, cx: float, cz: float, radius: float = 42.0) -> None:
         """Select trees within ``radius`` of ``(cx, cz)`` and stage their instance data."""

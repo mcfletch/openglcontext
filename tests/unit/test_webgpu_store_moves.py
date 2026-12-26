@@ -44,6 +44,7 @@ class Skin:
 class Static:
     volume = None
     stored_tail = None
+    through = False
 
     def __init__(self, tail, mesh):
         self.tail, self.mesh = tail, mesh
@@ -133,7 +134,7 @@ def test_a_move_keeps_the_world_the_shadows_and_rays_read():
     assert drawn_before.world is entry.world or entry.caster is None
 
 
-def test_an_entry_counts_the_holds_and_moves_that_give_it_another_static_or_place():
+def test_an_entry_counts_the_holds_and_the_times_it_starts_or_stops_moving():
     store, found = held()
     (shape, entry), (_other_shape, other) = found[0], found[1]
     serials = (entry.serial, other.serial)
@@ -146,6 +147,11 @@ def test_an_entry_counts_the_holds_and_moves_that_give_it_another_static_or_plac
     assert other.serial == serials[1]
 
 
+def members(store, node):
+    """The entries at the places under ``node``."""
+    return {entry for place in store.under([node]) for entry in place.entries()}
+
+
 def test_the_entries_under_a_transform_are_found_by_its_node_and_not_after_they_are_collected():
     store = webgpustore.StaticStore()
     outer = basenodes.Transform(translation=(1, 0, 0))
@@ -155,14 +161,14 @@ def test_the_entries_under_a_transform_are_found_by_its_node_and_not_after_they_
     path = NodePath([outer, inner, group])
     a = store.hold(first, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), place(0.0), ('page', 0), path)
     b = store.hold(second, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), place(1.0), ('page', 0), NodePath([outer]))
-    assert set(store.under([outer])) == {a, b}
-    assert store.under([inner]) == [a]
-    assert store.under([group]) == []
+    assert members(store, outer) == {a, b}
+    assert members(store, inner) == {a}
+    assert members(store, group) == set()
     assert a.path() is path
     del first, a
     gc.collect()
-    assert store.under([inner]) == []
-    assert store.under([outer]) == [b]
+    assert members(store, inner) == set()
+    assert members(store, outer) == {b}
 
 
 def test_a_signal_from_a_transform_moves_and_any_other_changes():
@@ -259,6 +265,8 @@ def test_a_level_a_node_chooses_is_not_a_change_to_what_the_shapes_are_drawn_fro
 class Watched:
     """An entry whose column is counted as it is read."""
 
+    placements = None
+
     def __init__(self, entry, reads):
         self._entry, self._reads = entry, reads
 
@@ -308,13 +316,12 @@ def test_the_place_of_an_entry_is_the_path_to_the_last_transform_of_its_path_and
     path = NodePath([root]) + outer + turned + inner + shape     # each path made from its parent, as a walk makes them
     store = webgpustore.StaticStore()
     entry = store.hold(Shape(), Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), path.transformMatrix(), ('page', 0), path)
-    place = entry.place()
-    assert list(place) == [root, outer, turned]
-    assert place.transformMatrix() is path.transformMatrix()
-    assert entry.place() is place
+    place = entry.placing
+    assert list(place.path()) == [root, outer, turned]
+    assert place.path().transformMatrix() is path.transformMatrix() is place.matrix is entry.matrix
     other = NodePath([root]) + outer + turned + inner + shape
     store.attach(entry, other)
-    assert entry.place() is not place and list(entry.place()) == [root, outer, turned]
+    assert entry.placing is not place and list(entry.placing.path()) == [root, outer, turned]
 
 
 def test_a_shape_that_comes_to_rest_or_starts_to_move_between_two_askings_gives_one_light():
@@ -356,3 +363,155 @@ def test_the_ray_parts_of_a_frame_are_the_entries_that_stand_still_by_their_coun
     assert mesh is entries[1].static.mesh and world is entries[1].world and seen is entries[1].seen
     assert [mesh for mesh, _world, *_rest in parts.casters(others)] == [stand_in.mesh]
     assert [material.tail for _mesh, _world, material in parts.seen(others)] == [b'']
+
+
+def siblings(count=3):
+    """A store with ``count`` shapes under one transform, the transform, its path, and the shapes and their paths."""
+    outer = basenodes.Transform(translation=(1.0, 2.0, 3.0))
+    top = NodePath([basenodes.Group()]) + outer
+    store, shapes, paths = webgpustore.StaticStore(), [], []
+    for _number in range(count):
+        shape = basenodes.Shape()
+        path = top + shape
+        store.hold(shape, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), path.transformMatrix(), ('page', 0), path)
+        shapes.append(shape)
+        paths.append(path)
+    return store, outer, top, shapes, paths
+
+
+def test_the_shapes_under_one_transform_are_at_one_place_and_move_together():
+    store, outer, top, shapes, _paths = siblings()
+    entries = [store.find(shape) for shape in shapes]
+    assert len({entry.placing for entry in entries}) == 1 and len(store.under([outer])) == 1
+    before = entries[0].world
+    outer.translation = (5.0, 0.0, 0.0)
+    store.begin_frame()
+    store.place(store.under([outer]), 4)
+    slots = np.array([entry.slot for entry in entries])
+    assert all(entry.matrix is top.transformMatrix() and entry.dynamic for entry in entries)
+    assert np.array_equal(store.worlds_at(slots), np.repeat(top.transformMatrix()[None], 3, axis=0))
+    assert np.array_equal(store.before(slots), np.repeat(np.asarray(before)[None], 3, axis=0))
+    assert store.rest(4 + webgpustore.REST_FRAMES + 1) == 3 and not any(entry.dynamic for entry in entries)
+
+
+def test_a_place_whose_matrix_is_the_one_it_has_is_not_placed_again():
+    store, outer, _top, _shapes, _paths = siblings()
+    placed = store.placed
+    store.place(store.under([outer]), 4)
+    assert store.placed == placed
+
+
+def test_a_shape_held_at_a_place_that_is_moving_moves_with_the_rest():
+    store, outer, top, shapes, _paths = siblings()
+    outer.translation = (5.0, 0.0, 0.0)
+    store.place(store.under([outer]), 1)
+    late = basenodes.Shape()
+    path = top + late
+    entry = store.hold(late, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), path.transformMatrix(), ('page', 0), path)
+    assert not entry.dynamic
+    outer.translation = (6.0, 0.0, 0.0)
+    store.place(store.under([outer]), 2)
+    assert entry.dynamic and np.array_equal(store.worlds_at(np.array([entry.slot]))[0], top.transformMatrix())
+    assert store.rest(2 + webgpustore.REST_FRAMES + 1) == len(shapes) + 1
+
+
+def test_a_shape_held_anew_where_its_place_has_gone_takes_the_others_there():
+    store, outer, _top, shapes, paths = siblings()
+    entries = [store.find(shape) for shape in shapes]
+    outer.translation = (5.0, 0.0, 0.0)
+    matrix = paths[0].transformMatrix()
+    store.hold(shapes[0], entries[0].static, matrix, ('page', 0), paths[0])
+    assert np.array_equal(store.worlds_at(np.array([entry.slot for entry in entries])), np.repeat(matrix[None], 3, axis=0))
+
+
+def test_a_place_with_none_left_is_let_go_with_its_columns():
+    store, outer, _top, shapes, paths = siblings()
+    shapes.clear()
+    paths.clear()
+    gc.collect()
+    assert not len(store) and not store.under([outer])
+    store.begin_frame()
+    assert store.rest(10_000) == 0
+
+
+def test_an_entry_drawn_at_a_path_made_again_leaves_the_place_it_had():
+    store, outer, _top, shapes, _paths = siblings()
+    entries = [store.find(shape) for shape in shapes]
+    held = entries[0].placing
+    again = NodePath([basenodes.Group()]) + outer + shapes[0]
+    store.attach(entries[0], again)
+    assert entries[0].placing is not held and set(held.entries()) == set(entries[1:])
+    assert entries[0].matrix is held.matrix, 'where the column is until the entry is moved'
+
+
+def assembly(parts=5):
+    """A body of ``parts`` parts, each two transforms below it, and one part that hangs from the first."""
+    top = basenodes.Transform(translation=(1.0, 0.0, 3.0), rotation=(0.0, 1.0, 0.0, 0.4))
+    body = basenodes.Transform(translation=(0.0, 0.5, 0.0), scale=(1.5, 1.0, 0.7))
+    root = NodePath([top]) + [body]
+    store, entries, paths = webgpustore.StaticStore(), [], []
+    shapes = [Shape() for _ in range(parts + 1)]
+    for number in range(parts):
+        hinge = basenodes.Transform(rotation=(1.0, 0.0, 0.0, 0.1 * number))
+        paths.append(root + [hinge] + [basenodes.Transform(translation=(number, 0.2, -1.0), rotation=(0.0, 0.0, 1.0, 0.3))])
+    paths.append(paths[0] + [basenodes.Transform(translation=(0.0, 2.0, 0.0))])
+    for number, (shape, path) in enumerate(zip(shapes, paths, strict=True)):
+        entries.append(store.hold(shape, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), path.transformMatrix(), ('page', number), path))
+    return store, entries, paths, top, body, shapes
+
+
+def assert_placed(entries, paths):
+    for entry, path in zip(entries, paths, strict=True):
+        assert np.allclose(entry.world, path.transformMatrix(), rtol=0.0, atol=1e-9)
+
+
+def test_the_parts_of_a_body_that_moves_ask_the_scene_for_one_matrix(monkeypatch):
+    store, entries, paths, top, body, _shapes = assembly()
+    store.place_under([body], 1)
+    asked = []
+    original = NodePath.transformMatrix
+    monkeypatch.setattr(NodePath, 'transformMatrix', lambda self, *given, **named: asked.append(self) or original(self, *given, **named))
+    body.translation = (4.0, 1.0, -2.0)
+    body.rotation = (0.0, 1.0, 0.0, 1.1)
+    store.place_under([body], 2)
+    assert len(asked) == 1 and asked[0][-1] is body
+    assert_placed(entries, paths)
+    assert all(entry.placing.moved_at == 2 for entry in entries)
+    assert np.array_equal(store.worlds_at(np.array([entry.slot for entry in entries])), np.array([entry.world for entry in entries]))
+
+
+def test_a_body_whose_parts_move_as_well_is_where_the_scene_puts_it():
+    store, entries, paths, top, body, _shapes = assembly()
+    frame = 0
+
+    def moved(*nodes):
+        nonlocal frame
+        frame += 1
+        store.place_under(list(nodes), frame)
+        assert_placed(entries, paths)
+
+    def turn(node, by):
+        node.rotation = (0.0, 1.0, 0.0, by)
+        return node
+
+    moved(turn(body, 0.2))
+    moved(turn(body, 0.3))
+    moved(turn(paths[2][-1], 0.9))
+    moved(turn(body, 0.4))
+    moved(turn(body, 0.5), turn(paths[1][-2], 0.7))
+    moved(turn(body, 0.6))
+    moved(turn(paths[0][-1], 0.6))
+    moved(turn(top, 0.6))
+    moved(turn(top, 0.7), turn(body, 0.8), turn(paths[0][-1], 0.1))
+    moved(turn(top, 0.9))
+    generation, placed = store.generation, store.placed
+    store.place_under([top], frame + 1)
+    assert store.generation == generation and store.placed == placed, 'a node that is where it was moves nothing'
+
+
+def test_nothing_moves_under_a_node_the_store_has_no_path_through():
+    store, entries, _paths, _top, _body, _shapes = assembly()
+    before = store.placed
+    store.place_under([basenodes.Transform()], 1)
+    store.place_under([], 2)
+    assert store.placed == before and not any(entry.dynamic for entry in entries)

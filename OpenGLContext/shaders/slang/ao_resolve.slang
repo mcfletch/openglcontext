@@ -7,37 +7,11 @@
 //
 // spirv only
 
-[[vk::binding(0, 1)]] Texture2D<float4> guide;
-[[vk::binding(1, 1)]] Texture2D<float4> traced;
-[[vk::binding(2, 1)]] Texture2D<float4> previous;
-// The guide of the frame before, which says whether the surface the frame before shows where a pixel was is the pixel's own.
-[[vk::binding(3, 1)]] Texture2D<float4> previous_guide;
-[[vk::binding(4, 1)]] SamplerState linear_sampler;
-
-#include "_fullscreen.slang"
-#include "_history_uv.slang"
-#include "_half_rounding.slang"
-
-struct Resolve {
-    float4x4 inverse_projection;   // eye from clip, for the projection the frame was drawn with
-    float4x4 eye_to_previous;      // eye of this frame to the clip of the frame before
-    float4 sizes;                  // xy: one texel of the scene, z: the frame's number, which the store's rounding is drawn from
-    float4 history;                // x: 1 where there is a frame before, y: the weight of the new frame
-};
-
-[[vk::binding(0, 0)]] ConstantBuffer<Resolve> resolve;
+#include "_ray_resolve.slang"
 
 static const int REACH = 3;
 // How many standard deviations of its 3 x 3 neighbours the frame before may stray from their mean.
 static const float HISTORY_SIGMAS = 1.5;
-
-// The point of the eye space that is `distance` in front of the eye, in the direction of the target's pixel `pixel` (the first of its block of the frame).
-float3 eye_point(int2 pixel, float distance) {
-    float2 uv = (float2(pixel * 2) + 0.5) * resolve.sizes.xy;
-    float4 near = mul(resolve.inverse_projection, float4(uv * 2.0 - 1.0, 0.0, 1.0));
-    float3 on_ray = near.xyz / near.w;
-    return on_ray * (distance / max(-on_ray.z, 1e-6));
-}
 
 // Whether the surface the guide of the frame before holds at `uv` (texture coordinates) is at the distance `expected` in front of the eye the frame
 // before, which reprojecting the pixel's point gives, to within a share of it.  A pixel the frame before saw nothing of has no distance there.
@@ -60,9 +34,7 @@ float4 resolve_fragment(Screen input) : SV_Target {
     float4 own = traced.Load(int3(pixel.x, limit.y - pixel.y, 0));
     float4 here = guide.Load(int3(pixel.x, limit.y - pixel.y, 0));
     if (here.w <= 0.0) return all(own.rgb == float3(0.0)) ? float4(0.5, 0.5, 1.0, 1.0) : own;
-    float3 n = here.xyz;
-    float z = here.w;
-    float3 p = eye_point(pixel, z);
+    float3 p = eye_point(pixel, here.w);
 
     float4 sum = float4(0.0);
     float total = 0.0;
@@ -85,10 +57,7 @@ float4 resolve_fragment(Screen input) : SV_Target {
                 left_out = true;
                 continue;
             }
-            // The distance of the other surface from this one's plane, so that a floor seen at a slant is one surface.
-            float off_plane = abs(dot(eye_point(at, other.w) - p, n));
-            float weight = exp(-float(dx * dx + dy * dy) / 8.0) * exp(-off_plane / (0.01 * z + 0.01))
-                           * pow(max(dot(n, other.xyz), 0.0), 16.0) + 1e-6;
+            float weight = neighbour_weight(at, other, p, here, int2(dx, dy), 8.0);
             sum += weight * found;
             total += weight;
             if (abs(dx) <= 1 && abs(dy) <= 1) {

@@ -141,13 +141,9 @@ float cube_shadow(uint cube, float3 receiver) {
     float4 range = shadows.cube_ranges[cube];
     float3 world = mul(frame.eye_to_world, float4(receiver, 1.0)).xyz;
     float3 direction = world - centre.xyz;
-    float major = max(max(abs(direction.x), abs(direction.y)), abs(direction.z));
-    if (major <= 0.0) return 1.0;
-    float near_plane = centre.w;
-    float far_plane = range.x;
-    float ndc = (2.0 * far_plane * near_plane / major - (far_plane + near_plane)) / (near_plane - far_plane);
-    float depth = 0.5 * ndc + 0.5;
-    float reference = depth - (range.y * (range.z - depth) + range.w);
+    if (all(direction == float3(0.0))) return 1.0;
+    float depth = cube_depth(direction, centre, range);
+    float reference = cube_reference(depth, range);
     if (reference < 0.0) return 1.0;
     float2 source = shadows.cube_sources[cube].xy;
 #if RAY_SHADOWS

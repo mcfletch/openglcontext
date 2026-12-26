@@ -346,7 +346,7 @@ class TilesTerrain(Group):
         # Scattered on a worker: a streamed world is driven or flown over,
         # and the ground newly reached is scattered every few frames.
         self.cover = GroundCover(self.field, species, mask=mask,
-                                 shade=self.ground.shade, background=True)
+                                 shade=self.ground.sunlight, background=True)
 
     def use_uploads(self, context: Any) -> None:
         """Have each tile's buffers and textures made on ``context``'s upload thread as it is about to be drawn, where the context has one

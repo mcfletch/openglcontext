@@ -5,6 +5,7 @@
 // eye along its length, lit by the frame's lights where it is, and added to the frame.
 #include "_frame.slang"
 #include "_layer_display.slang"
+#include "_hash.slang"
 
 // The most lights of its tile's list a streak is lit by: the list orders the lights that reach everything first and the others by their
 // strength, so the cap leaves out the weakest.
@@ -48,17 +49,8 @@ struct RainOutput {
     float2 across : TEXCOORD1;
 };
 
-uint rain_hash(uint value) {
-    value ^= value >> 16u;
-    value *= 0x7feb352du;
-    value ^= value >> 15u;
-    value *= 0x846ca68bu;
-    value ^= value >> 16u;
-    return value;
-}
-
 float rain_random(uint drop, uint which) {
-    return float(rain_hash(drop * 0x9e3779b1u + which * 0x85ebca6bu + 0x1234567u) & 0xffffffu) / 16777216.0;
+    return float(hashed(drop * 0x9e3779b1u + which * 0x85ebca6bu + 0x1234567u) & 0xffffffu) / 16777216.0;
 }
 
 // The light a streak at `eye` scatters toward the eye: the sky's, and by their distance and cone those of the lights of the tile the

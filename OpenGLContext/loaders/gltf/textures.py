@@ -31,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import io
 import logging
+import threading
 import weakref
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -51,6 +52,8 @@ log = logging.getLogger(__name__)
 #: ever seen; see :func:`_shared_texture`.
 _SHARED: "weakref.WeakValueDictionary[tuple, ImageDataTexture]" = \
     weakref.WeakValueDictionary()
+#: Held while a texture is remembered, since tiles are loaded on several threads.
+_REMEMBERING = threading.Lock()
 
 
 def forget_shared_textures() -> None:
@@ -362,8 +365,12 @@ def _shared_texture(raw: Optional[bytes], settings: tuple) -> Optional[ImageData
     holder = ImageDataTexture(image=image)
     if any(value is not None for value in settings):
         holder.textureProperties = sampler_properties(*settings)
-    _SHARED[key] = holder
-    return holder
+    with _REMEMBERING:
+        # Another thread may have decoded the same image meanwhile; its texture is the one.
+        found = _SHARED.get(key)
+        if found is None:
+            _SHARED[key] = found = holder
+    return found
 
 
 #: glTF sampler wrap modes (GL enums) as X3D boundary modes.

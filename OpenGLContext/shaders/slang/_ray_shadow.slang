@@ -8,6 +8,11 @@
 #include "_gradient_noise.slang"
 #include "_ray_alpha.slang"
 
+// The records are made for half the blocks a frame (sampleLightsShare 2).
+static const uint SELECTION_SHARED = 1u;
+// A pixel that no block shows takes the nearest block's record (sampleLightsNearest).
+static const uint SELECTION_NEAREST = 2u;
+
 struct RayShadows {
     // x: the lights that cast a traced shadow of their own, a bit each of the first 32, y: the frame's number, which the choice
     // of the light a pixel traces its sampled shadow toward is made with, z: 1 where the frame has translucent surfaces, whose far side the
@@ -15,7 +20,7 @@ struct RayShadows {
     uint4 casting;
     // x: how far a ray starts off the surface, y: how far a ray toward a directional light goes, in world units, z: the lights the shadow mask
     // traces from the depth alone, at most MASKED_LIGHTS (rayTracedMaskLights); it traces the ones after from the surfaces' normals,
-    // w: 1 where the records of the lights each block of pixels chose are made for half the blocks a frame (sampleLightsShare 2)
+    // w: how a pixel reads the records of the lights each block of pixels chose, the sum of the SELECTION_ values that hold
     float4 reach;
 };
 

@@ -29,7 +29,8 @@ class TestWhatAnUnavailableGlComesTo:
             plugin.unavailable(GLUnavailable('glfw is not importable'))
         assert 'glfw is not importable' in str(skipped.value)
 
-    def test_a_driver_that_has_stopped_ends_the_session(self):
+    def test_a_driver_that_has_stopped_ends_the_session(self, monkeypatch):
+        monkeypatch.setattr(plugin, '_WORKER_SESSION', {})
         with pytest.raises(pytest.exit.Exception) as stopped:
             plugin.unavailable(DriverGone('the driver would not create a window'))
         assert 'would not create a window' in str(stopped.value)

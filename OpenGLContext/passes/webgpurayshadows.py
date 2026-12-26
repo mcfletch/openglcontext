@@ -54,6 +54,9 @@ _VIEW_BYTES = 64 + 16
 BIAS = 0.005
 #: The lights a shadow mask holds, a channel each of its two textures of four (``MASKED_LIGHTS`` of ``_ray_shadow.slang``).
 MASKED_LIGHTS = 8
+#: How a pixel reads the records of the lights each block of pixels chose, added together in the shadows' block (``_ray_shadow.slang``): records
+#: made for half the blocks a frame, and the nearest block's record for a pixel that no block shows.
+SELECTION_SHARED, SELECTION_NEAREST = 1.0, 2.0
 #: The lights the shadow mask traces from the depth alone where the definition's ``rayTracedMaskLights`` names none: it traces those after them
 #: from the surfaces' vertex normals.
 MASK_LIGHTS = 4
@@ -134,18 +137,19 @@ class RayShadows:
             self._selected += 1
 
     def update(self, mask: int, seed: int = 0, through: bool = False, coarse: bool = False, from_depth: int = MASK_LIGHTS,
-               shared: bool = False) -> None:
+               shared: bool = False, nearest: bool = False) -> None:
         """The ``mask`` of the lights that trace toward the casters, the frame's number ``seed`` the sampled shadows' choices are made with, and
         whether the frame has translucent surfaces, whose far side the shadow mask then traces from the light.
 
         With ``coarse`` the rays toward the lights meet the copies of the masked meshes (``OPENGLCONTEXT_RAY_ALPHA=coarse``) in place of the meshes.
         ``from_depth`` is the lights the shadow mask traces from the depth alone, 0 to :data:`MASKED_LIGHTS`.
         ``shared`` says the records of the lights each block of pixels chose are made for half the blocks a frame (``sampleLightsShare``
-        2), so a surface weighs the records about its own as well.
+        2), so a surface weighs the records about its own as well, and ``nearest`` that a pixel no block shows takes the nearest block's
+        record (``sampleLightsNearest``).
         """
         block = np.zeros(8, np.float32)
         block[:4] = np.array([mask, seed & 0xFFFFFFFF, int(through), int(coarse)], np.uint32).view(np.float32)
-        block[4:8] = (BIAS, REACH, min(max(int(from_depth), 0), MASKED_LIGHTS), float(shared))
+        block[4:8] = (BIAS, REACH, min(max(int(from_depth), 0), MASKED_LIGHTS), SELECTION_SHARED * shared + SELECTION_NEAREST * nearest)
         self.block.write(block)
 
     def bindings(self, mask: Texture, sampled: Texture, second: Texture) -> list[Any]:
@@ -250,7 +254,7 @@ class SampledShadows:
         self._device = device
         self._sample = ComputeScreenPass(device, 'rt_shadow_sampled', 'sample_compute', 2, (DEPTH,), _SAMPLE_BYTES, further=_SAMPLE_GROUP)
         # a pass writes its block once a frame, so each step of the filter is a pass of its own
-        self._filters = [ScreenPass(device, 'rt_shadow_filter', 'filter_fragment', (TextureFormat.RGBA16_FLOAT,), (DEPTH, COLOUR, COLOUR),
+        self._filters = [ScreenPass(device, 'rt_shadow_filter', 'filter_fragment', (TextureFormat.RGBA16_FLOAT,), (COLOUR, COLOUR),
                                     _FILTER_BYTES) for _ in FILTER_STEPS]
         self._frame = device.create_buffer(BufferUsage.UNIFORM, webgpuscene.FRAME_BYTES)
         self._select = LightSelect(device)
@@ -299,7 +303,7 @@ class SampledShadows:
         source, target = first, second
         for each, step in zip(self._filters, FILTER_STEPS, strict=True):
             block = inverse + texel + np.array([step, 0.0, 0.0, 0.0], np.float32).tobytes()
-            each.run(frame, (target,), block, (depth, source, normals))
+            each.run(frame, (target,), block, (source, normals))
             source, target = target, source
         self._result = source
         return source

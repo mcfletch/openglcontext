@@ -59,16 +59,22 @@ def test_the_prepass_and_the_motion_pass_shade_only_the_draws_that_may_discard(m
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    made = WebGPUPass.lit_program
+    made, chosen = WebGPUPass.lit_program, WebGPUPass.pipeline
     fragments = {'prepass': set(), 'motion': set()}
+    states = []
 
-    def recording(self, device, vertex, fragment=None, tabled=False):
-        if self._depth_only:
+    def choosing(self, device, system, draw, state):
+        states.append(state)
+        return chosen(self, device, system, draw, state)
+
+    def recording(self, device, vertex, fragment=None, tabled=False, traced=False):
+        if states and states[-1].depth_only:
             fragments['prepass'].add(fragment)
-        elif self._moving:
+        elif states and states[-1].moving:
             fragments['motion'].add(fragment)
-        return made(self, device, vertex, fragment, tabled)
+        return made(self, device, vertex, fragment, tabled, traced)
 
+    monkeypatch.setattr(WebGPUPass, 'pipeline', choosing)
     monkeypatch.setattr(WebGPUPass, 'lit_program', recording)
     sun, box, quad = scenes.alpha_mask()
     children = [sun, box, Transform(children=[quad])]

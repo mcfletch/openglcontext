@@ -1,4 +1,5 @@
 """The catalogue of a frame's passes (``docbuild/framegraph.py``), the recording of the hero's frame and the diagram and table made from them."""
+import dataclasses
 import json
 import pathlib
 
@@ -104,5 +105,10 @@ def test_a_frame_with_the_options_on_records_only_catalogued_passes(monkeypatch)
         recorded = max(log.frames, key=len)
     assert len(recorded) > 10
     for each in recorded:
-        record = {'program': each.program, 'recorder': each.recorder, 'extra_colors': each.extra_colors}
-        framegraph.entry_for(record)
+        framegraph.entry_for(dataclasses.asdict(each))
+
+
+@pytest.mark.parametrize('extra_colors, clears, entry', [(0, True, 'lit'), (0, False, 'blended'), (1, True, 'blended')])
+def test_a_colour_pass_is_the_lit_pass_where_it_opens_the_picture_and_the_blended_one_over_it(extra_colors, clears, entry):
+    record = {'program': '', 'recorder': 'webgpupass.encode_step', 'extra_colors': extra_colors, 'clears': clears}
+    assert framegraph.entry_for(record).id == entry

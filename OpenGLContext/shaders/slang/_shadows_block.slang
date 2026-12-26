@@ -1,5 +1,5 @@
 // The block the shadow maps' lookups read (webgpushadow.pack_shadows), declared once for the lit surfaces (_lit_frame.slang) and the
-// fog's cells (fog_inject.slang).  It declares no binding.
+// fog's cells (fog_inject.slang), and the depth a point light's cube is read at.  It declares no binding.
 #ifndef OGLC_SHADOWS_BLOCK
 #define OGLC_SHADOWS_BLOCK
 
@@ -26,5 +26,20 @@ struct Shadows {
     // each cube: x the radius of its light's source (0 for one read), y the reads spread across it
     float4 cube_sources[8];
 };
+
+// The depth the faces of a point light's cube hold along `direction`, from the light: a 90 degree projection over the planes of `centre` and
+// `range` (Shadows.cube_centres and cube_ranges) at the distance along the major axis.  A `direction` of no length has none.
+float cube_depth(float3 direction, float4 centre, float4 range) {
+    float major = max(max(abs(direction.x), abs(direction.y)), abs(direction.z));
+    float near_plane = centre.w;
+    float far_plane = range.x;
+    float ndc = (2.0 * far_plane * near_plane / major - (far_plane + near_plane)) / (near_plane - far_plane);
+    return 0.5 * ndc + 0.5;
+}
+
+// What the cube is compared with for a receiver at `depth`: the depth less the bias of its faces.
+float cube_reference(float depth, float4 range) {
+    return depth - (range.y * (range.z - depth) + range.w);
+}
 
 #endif

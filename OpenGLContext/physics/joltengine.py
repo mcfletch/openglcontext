@@ -43,7 +43,7 @@ from OpenGLContext.events.framestep import FixedSteps, TickBlend
 from OpenGLContext.physics.engine import Engine, LivePose, Outbox, RawHit
 from OpenGLContext.physics.joltvehicles import JoltVehicles
 from OpenGLContext.physics.joltsoft import JoltRagdollsAndSoftBodies
-from OpenGLContext.physics.poses import vrml_rotation_to_quat
+from OpenGLContext.physics.poses import quat_to_vrml_rotation, vrml_rotation_to_quat
 from OpenGLContext.physics.records import (
     BodyBatch, BodySpec, Command, PhysicsEvent, Snapshot, Step,
 )
@@ -706,6 +706,10 @@ class JoltEngine(JoltRagdollsAndSoftBodies, Engine):
         self._rows_full: dict[int, int] = {}
         self._version = 0
         self._published: Snapshot | None = None
+        #: The bodies read in the callback the world thread is in, by service uid, and the sequence of the last batch
+        #: submitted before the reads; None outside a callback.
+        self._read: dict[int, LivePose] | None = None
+        self._read_at = -1
         self._published_live = np.zeros(0, dtype=bool)
         self._last_tick = -1
         self._last_applied = -1
@@ -1075,6 +1079,7 @@ class JoltEngine(JoltRagdollsAndSoftBodies, Engine):
 
     def _before(self, tick: int, time: float) -> None:
         self._local.inside = True
+        self._read = {}
         try:
             self._run_posted()
             if self._forces or self._torques:
@@ -1088,10 +1093,12 @@ class JoltEngine(JoltRagdollsAndSoftBodies, Engine):
                     self.hook_failed(error)
             self.vehicle_table.send()
         finally:
+            self._read = None
             self._local.inside = False
 
     def _after(self, tick: int, time: float) -> None:
         self._local.inside = True
+        self._read = {}
         try:
             step = Step(self.step_dt, int(tick) - 1, float(time) - self.step_dt)
             for hook in list(self.after_step):
@@ -1101,6 +1108,7 @@ class JoltEngine(JoltRagdollsAndSoftBodies, Engine):
                     log.exception('physics hook %r failed', hook)
                     self.hook_failed(error)
         finally:
+            self._read = None
             self._local.inside = False
 
     def _run_posted(self) -> None:
@@ -2020,6 +2028,17 @@ class JoltEngine(JoltRagdollsAndSoftBodies, Engine):
         self._placed_at[uid] = int(self.world.set_transforms([self._jolt[uid]], position[None],
                                                              orientation[None]))
 
+    def _op_placements(self, uid: int, uids: Any, positions: Any, orientations: Any) -> None:  # noqa: ARG002 world-wide
+        held = [(one, self._jolt[one], row) for row, one in enumerate(uids.tolist()) if one in self._jolt]
+        if not held:
+            return
+        rows = [row for _one, _jolt, row in held]
+        places, turns = positions[rows], orientations[rows]
+        seq = int(self.world.set_transforms([jolt for _one, jolt, _row in held], places, turns))
+        for (one, _jolt, _row), place, turn in zip(held, places.tolist(), turns.tolist(), strict=True):
+            self._poses[one] = (tuple(place), tuple(turn))
+            self._placed_at[one] = seq
+
     def _op_gravity(self, uid: int, vector: Any) -> None:  # noqa: ARG002 gravity belongs to the world
         self.world.set_gravity(_vec3(vector))
 
@@ -2270,21 +2289,38 @@ class JoltEngine(JoltRagdollsAndSoftBodies, Engine):
 
     # -- reading on the stepping thread -------------------------------------------
     def live_poses(self, uids: Sequence[int]) -> dict[int, LivePose]:
-        """The bodies of ``uids`` as Jolt holds them now: inside a tick, after its batches."""
+        """The bodies of ``uids`` as Jolt holds them now: inside a tick, after its batches.
+
+        Nothing moves while a callback runs, so within one a body is read from the world once, and again
+        only where a batch has been submitted since. The arrays are the caller's own.
+        """
+        read = self._read if self.on_engine_thread() else None
+        if read is None:
+            read = {}
+        else:
+            submitted = int(self.world.submitted_seq)
+            if submitted != self._read_at:
+                read.clear()
+                self._read_at = submitted
         known = [(uid, jolt) for uid, jolt in ((uid, self._jolt.get(uid)) for uid in uids)
                  if jolt is not None]
-        if not known:
-            return {}
-        state = self.world.bodies_state(np.array([jolt for _uid, jolt in known], dtype=np.uint32))
+        wanted = [(uid, jolt) for uid, jolt in known if uid not in read]
+        if wanted:
+            state = self.world.bodies_state(np.array([jolt for _uid, jolt in wanted], dtype=np.uint32))
+            for row, (uid, _jolt) in enumerate(wanted):
+                if bool(state.found[row]):
+                    read[uid] = LivePose(np.array(state.position[row], dtype='d'),
+                                         np.array(state.orientation[row], dtype='d'),
+                                         np.array(state.linear_velocity[row], dtype='d'),
+                                         np.array(state.angular_velocity[row], dtype='d'),
+                                         not bool(state.awake[row]) and self._kinds.get(uid) == 'dynamic',
+                                         np.array(quat_to_vrml_rotation(state.orientation[row]), dtype='d'))
         found: dict[int, LivePose] = {}
-        for row, (uid, _jolt) in enumerate(known):
-            if not bool(state.found[row]):
-                continue
-            found[uid] = LivePose(np.array(state.position[row], dtype='d'),
-                                  np.array(state.orientation[row], dtype='d'),
-                                  np.array(state.linear_velocity[row], dtype='d'),
-                                  np.array(state.angular_velocity[row], dtype='d'),
-                                  not bool(state.awake[row]) and self._kinds.get(uid) == 'dynamic')
+        for uid, _jolt in known:
+            held = read.get(uid)
+            if held is not None:
+                found[uid] = LivePose(held.position.copy(), held.orientation.copy(), held.velocity.copy(),
+                                      held.angular_velocity.copy(), held.asleep, held.axis_angle.copy())
         return found
 
     def joint_reading(self, joint: Any, published: Snapshot | None) -> tuple[float, ...]:

@@ -191,6 +191,16 @@ class Pacing:
         switch_often()
         return self.loaded_objects
 
+    def unloaded(self) -> None:
+        """Give the collector back everything frozen, for a program that has put its world away to make another.
+
+        Nothing is collected here: the next :meth:`loaded` collects what the old world left and freezes the new one, and
+        :meth:`frame` counts from the start.
+        """
+        gc.unfreeze()
+        self.frames = 0
+        self.loaded_objects = self.frozen = None
+
     def _pace(self) -> None:
         """Pace the collector: rare full collections, and where the program collects between frames, none but those."""
         global _collector

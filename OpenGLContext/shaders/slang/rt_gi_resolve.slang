@@ -12,27 +12,8 @@
 //
 // spirv only
 
-[[vk::binding(0, 1)]] Texture2D<float4> guide;
-[[vk::binding(1, 1)]] Texture2D<float4> traced;
-[[vk::binding(2, 1)]] Texture2D<float4> previous;
-// The guide of the frame before, which says whether the surface the frame before shows where a pixel was is the pixel's own.
-[[vk::binding(3, 1)]] Texture2D<float4> previous_guide;
-[[vk::binding(4, 1)]] SamplerState linear_sampler;
-
-#include "_fullscreen.slang"
-#include "_history_uv.slang"
-#include "_half_rounding.slang"
+#include "_ray_resolve.slang"
 #include "_surface_history.slang"
-
-struct Resolve {
-    float4x4 inverse_projection;   // eye from clip, for the projection the frame was drawn with
-    float4x4 eye_to_previous;      // eye of this frame to the clip of the frame before
-    float4 sizes;                  // xy: one texel of the scene, z: the frame's number, which the store's rounding is drawn from
-    float4 history;                // x: 1 where there is a frame before, y: the weight of the new frame, z: the pixels between the
-                                   // neighbours taken, w: 1 where the result is blended with the frame before
-};
-
-[[vk::binding(0, 0)]] ConstantBuffer<Resolve> resolve;
 
 // The neighbours taken each way from the pixel.
 static const int REACH = 2;
@@ -42,20 +23,11 @@ static const float COUNTED = 64.0;
 // The frames from which the last draw takes no neighbours of its own, fading them out as a pixel reaches it.
 static const float YOUNG = 16.0;
 
-// The point of the eye space that is `distance` in front of the eye, in the direction of the target's pixel `pixel` (the first of its block of the frame).
-float3 eye_point(int2 pixel, float distance) {
-    float2 uv = (float2(pixel * 2) + 0.5) * resolve.sizes.xy;
-    float4 near = mul(resolve.inverse_projection, float4(uv * 2.0 - 1.0, 0.0, 1.0));
-    float3 on_ray = near.xyz / near.w;
-    return on_ray * (distance / max(-on_ray.z, 1e-6));
-}
-
 // The weighted mean of the traced pixels of the 5 x 5 about `pixel`, `stride` apart, and 1 in alpha; 0 where none of them was traced.
 float4 gathered(int2 pixel, int stride, float4 here, float3 p) {
     uint width, height;
     traced.GetDimensions(width, height);
     int2 limit = int2(int(width), int(height)) - int2(1);
-    float3 n = here.xyz;
     float3 sum = float3(0.0);
     float total = 0.0;
     for (int dy = -REACH; dy <= REACH; dy++) {
@@ -65,10 +37,7 @@ float4 gathered(int2 pixel, int stride, float4 here, float3 p) {
             if (found.a < 0.5) continue;
             float4 other = guide.Load(int3(at.x, limit.y - at.y, 0));
             if (other.w <= 0.0) continue;
-            // The distance of the other surface from this one's plane, so that a floor seen at a slant is one surface.
-            float off_plane = abs(dot(eye_point(at, other.w) - p, n));
-            float weight = exp(-float(dx * dx + dy * dy) / 3.0) * exp(-off_plane / (0.01 * here.w + 0.01))
-                           * pow(max(dot(n, other.xyz), 0.0), 16.0) + 1e-6;
+            float weight = neighbour_weight(at, other, p, here, int2(dx, dy), 3.0);
             sum += weight * found.rgb;
             total += weight;
         }

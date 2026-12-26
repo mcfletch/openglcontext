@@ -79,7 +79,9 @@ session** with it: the GL tests after such a point would each report the driver
 rather than themselves. On Windows the reset is a Display event 4101 in the
 system log, *stopped responding and has successfully recovered*; a run that
 ends this way is to be started again, and a run that ends this way repeatedly
-has work in it that hangs the GPU.
+has work in it that hangs the GPU. A display server that goes away ends a run
+the same way. In a parallel run the worker that met it stops the others, and the
+reason is printed.
 
 These fixtures create a bare GLFW window. A test that runs a whole
 ``Context``, such as a demo script or an application's context class,
@@ -420,7 +422,10 @@ A worker that dies, from a crash or from ``pytest-timeout`` ending its process,
 fails the test it was running, and the run goes on: the plugin schedules a
 ``loadgroup`` run with :mod:`OpenGLContext.testing.groups`, which gives the
 replacement worker the rest of the dead one's group and does not run the test
-it died in again.
+it died in again. What the worker wrote to standard error in that test, a
+library's own message among it, is printed at the end of the run
+(:mod:`OpenGLContext.testing.lastwords`); a run with ``--capture=sys`` or
+``-s`` does not keep it.
 
 A tier is chosen from what is left once ``-m`` and ``-k`` have deselected
 theirs, and in three steps, as far as its budget reaches: every test at or
