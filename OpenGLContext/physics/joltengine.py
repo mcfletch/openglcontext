@@ -43,7 +43,7 @@ from OpenGLContext.events.framestep import FixedSteps, TickBlend
 from OpenGLContext.physics.engine import Engine, LivePose, Outbox, RawHit
 from OpenGLContext.physics.joltvehicles import JoltVehicles
 from OpenGLContext.physics.joltsoft import JoltRagdollsAndSoftBodies
-from OpenGLContext.physics.poses import vrml_rotation_to_quat
+from OpenGLContext.physics.poses import quat_to_vrml_rotation, vrml_rotation_to_quat
 from OpenGLContext.physics.records import (
     BodyBatch, BodySpec, Command, PhysicsEvent, Snapshot, Step,
 )
@@ -2302,13 +2302,14 @@ class JoltEngine(JoltRagdollsAndSoftBodies, Engine):
                                          np.array(state.orientation[row], dtype='d'),
                                          np.array(state.linear_velocity[row], dtype='d'),
                                          np.array(state.angular_velocity[row], dtype='d'),
-                                         not bool(state.awake[row]) and self._kinds.get(uid) == 'dynamic')
+                                         not bool(state.awake[row]) and self._kinds.get(uid) == 'dynamic',
+                                         np.array(quat_to_vrml_rotation(state.orientation[row]), dtype='d'))
         found: dict[int, LivePose] = {}
         for uid, _jolt in known:
             held = read.get(uid)
             if held is not None:
                 found[uid] = LivePose(held.position.copy(), held.orientation.copy(), held.velocity.copy(),
-                                      held.angular_velocity.copy(), held.asleep)
+                                      held.angular_velocity.copy(), held.asleep, held.axis_angle.copy())
         return found
 
     def joint_reading(self, joint: Any, published: Snapshot | None) -> tuple[float, ...]:

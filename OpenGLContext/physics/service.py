@@ -1806,8 +1806,7 @@ class Physics:
         live = self._engine.live_poses([body.uid]).get(body.uid)
         if live is None:
             return self._published_state(body)
-        axis_angle = quat_to_vrml_rotation(live.orientation)
-        return _State(live.position, np.asarray(axis_angle, dtype='d'), live.velocity,
+        return _State(live.position, live.axis_angle, live.velocity,
                       live.angular_velocity, live.asleep)
 
     def _published_state(self, body: Body, interpolated: bool = True) -> _State:

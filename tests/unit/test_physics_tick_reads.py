@@ -4,6 +4,7 @@ import math
 import numpy as np
 import pytest
 
+from OpenGLContext.physics import joltengine, service
 from OpenGLContext.physics.poses import quat_to_vrml_rotation
 from OpenGLContext.physics.proxy import Proxy
 from OpenGLContext.physics.service import Physics
@@ -53,6 +54,23 @@ def test_a_body_read_many_ways_is_asked_for_once_a_tick(falling):
         return list(asked)
 
     assert _in_a_tick(physics, read) == [[1, 1], [1, 1]]
+
+
+def test_a_bodys_turn_is_worked_out_once_a_tick(falling, monkeypatch):
+    physics, (body, _other), _asked = falling
+    made = []
+    for module in (service, joltengine):
+        turn = getattr(module, 'quat_to_vrml_rotation', None)
+        if turn is not None:
+            monkeypatch.setattr(module, 'quat_to_vrml_rotation', lambda quat, turn=turn: made.append(1) or turn(quat))
+
+    def read():
+        made.clear()
+        for _ in range(5):
+            _ = body.position, body.velocity, body.matrix
+        return len(made)
+
+    assert _in_a_tick(physics, read) == [1, 1]
 
 
 def test_each_tick_reads_the_world_as_it_then_is(falling):
