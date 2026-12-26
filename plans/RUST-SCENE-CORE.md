@@ -113,6 +113,35 @@ and this map has a light grid. twig-bb takes the same 18.4 ms on OpenGL. Remembe
 
 glisteel's tracks have to be installed to be run (`release-assets.py --from dist/worlds --install`): a bake under `dist/worlds` has its shared trees in `_art`.
 
+### Why glisteel is slow
+
+Added 2026-12-26, after the sections around it. These runs have no profiler; the figures in "Three games" were taken with a stack sampler, which adds to the main thread's time (glisteel on the
+Radeon is 43.7 ms without it, against 53.7), so they compare versions but are not frame rates. glisteel at 1920x1080 with `--autopilot`, a hidden GLFW window, Radeon, 12 seconds
+after a 12-second warm-up, two runs each. The older track is the Ashdown bake of 2026-09-14, the newer one the bake of 2026-09-20, which players install.
+
+| Game and engine | Track | Traffic | Frames a second |
+|---|---|---|---|
+| 2026-08-20, OpenGL | older | 6, its default | 62, 60 |
+| Now, Vulkan | older | 6 | 59, 61 |
+| 2026-09-05, OpenGL | older | default, now 16 less a limit by road length | 42 |
+| 2026-09-19, OpenGL | older | default | 37, 36 |
+| Now, OpenGL | older | default | 36, 35 |
+| Now, Vulkan | older | default | 47, 43 |
+| Now, Vulkan | newer | default | 23, 22 |
+| Now, Vulkan | newer | 6 | 28, 29 |
+| Now, Vulkan | newer | none | 41, 42 |
+| Now, Vulkan | newer, no loose stones | default | 23, 24 |
+| Now, Vulkan | newer, no ground cover | default | 38, 31 |
+| Now, Vulkan | newer, no cover or stones | none | 71, 66 |
+| Now, Vulkan | older | none | 107 |
+
+- With the same track and traffic, the game runs at the rate it did in August.
+- The two changes that cost the most are traffic (6 cars to 16) and the ground cover (one plant to eleven). The 58,010 loose stones cost nothing measurable.
+- No ray tracing option is on in any of these runs.
+- The 2026-08-20 and 2026-09-05 runs use the pyvrml97 of 2026-09-19, since their own does not run with the installed accelerators.
+
+What follows for this plan: the cost of a traffic car and of a plant species are to be brought down first, and the case for stages 2 and 3 measured again after that.
+
 ## What would be better
 
 The bound is measured (the renderer free, or the GPU where that is longer). The last column adds the overlay and is the figure to expect at best:
