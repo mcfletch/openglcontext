@@ -983,6 +983,11 @@ of a road while it runs, from the centreline alone:
   includes the segment back to the first point.
 - ``across(index)`` returns the unit vector across the road towards its right,
   rolled by ``bank`` where the road leans.
+- ``places(stations)`` answers for an array of distances along the road at once: a
+  ``RoadPlaces`` of the ``centre``, the unit vectors ``across`` and ``along``, and the
+  ``lean`` of each. Traffic placed with one call a frame costs about the same for forty
+  cars as for one. Distances wrap round a closed road and are held at the ends of an
+  open one.
 - ``stations``, ``segments``, ``point(index)`` and ``bank_at(index)`` are the
   line itself.
 
