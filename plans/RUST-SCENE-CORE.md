@@ -10,7 +10,7 @@ holds no interpreter lock.
 
 ## Answer
 
-- A native core is worth building, for games. The renderer's Python is what holds all three measured games, and without it they would run 1.7 to 3.6 times as fast at best.
+- A native core is worth building, for games. The renderer's Python is what holds all three measured games, and without it they would run 1.7 to 3.4 times as fast at best.
 - It is not enough for glisteel on the 3060 Ti's machine, where the game's own Python then holds it at about 24 frames a second.
 - It does not make the showcase faster at 4K on a discrete card, because the GPU sets that frame.
 - It does not change picture quality.
