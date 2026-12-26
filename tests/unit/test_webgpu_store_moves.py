@@ -45,6 +45,7 @@ class Static:
     volume = None
     stored_tail = None
     through = False
+    glass = False
 
     def __init__(self, tail, mesh):
         self.tail, self.mesh = tail, mesh

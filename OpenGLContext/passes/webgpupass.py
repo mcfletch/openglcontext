@@ -1295,10 +1295,10 @@ def _ray_parts(stored: Sequence[webgpustore.Entry], proxies: Sequence[Any], stan
         if key is others:
             return itertools.chain((item for found in proxies for item in found.items()), _proxy_placements(stand_ins, materials))
         entry = cast(tuple, key)[0]
-        if entry.static.through:
+        if entry.static.through and not (entry.static.glass and materials):
             return ()
         if entry.seen is None:
-            entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
+            entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources, glass=entry.static.glass)
         return tuple((entry.static.mesh, world, entry.seen) for world in entry.worlds())
 
     return webgpurays.FixedParts(keys, casters, seen)
@@ -1322,7 +1322,7 @@ def _stored_casts(entry: webgpustore.Entry, threshold: float = 0.0) -> Sequence[
     alpha-masked, and whether it glows at ``threshold`` (:func:`_tail_glows`)."""
     glows = not entry.static.through and _tail_glows(entry.static.tail, threshold)
     if entry.static.cutout and entry.seen is None:
-        entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
+        entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources, glass=entry.static.glass)
     material = entry.seen if entry.static.cutout else None
     return [(entry.static.mesh, world, material, glows) for world in entry.worlds()]
 
@@ -1346,24 +1346,25 @@ def _traced_figure(entry: webgpustore.Entry) -> bool:
 
 
 def _stored_seen(plan: '_Planned') -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
-    """What reflections of the view ``plan`` show of the shapes the static store holds, each with its material: the opaque ones."""
+    """What rays that are not shadows meet of the shapes the static store holds in the view ``plan``, each with its material: the opaque ones and the glass."""
     for entry in plan.stored:
-        if not entry.static.rays or entry.static.through:
+        if not entry.static.rays or (entry.static.through and not entry.static.glass):
             continue
         if entry.seen is None:
-            entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
+            entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources, glass=entry.static.glass)
         for world in entry.worlds():
             yield entry.static.mesh, world, entry.seen
 
 
 def _reflected(plan: '_Planned', states: webgpustate.StateTable, stored: bool = True) -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
-    """What reflections of the view ``plan`` show: each opaque triangle mesh that is not posed or waved by its vertex stage, placed, with its material.
+    """What reflections of the view ``plan`` show, and the glass light is followed through (:data:`~OpenGLContext.passes.webgpurays.GLASS`): each opaque
+    or glass triangle mesh that is not posed or waved by its vertex stage, placed, with its material.
 
     The shapes the static store holds are left out where ``stored`` is false."""
     for draw in plan.draws_of_shapes:
-        if draw.kind != 'mesh' or draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None or not draw.rays:
+        if draw.kind != 'mesh' or draw.blended or draw.skin is not None or draw.waved or draw.world is None or not draw.rays:
             continue
-        material = webgpurays.HitMaterial(draw.tail, draw.mapping, draw.resources, states.zone_of(draw.tail))
+        material = webgpurays.HitMaterial(draw.tail, draw.mapping, draw.resources, states.zone_of(draw.tail), glass=draw.glass)
         for world in _placed_worlds(draw):
             yield draw.mesh, world, material
     if stored:
@@ -2283,7 +2284,7 @@ class WebGPUPass:
         if materials:
             seen = _reflected(main, self._states, stored=False)
         elif main.traced_occlusion:
-            seen = ((mesh, world, None) for mesh, world, _material in _reflected(main, self._states, stored=False))
+            seen = ((mesh, world, None) for mesh, world, material in _reflected(main, self._states, stored=False) if not material.glass)
         figures, posed = self.posed_rays(device, main, rays)
         refit = ((), ()) if posed is None else (posed.refitted, posed.rebuilt)
         rays.loading(self._loading)
@@ -2341,13 +2342,14 @@ class WebGPUPass:
             for entry in moving:
                 static = entry.static
                 if entry.seen is None and (static.cutout or (shown and materials)):
-                    entry.seen = webgpurays.HitMaterial(static.tail, static.mapping, static.resources)
+                    entry.seen = webgpurays.HitMaterial(static.tail, static.mapping, static.resources, glass=static.glass)
                 found.extend([webgpurays.MovedEntry(static.mesh, bool(static.casts), entry.seen if static.cutout else None, entry.seen if materials else None,
-                                                    glows=not static.through and _tail_glows(static.tail, threshold), seen=not static.through)] * len(entry.columns))
+                                                    glows=not static.through and _tail_glows(static.tail, threshold),
+                                                    seen=not static.through or bool(static.glass and materials))] * len(entry.columns))
             for entry, geometry in zip(figures, geometries, strict=True):
                 static = entry.static
                 if entry.seen is None and static.cutout:
-                    entry.seen = webgpurays.HitMaterial(static.tail, static.mapping, static.resources)
+                    entry.seen = webgpurays.HitMaterial(static.tail, static.mapping, static.resources, glass=static.glass)
                 found.append(webgpurays.MovedEntry(static.mesh, True, entry.seen if static.cutout else None, None, posed=geometry))
             return found
 

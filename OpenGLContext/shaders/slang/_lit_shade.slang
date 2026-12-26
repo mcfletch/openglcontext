@@ -11,6 +11,9 @@
 #include "_lit_environment.slang"
 #include "_lit_streams.slang"
 #include "_lit_shadows.slang"
+#if RAY_SHADOWS
+#include "_lit_glass.slang"
+#endif
 #include "_lit_x3d.slang"
 #include "_lit_scatter.slang"
 #include "_weather.slang"
@@ -794,8 +797,14 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
         // scatter light beneath its surface reads the back faces of the frame's glass where scattering glass reads the scatter buffer.
         float thickness = mapping.glass.z * thickness_texel.g * mean_scale(surface.model_view);
         if ((flags & 256u) == 0u && front) thickness = measured_thickness(thickness, input.eye);
-        diffuse_term = lerp(diffuse_term, transmitted_light(
-            n, v, input.eye, albedo, roughness, f0, f90, n_dot_v, thickness), transmission);
+        float3 through;
+#if RAY_SHADOWS
+        // Asked of every fragment, since it takes the difference between neighbouring ones.
+        bool followed = followed_light(n, v, input.eye, input.normal, albedo, roughness, f0, f90, n_dot_v, through);
+        if (!front || !followed)
+#endif
+            through = transmitted_light(n, v, input.eye, albedo, roughness, f0, f90, n_dot_v, thickness);
+        diffuse_term = lerp(diffuse_term, through, transmission);
     }
     float3 emitted = surface.emissive.rgb * glow;
     // A light-probe grid's capture leaves out the glow of shapes that have lights of their own, which light their surroundings directly.

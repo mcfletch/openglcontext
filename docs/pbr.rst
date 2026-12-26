@@ -358,6 +358,9 @@ whose material scatters light beneath its surface keeps its declared thickness,
 and glass that ``ClipPlanes`` clip is not drawn as back faces
 (:ref:`webgpu-transmission`).
 
+On Vulkan with traced shadows and reflections, the light is followed by ray through each surface of glass that
+has a thickness, over the distances the ray goes and not the declared one (:ref:`vulkan-ray-glass`).
+
 Where Materials Come From
 -------------------------
 

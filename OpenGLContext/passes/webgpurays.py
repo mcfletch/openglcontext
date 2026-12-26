@@ -39,7 +39,7 @@ from OpenGLContext.scenegraph.meshpool import RangeAllocator
 log = logging.getLogger(__name__)
 
 __all__ = [
-    'CASTS', 'DARK_CASTS', 'HIT_TEXTURES', 'INDEX_ROOM', 'RECORD_BYTES', 'RECORD_ROOM', 'RECORD_SPARE', 'SEEN', 'TESTED', 'THINNED_CASTS', 'THINNED_DARK_CASTS', 'THINNED_SEEN', 'VERTEX_FLOATS', 'VERTEX_ROOM',
+    'CASTS', 'DARK_CASTS', 'GLASS', 'HIT_TEXTURES', 'INDEX_ROOM', 'RECORD_BYTES', 'RECORD_ROOM', 'RECORD_SPARE', 'SEEN', 'TESTED', 'THINNED_CASTS', 'THINNED_DARK_CASTS', 'THINNED_SEEN', 'VERTEX_FLOATS', 'VERTEX_ROOM',
     'AlphaCounts', 'Fixed', 'FixedParts', 'FrameRays', 'HitMaterial', 'Moved', 'MovedEntry', 'alpha_layout', 'coverage_of', 'cutoff_of', 'count_alpha', 'hit_record', 'hit_vertices', 'maps_of', 'note_alpha', 'thinned',
     'transmission_word',
 ]
@@ -61,6 +61,9 @@ THINNED_CASTS = 16
 #: caster shadows it however near the light it is.  A caster is given to :meth:`FrameRays.update` as glowing by a fourth item, True.
 DARK_CASTS = 32
 THINNED_DARK_CASTS = 64
+#: The bit of a placement of glass, with the record of its material, for the rays that follow light through it (``shaders/slang/_lit_glass.slang``); no
+#: other ray's mask has it.
+GLASS = 128
 #: The share of its triangles a thinned copy keeps from, to and under which a mesh is placed whole and opaque, and is left out.
 _WHOLE_ABOVE, _GONE_BELOW = 0.97, 0.02
 #: The texels of a picture a coverage is counted over at most, along each side.
@@ -94,6 +97,8 @@ SPARE_BYTES = 64 << 20
 _MAPS = (0, 1, 4)
 #: Where the rows of the texture transforms and the material's flag bits (``Mapping.x3d.x``) are in a ``Mapping`` block.
 _ROWS_AT, _FLAGS_AT = 16, 288
+#: Where the glass of a ``Mapping`` block starts: the transmission, the index of refraction, the thickness and the dispersion, then the attenuation colour and its distance.
+_GLASS_AT = 144
 #: Where the translucency of a ``Mapping`` block starts: the tint, then the factor of KHR_materials_diffuse_transmission.
 _TRANSLUCENCY_AT = 272
 #: The flag of glTF's specular-glossiness workflow.
@@ -107,13 +112,15 @@ class HitMaterial(NamedTuple):
 
     ``mapping`` is None for a draw with none, whose maps are read at the first coordinate set, and ``zone`` the place
     in the frame's table of zone states of the environment layers that reach the draw, 0 for none.  The lights the
-    draw is outside the scope of are in the tail.
+    draw is outside the scope of are in the tail.  ``glass`` is whether the draw is glass, which only the rays that
+    follow light through glass meet (:data:`GLASS`).
     """
 
     tail: bytes
     mapping: Optional[bytes]
     resources: Any
     zone: int = 0
+    glass: bool = False
 
 
 def maps_of(material: HitMaterial) -> list[Optional[Texture]]:
@@ -163,6 +170,22 @@ def transmission_word(mapping: Optional[bytes]) -> int:
         return 0
     red, green, blue = (int(round(min(max(float(v), 0.0), 1.0) * 255.0)) for v in tint)
     return int(round(min(factor, 1.0) * 255.0)) << 24 | red << 16 | green << 8 | blue
+
+
+def glass_rows(mapping: Optional[bytes]) -> np.ndarray:
+    """What a ray inside glass of the ``Mapping`` block ``mapping`` needs of it, as two rows of a hit record: the light absorbed to a world unit in red, green and
+    blue and the index of refraction, then in the last place 1 for glass with a volume and 2 for a thin wall, one whose material's thickness is 0."""
+    rows = np.zeros((2, 4), np.float32)
+    rows[0, 3], rows[1, 3] = 1.5, 2.0
+    if mapping is not None:
+        _transmission, ior, thickness, _dispersion, red, green, blue, distance = np.frombuffer(mapping, np.float32, 8, _GLASS_AT)
+        rows[0, 3] = max(float(ior), 1.0)
+        if thickness <= 0.0:
+            return rows
+        rows[1, 3] = 1.0
+        if distance > 0.0:
+            rows[0, :3] = -np.log(np.clip((red, green, blue), 1e-4, 1.0)) / distance
+    return rows
 
 
 def _flags_of(mapping: Optional[bytes]) -> int:
@@ -253,6 +276,10 @@ def hit_record(material: HitMaterial, first_vertex: int, first_index: int, place
     if cutoff > 0.0:
         # a cutoff over 1 keeps nothing: 255 in 254ths is over the largest alpha
         words[2, 3] = 1 + (255 if cutoff > 1.0 else int(round(cutoff * 254.0)))
+    if material.glass:
+        # In place of the transform of an emissive map, which no ray reads of glass.
+        words[0, 2] = 0
+        rows[4:6] = glass_rows(material.mapping)
     return factors.tobytes() + words.tobytes() + rows.tobytes()
 
 
@@ -1118,6 +1145,8 @@ class FrameRays:
                     held_mask = placed.get(key, (0, None))[0]
                     if not held_mask & SEEN:
                         placed[key] = (held_mask | SEEN | (mask & TESTED), entry)
+                elif mask & GLASS:
+                    placed[key] = (placed.get(key, (0, None))[0] | GLASS, entry)
             now = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in placed.items()}
             if now != self._placed or self.scene.pending or moving_changed or refitting:
                 self._placements = self._placements_of(now, placed)
@@ -1587,7 +1616,9 @@ class FrameRays:
                 wanted[record] = None
             key = (geometry, np.asarray(world, np.float32).tobytes())
             mask, found = placed.get(key, (0, None))
-            if not mask & SEEN:
+            if material is not None and material.glass:
+                placed[key] = (mask | GLASS, record)
+            elif not mask & SEEN:
                 if record is None and mask & TESTED:
                     record = found
                 else:

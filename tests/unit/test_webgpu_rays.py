@@ -1517,3 +1517,41 @@ def test_parts_left_out_for_want_of_room_are_gathered_again_until_the_room_of_a_
     assert rays.waiting == 0
     monkeypatch.undo()
     assert hits(rays, meshes) == settled_alone(rays.device, layout, meshes)
+
+
+def glass_block(ior, attenuation, distance, thickness=0.5):
+    extension = webgpumaterial.pack_extension(pbrpass._material_factors(PhysicalMaterial()))
+    glass = np.array((1.0, ior, thickness, 0.0, *attenuation, distance), np.float32).tobytes()
+    return webgpuscene.mapping_bytes(texture_mapping(None, None), glass=glass, extension=extension)
+
+
+def test_a_record_of_glass_holds_what_it_absorbs_and_its_index_of_refraction():
+    block = glass_block(1.33, (0.5, 1.0, 0.25), 2.0)
+    held = webgpurays.HitMaterial(tail(1), block, NO_MAPS, glass=True)
+    _factors, words, rows = parts(webgpurays.hit_record(held, 0, 0, {0: 3, 2: 4}))
+    assert rows[4] == pytest.approx((np.log(2.0) / 2.0, 0.0, np.log(4.0) / 2.0, 1.33))
+    assert rows[5, 3] == 1.0
+    assert words[0, 0] == 4 and words[0, 2] == 0, 'the emissive map gives its rows to the glass'
+
+
+def test_a_record_that_is_not_of_glass_does_not_say_it_is():
+    _factors, _words, rows = parts(webgpurays.hit_record(material(block=glass_block(1.33, (0.5, 1.0, 0.25), 2.0)), 0, 0, {}))
+    assert rows[5, 3] == 0.0
+
+
+@pytest.mark.parametrize('block, absorbed, ior', [
+    (glass_block(1.5, (0.5, 0.5, 0.5), 0.0), (0.0, 0.0, 0.0), 1.5),
+    (glass_block(0.0, (0.0, 1.0, 1.0), 1.0), (-np.log(1e-4), 0.0, 0.0), 1.0),
+])
+def test_glass_with_no_absorption_distance_absorbs_nothing_and_a_black_one_a_finite_amount(block, absorbed, ior):
+    rows = webgpurays.glass_rows(block)
+    assert rows[0, :3] == pytest.approx(absorbed)
+    assert rows[0, 3] == pytest.approx(ior)
+    assert rows[1, 3] == 1.0
+
+
+@pytest.mark.parametrize('block', [None, glass_block(1.5, (0.5, 0.5, 0.5), 2.0, thickness=0.0)])
+def test_glass_with_no_thickness_is_a_thin_wall_that_absorbs_nothing(block):
+    rows = webgpurays.glass_rows(block)
+    assert list(rows[0, :3]) == [0.0, 0.0, 0.0]
+    assert rows[1, 3] == 2.0

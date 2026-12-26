@@ -2902,6 +2902,10 @@ its declared thickness.  Lines, points, the edges of the ``wireframe`` shading a
 glass in ``full`` draws no back faces, and a device that cannot render to ``rgba32float`` draws
 none and keeps the declared thickness.
 
+On Vulkan with ``rayTracedShadows`` and ``rayTracedReflections`` on, a fragment of glass follows its refracted ray
+through every surface of glass behind it and reads the backdrop where the ray ends (:ref:`vulkan-ray-glass`), in
+place of the thickness and the single refraction above.
+
 The glass lives in the ``Mapping`` block of a draw, so a glass draw is never part of an
 instanced group.  A draw whose appearance blends (``alphaMode`` ``BLEND``, a ``transparency``)
 is drawn with the blended draws and transmits nothing, in every mode.  The transmission

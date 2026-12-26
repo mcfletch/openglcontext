@@ -198,7 +198,9 @@ def test_glass_that_glows_gives_no_light_and_is_not_seen_by_reflections():
         device_pass = webgpu_pass(context)
         planned = device_pass.prepare(context)
         assert len(planned.stored) == PANES
-        assert not list(webgpupass._stored_seen(planned))
+        # The ray scene marks what is glass: only the rays that follow light through glass meet it.
+        materials = [material for _mesh, _world, material in webgpupass._stored_seen(planned)]
+        assert [material.glass for material in materials] == [True] * PANES
         assert device_pass._store.emitters(0.5) is None
 
 
