@@ -3407,6 +3407,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                 self._tv_plan = (self.temporalPlan(frame, toRender, self.frameGather(), id_map, shared)
                                  if self.temporalVisibility() else None)
                 self.shaderRenderOpaque(toRender, id_map, skip=transmissive)
+                self.correctOpaque(toRender, transmissive)
                 self.shaderRenderTransmissive(toRender, transmissive, id_map)
             finally:
                 self._tv_plan = None

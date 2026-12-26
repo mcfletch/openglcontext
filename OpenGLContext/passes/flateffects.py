@@ -131,6 +131,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _gbuffer_active = False
     #: Whether this frame applies ambient occlusion, reflections or bounce light, which write the G-buffer to read it.
     _screen_space_frame = False
+    #: Whether the corrections are in the scene's colour already, made before what is seen through was drawn over it.
+    _screen_space_applied = False
     #: Whether the opaque draws of this frame write the G-buffer's attachments, or leave them as they were cleared.
     _gbuffer_writing = False
     #: Ambient occlusion over the G-buffer (``ambientOcclusion``), made on the first frame that asks for it.
@@ -902,6 +904,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         # A resolved frame carries the motion of the shapes that move on their own in the G-buffer.
         gbuffer = screen_space or (temporal and self._temporal_frame and self.motionWanted())
         self._screen_space_frame = screen_space
+        self._screen_space_applied = False
         self._bloom_request = (w, h, temporal, gbuffer, scene)
         self._bloom_active = bool(self._bloomGuard().run(self._startBloom, *self._bloom_request))
         if not self._bloom_active:
@@ -1052,6 +1055,26 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                 scene, depth, buffers, projection, radius, 1.0, number, ambient_specular=probe_specular,
                 ambient_diffuse=probe_diffuse)
         return corrected
+
+    def correctOpaque(self, toRender: list, transmissive: set) -> bool:
+        """Make the screen-space corrections in the scene's colour now, before glass and blended surfaces are drawn over it.
+
+        The G-buffer describes the opaque surfaces alone, so what it corrects is the picture of those. Glass then refracts the
+        corrected light. ``transmissive`` holds the indices of the glass among the records ``toRender``. Returns whether the picture was
+        corrected: a frame with nothing seen through is corrected at its end, with no copy.
+        """
+        pass_ = self._bloom_pass
+        if pass_ is None or not (self._bloom_active and self._gbuffer_active and self._screen_space_frame):
+            return False
+        if not transmissive and not shapestate.derived(
+                toRender, 'blended', lambda: any(record[0][0] for record in toRender)):
+            return False
+        corrected = self._screenSpaceGuard().run(self.applyScreenSpace, pass_)
+        if corrected is None:
+            return False
+        pass_.replace_scene(corrected)
+        self._screen_space_applied = True
+        return True
 
     def rememberFrame(self, shown: Any) -> None:
         """Keep the finished colour of the frame for the reflections of the next."""
@@ -1214,7 +1237,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             if pass_ is not None:
                 source = None
                 corrected = (self._screenSpaceGuard().run(self.applyScreenSpace, pass_)
-                             if self._gbuffer_active and self._screen_space_frame else None)
+                             if self._gbuffer_active and self._screen_space_frame and not self._screen_space_applied
+                             else None)
                 if self._temporal is not None and self._temporal.active:
                     buffers = pass_.gbuffer_textures
                     source = self._temporal.resolve(
