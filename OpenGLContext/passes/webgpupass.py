@@ -861,7 +861,7 @@ class _Settled:
     A later frame over the same shapes, with the same shapes hidden and drawn from the crowds' columns, in the same structure and with the count of
     changes where this left it, has the same entries: ``stored`` are the store's, ``known`` by shape, and ``rest`` the shapes the walk must still ask each frame.  What is not a field being
     set (a picture that arrives in a texture node, a morph target's weights, a source a cube map is read from) is looked at each frame in the
-    statics of the entries ``watching`` names, and every :attr:`REASK` frames the shapes are asked again whatever the frames showed.
+    statics of its entries that ``watching`` names, and every :attr:`REASK` frames the shapes are asked again whatever the frames showed.
     """
 
     def __init__(self, shapes: list, hidden: Any, changed: int, structure: tuple[int, int], stored: list, known: dict, rest: list,
@@ -885,7 +885,17 @@ class _Settled:
         self._among: dict[str, tuple[int, list[Any]]] = {}
         self._tokens: dict[str, tuple[int, tuple[int, ...]]] = {}
         self._members: Optional[frozenset[Any]] = None
+        self._waiting: Optional[list[Any]] = None
         self._slots: Optional[np.ndarray] = None
+
+    def waiting(self) -> list[Any]:
+        """The entries of the walk that ``watching`` names, found once: an entry that comes to be watched is one held anew, by a walk that is kept in place of this one.
+
+        What the store holds of shapes the walk does not draw, a streamed tile's out of view, is not asked."""
+        if self._waiting is None:
+            members = self._members = frozenset(self.stored) if self._members is None else self._members
+            self._waiting = [entry for entry in self.watching() if entry in members]
+        return self._waiting
 
     def token(self, name: str, generation: int, wanted: Callable[[Any], Any]) -> tuple[int, ...]:
         """The identities of the entries ``wanted`` is true of, which stand for the set they are: asked of the entries once for each ``generation`` of the store, as the walk is kept."""
@@ -921,7 +931,7 @@ class _Settled:
         """Whether the walk of ``shapes`` now is what this one walked, with ``drawn`` the shapes the crowds' columns drew."""
         if (changed != self.changed or structure != self.structure or len(shapes) != len(self.shapes) or hidden != self.hidden
                 or not (drawn is self.drawn or drawn == self.drawn)
-                or self.age >= self.REASK or not all(entry.current() for entry in self.watching())):
+                or self.age >= self.REASK or not all(entry.current() for entry in self.waiting())):
             return False
         if same_pairs(shapes, self.shapes, self.flat):
             self.age += 1
@@ -936,7 +946,7 @@ class _Settled:
         was made from something else for, or one that keeps more than :attr:`MATRICES` matrices a shape.
         """
         if (changed != self.changed or hidden != self.hidden or drawn != self.drawn or self.age >= self.REASK or len(self.worlds) > self.MATRICES * len(shapes) + 16
-                or not all(entry.current() for entry in self.watching())):
+                or not all(entry.current() for entry in self.waiting())):
             return None
         arrived = _missing_from(shapes, self.shapes)
         left = _missing_from(self.shapes, shapes)
@@ -5626,7 +5636,7 @@ class WebGPUPass:
         # A figure the store will hold once it is posed is drawn alone until then.
         stored = self._device is not None and self.stores(self._device) and self.stores_figures()
         wanted: dict[Any, list[int]] = {}
-        for index, (shape, static, _matrix, _path) in enumerate(entries):
+        for index, (_shape, static, _matrix, _path) in enumerate(entries):
             if static.crowd_key is not None and static.kind == 'mesh' and not (stored and static.skin is not None and self.storable(static)):
                 wanted.setdefault((static.crowd_key, bool(mirrors[index])), []).append(index)
         taken: set[int] = set()

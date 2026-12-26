@@ -170,6 +170,8 @@ class Counted:
 class Held(Thing):
     """An entry of the store: a column, a static and whether it moved lately."""
 
+    placements = None
+
     def __init__(self, name, slot, casts=True, dynamic=False):
         super().__init__(name)
         self.slot, self.dynamic, self.static = slot, dynamic, Counted(casts)

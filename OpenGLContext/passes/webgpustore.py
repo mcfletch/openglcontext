@@ -49,6 +49,8 @@ class Entry:
         self.placements: Optional[np.ndarray] = None
         #: The placements as the shape said them, which are compared with what it says now: an array edited in place sets no field.
         self.said: Optional[bytes] = None
+        #: The shape, as a weak reference.
+        self.shape: Any = _NO_PATH
         self.static = static
         #: Where the shape is, with the others that are placed by the same path.
         self.placing = placing
@@ -84,11 +86,7 @@ class Entry:
 
     def current(self) -> bool:
         """Whether the shape is still drawn as it was held: by the static, and at the placements."""
-        return bool(self.static.current()) and (self.said is None or self.said == placements_said(self._shape()))
-
-    def _shape(self) -> Any:
-        path = self.path()
-        return None if path is None else path[-1]
+        return bool(self.static.current()) and (self.said is None or self.said == placements_said(self.shape()))
 
     @property
     def columns(self) -> Any:
@@ -454,7 +452,7 @@ class StaticStore:
             entry.caster = entry.seen = None
             entry.serial += 1
             self._leave(entry.columns)
-        entry.key = key
+        entry.key, entry.shape = key, weakref.ref(shape)
         columns: Any = entry.slot if placements is None else entry.columns
         self._placed[columns] = placements is not None
         if placements is not None:

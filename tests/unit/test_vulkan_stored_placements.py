@@ -1,4 +1,6 @@
 """An InstancedShape that stands still is drawn from the static store, a column for each placement (``passes/webgpustore.py``)."""
+import gc
+
 import numpy as np
 import pytest
 
@@ -125,6 +127,22 @@ def test_a_set_that_changes_each_frame_is_not_held(available):
             held.placements = lattice() + np.eye(4, dtype='f') * 1e-3 * step
             frames(context, 1)
             assert held_in_store(context, held) is None
+
+
+def test_a_held_set_that_left_the_scene_does_not_end_the_kept_walk(available):
+    """A streamed tile out of view keeps its shapes; what they say is not asked of the frames that do not draw them."""
+    held, over, others = scene()
+    with scene_context([*others, over], size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        frames(context, SETTLED)
+        assert held_in_store(context, held) is not None
+        context.sg.children = [each for each in context.sg.children if each is not over]
+        del over
+        gc.collect()
+        frames(context, 4)
+        in_place(held, None)
+        frames(context, 2)
+        assert webgpu_pass(context)._stored_snapshot is not None
+        assert webgpu_pass(context)._stored_snapshot.age >= 4
 
 
 def test_the_columns_of_a_set_let_go_are_used_again(available):
