@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-__all__ = ['quat_to_vrml_rotation', 'vrml_rotation_to_quat', 'write_pose', 'write_poses', 'write_rotations']
+__all__ = ['quat_to_vrml_rotation', 'vrml_rotation_to_quat', 'vrml_rotations_to_quats', 'write_pose', 'write_poses', 'write_rotations']
 
 _ROT_FIELD_CACHE: dict[type, Any] = {}
 
@@ -23,6 +23,14 @@ def vrml_rotation_to_quat(rotation: Any) -> np.ndarray:
     length = max((x * x + y * y + z * z) ** 0.5, 1e-12)
     s = np.sin(0.5 * a) / length
     return np.array([x * s, y * s, z * s, np.cos(0.5 * a)])
+
+
+def vrml_rotations_to_quats(rotations: Any) -> np.ndarray:
+    """Each ``(x, y, z, angle)`` row of ``rotations`` as the row :func:`vrml_rotation_to_quat` makes of it."""
+    rows = np.asarray(rotations, dtype='d').reshape(-1, 4)
+    half = 0.5 * rows[:, 3]
+    length = np.maximum(np.sqrt((rows[:, :3] ** 2).sum(axis=1)), 1e-12)
+    return np.concatenate([rows[:, :3] * (np.sin(half) / length)[:, None], np.cos(half)[:, None]], axis=1)
 
 
 def quat_to_vrml_rotation(quat: Any) -> np.ndarray:

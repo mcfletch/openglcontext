@@ -2028,6 +2028,17 @@ class JoltEngine(JoltRagdollsAndSoftBodies, Engine):
         self._placed_at[uid] = int(self.world.set_transforms([self._jolt[uid]], position[None],
                                                              orientation[None]))
 
+    def _op_placements(self, uid: int, uids: Any, positions: Any, orientations: Any) -> None:  # noqa: ARG002 world-wide
+        held = [(one, self._jolt[one], row) for row, one in enumerate(uids.tolist()) if one in self._jolt]
+        if not held:
+            return
+        rows = [row for _one, _jolt, row in held]
+        places, turns = positions[rows], orientations[rows]
+        seq = int(self.world.set_transforms([jolt for _one, jolt, _row in held], places, turns))
+        for (one, _jolt, _row), place, turn in zip(held, places.tolist(), turns.tolist(), strict=True):
+            self._poses[one] = (tuple(place), tuple(turn))
+            self._placed_at[one] = seq
+
     def _op_gravity(self, uid: int, vector: Any) -> None:  # noqa: ARG002 gravity belongs to the world
         self.world.set_gravity(_vec3(vector))
 

@@ -174,6 +174,7 @@ world is applied at once, so one handler body works in either place:
    physics.set_velocities(bodies, velocities)   # the same for many: (n, 3), one command
    body.set_angular_velocity(velocity)       # radians a second about the world axes
    body.set_transform(translation=None, rotation=None)   # a teleport
+   physics.set_transforms(bodies, translations, rotations)   # the same for many: (n, 3) and (n, 4), one command
    body.linear_damping = 0.5                 # per second
    body.set_mass(4.0)                        # kilograms, a dynamic body only
    body.set_material('rubber')               # a preset or defined name, or a defined material

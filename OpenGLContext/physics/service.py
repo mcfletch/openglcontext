@@ -46,7 +46,7 @@ from OpenGLContext.physics.filters import Approach, Filters
 from OpenGLContext.physics.handlers import NAME_OF, STEP_EVENTS, Handler, HandlerTable
 from OpenGLContext.physics.joints import READINGS, Joint, make_joint
 from OpenGLContext.physics.materials import Materials
-from OpenGLContext.physics.poses import quat_to_vrml_rotation, vrml_rotation_to_quat, write_poses
+from OpenGLContext.physics.poses import quat_to_vrml_rotation, vrml_rotation_to_quat, vrml_rotations_to_quats, write_poses
 from OpenGLContext.physics.proxy import DEFAULT_DENSITY, Proxy
 from OpenGLContext.physics.ragdolls import (
     Ragdoll, RagdollMode, RagdollSpec, forward_kinematics, pose_rows,
@@ -1460,6 +1460,40 @@ class Physics:
                              np.asarray([bodies[index].uid for index in ready], dtype='i8'),
                              found[ready])
 
+    def set_transforms(self, bodies: Sequence[Body], translations: Any, rotations: Any) -> None:
+        """Put each of ``bodies`` at the row of ``translations`` that matches it, turned to the row of ``rotations``.
+
+        ``translations`` is ``(len(bodies), 3)`` in metres and ``rotations``
+        ``(len(bodies), 4)``, an axis and an angle in radians. The same as
+        :meth:`Body.set_transform` for each, in one command. A removed body is
+        skipped. Raises ValueError for a shape that does not fit or a value
+        that is not finite.
+        """
+        places, turns = np.array(translations, dtype='d'), np.array(rotations, dtype='d')
+        for name, found, width in (('translation', places, 3), ('rotation', turns, 4)):
+            if found.shape != (len(bodies), width):
+                raise ValueError('%s needs a row of %d numbers for each of %d bodies, not shape %r'
+                                 % (name, width, len(bodies), found.shape))
+            if not np.isfinite(found).all():
+                raise ValueError('%s must be finite' % (name,))
+        ready = []
+        for index, body in enumerate(bodies):
+            if not body.alive:
+                continue
+            if body._pending:
+                body.set_transform(places[index], turns[index])
+            else:
+                ready.append(index)
+        if not ready or self._closed:
+            return
+        seq = next(self._seq)
+        self._send(Command('placements', 0, (np.asarray([bodies[index].uid for index in ready], dtype='i8'),
+                                             places[ready], vrml_rotations_to_quats(turns[ready])), seq))
+        for index in ready:
+            body = bodies[index]
+            body._placed = (seq, places[index], turns[index])
+            body._position, body._axis_angle = places[index], turns[index]
+
     def _send(self, command: Command) -> None:
         """Send ``command`` to the engine and keep the specs in step.
 
@@ -1493,6 +1527,12 @@ class Physics:
             self._specs.pop(command.uid, None)
         elif command.op == 'place' and isinstance(self._specs.get(command.uid), BodySpec):
             self._specs[command.uid] = self._respec_placed(self._specs[command.uid], *command.args)
+        elif command.op == 'placements':
+            uids, places, turns = command.args
+            for uid, place, turn in zip(uids.tolist(), places.tolist(), turns.tolist(), strict=True):
+                spec = self._specs.get(uid)
+                if isinstance(spec, BodySpec):
+                    self._specs[uid] = dataclasses.replace(spec, position=tuple(place), orientation=tuple(turn))
         elif command.op == 'remove_many':
             self._specs.pop(command.args[0], None)
         elif command.op in ('mass', 'body_material') and isinstance(
