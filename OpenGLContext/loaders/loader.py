@@ -325,10 +325,16 @@ class _Loader(object):
     def load(self, url: str, baseURL: Optional[str] = None) -> Any:
         """Load the given URL as a scenegraph
 
-        url -- the URL (or list of URLs) from which to load
+        url -- the URL (or list of URLs) from which to load; a zip or tar
+            archive, with ``#member`` where it holds several models, is
+            unpacked and its model loaded (:mod:`OpenGLContext.loaders.archives`)
         baseURL -- optional base URL from which to determine
             relative URL values
         """
+        from OpenGLContext.loaders import archives  # noqa: PLC0415 only an archive needs the extraction
+
+        if archives.is_archive(url):
+            url = archives.open_archive(url)
         handler = self.findHandler(url)
         if not handler:
             raise ValueError(

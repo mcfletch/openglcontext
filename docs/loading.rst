@@ -32,6 +32,10 @@ which opens all of them.
    * - STL, PLY, OFF (``.stl``, ``.ply``, ``.off``, each also ``.gz``)
      - ``Loader.load(url)``
      - a ``sceneGraph``
+   * - A model in an archive (``.zip``, ``.tar``, ``.tar.gz``, ``.tgz``, ``.tar.bz2``,
+       ``.tar.xz``)
+     - ``Loader.load(path)``, ``sceneLoader.load(path)``
+     - what the model inside returns; see :ref:`loading-archives`
    * - glTF 2.0 (``.gltf``, ``.glb``, ``.vrm``, ``.gltf.gz``, ``.glb.gz``)
      - ``gltf.load_gltf(path)``, ``gltf.load_gltf_url(url)``
      - a ``GLTFScene``, whose ``group`` is the scenegraph
@@ -84,7 +88,8 @@ local ``.json`` from what is inside it: X3D JSON by its ``"X3D"`` key, a
 tileset by its ``asset`` and ``root`` keys, which are found among the first 64 KB even where the document is much longer. Bytes have no name, so ``name='chair.glb'`` says what they
 would be called as a file: that chooses the format, and is where a ``.gltf``
 looks for the files it names. A source no registered format opens raises
-``UnknownSourceType`` at once, naming the suffixes that are known.
+``UnknownSourceType`` at once, naming the suffixes that are known. A source
+naming an :ref:`archive <loading-archives>` loads the model inside it.
 ``options=`` is given to the format's reader to configure itself with, and
 ``reader=`` supplies a reader to use instead of choosing one, for a program that
 keeps it to ask more of it later.
@@ -519,6 +524,51 @@ raises ``ValueError`` naming the file and the problem.
 A gzip-compressed document of any of the formats on this page, named with a
 ``z`` or a ``.gz`` suffix, is decompressed on reading, up to the same size
 limit a document is held to before decompression.
+
+.. _loading-archives:
+
+Models in archives
+------------------
+
+A model of several files (an OBJ with its material library and textures, a
+``.gltf`` with its buffers, a world with its sidecars) travels as an archive.
+``Loader.load``, ``sceneLoader.load`` and :doc:`oglc-view <viewer>` take a
+``.zip``, ``.tar``, ``.tar.gz`` (``.tgz``), ``.tar.bz2`` (``.tbz2``) or
+``.tar.xz`` (``.txz``), as a path or an http(s) URL, as they take the model
+itself:
+
+.. code-block:: python
+
+   from OpenGLContext.loaders.loader import Loader
+
+   scene = Loader.load( 'couch.zip' )                    # the one model in it
+   scene = Loader.load( 'world.tar.gz#gallery.glb' )     # #member names one
+   self.sceneLoader.load( 'couch.zip', on_loaded=self.show )
+
+An archive holding exactly one file a registered reader opens (``.glb``,
+``.obj``, ``.wrl.gz``, ``.x3d``, ``tileset.json`` and the rest,
+:func:`OpenGLContext.loaders.formats.scene_names`) opens that file. One holding
+several raises ``UnknownMember`` listing what it holds, so the caller can name
+one with ``#``; one holding none says so. An archive inside an archive is not a
+scene. The member's reader is chosen by the member's name, so
+``sceneLoader.load`` returns what that reader returns, and ``options=`` go to
+it. Bytes of an archive are not read from memory: ``name='x.zip'`` raises
+``UnknownSourceType``.
+
+The whole archive is unpacked, not only the member, because a model names its
+other files relative to itself. It is unpacked once, into
+``<app data>/OpenGLContext/archives/`` under a name taken from its digest, and
+later reads of the same bytes use that directory; a changed archive is another
+directory. Nothing removes old ones, and deleting the directory costs only the
+next read's extraction.
+
+The extraction is the one :doc:`content packs <contentpacks>` use. An archive
+may unpack to no more than 512 MB. A member that is absolute or climbs out of
+the directory raises ``UnsafeArchive`` before anything is written. The archive
+is unpacked beside its directory and renamed into place when complete, so an
+interrupted extraction is done again, and two readers of one archive take
+turns. A URL follows a redirect to any public https host, which is how release
+hosts serve their assets.
 
 Streamed 3D Tiles
 -----------------
