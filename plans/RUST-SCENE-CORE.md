@@ -10,7 +10,8 @@ holds no interpreter lock.
 
 ## Answer
 
-- A native core is worth building, for games. A game pays 26 to 39 microseconds of Python for each shape that moves or has a state of its own.
+- A native core is worth building, for games. The renderer's Python is what holds all three measured games, and without it they would run 1.7 to 3.6 times as fast at best.
+- It is not enough for glisteel on the 3060 Ti's machine, where the game's own Python then holds it at about 24 frames a second.
 - It does not make the showcase faster at 4K on a discrete card, because the GPU sets that frame.
 - It does not change picture quality.
 - It should grow out of the static store in stages that each ship. A rewrite of the whole scenegraph at once puts 66,500 lines of nodes and the
@@ -74,36 +75,59 @@ CPU of a frame in ms, 1280x720, one directional light. "Moved" shapes have their
   main view, and writes the ray rows of what moved. Setting a field through its wrapper takes 0.09 microseconds. It has no signals, levels of detail, materials, shadow plans or
   Vulkan calls, so it shows what the traversal costs in native code and is a lower bound for a real core.
 
-### A game
+### Three games
 
-twig-bb, `oa_dm1` with 7 bots, Radeon machine: median 18.5 ms on Vulkan and 18.4 ms on OpenGL, 99th percentile 25 ms, all of it main-thread CPU.
+Vulkan, 2026-12-26, each game playing itself: the hill runner (`--demo`, 1920x1080), glisteel (`--autopilot` on Ashdown, 1920x1080) and twig-bb (`oa_dm1`, 7 bots).
+"Renderer free" is the same run with `WebGPUPass.draw_frame` doing nothing after 9 seconds. It is the most any change to the renderer can gain on the main thread, and a real core
+does not reach it. The picture stops there, so the overlay's time is gone too. Mean frame intervals in ms:
 
-| Work | ms |
-|---|---|
-| Walking, choosing and grouping shapes | 9.9 |
-| Game and simulation (2.2 of it posing the bots) | 5.1 |
-| Overlay | 1.7 |
-| Everything else of the frame | 2.2 |
+| Game, machine | At the start (72b56c23) | Now (815042ca) | Renderer free | GPU |
+|---|---|---|---|---|
+| Hill runner, Radeon | 9.3, 9.4 | 9.5, 9.5 | 1.2 | 5.2 |
+| twig-bb, Radeon | 20.7, 21.3 | 19.8, 18.6 | 4.4 | 0.3 |
+| glisteel, Radeon | 53.1 (five runs, 50.5 to 55.5) | 53.7 (five runs, 50.9 to 54.9) | 14.8 | 4.5 |
+| glisteel, 3060 Ti | 94.5, 93.5, 88.2 | 85.3, 99.7, 94.9 | 38.2, 38.5, 43.6 | 6.5 to 10 |
 
-The frame draws 349 shapes by themselves and none from the static store. `WebGPUPass.stores` is false for a whole view when the scene has a light grid, a
-LocalFog, a clip plane or an active zone, and this map has a light grid. The native loop that serves the showcase is not used at all.
+The 3060 Ti's machine was not idle in these runs (load 1.2, core at about 4.1 GHz against 4.7).
 
-Remembering the light of shapes that did not move, the largest single item, took about 1 to 2 ms off the 19. The rest is spread over many small steps for each shape, so
-fixing them one by one gains little.
+- The steps of NATIVE-FRAME.md have not changed the frame rate of the hill runner or glisteel. twig-bb is perhaps 8% faster, which two runs of each do not settle.
+- All three are limited by the main thread, on both machines.
+- glisteel's slowest 1% of frames take 180 to 250 ms on the Radeon, and 49 ms with the renderer free.
 
-glisteel and the hill runner were not measured: one could not load its world here (missing tree files) and the other stopped at its menu.
+The main thread now, Radeon, ms:
+
+| | Hill runner | glisteel | twig-bb |
+|---|---|---|---|
+| Renderer | 7.0 | 20.9 | 12.1 |
+| Overlay | 0.2 | 1.0 | 1.7 |
+| Engine: physics, streaming, posing | 1.4 | 9.6 | 2.8 |
+| The game's own code | 0.7 | 8.1 | 2.2 |
+| Not running | 0.1 | 13.4 | 0.3 |
+
+glisteel's 13.4 ms are frames in which the main thread waits. Its GPU takes 4.5, so the likely cause is the interpreter lock, held by the threads that make tiles and ground cover. Not
+proven. With the renderer free the wait is 3.7 ms.
+
+In glisteel the renderer's time is spread: walking and grouping 6.8, shadow maps 4.7, vegetation 4.2, recording 2.9, the rest 2.3. In twig-bb 10.0 ms is walking and grouping. The frame
+draws 349 shapes by themselves and none from the static store: `WebGPUPass.stores` is false for a whole view when the scene has a light grid, a LocalFog, a clip plane or an active zone,
+and this map has a light grid. twig-bb takes the same 18.4 ms on OpenGL. Remembering the light of shapes that did not move, its largest single item, took 1 to 2 ms off.
+
+glisteel's tracks have to be installed to be run (`release-assets.py --from dist/worlds --install`): a bake under `dist/worlds` has its shared trees in `_art`.
 
 ## What would be better
 
-Estimates, from the parts above that a core and a render thread take over:
+The bound is measured (the renderer free, or the GPU where that is longer). The last column adds the overlay and is the figure to expect at best:
 
-| Case | Now | With a core | Then limited by |
+| Case | Now | Bound | At best |
 |---|---|---|---|
-| twig-bb | 19 ms | 6 to 8 ms | the game's own Python |
-| 5,000 shapes, 500 moving | 16 to 22 ms | 1 to 3 ms | recording and the driver |
-| Hero path, 4K, Radeon | 21 ms | about 16 ms | GPU |
-| Hero path, 1080p, 3060 Ti | 7.5 ms | about 6.6 ms | GPU |
-| Hero path, 4K, 3060 Ti | 18.2 ms | about 17.2 ms | GPU |
+| Hill runner, Radeon | 9.5 ms (105 a second) | 5.2, GPU | 5.5 ms |
+| twig-bb, Radeon | 19 ms (52) | 4.4 | 6 ms (165) |
+| glisteel, Radeon | 54 ms (19) | 14.8 | 16 ms (62) |
+| glisteel, 3060 Ti's machine | 93 ms (11) | 40 | 42 ms (24) |
+| Hero path, 4K, Radeon | 21 ms (48) | 16.2, GPU | 16.5 ms |
+| Hero path, 4K, 3060 Ti | 18.2 ms (55) | 17.2, GPU | 17.5 ms |
+
+glisteel on the 3060 Ti's machine stays under 30 frames a second with a renderer that costs nothing. Its traffic, streaming and physics callbacks are Python on the main thread, and need work
+of their own: `TrafficCar` asks NumPy for one car's position, heading and speed at a time.
 
 - Loading: tiles and models made ready by native threads do not stop the main thread for the interpreter lock. The slowest 1% of frames are where that shows
   (41 ms on the hero path at 4K on the Radeon). How much of that a core removes is not measured.
@@ -129,10 +153,10 @@ Estimates, from the parts above that a core and a render thread take over:
 Build the core in stages. Stop where a stage does not pay.
 
 1. Every shape on the store's route. Light grid, LocalFog, clip planes and zones become columns of a shape, and `shadow_casters` a column operation. Gate: twig-bb draws its
-   still shapes from the store and its frame is under 12 ms.
+   still shapes from the store and its frame is under 12 ms, from 19.
 2. Transforms, bounds, levels and visibility in the core. `Transform`'s fields are written into it through a transaction, with announcements sent only where something listens. Nodes stay Python classes with the
-   same fields. Gate: 5,000 shapes with 500 moving under 3 ms.
-3. Plans and recording on a render thread, from the core's own copy. The ray scene's native placements (branch `native-rays`) belong to this copy. Gate: twig-bb under 8 ms, and the slowest 1% measured while tiles load.
+   same fields. Gate: 5,000 shapes with 500 moving under 3 ms, and glisteel under 35 on the Radeon.
+3. Plans and recording on a render thread, from the core's own copy. The ray scene's native placements (branch `native-rays`) belong to this copy. Gate: twig-bb under 8 ms, glisteel under 20 on the Radeon, and glisteel's slowest 1% under 60.
 
 Loaders, X3D, sensors, physics, tools and the user interface stay in Python through all three.
 
