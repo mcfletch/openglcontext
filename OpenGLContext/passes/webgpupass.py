@@ -1966,8 +1966,9 @@ class WebGPUPass:
         #: The mirror cache and water state the last frame's mirrors were found under, its shapes and paths end to end, and the mirrors.
         self._mirrors_found: Optional[tuple[Any, tuple[bool, bool], list[Any], tuple[Any, ...], tuple[Any, ...]]] = None
         #: The meshes, worlds and columns of the shadow casters that stand still, what the columns were made under, and for each caster how many frames it has stood
-        #: still (up to :data:`STILL_FRAMES`) and whether it is in the columns.
-        self._steady_casters: Optional[tuple[tuple[bool, int], list[Any], list[Any], webgpucasters.CasterColumns, np.ndarray, np.ndarray, list[bool]]] = None
+        #: still (up to :data:`STILL_FRAMES`) and whether it is in the columns, whether it lets light through, and the bytes of its placements.
+        self._steady_casters: Optional[tuple[tuple[bool, int], list[Any], list[Any], webgpucasters.CasterColumns, np.ndarray, np.ndarray, list[bool],
+                                             list[Optional[bytes]]]] = None
         #: The casters of the static store's figures as columns, with the casters and the palette stamp they were made from, and each figure's pose version and box.
         self._figure_casters: Optional[_FigureCasters] = None
         #: The store's casters a traced frame's maps hold, with the list of casters they were chosen from (:meth:`stored_map_casters`).
@@ -4454,9 +4455,9 @@ class WebGPUPass:
         # A clipped caster reads its planes and a waved one its wave, so each is drawn alone.
         alone = [d for d in casters if d.clipped or d.waved]
         casters = [d for d in casters if not d.clipped and not d.waved]
-        # What stands still, a mesh at a place, is made into columns once for as long as the same meshes are at the same places; the rest is made each frame.
-        steady, moved = self.steady_casters([d for d in casters if d.skin is None and d.placements is None])
-        casters = [*(d for d in casters if d.skin is not None or d.placements is not None), *moved]
+        # What stands still, a mesh at a place or at each of its placements, is made into columns once for as long as the same meshes are at the same places; the rest is made each frame.
+        steady, moved = self.steady_casters([d for d in casters if d.skin is None])
+        casters = [*(d for d in casters if d.skin is not None), *moved]
         groups: list[tuple[Any, list[_Draw]]] = []
         if self.instancing_enabled():
             groups, casters = webgpuscene.caster_groups(casters, self.instance_minimum())
@@ -4554,52 +4555,63 @@ class WebGPUPass:
         return columns
 
     def steady_casters(self, plain: list[_Draw]) -> tuple[webgpucasters.CasterColumns, list[_Draw]]:
-        """The columns of those of the casters ``plain`` (one draw each of a mesh at a place) that have stood still for :data:`STILL_FRAMES` frames, and the others.
+        """The columns of those of the casters ``plain`` (a mesh at a place, or at each of its placements) that have stood still for :data:`STILL_FRAMES` frames, and the others.
 
         The columns are kept while the same meshes are at the same places and instancing is as it was.  A caster placed again has another world array (a path's matrix is the
         same object until it changes), and from then on is one of the casters answered second, made into columns with the frame's moving casters, until it has stood still
-        for the frames again.  The columns are made again where a caster joins or leaves them, so a car that drives past does not make them again each frame.
+        for the frames again.  Placements are compared by what they hold, since the array of a shape's may be another each frame or be edited in place.  The columns are made again where a caster joins or leaves them, so a car that drives past does not make them again each frame.
         """
         settings = (self.instancing_enabled(), self.instance_minimum())
         meshes = list(map(_MESH, plain))
         worlds = list(map(_WORLD, plain))
         clear = list(map(_lets_through, plain))
+        spots = [None if d.placements is None else np.asarray(d.placements).tobytes() for d in plain]
         held = self._steady_casters
         count = len(plain)
         quiet = np.full(count, STILL_FRAMES, dtype=np.int32)
         if held is not None and held[0] == settings and len(held[1]) == count and all(map(operator.is_, held[1], meshes)) and held[6] == clear:
             moved = np.fromiter(map(operator.is_not, held[2], worlds), dtype=bool, count=count)
+            if spots != held[7]:
+                moved |= np.fromiter(map(operator.ne, held[7], spots), dtype=bool, count=count)
             quiet = np.minimum(np.where(moved, 0, held[4] + 1), STILL_FRAMES).astype(np.int32)
             still = quiet >= STILL_FRAMES
             if np.array_equal(still, held[5]):
-                self._steady_casters = (settings, meshes, worlds, held[3], quiet, still, clear)
+                self._steady_casters = (settings, meshes, worlds, held[3], quiet, still, clear, spots)
                 return held[3], list(itertools.compress(plain, ~still))
         still = quiet >= STILL_FRAMES
         made = self.steady_columns(list(itertools.compress(plain, still)), settings)
-        self._steady_casters = (settings, meshes, worlds, made, quiet, still, clear)
+        self._steady_casters = (settings, meshes, worlds, made, quiet, still, clear, spots)
         return made, list(itertools.compress(plain, ~still))
 
     def steady_columns(self, steady: list[_Draw], settings: tuple[bool, int]) -> webgpucasters.CasterColumns:
-        """The shadow columns of the casters ``steady``: those of a mesh that at least ``settings[1]`` share are batches where instancing is on, the rest one row each."""
+        """The shadow columns of the casters ``steady``: those of a mesh that at least ``settings[1]`` share are batches where instancing is on, the rest one row each.
+
+        A caster of placements is a row for each.
+        """
         groups: list[tuple[Any, list[_Draw]]] = []
         singles = steady
         if settings[0]:
             groups, singles = webgpuscene.caster_groups(steady, settings[1])
         batches = []
+        clear: list[bool] = []
         for mesh, members in groups:
-            stacked = np.asarray([_world_of(d) for d in members], dtype=np.float64).reshape(-1, 4, 4)
+            each_worlds = [np.asarray(_placed_worlds(d)).reshape(-1, 4, 4) for d in members]
+            stacked = np.concatenate(each_worlds)
             batches.append((mesh, stacked, None, webgpuscene.world_corners(mesh.corners(), stacked), None))
-        boxes = webgpuscene.world_corners(np.asarray([d.mesh.corners() for d in singles]).reshape(-1, 8, 3),
-                                          np.asarray([_world_of(d) for d in singles]).reshape(-1, 4, 4))
+            for d, worlds in zip(members, each_worlds, strict=True):
+                clear.extend([_lets_through(d)] * len(worlds))
+        placed = [(d, world) for d in singles for world in _placed_worlds(d)]
+        boxes = webgpuscene.world_corners(np.asarray([d.mesh.corners() for d, _world in placed]).reshape(-1, 8, 3),
+                                          np.asarray([world for _d, world in placed]).reshape(-1, 4, 4))
         templates: dict[Any, _Draw] = {}
         rows = []
-        for d, box in zip(singles, boxes, strict=True):
+        for (d, world), box in zip(placed, boxes, strict=True):
             template = templates.get(d.mesh)
             if template is None:
                 template = templates[d.mesh] = _shadow_draw(d, b'')
-            rows.append((template, (d.mesh, False, False, False), _world_of(d), box, b''))
+            rows.append((template, (d.mesh, False, False, False), world, box, b''))
         columns = webgpucasters.CasterColumns.of(rows, batches)
-        columns.clear = np.array([_lets_through(d) for d in singles] + [_lets_through(d) for _mesh, members in groups for d in members], dtype=bool)
+        columns.clear = np.array([*(_lets_through(d) for d, _world in placed), *clear], dtype=bool)
         return columns
 
     @staticmethod
