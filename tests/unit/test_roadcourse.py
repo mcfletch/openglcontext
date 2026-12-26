@@ -176,6 +176,17 @@ class TestWhichWayIsAcross:
         assert np.allclose(RoadCourse(line).across(4), (1.0, 0.0, 0.0))
 
 
+def test_across_the_last_point_of_an_open_road_is_that_of_the_segment_before_it() -> None:
+    line = np.array([(0, 0, 0), (0, 0, -10), (10, 0, -10), (20, 0, -10)], 'd')
+    np.testing.assert_allclose(RoadCourse(line, closed=False).across(3), (0.0, 0.0, 1.0), atol=1e-12)
+
+
+def test_the_direction_across_is_the_callers_own() -> None:
+    road = RoadCourse(_straight())
+    road.across(5)[:] = 7.0
+    assert np.allclose(road.across(5), (1.0, 0.0, 0.0))
+
+
 class TestPlacingManyThings:
     """`places` answers for an array of stations what `point` and `across` answer for one point of the line."""
 

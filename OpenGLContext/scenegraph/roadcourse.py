@@ -176,26 +176,21 @@ class RoadCourse:
         """The unit vector across the road at a point, towards its right.
 
         Level, then rolled by the road's lean there, so a point placed out
-        from the crown follows the banked surface. Where the next point is the
-        same point -- a closed road's seam written twice -- the direction is
-        taken from the next point that differs.
+        from the crown follows the banked surface. The direction is that of the
+        segment the point starts, or at the end of an open road the one it
+        ends; where that has no length, a closed road's seam written twice, it
+        is the next segment's.
         """
-        here = self.point(index)
-        for step in range(1, min(len(self.centreline), 8)):
-            along = self.point(index + step) - here
-            right = np.cross(along, (0.0, 1.0, 0.0))
-            length = float(np.linalg.norm(right))
-            if length > 1e-9:
-                right = right / length
-                lean = self.bank_at(index)
-                if not lean:
-                    return right
-                along = along / max(float(np.linalg.norm(along)), 1e-9)
-                angle = math.atan(lean)
-                rolled: np.ndarray = (math.cos(angle) * right
-                                      - math.sin(angle) * np.cross(right, along))
-                return rolled
-        return np.array([1.0, 0.0, 0.0])
+        directions, rights, ups = self._directions
+        at = int(index) % len(self.centreline)
+        segment = min(at, len(directions) - 1)
+        lean = self.bank_at(at)
+        if not lean:
+            found: np.ndarray = rights[segment].copy()
+            return found
+        angle = math.atan(lean)
+        rolled: np.ndarray = math.cos(angle) * rights[segment] - math.sin(angle) * ups[segment]
+        return rolled
 
     @functools.cached_property
     def _directions(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

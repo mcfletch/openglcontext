@@ -7,6 +7,7 @@ each frame's poses onto the nodes with :func:`write_poses` (or one at a time wit
 :func:`write_pose`, as the debug overlay does).  :func:`write_rotations` turns
 nodes that stay where they are, as the wind does.
 """
+import math
 from typing import Any
 
 import numpy as np
@@ -29,15 +30,14 @@ def quat_to_vrml_rotation(quat: Any) -> np.ndarray:
 
     A rotation of nothing has no axis of its own and answers ``(0, 1, 0, 0)``.
     """
-    q = np.asarray(quat, dtype='d')
-    q = q / max(float(np.linalg.norm(q)), 1e-12)
-    w = np.clip(q[3], -1.0, 1.0)
-    angle = 2.0 * np.arccos(w)
-    s = np.sqrt(max(1.0 - w * w, 0.0))
+    x, y, z, w = (float(v) for v in quat)
+    length = max(math.sqrt(x * x + y * y + z * z + w * w), 1e-12)
+    w = min(max(w / length, -1.0), 1.0)
+    s = math.sqrt(max(1.0 - w * w, 0.0))
     if s < 1e-9:
         return np.array([0.0, 1.0, 0.0, 0.0])
-    axis = q[:3] / s
-    return np.array([axis[0], axis[1], axis[2], angle])
+    s *= length
+    return np.array([x / s, y / s, z / s, 2.0 * math.acos(w)])
 
 
 def write_pose(transform: Any, pos_row: Any, aa_row: Any) -> None:
