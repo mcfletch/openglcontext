@@ -265,6 +265,8 @@ class VegetationField(Group):
         #: Whether a new set is chosen on a worker thread.
         self.background = bool(background)
         self._choosing: Optional[Future[Any]] = None
+        #: Whether the card nodes hold every tree, for the GPU to choose from.
+        self._whole = False
         #: How many times the forest has been re-chosen from, which is the cost
         #: a caller is watching when it wonders what a field is spending.
         self.selections = 0
@@ -345,6 +347,7 @@ class VegetationField(Group):
         near = self.near
         near.all_pos, near.all_yaw, near.all_scale = positions, yaws, heights
         near.all_sp, near.all_shade = self.species_id, None
+        self._whole = False
         made = self._tabulate_cards()
         if made:
             self.children = list(self.children) + [_drawn(node) for node in made]
@@ -365,6 +368,7 @@ class VegetationField(Group):
             np.float32).reshape(-1)
         self.near.all_shade = self.shades
         self._chosen_at = None
+        self._whole = False
 
     @property
     def tree_count(self) -> int:
@@ -398,6 +402,7 @@ class VegetationField(Group):
                 return
             chosen, self._choosing = self._choosing, None
             self._show(*chosen.result())
+        self._stage_whole(at)
         if self._settled(at, way, planes):
             return
         first = self._chosen_at is None
@@ -409,6 +414,30 @@ class VegetationField(Group):
             self._choosing = _worker().submit(self._choose, at, way, planes)
         else:
             self._show(*self._choose(at, way, planes))
+
+    def _stage_whole(self, at: np.ndarray) -> None:
+        """Where the GPU culls every card layer, give each all of its trees once and move its disc to ``at``.
+
+        A layer says who culls it once it has been drawn, so the first set is always chosen here.
+        """
+        whole = bool(self._cards) and all(node.culledOnGPU and node.cull for node in self._cards.values())
+        if whole and not self._whole:
+            for index in self._cards:
+                self._cards[index].update_instances(*self._cards_of(index, None))
+        elif self._whole and not whole:
+            self._chosen_at = None
+        self._whole = whole
+        disc = (float(at[0]), float(at[2]), self.far_radius) if whole else None
+        for node in self._cards.values():
+            node.disc = disc
+
+    def _cards_of(self, index: int, keep: Optional[np.ndarray]) -> tuple[Any, ...]:
+        """The arrays of a species' trees: those at ``keep`` of its table, or all of them for None."""
+        if index not in self._card_tables:
+            return np.zeros((0, 3), np.float32), np.zeros(0, np.float32), np.zeros(0, np.float32), None
+        points, yaws, heights, mine, _patches = self._card_tables[index]
+        rows = slice(None) if keep is None else keep
+        return points[rows], yaws[rows], heights[rows], None if self.shades is None else self.shades[mine[rows]]
 
     def wait(self) -> None:
         """Wait for a set being chosen on the worker; the next :meth:`update` shows it."""
@@ -425,20 +454,17 @@ class VegetationField(Group):
         """The near set and each species' cards for a camera at ``at``; reads the tables and writes nothing."""
         near = self.near.compute_pending(float(at[0]), float(at[2]), radius=self.near_radius)
         cards: dict[int, tuple[Any, ...]] = {}
-        for index in self._cards:
-            if index not in self._card_tables:
-                cards[index] = (np.zeros((0, 3), np.float32), np.zeros(0, np.float32),
-                                np.zeros(0, np.float32), None)
-                continue
-            points, yaws, heights, mine, patches = self._card_tables[index]
-            keep = self._cards_in_view(patches, at, way, planes)
-            lit = None if self.shades is None else self.shades[mine[keep]]
-            cards[index] = (points[keep], yaws[keep], heights[keep], lit)
+        for index in (() if self._whole else self._cards):
+            table = self._card_tables.get(index)
+            keep = None if table is None else self._cards_in_view(table[4], at, way, planes)
+            cards[index] = self._cards_of(index, keep)
         return near, cards
 
     def _show(self, near: dict[int, np.ndarray], cards: dict[int, tuple[Any, ...]]) -> None:
         """Stage a set for the next draw, on the thread that draws."""
         self.near.stage(near)
+        if self._whole:
+            return
         for index, chosen in cards.items():
             self._cards[index].update_instances(*chosen)
 

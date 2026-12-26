@@ -26,7 +26,7 @@ from OpenGLContext.scenegraph.instancedgl import (
     instance_rows, InstanceBuffer)
 from OpenGLContext.scenegraph.vegetation.base import (
     InstancedVegBase, _BIG, LOD_NEAR, LOD_FAR)
-from OpenGLContext.scenegraph.vegetation.gpucull import rows_culler
+from OpenGLContext.scenegraph.vegetation.gpucull import GPUCulledRows, rows_culler
 
 
 class InstancedBillboards(InstancedVegBase):
@@ -96,6 +96,7 @@ class InstancedBillboards(InstancedVegBase):
         # and its height up.
         self._visible = rows_culler(self._ibuf, reach=0.5 * self.width, rise=1.0,
                                     enabled=self.cull, triangles=2)
+        self.culledOnGPU = isinstance(self._visible, GPUCulledRows)
         self._pending = True
         self._tex = texture_rgba(self.texture, srgb=True, cutout=True)
         self._commit_constants("veg_billboard.vert", "veg_billboard.frag")

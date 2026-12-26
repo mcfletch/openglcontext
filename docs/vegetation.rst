@@ -148,8 +148,17 @@ Most of the cost of a four-kilometre forest is in the far cards, so
 - neither - the cards are chosen by distance only. Use this for an orbiting or
   top-down view.
 
-Choosing again reads every tree in the table, which in a forest of hundreds of
-thousands takes longer than a frame has. ``background=True``, given to the field
+Where the GPU can run a compute pass (WebGPU, Vulkan, OpenGL 4.3 and OpenGL ES
+3.1), it does this choosing. Once the cards have been drawn, the next ``update``
+stages the whole table, and each frame the GPU keeps the cards inside the view and
+within ``far_radius`` of the camera. A camera that moves then uploads no cards,
+and a mirror sees the trees behind the camera. The table takes 24 bytes of
+GPU memory a tree, and 36 more for each view it is drawn in.
+``OPENGLCONTEXT_GPU_CULL=0`` keeps the choice on the processor under OpenGL.
+
+Elsewhere the processor chooses the cards from the trees sorted by 48 m squares
+of ground, which in a forest of hundreds of thousands can still take a good part
+of a frame. ``background=True``, given to the field
 or set on it, chooses on a worker thread: the last set stays drawn and the first
 ``update`` after the next one is ready shows it. The first set, and the one after
 ``replant()`` or ``lit_by()``, are chosen at once. Leave it off for a capture that

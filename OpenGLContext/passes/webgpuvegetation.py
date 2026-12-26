@@ -377,6 +377,7 @@ class BillboardDrawer(_Layer):
         quad = np.array([(-0.5, 0, 0, 0, 1), (0.5, 0, 0, 1, 1), (0.5, 1, 0, 1, 0), (-0.5, 0, 0, 0, 1), (0.5, 1, 0, 1, 0), (-0.5, 1, 0, 0, 0)], np.float32)
         self._mesh = _Mesh(device, quad, None)
         self._picture = _Texture(device, node.texture, 'clamp')
+        node.culledOnGPU = True
 
     def sets(self) -> list[tuple[_Rows, list[tuple[_Mesh, _Texture]]]]:
         node = self.node
