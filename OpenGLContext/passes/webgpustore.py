@@ -266,6 +266,8 @@ class StaticStore:
         self._places: dict[int, Place] = {}
         self._under: weakref.WeakKeyDictionary[Any, weakref.WeakSet[Place]] = weakref.WeakKeyDictionary()
         self._moving_places: set[Place] = set()
+        #: The columns placed since :meth:`take_placed` was last called, an array for each call that placed some.
+        self._placed_slots: list[np.ndarray] = []
         #: The frame last said by :meth:`rest` or a move.
         self._now = 0
         #: The lights of the glowing shapes, with the generation and threshold they were made for.
@@ -501,6 +503,7 @@ class StaticStore:
             place.moved_at = frame
         turned = self._write(slots, np.repeat(np.asarray([place.world for place, _matrix in moved]), counts, axis=0))
         self.placed += 1
+        self._placed_slots.append(slots)
         for place, _matrix in moved:
             for entry in place.entries():
                 drawn = entry.caster
@@ -515,6 +518,11 @@ class StaticStore:
             # What an entry casts is wound as the entry is, so it is made again where that changed.
             for entry in [found for found in self._place_at[slot].entries() if found.slot == slot]:
                 entry.caster = None
+
+    def take_placed(self) -> list[np.ndarray]:
+        """The columns placed since the last call, an array for each call that placed some; an entry held or held anew is not among them."""
+        placed, self._placed_slots = self._placed_slots, []
+        return placed
 
     def _write(self, slots: Any, worlds: np.ndarray) -> np.ndarray:
         """Put the columns ``slots`` at ``worlds``; the slots of those whose triangles are wound the other way from before."""

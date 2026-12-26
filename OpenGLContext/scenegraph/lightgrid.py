@@ -159,6 +159,36 @@ class LightGrid(nodetypes.Children, node.Node):
                                                   dtype='d')
         return ambient, directional, direction / length
 
+    def samples(self, points: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The light at each of the ``(n, 3)`` ``points``, as three ``(n, 3)`` arrays of what :meth:`sample` answers for a point."""
+        where = np.asarray(points, dtype='d').reshape(-1, 3)
+        shape = self.shape
+        up = np.tile(np.array(self.DEFAULT_DIRECTION, dtype='d'), (len(where), 1))
+        if not shape or len(self.ambient) < shape[0] * shape[1] * shape[2]:
+            return np.zeros_like(where), np.zeros_like(where), up
+        spacing = np.asarray(self.spacing, dtype='d')
+        last = np.array(shape, dtype='d') - 1.0
+        flat = spacing == 0.0
+        cells = np.clip((where - np.asarray(self.origin, dtype='d')) / np.where(flat, 1.0, spacing), 0.0, last)
+        cells[:, flat] = 0.0
+        low = cells.astype(np.int64)
+        high = np.minimum(low + 1, last.astype(np.int64))
+        part = cells - low
+        ambient, directional, direction = np.zeros_like(where), np.zeros_like(where), np.zeros_like(where)
+        for corner in range(8):
+            ends = np.array([corner & 1, corner >> 1 & 1, corner >> 2 & 1], dtype=bool)
+            x, y, z = np.where(ends, high, low).T
+            weight = np.where(ends, part, 1.0 - part).prod(axis=1)[:, None]
+            index = x + shape[0] * (y + shape[1] * z)
+            ambient += weight * self.ambient[index]
+            directional += weight * self.directional[index]
+            direction += weight * self.direction[index]
+        scale = float(self.intensity)
+        length = np.linalg.norm(direction, axis=1)
+        known = length >= 1e-6
+        up[known] = direction[known] / length[known, None]
+        return ambient * scale, directional * scale, up
+
     @staticmethod
     def _corners(position: tuple[float, float, float],
                  counts: tuple[int, ...]) -> tuple[list[int], np.ndarray]:

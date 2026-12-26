@@ -1809,6 +1809,11 @@ shapes before it, by the depth of each shape's origin (``WebGPUPass.stored_throu
 first. Glass that refracts the picture behind it (``transmission`` in its ``full`` mode) is in runs of its own too: it writes its depth and
 blends with nothing, so the nearest shows in whatever order it is drawn. A generated texture or a probe draws glass as a solid, each shape by itself. In the ``blend`` mode glass is drawn by itself, farthest first. Switching the option lets the blended shapes of the store go, or has them asked for again; until the store takes them each is drawn by itself.
 
+A shape that a light grid lights (``LightGrid``, :doc:`pbr`) has a row of its own in the table of states, which stays from frame to frame, and is in runs of its own
+beside the lightmapped shapes, which read no grid (``passes/webgpugridlight.py``). The grid is read again for the shapes that came or moved, in one call,
+and for every shape where a field of the grid is set; an array written in place is not seen, so set the field. The views of a frame that draw from the store have one grid:
+a layer with another draws its shapes by themselves. A LocalFog, a ClipPlane or a zone that is in the scene has every static shape drawn by itself.
+
 The runs of the store are rows too (``RenderPassEncoder.draw_run_rows``, ``record_run_rows``): a row of five integers names the run's ``RunPlan`` by its
 place in the pass's table of plans, the list of shared groups it reads, its mapping offset, and the byte offset and number of its records in the frame's
 indirect buffer, and one call records the runs of a pass between draws of another kind, binding the shared groups again where the list changes. A

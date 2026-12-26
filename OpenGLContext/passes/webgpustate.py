@@ -12,12 +12,13 @@ The state is worked out with no device: :func:`pack_state` for one draw, :class:
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any, Optional
 
 import numpy as np
 
 __all__ = ['CARDS', 'CLIPS', 'MAX_PLANES', 'MIRRORS', 'READS_STATE', 'STATE_BYTES', 'STATE_FEATURES', 'StateTable', 'WAVES', 'ZONES', 'card_row', 'carries_lightmap', 'fog_depths_of',
-           'grid_light', 'pack_state', 'raised', 'shader_features', 'state_scope', 'wave_reach', 'wave_rows']
+           'grid_light', 'pack_grid_states', 'pack_state', 'raised', 'shader_features', 'state_scope', 'wave_reach', 'wave_rows']
 
 #: Planes that clip one draw, the GL pass's own limit (``clipscope.MAX_PLANES``).
 MAX_PLANES = 8
@@ -138,6 +139,17 @@ def pack_state(fog: Optional[tuple[int, float, tuple[float, float, float]]] = No
     return block.tobytes()
 
 
+def pack_grid_states(ambient: np.ndarray, directional: np.ndarray, direction: np.ndarray) -> list[bytes]:
+    """The states of draws that have a light grid's light and nothing else, one for each row of the ``(n, 3)`` arrays; each is what :func:`pack_state` makes."""
+    blocks = np.zeros((len(ambient), 5 + MAX_PLANES + 5, 4), dtype=np.float32)
+    blocks[:, 1, 3] = 1.0
+    blocks[:, 2, :3] = ambient
+    blocks[:, 3, :3] = directional
+    blocks[:, 4, :3] = direction
+    data = blocks.tobytes()
+    return [data[at:at + STATE_BYTES] for at in range(0, len(data), STATE_BYTES)]
+
+
 def state_scope(tail: bytes, index: int) -> bytes:
     """``tail``, the material half of an object block, with ``index`` as the draw's place in the table of states."""
     if not index:
@@ -146,10 +158,16 @@ def state_scope(tail: bytes, index: int) -> bytes:
 
 
 class StateTable:
-    """The states of a frame's draws, each distinct one once, with the empty state, ``size`` bytes of zeros, at index 0."""
+    """The states of a frame's draws, each distinct one once, with the empty state, ``size`` bytes of zeros, at index 0.
+
+    A row taken with :meth:`hold` keeps its index and what was written to it from frame to frame, and no draw's state is found in it.
+    """
 
     def __init__(self, size: int = STATE_BYTES) -> None:
         self._empty = bytes(size)
+        #: The rows kept from frame to frame, and the rows below the last of them that are not in use.
+        self._held: set[int] = set()
+        self._spare: list[int] = []
         self._index: dict[bytes, int] = {self._empty: 0}
         self._blocks: list[bytes] = [self._empty]
 
@@ -157,16 +175,49 @@ class StateTable:
         return len(self._blocks)
 
     def reset(self) -> None:
-        """Forget every state, as a frame begins."""
+        """Forget every state but the rows held, as a frame begins."""
         self._index = {self._empty: 0}
-        self._blocks = [self._empty]
+        if not self._held:
+            self._blocks, self._spare = [self._empty], []
+            return
+        held, blocks = self._held, self._blocks
+        self._blocks = [blocks[at] if at in held else self._empty for at in range(max(held) + 1)]
+        self._spare = [at for at in range(len(self._blocks) - 1, 0, -1) if at not in held]
+
+    def _row(self, block: bytes) -> int:
+        """The index of a row not in use, given ``block``."""
+        if self._spare:
+            index = self._spare.pop()
+            self._blocks[index] = block
+        else:
+            index = len(self._blocks)
+            self._blocks.append(block)
+        return index
+
+    def hold(self) -> int:
+        """The index of a row of zeros that stays until :meth:`drop` or :meth:`release`, for :meth:`write` to fill."""
+        index = self._row(self._empty)
+        self._held.add(index)
+        return index
+
+    def write(self, rows: Iterable[int], blocks: Iterable[bytes]) -> None:
+        """Give each of ``rows``, which :meth:`hold` answered, its block of ``blocks``."""
+        for index, block in zip(rows, blocks, strict=True):
+            self._blocks[index] = block
+
+    def drop(self, row: int) -> None:
+        """Let the held ``row`` go as the next frame begins: a draw of this frame may read it."""
+        self._held.discard(row)
+
+    def release(self) -> None:
+        """Let every held row go as the next frame begins."""
+        self._held.clear()
 
     def add(self, block: bytes) -> int:
         """The index of ``block``, which a draw carries; the state is added where the table has not got it."""
         found = self._index.get(block)
         if found is None:
-            found = self._index[block] = len(self._blocks)
-            self._blocks.append(block)
+            found = self._index[block] = self._row(block)
         return found
 
     def data(self) -> bytes:

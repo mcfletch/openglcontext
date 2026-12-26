@@ -82,6 +82,7 @@ from OpenGLContext.passes import webgpuquality
 from OpenGLContext.passes import _flat
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes import webgpufog
+from OpenGLContext.passes import webgpugridlight
 from OpenGLContext.passes import bloomkernel
 from OpenGLContext.scenegraph.movietexture import MovieTexture
 from OpenGLContext.scenegraph.skinstate import SKIN_STATE
@@ -2060,6 +2061,8 @@ class WebGPUPass:
         #: The states of the frame's draws (a LocalFog, ClipPlanes, a baked light, a fog depth for each vertex) and the buffer they are written to,
         #: and for the part being planned the LocalFogs, ClipPlanes and light grid that reach its draws, which are empty for a scene with none.
         self._states = webgpustate.StateTable()
+        #: The rows of that table that the shapes of the static store have under a light grid.
+        self._grid_lights = webgpugridlight.StoredGridLights(self._store, self._states)
         self._state_buffer: Optional[Buffer] = None
         #: The zones of the scene and the table of the layers that reach each draw, with its buffer.
         self._zones = webgpuzones.FrameZones()
@@ -5098,6 +5101,8 @@ class WebGPUPass:
         self._stored_slots = np.zeros(0, dtype=np.int64)
         holding = self.stores(device)
         self.order_changed()
+        if holding:
+            self.grid_changed()
         self._crowd_draws, self._crowd_casters, self._crowd_shapes, self._crowd_used = [], [], set(), 0
         drawn = self.crowds_from_columns(device, shapes, camera)
         bounded = self._crowd_rows.bounded if drawn else True
@@ -5222,8 +5227,9 @@ class WebGPUPass:
                         budget.unbuilt += 1
                         continue
                     assert static.mesh is not None and static.mesh.pooled is not None, 'storable() holds a pooled mesh'
+                    lit = self._grid_lights.grid is not None and not webgpustate.carries_lightmap(shape)
                     key = (static.mesh.pooled.page, self.run_resources(device, static), static.mapping, static.extras, static.cull,
-                           static.front_face, static.cutout, static.blended, static.glass)
+                           static.front_face, static.cutout, static.blended, static.glass, lit)
                     tail = None
                     if static.skin is not None:
                         base = self.joint_base(static.skin)
@@ -5238,6 +5244,10 @@ class WebGPUPass:
                         # had none of changes nothing a kept walk holds: the walk has it among the shapes it asks again.
                         self._changes.bump()
                     entry = self._store.hold(shape, static, matrix, key, path, tail=tail, posed=static.skin is not None, at=at)
+                    if lit:
+                        self._grid_lights.hold(entry, self.bounds_of(shape))
+                    else:
+                        self._grid_lights.leave(entry)
                     if static.skin is not None:
                         entry.pose_version = self.pose_stamp(static.skin)
                     known[held_as] = entry
@@ -5258,6 +5268,7 @@ class WebGPUPass:
         self._store.move(movers, places, self._frames)
         if holding:
             self.pose_stored()
+            self._grid_lights.light()
         if loading and shapes and not budget.deferred and not self._levels.warming:
             self._loading = False
             self.stop_reading_ahead()
@@ -5399,9 +5410,10 @@ class WebGPUPass:
 
     def stores(self, device: Device) -> bool:
         """Whether the view being prepared draws its static pooled shapes from the store: on a device that makes
-        multi-draws, a view in which none of them has a state of its own, and that no pick reads."""
+        multi-draws, a view in which none of them has a state of its own but the light of the grid the frame's other views have, and that no pick reads."""
         sources = self._sources
-        plain = sources is None or (not sources[0] and not sources[1] and sources[2] is None and not sources[3])
+        plain = sources is None or (not sources[0] and not sources[1] and not sources[3])
+        plain = plain and self._grid_lights.serves(None if sources is None else sources[2], self._frames)
         return (device.multi_draw and plain and not self._picking and self._wire is None
                 and not self._scopes and not self._environment_scope and self.instancing_enabled())
 
@@ -5448,6 +5460,18 @@ class WebGPUPass:
         self._frame_entries = None
         self._changes.bump()
 
+    def grid_changed(self) -> None:
+        """Light the static store by the view's light grid, and let its shapes go, to be asked for again, where there is a grid and there was none, or the other way."""
+        if not self._grid_lights.follow(None if self._sources is None else self._sources[2], self._frames):
+            return
+        for entry in list(self._store.entries()):
+            path = entry.path()
+            if path is not None:
+                self._store.drop(path[-1])
+        self._settled.clear()
+        self._frame_entries = None
+        self._changes.bump()
+
     def stored_through(self, runs: list[_Draw], blended: list[_Draw], camera: np.ndarray) -> list[_Draw]:
         """The blended ``runs`` of the store as draws to sort among ``blended``, the frame's other blended draws.
 
@@ -5485,7 +5509,7 @@ class WebGPUPass:
 
     def stored_draw(self, run: webgpustore.Run, turned: bool) -> _Draw:
         """The multi-draw of one run of the store."""
-        _page, resources, mapping, extras, cull, front_face, cutout, blended, glass = run.key
+        _page, resources, mapping, extras, cull, front_face, cutout, blended, glass, lit = run.key
         draw = _Draw(run.first.static.mesh, b'', resources, cull, webgpuscene.turned_front_face(front_face, turned), blended, 0.0,
                      kind='mesh', mapping=mapping, extras=extras)
         draw.instanced, draw.instances, draw.instance_blocks, draw.parts = True, len(run.parts), run.blocks, run.parts
@@ -5493,6 +5517,7 @@ class WebGPUPass:
         draw.tabled = resources.tabled
         draw.cutout = draw.discards = cutout
         draw.weighted, draw.glass = blended, glass
+        draw.features = webgpustate.READS_STATE if lit else 0
         draw.dynamic, draw.members = run.dynamic, run.members
         # The figures of a run of skinned meshes are posed from the palette, each from the first joint its record names.
         draw.skin = run.first.static.skin
