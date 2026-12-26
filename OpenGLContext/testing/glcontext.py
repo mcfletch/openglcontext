@@ -57,6 +57,7 @@ from OpenGLContext import backends, contextresources, renderoptions
 from OpenGLContext.render import api as render_api
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.windowsystem.glfwdestroy import destroy_window
 
 
 def _gl_backend() -> render_backend.GLFamilyBackend:
@@ -404,7 +405,7 @@ def _check_compatibility(glfw: Any, window: Any) -> None:
     thing to ask about, so ask.
     """
     if not _gl_backend().compatibility_context():
-        glfw.destroy_window(window)
+        destroy_window(glfw, window)
         raise GLUnavailable(
             'the driver gave a core-only context where compatibility was '
             'asked for; GL_LIGHTING is unavailable')
@@ -836,7 +837,7 @@ def _glfw_window(title: str, size: Sequence[int], profile: str,
         except Exception:               # pragma: no cover - needs a lost window
             pass
         _retire_current()
-        glfw.destroy_window(window)
+        destroy_window(glfw, window)
 
 
 def make_current(handle: Any) -> None:

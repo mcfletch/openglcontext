@@ -33,6 +33,7 @@ from OpenGLContext.events.glfwevents import (
 from OpenGLContext.events.mouseevents import WHEEL_DOWN, WHEEL_UP
 from OpenGLContext.windowsystem import pixelsize
 from OpenGLContext.windowsystem.base import SharedContext, WindowSystem, wantsVSync
+from OpenGLContext.windowsystem.glfwdestroy import destroy_window
 
 if TYPE_CHECKING:
     from OpenGLContext.contextdefinition import ContextDefinition
@@ -187,7 +188,7 @@ class GLFWSharedContext(SharedContext):
     def destroy(self) -> None:
         window, self.window = self.window, None
         if window:
-            glfw.destroy_window(window)
+            destroy_window(glfw, window)
 
 
 class GLFWWindowSystem(WindowSystem):
@@ -327,7 +328,7 @@ class GLFWWindowSystem(WindowSystem):
             glfw.destroy_cursor(cursor)
         self._cursors = None
         if window:
-            glfw.destroy_window(window)
+            destroy_window(glfw, window)
 
     def quit(self) -> bool:
         if self.window:

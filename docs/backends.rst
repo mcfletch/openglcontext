@@ -584,6 +584,12 @@ context it draws for, as ``self.context``, and provides:
        and calls ``loopIteration()`` from a timer.  ``run`` makes an
        application object first where the toolkit needs one.
 
+A program that opens GLFW windows of its own beside the engine's destroys them with
+``OpenGLContext.windowsystem.glfwdestroy.destroy_window(glfw, window)``, which is what the
+engine does with its own.  Under Wayland, GLFW 3.4 can crash in a later call when a message
+from the compositor arrives for a window already destroyed; the function hides the window
+and waits for those messages first.
+
 and optionally ``setFullscreen``, ``setPointerCapture``, ``setPointerShape``,
 ``applyVSync``, ``resize`` (for a surface of fixed size), ``emitKey``,
 ``sharedContext`` and ``quit`` (answering False for a view inside somebody else's application).

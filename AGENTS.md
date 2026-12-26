@@ -1090,6 +1090,8 @@ OpenGLContext/
 │   │                 # api='webgpu', the frame read back -- docs/backends.rst#webgpu-window-system
 │   ├── pixelsize.py  # A window asked for in pixels: the toolkit size whose framebuffer
 │   │                 # has them on a scaled display -- ContextDefinition.sizeInPixels
+│   ├── glfwdestroy.py  # destroy_window: a GLFW window destroyed once the messages
+│   │                 # sent to it have been delivered -- docs/backends.rst
 │   ├── webgpuwindow.py  # api='webgpu' in a GLFW window: those targets presented to a
 │   │                 # surface -- docs/renderapi.rst#webgpu-window
 │   └── webgpupresent.py # The surface format and present mode, the copy into a surface and
