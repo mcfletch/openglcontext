@@ -278,6 +278,7 @@ Limits:
   up). Their ambient light is the hemisphere light their programs light them with, so occlusion darkens it and nothing
   else. Transparent surfaces, particles and other draws with a program of their own are not occluded; they do occlude, since their depth is in the frame's depth.
 - Clearcoat, sheen, transmission and the light of lamps and the sun are not occluded.
+- Glass and blended surfaces are drawn over the corrected picture, so glass refracts the occluded light of what is behind it.
 - A window of several views is drawn without it.
 - The search sees what is on screen. On ``api='vulkan'``, :ref:`traced ambient occlusion <vulkan-ray-occlusion>`
   sees what is out of view as well.
@@ -313,6 +314,8 @@ G-buffer as ambient occlusion, and the colour of the frame before.
   none, a ray that finds nothing leaves the light the surface already had.
 - Under a clear coat one ray serves both layers, with the roughness and normal of each by the share it
   reflects, so a smooth coat over a rough base reflects as the coat does.
+- Glass and blended surfaces are drawn over the corrected picture: glass refracts the reflections of what is behind it, and has
+  the environment's reflection itself. A frame that draws neither is corrected at its end, which saves a copy of the picture.
 - ``ssrMaxRoughness`` (``OPENGLCONTEXT_SSR_MAX_ROUGHNESS``, default 0.6): surfaces rougher than this take no
   reflection, fading out over the last fifth. A planar reflector keeps its mirror.
 

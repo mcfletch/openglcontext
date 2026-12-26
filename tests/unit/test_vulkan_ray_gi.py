@@ -1043,3 +1043,38 @@ def test_a_reflection_in_an_open_pocket_takes_the_environment_where_no_probe_is_
         picture = linear(settled(context))
     floor = picture[28:60, 40:152].mean(axis=(0, 1))
     assert floor.min() > 0.08, floor
+
+
+def steel_over_steel(more=()):
+    """A polished steel floor seen from above and, out of view over it, a steel slab tilted so that what the floor shows of it is the sky beyond."""
+    steel = Appearance(material=PhysicalMaterial(baseColor=(0.95, 0.95, 0.95), metallic=1.0, roughness=0.04))
+    over = Transform(translation=(0.0, 1.6, 0.37), rotation=(1.0, 0.0, 0.0, 0.61),
+                     children=[Shape(geometry=Box(size=(3.0, 0.1, 1.2)), appearance=steel)])
+    return [
+        Viewpoint(position=(0.0, 1.5, 1.5), orientation=(1.0, 0.0, 0.0, math.radians(-70.0)), fieldOfView=0.2),
+        NavigationInfo(headlight=False),
+        Transform(translation=(0.0, -0.05, 0.0), children=[Shape(geometry=Box(size=(4.0, 0.1, 4.0)), appearance=steel)]),
+        over, *more,
+    ]
+
+
+def middle_of(children, **definition):
+    return float(linear(drawn(children, rayTracedReflections=True, ibl='flat', **definition))[64:128, 64:128].mean())
+
+
+def test_metal_mirrored_in_metal_shows_the_sky_it_reflects():
+    """Nothing stands between the slab and the sky, so it is as bright with the traced bounce light as without, where every hit takes the sky."""
+    plain, traced = middle_of(steel_over_steel(), rayTracedGI=False), middle_of(steel_over_steel())
+    assert plain > 0.1, plain
+    assert traced == pytest.approx(plain, rel=0.05), (plain, traced)
+
+
+def test_metal_mirrored_in_metal_shows_no_sky_in_a_closed_room():
+    """The slab reflects the far wall of the room, which the sky outside does not light."""
+    side, thick = 3.0, 0.2
+    across = 2 * side + 2 * thick
+    walls = [block((0.0, y, 0.0), (across, thick, across)) for y in (-side, side + thick)]
+    walls += [block((x, 0.0, 0.0), (thick, 2 * side + 2 * thick, across)) for x in (-side - thick / 2, side + thick / 2)]
+    walls += [block((0.0, 0.0, z), (across, 2 * side + 2 * thick, thick)) for z in (-side - thick / 2, side + thick / 2)]
+    outside, inside = middle_of(steel_over_steel()), middle_of(steel_over_steel(more=walls))
+    assert inside < 0.1 * outside, (outside, inside)

@@ -833,6 +833,9 @@ unless it is traced itself (:ref:`water-traced`). A mirror rougher than
   a wall of a room the sky does not reach is mirrored as dark as it is drawn. A hit outside the cache's window, and every hit of the
   first frame, takes the environment light. Without the traced bounce light a hit takes the environment light as though nothing
   covered it.
+* A hit lit by the cache mirrors as well: where it reflects more than a tenth of the light, one ray along its mirror direction says
+  whether the sky is there, and it mirrors the sky or, where something is in the way, the light the cache holds about it. Metal
+  seen in metal, as inside a hubcap, therefore shows the sky two mirrors away. A hit does not show the shape of what it mirrors.
 * A sampled direction that points below the surface is mirrored above it, so
   every pixel that traces sends a ray.
 * A ray that leaves the scene brings the sky in the direction it went, held to
@@ -844,6 +847,36 @@ unless it is traced itself (:ref:`water-traced`). A mirror rougher than
   sampled with is the base's and the coat's by the share each reflects. A mirror coat over a rough base is traced as the mirror it is,
   so a ray that meets a surface and a ray that leaves the scene give the surface the same reflectance, and ``ssrMaxRoughness`` limits
   the lobe and not the base alone.
+
+.. _vulkan-ray-glass:
+
+Glass
+~~~~~
+
+With ``rayTracedShadows`` on as well, light is followed through glass (a material with ``transmission``, drawn with ``transmission`` ``full``).
+The ray bends into the glass at the pixel, and at each surface of glass it meets after that it bends out, bends in or is turned back inside, by the
+index of refraction of that surface's material. A solid ball turns what is behind it round, and the four surfaces of a hollow vessel (a teapot, a
+bottle) each show. Where the ray ends, at an opaque surface or in the sky, the light is that of the picture behind the glass there, blurred by the
+roughness and by how much of the picture the glass draws together into one pixel.
+
+* Glass whose material has no ``thickness`` is thin-walled, as glTF defines it: a car's windows, a shell modelled as one sheet. It is
+  drawn as in :ref:`webgpu-transmission`, and a followed ray that meets it goes straight on, less what its two sides reflect. Give a solid or a vessel with
+  walls a ``thickness`` above 0 for its light to bend; how much above does not matter here.
+* Each surface takes from the light what it reflects, and the stretches inside the glass what the volume absorbs (``attenuationColor`` over
+  ``attenuationDistance``, along the distance the ray goes).
+* Each surface adds the light it mirrors: the opaque surface there, or the environment.
+* The ray is followed through 8 surfaces after the first. The opaque surface behind them is shown as though the rest were not there.
+* A surface the picture does not show has no colour to read. Seen through the glass it takes the colour of the picture straight behind
+  the glass where something hides the surface or it is behind the camera, and at the picture's edge where it is outside. Mirrored inside the
+  glass it takes its base colour, lit as the picture is on average, and adds what it gives off.
+* ``dispersion`` is not applied to followed light, and the glass behind the first is taken as smooth and of its material's base values, without its maps.
+* A sheet with one side, and glass the ray scene does not hold (a skinned or blended shape), is drawn as in :ref:`webgpu-transmission`,
+  as all glass is without the traced shadows.
+
+Glass casts the shadow of a solid shape unless the ``Shape``'s ``castShadow`` is off, and no reflection shows it. The code is ``shaders/slang/_lit_glass.slang``.
+
+Rays shared among frames
+~~~~~~~~~~~~~~~~~~~~~~~~
 
 ``rayTracedReflectionShare`` 2 (``OPENGLCONTEXT_RAY_REFLECTION_SHARE=2``) traces half the pixels of the half-size target a frame, in a
 checkerboard that swaps each frame: the traced pixels of a row are drawn side by side into a target half as wide, so that every lane of a wave

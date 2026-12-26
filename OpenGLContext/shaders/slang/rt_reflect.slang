@@ -159,6 +159,9 @@ float4 trace_at(float2 clip) {
         // A hit no probe is in sight of takes the environment where it has room about it, as inside a hubcap, and none where it has not, as
         // under a sofa.
         if (held.a < 0.0 && !has_room(position, hit.normal)) context.ambient_share = 0.0;
+        // A hit in stored light mirrors the sky where it can see it and that light where it cannot, as metal within a hubcap does.
+        context.sights = context.ambient_share < 1.0;
+        if (held.a > 0.5) context.surroundings = held.rgb;
         float3 diffuse;
         radiance = shade_hit(hit, position, ray.Direction, width, context, diffuse);
         if (held.a > 0.5) radiance += diffuse * held.rgb;

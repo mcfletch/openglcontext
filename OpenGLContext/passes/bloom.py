@@ -223,6 +223,8 @@ class BloomPass(object):
         self._scene_pass: Optional[RenderPass] = None
         self._chain: Optional[_Chain] = None
         self._targets: Optional[_Targets] = None
+        #: The picture last copied over the scene's colour (:meth:`replace_scene`) and the target it is copied from.
+        self._replacing: Optional[tuple[TextureObject, RenderTarget]] = None
         #: Every draw of the chain takes a record of its own.
         self._block = uniforms.BlockState(blocks.BLOOM, records=RING_RECORDS)
 
@@ -334,6 +336,15 @@ class BloomPass(object):
             clears += GBufferTextures.clears()
         self._scene_pass = held.scene.begin(clears, DepthOps(), viewport=(0, 0, *held.scene_size))
         return True
+
+    def replace_scene(self, picture: TextureObject) -> None:
+        """Copy ``picture``, which is of the scene's size and format, over the scene's colour; its depth and G-buffer stay as they are."""
+        held = self._targets
+        assert held is not None, 'begin() makes the targets'
+        if self._replacing is None or self._replacing[0] is not picture:
+            self._release_replacing()
+            self._replacing = (picture, targets.create_target([TextureTarget(picture)], None, 'corrected scene'))
+        self._replacing[1].copy_color(held.scene_tex, 0, 0, *held.scene_size)
 
     def composite(self, rects: Optional[Sequence[Rect]] = None,
                   clear: bool = False,
@@ -462,6 +473,15 @@ class BloomPass(object):
         except Exception:
             log.debug('deleting the bloom vertex array failed', exc_info=True)
 
+    def _release_replacing(self) -> None:
+        """Give back the target :meth:`replace_scene` copies from; its picture belongs to the pass that made it."""
+        held, self._replacing = self._replacing, None
+        if held is not None:
+            try:
+                held[1].delete()
+            except Exception:
+                log.debug('deleting the corrected scene target failed', exc_info=True)
+
     def _release_targets(self) -> None:
         """Give the size-dependent objects back, whatever the driver says.
 
@@ -469,6 +489,7 @@ class BloomPass(object):
         holding names it has already half-freed, which is worse.
         """
         self.abandon()
+        self._release_replacing()
         held, self._targets = self._targets, None
         if held is None:
             return
