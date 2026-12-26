@@ -243,7 +243,7 @@ def test_the_light_of_frames_drawn_before_the_ray_scene_is_built_is_not_kept(sli
     assert early < 1.5 * pictures[-1] + 0.01, (built, early, pictures[-1])
 
 
-def test_a_view_that_stays_as_it_is_settles():
+def test_a_view_that_stays_as_it_is_settles(built_at_once):
     with opened(shaft_scene(), rayTracedShadows=True) as context:
         settled(context, 20)
         first = settled(context, 1)

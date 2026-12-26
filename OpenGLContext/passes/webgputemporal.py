@@ -113,7 +113,7 @@ def resolve_settings(frame: temporalaa.FramePlan, current: np.ndarray, previous:
         assert previous is not None
         reproject = webgpuscene.inverse_of(current) @ previous
     speed = camera_motion_pixels(reproject, (width, height)) if usable else 0.0
-    weight = 1.0 / min(max(frame.index, 0) + 1, max(1, history_length))
+    weight = 1.0 / min(max(frame.accumulated, 0) + 1, max(1, history_length))
     sigma = kernel_sigma(inside_width / width)
     return ResolveSettings(
         reproject=reproject,
@@ -322,6 +322,11 @@ class WebGPUTemporal:
         self._no_timer = False
         self._readings = 0
         self._timing: Optional[float] = None
+
+    def restart(self, keep_history: bool) -> None:
+        """Begin the jitter cycle again at the next frame, and the history too unless ``keep_history``
+        (:meth:`~OpenGLContext.passes.temporalaa.TemporalPlan.restart`)."""
+        self.driver.plan.restart(keep_history)
 
     def next_frame(self) -> None:
         """Start a frame: until :meth:`begin` plans it, it is one that is not resolved."""

@@ -1736,11 +1736,12 @@ The pictures of a shape's maps are read, named and uploaded in the frame that ma
 them ready (``passes/webgpuprepare.py``).  A picture's name is a hash of its texels, which is made in eight parts on threads for a picture of
 4 MiB or more: a 4096 by 4096 picture of four channels takes 7 ms to name where one hash takes 48.
 
-A captured run (a settle capture, or ``OPENGLCONTEXT_AUTO_EXIT_FRAMES``) spreads nothing: each frame
-makes every shape it is asked to draw, so the frame read back is the one desktop GL draws after as
-many frames.
+A captured run (a settle capture, or ``OPENGLCONTEXT_AUTO_EXIT_FRAMES``) and a recording spread nothing: each frame
+makes every shape it is asked to draw and every ray structure it meets, so the frame read back is the one desktop GL draws after as
+many frames, on a fast machine and on a slow one.
 
-``Context.shapesPreparing()`` is the number of shapes still to be made, and a bounded run asks for
+``Context.shapesPreparing()`` is the number of shapes, levels of detail and ray structures still to be made, meshes the ray scene has not
+taken in among them, and a bounded run asks for
 frames until it is 0 (``Context.wantsMoreFrames()``; a settled capture waits for it).  A program
 that draws a fixed number of frames and reads the last has the shapes made by then: sixteen or a few more after one frame.  ``OpenGLContext.testing.scenes.settled_image`` draws until the
 count is 0 and returns that frame; ``tests/unit/test_webgpu_many_meshes.py`` draws a hundred
@@ -1756,6 +1757,16 @@ In the loading phase, worker threads (``webgpuprepare.Ahead``, up to four) decod
 asking the shapes what they read.  A frame builds a shape when its pictures and triangles are ready: it waits for the first shape it makes,
 and for the others only while its slice lasts.  Smaller meshes and pictures are read by the frame, which takes it no longer than handing
 them over would.
+
+With the ray options on, a frame of a loading view can show a shape that its rays do not meet yet: the ray structures are built a few
+milliseconds at a time.  Such a shape casts no traced shadow and is missing from reflections and bounced light until it is built.  The frame
+after the first traced frame with the whole scene starts the histories again (temporal anti-aliasing, reflections, bounce light, occlusion,
+fog, water and the noise sequence of the traced passes), so the picture does not keep light gathered while the scene was incomplete, and a
+view settles to the same picture whatever order its shapes and structures arrived in (``passes/firstload.py``).  A window keeps the
+history of temporal anti-aliasing, so that no frame is shown without it, and the earlier light fades from it over the frames that follow;
+a context with no window, and a frame that is read back, drop it with the others.  Shapes that stream in later
+restart nothing: their light enters the histories at the rate of each filter, and the traced reflections of a still view take some hundreds
+of frames to lose the earlier light.
 
 Switching an option on or off draws one frame that builds what the new state needs: the pipelines of rasterised shadows when traced
 shadows go off, the ray scene's structures when traced reflections come on, the bounds of every caster.  That frame takes 50 to 160 ms.

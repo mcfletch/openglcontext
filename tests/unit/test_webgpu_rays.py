@@ -1004,22 +1004,24 @@ class _Context:
         self.redraws = getattr(self, 'redraws', 0) + 1
 
 
-def _frame_ends(unbuilt, pending):
-    """What a context is told as a frame ends with ``unbuilt`` shapes left over and ``pending`` structures of the ray scene (None: no ray scene) not made."""
+def _frame_ends(unbuilt, pending, waiting=0):
+    """What a context is told as a frame ends with ``unbuilt`` shapes left over, ``pending`` structures of the ray scene (None: no ray scene) not made
+    and ``waiting`` meshes it has not taken in."""
+    from OpenGLContext.passes.firstload import FirstLoad
     from OpenGLContext.passes.webgpupass import WebGPUPass
-    rays = None if pending is None else SimpleNamespace(scene=SimpleNamespace(pending=pending))
-    stand_in = SimpleNamespace(_temporal=None, _occlusion=None, _reflections=None, _glass_reflections=None, _traced_bounce=None, _unbuilt=unbuilt, _levels=SimpleNamespace(warming=0), _scene_rays=rays, _probe_grid=None)
+    rays = None if pending is None else SimpleNamespace(scene=SimpleNamespace(pending=pending), waiting=waiting)
+    stand_in = SimpleNamespace(_temporal=None, _occlusion=None, _reflections=None, _glass_reflections=None, _traced_bounce=None, _unbuilt=unbuilt, _levels=SimpleNamespace(warming=0), _scene_rays=rays, _probe_grid=None, _first_load=FirstLoad())
     stand_in.unmade = MethodType(WebGPUPass.unmade, stand_in)
     context = _Context()
     WebGPUPass.ask_for_convergence(stand_in, context)
     return context
 
 
-@pytest.mark.parametrize('unbuilt, pending, preparing', [(0, 0, 0), (0, 12, 12), (3, 0, 3), (3, 12, 15), (0, None, 0)])
-def test_a_frame_whose_ray_scene_still_has_structures_to_build_is_still_preparing(unbuilt, pending, preparing):
-    context = _frame_ends(unbuilt, pending)
+@pytest.mark.parametrize('unbuilt, pending, waiting, preparing', [(0, 0, 0, 0), (0, 12, 0, 12), (3, 0, 0, 3), (3, 12, 0, 15), (0, None, 0, 0), (0, 0, 5, 5)])
+def test_a_frame_whose_ray_scene_still_has_structures_to_build_is_still_preparing(unbuilt, pending, waiting, preparing):
+    context = _frame_ends(unbuilt, pending, waiting)
     assert context.preparing == preparing
-    assert getattr(context, 'redraws', 0) == (1 if pending else 0), 'the frame that builds the rest is drawn'
+    assert getattr(context, 'redraws', 0) == (1 if pending or waiting else 0), 'the frame that builds the rest is drawn'
 
 
 def test_the_ray_scene_builds_in_longer_slices_while_the_pass_is_loading(rays):

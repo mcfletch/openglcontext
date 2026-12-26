@@ -332,6 +332,11 @@ class WebGPUFog:
         """The colour with the medium applied, as ``corrected``, for :mod:`~OpenGLContext.passes.webgpudebug`."""
         return {} if self._corrected is None else {'corrected': self._corrected}
 
+    def restart(self) -> None:
+        """Have the next frame take nothing from the frames before, as the first frame does."""
+        self._frames = self._ping = 0
+        self._kept = False
+
     def release(self) -> None:
         """Give back the grid and the output; the next call makes them again, with no frame before."""
         self._compose.release()

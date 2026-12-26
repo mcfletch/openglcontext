@@ -141,7 +141,7 @@ class TemporalResolve:
             assert self._previous is not None
             reproject = np.linalg.inv(current) @ self._previous
         speed = camera_motion_pixels(reproject, (width, height)) if usable else 0.0
-        weight = 1.0 / min(max(frame.index, 0) + 1, max(1, history_length))
+        weight = 1.0 / min(max(frame.accumulated, 0) + 1, max(1, history_length))
 
         inside_width, inside_height = frame.internal_size
         block = self._block
