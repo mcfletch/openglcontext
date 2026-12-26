@@ -60,7 +60,7 @@ def fragment_size(name: str) -> tuple[int, int]:
     return (int(across), int(down))
 
 
-def _read_back(context: Any) -> bool:
+def read_back(context: Any) -> bool:
     """Whether the frames of ``context`` are read back, so that their quality may not follow the machine's speed."""
     return bool(getattr(context, 'renderingForCapture', False) or getattr(context, 'recording', False))
 
@@ -133,7 +133,7 @@ class QualityPacer:
         """
         self._started = time.perf_counter()
         self._timing = False
-        wanted = renderoptions.option_flag(context, 'qualityLadder') and not _read_back(context)
+        wanted = renderoptions.option_flag(context, 'qualityLadder') and not read_back(context)
         if wanted and self._timer is None and not self._no_timer:
             self._timer = device.create_timer()
             if self._timer is None:

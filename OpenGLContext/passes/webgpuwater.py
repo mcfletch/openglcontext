@@ -427,6 +427,10 @@ class TracedWater:
         """Forget the frame before: the next frame that has water traces against none."""
         self.history.reset()
 
+    def restart(self) -> None:
+        """Have the next frame reflect nothing of the frames before, as the first frame does."""
+        self.history.reset()
+
     def release(self) -> None:
         """Give back what the pass holds."""
         self.history.release()

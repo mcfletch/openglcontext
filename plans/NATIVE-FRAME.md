@@ -147,6 +147,18 @@ The same on an RTX 3060 Ti (driver 580.196.07), two runs of each in turn:
 The GPU sets the interval there and the main thread is idle for half of it. On that card steps 10 to 14 shorten a frame and steps 2 to 5 do not,
 where on the Radeon 8060S it is the other way about.
 
+The ray-traced test picture on the 3060 Ti differed once between b06393da and 8a4f128c, by up to 52 of 255 at frame 4. Measured after:
+
+- With no loading budget, 40 frames of b06393da, 9c6b3f6c, 8a4f128c and d1b11304 are identical, and so is a repeat of the base.
+- With the normal budgets, 9 runs of 10 frames (base, head, lean, three each) are identical. The difference did not recur.
+- The base with one shape loaded a frame differs from the base with no limit by 108 of 255 at frame 0 and 15 at frame 39.
+
+The versions agree, and arrival order alone makes a difference of that size. Whether it made that one run's difference is not known.
+The causes of the picture staying wrong after loading: the traced reflections of a still view weigh a new frame at 1/32 and take their
+history unclamped (llvmpipe, anti-aliasing off: 40 of 255 at frame 32, 7 at frame 149, 1 at frame 299), and the noise of the traced passes counts from
+the first frame. Fixed: the histories and the noise start again after the first whole traced frame of a load (`passes/firstload.py`), and
+captures and recordings build ray structures with no time limit. `tests/unit/test_vulkan_ray_loading.py` holds both.
+
 ### 8. One draw route
 
 The store takes a column for each state that keeps a shape out of it today (`WebGPUPass.storable`): blended, glass, mirror, scatter, fog depths,

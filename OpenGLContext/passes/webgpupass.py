@@ -82,6 +82,7 @@ from OpenGLContext.passes import webgpuquality
 from OpenGLContext.passes import _flat
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes import webgpufog
+from OpenGLContext.passes import firstload
 from OpenGLContext.passes import bloomkernel
 from OpenGLContext.scenegraph.movietexture import MovieTexture
 from OpenGLContext.scenegraph.skinstate import SKIN_STATE
@@ -1952,6 +1953,9 @@ class WebGPUPass:
         #: and the threads that read ahead of it while it has.
         self._loading = True
         self._loading_pace = _LoadingPace()
+        #: Whether the histories of a traced view are to start again, and the frame number its noise is counted from.
+        self._first_load = firstload.FirstLoad()
+        self._sample_origin = 0
         #: The number of the last frame that made statics and what it may spend on them (:meth:`build_budget`).
         self._frame_budget: Optional[tuple[int, _BuildBudget]] = None
         #: The number of the last frame whose ray scene left meshes for a later one.
@@ -2258,7 +2262,7 @@ class WebGPUPass:
             seen = ((mesh, world, None) for mesh, world, _material in _reflected(main, self._states, stored=False))
         figures, posed = self.posed_rays(device, main, rays)
         refit = ((), ()) if posed is None else (posed.refitted, posed.rebuilt)
-        rays.loading(self._loading)
+        rays.loading(self._loading, unbounded=webgpuquality.read_back(self.context))
         rays.update(itertools.chain(single, batched), seen, fixed, self.moved_rays(main, materials, seen is not None, figures, posed, threshold), refit)
         if rays.scene.pending or rays.waiting:
             self._rays_behind = self._frames
@@ -2269,7 +2273,7 @@ class WebGPUPass:
             self._depth_lights = min(max(int(renderoptions.number(self.context, 'rayTracedMaskLights', renderoptions.env_number_once(
                 'OPENGLCONTEXT_RAY_MASK_LIGHTS', webgpurayshadows.MASK_LIGHTS))), 0), webgpurayshadows.MASKED_LIGHTS)
             self._select_share = self._quality.number(self.context, 'sampleLightsShare', 1)
-            self._rays.update(self._ray_mask, self._frames, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse', self._depth_lights,
+            self._rays.update(self._ray_mask, self._frames - self._sample_origin, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse', self._depth_lights,
                               shared=self._select_share > 1, nearest=self._quality.flag(self.context, 'sampleLightsNearest', False))
 
     def posed_rays(self, device: Device, main: '_Planned', rays: webgpurays.FrameRays
@@ -2364,7 +2368,7 @@ class WebGPUPass:
         assert self._zone_buffer is not None and self._light_store is not None
         return webgpurayreflections.TracedFrame(
             self.scene_rays(device), plan.frame_block, self._ray_mask, irradiance, prefilter, sampler, self._zone_buffer,
-            self._light_store.lights, self._frames, self._light_store.tiles, plan.view_lights.rows)
+            self._light_store.lights, self._frames - self._sample_origin, self._light_store.tiles, plan.view_lights.rows)
 
     def __call__(self, context: Any) -> bool:
         """Draw the context's frame; False where there was none to draw.
@@ -2395,6 +2399,8 @@ class WebGPUPass:
         self._traced_figures = self._traced and self.traced_figures(context)
         self._weathered = webgpuweather.enabled(context)
         self._ray_mask = 0
+        if self._first_load.take():
+            self.restart_histories()
         # Lights are merged where there are lamps and no traced shadows: with them a pixel shades a selection, whose cost does not follow the number.
         unmerged = self._traced or self.lamp_threshold(context) <= 0.0
         self._quality.begin(context, device, None if self._temporal is None else self._temporal.driver, loading=self.unmade() > 0,
@@ -2408,6 +2414,7 @@ class WebGPUPass:
         self.upload(device, planned)
         if self._traced or (planned.stack or [planned])[0].traces_surfaces:
             self.upload_rays(device, planned)
+            self.note_loading(planned)
         frame = FrameList(device.begin_frame())
         self._quality.start(frame)
         self.bin_lights(device, frame, planned)
@@ -2700,21 +2707,25 @@ class WebGPUPass:
 
     def unmade(self) -> int:
         """How many shapes, levels of detail and ray structures are still to be made."""
-        pending = 0 if self._scene_rays is None else self._scene_rays.scene.pending
+        rays = self._scene_rays
+        pending = 0 if rays is None else rays.scene.pending + rays.waiting
         return self._unbuilt + self._levels.warming + pending
 
     def rays_settling(self) -> bool:
         """Whether what the frame's rays meet is still being made: shapes the pass has not made, which the ray scene has not been given, or ray structures."""
         rays = self._scene_rays
-        return rays is not None and bool(self.unmade() or rays.waiting)
+        return rays is not None and bool(self.unmade())
 
     def ask_for_convergence(self, context: Any) -> None:
         """Tell the context how many more frames a still camera wants for the history to converge, and how many shapes and ray structures are still to be made; ask for the next frame if either is more than 0."""
-        pending = 0 if self._scene_rays is None else self._scene_rays.scene.pending
+        rays = self._scene_rays
+        pending = 0 if rays is None else rays.scene.pending + rays.waiting
         preparing = getattr(context, 'notePreparing', None)
         if preparing is not None:
             preparing(self.unmade())
         wanted = self._temporal.converging() if self._temporal is not None else 0
+        if self._first_load.due:
+            wanted = max(wanted, 1)
         if self._occlusion is not None:
             wanted = max(wanted, self._occlusion.converging)
         if self._reflections is not None:
@@ -5320,12 +5331,12 @@ class WebGPUPass:
     def build_budget(self, loading: bool) -> '_BuildBudget':
         """What a view of this frame may spend making statics, which its views share.
 
-        A captured run (``Context.renderingForCapture``) reads back the frame it counted to, so each of its frames makes every static it
+        A captured run (``Context.renderingForCapture``) or a recording reads back its frames, so each of them makes every static it
         is asked for, as desktop GL does.
         """
         if self._frame_budget is not None and self._frame_budget[0] == self._frames:
             return self._frame_budget[1].another_view()
-        if getattr(self.context, 'renderingForCapture', False):
+        if webgpuquality.read_back(self.context):
             budget = _BuildBudget(math.inf, sys.maxsize)
         elif loading:
             budget = _BuildBudget(self._loading_pace.seconds(time.perf_counter()), LOADING_FREE)
@@ -5333,6 +5344,30 @@ class WebGPUPass:
             budget = _budget_of_a_frame(self._frames, len(self._store), self._rays_behind == self._frames - 1)
         self._frame_budget = (self._frames, budget)
         return budget
+
+    def note_loading(self, planned: '_Planned') -> None:
+        """Tell :class:`~OpenGLContext.passes.firstload.FirstLoad` whether the traced frame ``planned`` had all of its scene."""
+        main = (planned.stack or [planned])[0]
+        if main.stored or main.draws_of_shapes or main.loose_casters:
+            self._first_load.drawn(not self._loading and not self.unmade())
+
+    def restart_histories(self) -> None:
+        """Drop what is accumulated from the frames before and count the noise of the traced passes from here, so that the frames
+        that follow are those of a view whose scene was whole from its first frame.
+
+        A frame shown in a window keeps the history of the temporal resolve, which fades over the frames that follow: a frame without it is
+        visibly coarse.  A frame that nothing shows, or that is read back, drops it too.
+        """
+        self.release_screen_space(keep_gbuffer=True)
+        for held in (self._fog, self._water):
+            if held is not None:
+                held.restart()
+        self._sampled_shadows = None
+        if self._temporal is not None:
+            shown = not (self.context.windowsystem.offscreen or webgpuquality.read_back(self.context))
+            self._temporal.restart(keep_history=shown)
+        self._screen_frames = 0
+        self._sample_origin = self._frames
 
     def read_ahead(self, shapes: list, seconds: float) -> None:
         """Have the pictures and triangles of a loading view's ``shapes`` made on worker threads
@@ -7615,7 +7650,7 @@ class WebGPUPass:
         if store.serial != serial:
             self._groups.clear()
         for plan, place in zip(stack, places, strict=True):
-            plan.frame_block = webgpuscene.with_light_info(plan.frame_block, *place, seed=self._frames, select_from=plan.view_lights.select_from)
+            plan.frame_block = webgpuscene.with_light_info(plan.frame_block, *place, seed=self._frames - self._sample_origin, select_from=plan.view_lights.select_from)
         first = stack[0]
         lit = first.view_lights
         shape = lit.on_device.area if lit.on_device is not None else None
