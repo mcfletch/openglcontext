@@ -1812,7 +1812,7 @@ blends with nothing, so the nearest shows in whatever order it is drawn. A gener
 A shape that a light grid lights (``LightGrid``, :doc:`pbr`) has a row of its own in the table of states, which stays from frame to frame, and is in runs of its own
 beside the lightmapped shapes, which read no grid (``passes/webgpugridlight.py``). The grid is read again for the shapes that came or moved, in one call,
 and for every shape where a field of the grid is set; an array written in place is not seen, so set the field. The views of a frame that draw from the store have one grid:
-a layer with another draws its shapes by themselves. A LocalFog, a ClipPlane or a zone that is in the scene has every static shape drawn by itself.
+a layer with another draws its shapes by themselves. A LocalFog, a ClipPlane or a zone that is in the scene has every static shape drawn by itself. A shape whose material, texture transform or picture is set in four frames close together (a scrolling texture, a pulsing colour) is drawn by itself until it has been left alone for 120 frames, and the frames in between ask nothing of the shapes the store holds.
 
 The runs of the store are rows too (``RenderPassEncoder.draw_run_rows``, ``record_run_rows``): a row of five integers names the run's ``RunPlan`` by its
 place in the pass's table of plans, the list of shared groups it reads, its mapping offset, and the byte offset and number of its records in the frame's

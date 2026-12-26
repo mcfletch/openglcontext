@@ -151,16 +151,24 @@ class Changes:
 
 
 class StaticHolder(cache.CacheHolder):
-    """The holder of a shape's static, which counts the shape's static being cleared."""
+    """The holder of a shape's static, which counts the static being cleared where the static store has held the shape as it.
+
+    A shape the store does not hold is asked again in every frame, so its static being made again changes nothing a kept walk has.
+    """
 
     def __init__(self, client: Any, data: Any, key: Any, changes: Changes, held: Any) -> None:
         super().__init__(client, data, key, held)
         self.changes = changes
 
+    def _count(self) -> None:
+        # A holder cleared already has no data, and was counted then.
+        if getattr(self.data, 'held', False):
+            self.changes.generation += 1
+
     def clear(self, signal: Any = None, sender: Any = None) -> None:
-        self.changes.generation += 1
+        self._count()
         super().clear(signal, sender)
 
     def __call__(self, signal: Any = None, sender: Any = None) -> Any:
-        self.changes.generation += 1
+        self._count()
         return super().__call__(signal, sender)

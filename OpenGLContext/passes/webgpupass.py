@@ -750,6 +750,12 @@ LOADING_FREE = 1
 #: A shape new to a store that holds some is held on every this-many frames, so that what is made of the whole set (the shape walk, the ray
 #: block, the shadow casters) is made again once for a tile's shapes and not for each one as its static is made.
 HOLD_EVERY = 8
+#: A shape whose static was made again :data:`RESTLESS_AFTER` times, each within :data:`RESTLESS_WITHIN` frames of the last, has a look that is being
+#: animated (a scrolling texture, a pulsing colour).  It is drawn by itself until its static has been left alone for :data:`RESTLESS_FRAMES` frames,
+#: since holding it anew makes the runs, the kept walks and what is made from them again each time.
+RESTLESS_AFTER = 4
+RESTLESS_WITHIN = 8
+RESTLESS_FRAMES = 120
 #: How many frames an ``InstancedShape`` and its placements stand still for before the static store holds them.
 PLACED_STILL = 30
 
@@ -1030,6 +1036,8 @@ class _Static:
     def __init__(self, device: Device, kind: str) -> None:
         self.device = device
         self.kind = kind
+        #: Whether the static store has held the shape as this: the walks kept from frame to frame then know its entry.
+        self.held = False
         self.token = next(_Static._TOKENS)
         #: The points of the shape's bounding volume as the shadow plan reads them (``webgpushadow.entry_arrays``): None until asked, False where it offers none.
         self.caster_points: Any = None
@@ -1825,6 +1833,8 @@ class WebGPUPass:
         self._meshes: 'weakref.WeakKeyDictionary[Any, _Mesh]' = weakref.WeakKeyDictionary()
         #: The static each shape was last made, which is drawn while the frame's budget defers the shape's rebuild after a field of it was set.
         self._last_statics: 'weakref.WeakKeyDictionary[Any, _Static]' = weakref.WeakKeyDictionary()
+        #: The frame each shape's static was last made again in, and how many times in a row it was within :data:`RESTLESS_WITHIN` frames.
+        self._remade: 'weakref.WeakKeyDictionary[Any, tuple[int, int]]' = weakref.WeakKeyDictionary()
         #: The draws, the shadow casters and the shapes of the crowds the last ``shape_draws`` drew from tables, and the instances they hold.
         self._made_crowds: Optional[tuple] = None
         self._crowd_draws: list[_Draw] = []
@@ -5231,7 +5241,12 @@ class WebGPUPass:
                     bounded = bounded and self.has_bounds(shape)
             elif static.kind != 'none' and not self.draws_nothing(shape):
                 placements = None
-                if held_here and self.storable(static) and (
+                if held_here and self.restless(shape):
+                    if entry is not None:
+                        # The kept walks of the other views hold the entry that is let go.
+                        self._store.drop(shape)
+                        self._changes.bump()
+                elif held_here and self.storable(static) and (
                         not hasattr(shape, 'instancePlacements') or (placements := self.still_placements(static, shape, matrix)) is not None):
                     if entry is None and holds_some and not loading and self._frames % HOLD_EVERY:
                         if static.skin is not None or static.through or placements is not None or (self._level_nodes and any(node in self._level_nodes for node in path)):
@@ -5260,6 +5275,7 @@ class WebGPUPass:
                         # An entry held anew changes what another view's kept walk made of it, which that count tells it.  A shape the store
                         # had none of changes nothing a kept walk holds: the walk has it among the shapes it asks again.
                         self._changes.bump()
+                    static.held = True
                     entry = self._store.hold(shape, static, matrix, key, path, tail=tail, posed=static.skin is not None, at=at, placements=placements)
                     if lit:
                         self._grid_lights.hold(entry, self.bounds_of(shape), bound.tabled)
@@ -6659,12 +6675,25 @@ class WebGPUPass:
         # The ray scene holds triangles where their arrays put them, and a skinned mesh's are where its pose puts them.
         made.posed_rays = made.rays and made.skin is not None
         made.rays = made.rays and made.skin is None
+        self.note_remade(shape)
         self._last_statics[shape] = made
         holder = webgpuwatch.StaticHolder(shape, made, _STATIC_KEY, self._changes, cache)
         shapestate.watch(holder, shape)
         if budget is not None:
             budget.spend(time.perf_counter() - began, last is not None)
         return made
+
+    def note_remade(self, shape: Any) -> None:
+        """Count the static of ``shape`` being made again, where it had one; not while a world loads, whose pictures arrive one after another."""
+        if self._loading or shape not in self._last_statics:
+            return
+        frame, times = self._remade.get(shape, (self._frames, 0))
+        self._remade[shape] = (self._frames, times + 1 if self._frames - frame <= RESTLESS_WITHIN else 1)
+
+    def restless(self, shape: Any) -> bool:
+        """Whether the look of ``shape`` is being animated (:data:`RESTLESS_AFTER`), so that it is drawn by itself."""
+        found = self._remade.get(shape)
+        return found is not None and found[1] >= RESTLESS_AFTER and self._frames - found[0] < RESTLESS_FRAMES
 
     def volume_of(self, shape: Any) -> Any:
         """``shape``'s bounding volume where it has one with points, else None."""
