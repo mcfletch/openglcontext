@@ -159,6 +159,11 @@ history unclamped (llvmpipe, anti-aliasing off: 40 of 255 at frame 32, 7 at fram
 the first frame. Fixed: the histories and the noise start again after the first whole traced frame of a load (`passes/firstload.py`), and
 captures and recordings build ray structures with no time limit. `tests/unit/test_vulkan_ray_loading.py` holds both.
 
+Also measured on the Radeon 8060S (showcase hero, 640x360, 40 frames of a bounded run): a few runs in 30 draw some windows of the distant
+skyline otherwise, by up to 104 of 255 on 25 to 130 pixels from frame 2 on. b06393da does it, the frame list's base does it, and it happens
+with the ray options off. Its cause is not known. With the same budgets, the showcase, bridge and garden frames are identical between the
+native core and `OPENGLCONTEXT_NATIVE=off`.
+
 ### 8. One draw route
 
 The store takes a column for each state that keeps a shape out of it today (`WebGPUPass.storable`): blended, glass, mirror, scatter, fog depths,
@@ -240,6 +245,24 @@ The design was to gather the moved placements and make the instance rows in nati
 Measured, not built. On the hero path (Radeon 8060S, 2026-12-25) the step takes 2.2 ms of the main thread, median 1.5, spread over about 50 Python
 functions with none above a few tenths. In the bridge scene it takes 3.9 ms of 26.9. A thread that runs this Python takes the interpreter lock from
 the main thread and saves nothing. The parts that are arithmetic over arrays, and so could be native, come to about 1 ms.
+
+Measured again on 2026-12-26 (the same machine, render scale 0.5, ray options on, one run each, ms of the main thread a frame as mean and median).
+The main core's clock falls while the GPU is loaded at 4K, since they share a power budget:
+
+| Scene, window | Core MHz | Frame interval | `upload_rays` | of which `FrameRays.update` |
+|---|---|---|---|---|
+| hero, 1280x720 | 5050 | 6.3 | 0.47, 0.37 | 0.29, 0.22 |
+| hero, 3840x2160 | 1474 | 21.5 | 1.60, 1.36 | 1.00, 0.82 |
+| underpass, 1280x720 | 5084 | 8.3 | 0.65, 0.44 | 0.43, 0.27 |
+| underpass, 3840x2160 | 1478 | 22.6 | 2.56, 1.52 | 1.79, 0.93 |
+| garden, 1280x720 | 3577 | 11.0 | 0.40, 0.39 | 0.20, 0.20 |
+| garden, 3840x2160 | 1485 | 33.0 | 1.20, 1.25 | 0.56, 0.55 |
+
+The 2.2 ms above is this step at the low clock. Split at 1280x720, hero and underpass, mean ms a frame: posing the figures 0.10 and 0.12,
+`RayScene.set` 0.09 and 0.10 (0.03 of it the top level build), writing records 0.05 and 0.08, refit 0.04 and 0.04, moving columns 0.04
+and 0.06, gathering 0.02 and 0.02. Posing, refit and the build record Vulkan commands. What a native store of placements could take over is
+under 0.3 ms mean at 5 GHz and about 1 ms at 1.5 GHz; the part that runs in every frame (the rows of `set`) is 0.06. The frames that
+make the moving columns again take 0.6 to 0.8 ms in that call. Not built.
 
 - What would make it worth building: native code that keeps the placements themselves (which shapes the rays meet, their structures and records), so
   that Python names only what changed. That is a second static store, for the rays.
