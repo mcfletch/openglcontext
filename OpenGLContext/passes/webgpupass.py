@@ -6470,6 +6470,9 @@ class WebGPUPass:
             groups.append(instancing.InstanceGroup(record[5].group_key, record[5].mesh, None, [record]))
         capacity = max(1, device.storage_limit // webgpuscene.OBJECT_BYTES)
         made: list[_Draw] = []
+        placed = [record[5] for group in groups for record in group.members if record[5].placements is not None]
+        blocks = dict(zip(placed, webgpuscene.placed_block_runs(
+            [d.model_view for d in placed], [d.placements for d in placed], [d.tail for d in placed]), strict=True))
         for group in groups:
             members = [record[5] for record in group.members]
             count = len(group)
@@ -6477,7 +6480,7 @@ class WebGPUPass:
                 singles.extend(members)
                 continue
             used += count
-            made.append(self.instanced_draw(members, count))
+            made.append(self.instanced_draw(members, count, blocks))
             for member in members:
                 member.grouped = True
             self.stats.instanceGroups += 1
@@ -6526,8 +6529,11 @@ class WebGPUPass:
         draw.parts = parts
         return draw
 
-    def instanced_draw(self, members: list[_Draw], count: int) -> _Draw:
-        """One draw of ``members``, ``count`` instances counting each placement, in place of a draw each."""
+    def instanced_draw(self, members: list[_Draw], count: int, blocks: dict[_Draw, bytes]) -> _Draw:
+        """One draw of ``members``, ``count`` instances counting each placement, in place of a draw each.
+
+        ``blocks`` holds the object blocks of each member that stands for placements.
+        """
         head = members[0]
         draw = _Draw(head.mesh, b'', head.resources, head.cull, head.front_face, False, head.depth,
                      kind='mesh', mapping=head.mapping, extras=head.extras)
@@ -6540,9 +6546,7 @@ class WebGPUPass:
         draw.features = functools.reduce(operator.or_, (member.features for member in members), 0)
         draw.discards = any(member.discards for member in members)
         draw.instance_blocks = b''.join(
-            member.block if member.placements is None
-            else webgpuscene.placed_blocks(member.model_view, member.placements, member.tail)
-            for member in members)
+            member.block if member.placements is None else blocks[member] for member in members)
         if all(member.motion_token is not None and member.world is not None for member in members):
             draw.movers = webgpumotion.Movers(
                 [member.motion_token for member in members], np.asarray([member.world for member in members], dtype=np.float64),

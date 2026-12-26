@@ -666,6 +666,20 @@ class TestInstanceRecords:
         assert keys[0] == keys[1] != keys[2]
         assert keys[0][0] == 'arrays'
 
+    def test_the_blocks_of_many_shapes_are_made_in_one_piece_of_arithmetic(self, monkeypatch):
+        rng = np.random.default_rng(5)
+        views = [rng.uniform(-2, 2, (4, 4)) for _ in range(4)]
+        placements = [rng.uniform(-2, 2, (count, 4, 4)) for count in (3, 1, 0, 6)]
+        tails = [bytes([number]) * (scene.OBJECT_BYTES - 128) for number in range(4)]
+        apart = [scene.placed_blocks(*one) for one in zip(views, placements, tails, strict=True)]
+        made = []
+        heads = scene.object_head_rows
+        monkeypatch.setattr(scene, 'object_head_rows', lambda stack: made.append(len(stack)) or heads(stack))
+        assert scene.placed_block_runs(views, placements, tails) == apart
+        assert made == [10]
+        assert [len(one) for one in apart] == [count * scene.OBJECT_BYTES for count in (3, 1, 0, 6)]
+        assert scene.placed_block_runs([], [], []) == []
+
     def test_a_placement_is_applied_before_the_shapes_own_matrix(self):
         shift = np.eye(4)
         shift[3, :3] = (1.0, 0.0, 0.0)
