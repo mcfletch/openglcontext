@@ -3,8 +3,9 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import shadowmath, webgpuscene, webgpushadow
+from tests.unit.requirednative import native_core
 
-pytest.importorskip('opengl_render_core')
+native_core()
 
 
 @pytest.fixture

@@ -5,8 +5,9 @@ import pytest
 from OpenGLContext.passes import webgpulights as lights
 from OpenGLContext.passes import webgpuscene as scene
 from tests.unit.test_webgpu_lights import AREA, lamp, perspective
+from tests.unit.requirednative import native_core
 
-core = pytest.importorskip('opengl_render_core')
+core = native_core()
 if not hasattr(core, 'tile_lists'):
     pytest.skip('the installed opengl_render_core has no tile_lists', allow_module_level=True)
 

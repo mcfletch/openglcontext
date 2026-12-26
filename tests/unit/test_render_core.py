@@ -3,8 +3,9 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import webgpustore
+from tests.unit.requirednative import native_core
 
-core = pytest.importorskip('opengl_render_core')
+core = native_core()
 pytestmark = pytest.mark.skipif(webgpustore.NATIVE is None, reason='OPENGLCONTEXT_NATIVE is off')
 
 

@@ -8,6 +8,7 @@ from OpenGLContext.passes import levelchoice
 from OpenGLContext.passes.levelchoice import LevelChoice
 from OpenGLContext.scenegraph import lod
 from OpenGLContext.scenegraph.transform import Transform
+from tests.unit.requirednative import native_core
 
 
 class Path(list):
@@ -319,7 +320,7 @@ class TestNativeLevels:
 
     @pytest.mark.parametrize('orthographic', [False, True])
     def test_the_native_levels_are_the_numpy_levels(self, monkeypatch, orthographic):
-        native = pytest.importorskip('opengl_render_core')
+        native = native_core()
         random = np.random.default_rng(11)
         columns, worlds = self.columns(random)
         # a node at the viewer's own place and one that is nowhere
@@ -336,7 +337,7 @@ class TestNativeLevels:
             assert columns.levels_seen(worlds, viewer, current, shown).tolist() == expected.tolist(), step
 
     def test_the_native_core_chooses_where_it_is_there(self, monkeypatch):
-        native = pytest.importorskip('opengl_render_core')
+        native = native_core()
         asked = []
 
         class Native:

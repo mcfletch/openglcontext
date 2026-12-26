@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from tests.unit.guide_examples import load
+from tests.unit.requirednative import native_core
 
 SIZE = 64
 
@@ -26,7 +27,7 @@ def need_ray_queries() -> None:
 @pytest.fixture(scope='module')
 def passes() -> list[Any]:
     """The pass log of the last frame of the small scene, drawn once for the module."""
-    pytest.importorskip('opengl_render_core', reason='the page lists the frame as the native recorder makes it (native/render_core)')
+    native_core()
     need_ray_queries()
     records = load('performance_passes').frame_passes(SIZE, software=True)
     if records is None:

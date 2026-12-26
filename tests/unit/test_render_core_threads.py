@@ -10,9 +10,10 @@ import subprocess
 import sys
 
 import pytest
+from tests.unit.requirednative import native_core
 
 pytest.importorskip('OpenGL.vk')
-pytest.importorskip('opengl_render_core')
+native_core()
 
 from OpenGLContext.backends.vulkan.device import NATIVE  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip

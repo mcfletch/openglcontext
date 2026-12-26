@@ -4,6 +4,7 @@ import pytest
 
 from OpenGLContext.passes import webgpuemitters as emitters
 from OpenGLContext.passes import webgpulights as lights
+from tests.unit.requirednative import native_core
 
 IDENTITY = np.eye(4)[None]
 GLOW = np.array([[4.0, 2.0, 1.0]])
@@ -193,7 +194,7 @@ def scattered_shapes(seed, count):
 class TestNativeEmitters:
     @pytest.mark.parametrize('seed, count', [(1, 1), (2, 9), (3, 300)])
     def test_the_native_lights_are_the_numpy_lights(self, monkeypatch, seed, count):
-        native = pytest.importorskip('opengl_render_core')
+        native = native_core()
         shapes = scattered_shapes(seed, count)
         monkeypatch.setattr(emitters, 'NATIVE', None)
         expected = emitters.emitters_of(*shapes, threshold=1.0)
@@ -207,7 +208,7 @@ class TestNativeEmitters:
             assert np.allclose(getattr(made, name), getattr(expected, name), rtol=1e-12, atol=1e-12), name
 
     def test_the_native_core_places_the_lights_where_it_is_there(self, monkeypatch):
-        native = pytest.importorskip('opengl_render_core')
+        native = native_core()
         asked = []
 
         class Native:
@@ -406,7 +407,7 @@ class TestPanelsAndBodies:
 class TestNativeSurfaces:
     @pytest.mark.parametrize('seed, count', [(4, 1), (5, 9), (6, 300)])
     def test_the_native_lights_of_meshes_are_the_numpy_lights(self, monkeypatch, seed, count):
-        native = pytest.importorskip('opengl_render_core')
+        native = native_core()
         shapes = scattered_shapes(seed, count)
         rng = np.random.default_rng(seed)
         facing = rng.normal(size=(count, 3)) * rng.choice([0.0, 0.3, 1.0], (count, 1))

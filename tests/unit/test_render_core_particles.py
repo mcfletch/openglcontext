@@ -3,8 +3,9 @@ import numpy as np
 import pytest
 
 from OpenGLContext.scenegraph import particlesim
+from tests.unit.requirednative import native_core
 
-pytest.importorskip('opengl_render_core')
+native_core()
 
 _ARRAYS = ('position', 'velocity', 'age', 'lifetime', 'size', 'scale', 'rotation', 'spin', 'random')
 

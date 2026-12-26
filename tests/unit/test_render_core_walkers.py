@@ -5,8 +5,9 @@ import numpy as np
 import pytest
 
 from OpenGLContext.character import routes
+from tests.unit.requirednative import native_core
 
-core = pytest.importorskip('opengl_render_core')
+core = native_core()
 if not hasattr(core, 'walkers_step'):
     pytest.skip('the installed opengl_render_core has no walkers_step', allow_module_level=True)
 if routes.NATIVE is None:
