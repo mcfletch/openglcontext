@@ -245,6 +245,8 @@ class DebugOverlay(HUDLayer):
     """
 
     PROTO = 'DebugOverlay'
+    #: How often the providers are asked for their rows, in seconds of the session's clock: a digit that changes faster cannot be read.
+    REFRESH_SECONDS = 0.1
     margin = field.newField('margin', 'SFFloat', 1, 12.0)
 
     def __init__(self, **named: Any) -> None:
@@ -254,6 +256,8 @@ class DebugOverlay(HUDLayer):
         #: Title to (order, provider), in registration order within an order.
         self._providers: dict[str, tuple[int, Provider]] = {}
         self._sequence = 0
+        #: When the providers were last asked, or None where the next frame is to ask them.
+        self._asked: Optional[float] = None
 
     # -- the registry -----------------------------------------------------
     def register(self, title: str, provider: Provider,
@@ -266,11 +270,13 @@ class DebugOverlay(HUDLayer):
         """
         self._sequence += 1
         self._providers[title] = (order * 1000 + self._sequence, provider)
+        self._asked = None
         return provider
 
     def unregister(self, title: str) -> None:
         """Take a section away -- a subsystem that has been shut down."""
         self._providers.pop(title, None)
+        self._asked = None
 
     def sections(self) -> list[DebugSection]:
         """Ask every provider, in order, for the rows it has right now.
@@ -305,8 +311,10 @@ class DebugOverlay(HUDLayer):
         self.panel.sections = self.sections()
 
     def tick(self, now: Optional[float] = None) -> None:
-        """Refresh from the providers; the numbers are this frame's, not last's."""
-        self.refresh()
+        """Refresh from the providers where :attr:`REFRESH_SECONDS` have passed, or the sections or the overlay's visibility have changed."""
+        if now is None or self._asked is None or not 0.0 <= now - self._asked < self.REFRESH_SECONDS:
+            self._asked = now
+            self.refresh()
         super(DebugOverlay, self).tick(now)
 
     # -- visibility -------------------------------------------------------
@@ -326,6 +334,7 @@ class DebugOverlay(HUDLayer):
     def toggle(self) -> bool:
         """Show it if it is hidden, hide it if it is up; True if now shown."""
         self.visible = not self.visible
+        self._asked = None
         return bool(self.visible)
 
 

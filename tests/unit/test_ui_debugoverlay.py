@@ -193,6 +193,40 @@ class TestLayout:
         overlay.tick(2.0)
         assert overlay.panel.sections[0].rows == [('fps', '60')]
 
+    def test_the_providers_are_asked_ten_times_a_second_however_many_frames_there_are(self, overlay):
+        asked = []
+        overlay.register('Frame', lambda: asked.append(1) or [('fps', len(asked))])
+        for frame in range(121):
+            overlay.tick(5.0 + frame / 120.0)
+        assert 10 <= len(asked) <= 12
+        assert overlay.panel.sections[0].rows == [('fps', str(len(asked)))]
+
+    def test_a_section_registered_is_shown_by_the_next_frame(self, overlay):
+        overlay.register('Frame', lambda: [('fps', 60)])
+        overlay.tick(1.0)
+        overlay.register('Map', lambda: [('name', 'q3dm1')])
+        overlay.tick(1.001)
+        assert [section.title for section in overlay.panel.sections] == ['Frame', 'Map']
+        overlay.unregister('Frame')
+        overlay.tick(1.002)
+        assert [section.title for section in overlay.panel.sections] == ['Map']
+
+    def test_an_overlay_brought_up_again_shows_what_is_so_now(self, overlay):
+        readings = iter([[('fps', 30)], [('fps', 60)]])
+        overlay.register('Frame', lambda: next(readings))
+        overlay.tick(1.0)
+        overlay.toggle()
+        overlay.toggle()
+        overlay.tick(1.01)
+        assert overlay.panel.sections[0].rows == [('fps', '60')]
+
+    def test_a_clock_set_back_does_not_stop_the_numbers(self, overlay):
+        readings = iter([[('fps', 30)], [('fps', 60)]])
+        overlay.register('Frame', lambda: next(readings))
+        overlay.tick(100.0)
+        overlay.tick(1.0)
+        assert overlay.panel.sections[0].rows == [('fps', '60')]
+
 
 class TestVisibility:
     def test_it_starts_hidden_when_the_fps_display_is_disabled(self,
