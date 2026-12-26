@@ -162,6 +162,8 @@ the ones above it:
 - The slowest 1% of frames went from 170 ms to 26 ms. Most of that was full garbage collections.
 - OpenGL on the same track went from 20 to 48 frames a second. The last two changes are in the WebGPU and Vulkan pass and do not reach it.
 - A settled picture from the start line is the same before and after, within the difference between two runs of one version.
+- On the RTX 3060 Ti's machine, the same track, two runs each: Vulkan went from 14.7 and 13.4 frames a second to 47.2 and 48.5, OpenGL from 12.6 and 11.8 to 33.1 and 33.7. Its main thread
+  works 18.5 ms a frame on Vulkan, against 13.5 ms on the Radeon's machine, so the processor holds it under 60.
 - Hill runner is unchanged at 106 to 108 frames a second, and twig-bb at 51 to 55. Neither uses what changed.
 
 All nine are changes to Python that did work again, or did it one object at a time. None needed the core. The figures under "What would be better" for glisteel are from before them.
