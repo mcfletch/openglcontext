@@ -79,7 +79,9 @@ session** with it: the GL tests after such a point would each report the driver
 rather than themselves. On Windows the reset is a Display event 4101 in the
 system log, *stopped responding and has successfully recovered*; a run that
 ends this way is to be started again, and a run that ends this way repeatedly
-has work in it that hangs the GPU.
+has work in it that hangs the GPU. A display server that goes away ends a run
+the same way. In a parallel run the worker that met it stops the others, and the
+reason is printed.
 
 These fixtures create a bare GLFW window. A test that runs a whole
 ``Context``, such as a demo script or an application's context class,

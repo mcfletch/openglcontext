@@ -727,6 +727,10 @@ def collection_changed() -> dict[str, str]:
     return dict(_COLLECTION_CHANGED)
 
 
+#: The session of an xdist worker process, which :func:`unavailable` asks to stop; empty in any other process.
+_WORKER_SESSION: dict[str, Any] = {}
+
+
 def pytest_collection(session: Any) -> None:
     """Settle the run's configuration, before a single test module is imported.
 
@@ -735,6 +739,8 @@ def pytest_collection(session: Any) -> None:
     on its own account. A project's ``conftest.py`` has already run by now,
     which is right: configuring the session is what a conftest is for.
     """
+    if hasattr(session.config, 'workerinput'):
+        _WORKER_SESSION['session'] = session
     gl_env.settle_run()
 
 
@@ -798,8 +804,16 @@ def unavailable(error: GLUnavailable) -> None:
     test after it would skip or fail for a reason that is in none of them, so
     the session ends there, with what happened, rather than reporting the driver
     a few hundred times over.
+
+    A worker of a parallel run asks its session to stop and fails the test:
+    xdist passes the reason of a session that asked to the other workers and
+    prints it, and reads one that exited with tests left as an internal error.
     """
     if isinstance(error, DriverGone):
+        session = _WORKER_SESSION.get('session')
+        if session is not None:
+            session.shouldstop = str(error)
+            pytest.fail(str(error))
         pytest.exit(str(error), returncode=1)
     pytest.skip(str(error))
 

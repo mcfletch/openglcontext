@@ -193,3 +193,21 @@ class TestThePlugin:
             '-n', '1', '--dist', 'loadgroup', timeout=120)
         result.assert_outcomes(passed=1, failed=1)
         result.stdout.no_fnmatch_line('*wrote to standard error*')
+
+    def test_a_driver_gone_in_a_worker_stops_the_run_and_says_so(self, pytester):
+        pytester.makepyfile(test_gone=textwrap.dedent("""
+            import pytest
+            from OpenGLContext.testing import plugin
+            from OpenGLContext.testing.glcontext import DriverGone
+
+            @pytest.mark.parametrize('n', range(40))
+            def test_draws(n):
+                if n == 3:
+                    plugin.unavailable(DriverGone('the display server has gone away'))
+        """))
+        result = pytester.runpytest_subprocess(
+            '-p', 'xdist', '-p', 'OpenGLContext.testing.plugin', '-n', '2', '--dist', 'loadgroup', timeout=60)
+        text = result.stdout.str() + result.stderr.str()
+        assert 'INTERNALERROR' not in text
+        assert 'the display server has gone away' in text
+        assert result.ret == pytest.ExitCode.INTERRUPTED
