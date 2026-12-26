@@ -512,6 +512,9 @@ bore's lining is what is seen through the opening.
    from OpenGLContext.scenegraph.roadworks import bore_opening
    mouth = bore_opening(centreline[run], field.sample, profile=profile)
 
+``any_opening(mouths)`` makes one predicate of several, for a road with more than one bore; it is
+None for an empty list. Both can be pickled where the ground sampler can.
+
 Two constants in ``roadworks`` shape the opening:
 
 - ``BORE_INSET`` (0.3 m) draws the opening slightly *inside* the portal face,

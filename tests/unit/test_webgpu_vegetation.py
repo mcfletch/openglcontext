@@ -101,6 +101,27 @@ class TestTheSlotsOfAFrame:
 
 
 class TestASetThatChanges:
+    def test_a_set_of_about_the_same_size_uses_the_buffers_of_the_one_before(self):
+        shape = scenes.cards(count=50)
+        node = shape.geometry
+        with scene_context(scene(shape), size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            (rows, _parts), = drawer_of(context, node).sets()
+            source, slot = rows.source, rows._slots[0]
+            node.update_instances(node.pos[:40], node.yaws[:40], node.scales[:40])
+            fewer = drawn_image(context)
+            (again, _parts), = drawer_of(context, node).sets()
+            assert (again.source, again._slots) == (source, [slot])
+            assert again.count == 40
+            node.update_instances(np.tile(node.pos, (9, 1)), np.tile(node.yaws, 9), np.tile(node.scales, 9))
+            drawn_image(context)
+            (more, _parts), = drawer_of(context, node).sets()
+            assert more.source is not source and more.count == 360
+        lone = scenes.cards(count=50)
+        held = lone.geometry
+        held.update_instances(held.pos[:40], held.yaws[:40], held.scales[:40])
+        assert (fewer == scene_image_without(scene(lone))).all()
+
     def test_new_instances_are_drawn_from_the_next_frame(self):
         shape = scenes.cards(count=50)
         node = shape.geometry

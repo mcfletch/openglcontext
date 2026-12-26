@@ -47,6 +47,7 @@ COMMAND_BYTES = 20
 #: How much larger than the set a visible buffer is made, so that a set that grows by a scatter does not make a new buffer each time.
 HEADROOM = 1.5
 GROUP = 64
+_NO_ROWS = np.zeros((0, INSTANCE_FLOATS), np.float32)
 
 _GROUP = (
     BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
@@ -122,14 +123,27 @@ class _Rows:
         self.extent = extent
         self.parts = parts
         flat = np.ascontiguousarray(rows, np.float32).reshape(-1, INSTANCE_FLOATS)
-        self.source = self.device.create_buffer(BufferUsage.STORAGE | BufferUsage.VERTEX, data=flat)
-        self.capacity = int(flat.nbytes * HEADROOM)
+        #: The most bytes of rows the buffers hold.
+        self.capacity = int(len(flat) * HEADROOM) * INSTANCE_FLOATS * 4
+        self.source = self.device.create_buffer(BufferUsage.STORAGE | BufferUsage.VERTEX, size=self.capacity)
+        self.source.write(flat)
         #: The command of a draw as it starts: each part's vertex or index count, and no instances.
         self.fresh = np.zeros((len(parts), 5), np.uint32)
         self.fresh[:, 0] = [count for count, _indexed in parts]
         self._slots: list[_Slot] = []
         self._used = 0
         self._serial = -1
+
+    def restage(self, rows: np.ndarray, extent: tuple[float, float, float]) -> bool:
+        """Take another set in the buffers of this one; False, and nothing done, where it does not fit them."""
+        flat = np.ascontiguousarray(rows, np.float32).reshape(-1, INSTANCE_FLOATS)
+        if flat.nbytes > self.capacity:
+            return False
+        if len(flat):
+            self.source.write(flat)
+        self.count = len(flat)
+        self.extent = extent
+        return True
 
     def slot(self, serial: int) -> _Slot:
         """The next slot of the frame ``serial``; the slots are used again by the next frame."""
@@ -161,6 +175,14 @@ class _Rows:
             encoder.dispatch(groups)
 
         return dispatch
+
+
+def _staged(held: Optional[_Rows], drawer: NodeDrawer, rows: np.ndarray, extent: tuple[float, float, float],
+            parts: list[tuple[int, bool]]) -> Optional[_Rows]:
+    """``rows`` on the device: in the buffers of ``held``, the set they replace, where they fit, and None for the first set with none."""
+    if held is not None and held.restage(rows, extent):
+        return held
+    return _Rows(drawer, rows, extent, parts) if len(rows) else None
 
 
 class _Texture:
@@ -384,9 +406,8 @@ class BillboardDrawer(_Layer):
         key = (node.pos, node.yaws, node.scales, node.shades, node.width)
         if self._held is None or any(a is not b for a, b in zip(self._held, key, strict=True)):
             self._held = key
-            rows = node._instance_rows()
-            self._set = _Rows(self, rows, (0.5 * node.width, 1.0, 0.0), [(6, False)]) if len(rows) else None
-        return [] if self._set is None else [(self._set, [(self._mesh, self._picture)])]
+            self._set = _staged(self._set, self, node._instance_rows(), (0.5 * node.width, 1.0, 0.0), [(6, False)])
+        return [] if self._set is None or not self._set.count else [(self._set, [(self._mesh, self._picture)])]
 
     def constants(self, block: np.ndarray) -> None:
         node = self.node
@@ -404,21 +425,18 @@ class ClumpDrawer(_Layer):
         self._held: Any = None
         self._set: Optional[_Rows] = None
         self._mesh = _Mesh(device, np.concatenate([node.P, node.N, node.UV], 1), node.idx)
+        P = node.P
+        #: How far the mesh reaches sideways, up and down from its base.
+        self._extent = ((float(np.hypot(P[:, 0], P[:, 2]).max()), max(float(P[:, 1].max()), 0.0), max(-float(P[:, 1].min()), 0.0))
+                        if len(P) else (0.0, 0.0, 0.0))
         self._picture = _Texture(device, node.texture_src)
 
     def sets(self) -> list[tuple[_Rows, list[tuple[_Mesh, _Texture]]]]:
         node = self.node
         if node._rows is not self._held:
             self._held = node._rows
-            if len(node._rows):
-                P = node.P
-                reach = float(np.hypot(P[:, 0], P[:, 2]).max()) if len(P) else 0.0
-                top = float(P[:, 1].max()) if len(P) else 0.0
-                bottom = float(P[:, 1].min()) if len(P) else 0.0
-                self._set = _Rows(self, node._rows, (reach, max(top, 0.0), max(-bottom, 0.0)), [(len(node.idx), True)])
-            else:
-                self._set = None
-        return [] if self._set is None else [(self._set, [(self._mesh, self._picture)])]
+            self._set = _staged(self._set, self, node._rows, self._extent, [(len(node.idx), True)])
+        return [] if self._set is None or not self._set.count else [(self._set, [(self._mesh, self._picture)])]
 
     def constants(self, block: np.ndarray) -> None:
         node = self.node
@@ -461,10 +479,10 @@ class MeshDrawer(_Layer):
                 self._generation = node.generation
                 self._near = dict(staged)
                 self._species = [
-                    (parts, _Rows(self, staged[number], (CROWN_SPREAD, CROWN_RISE, 0.0), [(mesh.count, True) for mesh, _picture in parts])
-                     if number in staged and len(staged[number]) else None)
-                    for number, (parts, _old) in enumerate(self._species)]
-        return [(rows, parts) for parts, rows in self._species if rows is not None]
+                    (parts, _staged(held, self, staged.get(number, _NO_ROWS), (CROWN_SPREAD, CROWN_RISE, 0.0),
+                                    [(mesh.count, True) for mesh, _picture in parts]))
+                    for number, (parts, held) in enumerate(self._species)]
+        return [(rows, parts) for parts, rows in self._species if rows is not None and rows.count]
 
     def constants(self, block: np.ndarray) -> None:
         pass

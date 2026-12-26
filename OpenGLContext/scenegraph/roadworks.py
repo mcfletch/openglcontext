@@ -23,11 +23,12 @@ authoring, and lives in ``OpenGLContext_editor.world.structures``.
 """
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from collections.abc import Callable, Sequence
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
@@ -41,7 +42,7 @@ __all__ = [
     'BarrierProfile', 'BridgeProfile', 'CausewayProfile', 'TunnelProfile',
     'bridge_meshes', 'causeway_meshes', 'tunnel_meshes', 'barrier_wall',
     'bore_opening', 'bore_shade', 'bore_sky', 'tunnel_lamps',
-    'BORE_APPROACH_CELLS', 'BORE_INSET', 'BoreCut',
+    'BORE_APPROACH_CELLS', 'BORE_INSET', 'BoreCut', 'any_opening',
     'concrete_material', 'barrier_material', 'lamp_material',
 ]
 
@@ -590,29 +591,63 @@ def bore_opening(points: Any, ground: HeightFn,
     low = line[:, [0, 2]].min(axis=0) - span
     high = line[:, [0, 2]].max(axis=0) + span
 
-    def opened(x: Any, z: Any) -> np.ndarray:
-        shape = np.broadcast_shapes(np.shape(np.asarray(x)),
-                                    np.shape(np.asarray(z)))
-        across_x = np.broadcast_to(np.asarray(x, dtype='d'), shape).ravel()
-        across_z = np.broadcast_to(np.asarray(z, dtype='d'), shape).ravel()
-        found = np.zeros(len(across_x), dtype=bool)
-        # Only what is over the bore can be in it, and on a landscape that is
-        # nearly nothing: four comparisons rule out the rest of the world.
-        maybe = np.flatnonzero((across_x >= low[0]) & (across_x <= high[0])
-                               & (across_z >= low[1]) & (across_z <= high[1]))
-        for start in range(0, len(maybe), chunk):
-            batch = maybe[start:start + chunk]
-            here_x, here_z = across_x[batch], across_z[batch]
-            away, road = _beside(line, np.stack([here_x, here_z], axis=-1))
-            surface = np.asarray(ground(here_x, here_z), 'd')
-            inside = ((away <= reach)
-                      & (surface > road + profile.section_offset(away))
-                      & (surface < road + crown))
-            found[batch] = inside | _cleared(here_x, here_z, faces, inward,
-                                             paved, float(approach))
-        return found.reshape(shape)
+    return functools.partial(_in_bore, _Bore(line, ground, profile, reach, crown, paved, float(approach),
+                                             faces, inward, low, high, int(chunk)))
 
-    return opened
+
+class _Bore(NamedTuple):
+    """What :func:`bore_opening` measures a place against."""
+    line: np.ndarray
+    ground: HeightFn
+    profile: RoadProfile
+    reach: float
+    crown: float
+    paved: float
+    approach: float
+    faces: np.ndarray
+    inward: np.ndarray
+    low: np.ndarray
+    high: np.ndarray
+    chunk: int
+
+
+def _in_bore(bore: _Bore, x: Any, z: Any) -> np.ndarray:
+    """Where the ground stands inside ``bore``."""
+    shape = np.broadcast_shapes(np.shape(np.asarray(x)),
+                                np.shape(np.asarray(z)))
+    across_x = np.broadcast_to(np.asarray(x, dtype='d'), shape).ravel()
+    across_z = np.broadcast_to(np.asarray(z, dtype='d'), shape).ravel()
+    found = np.zeros(len(across_x), dtype=bool)
+    # Only what is over the bore can be in it, and on a landscape that is
+    # nearly nothing: four comparisons rule out the rest of the world.
+    maybe = np.flatnonzero((across_x >= bore.low[0]) & (across_x <= bore.high[0])
+                           & (across_z >= bore.low[1]) & (across_z <= bore.high[1]))
+    for start in range(0, len(maybe), bore.chunk):
+        batch = maybe[start:start + bore.chunk]
+        here_x, here_z = across_x[batch], across_z[batch]
+        away, road = _beside(bore.line, np.stack([here_x, here_z], axis=-1))
+        surface = np.asarray(bore.ground(here_x, here_z), 'd')
+        inside = ((away <= bore.reach)
+                  & (surface > road + bore.profile.section_offset(away))
+                  & (surface < road + bore.crown))
+        found[batch] = inside | _cleared(here_x, here_z, bore.faces, bore.inward,
+                                         bore.paved, bore.approach)
+    return found.reshape(shape)
+
+
+def any_opening(openings: Sequence[Callable[[Any, Any], np.ndarray]]) -> "Optional[Callable[[Any, Any], np.ndarray]]":
+    """Several ``holes(x, z) -> mask`` as one, open where any of them is; None for no openings."""
+    return functools.partial(_in_any, tuple(openings)) if len(openings) else None
+
+
+def _in_any(openings: tuple[Callable[[Any, Any], np.ndarray], ...], x: Any, z: Any) -> np.ndarray:
+    """Where any of ``openings`` is open."""
+    shape = np.broadcast_shapes(np.shape(np.asarray(x, dtype='d')),
+                                np.shape(np.asarray(z, dtype='d')))
+    found = np.zeros(shape, dtype=bool)
+    for opened in openings:
+        found |= opened(x, z)
+    return found
 
 
 @dataclass(frozen=True)
@@ -682,17 +717,7 @@ class BoreCut:
                                tunnel=self.tunnel, inset=self.inset,
                                approach=self.approach)
                   for run in runs if len(np.asarray(run)) > 1]
-        if not mouths:
-            return None
-
-        def opened(x: Any, z: Any) -> np.ndarray:
-            shape = np.broadcast_shapes(np.shape(np.asarray(x, dtype='d')),
-                                        np.shape(np.asarray(z, dtype='d')))
-            found = np.zeros(shape, dtype=bool)
-            for mouth in mouths:
-                found |= mouth(x, z)
-            return found
-        return opened
+        return any_opening(mouths)
 
 
 def _faces_of(line: np.ndarray) -> "tuple[np.ndarray, np.ndarray]":

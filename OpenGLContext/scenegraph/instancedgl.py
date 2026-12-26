@@ -241,8 +241,12 @@ def instance_rows(positions: Any, yaws: Any, scales: Any,
 
     ``shades`` is how much of the sun reaches each instance, in [0, 1]; left
     out, every instance is in full sun, which is what a caller with nothing to
-    say about the light means.
+    say about the light means. Arrays that are the columns of one set of rows, as
+    :func:`instance_columns` makes them, are answered with those rows and not a copy.
     """
+    whole = _rows_of(positions, yaws, scales, shades)
+    if whole is not None:
+        return whole
     points = np.asarray(positions, np.float32).reshape(-1, 3)
     count = len(points)
     if not count:
@@ -259,6 +263,31 @@ def instance_rows(positions: Any, yaws: Any, scales: Any,
                 "%d instances need %d shades, not %d" % (count, count, len(lit)))
         parts.append(lit[:, None])
     return np.concatenate(parts, 1).astype(np.float32)
+
+
+def instance_columns(positions: Any, yaws: Any, scales: Any, shades: Any
+                     ) -> "tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]":
+    """The four arrays as columns of the rows :func:`instance_rows` makes of them.
+
+    For a thread that prepares a set: the thread that stages these columns finds the rows made.
+    """
+    rows = instance_rows(positions, yaws, scales, shades)
+    return rows[:, :3], rows[:, 3], rows[:, 4], rows[:, 5]
+
+
+def _rows_of(*columns: Any) -> "Optional[np.ndarray]":
+    """The rows ``columns`` are positions, yaws, scales and shades of; None where they are not all the columns of one set."""
+    rows = getattr(columns[0], 'base', None)
+    if not isinstance(rows, np.ndarray) or rows.dtype != np.float32 or rows.ndim != 2 or rows.shape[1] != INSTANCE_FLOATS \
+            or not rows.flags.c_contiguous or not len(rows):
+        return None
+    start = rows.__array_interface__['data'][0]
+    for column, at, shape in zip(columns, (0, 3, 4, 5), ((len(rows), 3), *((len(rows),),) * 3), strict=True):
+        if not isinstance(column, np.ndarray) or column.dtype != np.float32 or column.shape != shape \
+                or column.strides[0] != rows.strides[0] or column.strides[-1] != (4 if at == 0 else rows.strides[0]) \
+                or column.__array_interface__['data'][0] != start + 4 * at:
+            return None
+    return rows
 
 
 class InstanceBuffer:
