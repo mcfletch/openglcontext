@@ -1627,7 +1627,7 @@ Texture memory: the pass identifies the picture of a texture node by its shape a
 the CPU memory of a scene's textures is the nodes' own.
 
 Present mode: ``WgpuSurface.configure`` sets the ``vsync`` flag with which wgpu-py picks the mode that was asked for (``fifo`` or ``mailbox`` with the flag set, ``immediate``, ``mailbox`` or
-``fifo`` with it clear), so ``Presenter.mode`` is the mode in use.  A ``submit`` that raises leaves no timer resolving and gives the staging buffers of its reads back to the pool.
+``fifo`` with it clear), so ``Presenter.mode`` is the mode in use.  A ``submit`` that raises leaves no timer resolving and gives the staging buffers of its reads back to the pool.  wgpu-native ends the process, with no Python exception, at the submit of a frame that uses a destroyed or a mapped buffer: a read released while its frame is being recorded keeps its buffer until the frame is submitted, and a staging buffer that could not be unmapped is not used again.
 
 .. _webgpu-backends:
 
