@@ -3662,6 +3662,11 @@ class WebGPUPass:
         self.stats.opaque += len(opaque)
         self.stats.transparent += len(blended)
         self.stats.draws += len(opaque) + len(glass) + len(blended)
+        for run in (*opaque, *glass, *blended):
+            # A draw of the static store; the groups made of the frame's other draws were counted as they were made.
+            if run.members is not None and run.instances > 1:
+                self.stats.instanceGroups += 1
+                self.stats.instances += run.instances
         planned.probe = self._lit_by
         planned.bloom = bloom
         planned.glow = glow

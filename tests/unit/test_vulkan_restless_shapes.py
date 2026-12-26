@@ -138,3 +138,15 @@ class TestAShapeWhoseLookIsSetEveryFrame:
             after = drawn_image(context).astype(int)
             assert len(webgpu_pass(context)._stored) == COUNT
         assert np.abs(after - before).max() > 40
+
+
+class TestTheFramesCounts:
+    @pytest.mark.parametrize('alpha', [0.0, 0.5], ids=['opaque', 'blended'])
+    def test_the_shapes_a_stored_draw_stands_for_are_counted_as_instances(self, alpha):
+        children, _materials = field(alpha)
+        with scene(children) as context:
+            settle(context)
+            stats = webgpu_pass(context).stats
+            assert len(webgpu_pass(context)._stored) == COUNT
+            assert stats.shapes == stats.instances + stats.draws - stats.instanceGroups == COUNT
+            assert stats.instanceGroups == (1 if not alpha else 2)
