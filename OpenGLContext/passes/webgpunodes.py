@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import importlib
 import weakref
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Optional, TypeVar
 
@@ -157,12 +157,12 @@ class NodeFrame:
     lighting: Optional[Callable[[], Optional[tuple[bytes, Buffer, Buffer]]]] = None
     _planes: Optional[np.ndarray] = None
     #: What the frame's drawers work out from the frame alone, by name; see :meth:`shared`.
-    _shared: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+    _shared: dict[Hashable, Any] = field(default_factory=dict, repr=False, compare=False)
 
-    def shared(self, name: str, make: Callable[[], _Made]) -> _Made:
+    def shared(self, name: Hashable, make: Callable[[], _Made]) -> _Made:
         """The answer ``make`` gives for ``name``, made by the first drawer of this frame that asks and handed to the rest.
 
-        ``make`` reads only the frame, so every drawer asking gets the answer it would have made itself.
+        ``make`` reads only the frame and what ``name`` holds, so every drawer asking gets the answer it would have made itself.
         """
         try:
             found: _Made = self._shared[name]

@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 
+from OpenGLContext.passes import webgpuvegetation
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -77,6 +78,45 @@ class TestTheCull:
             counts = kept(device, rows._slots[0], parts=2)
         assert len(parts) == 2
         assert counts[0] == counts[1] > 0
+
+
+class TestWhatTheLayersOfAViewShare:
+    def layers(self, context, monkeypatch, nodes):
+        """The blocks the drawers of ``nodes`` write in one frame, and how many times the values of a view were worked out for them."""
+        made, blocks = [], []
+        view_values = webgpuvegetation.view_values
+        monkeypatch.setattr(webgpuvegetation, 'view_values', lambda *a: made.append(1) or view_values(*a))
+        for node in nodes:
+            ring = drawer_of(context, node).ring
+            monkeypatch.setattr(ring, 'add', lambda block, add=ring.add: blocks.append(block) or add(block))
+        drawn_image(context)
+        return blocks, len(made)
+
+    def test_layers_placed_and_lit_alike_have_the_view_worked_out_once(self, monkeypatch):
+        shapes = [scenes.cards(count=20) for _ in range(4)]
+        nodes = [shape.geometry for shape in shapes]
+        nodes[1].far_fade = 33.0
+        with scene_context([scenes.seen_from(), scenes.sun(), scenes.floor(), *shapes], size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            blocks, made = self.layers(context, monkeypatch, nodes)
+        assert made == 1 and len(blocks) == 4
+        assert blocks[0] == blocks[2] == blocks[3] != blocks[1]
+
+    @pytest.mark.parametrize('differs', ['place', 'sun', 'sun colour'])
+    def test_a_layer_that_differs_has_values_of_its_own(self, monkeypatch, differs):
+        shapes = [scenes.cards(count=20) for _ in range(2)]
+        nodes = [shape.geometry for shape in shapes]
+        children = list(shapes)
+        if differs == 'place':
+            children[1] = basenodes.Transform(translation=(1, 0, 0), children=[shapes[1]])
+        elif differs == 'sun':
+            nodes[1].sun = np.array([1.0, 0.0, 0.0])
+        with scene_context([scenes.seen_from(), scenes.sun(), scenes.floor(), *children], size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            if differs == 'sun colour':
+                drawer_of(context, nodes[1]).sun_color = (0.2, 0.3, 0.4)
+            blocks, made = self.layers(context, monkeypatch, nodes)
+        assert made == 2 and blocks[0] != blocks[1]
 
 
 class TestTheSlotsOfAFrame:

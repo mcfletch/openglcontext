@@ -14,6 +14,7 @@ G-buffer the screen-space passes read (the ``*_fragment_gbuffer`` entries); the 
 """
 from __future__ import annotations
 
+import struct
 from types import SimpleNamespace
 from typing import Any, Optional, cast
 
@@ -91,17 +92,24 @@ class _Culler:
         self.pipeline = device.create_compute_pipeline(ComputePipelineDescription(slang.module_program(device, 'vegetation_cull', compute='cull_rows'), (_CULL_GROUP,)))
         self.ring = UniformRing(device, CULL_BYTES)
 
-    def block(self, planes: Optional[np.ndarray], disc: Optional[tuple[float, float, float]], extent: tuple[float, float, float],
+    def block(self, frame: NodeFrame, viewed: bool, disc: Optional[tuple[float, float, float]], extent: tuple[float, float, float],
               count: int, commands: int) -> bytes:
-        """The ``Cull`` block of a pass over ``count`` rows."""
-        held = np.zeros((MAX_PLANES, 4), np.float32)
-        used = 0
-        if planes is not None:
-            used = min(len(planes), MAX_PLANES)
-            held[:used] = planes[:used]
-        counts = np.array([used, count, commands, 0], np.uint32)
-        bounds = np.array([*(disc if disc is not None else (0.0, 0.0, -1.0)), 0.0, *extent, 0.0], np.float32)
-        return held.tobytes() + counts.tobytes() + bounds.tobytes()
+        """The ``Cull`` block of a pass over ``count`` rows, which keeps those in the view of ``frame`` where ``viewed``."""
+        used, held = frame.shared('vegetation cull planes', lambda: _cull_planes(frame.frustum_planes())) if viewed else _NO_PLANES
+        return held + _CULL_VALUES.pack(used, count, commands, 0, *(disc if disc is not None else (0.0, 0.0, -1.0)), 0.0, *extent, 0.0)
+
+
+def _cull_planes(planes: np.ndarray) -> tuple[int, bytes]:
+    """How many of ``planes`` a ``Cull`` block holds, and the bytes of its plane array."""
+    used = min(len(planes), MAX_PLANES)
+    held = np.zeros((MAX_PLANES, 4), np.float32)
+    held[:used] = planes[:used]
+    return used, held.tobytes()
+
+
+_NO_PLANES = (0, bytes(MAX_PLANES * 16))
+#: The ``Cull`` block after its planes: the counts, the disc and the extent.
+_CULL_VALUES = struct.Struct('=4I8f')
 
 
 class _Slot:
@@ -155,11 +163,11 @@ class _Rows:
         self._used += 1
         return slot
 
-    def cull(self, slot: _Slot, frame: NodeFrame, planes: Optional[np.ndarray], disc: Optional[tuple[float, float, float]]) -> Any:
+    def cull(self, slot: _Slot, frame: NodeFrame, viewed: bool, disc: Optional[tuple[float, float, float]]) -> Any:
         """The compute work that fills ``slot`` with the rows in view: a function of the frame's compute pass."""
         slot.command.write(self.fresh)
         self.culler.ring.begin(frame.serial)
-        buffer, offset = self.culler.ring.add(self.culler.block(planes, disc, self.extent, self.count, len(self.parts)))
+        buffer, offset = self.culler.ring.add(self.culler.block(frame, viewed, disc, self.extent, self.count, len(self.parts)))
         key = (buffer, self.source)
         group = slot.groups.get(key)
         if group is None:
@@ -253,6 +261,25 @@ def instance_worlds(rows: np.ndarray, path: np.ndarray) -> np.ndarray:
     return world
 
 
+def view_values(frame: NodeFrame, model_view: np.ndarray, clip: np.ndarray, sun: Optional[np.ndarray],
+                sun_color: tuple[float, float, float]) -> tuple[float, bytes, np.ndarray, bytes]:
+    """What every layer at one place under one sun reads of a view: the eye-space z of its origin, and the ``Veg`` block as its matrices,
+    its eight vectors (the last three for :meth:`_Layer.constants` to fill) and the display."""
+    rotation = np.asarray(model_view)[:3, :3].T
+    up = rotation @ UP_WORLD
+    rows = np.zeros((8, 4), np.float32)
+    if sun is not None:
+        eye = rotation @ sun
+        rows[0, :3] = eye / np.linalg.norm(eye)
+    rows[1, :3] = sun_color
+    rows[2, :3] = SKY_AMBIENT
+    rows[3, :3] = GROUND_AMBIENT
+    rows[4, :3] = up / np.linalg.norm(up)
+    rows[6] = (0.0, LOD_NEAR, LOD_FAR, frame.window_height)
+    return (float(model_view[3, 2]), webgpuscene.matrix_bytes(model_view) + webgpuscene.matrix_bytes(clip), rows,
+            webgpunodes.display_block(frame))
+
+
 class _Layer(NodeDrawer):
     """What the three vegetation nodes share: the uniform block, the pipelines and the draw of a set through the cull."""
 
@@ -278,23 +305,11 @@ class _Layer(NodeDrawer):
         """Write the node's own values into the ``card``, ``levels`` and ``fades`` rows of ``block`` (a ``(3, 4)`` array)."""
 
     # -- the block and the pipelines ---------------------------------------------------
-    def veg_block(self, frame: NodeFrame, model_view: np.ndarray, clip: np.ndarray, sun: Optional[np.ndarray]) -> bytes:
-        rotation = np.asarray(model_view)[:3, :3].T
-        up = rotation @ UP_WORLD
-        up = up / np.linalg.norm(up)
-        rows = np.zeros((8, 4), np.float32)
-        if sun is not None:
-            eye = rotation @ sun
-            rows[0, :3] = eye / np.linalg.norm(eye)
-        rows[1, :3] = self.sun_color
-        rows[2, :3] = SKY_AMBIENT
-        rows[3, :3] = GROUND_AMBIENT
-        rows[4, :3] = up
-        values = rows[5:8]
-        values[1] = (0.0, LOD_NEAR, LOD_FAR, frame.window_height)
-        self.constants(values)
-        return (webgpuscene.matrix_bytes(model_view) + webgpuscene.matrix_bytes(clip) + rows.tobytes()
-                + webgpunodes.display_block(frame))
+    def veg_block(self, head: bytes, rows: np.ndarray, tail: bytes) -> bytes:
+        """The ``Veg`` block: what :func:`view_values` made for the view, with the node's own values in its rows."""
+        own = rows.copy()
+        self.constants(own[5:8])
+        return head + own.tobytes() + tail
 
     def pipeline(self, target: NodeTarget, kind: str, front_face: str) -> Pipeline:
         key = (kind, target.color_format, target.depth_format, front_face, target.gbuffer)
@@ -334,20 +349,22 @@ class _Layer(NodeDrawer):
         sets = self.sets()
         if not sets:
             return []
-        model_view = np.asarray(path.transformMatrix(), dtype=np.float64) @ view
+        matrix, sun = np.asarray(path.transformMatrix(), dtype=np.float64), getattr(self.node, 'sun', None)
+        # The layers of a scene are mostly at one place under one sun, so what a view makes of those is worked out for them together.
+        name = ('vegetation view', matrix.tobytes(), view.tobytes(), clip.tobytes(), None if sun is None else np.asarray(sun).tobytes(), self.sun_color)
+        depth, head, vectors, tail = frame.shared(name, lambda: view_values(frame, matrix @ view, clip, sun, self.sun_color))
         self.ring.begin(frame.serial)
-        buffer, offset = self.ring.add(self.veg_block(frame, model_view, clip, getattr(self.node, 'sun', None)))
+        buffer, offset = self.ring.add(self.veg_block(head, vectors, tail))
         front = webgpuscene.turned_front_face('ccw', frame.mirrored)
         culls = bool(getattr(self.node, 'cull', True))
-        planes = None if shadow or not culls else frame.frustum_planes()
         disc = self.disc() if culls else None
         draws = []
         for rows, meshes in sets:
             if not rows.count:
                 continue
             slot = rows.slot(frame.serial) if culls else None
-            compute = rows.cull(slot, frame, planes, disc) if slot is not None else None
-            draws.append(NodeDraw(self.recorder(rows, meshes, slot, buffer, offset, front, shadow), float(model_view[3, 2]), compute=compute,
+            compute = rows.cull(slot, frame, not shadow, disc) if slot is not None else None
+            draws.append(NodeDraw(self.recorder(rows, meshes, slot, buffer, offset, front, shadow), depth, compute=compute,
                                   gbuffer=self.gbuffer and not shadow))
         return draws
 
