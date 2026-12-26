@@ -214,6 +214,12 @@ Rules for each loader
        sample at a time, and a same-origin http(s) entry is downloaded into
        the asset cache, size-capped as any reference is. A refused entry is
        logged and the next one tried.
+   * - Archives (``loaders/archives.py``)
+     - Unpacked by the extraction content packs use: the unpacked size is
+       limited, a member that is absolute or climbs out of the directory is
+       refused before anything is written, and the model inside is read from
+       the unpacked directory under that directory's containment rules. A URL
+       is size-capped and cached like any download.
    * - Wavefront OBJ (``loaders/obj.py``)
      - ``mtllib`` and texture references go through the same ``Loader``, so they
        are restricted to the model's directory. A path from another machine

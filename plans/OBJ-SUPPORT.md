@@ -74,7 +74,6 @@ User documentation is `docs/loading.rst#loading-obj`.
 
 ## Open
 
-- Loading an OBJ with its sidecar files from a zip is [MODEL-ARCHIVES.md](MODEL-ARCHIVES.md).
 
 - `tests/reference_images/using_obj.png` is drawn by the PBR path now and needs
   blessing on the main checkout when this merges: wall (155, 151, 144) against
