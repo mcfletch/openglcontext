@@ -271,6 +271,8 @@ OpenGLContext/
 │   │                 # -- docs/untrusted.rst
 │   ├── x3d.py        # X3D in every encoding, read by vrml.x3d into the
 │   │                 # engine's nodes (prototypes()) -- docs/loading.rst
+│   ├── archives.py   # A model in a zip or tar: unpacked whole, once, then read
+│   │                 # by the reader its name chooses -- docs/loading.rst#loading-archives
 │   ├── meshfiles.py  # STL, PLY (and splat PLY) and OFF, one mesh each
 │   │                 # -- docs/loading.rst#loading-meshfiles
 │   ├── obj.py        # Wavefront OBJ into the scenegraph: a Transform per part,
@@ -610,6 +612,8 @@ OpenGLContext/
 │   │                 # table of textures -- no API import -- docs/vulkan.rst#vulkan-ray-reflections
 │   ├── rayjoin.py    # Which placements of the ray scene are traced as the parts of one
 │   │                 # structure, no API import
+│   ├── firstload.py  # When a traced view starts its histories again after loading -- no API import
+│   │                 # -- docs/vulkan.rst
 │   ├── webgpurayshadows.py  # rayTracedShadows: the block the lit surface traces with
 │   │                 # -- docs/vulkan.rst#vulkan-ray-shadows
 │   ├── webgpurayreflections.py  # rayTracedReflections: the trace of

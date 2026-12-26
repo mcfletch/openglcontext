@@ -1021,9 +1021,15 @@ class FrameRays:
             found = self._geometry[mesh] = RayGeometry(positions, np.asarray(indices, dtype=np.uint32))
         return found
 
-    def loading(self, loading: bool) -> None:
-        """Give the scene the time to make structures of a loading phase (:data:`LOADING_BUILD_SECONDS`) where ``loading`` or until every structure has been made once (:attr:`drained`), and of a frame otherwise (:data:`BUILD_SECONDS`)."""
-        self.scene.build_seconds = LOADING_BUILD_SECONDS if loading or not self.drained else BUILD_SECONDS
+    def loading(self, loading: bool, unbounded: bool = False) -> None:
+        """Give the scene the time to make structures of a loading phase (:data:`LOADING_BUILD_SECONDS`) where ``loading`` or until every structure has been made once (:attr:`drained`), and of a frame otherwise (:data:`BUILD_SECONDS`).
+
+        ``unbounded`` gives it all the time it takes, for a frame that is read back.
+        """
+        if unbounded:
+            self.scene.build_seconds = None
+        else:
+            self.scene.build_seconds = LOADING_BUILD_SECONDS if loading or not self.drained else BUILD_SECONDS
 
     def update(self, casters: Iterable[Caster],
                seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]] = None,

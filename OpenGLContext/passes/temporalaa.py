@@ -108,8 +108,10 @@ class ProjectionJitter:
 class FramePlan:
     """What one frame of a temporal sequence is drawn with."""
 
-    #: Frames since the history was last reset: 0 for a frame with none.
+    #: The frame's place in the jitter cycle: 0 for the first of a sequence.
     index: int
+    #: Frames since the history was last reset, which the history holds: 0 for a frame with none.
+    accumulated: int
     #: The pixel offset the frame's projection takes (see :class:`ProjectionJitter`).
     jitter: tuple[float, float]
     #: Whether the history the resolve reads describes what this frame shows.
@@ -140,6 +142,8 @@ class TemporalPlan:
         self._reset: Optional[str] = 'first frame'
         self._previous: Optional[tuple[Hashable, ...]] = None
         self._index = -1
+        self._accumulated = -1
+        self._rephase = False
         self._still = -1
         self.configure(mode, scale)
         self._reset = 'first frame'
@@ -179,6 +183,17 @@ class TemporalPlan:
         self.jitter = ProjectionJitter(phase_count(self.effective_scale))
         self._reset = 'settings change'
 
+    def restart(self, keep_history: bool) -> None:
+        """Have the jitter cycle begin again at the next frame, so that what follows does not depend on how many frames were drawn before.
+
+        ``keep_history`` leaves the history to fade, so that no frame is shown without it; otherwise the next frame begins it again, as the first
+        frame does.
+        """
+        if keep_history:
+            self._rephase = True
+        else:
+            self._reset = 'restarted'
+
     def failed(self) -> None:
         """Say the frame just begun was not completed, so the history it was to write is not there."""
         self._reset = 'failed frame'
@@ -208,11 +223,14 @@ class TemporalPlan:
                 reason = 'scene change'
         self._reset = None
         self._previous = state
-        self._index = 0 if reason is not None else self._index + 1
-        self._still = 0 if reason is not None or moved else self._still + 1
+        began = reason is not None or self._rephase
+        self._rephase = False
+        self._index = 0 if began else self._index + 1
+        self._accumulated = 0 if reason is not None else self._accumulated + 1
+        self._still = 0 if began or moved else self._still + 1
         width, height = size
         internal = scaled_size((width, height), self.effective_scale)
-        return FramePlan(index=self._index, jitter=self.jitter.offset(self._index),
+        return FramePlan(index=self._index, accumulated=self._accumulated, jitter=self.jitter.offset(self._index),
                          history_valid=reason is None, reset_reason=reason,
                          internal_size=internal, output_size=(width, height))
 
