@@ -18,6 +18,9 @@ full quality.
 | Main thread busy | 23.9 |
 | GPU | 14.9 |
 
+The Radeon 8060S shares its power budget with the processor, whose clock falls from 4.8 to 1.5 GHz during these runs: the same frame costs 6.4 ms of the main
+thread at 1280x720 ([RUST-SCENE-CORE.md](RUST-SCENE-CORE.md)).
+
 One Python thread sets the interval. Its time by step, in ms: visiting shapes 4.72, planning the frame 3.70, the ray scene 2.86, recording
 geometry 2.73, recording screen passes 2.46, the scene between frames 2.29, the frame loop 1.29, the fog, motion and glow plans 1.09, level of
 detail 0.98, outside the pass 0.78, writing buffers 0.65, submit 0.51. A frame makes 581 Vulkan calls from Python.
