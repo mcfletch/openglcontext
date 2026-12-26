@@ -162,12 +162,23 @@ the ones above it:
 - The slowest 1% of frames went from 170 ms to 26 ms. Most of that was full garbage collections.
 - OpenGL on the same track went from 20 to 48 frames a second. The last two changes are in the WebGPU and Vulkan pass and do not reach it.
 - A settled picture from the start line is the same before and after, within the difference between two runs of one version.
-- On the RTX 3060 Ti's machine, the same track, two runs each: Vulkan went from 14.7 and 13.4 frames a second to 47.2 and 48.5, OpenGL from 12.6 and 11.8 to 33.1 and 33.7. Its main thread
-  works 18.5 ms a frame on Vulkan, against 13.5 ms on the Radeon's machine, so the processor holds it under 60.
-- Hill runner is unchanged at 106 to 108 frames a second, and twig-bb at 51 to 55. Neither uses what changed.
+- On the RTX 3060 Ti's machine, the same track and traffic, Vulkan went from 14 frames a second to 48 with the rows above, and to 65 with the ones below. OpenGL went from 12 to 36.
+- Hill runner is unchanged at 106 to 108 frames a second.
 
-All nine are changes to Python that did work again, or did it one object at a time. None needed the core. The figures under "What would be better" for glisteel are from before them.
-The game that still runs under 60 is twig-bb, whose cause is stage 1's: its light grid keeps its shapes off the store's route.
+The changes after those, measured on the RTX 3060 Ti's machine at 1920x1080 on Vulkan with no profiler:
+
+| Change | glisteel | twig-bb |
+|---|---|---|
+| Before | 48 | 28 to 35 |
+| Shapes a light grid or a baked light reaches are kept in the static store, and the walk is kept while things move | 52 to 60 | 53 to 55 |
+| Physics transforms and the cars' blocks are written together | 65, 65, 65 | |
+| A shape whose look is set every frame is drawn by itself (`webgpupass.RESTLESS_AFTER`), and the developer overlay asks its providers ten times a second | 65, 67 | 70, 73, 75 |
+
+twig-bb's scrolling lava, beam and flames ended the kept walk in every frame; with them drawn by themselves 399 frames in 400 keep it. OpenGL draws twig-bb at 36 frames a second and glisteel
+at 36: the store and the kept walk are the Vulkan and WebGPU pass's.
+
+All of these are changes to Python that did work again, or did it one object at a time. None needed the core. The figures under "What would be better" for glisteel and twig-bb are from before
+them.
 
 ## What would be better
 
