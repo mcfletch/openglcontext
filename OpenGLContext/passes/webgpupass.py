@@ -6503,10 +6503,11 @@ class WebGPUPass:
 
     def pooled_runs(self, draws: list[_Draw], room: int) -> list[_Draw]:
         """``draws`` with the runs of pooled meshes on one page that bind the same maps made one multi-draw each, in
-        the place of the first.  ``room`` is how many more instance records the frame holds."""
+        the place of the first.  ``room`` is how many more instance records the frame holds.  A skinned mesh, which reads its
+        joints and weights beside the page, is drawn by itself."""
         runs: dict[tuple, list[_Draw]] = {}
         for each in draws:
-            if (each.kind == 'mesh' and each.mesh.pooled is not None and each.group_key is not None
+            if (each.kind == 'mesh' and each.mesh.pooled is not None and each.group_key is not None and each.skin is None
                     and each.placements is None and not each.instanced and not each.blended and not each.glass
                     and not each.scatters and not each.mirror and each.wire is None):
                 runs.setdefault((each.mesh.pooled.page, each.resources, each.mapping, each.extras, each.cull, each.front_face),

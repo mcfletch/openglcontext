@@ -185,3 +185,23 @@ def test_a_figure_not_posed_yet_is_drawn_at_rest_alone_and_held_once_it_is_posed
             bent = drawn_image(context).astype(int)
         assert len(passed._store.posed_entries()) == 1
         assert np.abs(bent - resting).max() > 30
+
+
+def test_figures_with_a_state_of_their_own_move(monkeypatch):
+    """In a LocalFog each figure is drawn by itself: none is made part of a run of pooled meshes, which has no pose."""
+    from OpenGLContext.scenegraph import basenodes
+    from OpenGLContext.scenegraph.fog import LocalFog
+
+    original = _two_figures
+
+    def fogged():
+        children, nodes, models = original()
+        return [LocalFog(visibilityRange=200.0, color=(0.5, 0.5, 0.5)), basenodes.Group(children=children)], nodes, models
+
+    steps = (0.0, 0.0, 0.0, 0.1, 0.1)
+    clear, _planned, _passed = _drawn(False, steps=steps)
+    monkeypatch.setitem(globals(), '_two_figures', fogged)
+    pictures, planned, _passed = _drawn(True, steps=steps)
+    assert len([each for each in planned.draws if each.skin is not None]) == 2
+    moved, expected = ((np.abs(each[4] - each[2]).max(axis=2) > 8).sum() for each in (pictures, clear))
+    assert expected > 100 and moved == pytest.approx(expected, rel=0.25)
