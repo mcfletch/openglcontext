@@ -36,6 +36,7 @@ from OpenGLContext.loaders.documentvalues import DocumentValues, JSONObject, req
 from OpenGLContext.scenegraph.group import Group
 from OpenGLContext.scenegraph.varied import Varied
 from OpenGLContext.scenegraph.vegetation.billboards import InstancedBillboards
+from OpenGLContext.scenegraph.vegetation.patches import PlantPatches
 from OpenGLContext.scenegraph.vegetation.nearmesh import InstancedMeshLOD
 
 __all__ = ['TreeSpecies', 'VegetationField', 'NEAR_RADIUS', 'FAR_RADIUS',
@@ -279,7 +280,7 @@ class VegetationField(Group):
         #: A species with none would be an instanced draw of nothing.
         self.impostors: list[InstancedBillboards] = []
         self._cards: dict[int, InstancedBillboards] = {}
-        self._card_tables: dict[int, tuple[np.ndarray, ...]] = {}
+        self._card_tables: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, PlantPatches]] = {}
         self._tabulate_cards()
         self.children = ([_drawn(self.near, casts=bool(shadows))]
                          + [_drawn(node) for node in self.impostors])
@@ -313,8 +314,8 @@ class VegetationField(Group):
         made = []
         self._card_tables = {}
         for index, entry in enumerate(self.species):
-            mine = self.species_id == index
-            if not mine.any():
+            mine = np.flatnonzero(self.species_id == index)
+            if not len(mine):
                 continue
             if index not in self._cards:
                 node = InstancedBillboards(
@@ -323,8 +324,8 @@ class VegetationField(Group):
                 self._cards[index] = node
                 self.impostors.append(node)
                 made.append(node)
-            self._card_tables[index] = (self.positions[mine], self.yaws[mine],
-                                        self.heights[mine], mine)
+            points = self.positions[mine]
+            self._card_tables[index] = (points, self.yaws[mine], self.heights[mine], mine, PlantPatches(points))
         return made
 
     def replant(self, positions: Any, yaws: Any, heights: Any, species_id: Any = None,
@@ -429,9 +430,9 @@ class VegetationField(Group):
                 cards[index] = (np.zeros((0, 3), np.float32), np.zeros(0, np.float32),
                                 np.zeros(0, np.float32), None)
                 continue
-            points, yaws, heights, mine = self._card_tables[index]
-            keep = self._cards_in_view(points, at, way, planes)
-            lit = None if self.shades is None else self.shades[mine][keep]
+            points, yaws, heights, mine, patches = self._card_tables[index]
+            keep = self._cards_in_view(patches, at, way, planes)
+            lit = None if self.shades is None else self.shades[mine[keep]]
             cards[index] = (points[keep], yaws[keep], heights[keep], lit)
         return near, cards
 
@@ -461,33 +462,28 @@ class VegetationField(Group):
             return way is None and self._chosen_facing is None
         return bool(float(way @ self._chosen_facing) > SETTLED_COSINE)
 
-    def _cards_in_view(self, points: np.ndarray, at: np.ndarray,
+    def _cards_in_view(self, patches: PlantPatches, at: np.ndarray,
                        way: Optional[np.ndarray],
                        planes: Optional[np.ndarray]) -> np.ndarray:
-        """Which of a species' cards are worth submitting this frame.
+        """Which rows of a species' cards are worth submitting this frame.
 
         Reach is measured in plan, because that is how far away a tree reads as
         being. What is *in view* is the frustum where there is one and a cone
         about the heading where there is not.
         """
-        dx = points[:, 0] - at[0]
-        dz = points[:, 2] - at[2]
-        flat = dx * dx + dz * dz
-        within = flat <= self.far_radius * self.far_radius
-        near = flat <= ALWAYS_DRAWN ** 2
         if planes is not None:
-            slack = VIEW_MARGIN + VIEW_SPREAD * np.sqrt(flat)
-            inside = np.all(points @ planes[:, :3].T + planes[:, 3]
-                            >= -slack[:, None], axis=1)
-            return np.asarray(within & (inside | near))
+            return patches.in_view(at, self.far_radius, planes, VIEW_MARGIN, VIEW_SPREAD, ALWAYS_DRAWN)
+        rows = patches.within(float(at[0]), float(at[2]), self.far_radius)
         if way is None or not float(np.abs(way).sum()):
-            return np.asarray(within)
-        dy = points[:, 1] - at[1]
-        away = flat + dy * dy
+            return rows
+        points = patches.positions[rows]
+        dx, dy, dz = points[:, 0] - at[0], points[:, 1] - at[1], points[:, 2] - at[2]
+        flat = dx * dx + dz * dz
         ahead = dx * way[0] + dy * way[1] + dz * way[2]
         in_cone = (ahead > 0.0) & (ahead * ahead
-                                   > self.cone_cosine ** 2 * away)
-        return np.asarray(within & (in_cone | near))
+                                   > self.cone_cosine ** 2 * (flat + dy * dy))
+        found: np.ndarray = rows[in_cone | (flat <= ALWAYS_DRAWN ** 2)]
+        return found
 
 
 @functools.cache
