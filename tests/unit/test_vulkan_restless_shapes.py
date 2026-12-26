@@ -68,6 +68,37 @@ class TestAShapeWhoseLookIsSetEveryFrame:
         for held, alone in zip(pictures(True), pictures(False), strict=True):
             assert np.abs(held - alone).max() <= 1
 
+    def test_a_picture_scrolled_by_its_texture_transform_is_the_one_drawn_with_no_store(self, monkeypatch):
+        def pictures(held):
+            if not held:
+                monkeypatch.setattr(webgpupass.WebGPUPass, 'stores', lambda *given: False)
+            children, materials = field()
+            stripes = np.zeros((8, 8, 3), np.uint8)
+            stripes[:, :4] = (255, 40, 0)
+            looks = [child.children[0].appearance for child in children[1:3]]
+            transforms = []
+            for look, material in zip(looks, materials, strict=False):
+                material.baseColor = (1.0, 1.0, 1.0)
+                material.baseTexture, material.baseTextureMapping = scenes.picture_texture(stripes), 'base'
+                look.textureTransform = basenodes.TextureTransformMatrix3D(mapping='base')
+                transforms.append(look.textureTransform)
+            found = []
+            with scene(children) as context:
+                settle(context)
+                for frame in range(16):
+                    moved = np.identity(4)
+                    moved[0, 3] = 0.125 * frame
+                    for transform in transforms:
+                        transform.matrix = moved
+                    found.append(drawn_image(context).astype(int))
+                if held:
+                    assert len(webgpu_pass(context)._stored) == COUNT - 2, 'both are drawn by themselves'
+            return found
+        held, alone = pictures(True), pictures(False)
+        for one, other in zip(held, alone, strict=True):
+            assert np.abs(one - other).max() <= 1
+        assert all(np.abs(one - after).max() > 40 for one, after in zip(held[8:], held[9:], strict=False)), 'the picture scrolls'
+
     def test_the_other_shapes_are_not_asked_of_the_store_again(self, monkeypatch):
         children, materials = field()
         asked = []
