@@ -87,6 +87,8 @@ class Place:
         self._path = _NO_PATH if path is None else weakref.ref(path)
         self.matrix = matrix
         self.world: np.ndarray = np.asarray(matrix, dtype=np.float64)
+        #: The matrix of the node above that the place was last placed under (:meth:`StaticStore.place_under`).
+        self.base: Any = None
         #: The frame the place last moved on.
         self.moved_at = -1
         #: Whether an entry came to the place, or began to stand still, since it last moved: such an entry is not in the runs of those that move.
@@ -94,9 +96,37 @@ class Place:
         #: The entries by their columns, held weakly, and the columns as an array made when it is asked for.
         self._members: dict[int, weakref.ref[Entry]] = {}
         self._slots: Optional[np.ndarray] = None
+        #: Where the place is under the node above it that moved last (:meth:`below`).
+        self._below: Optional[_Below] = None
 
     def __len__(self) -> int:
         return len(self._members)
+
+    def below(self, node: Any) -> Optional['_Below']:
+        """The place as it hangs from ``node``, a transforming node of its path, and the same one while no other node of its path moves; None where the path is gone."""
+        held = self._below
+        if held is not None and held.node() is node and held.above() is not None:
+            return held
+        path = self.path()
+        if path is None:
+            return None
+        above, local = path, None
+        while above[-1] is not node:
+            parent = above.parent
+            if parent is None or len(parent) >= len(above) or not any(each is node for each in parent):
+                return None
+            for each in reversed(above[len(parent):]):
+                if isinstance(each, nodetypes.Transforming):
+                    own = each.localMatrices().data[0]
+                    if own is not None:     # a transform with nothing set has no matrix
+                        local = np.asarray(own, dtype=np.float64) if local is None else local @ np.asarray(own, dtype=np.float64)
+            above = parent
+        self._below = _Below(weakref.ref(node), weakref.ref(above), local)
+        return self._below
+
+    def moves_by_itself(self) -> None:
+        """Say that a node of the path below the one :meth:`below` was last asked of has moved."""
+        self._below = None
 
     def path(self) -> Any:
         """The path that ends at the transforming node, or None where the entry has none or the path is gone."""
@@ -125,6 +155,14 @@ class Place:
     def put(self, matrix: Any) -> None:
         """Say that the place is where ``matrix`` puts it."""
         self.matrix, self.world = matrix, np.asarray(matrix, dtype=np.float64)
+
+
+class _Below(NamedTuple):
+    """How a place hangs from a transforming node: the node and the path that ends at it, held weakly, and the transform from the place to it, None where the place is the node's own."""
+
+    node: Any
+    above: Any
+    local: Optional[np.ndarray]
 
 
 def _place_of(path: Any) -> Any:
@@ -487,10 +525,53 @@ class StaticStore:
         """
         self._now = frame
         if matrices is None:
+            for place in places:
+                place.moves_by_itself()
             asked = [(place, None if (path := place.path()) is None else path.transformMatrix()) for place in places]
             moved = [(place, matrix) for place, matrix in asked if matrix is not None and matrix is not place.matrix]
         else:
             moved = list(zip(places, matrices, strict=True))
+        self._put(moved, frame)
+
+    def place_under(self, nodes: Iterable[Any], frame: int) -> None:
+        """Put the places under the transforming ``nodes``, which moved, where their paths put them now.
+
+        The places under one of the nodes keep how they hang from it, so its path is asked for a matrix once for all of them and theirs are made in one
+        product: a body of many parts that moves whole costs the scene one matrix.  A place under two of the nodes asks its own path.
+        """
+        over: dict[Place, Any] = {}
+        for node in nodes:
+            for place in self._under.get(node) or ():
+                if len(place):
+                    over[place] = None if place in over else node
+        alone, moved = [], []
+        bases: dict[Any, Any] = {}
+        rows: list[tuple[Place, np.ndarray, Any]] = []
+        for place, node in over.items():
+            held = None if node is None else place.below(node)
+            if held is None:
+                alone.append(place)
+                continue
+            matrix = bases.get(node)
+            if matrix is None:
+                matrix = bases[node] = held.above().transformMatrix()
+            if place.base is matrix:
+                continue
+            place.base = matrix
+            if held.local is not None:
+                rows.append((place, held.local, matrix))
+            elif matrix is not place.matrix:
+                moved.append((place, matrix))
+        if rows:
+            made = np.matmul(np.array([local for _place, local, _base in rows]), np.array([base for _place, _local, base in rows], dtype=np.float64))
+            moved.extend((place, matrix) for (place, _local, _base), matrix in zip(rows, made, strict=True))
+        self._put(moved, frame)
+        if alone:
+            self.place(alone, frame)
+
+    def _put(self, moved: list[tuple[Place, Any]], frame: int) -> None:
+        """Write the columns of the entries at each of the places of ``moved`` with its matrix."""
+        self._now = frame
         if not moved:
             return
         columns = [place.slots() for place, _matrix in moved]

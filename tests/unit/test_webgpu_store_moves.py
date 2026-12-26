@@ -440,3 +440,76 @@ def test_an_entry_drawn_at_a_path_made_again_leaves_the_place_it_had():
     store.attach(entries[0], again)
     assert entries[0].placing is not held and set(held.entries()) == set(entries[1:])
     assert entries[0].matrix is held.matrix, 'where the column is until the entry is moved'
+
+
+def assembly(parts=5):
+    """A body of ``parts`` parts, each two transforms below it, and one part that hangs from the first."""
+    top = basenodes.Transform(translation=(1.0, 0.0, 3.0), rotation=(0.0, 1.0, 0.0, 0.4))
+    body = basenodes.Transform(translation=(0.0, 0.5, 0.0), scale=(1.5, 1.0, 0.7))
+    root = NodePath([top]) + [body]
+    store, entries, paths = webgpustore.StaticStore(), [], []
+    shapes = [Shape() for _ in range(parts + 1)]
+    for number in range(parts):
+        hinge = basenodes.Transform(rotation=(1.0, 0.0, 0.0, 0.1 * number))
+        paths.append(root + [hinge] + [basenodes.Transform(translation=(number, 0.2, -1.0), rotation=(0.0, 0.0, 1.0, 0.3))])
+    paths.append(paths[0] + [basenodes.Transform(translation=(0.0, 2.0, 0.0))])
+    for number, (shape, path) in enumerate(zip(shapes, paths, strict=True)):
+        entries.append(store.hold(shape, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), path.transformMatrix(), ('page', number), path))
+    return store, entries, paths, top, body, shapes
+
+
+def assert_placed(entries, paths):
+    for entry, path in zip(entries, paths, strict=True):
+        assert np.allclose(entry.world, path.transformMatrix(), rtol=0.0, atol=1e-9)
+
+
+def test_the_parts_of_a_body_that_moves_ask_the_scene_for_one_matrix(monkeypatch):
+    store, entries, paths, top, body, _shapes = assembly()
+    store.place_under([body], 1)
+    asked = []
+    original = NodePath.transformMatrix
+    monkeypatch.setattr(NodePath, 'transformMatrix', lambda self, *given, **named: asked.append(self) or original(self, *given, **named))
+    body.translation = (4.0, 1.0, -2.0)
+    body.rotation = (0.0, 1.0, 0.0, 1.1)
+    store.place_under([body], 2)
+    assert len(asked) == 1 and asked[0][-1] is body
+    assert_placed(entries, paths)
+    assert all(entry.placing.moved_at == 2 for entry in entries)
+    assert np.array_equal(store.worlds_at(np.array([entry.slot for entry in entries])), np.array([entry.world for entry in entries]))
+
+
+def test_a_body_whose_parts_move_as_well_is_where_the_scene_puts_it():
+    store, entries, paths, top, body, _shapes = assembly()
+    frame = 0
+
+    def moved(*nodes):
+        nonlocal frame
+        frame += 1
+        store.place_under(list(nodes), frame)
+        assert_placed(entries, paths)
+
+    def turn(node, by):
+        node.rotation = (0.0, 1.0, 0.0, by)
+        return node
+
+    moved(turn(body, 0.2))
+    moved(turn(body, 0.3))
+    moved(turn(paths[2][-1], 0.9))
+    moved(turn(body, 0.4))
+    moved(turn(body, 0.5), turn(paths[1][-2], 0.7))
+    moved(turn(body, 0.6))
+    moved(turn(paths[0][-1], 0.6))
+    moved(turn(top, 0.6))
+    moved(turn(top, 0.7), turn(body, 0.8), turn(paths[0][-1], 0.1))
+    moved(turn(top, 0.9))
+    generation, placed = store.generation, store.placed
+    store.place_under([top], frame + 1)
+    assert store.generation == generation and store.placed == placed, 'a node that is where it was moves nothing'
+
+
+def test_nothing_moves_under_a_node_the_store_has_no_path_through():
+    store, entries, _paths, _top, _body, _shapes = assembly()
+    before = store.placed
+    store.place_under([basenodes.Transform()], 1)
+    store.place_under([], 2)
+    assert store.placed == before and not any(entry.dynamic for entry in entries)
