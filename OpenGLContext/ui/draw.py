@@ -55,6 +55,8 @@ STRIDE = 9
 LINE_CACHE = 256
 #: How many bytes of lines of text kept where they were drawn.
 PLACED_BYTES = 8 << 20
+#: How many sets of strokes keep the quads of their lines.
+STROKE_CACHE = 16
 #: The batch's vertex buffer: position, texture coordinate, colour and mask, at the shader's locations.
 _LAYOUT = VertexLayout(STRIDE * 4, (
     VertexAttribute(VertexFormat.FLOAT32X2, 0, 0),
@@ -167,6 +169,8 @@ class OverlayRenderer:
         self._vertices: list[float] = []
         #: Arrays gathered ahead of ``_vertices`` in the batch, in the order drawn: the lines of text, each a cached shape moved to where it is drawn.
         self._gathered_arrays: list[np.ndarray] = []
+        #: The vertices of the lines last drawn by :meth:`segments`, each with the strokes, the width and the colour they are of, the newest last.
+        self._strokes: list[tuple[Any, float, tuple[float, float, float, float], np.ndarray]] = []
         #: The vertices of a line of text at the origin, by the line, its colour and the size of a cell, least recently used last.
         self._lines: dict[tuple[Any, ...], np.ndarray] = {}
         #: The same moved to where it was last drawn, by the line and the place, within :data:`PLACED_BYTES`, least recently used last.
@@ -431,6 +435,49 @@ class OverlayRenderer:
         for x, y in corners:
             self._vertices.extend((x, y, 0.0, 0.0, red, green, blue, alpha, 0.0))
 
+    def segments(self, strokes: Sequence[Any], width: float, colour: Any) -> None:
+        """Many thick lines of one width and colour: a :meth:`segment` for each ``(start, end)`` of ``strokes``.
+
+        The quads are kept for as long as the caller passes the same ``strokes`` object, so a route that stays where it is
+        costs a lookup a frame.  A caller whose lines move passes a new sequence and leaves the old one as it was.
+        """
+        rgba = _rgba(colour)
+        if not len(strokes) or rgba[3] <= 0 or width <= 0:
+            return
+        made = self.stroke_shape(strokes, float(width), rgba)
+        if len(made):
+            self._state(self._white, self.BLEND)
+            self._append(made)
+
+    def stroke_shape(self, strokes: Sequence[Any], width: float, colour: tuple[float, float, float, float]) -> np.ndarray:
+        """The vertices of the quads of ``strokes`` as one flat array, kept for the last :data:`STROKE_CACHE` asked for."""
+        for index, (held, was_wide, was_coloured, made) in enumerate(self._strokes):
+            if held is strokes and was_wide == width and was_coloured == colour:
+                self._strokes.append(self._strokes.pop(index))
+                return made
+        ends = np.asarray(strokes, dtype='d').reshape(-1, 2, 2)
+        runs = ends[:, 1] - ends[:, 0]
+        lengths = np.hypot(runs[:, 0], runs[:, 1])
+        drawn = lengths >= 1e-6
+        ends, runs, lengths = ends[drawn], runs[drawn], lengths[drawn]
+        # Half a width, across each line: the two sides of its quad.
+        across = np.stack([-runs[:, 1], runs[:, 0]], axis=1) / lengths[:, None] * (width / 2.0)
+        start, end = ends[:, 0], ends[:, 1]
+        vertices = np.zeros((len(ends), 6, STRIDE), dtype='f')
+        vertices[:, :, :2] = np.stack([start - across, end - across, end + across, start - across, end + across, start + across], axis=1)
+        vertices[:, :, 4:8] = colour
+        found: np.ndarray = vertices.reshape(-1)
+        self._strokes.append((strokes, width, colour, found))
+        del self._strokes[:-STROKE_CACHE]
+        return found
+
+    def _append(self, vertices: np.ndarray) -> None:
+        """Add an array of vertices to the batch, after those in it."""
+        if self._vertices:
+            self._gathered_arrays.append(np.array(self._vertices, dtype='f'))
+            self._vertices = []
+        self._gathered_arrays.append(vertices)
+
     def glow(self, rect: Rect, colour: Any) -> None:
         """The focus ring: additive, and outside the widget's own rectangle."""
         self.quad(rect, colour, mode=self.ADD)
@@ -604,10 +651,7 @@ class OverlayRenderer:
             while self._placed and self._placed_bytes > PLACED_BYTES:
                 self._placed_bytes -= self._placed.pop(next(iter(self._placed))).nbytes
         self._placed[placed_key] = placed
-        if self._vertices:
-            self._gathered_arrays.append(np.array(self._vertices, dtype='f'))
-            self._vertices = []
-        self._gathered_arrays.append(placed)
+        self._append(placed)
 
     def _lineShape(self, text: str, colour: tuple[float, float, float, float], char_w: float, char_h: float) -> np.ndarray:
         """The vertices of ``text`` with the lower left of its first cell at the origin; the line moved by an offset is where it is drawn."""

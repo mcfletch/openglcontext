@@ -1367,8 +1367,7 @@ class MiniMap(HUDWidget):
         skin = renderer.skin
         width = float(max(1, metrics.pixels(self.lineWidth)))
         renderer.rect(self.rect, skin.hudTrack)
-        for start, end in self.strokes():
-            renderer.segment(start, end, width, skin.hudText)
+        renderer.segments(self.strokes(), width, skin.hudText)
         reach = max(2, metrics.pixels(self.markSize))
         for (x, y), kind in self.marked():
             renderer.disc(Rect(int(x - reach / 2), int(y - reach / 2),

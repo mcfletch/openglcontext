@@ -448,7 +448,10 @@ width and height of the map in pixels.
 ``MiniMap`` is the one widget that draws lines that are not axis-aligned. It
 uses ``Renderer.segment(start, end, width, colour)``, which draws a thick
 line as one rotated quad in the same batch as everything else. A compass, a
-trajectory or a radar sweep can use the same call.
+trajectory or a radar sweep can use the same call. The route itself is drawn by
+``Renderer.segments(strokes, width, colour)``, which takes many ``(start, end)``
+pairs and keeps their quads while it is passed the same sequence object: pass a
+new sequence when the lines change.
 
 .. _messagequeue:
 
