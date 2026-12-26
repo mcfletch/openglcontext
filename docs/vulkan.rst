@@ -833,6 +833,9 @@ unless it is traced itself (:ref:`water-traced`). A mirror rougher than
   a wall of a room the sky does not reach is mirrored as dark as it is drawn. A hit outside the cache's window, and every hit of the
   first frame, takes the environment light. Without the traced bounce light a hit takes the environment light as though nothing
   covered it.
+* A hit lit by the cache mirrors as well: where it reflects more than a tenth of the light, one ray along its mirror direction says
+  whether the sky is there, and it mirrors the sky or, where something is in the way, the light the cache holds about it. Metal
+  seen in metal, as inside a hubcap, therefore shows the sky two mirrors away. A hit does not show the shape of what it mirrors.
 * A sampled direction that points below the surface is mirrored above it, so
   every pixel that traces sends a ray.
 * A ray that leaves the scene brings the sky in the direction it went, held to

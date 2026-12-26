@@ -46,7 +46,9 @@ static const uint SEEN = 2u;
 // the shadow rays of the hit and the rays that find it are traced with, how much of the environment's light reaches the surface, which a caller
 // that knows the surface to be enclosed lowers, the share of its emission that is counted as the light it gives (0 where lamps give it, since
 // they light what is near it directly), and whether the lights with a sampled shadow (Light.spot.z) trace a shadow ray at the hit, as the
-// reference trace's do; elsewhere they light it whole.
+// reference trace's do; elsewhere they light it whole.  Where `sights` is set the environment's light that the surface mirrors does not
+// depend on `ambient_share`: a ray along the mirror direction says whether the sky is there, and `surroundings`, the light about the
+// surface times the exposure, is mirrored where it is not.
 struct HitContext {
     uint2 pixel;
     uint casts;
@@ -54,6 +56,8 @@ struct HitContext {
     float ambient_share;
     float emitted_share;
     bool shadow_sampled;
+    bool sights;
+    float3 surroundings;
 };
 
 // The context of a ray of `pixel` that meets the placements every ray meets, with the whole environment and emission counted.
@@ -65,6 +69,8 @@ HitContext hit_context(uint2 pixel) {
     context.ambient_share = 1.0;
     context.emitted_share = 1.0;
     context.shadow_sampled = false;
+    context.sights = false;
+    context.surroundings = float3(0.0);
     return context;
 }
 
@@ -301,6 +307,9 @@ float3 hit_transmission(HitRecord record) {
     return float3(float((passes >> 16u) & 255u), float((passes >> 8u) & 255u), float(passes & 255u)) * (float(passes >> 24u) / (255.0 * 255.0));
 }
 
+// The least reflectance of a surface for which a ray looks for the sky it mirrors (HitContext.sights); one that reflects less mirrors its surroundings.
+static const float SIGHTED_REFLECTANCE = 0.1;
+
 // The light the surface met at `position` sends back along `-direction`, a world ray whose footprint is `width` wide there.  `diffuse` is left as the
 // surface's diffuse colour, which the light the surface receives from others multiplies, and none for a surface that is unlit.
 float3 shade_hit(Hit hit, float3 position, float3 direction, float width, HitContext context, out float3 diffuse) {
@@ -341,8 +350,17 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width, HitCon
     environment_scoped_out = record.surface.w > 0.5;
     zone_slot = record.geometry.z;
     if (zone_slot > 0u) zone_shares(position, frame.ibl.x > 1.5);
-    float3 colour = emitted * context.emitted_share + context.ambient_share * (env_irradiance(n) * albedo * (1.0 - metallic)
-                    + env_radiance(reflect(direction, n), roughness) * lerp(frame.ibl.z, 1.0, metallic) * (f0 * table.x + float3(table.y)));
+    float3 leaving = reflect(direction, n);
+    float3 reflectance = f0 * table.x + float3(table.y);
+    float3 mirrored = env_radiance(leaving, roughness) * lerp(frame.ibl.z, 1.0, metallic);
+    if (context.sights) {
+        bool open = max(reflectance.x, max(reflectance.y, reflectance.z)) > SIGHTED_REFLECTANCE && dot(leaving, hit.flat_normal) > 0.0
+                    && lit_from(position + hit.flat_normal * ray_view.reach.x, leaving, ray_view.reach.z, context.seen);
+        if (!open) mirrored = context.surroundings / max(exposure, 1e-6);
+    } else {
+        mirrored = mirrored * context.ambient_share;
+    }
+    float3 colour = emitted * context.emitted_share + context.ambient_share * env_irradiance(n) * albedo * (1.0 - metallic) + mirrored * reflectance;
 
     // The frame's lights are in eye space, so the surface is taken there to be lit.
     float3 eye = mul(ray_view.world_to_eye, float4(position, 1.0)).xyz;
