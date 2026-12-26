@@ -1,5 +1,6 @@
 """Freezing what is loaded keeps it out of the collector's work."""
 import gc
+import sys
 
 import pytest
 
@@ -46,8 +47,6 @@ def test_pacing_raises_the_thresholds_and_gives_back_the_ones_it_replaced():
 
 
 def test_the_interpreter_is_handed_between_threads_more_often_and_the_old_interval_given_back():
-    import sys
-
     first = gcpacing.switch_often()
     try:
         assert sys.getswitchinterval() == pytest.approx(gcpacing.SWITCH_SECONDS)
@@ -58,8 +57,6 @@ def test_the_interpreter_is_handed_between_threads_more_often_and_the_old_interv
 
 
 def test_a_program_freezes_and_paces_on_the_frame_it_names():
-    import sys
-
     interval = sys.getswitchinterval()
     before, frozen = gc.get_threshold(), gcpacing.frozen()
     pacing = gcpacing.Pacing(settle=3)
@@ -75,8 +72,6 @@ def test_a_program_freezes_and_paces_on_the_frame_it_names():
 
 
 def test_a_program_freezes_what_it_holds_where_its_world_is_made_and_again_after_frames_that_were_ready():
-    import sys
-
     interval = sys.getswitchinterval()
     before = gc.get_threshold()
     pacing = gcpacing.Pacing(settle=3)
@@ -93,9 +88,32 @@ def test_a_program_freezes_what_it_holds_where_its_world_is_made_and_again_after
         sys.setswitchinterval(interval)
 
 
-def test_a_world_made_in_a_loading_block_has_no_collection_in_it_and_is_frozen_after_it():
-    import sys
+def test_a_world_put_away_is_collected_where_the_next_one_is_made():
+    import weakref
 
+    before, interval = gc.get_threshold(), sys.getswitchinterval()
+    pacing = gcpacing.Pacing(settle=2, between_frames=False)
+    try:
+        world = _Cycle()
+        gone = weakref.ref(world)
+        pacing.loaded()
+        assert pacing.frame() is False
+        assert pacing.frame() is True
+        del world
+        gc.collect()
+        assert gone() is not None
+        pacing.unloaded()
+        assert pacing.loaded_objects is None and pacing.frozen is None
+        pacing.loaded()
+        assert gone() is None
+        assert [pacing.frame(), pacing.frame()] == [False, True]
+    finally:
+        gc.unfreeze()
+        gc.set_threshold(*before)
+        sys.setswitchinterval(interval)
+
+
+def test_a_world_made_in_a_loading_block_has_no_collection_in_it_and_is_frozen_after_it():
     interval = sys.getswitchinterval()
     before = gc.get_threshold()
     pacing = gcpacing.Pacing()
@@ -119,8 +137,6 @@ def test_a_world_made_in_a_loading_block_has_no_collection_in_it_and_is_frozen_a
 
 
 def test_a_program_that_collects_between_frames_has_none_but_those_and_the_older_generation_after_every_few_young_ones(monkeypatch):
-    import sys
-
     interval = sys.getswitchinterval()
     before = gc.get_threshold()
     collected = []
