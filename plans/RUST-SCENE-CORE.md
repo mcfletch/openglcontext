@@ -142,6 +142,31 @@ after a 12-second warm-up, two runs each. The older track is the Ashdown bake of
 
 What follows for this plan: the cost of a traffic car and of a plant species are to be brought down first, and the case for stages 2 and 3 measured again after that.
 
+### glisteel after its costs were brought down
+
+Branch `game-cost` of the engine and of glisteel, 2026-12-26. The newer track with its default traffic and every plant, 1920x1080, no profiler, Vulkan on the Radeon. Each row adds to
+the ones above it:
+
+| Change | Milliseconds a frame | Frames a second |
+|---|---|---|
+| Start | 46.4 | 21, 22 |
+| Traffic cars are placed on the road together (`RoadCourse.places`) | 34.5 | 29, 30 |
+| Trees are chosen by patch of ground, not one at a time (`vegetation/patches.py`) | 24.5 | 41 |
+| The whole forest is uploaded once and the GPU chooses its cards | 23.5 | 42, 43 |
+| Garbage collection is paced (`gcpacing`) | 21.0 | 48 |
+| A body is read from the physics world once a tick | 20.1 | 48, 51 |
+| Ground cover scatters in a child process (`GroundCover.scatter_in_process`) | 18.6 | 53, 54 |
+| Plant rows are made by the worker and staged into the buffers already there | 17.4 | 57, 58 |
+| The blocks of a frame's placed props are made in one piece of arithmetic | 15.3 | 65, 65 |
+
+- The slowest 1% of frames went from 170 ms to 26 ms. Most of that was full garbage collections.
+- OpenGL on the same track went from 20 to 48 frames a second. The last two changes are in the WebGPU and Vulkan pass and do not reach it.
+- A settled picture from the start line is the same before and after, within the difference between two runs of one version.
+- Hill runner is unchanged at 106 to 108 frames a second, and twig-bb at 51 to 55. Neither uses what changed.
+
+All nine are changes to Python that did work again, or did it one object at a time. None needed the core. The figures under "What would be better" for glisteel are from before them.
+The game that still runs under 60 is twig-bb, whose cause is stage 1's: its light grid keeps its shapes off the store's route.
+
 ## What would be better
 
 The bound is measured (the renderer free, or the GPU where that is longer). The last column adds the overlay and is the figure to expect at best:
