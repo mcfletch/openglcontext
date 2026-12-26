@@ -436,6 +436,7 @@ def pytest_configure(config: Any) -> None:
     recording = config.getoption('record_costs', None)
     if recording and not hasattr(config, 'workerinput'):
         config.pluginmanager.register(CostRecorder(str(recording)), 'openglcontext-cost-recorder')
+    _keep_last_words(config)
     # Before any fixture runs, because what it settles is what happens when the
     # first window closes.  Only where this run makes GLFW windows: a run on an
     # offscreen backend frees nothing through GLFW, and asking would spend a
@@ -459,6 +460,19 @@ def pytest_configure(config: Any) -> None:
     # A handler that raises fails the test that runs it, rather than being logged.
     os.environ.setdefault('OPENGLCONTEXT_PHYSICS_HANDLER_ERRORS', 'raise')
     _start_open_audit(config)
+
+
+def _keep_last_words(config: Any) -> None:
+    """In a ``-n`` run, have what a worker wrote to standard error outlive it: :mod:`OpenGLContext.testing.lastwords`."""
+    from OpenGLContext.testing import lastwords
+
+    given = getattr(config, 'workerinput', None)
+    if given is not None:
+        path = given.get(lastwords.INPUT)
+        if path:
+            lastwords.capture_to(config, path)
+    elif config.pluginmanager.hasplugin('dsession') or getattr(config.option, 'numprocesses', None):
+        config.pluginmanager.register(lastwords.LastWords(), 'openglcontext-last-words')
 
 
 @pytest.hookimpl(tryfirst=True, optionalhook=True)

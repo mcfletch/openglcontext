@@ -420,7 +420,10 @@ A worker that dies, from a crash or from ``pytest-timeout`` ending its process,
 fails the test it was running, and the run goes on: the plugin schedules a
 ``loadgroup`` run with :mod:`OpenGLContext.testing.groups`, which gives the
 replacement worker the rest of the dead one's group and does not run the test
-it died in again.
+it died in again. What the worker wrote to standard error in that test, a
+library's own message among it, is printed at the end of the run
+(:mod:`OpenGLContext.testing.lastwords`); a run with ``--capture=sys`` or
+``-s`` does not keep it.
 
 A tier is chosen from what is left once ``-m`` and ``-k`` have deselected
 theirs, and in three steps, as far as its budget reaches: every test at or

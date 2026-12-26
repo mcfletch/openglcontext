@@ -166,3 +166,30 @@ class TestThePlugin:
             '-p', 'OpenGLContext.testing.plugin', '-p', 'no:randomly', '-p', 'no:cacheprovider',
             '-n', '2', '--dist', 'loadgroup', timeout=120)
         result.assert_outcomes(passed=6, failed=1)
+
+    def test_a_run_says_what_the_worker_that_died_wrote_to_standard_error(self, pytester):
+        pytester.makepyfile(test_dying=textwrap.dedent("""
+            import os
+
+            def test_speaks():
+                os.write(2, b'the words of a test that passed')
+
+            def test_dies():
+                os.write(2, b'Buffer has been destroyed, aborting')
+                os.abort()
+        """))
+        result = pytester.runpytest_subprocess(
+            '-p', 'OpenGLContext.testing.plugin', '-p', 'no:randomly', '-p', 'no:cacheprovider',
+            '-n', '1', '--dist', 'loadgroup', timeout=120)
+        result.assert_outcomes(passed=1, failed=1)
+        result.stdout.fnmatch_lines(['*what gw0 wrote to standard error in the test it died in*',
+                                     'Buffer has been destroyed, aborting*'])
+        result.stdout.no_fnmatch_line('*the words of a test that passed*')
+
+    def test_a_run_with_no_descriptor_capture_goes_on_without_the_words(self, pytester):
+        pytester.makepyfile(test_dying='import os\n\ndef test_dies():\n    os.abort()\n\ndef test_lives():\n    pass\n')
+        result = pytester.runpytest_subprocess(
+            '-p', 'OpenGLContext.testing.plugin', '-p', 'no:randomly', '-p', 'no:cacheprovider', '--capture=sys',
+            '-n', '1', '--dist', 'loadgroup', timeout=120)
+        result.assert_outcomes(passed=1, failed=1)
+        result.stdout.no_fnmatch_line('*wrote to standard error*')
