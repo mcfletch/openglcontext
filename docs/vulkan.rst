@@ -1931,6 +1931,14 @@ the palette of the frame before; it is not one of the shapes that moved lately, 
 first joint and the box of its pose, or, in a traced frame, stands in the ray scene in its pose (:ref:`vulkan-ray-figures`).  A figure not yet posed, and one that arrives on a frame that holds no new shapes
 (``HOLD_EVERY``), is drawn alone until it is held.  ``OPENGLCONTEXT_STORED_FIGURES=0`` draws figures from the crowds' columns instead.
 
+An ``InstancedShape`` that stands still is held by the static store as one entry with a column for each placement (``webgpustore.Entry.columns``,
+``StaticStore.hold(placements=...)``), so each placement is culled, ordered by distance and drawn in the run of the shapes that draw as it does.  It is held once its
+path and its placements have been the same for ``webgpupass.PLACED_STILL`` (30) frames, and stays held while the path moves: a move is one product over
+the placements.  Placements that change, whether the field is set or the array is edited in place, let the entry go, and the set is one instanced draw made each frame until it has stood still again.  A set
+that is skinned, blended or glass, that a ``LightGrid`` lights, or that has a placement turned inside out is always that one draw
+(``WebGPUPass.still_placements``).  On the Radeon 8060S at 1920x1080, a glisteel circuit with 49 such sets of 1,600 placements in all takes 12.0 to 12.5 ms a frame
+where it took 13.8.
+
 Where the store does not hold them (a device without multi-draws, or a frame with picking, scoped lights or zones), a shape posed by a skeleton is
 drawn from the crowds' columns however few shapes draw as it does (``WebGPUPass.crowd_minimum``): a figure whose mesh and
 textures are its own is a group of one, whose records, pose and shadow caster are rows of columns and not a draw, a caster record and a motion draw made

@@ -83,9 +83,10 @@ class StoredGridLights:
 
     def leave(self, entry: webgpustore.Entry) -> None:
         """Say that no grid lights ``entry``, held just now, whose column may have been that of a shape one did."""
-        if entry.slot < len(self._rows) and self._rows[entry.slot]:
-            self._states.drop(int(self._rows[entry.slot]))
-            self._rows[entry.slot] = 0
+        for slot in entry.columns:
+            if slot < len(self._rows) and self._rows[slot]:
+                self._states.drop(int(self._rows[slot]))
+                self._rows[slot] = 0
 
     def light(self) -> None:
         """Write the rows of the shapes that came or moved since the last call, or of all of them where the grid's light changed."""

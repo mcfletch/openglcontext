@@ -265,6 +265,8 @@ def test_a_level_a_node_chooses_is_not_a_change_to_what_the_shapes_are_drawn_fro
 class Watched:
     """An entry whose column is counted as it is read."""
 
+    placements = None
+
     def __init__(self, entry, reads):
         self._entry, self._reads = entry, reads
 

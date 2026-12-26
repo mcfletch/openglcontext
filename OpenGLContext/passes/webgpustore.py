@@ -22,7 +22,7 @@ from OpenGLContext import nativecore
 from OpenGLContext.passes import webgpuemitters, webgpuscene
 from OpenGLContext.scenegraph.skinstate import SKIN_STATE
 
-__all__ = ['NATIVE', 'POSED_REACH', 'REST_FRAMES', 'Entry', 'Figures', 'Place', 'Run', 'StaticStore', 'frustum_planes']
+__all__ = ['NATIVE', 'POSED_REACH', 'REST_FRAMES', 'Entry', 'Figures', 'Place', 'Run', 'StaticStore', 'columns_of', 'frustum_planes']
 
 #: The native loop (``native/render_core``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
 NATIVE: Any = nativecore.load()
@@ -37,10 +37,18 @@ POSED_REACH = 2.0
 
 
 class Entry:
-    """A shape held: its column, the static and the place it was made from, and what it casts and is seen by rays as."""
+    """A shape held: its column, the static and the place it was made from, and what it casts and is seen by rays as.
 
-    def __init__(self, slot: int, static: Any, placing: 'Place') -> None:
+    A shape that stands for placements (an ``InstancedShape``) has a column for each, and ``slot`` is the first of them.
+    """
+
+    def __init__(self, slot: int, static: Any, placing: 'Place', columns: Optional[np.ndarray] = None) -> None:
         self.slot = slot
+        #: The columns of a shape's placements, and the placements as the columns were made from them, ``(n, 4, 4)``; None for a shape drawn once.
+        self._columns = columns
+        self.placements: Optional[np.ndarray] = None
+        #: The placements as the shape said them, which are compared with what it says now: an array edited in place sets no field.
+        self.said: Optional[bytes] = None
         self.static = static
         #: Where the shape is, with the others that are placed by the same path.
         self.placing = placing
@@ -73,6 +81,23 @@ class Entry:
     def world(self) -> np.ndarray:
         """The world matrix of the shape."""
         return self.placing.world
+
+    def current(self) -> bool:
+        """Whether the shape is still drawn as it was held: by the static, and at the placements."""
+        return bool(self.static.current()) and (self.said is None or self.said == placements_said(self._shape()))
+
+    def _shape(self) -> Any:
+        path = self.path()
+        return None if path is None else path[-1]
+
+    @property
+    def columns(self) -> Any:
+        """Every column of the entry: its one, or one for each placement."""
+        return (self.slot,) if self._columns is None else self._columns
+
+    def worlds(self) -> Any:
+        """The world matrix of each thing the entry draws: the shape's, or one for each placement."""
+        return (self.world,) if self.placements is None else np.matmul(self.placements, self.world)
 
 
 class Place:
@@ -134,7 +159,12 @@ class Place:
 
     def entries(self) -> list[Entry]:
         """The entries at the place."""
-        return [entry for held in self._members.values() if (entry := held()) is not None]
+        return list(dict.fromkeys(entry for held in self._members.values() if (entry := held()) is not None))
+
+    def at(self, slot: int) -> Optional[Entry]:
+        """The entry whose column ``slot`` is, or None where it is not at the place."""
+        held = self._members.get(slot)
+        return None if held is None else held()
 
     def slots(self) -> np.ndarray:
         """The columns of the entries at the place."""
@@ -144,7 +174,9 @@ class Place:
 
     def join(self, entry: Entry) -> None:
         """Take ``entry`` among the entries at the place."""
-        self._members[entry.slot] = weakref.ref(entry)
+        held = weakref.ref(entry)
+        for slot in entry.columns:
+            self._members[int(slot)] = held
         self._slots, self.fresh, entry.placing = None, True, self
 
     def leave(self, slot: int) -> None:
@@ -176,7 +208,21 @@ def _place_of(path: Any) -> Any:
     return place
 
 
+def placements_said(shape: Any) -> Optional[bytes]:
+    """What the placements of ``shape`` hold now, as bytes; None for a shape that is drawn once, or not at all."""
+    found = getattr(shape, 'instancePlacements', _NO_PATH)()
+    return None if found is None else np.asarray(found, dtype=np.float32).tobytes()
+
+
 _SLOT = operator.attrgetter('slot')
+_SEVERAL = operator.attrgetter('placements')
+
+
+def columns_of(entries: Sequence[Entry]) -> np.ndarray:
+    """The columns of ``entries``, in their order: one each, and one for each placement of a shape that has placements."""
+    if all(held is None for held in map(_SEVERAL, entries)):
+        return np.fromiter(map(_SLOT, entries), np.int64, len(entries))
+    return np.concatenate([np.asarray(entry.columns, dtype=np.int64) for entry in entries])
 
 
 def _NO_PATH() -> None:
@@ -246,13 +292,14 @@ class Figures:
         return found
 
 
-def _release(store: 'weakref.ref[StaticStore]', slot: int) -> None:
-    """Give back the column ``slot`` of a collected entry."""
+def _release(store: 'weakref.ref[StaticStore]', slots: tuple[int, ...]) -> None:
+    """Give back the columns ``slots`` of a collected entry."""
     held = store()
     if held is not None:
-        held._leave(slot)
-        held._depart(slot)
-        held._free.append(slot)
+        held._leave(slots)
+        held._depart(slots)
+        held._placed[list(slots)] = False
+        held._free.extend(slots)
 
 
 def _path_gone(store: 'weakref.ref[StaticStore]', shape: 'weakref.ref[Any]', number: int, _gone: Any) -> None:
@@ -336,6 +383,9 @@ class StaticStore:
         self._surfaces = larger(getattr(self, '_surfaces', None), (4,), np.float64)
         self._group = larger(getattr(self, '_group', None), (), np.int64)
         self._turned = larger(getattr(self, '_turned', None), (), np.bool_)
+        #: Whether each column is one placement of its entry, and where that is from the entry's place.
+        self._placed = larger(getattr(self, '_placed', None), (), np.bool_)
+        self._local = larger(getattr(self, '_local', None), (4, 4), np.float64)
 
     def find(self, shape: Any, at: Any = None) -> Any:
         """The entry of ``shape``, or None where it is not held; with ``at``, a path, the entry of ``shape`` drawn at that path."""
@@ -357,7 +407,7 @@ class StaticStore:
             yield from held.values()
 
     def hold(self, shape: Any, static: Any, matrix: Any, key: tuple, path: Any = None, tail: Optional[bytes] = None,
-             posed: bool = False, at: Any = None) -> Entry:
+             posed: bool = False, at: Any = None, placements: Optional[np.ndarray] = None) -> Entry:
         """``shape`` drawn by ``static`` placed by the path matrix ``matrix``, in the run of ``key``.
 
         ``static`` has a pooled mesh; ``key`` names what a run shares, the mesh's page first.  A shape held already is
@@ -369,6 +419,9 @@ class StaticStore:
 
         ``at`` is the path of a shape the scene has at more than one path: the entry is that path's (:meth:`find`), and the shape's entry of
         the one path it had before, if it had one, is let go.  A shape held with no ``at`` lets go of the entries it had by path.
+
+        ``placements`` are the ``(n, 4, 4)`` local matrices of a shape drawn at several, which has a column for each; they are copied.  Such a shape has
+        no ``at`` and is not posed.
         """
         self.generation += 1
         entry = self._found(shape, at)
@@ -383,26 +436,30 @@ class StaticStore:
             for other in self._at.pop(shape, {}).values():
                 self._let_go(other)
             entry = self._entries.get(shape)
+            if entry is not None and (len(entry.columns) != (1 if placements is None else len(placements)) or (entry.placements is None) != (placements is None)):
+                # Its columns are given back as the entry is collected, and the shape has others.
+                self._let_go(self._entries.pop(shape))
+                entry = None
         if entry is None:
-            if self._free:
-                slot = self._free.pop()
-            else:
-                slot, self._used = self._used, self._used + 1
-                if slot >= len(self._worlds):
-                    self._grow(2 * len(self._worlds))
-            entry = Entry(slot, static, Place(None, matrix))
+            slots = self._take(1 if placements is None else len(placements))
+            entry = Entry(slots[0], static, Place(None, matrix), None if placements is None else np.array(slots, dtype=np.int64))
             self._arrive(entry, entry.placing)
             if at is None:
                 self._entries[shape] = entry
             else:
                 held[id(at)] = entry  # noqa: OGC131 the entry holds its path weakly and find checks it is this one
-            weakref.finalize(entry, _release, weakref.ref(self), slot)
+            weakref.finalize(entry, _release, weakref.ref(self), slots)
         else:
             entry.static = static
             entry.caster = entry.seen = None
             entry.serial += 1
-            self._leave(entry.slot)
+            self._leave(entry.columns)
         entry.key = key
+        columns: Any = entry.slot if placements is None else entry.columns
+        self._placed[columns] = placements is not None
+        if placements is not None:
+            entry.placements = self._local[columns] = np.array(placements, dtype=np.float64)
+            entry.said = np.asarray(placements, dtype=np.float32).tobytes()
         if path is not None:
             self.attach(entry, path)
         if at is not None:
@@ -412,15 +469,17 @@ class StaticStore:
                 self.place([entry.placing], self._now, [matrix])
             else:
                 entry.placing.put(matrix)
-        slot, mesh = entry.slot, static.mesh
-        self._worlds[slot] = self._before[slot] = entry.world
+        mesh = static.mesh
+        self._worlds[columns] = self._before[columns] = entry.world if placements is None else entry.worlds()
         entry.tail = (static.tail if static.stored_tail is None else static.stored_tail) if tail is None else tail
-        self._tails[slot] = np.frombuffer(entry.tail, np.float32)
-        self._ranges[slot] = (mesh.index_count, mesh.first_index, mesh.base_vertex)
-        sphere = mesh.sphere(static.volume)
-        self._spheres[slot] = (*sphere[:3], sphere[3] * POSED_REACH) if posed else sphere
-        self._boxes[slot] = mesh.box(static.volume)
-        self._surfaces[slot] = mesh.surface()
+        self._tails[columns] = np.frombuffer(entry.tail, np.float32)
+        self._ranges[columns] = (mesh.index_count, mesh.first_index, mesh.base_vertex)
+        # The volume of a shape of placements is around them all, and the mesh's is wanted.
+        volume = static.volume if placements is None else None
+        sphere = mesh.sphere(volume)
+        self._spheres[columns] = (*sphere[:3], sphere[3] * POSED_REACH) if posed else sphere
+        self._boxes[columns] = mesh.box(volume)
+        self._surfaces[columns] = mesh.surface()
         if posed:
             # Drawn in the runs of the entries that move, and kept apart from the entries that moved lately, which come to rest.
             self._posed.add(entry)
@@ -430,12 +489,22 @@ class StaticStore:
             self._posed.discard(entry)
             entry.dynamic = False
         entry.posed, entry.pose_version, entry.placing.fresh = posed, None, True
-        self._join(slot, key, entry.dynamic)
-        self._turned[slot] = np.linalg.det(entry.world[:3, :3]) < 0.0
+        self._join(entry.columns, key, entry.dynamic)
+        self._turned[columns] = np.linalg.det(entry.world[:3, :3]) < 0.0 if placements is None else webgpuscene.mirrored(self._worlds[columns])
         return entry
 
-    def _join(self, slot: int, key: tuple, dynamic: bool) -> None:
-        """Put the column ``slot`` in the run of ``key``, of the entries that moved lately where ``dynamic``."""
+    def _take(self, count: int) -> tuple[int, ...]:
+        """``count`` columns for an entry, those given back before new ones."""
+        slots = [self._free.pop() for _ in range(min(count, len(self._free)))]
+        more = count - len(slots)
+        slots.extend(range(self._used, self._used + more))
+        self._used += more
+        if self._used > len(self._worlds):
+            self._grow(max(2 * len(self._worlds), self._used))
+        return tuple(slots)
+
+    def _join(self, slots: Any, key: tuple, dynamic: bool) -> None:
+        """Put the columns ``slots`` of an entry in the run of ``key``, of the entries that moved lately where ``dynamic``."""
         group = self._groups.get((key, dynamic))
         if group is None:
             if self._spare:
@@ -447,9 +516,9 @@ class StaticStore:
                 self._members.append(0)
                 self._moving_runs.append(dynamic)
             self._groups[(key, dynamic)] = group
-        self._members[group] += 1
-        self._joined.add(slot)
-        self._group[slot] = group
+        self._members[group] += len(slots)
+        self._joined.update(map(int, slots))
+        self._group[np.asarray(slots, dtype=np.int64)] = group
 
     def watch(self, entry: Entry, waiting: bool) -> None:
         """Say whether the static of ``entry`` waits for something that arrives with no field being set: a picture, a morph, a source."""
@@ -478,25 +547,29 @@ class StaticStore:
         if place is entry.placing:
             return
         before = entry.placing
-        self._depart(entry.slot)
+        self._depart(entry.columns)
         self._arrive(entry, place)
         if entry.dynamic and not entry.posed:
             place.moved_at = max(place.moved_at, before.moved_at)
             self._moving_places.add(place)
         if place.matrix is not before.matrix:
-            self._write([entry.slot], place.world[None])
+            self._write(entry.columns, np.repeat(place.world[None], len(entry.columns), axis=0))
 
     def _arrive(self, entry: Entry, place: Place) -> None:
         """Put ``entry`` among the entries at ``place``."""
-        self._place_at[entry.slot] = place
+        self._place_at.update(dict.fromkeys(map(int, entry.columns), place))
         place.join(entry)
 
-    def _depart(self, slot: int) -> None:
-        """Take the entry of the column ``slot`` from its place, and let go of a place that has none left."""
-        place = self._place_at.pop(slot, None)
+    def _depart(self, slots: Any) -> None:
+        """Take the entry of the columns ``slots`` from its place, and let go of a place that has none left."""
+        place = None
+        for slot in map(int, slots):
+            found = self._place_at.pop(slot, None)
+            if found is not None:
+                place = found
+                place.leave(slot)
         if place is None:
             return
-        place.leave(slot)
         if not len(place):
             self._moving_places.discard(place)
             for number in [number for number, held in self._places.items() if held is place]:
@@ -597,8 +670,9 @@ class StaticStore:
                 self._moving_places.add(place)
         for slot in turned.tolist():
             # What an entry casts is wound as the entry is, so it is made again where that changed.
-            for entry in [found for found in self._place_at[slot].entries() if found.slot == slot]:
-                entry.caster = None
+            held = self._place_at[slot].at(slot)
+            if held is not None:
+                held.caster = None
 
     def take_placed(self) -> list[np.ndarray]:
         """The columns placed since the last call, an array for each call that placed some; an entry held or held anew is not among them."""
@@ -606,8 +680,12 @@ class StaticStore:
         return placed
 
     def _write(self, slots: Any, worlds: np.ndarray) -> np.ndarray:
-        """Put the columns ``slots`` at ``worlds``; the slots of those whose triangles are wound the other way from before."""
+        """Put the columns ``slots`` at ``worlds``, the places of their entries; the slots of those whose triangles are wound the other way from before."""
         columns = np.asarray(slots, dtype=np.int64)
+        several = self._placed[columns]
+        if several.any():
+            worlds = np.array(worlds, dtype=np.float64)
+            worlds[several] = np.matmul(self._local[columns[several]], worlds[several])
         turned = webgpuscene.mirrored(worlds)
         changed: np.ndarray = columns[turned != self._turned[columns]]
         self._worlds[columns] = worlds
@@ -616,21 +694,21 @@ class StaticStore:
 
     def _regroup(self, entry: Entry, dynamic: bool) -> None:
         """Move ``entry`` between the runs of the entries that stand still and the runs of those that moved lately."""
-        self._leave(entry.slot)
+        self._leave(entry.columns)
         entry.serial += 1
         entry.dynamic = dynamic
         if dynamic:
             self._moving.add(entry)
         else:
             self._moving.discard(entry)
-        self._join(entry.slot, entry.key, dynamic)
+        self._join(entry.columns, entry.key, dynamic)
 
     def begin_frame(self) -> None:
         """Say that the frame about to be planned begins: the entries that moved lately and the posed ones are where they were a frame ago until :meth:`move` moves them."""
         figures = self.figures().slots
         if self._moving:
             if self._moving_slots[0] != self.generation:
-                self._moving_slots = (self.generation, np.fromiter(map(_SLOT, self._moving), np.int64, len(self._moving)))
+                self._moving_slots = (self.generation, columns_of(list(self._moving)))
             moving = self._moving_slots[1]
             self._before[moving] = self._worlds[moving]
         if len(figures):
@@ -667,7 +745,7 @@ class StaticStore:
     def retail(self, entry: Entry, tail: bytes) -> None:
         """Give ``entry``'s record the material half ``tail``: a posed entry's when the first joint of its range is another."""
         entry.tail = tail
-        self._tails[entry.slot] = np.frombuffer(tail, np.float32)
+        self._tails[np.asarray(entry.columns, dtype=np.int64)] = np.frombuffer(tail, np.float32)
         if entry.caster is not None:
             entry.caster.tail = tail
 
@@ -711,7 +789,7 @@ class StaticStore:
     def _emitters_of(self, entries: Sequence[Entry], threshold: float, max_parts: int) -> Optional[webgpuemitters.Emitters]:
         if not entries:
             return None
-        slots = np.fromiter((entry.slot for entry in entries), np.int64, len(entries))
+        slots = columns_of(entries)
         boxes = self._boxes[slots]
         return webgpuemitters.emitters_of(self._worlds[slots], boxes[:, :3], boxes[:, 3:], self._tails[slots, 4:7], threshold,
                                           surfaces=self._surfaces[slots], max_parts=max_parts)
@@ -723,18 +801,18 @@ class StaticStore:
         self._at.pop(shape, None)
 
     def _let_go(self, entry: Optional[Entry]) -> None:
-        """Take the column of an entry the store no longer finds out of its run; the column is given back when the entry is collected."""
+        """Take the columns of an entry the store no longer finds out of their run; they are given back when the entry is collected."""
         if entry is not None:
-            self._leave(entry.slot)
+            self._leave(entry.columns)
 
-    def _leave(self, slot: int) -> None:
-        """Take the column ``slot`` out of its run, forgetting the run's key where it held the last of its columns."""
-        if slot not in self._joined:
+    def _leave(self, slots: Any) -> None:
+        """Take the columns ``slots`` of an entry out of their run, forgetting the run's key where it held the last of its columns."""
+        if int(slots[0]) not in self._joined:
             return
         self.generation += 1
-        self._joined.discard(slot)
-        group = int(self._group[slot])
-        self._members[group] -= 1
+        self._joined.difference_update(map(int, slots))
+        group = int(self._group[slots[0]])
+        self._members[group] -= len(slots)
         if not self._members[group]:
             del self._groups[(self._keys[group], self._moving_runs[group])]
             self._keys[group] = None
@@ -756,18 +834,24 @@ class StaticStore:
         ``planes`` are the ``(n, 4)`` world-space planes of the view's frustum, ``a, b, c, d`` with ``a x + b y + c z + d`` positive
         inside; a shape whose bounding sphere is wholly outside one is left out.
 
-        ``slots`` are the columns of ``entries`` where the caller holds them.  The runs are in the order their keys were first held.  The native
+        ``slots`` are the columns of ``entries`` (:func:`columns_of`) where the caller holds them, which a run's ``members`` index.  The runs are in the order their keys were first held.  The native
         loop makes them where it is installed (:data:`NATIVE`), and NumPy where it is not.
         """
         if not entries:
             return []
         if slots is None:
-            slots = np.fromiter((entry.slot for entry in entries), np.int64, len(entries))
+            slots = columns_of(entries)
         make = self.runs_native if NATIVE is not None else self.runs_numpy
         flipped = flipped != bool(webgpuscene.mirrored(view)[0])
-        return [(Run(self._keys[kind >> 1], entries[int(members[0])], blocks, parts, self._moving_runs[kind >> 1], members), bool(kind & 1))
+        return [(Run(self._keys[kind >> 1], self._entry_at(int(slots[members[0]])), blocks, parts, self._moving_runs[kind >> 1], members), bool(kind & 1))
                 for kind, members, blocks, parts in make(
                     slots, view, flipped, np.empty((0, 4)) if planes is None else np.ascontiguousarray(planes, dtype=np.float64))]
+
+    def _entry_at(self, slot: int) -> Entry:
+        """The entry whose column ``slot`` is."""
+        found = self._place_at[slot].at(slot)
+        assert found is not None, 'the caller holds the entries it asks the runs of'
+        return found
 
     def runs_native(self, slots: np.ndarray, view: np.ndarray, flipped: bool,
                     planes: np.ndarray) -> list[tuple[int, np.ndarray, bytes, np.ndarray]]:
