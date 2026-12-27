@@ -28,16 +28,17 @@ Booleans
    software rasteriser when set to ``auto``.
 
 When they are read
-   These are start-up settings: set them before the program starts. Some are
-   read the first time they are needed and then kept
-   (``renderoptions.env_flag_once``, ``env_number_once``, ``env_choice_once``
-   and ``env_text_once``), among them every switch a render pass consults
-   while it draws; others, such as ``OPENGLCONTEXT_BLOOM``,
-   ``OPENGLCONTEXT_LOD``, ``OPENGLCONTEXT_GPU_SKINNING`` and
-   ``OPENGLCONTEXT_SHADOW_CASCADES``, are read each time the setting is asked
-   for while its ``ContextDefinition`` field is unset. To change a feature
-   while the program runs, set the ``ContextDefinition`` field, which takes
-   precedence over the variable.
+   These are start-up settings: set them before the program starts.
+   ``renderoptions.OPTIONS`` lists each rendering option: its field, variable,
+   default, the graphics APIs that act on it and, in ``once``, whether the
+   passes read the variable the first time it is needed and keep the answer.
+   The others, such as ``OPENGLCONTEXT_LOD``, ``OPENGLCONTEXT_GPU_SKINNING``,
+   ``OPENGLCONTEXT_TAA`` and ``OPENGLCONTEXT_SHADOW_DISTANCE``, are
+   read each time the setting is asked for while its ``ContextDefinition``
+   field is unassigned. To change a feature while the program runs, assign the
+   ``ContextDefinition`` field, which takes precedence over the variable.
+   Reading a field answers the variable's value or the default and assigns
+   nothing.
 
 Setting one from a program
    A program that pins a variable before it opens a context, as its command

@@ -42,8 +42,8 @@ def text(value):
     return str(value).lower() if isinstance(value, bool) else str(value)
 
 
-def test_the_table_names_every_option():
-    assert set(SETTINGS) == set(renderoptions.LIGHTING_OPTIONS)
+def test_the_table_holds_each_lighting_option():
+    assert set(SETTINGS) <= set(renderoptions.OPTIONS)
 
 
 @pytest.mark.parametrize('name', sorted(SETTINGS))
@@ -52,9 +52,9 @@ def test_a_variable_sets_the_option_of_a_definition_nobody_wrote(name):
     renderoptions.reset_env_cache()
     with renderoptions.scoped_env({variable: text(value)}):
         source = contextdefinition.ContextDefinition()
-        kind = renderoptions.LIGHTING_OPTIONS[name][1]
+        kind = renderoptions.OPTIONS[name].kind
         read = {'flag': renderoptions.option_flag, 'choice': renderoptions.option_choice,
-                'number': renderoptions.option_number}[kind]
+                'number': renderoptions.option_number, 'integer': renderoptions.option_integer}[kind]
         assert read(source, name) == value
         assert getattr(source, name) == value
 
@@ -73,9 +73,9 @@ def test_a_field_somebody_wrote_outranks_the_variable(name):
     with renderoptions.scoped_env({variable: text(value)}):
         source = contextdefinition.ContextDefinition()
         setattr(source, name, other)
-        kind = renderoptions.LIGHTING_OPTIONS[name][1]
+        kind = renderoptions.OPTIONS[name].kind
         read = {'flag': renderoptions.option_flag, 'choice': renderoptions.option_choice,
-                'number': renderoptions.option_number}[kind]
+                'number': renderoptions.option_number, 'integer': renderoptions.option_integer}[kind]
         assert read(source, name) == other
 
 

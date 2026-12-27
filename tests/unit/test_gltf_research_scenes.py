@@ -370,5 +370,5 @@ def test_the_ray_traced_view_is_drawn_for_a_still():
     """Every pixel traces its bounce rays, and enough of them that none of the irradiance cache's cells or one ray's grain shows."""
     from OpenGLContext import renderoptions
 
-    assert float(R.RAY_OPTIONS[renderoptions.LIGHTING_OPTIONS['rayTracedGIFar'][0]]) == 0.0
-    assert float(R.RAY_OPTIONS[renderoptions.LIGHTING_OPTIONS['rayTracedGIRays'][0]]) == 16.0
+    assert float(R.RAY_OPTIONS[renderoptions.OPTIONS['rayTracedGIFar'].variable]) == 0.0
+    assert float(R.RAY_OPTIONS[renderoptions.OPTIONS['rayTracedGIRays'].variable]) == 16.0
