@@ -54,11 +54,11 @@ class TestTheMaps:
     def test_the_bind_groups_are_not_made_again_while_the_array_is_kept(self, parts):
         held, device = parts
         held.shadow_maps(device, plan(layers=4))
-        held._groups['a group'] = object()
+        held.recorder.groups['a group'] = object()
         held.shadow_maps(device, plan(layers=2))
-        assert 'a group' in held._groups
+        assert 'a group' in held.recorder.groups
         held.shadow_maps(device, plan(layers=6))
-        assert 'a group' not in held._groups
+        assert 'a group' not in held.recorder.groups
 
 
 class TestTheCubes:

@@ -1567,7 +1567,7 @@ the user's cache directory (:doc:`diskcache`), so ``slangc`` runs only for the m
 ``slang.COMPILER_VERSION``, which ``shaders/compiled/manifest.json`` records: a ``slangc`` that reports another release is
 refused, by the build and by a compile on demand, since two releases translate one source differently.  The releases are at
 https://github.com/shader-slang/slang/releases.  ``pbr_lit`` has a variant for each value of ``LAYERS`` and
-``BLOCKERS`` (``passes.webgpupass.lit_defines``), and says ``// invariant: position``: its positions are invariant in both
+``BLOCKERS`` (``passes.devicepipelines.lit_defines``), and says ``// invariant: position``: its positions are invariant in both
 languages, since the G-buffer and motion passes test depth equal against the colour pass's.
 
 .. _webgpu-device-loss:

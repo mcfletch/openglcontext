@@ -360,7 +360,7 @@ class TestPipelinesAreMadeForWhatTheirDrawsRead:
                 return real(description)
 
             device.create_pipeline = record
-            webgpu_pass(context)._pipelines.clear()
+            webgpu_pass(context).recorder.made.clear()
             drawn_image(context)
         return [int(description.constants['FEATURES']) for description in made
                 if entry_of(description, ShaderStage.FRAGMENT) in ('fragment_main', 'fragment_instanced')]

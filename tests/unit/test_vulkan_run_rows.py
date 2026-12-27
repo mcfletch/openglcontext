@@ -1,5 +1,5 @@
 """The runs of the static store that a pass records together as rows are the runs it records one call at a time
-(``WebGPUPass.encode``, ``RenderPassEncoder.draw_run_rows``)."""
+(``DevicePipelines.encode``, ``RenderPassEncoder.draw_run_rows``)."""
 import types
 
 import numpy as np

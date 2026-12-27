@@ -1,7 +1,7 @@
 """What a render pass of the device pass is and what it reads, as two values: what its pipelines, plans and shared bind groups depend on besides the draws.
 
 :meth:`~OpenGLContext.passes.webgpupass.WebGPUPass.pass_state` makes one for each pass of a frame, and
-:meth:`~OpenGLContext.passes.webgpupass.WebGPUPass.encode` takes it.  Two passes of equal states draw one draw with one pipeline, so a state is
+:meth:`~OpenGLContext.passes.devicepipelines.DevicePipelines.encode` takes it.  Two passes of equal states draw one draw with one pipeline, so a state is
 part of the key of what is kept from frame to frame.  :class:`PassReads` names the textures made in the frame that the pass reads.  No device.
 """
 from __future__ import annotations

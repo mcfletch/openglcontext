@@ -2,7 +2,7 @@
 
 import pytest
 
-from OpenGLContext.passes import shadersource, webgpupass
+from OpenGLContext.passes import shadersource, devicepipelines
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import ComputePipelineDescription, PipelineDescription, SourceProgram, TextureFormat
 from OpenGLContext.testing.glcontext import webgpu_unavailable
@@ -119,6 +119,6 @@ class TestTheLabelOfAJoinedModule:
 
 class TestTheLitSurfacesProgram:
     def test_its_label_is_the_module(self, device):
-        program = slang.module_program(device, webgpupass.LIT_MODULE, vertex='vertex_main', fragment='fragment_main',
-                                       defines=webgpupass.lit_defines())
+        program = slang.module_program(device, devicepipelines.LIT_MODULE, vertex='vertex_main', fragment='fragment_main',
+                                       defines=devicepipelines.lit_defines())
         assert program.description.label == 'pbr_lit'

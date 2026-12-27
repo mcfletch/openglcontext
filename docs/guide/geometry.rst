@@ -173,15 +173,15 @@ Recording a draw means setting a pipeline, binding a group, binding vertex and i
 has not changed, the first four are the same every frame. The pass makes them once as a ``MeshPlan`` (a ``RunPlan`` for a run of the
 store) and keeps it with the bind groups:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/devicepipelines.py
    :language: python
-   :pyobject: WebGPUPass.run_plan
+   :pyobject: DevicePipelines.run_plan
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.run_plan
+   :caption: OpenGLContext/passes/devicepipelines.py, DevicePipelines.run_plan
 
 The key of a plan includes the state of the pass (``PassState``, ``passes/webgpupassstate.py``): whether the pass is the prepass, the lit pass with the G-buffer, the motion
 pass or a mirror's sight, among others. A draw has one plan for each kind of pass that draws it, and the pipeline of that pass is built
-once. ``WebGPUPass.encode`` then adds one record of offsets and draw arguments for each draw to a list and calls
+once. ``DevicePipelines.encode`` (``passes/devicepipelines.py``) then adds one record of offsets and draw arguments for each draw to a list and calls
 ``encoder.draw_meshes`` or ``encoder.draw_runs`` once (or ``draw_mesh_rows`` and ``draw_run_rows``, which take the records as rows of integers). A device with the native recorder (``record_meshes``, ``record_runs`` and ``record_run_rows`` in
 ``native/render_core/src/record.rs``) records the list into the command buffer in one call and skips the binds the draw before made. A
 device without it binds each draw itself, and the picture is the same (``tests/unit/test_vulkan_mesh_plans.py``).
@@ -362,13 +362,13 @@ A depth-only pipeline has a vertex stage and no fragment stage where the draw ca
 are not alpha-masked, their fills are filled and no clip plane reaches them. An instanced group discards where any of its shapes does. A draw that
 may discard runs a fragment entry that evaluates the material with the lights skipped, so that it discards where the lit draw discards:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/devicepipelines.py
    :language: python
-   :pyobject: WebGPUPass.pipeline
+   :pyobject: describe
    :start-at: if state.depth_only and lit:
-   :end-before: elif state.primed and draw.prepassed and lit:
+   :end-before: elif state.primed and traits.prepassed and lit:
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.pipeline (the depth-only state)
+   :caption: OpenGLContext/passes/devicepipelines.py, describe (the depth-only state)
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/pbr_lit.slang
    :language: hlsl

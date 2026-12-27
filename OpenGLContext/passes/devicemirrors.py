@@ -187,7 +187,7 @@ class DeviceMirrors:
             if not surfaces:
                 continue
             with begin_pass(frame, None, depth, depth_read_only=True, rect=self._host.part_rect(plan, target)) as encoder:
-                self._host.encode(device, encoder, surfaces, plan.frame_slot, self._host.pass_reads(None, maps, cubes), self._host.pass_state(sighting=True))
+                self._host.recorder.encode(device, encoder, surfaces, plan.frame_slot, self._host.pass_reads(None, maps, cubes), self._host.pass_state(sighting=True))
 
     def begin_count(self, encoder: RenderPassEncoder, shape: Any) -> int:
         """Start counting what shows of the mirror surface ``shape``, whose draw follows; the number of its query."""

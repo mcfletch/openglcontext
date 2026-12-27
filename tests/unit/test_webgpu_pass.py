@@ -284,11 +284,11 @@ def test_a_context_given_a_new_device_starts_its_resources_again():
     with scene_context(scenes.box(), size=(32, 32), api='webgpu') as context:
         drawn_image(context)
         pass_ = context._webgpuPass
-        first_pipelines = dict(pass_._pipelines)
+        first_pipelines = dict(pass_.recorder.made)
         assert first_pipelines
         pass_._forget(object())
-        assert pass_._pipelines == {} and len(pass_._meshes) == 0
-        assert pass_._pipelines is not first_pipelines
+        assert pass_.recorder.made == {} and len(pass_._meshes) == 0
+        assert pass_.recorder.made is not first_pipelines
 
 
 def test_the_gl_context_is_never_needed():

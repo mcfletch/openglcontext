@@ -1,5 +1,5 @@
 """The draws of meshes a pass records together, each with the plan made for its static, are the draws it records one at a time
-(``WebGPUPass.mesh_plan``, ``RenderPassEncoder.draw_meshes``)."""
+(``DevicePipelines.mesh_plan``, ``RenderPassEncoder.draw_meshes``)."""
 import types
 
 import numpy as np
@@ -8,6 +8,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
+from OpenGLContext.passes.devicepipelines import GROUP_FRAMES, DevicePipelines  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
@@ -64,7 +65,7 @@ def test_the_scene_pictured_here_is_whole_after_its_first_frame(definition):
                          ids=['plain', 'shadows', 'traced', 'taa'])
 def test_meshes_recorded_together_are_the_picture_of_meshes_recorded_one_at_a_time(monkeypatch, definition):
     together = picture(**definition)
-    monkeypatch.setattr(WebGPUPass, 'MESH_PLANS', False)
+    monkeypatch.setattr(DevicePipelines, 'MESH_PLANS', False)
     alone = picture(**definition)
     assert together.max() > 60
     assert np.abs(together - alone).max() == 0
@@ -91,10 +92,10 @@ def test_a_still_scene_has_its_plans_made_once():
         for _ in range(3):
             drawn_image(context)
         pool = webgpu_pass(context)
-        held = dict(pool._groups.plans)
+        held = dict(pool.recorder.groups.plans)
         drawn_image(context)
-        assert set(pool._groups.plans) == set(held)
-        assert all(pool._groups.plans[key] is plan for key, plan in held.items())
+        assert set(pool.recorder.groups.plans) == set(held)
+        assert all(pool.recorder.groups.plans[key] is plan for key, plan in held.items())
 
 
 def test_plans_of_draws_no_frame_has_made_lately_are_let_go_and_made_again_by_the_next_that_draws_them():
@@ -105,13 +106,13 @@ def test_plans_of_draws_no_frame_has_made_lately_are_let_go_and_made_again_by_th
             drawn_image(context)
         before = drawn_image(context).astype(int)
         pool = webgpu_pass(context)
-        made = [key for key in pool._groups.plans if key[0] == 'mesh']
+        made = [key for key in pool.recorder.groups.plans if key[0] == 'mesh']
         assert made
-        pool._frames += webgpupass.GROUP_FRAMES + 1
-        pool.let_go_groups()
-        assert not [key for key in pool._groups.plans if key[0] == 'mesh']
+        pool._frames += GROUP_FRAMES + 1
+        pool.recorder.let_go(pool.frame_number)
+        assert not [key for key in pool.recorder.groups.plans if key[0] == 'mesh']
         after = drawn_image(context).astype(int)
-        assert set(key for key in pool._groups.plans if key[0] == 'mesh') == set(made)
+        assert set(key for key in pool.recorder.groups.plans if key[0] == 'mesh') == set(made)
     assert np.abs(before - after).max() == 0
 
 
@@ -160,8 +161,8 @@ def test_the_draws_of_a_crowd_name_their_static_and_do_not_hold_it():
 
 def test_the_draws_of_a_shadow_map_have_plans_of_their_own(monkeypatch):
     kinds = []
-    real = WebGPUPass.make_mesh_plan
-    monkeypatch.setattr(WebGPUPass, 'make_mesh_plan', lambda self, device, system, draw, state, palette: kinds.append(draw.kind) or real(self, device, system, draw, state, palette))
+    real = DevicePipelines.make_mesh_plan
+    monkeypatch.setattr(DevicePipelines, 'make_mesh_plan', lambda self, device, of, draw, state, palette: kinds.append(draw.kind) or real(self, device, of, draw, state, palette))
     with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True) as context:
         drawn_image(context)
         assert webgpu_pass(context).shadow_passes_drawn > 0
@@ -200,7 +201,7 @@ def test_the_draws_of_shapes_that_moved_are_recorded_with_the_plans_of_their_sta
     together = moved_picture()
     singles = [draw for draw in seen if not draw.instanced and draw.run_key is None and draw.wire is None]
     assert singles and all(draw.token is not None for draw in singles)
-    monkeypatch.setattr(WebGPUPass, 'MESH_PLANS', False)
+    monkeypatch.setattr(DevicePipelines, 'MESH_PLANS', False)
     alone = moved_picture()
     assert np.abs(together - alone).max() == 0
 
@@ -213,12 +214,12 @@ def test_the_plans_of_a_still_scene_are_the_same_objects_after_the_bind_groups_a
         for _ in range(3):
             drawn_image(context)
         pool = webgpu_pass(context)
-        table = pool._groups
+        table = pool.recorder.groups
         held = dict(table.plans)
         sets = [pool._steady_casters[3].resolved] if pool._steady_casters is not None else []
-        for _ in range(webgpupass.GROUP_FRAMES + 2):
+        for _ in range(GROUP_FRAMES + 2):
             drawn_image(context)
-        assert pool._groups is table
+        assert pool.recorder.groups is table
         assert all(table.plans.get(key) is plan for key, plan in held.items())
         assert [pool._steady_casters[3].resolved] == sets if sets else True
 
@@ -273,7 +274,7 @@ def moving_picture():
 
 def test_the_motion_pass_is_the_same_picture_with_its_draws_recorded_together_and_one_at_a_time(monkeypatch):
     together = moving_picture()
-    monkeypatch.setattr(WebGPUPass, 'MESH_PLANS', False)
+    monkeypatch.setattr(DevicePipelines, 'MESH_PLANS', False)
     alone = moving_picture()
     assert together.max() > 60
     assert np.abs(together - alone).max() == 0
@@ -281,14 +282,14 @@ def test_the_motion_pass_is_the_same_picture_with_its_draws_recorded_together_an
 
 def test_the_draws_of_the_motion_pass_are_recorded_with_plans_and_bind_nothing_alone(monkeypatch):
     bound = []
-    original, encoded = WebGPUPass.bind_object, WebGPUPass.encode
+    original, encoded = DevicePipelines.bind_object, DevicePipelines.encode
     moving = []
 
     def encode(self, device, encoder, draws, slot, reads, state, **named):
         moving.append(state.moving)
         return encoded(self, device, encoder, draws, slot, reads, state, **named)
 
-    monkeypatch.setattr(WebGPUPass, 'encode', encode)
-    monkeypatch.setattr(WebGPUPass, 'bind_object', lambda self, *given: bound.append(moving[-1]) or original(self, *given))
+    monkeypatch.setattr(DevicePipelines, 'encode', encode)
+    monkeypatch.setattr(DevicePipelines, 'bind_object', lambda self, *given: bound.append(moving[-1]) or original(self, *given))
     moving_picture()
     assert any(moving) and not any(bound)

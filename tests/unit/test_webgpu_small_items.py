@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpupass
+from OpenGLContext.passes import devicepipelines, webgpupass
 from OpenGLContext.render.device import BindingKind, ShaderStages, TextureFormat, TextureUsage
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
@@ -67,7 +67,7 @@ class TestTheSamplersOfTheLitSurface:
     def test_they_fit_the_number_a_stage_is_guaranteed(self):
         from OpenGLContext.renderapi.webgpu.device import GUARANTEED_STAGE_LIMIT
 
-        groups = (webgpupass.OBJECT_GROUP, webgpupass.SHADOW_GROUP, webgpupass.ENVIRONMENT_GROUP)
+        groups = (devicepipelines.OBJECT_GROUP, devicepipelines.SHADOW_GROUP, devicepipelines.ENVIRONMENT_GROUP)
         samplers = sum(1 for group in groups for slot in group if slot.kind in (BindingKind.SAMPLER, BindingKind.COMPARISON_SAMPLER) and ShaderStages.FRAGMENT in slot.visibility)
         assert samplers == 13 <= GUARANTEED_STAGE_LIMIT
 

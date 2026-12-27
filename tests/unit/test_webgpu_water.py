@@ -141,7 +141,7 @@ class TestWhatThePipelinesAreMadeFor:
                 return real(description)
 
             device.create_pipeline = record
-            webgpu_pass(context)._pipelines.clear()
+            webgpu_pass(context).recorder.made.clear()
             drawn_image(context)
         return made
 
