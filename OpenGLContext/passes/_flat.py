@@ -2325,7 +2325,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         A scene whose paths are as they were costs a comparison, and a context
         that never asked for physics costs a lookup.
         """
-        service = getattr( context, '_physics', None )
+        service = getattr( getattr( context, 'services', None ), 'physics', None )
         if service is None:
             return
         try:

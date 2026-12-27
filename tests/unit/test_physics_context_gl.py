@@ -78,7 +78,7 @@ def test_the_basenodes_scene_is_not_changed_by_physics_it_never_uses(gl_context)
     ball = _shape(surfaces.sphere(0.5), (0, 5, 0))
     with scene_context([basenodes.Group(children=[ball])], size=(48, 48)) as context:
         context.OnDraw(force=1)
-        assert '_physics' not in context.__dict__
+        assert context.services.physics is None
 
 
 def test_a_move_set_in_on_idle_moves_the_character_in_the_same_frame(gl_context):

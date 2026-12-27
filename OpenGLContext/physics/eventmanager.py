@@ -53,7 +53,7 @@ class PhysicsEventManager:
     def hasReceivers(self) -> bool:
         """Whether any handler is registered for this event with the context's physics service."""
         context = self._context()
-        service = None if context is None else context.__dict__.get('_physics')
+        service = None if context is None else context.services.physics
         return bool(service is not None and service.handlers.any_for(self.event))
 
 

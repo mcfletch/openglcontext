@@ -44,6 +44,7 @@ from OpenGLContext.render import resources as render_resources
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import APIUnavailable, DeviceUnavailable
 from OpenGLContext.capturerun import CaptureRun
+from OpenGLContext.contextservices import ContextServices
 from OpenGLContext.sessionhooks import SessionHooks
 from OpenGLContext.windowopening import WindowOpening, field_is_set
 from OpenGLContext.renderapi import contexts as renderapi_contexts
@@ -349,10 +350,6 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
     #: which the main loop makes before ``OnIdle``.  See
     #: :class:`~OpenGLContext.events.renderqueue.RenderQueue`.
     renderQueue: RenderQueue
-    #: Loads scenes in the background and delivers them through
-    #: :attr:`renderQueue`.  Closed when the window is released.  See
-    #: :class:`~OpenGLContext.loaders.sceneloader.SceneLoader`.
-    sceneLoader: SceneLoader
     contextDefinition: ContextDefinition | None = None
     #: The OpenGL profile a subclass needs, when that is all it has to say:
     #: ``profile = 'compatibility'`` on a demo that draws with the
@@ -785,9 +782,27 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             log.warning(f"Auto-exit capture failed: {e}")
 
     @functools.cached_property
+    def services(self) -> ContextServices:
+        """Physics, audio, the scene loader, animations and the upload thread."""
+        return ContextServices(self)
+
+    @property
+    def sceneLoader(self) -> SceneLoader:
+        """Loads scenes in the background and delivers them through :attr:`renderQueue`.
+
+        Closed when the window is released.  See
+        :class:`~OpenGLContext.loaders.sceneloader.SceneLoader`.
+        """
+        return cast('SceneLoader', self.services.loader)
+
+    @sceneLoader.setter
+    def sceneLoader(self, loader: SceneLoader | None) -> None:
+        self.services.loader = loader
+
+    @functools.cached_property
     def sessionHooks(self) -> SessionHooks:
         """The session record and the main loop's per-frame hooks."""
-        return SessionHooks(self, changed=self._pinPhysics)
+        return SessionHooks(self, changed=self.services.pin_physics)
 
     @property
     def telemetry(self) -> SessionRecording | ReplaySession | None:
@@ -1276,10 +1291,9 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         frame the recording did.
         """
         from OpenGLContext.events.renderqueue import RenderQueue
-        from OpenGLContext.loaders.sceneloader import SceneLoader
 
         self.renderQueue = RenderQueue(wake=self.redrawRequest.set)
-        self.sceneLoader = SceneLoader(owner=self, queue=self.renderQueue)
+        self.services.make_loader(self.renderQueue)
 
     def loadsPending(self) -> bool:
         """Whether a scene, a url a node of it names (an Inline, a texture) or a
@@ -1308,74 +1322,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         with the window. A context that never mentions it makes none. See
         :class:`~OpenGLContext.physics.service.Physics`.
         """
-        found = self.__dict__.get('_physics')
-        if found is None:
-            found = self.__dict__['_physics'] = self._makePhysics()
-        return cast('Physics', found)
-
-    def _makePhysics(self) -> Physics:
-        """Make the physics service and have the render queue frame it.
-
-        A capture or a recorded session runs the world inline, so the world is
-        a function of the clock and of what the game commanded, and a recorded
-        session writes the events its handlers hear to the journal.
-        """
-        from OpenGLContext.events.framestep import FrameStep
-        from OpenGLContext.physics.service import Physics
-        from OpenGLContext.physics.settings import definition_for
-
-        definition = definition_for(self)
-        if ((self.captureRun.clock is not None or self.telemetry is not None)
-                and definition.mode != 'inline'):
-            definition = definition.replaced(mode='inline')
-        request = getattr(self, 'redrawRequest', None)
-        service = Physics(definition, wake=None if request is None else request.set,
-                          mark=self.mark, recording=lambda: self.telemetry is not None,
-                          audio=lambda: self.audio, mount=self._mountOverlay,
-                          render_thread=self._renderThread, scene=self.getSceneGraph)
-        service.pin_inline(self.captureRun.clock is not None or self.telemetry is not None)
-        self.__dict__['_physicsSteps'] = FrameStep(longest=float(definition.maxCatchUp))
-        queue = getattr(self, 'renderQueue', None)
-        if queue is not None:
-            queue.on_frame(self._framePhysics)
-        return service
-
-    def _mountOverlay(self, node: Any, on: bool) -> None:
-        """Put ``node`` into the scene this context draws, once, or take it out.
-
-        A node mounted in a scene the context no longer draws is moved to the
-        one it draws now.
-        """
-        mounted = self.__dict__.setdefault('_overlayScenes', weakref.WeakKeyDictionary())
-        scene = self.getSceneGraph() if on else None
-        previous = mounted.get(node)
-        if previous is not None and previous is scene and node in scene.children:
-            return
-        mounted.pop(node, None)
-        if previous is not None and node in previous.children:
-            previous.children.remove(node)
-        if scene is not None:
-            scene.children.append(node)
-            mounted[node] = scene
-
-    def _framePhysics(self) -> None:
-        """Give the physics service its share of the frame, after ``OnIdle`` and before the draw."""
-        service = self.__dict__.get('_physics')
-        if service is None or not self.stepsPhysics:
-            return
-        from OpenGLContext.events import systemtime  # noqa: PLC0415 only a context with physics reads the clock
-
-        steps = self.__dict__['_physicsSteps']
-        try:
-            moving = service.frame(steps.step(systemtime.systemTime()))
-        except Exception as error:  # noqa: BLE001 the frame is drawn whatever physics did
-            signature = (type(error), str(error))
-            if self.__dict__.get('_physicsFailure') != signature:
-                self.__dict__['_physicsFailure'] = signature
-                log.exception('the physics frame failed')
-            return
-        if moving:
-            self.triggerRedraw(1)
+        return self.services.need_physics()
 
     @property
     def audio(self) -> Audio:
@@ -1385,24 +1332,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         player's switch, volume and voice budget are ``contextDefinition.audio``.
         See :class:`~OpenGLContext.audio.manager.Audio`.
         """
-        found = self.__dict__.get('_audio')
-        if found is None:
-            found = self.__dict__['_audio'] = self._makeAudio()
-        return cast('Audio', found)
-
-    def _makeAudio(self) -> Audio:
-        from OpenGLContext.audio.manager import Audio
-
-        service = Audio(self, render_thread=self._renderThread)
-        queue = getattr(self, 'renderQueue', None)
-        if queue is not None:
-            queue.on_frame(self._frameAudio)
-        return service
-
-    def _frameAudio(self) -> None:
-        service = self.__dict__.get('_audio')
-        if service is not None:
-            service.frame()
+        return self.services.need_audio()
 
     def animate(self, thing: Any) -> Animated:
         """Step ``thing`` once a frame on the engine clock, and draw while it runs.
@@ -1413,7 +1343,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         :class:`~OpenGLContext.events.animations.Animated` whose ``stop()``
         ends it. See :class:`~OpenGLContext.events.animations.Animations`.
         """
-        return self._scheduler().animate(thing)
+        return self.services.animations().animate(thing)
 
     def after(self, seconds: float, function: Callable[[], Any]) -> Animated:
         """Call ``function()`` once ``seconds`` of the engine clock have passed.
@@ -1421,26 +1351,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         Returns the :class:`~OpenGLContext.events.animations.Animated` whose
         ``stop()`` cancels the call.
         """
-        return self._scheduler().after(seconds, function)
-
-    def _scheduler(self) -> Animations:
-        """The context's :class:`~OpenGLContext.events.animations.Animations`, made on first use."""
-        found = self.__dict__.get('_animating')
-        if found is None:
-            from OpenGLContext.events.animations import Animations  # noqa: PLC0415 only an animated context needs it
-
-            found = self.__dict__['_animating'] = Animations()
-            queue = getattr(self, 'renderQueue', None)
-            if queue is not None:
-                queue.on_frame(self._frameAnimations)
-        return cast('Animations', found)
-
-    def _frameAnimations(self) -> None:
-        """Step what :meth:`animate` was given, after ``OnIdle`` and before the draw."""
-        from OpenGLContext.events import systemtime  # noqa: PLC0415 only an animated context reads the clock
-
-        if self.__dict__['_animating'].frame(systemtime.systemTime()):
-            self.triggerRedraw(1)
+        return self.services.animations().after(seconds, function)
 
     def follow(self, character: Any, **options: Any) -> Any:
         """Show ``character`` from behind, and have the movement keys move it.
@@ -1496,39 +1407,12 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         where it could not: that is logged once, and the loaders make their
         objects on the render thread as they do with it off.
         """
-        if '_uploads' in self.__dict__:
-            held: Optional[UploadThread] = self.__dict__['_uploads']
-            return held
-        uploads: Optional[UploadThread] = None
-        if renderoptions.flag(self.contextDefinition, 'backgroundUploads',
-                              renderoptions.env_flag('OPENGLCONTEXT_BACKGROUND_UPLOADS', False)):
-            from OpenGLContext.gpuupload import UploadThread
-            try:
-                shared = self.windowsystem.sharedContext()
-                if shared is not None:
-                    # Bound if it is not, for the handle the shared context is told it shares with.
-                    uploads = UploadThread(
-                        shared, parent=self.windowsystem.makeCurrent(), activation=self.activation)
-            except Exception as error:
-                log.warning('Uploads from a thread of its own are not available: %s', error)
-        self.__dict__['_uploads'] = uploads
-        return uploads
+        return self.services.upload_thread()
 
     def closeServices(self) -> None:
         """Stop the physics worker and close the audio and the upload thread, where a context made them."""
         self.unfollow()
-        _end_uploads(self)
-        queue = getattr(self, 'renderQueue', None)
-        service = self.__dict__.pop('_physics', None)
-        if service is not None:
-            service.close()
-            if queue is not None:
-                queue.remove_on_frame(self._framePhysics)
-        sounds = self.__dict__.pop('_audio', None)
-        if sounds is not None:
-            sounds.close()
-            if queue is not None:
-                queue.remove_on_frame(self._frameAudio)
+        self.services.close()
         # The engine of the scene's own sound nodes, made by the render pass
         # where a frame had one to play.
         scene_audio = sys.modules.get('OpenGLContext.audio.scene')
@@ -1635,12 +1519,6 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
     def stopTelemetry(self, reason: str = 'stopped') -> None:
         """Finish any recording or replay in progress"""
         self.sessionHooks.stop(reason)
-
-    def _pinPhysics(self) -> None:
-        """Hold an existing physics world inline while a capture or a session record runs."""
-        service = self.__dict__.get('_physics')
-        if service is not None:
-            service.pin_inline(self.captureRun.clock is not None or self.telemetry is not None)
 
     def tracePhase(self, name: str) -> AbstractContextManager[None]:
         """Charge the wrapped block to a named phase of the loop iteration
@@ -1781,7 +1659,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         (:meth:`bindContextResources`) is taken to have its context current.
         """
         # First, while this context can still be handed what the upload thread made.
-        _end_uploads(self)
+        self.services.end_uploads()
         backend = self.backend
         own = getattr(self, '_ownContext', None)
         if own is None or (handle is not None
@@ -2086,9 +1964,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         It is what :meth:`OnQuit` does before the process ends, and what a
         program that built a context and is finished with it calls.
         """
-        loader = getattr(self, 'sceneLoader', None)
-        if loader is not None:
-            loader.close()
+        self.services.close_loader()
         self.closeServices()
         self.windowsystem.release()
         activation = getattr(self, 'activation', None)
@@ -2537,13 +2413,6 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             log.warning("The configured window system is not usable: %s", err)
             return None
         return type("TestingContext", (Context,), {"contextDefinition": definition})
-
-
-def _end_uploads(context: Any) -> None:
-    """End the upload thread of ``context``, where it made one, which hands what the thread made to the context."""
-    uploads = vars(context).pop('_uploads', None)
-    if uploads is not None:
-        uploads.close()
 
 
 class Context(OverlayStackMixin, ViewPlatformMixin, EventHandlerMixin,

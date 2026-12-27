@@ -808,7 +808,7 @@ def heard_context(rate=8000):
     context = object.__new__(_NoWindowCannon)
     context.game = game.Game(random.Random(3), on_event=context.OnGame)
     context.platform = viewplatform.ViewPlatform()
-    context.__dict__['_audio'] = silent_audio(rate, owner=context)
+    context.services.audio = silent_audio(rate, owner=context)
     context.engine = context.audio.engine
     context.loaded = SimpleNamespace(translation=None, children=[])
     context.waiting = {ammo.name: object() for ammo in game.AMMO}
