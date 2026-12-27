@@ -125,7 +125,7 @@ class TestAScenePutInPlaceOfAnother:
         with scene_context(nodes, size=(48, 48), api='webgpu', ibl='off') as context:
             drawn_image(context)
             drawn_image(context)
-            assert context._webgpuPass._crowd_rows.groups, 'the field is drawn as a crowd'
+            assert context._webgpuPass.report().crowd_groups, 'the field is drawn as a crowd'
             watches = [weakref.ref(shape) for shape in shapes]
             replacement, _kept = field_of_spheres(12, 0.3)
             context.getSceneGraph().children = replacement

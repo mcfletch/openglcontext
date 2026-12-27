@@ -54,7 +54,7 @@ class Figures:
     def columns(self):
         """The records of the plan the columns make, which must be made from columns."""
         planned = self.plan()
-        assert self.pass_._crowd_rows.groups, 'the frame is drawn from columns'
+        assert self.pass_.report().crowd_groups, 'the frame is drawn from columns'
         return records_of(planned)
 
     def fresh(self):
@@ -265,7 +265,7 @@ class TestAPosedCrowd:
             assert crowd._skeleton is not None
             crowd.update(1 / 60.0, mode=context)
             kept = records_of(pass_.prepare(context))
-            assert pass_._crowd_rows.groups
+            assert pass_.report().crowd_groups
             pass_._crowd_rows.forget()
             fresh = records_of(pass_.prepare(context))
             assert kept == fresh
@@ -295,7 +295,7 @@ class TestAPosedCrowd:
             pass_ = context._webgpuPass
             crowd.update(1 / 60.0, mode=context)
             kept = records_of(pass_.prepare(context))
-            assert pass_._crowd_rows.groups
+            assert pass_.report().crowd_groups
             pass_.skin_palette().flush()
             palette = pass_.skin_palette()
             stored = palette._copy[:palette.used].copy()
@@ -330,7 +330,7 @@ class TestAPosedCrowd:
             assert figures < pass_.instance_minimum()
             crowd.update(1 / 60.0, mode=context)
             kept = records_of(pass_.prepare(context))
-            assert pass_._crowd_rows.groups and len(kept) == 1
+            assert pass_.report().crowd_groups and len(kept) == 1
             pass_._crowd_rows.forget()
             assert records_of(pass_.prepare(context)) == kept
 
@@ -346,7 +346,7 @@ class TestAPosedCrowd:
                 for _ in range(2):
                     crowd.update(1 / 60.0, mode=context)
                     image = drawn_image(context).astype(int)
-                assert bool(context._webgpuPass._crowd_rows.groups) == columns
+                assert bool(context._webgpuPass.report().crowd_groups) == columns
                 pictures.append(image)
             monkeypatch.undo()
         assert np.abs(pictures[0] - pictures[1]).max() == 0
@@ -370,7 +370,7 @@ class TestAPosedCrowd:
         with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
             drawn_image(context)
             drawn_image(context)
-            assert not context._webgpuPass._crowd_rows.groups
+            assert not context._webgpuPass.report().crowd_groups
 
     def test_the_shadow_boxes_of_figures_posed_on_the_processor_follow_their_poses(self):
         crowd, roots = a_crowd(6, False)

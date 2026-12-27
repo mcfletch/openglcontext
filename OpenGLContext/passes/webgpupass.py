@@ -89,6 +89,7 @@ from OpenGLContext.passes.devicedraw import (BuildBudget, CastFigures, CasterBat
 from OpenGLContext.passes.devicepipelines import (
     FRAME_GROUP, GROUP_FRAMES, HDR_FORMAT, SHADOW_FORMAT, DevicePipelines, DrawSources, layers_fit)
 from OpenGLContext.passes.devicerayscene import rays_meet, traced_figure
+from OpenGLContext.passes.devicereport import PassReport
 from OpenGLContext.passes import _flat
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes import webgpufog
@@ -4557,6 +4558,20 @@ class WebGPUPass:
     def forget_bindings(self) -> None:
         """Drop the bind groups, which name the textures they were made with."""
         self._pipelines.groups.clear()
+
+    def report(self) -> PassReport:
+        """What the pass has made and holds now."""
+        made = {
+            'ambient_occlusion': self._occlusion, 'backdrop': self._backdrop, 'motion': self._motion, 'oit': self._oit, 'pick': self._pick,
+            'probe': self._probe, 'scatter': self._scatter, 'screen_apply': self._screen_apply, 'screen_space_gi': self._bounce,
+            'screen_space_reflections': self._reflections, 'shadow_cubes': self._cubes, 'shadow_maps': self._maps, 'temporal': self._temporal,
+        }
+        return PassReport(
+            stages=frozenset(name for name, held in made.items() if held is not None),
+            meshes=len(self._meshes), textures=len(self._textures), pipelines=len(self._pipelines.made), bind_groups=len(self._pipelines.groups),
+            states=len(self._states), zone_states=len(self._zone_states), mirror_states=len(self._mirror_states),
+            picks_in_flight=len(self._pick_batches), crowd_groups=len(self._crowd_rows.groups), crowd_members=len(self._crowd_rows.members),
+            traced=self._traced, loading=self._loading)
 
     @property
     def recorder(self) -> DevicePipelines:

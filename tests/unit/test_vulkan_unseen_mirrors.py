@@ -76,4 +76,4 @@ def test_a_mirror_view_traces_shadows_unless_the_setting_says_not(monkeypatch, r
         if not context.windowsystem.device.ray_queries:
             pytest.skip('no ray queries')
         assert seen and set(seen) == {rays == '1'}
-        assert webgpu_pass(context)._traced
+        assert webgpu_pass(context).report().traced

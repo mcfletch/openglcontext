@@ -72,10 +72,10 @@ def test_the_option_stopping_gives_the_draw_back(monkeypatch):
     monkeypatch.setattr(webgpuscreenapply, 'FUSE', True)
     with scene_context(room(), size=(SIZE, SIZE), api='webgpu', **OPTIONS) as context:
         drawn_image(context)
-        assert webgpu_pass(context)._screen_apply is not None
+        assert 'screen_apply' in webgpu_pass(context).report().stages
         context.contextDefinition.ambientOcclusion = 'off'
         drawn_image(context)
-        assert webgpu_pass(context)._screen_apply is None
+        assert 'screen_apply' not in webgpu_pass(context).report().stages
 
 
 def test_filtered_signals_of_different_sizes_are_not_fused():

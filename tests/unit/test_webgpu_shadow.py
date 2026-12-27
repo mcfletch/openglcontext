@@ -282,7 +282,7 @@ class TestInThePass:
 
     def test_shadows_switched_off_make_no_depth_array(self):
         _image, pass_ = self.picture(scenes.sun_shadow(), shadows=False)
-        assert pass_._maps is None
+        assert 'shadow_maps' not in pass_.report().stages
 
     def test_the_depth_array_has_a_layer_for_each_cascade(self):
         _image, pass_ = self.picture(scenes.sun_shadow(), shadowCascades=3)
@@ -334,7 +334,7 @@ class TestInThePass:
 
     def test_a_frame_with_no_point_light_makes_no_cube_array(self):
         _image, pass_ = self.picture(scenes.sun_shadow())
-        assert pass_._cubes is None
+        assert 'shadow_cubes' not in pass_.report().stages
 
     def test_a_caster_behind_the_light_still_shades_the_wall_it_faces(self):
         picture, _ = self.picture(scenes.point_light_in_a_room())

@@ -268,7 +268,7 @@ def moving_picture():
         image = drawn_image(context).astype(int)
         assert not context.windowsystem.device.messages
         pool = webgpu_pass(context)
-        assert pool._motion is not None
+        assert 'motion' in pool.report().stages
     return image
 
 

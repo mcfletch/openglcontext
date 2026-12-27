@@ -77,10 +77,10 @@ def test_the_option_stopping_gives_the_history_back_and_the_frame_is_the_plain_o
     with scene_context(room(), size=(SIZE, SIZE), api='webgpu', screenSpaceReflections=True) as context:
         for _ in range(3):
             drawn_image(context)
-        assert webgpu_pass(context)._reflections is not None
+        assert 'screen_space_reflections' in webgpu_pass(context).report().stages
         context.contextDefinition.screenSpaceReflections = False
         again = drawn_image(context).astype(int)
-        assert webgpu_pass(context)._reflections is None
+        assert 'screen_space_reflections' not in webgpu_pass(context).report().stages
     assert np.abs(again - frames(1)[0]).max() <= 2
 
 

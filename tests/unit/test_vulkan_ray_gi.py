@@ -431,7 +431,7 @@ def test_one_draw_applies_it_with_the_reflections_and_the_occlusion_as_the_three
         monkeypatch.setattr(webgpuscreenapply, 'FUSE', fuse)
         with opened(corner(), rayTracedReflections=True, rayTracedOcclusion=True) as context:
             pictures.append([drawn_image(context).astype(int) for _ in range(12)][-1])
-            assert (webgpu_pass(context)._screen_apply is not None) is fuse
+            assert ('screen_apply' in webgpu_pass(context).report().stages) is fuse
     one, three = pictures
     assert one.max() > 40
     assert np.abs(one - three).max() <= 4

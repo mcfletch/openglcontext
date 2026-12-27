@@ -1628,6 +1628,11 @@ that follow the frame rate), and ``_reset_device_state`` sets every other attrib
 and an attribute added there cannot be left behind.  A pick still in flight at the change is answered as finding no surface, and its staging
 buffer is given back without waiting for the GPU.
 
+Pass report: ``WebGPUPass.report()`` returns a ``PassReport`` (``passes/devicereport.py``), a frozen copy of what the pass holds: the names of the
+targets and stages it has made (``stages``), the counts of its shapes, textures, pipelines, bind groups, state rows, picks in flight and crowd
+groups, and whether the last frame traced its shadows or the scene is still loading.  Tests and tools read it in place of the pass's attributes.
+It covers the device pass only.
+
 Shadow arrays: the depth array of the shadow maps (and the one of the point lights' cubes) holds the layers of the largest frame drawn at its resolution.  A light that
 leaves the view and comes back, so that a frame has 3 layers and then 4, uses the array it had, with the maps it still holds.  More layers or another resolution make a new array,
 and every map is drawn again.

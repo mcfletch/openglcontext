@@ -369,7 +369,7 @@ class TestOnTheDevice:
             drawn_image(context)
             pass_ = webgpu_pass(context)
             planned = pass_.prepare(context)
-        assert len(pass_._zone_states) == 1 and pass_.last_view.view.sources is None
+        assert pass_.report().zone_states == 1 and pass_.last_view.view.sources is None
         assert not any(np.frombuffer(d.block[-12:-8], dtype=np.float32)[0] for d in planned.draws_of_shapes)
 
     def test_the_draws_a_zone_reaches_carry_the_index_of_its_layers(self):
@@ -381,7 +381,7 @@ class TestOnTheDevice:
             planned = pass_.prepare(context)
         indices = [int(np.frombuffer(d.block[-12:-8], dtype=np.float32)[0]) for d in planned.draws_of_shapes]
         assert 0 in indices and max(indices) >= 1, 'the sphere outside has none and the ones the zone reaches have'
-        assert len(pass_._zone_states) >= 2
+        assert pass_.report().zone_states >= 2
 
     def test_a_zone_is_edited_and_the_picture_follows(self):
         scene = zone_scenes.a_zone_dims_the_environment()

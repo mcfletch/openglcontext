@@ -141,13 +141,13 @@ class TestOnTheDevice:
     def test_a_scene_with_no_mirror_has_no_atlas_and_no_state_of_a_mirror(self):
         pass_, _image, atlas, found = drawn(scenes.room())
         assert atlas is None and pass_._mirrors.atlas is None and found == 0
-        assert len(pass_._mirror_states) == 1
+        assert pass_.report().mirror_states == 1
 
     def test_a_mirror_is_given_an_atlas_the_size_the_definition_asks_for(self):
         pass_, _image, atlas, found = drawn(scenes.a_mirror_on_the_wall())
         assert found == 1
         assert pass_._mirrors.atlas.size == (80, 80) and atlas.shape == (80, 80, 4)
-        assert len(pass_._mirror_states) >= 2
+        assert pass_.report().mirror_states >= 2
 
     def test_the_atlas_share_is_the_definition_s(self):
         pass_, *_ = drawn(scenes.a_mirror_on_the_wall(), reflectionAtlas=0.25)
