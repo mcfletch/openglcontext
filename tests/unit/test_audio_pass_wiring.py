@@ -104,8 +104,6 @@ def test_the_shapes_with_acoustic_properties_are_the_surfaces(monkeypatch):
     paths = [NodePath([wall]), NodePath([plain])]
     instance = _flat.FlatPass.__new__(_flat.FlatPass)
     instance.paths = {nodetypes.Auditory: ['a sound'], nodetypes.Rendering: paths}
-    instance._zones = ()
-    instance._allTable = None
     assert instance.renderAudio(FakeContext()) == 1
     assert heard == [[paths[0]]]
 

@@ -1003,7 +1003,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         mirrors = self.mirrors
         reflecting = mirrors.mirrorsRead()
         apply_mirror = mirrors.applyPlanarReflection
-        zoned = bool(self._zones)
+        zoned = bool(self.zonePlanner.zones)
         ring = temporal.ring if temporal is not None else None
         idle = self.shapeStateIdle(picking=id_map is not None)
         try:
@@ -1212,7 +1212,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                         try:
                             if selection is not None:
                                 prog = selection.select(found.variant)
-                            if self._zones:
+                            if self.zonePlanner.zones:
                                 self.applyZones(shader, path, tmatrix, bvolume, prog)
                             planner.draw_planned(found, index, bool(getattr(self, 'mirroredDraw', False)), self)
                             replaying = True
@@ -1368,7 +1368,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         ``picking`` is a pass writing object ids, which every draw sets.
         """
         return not (
-            picking or self._lightGrid is not None or self._zones or self.lightScopes
+            picking or self._lightGrid is not None or self.zonePlanner.zones or self.lightScopes
             or self.clipPlanes or self._clipApplied
             or self.localFogs or self._localFogApplied is not None
             or self.mirrors.mirrorsRead() or self._reflection_applied is not None or self._probe_applied is not None
@@ -1825,7 +1825,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         array expressions, as a single camera does. A node under one of
         ``hidden``, the nodes a zone hides from every view, keeps the level it has.
         """
-        paths = self.zoneShownLevels( self.paths.get( lod.Levelled, () ), hidden, self._pathGeneration )
+        paths = self.zonePlanner.shownLevels( self.paths.get( lod.Levelled, () ), hidden, self._pathGeneration )
         if not paths:
             return
         scale = self.levelScale()

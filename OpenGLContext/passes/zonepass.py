@@ -7,11 +7,9 @@ last view left on the program; and for each draw :meth:`ZonesMixin.applyZones`
 hands the PBR program the environment layers and the light mask the object's
 zones give it, uploading only when they differ from the last draw's.
 
-What each object gets is worked out by
-:mod:`OpenGLContext.passes.zonelayers` and kept per object until the object
-moves past its slack, is scaled up or has new bounds, a zone near it moves or
-changes, a probe finishes a capture or the lights change, so a still scene
-pays a dictionary lookup per draw. A scene with no zones pays one test.
+The pass holds a :class:`~OpenGLContext.passes.zoneplan.ZonePlanner` as
+``zonePlanner``, which works out what each object gets from the zones and what a
+camera sees of them. A scene with no zones pays one test.
 
 :meth:`ZonesMixin.renderZoneProbes` draws the captures zones ask for
 (:mod:`OpenGLContext.passes.zoneprobes`), before any view is drawn.
@@ -21,7 +19,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-from types import MappingProxyType
+from functools import cached_property
 from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -37,6 +35,7 @@ from OpenGLContext.render import state as render_state
 from OpenGLContext.passes.zonelayers import (
     NO_ENVIRONMENT, SCENE_PROBE, ObjectBoxes, ZonePack,
 )
+from OpenGLContext.passes.zoneplan import ZonePlanner
 from OpenGLContext.passes.zoneprobes import FACES_PER_FRAME, CaptureSchedule, CaptureTarget, capture_size
 from OpenGLContext.scenegraph import zone as zonenodes
 from OpenGLContext.scenegraph import zones as zonemath
@@ -52,76 +51,6 @@ __all__ = ['ENVIRONMENT_SCOPE_BIT', 'ZonesMixin']
 #: The bit of the lit program's ``lightsOff`` set for a draw outside a scoped
 #: EnvironmentLight's group (``ENVIRONMENT_SCOPE_BIT`` in pbr.frag).
 ENVIRONMENT_SCOPE_BIT = 24
-
-
-#: How many sets of hidden nodes have their path masks kept.
-ZONE_MASKS = 8
-
-
-class _ObjectZones:
-    """What one object was last worked out to get from the zones.
-
-    ``path``, ``matrix`` and ``bounds`` are the objects it was worked out
-    for, held so that none of them is collected and its ``id`` given to
-    another while this answers for it. ``centre`` is the object's origin in
-    the world when it was classified, ``scale`` the largest scale of its
-    matrix then, and ``slack`` how far it may move before any zone could see
-    it differently. ``version`` is the pass's probe version ``pack`` was made
-    at, and ``row`` the object's row in the pass's
-    :class:`~OpenGLContext.passes.zonelayers.ObjectBoxes`. ``epoch`` is the
-    pass's epoch the answer was made in; a zone changing near the object
-    sets it to -1.
-    """
-
-    __slots__ = ('path', 'matrix', 'bounds', 'epoch', 'cell', 'kept', 'reach', 'mask',
-                 'layers', 'pack', 'scale', 'centre', 'slack', 'version', 'lights',
-                 'slots', 'row')
-
-    def __init__(self, path: Any, matrix: Any, bounds: Any, epoch: int,
-                 cell: tuple[int, ...], kept: list[Any],
-                 reach: Optional[zonelayers.Reach]) -> None:
-        self.path = path
-        self.matrix = matrix
-        self.bounds = bounds
-        self.epoch = epoch
-        self.cell = cell
-        #: Every zone reaching the object, before the shader's limit.
-        self.kept = kept
-        self.reach = reach
-        self.mask = 0
-        self.layers: tuple[float, ...] = ()
-        self.pack: Optional[ZonePack] = None
-        self.scale = 0.0
-        self.centre: Optional[tuple[float, float, float]] = None
-        self.slack = 0.0
-        self.version = -1
-        #: :func:`~OpenGLContext.passes.zonelayers.light_decision`, and the
-        #: slot version ``mask`` was made for.
-        self.lights: tuple[frozenset[Any], bool] = (frozenset(), False)
-        self.slots = -1
-        self.row: Optional[int] = None
-
-
-_largest_scale = zonelayers.largest_scale
-
-
-def _same(these: Sequence[Any], those: Sequence[Any]) -> bool:
-    """Whether two sequences hold the same objects, in order."""
-    return len(these) == len(those) and all(
-        one is other for one, other in zip(these, those, strict=True))
-
-
-class _GroupBox:
-    """The world box round an instanced group's members, as bounds to classify."""
-
-    __slots__ = ('points',)
-
-    def __init__(self, low: np.ndarray, high: np.ndarray) -> None:
-        from OpenGLContext.scenegraph.zones import _corners
-        self.points = np.concatenate([_corners(low, high), np.ones((8, 1))], axis=1)
-
-    def getPoints(self) -> np.ndarray:
-        return self.points
 
 
 class ZonesMixin(PassResources):
@@ -160,31 +89,11 @@ class ZonesMixin(PassResources):
     # The defaults below are read-only or None: each pass makes its own
     # containers, so nothing one pass does is seen by another.
 
-    #: Every zone this frame, placed.
-    _zones: Sequence[PlacedZone] = ()
-    #: The zones with an environment setting, and those with a lights one.
-    _environmentZones: Sequence[PlacedZone] = ()
-    _lightZones: Sequence[PlacedZone] = ()
-    #: Each light node a zone names, with the zones naming it.
-    _controlledLights: Mapping[Any, list[PlacedZone]] = MappingProxyType({})
-    #: Bumped when every object's answer is let go of at once.
-    _zoneEpoch = 0
-    #: What each object was last worked out to get, by id of its path, which
-    #: is a list and not hashable. The entry holds the path, so the id is not
-    #: reused while it is kept, and a lookup checks the entry is the path's.
-    _zoneObjects: Optional[dict[int, '_ObjectZones']] = None
-    #: Where each object's answer holds, to find those a changed zone reaches.
-    _objectBoxes: Optional[ObjectBoxes] = None
-    #: Each zone's placement, reused while nothing about the zone has changed.
-    _zonePlacements: Optional[dict[tuple[Zone, int], Any]] = None
     #: What the program was last handed, so a run of alike draws uploads once.
     _zoneApplied: Any = None
     _lightsOffApplied = 0
     #: The light node bound to each slot, in slot order, for the light mask.
     boundLights: Sequence[Any] = ()
-    _boundLightsSeen: tuple[Any, ...] = ()
-    #: The camera the current view looks from, in the world.
-    _zoneCamera: Optional[np.ndarray] = None
     #: Captures of zone probes, and the target they are drawn into.
     _zoneCaptures: Optional[CaptureSchedule] = None
     _captureTarget: Optional[CaptureTarget] = None
@@ -218,35 +127,12 @@ class ZonesMixin(PassResources):
     #: What the scene's own image-based light was last uploaded against.
     _sceneLightMark: Any = None
     _lightVersions: Optional[dict[Any, int]] = None
-    _zoneWarned = False
-    #: The environment zones stacked for testing all at once, remade when the
-    #: zones move.
-    _environmentTable: Optional[zonelayers.ZoneTable] = None
-    #: The zones with a lights setting, stacked the same way.
-    _lightTable: Optional[zonelayers.ZoneTable] = None
-    #: Every zone an object's classification depends on, for its slack.
-    _slackTable: Optional[zonelayers.ZoneTable] = None
-    #: Every zone, stacked for weighing all at once at one point.
-    _allTable: Optional[zonelayers.ZoneTable] = None
-    #: Every environment zone's distance from this view's camera, made the
-    #: first time an object crossing too many zones asks.
-    _nearness: Optional[dict[PlacedZone, float]] = None
-    #: Every zone's weight at the last point asked about, with the table and
-    #: the point it was worked out for.
-    _weightsAt: Optional[tuple[Any, tuple[float, ...], dict[PlacedZone, float]]] = None
-    #: Bumped whenever a probe layer's answer may have changed: a capture or
-    #: an upload finishing, a capture starting or ending, a probe lost, the
-    #: environment mode changing. A draw re-reads its layers only then.
-    _probeVersion = 0
     _probeSignature: Any = None
-    #: Each instanced group's box, by the group's key, with the member
-    #: matrices and bounds it was made from.
-    _zoneGroups: Optional[dict[Hashable, tuple[tuple[Any, ...], tuple[Any, ...],
-                                               '_GroupBox', np.ndarray]]] = None
-    #: Bumped when lights are bound to different slots.
-    _slotVersion = 0
-    #: The camera's cell for the view being drawn.
-    _zoneCell: tuple[int, ...] = ()
+
+    @cached_property
+    def zonePlanner(self) -> ZonePlanner:
+        """Which zones reach what, and what a camera sees of them."""
+        return ZonePlanner(self)
 
     def disposeResources(self) -> None:
         """Release the target zone probes are captured into."""
@@ -254,113 +140,32 @@ class ZonesMixin(PassResources):
         let_go(self, '_probeTarget')
         let_go(self, '_probeAtlas')
         self._probeRequests = None
-        self._zoneMasks = self._zoneLevels = None
+        self.zonePlanner.dropMasks()
         super().disposeResources()
 
-    # -- once a frame --------------------------------------------------------
     def placeZones(self) -> list[PlacedZone]:
         """Place every zone in the scene for this frame, and return them."""
-        if self._zonePlacements is None:
-            self._zonePlacements = {}
-        found = []
-        for path in self.paths.get(zonenodes.Zone, ()):
-            if getattr(path, 'broken', False):
-                continue
-            found.append((path[-1], path.transformMatrix()))
-        placed = zonenodes.placed_zones(found, self._zonePlacements)
-        before = self._zones
-        if not _same(placed, before):
-            self._zonesChanged(before, placed, [zone for zone, _matrix in found])
+        placed, changed = self.zonePlanner.place(self.paths.get(zonenodes.Zone, ()))
+        if changed and self._zoneCaptures is not None:
+            self._zoneCaptures.keep(self.zonePlanner.captureKeys(placed))
         return placed
-
-    def _zonesChanged(self, before: Sequence[PlacedZone], placed: list[PlacedZone],
-                      nodes: Sequence[Zone]) -> None:
-        """Take ``placed`` as the frame's zones, where they differ from ``before``.
-
-        A zone that moved or changed has a new placement, so what differs is
-        the zones that came, went or changed. The tables are made again, the
-        captures of zones that went are let go of, and only the objects whose
-        answers such a zone reaches -- where it was or where it is -- are
-        classified again.
-        """
-        assert self._zonePlacements is not None
-        seen: dict[Zone, int] = {}
-        for node in nodes:
-            seen[node] = seen.get(node, 0) + 1
-        for key in [key for key in self._zonePlacements if key[1] >= seen.get(key[0], 0)]:
-            del self._zonePlacements[key]
-        if self._zoneCaptures is not None:
-            self._zoneCaptures.keep(self._captureKeys(placed))
-        environment = [z for z in placed if z.setting(ENVIRONMENT) is not None]
-        lights = [z for z in placed if z.setting(LIGHTS) is not None]
-        self._zones = placed
-        self._environmentZones = environment
-        self._lightZones = lights
-        self._controlledLights = zonelayers.controlled_lights(placed)
-        self._environmentTable = zonelayers.ZoneTable(environment)
-        self._lightTable = zonelayers.ZoneTable(lights)
-        self._allTable = zonelayers.ZoneTable(placed)
-        self._slackTable = zonelayers.ZoneTable(
-            [z for z in placed if z.setting(ENVIRONMENT) is not None
-             or z.setting(LIGHTS) is not None])
-        now, was = set(placed), set(before)
-        self._staleNear([z for z in placed if z not in was]
-                        + [z for z in before if z not in now])
-
-    def _staleNear(self, changed: Sequence[PlacedZone]) -> None:
-        """Mark stale every object whose answer one of ``changed`` reaches."""
-        boxes = self._objectBoxes
-        if boxes is None or not len(boxes):
-            return
-        for zone in changed:
-            low, high = zonelayers.world_reach(zone)
-            for held in boxes.overlapping(low, high):
-                held.epoch = -1
-
-    @staticmethod
-    def _captureKeys(placed: Sequence[PlacedZone]) -> set[Any]:
-        """What a probe layer may be held for: each zone, and each image light a zone names."""
-        keys: set[Any] = set()
-        for zone in placed:
-            keys.add(zone.zone)
-            light = getattr(zone.setting(ENVIRONMENT), 'light', None)
-            if isinstance(light, ImageBasedLight):
-                keys.add(light)
-        return keys
 
     @property
     def zoneTable(self) -> Optional[zonelayers.ZoneTable]:
         """This frame's zones as a :class:`~OpenGLContext.passes.zonelayers.ZoneTable`."""
-        return self._allTable
+        return self.zonePlanner.table
 
     @property
     def zones(self) -> Sequence[PlacedZone]:
         """The zones placed for this frame."""
-        return self._zones
+        return self.zonePlanner.zones
 
-    # -- once a view ---------------------------------------------------------
     def setupZones(self, matrix: Any) -> None:
         """Start a view: nothing is applied, and the camera is ``matrix``'s."""
         shader = self.shader_program
         self._zoneApplied = None
         self._lightsOffApplied = 0
-        try:
-            self._zoneCamera = np.linalg.inv(np.asarray(matrix, 'd'))[3, :3]
-        except np.linalg.LinAlgError:
-            self._zoneCamera = None
-        self._zoneCell = self._cameraCell()
-        self._nearness = None
-        # Objects stream in and out of a large world, and what the dead ones
-        # were given is let go of wholesale; the living are classified again.
-        if any(kept is not None and len(kept) > self.KEPT_LIMIT
-               for kept in (self._zoneObjects, self._zoneGroups)):
-            self._forgetObjects()
-        bound = tuple(self.boundLights) + tuple(getattr(self, 'lightGroups', ()))
-        if not _same(bound, self._boundLightsSeen):
-            # Which light is in which slot decides the mask and nothing else,
-            # so the objects keep their zones and only remake their masks.
-            self._boundLightsSeen = bound
-            self._slotVersion += 1
+        self.zonePlanner.beginView(matrix)
         if shader is None:
             return
         if hasattr(shader, 'set_zones'):
@@ -368,188 +173,13 @@ class ZonesMixin(PassResources):
         if hasattr(shader, 'set_lights_off'):
             shader.set_lights_off(0)
 
-    # -- once a draw ---------------------------------------------------------
-    def zoneState(self, path: Any, tmatrix: Any, bvolume: Any
-                  ) -> tuple[Optional[ZonePack], int]:
-        """The environment layers and light mask the zones give one object.
-
-        Which zones reach the object is kept until a zone moves or the object
-        moves further than its slack -- the distance its bounding sphere had
-        to the nearest zone edge when it was classified -- so a car driving
-        down the middle of a forest zone is classified again only as it nears
-        the next one. An object crossing more zones than the shader holds has
-        its nearest ones chosen again as the camera moves a cell. The arrays
-        are packed again only when the pass's probe version has moved on and
-        a probe the object reads has changed.
-        """
-        if not self._environmentZones and not self._controlledLights and not self._lightZones:
-            return None, 0
-        objects = self._zoneObjects
-        if objects is None:
-            objects = self._zoneObjects = {}
-        held = objects.get(id(path))
-        if held is None or held.path is not path or not self._current(held, tmatrix, bvolume):
-            self._classify([(path, tmatrix, bvolume)])
-            held = objects[id(path)]
-        if held.slots != self._slotVersion:
-            held.slots = self._slotVersion
-            held.mask = (self._lightMask(held.lights)
-                         if self._controlledLights or self._lightZones else 0)
-        if held.reach is not None and held.reach.limited:
-            cell = self._zoneCell
-            if cell != held.cell:
-                held.cell = cell
-                held.reach = zonelayers.chosen(held.kept, self._zoneCamera,
-                                               self._zoneWarn, self._environmentTable,
-                                               self._cameraNearness())
-                held.pack = None
-        if held.reach is None:
-            return None, held.mask
-        if held.pack is None or held.version != self._probeVersion:
-            layers = zonelayers.probe_layers(held.reach, self.zoneProbeLayer)
-            if held.pack is None or layers != held.layers:
-                held.layers = layers
-                held.pack = zonelayers.pack_reach(held.reach, layers)
-            held.version = self._probeVersion
-        return held.pack, held.mask
-
-    def _lightMask(self, decision: tuple[frozenset[Any], bool]) -> int:
-        """The lights `decision` switches off: a bit a slot, and from
-        :data:`~OpenGLContext.passes.lightchoice.GROUP_SHIFT` up a bit for each
-        group of the lights listed by cell"""
-        mask = zonelayers.light_mask(decision, self.boundLights, self._controlledLights)
-        groups = getattr(self, 'lightGroups', ())
-        if groups:
-            mask |= zonelayers.light_mask(decision, groups, self._controlledLights) << GROUP_SHIFT
-        return mask
-
-    def _current(self, held: Optional['_ObjectZones'], tmatrix: Any, bvolume: Any) -> bool:
-        """Whether ``held`` still answers for an object placed by ``tmatrix``, bounded by ``bvolume``.
-
-        A node's bounds are a new object whenever they change, so other
-        bounds are other answers.
-        """
-        if held is None or held.epoch != self._zoneEpoch or held.bounds is not bvolume:
-            return False
-        if held.matrix is tmatrix:
-            return True
-        centre = held.centre
-        if centre is None or held.slack <= 0.0:
-            return False
-        # The sphere is centred on the object's origin, so how far it moved is
-        # how far the origin did: three numbers, and no matrix product.
-        row = tmatrix[3]
-        dx, dy, dz = float(row[0]) - centre[0], float(row[1]) - centre[1], \
-            float(row[2]) - centre[2]
-        if dx * dx + dy * dy + dz * dz > held.slack * held.slack:
-            return False
-        # The sphere holds the bounds however the object turns, but not once
-        # it is scaled up.
-        if _largest_scale(tmatrix) > held.scale * (1.0 + 1e-9):
-            return False
-        held.matrix = tmatrix
-        return True
+    def zoneState(self, path: Any, tmatrix: Any, bvolume: Any) -> tuple[Optional[ZonePack], int]:
+        """The environment layers and light mask the zones give one object (:meth:`ZonePlanner.state <OpenGLContext.passes.zoneplan.ZonePlanner.state>`)."""
+        return self.zonePlanner.state(path, tmatrix, bvolume)
 
     def refreshZones(self, records: Sequence[Any]) -> None:
-        """Classify, together, every record about to be drawn whose zones are stale.
-
-        A still object keeps what it was given, and so does one that has not
-        moved past its slack, so what is left here is the objects that moved
-        near an edge -- and they are classified against every zone in one
-        pass (:meth:`~OpenGLContext.passes.zonelayers.ZoneTable.classify_many`)
-        rather than a numpy call apiece. Called once for each draw list, before
-        the draws ask for their zones one at a time.
-        """
-        if not self._environmentZones and not self._lightZones:
-            return
-        objects = self._zoneObjects
-        if objects is None:
-            objects = self._zoneObjects = {}
-        epoch = self._zoneEpoch
-        found = objects.get
-        current = self._current
-        stale = []
-        for record in records:
-            held = found(id(record[4]))
-            if held is not None and held.path is record[4] and held.matrix is record[2] \
-                    and held.epoch == epoch and held.bounds is record[3]:
-                continue                        # the common case, inline
-            if not current(held, record[2], record[3]):
-                stale.append((record[4], record[2], record[3]))
-        if stale:
-            self._classify(stale)
-
-    def _classify(self, items: Sequence[tuple[Any, Any, Any]]) -> None:
-        """Classify ``(path, matrix, bounds)`` items against the zones, all at once."""
-        objects = self._zoneObjects
-        if objects is None:
-            objects = self._zoneObjects = {}
-        rows = self._objectBoxes
-        if rows is None:
-            rows = self._objectBoxes = ObjectBoxes()
-        minimums, maximums, scales, radii, centres = self._measure(
-            [(matrix, bounds) for _path, matrix, bounds in items])
-        table = self._environmentTable
-        reached = (table.classify_many(minimums, maximums)
-                   if table is not None and self._environmentZones
-                   else [[] for _ in items])
-        lit = bool(self._controlledLights or self._lightZones)
-        lighting = (self._lightTable.classify_many(minimums, maximums)
-                    if lit and self._lightTable is not None else [[] for _ in items])
-        bounded = ~np.isnan(radii)
-        slack = np.zeros(len(items))
-        if bounded.any() and self._slackTable is not None:
-            slack[bounded] = self._slackTable.sphere_slack(centres[bounded], radii[bounded])
-        # Where each object may go without being classified again: its box,
-        # and the sphere its slack lets it move in.
-        room = np.where(bounded, np.nan_to_num(radii) + slack, 0.0)[:, None]
-        lows = np.where(bounded[:, None], np.minimum(minimums, centres - room), minimums)
-        highs = np.where(bounded[:, None], np.maximum(maximums, centres + room), maximums)
-        cell = self._zoneCell
-        for index, ((path, matrix, bounds), reaching) in enumerate(zip(items, reached, strict=True)):
-            kept = zonelayers.stacked(reaching)
-            found = zonelayers.chosen(kept, self._zoneCamera, self._zoneWarn, table,
-                                      self._cameraNearness() if len(kept) > zonelayers.MAX_ZONE_LAYERS
-                                      else None)
-            held = _ObjectZones(path, matrix, bounds, self._zoneEpoch, cell, kept, found)
-            if lit:
-                held.lights = zonelayers.light_decision(lighting[index])
-                held.mask = self._lightMask(held.lights)
-            held.slots = self._slotVersion
-            if bounded[index]:
-                x, y, z = centres[index].tolist()
-                held.centre = (x, y, z)
-                held.scale = float(scales[index])
-                held.slack = float(slack[index])
-            before = objects.get(id(path))
-            reused = before.row if before is not None and before.path is path else None
-            held.row = rows.place(reused, held, lows[index], highs[index])
-            objects[id(path)] = held  # noqa: OGC131 held is _ObjectZones(path, ...), which holds path
-
-    def _measure(self, items: Sequence[tuple[Any, Any]]
-                 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """The world boxes and bounding spheres of many ``(matrix, bounds)``: :func:`~OpenGLContext.passes.zonelayers.measure_objects`."""
-        return zonelayers.measure_objects(items)
-
-    def _forgetObject(self, path: Any) -> None:
-        """Let go of what ``path`` was worked out to get."""
-        objects = self._zoneObjects
-        if objects is None:
-            return
-        held = objects.get(id(path))
-        if held is None or held.path is not path:
-            return
-        del objects[id(path)]  # noqa: OGC131 the entry under this id was just found to hold path
-        if held.row is not None and self._objectBoxes is not None:
-            self._objectBoxes.drop(held.row)
-
-    def _forgetObjects(self) -> None:
-        """Let go of what every object and group was worked out to get."""
-        for kept in (self._zoneObjects, self._zoneGroups):
-            if kept is not None:
-                kept.clear()
-        if self._objectBoxes is not None:
-            self._objectBoxes.clear()
+        """Classify, together, every record about to be drawn whose zones are stale."""
+        self.zonePlanner.refresh(records)
 
     #: How many objects' zones are kept before the record is started afresh.
     KEPT_LIMIT = 50000
@@ -557,18 +187,6 @@ class ZonesMixin(PassResources):
     #: How far the camera moves, in metres, before an object crossing more
     #: zones than the shader holds has its nearest zones chosen again.
     CAMERA_CELL = 32.0
-
-    def _cameraNearness(self) -> Optional[dict[PlacedZone, float]]:
-        if self._nearness is None and self._zoneCamera is not None \
-                and self._environmentTable is not None:
-            self._nearness = self._environmentTable.nearness(self._zoneCamera)
-        return self._nearness
-
-    def _cameraCell(self) -> tuple[int, ...]:
-        camera = self._zoneCamera
-        if camera is None:
-            return ()
-        return tuple(int(v) for v in np.floor(np.asarray(camera) / self.CAMERA_CELL))
 
     #: The scoped lights bound this frame, and each path's bits for them.
     lightScopes: lightscope.ScopeMasks = lightscope.ScopeMasks()
@@ -587,34 +205,16 @@ class ZonesMixin(PassResources):
         if clip is not None:
             clip(shader, path, tmatrix)
         scope = self.lightScopes.mask(path)
-        if not self._zones:
+        if not self.zonePlanner.zones:
             self._applyLightsOff(shader, scope, program)
             return
-        pack, mask = self._zonesOf(path, tmatrix, bvolume)
+        pack, mask = self.zonePlanner.stateFor(path, tmatrix, bvolume)
         self._applyZoneState(shader, pack, mask | scope, program)
-
-    def _zonesOf(self, path: Any, tmatrix: Any, bvolume: Any) -> tuple[Optional[ZonePack], int]:
-        """The pack of the zones reaching an object and the lights it is outside the scope of, for a pass that has zones"""
-        objects = self._zoneObjects
-        held = None
-        if objects is not None:
-            held = objects.get(id(path))
-        if (held is not None and held.path is path and held.matrix is tmatrix
-                and held.epoch == self._zoneEpoch
-                and held.bounds is bvolume
-                and held.version == self._probeVersion and held.slots == self._slotVersion
-                and (held.pack is not None or held.reach is None)
-                and not (held.reach is not None and held.reach.limited
-                         and held.cell != self._zoneCell)):
-            # The common case -- an object that has not moved since its zones
-            # were packed -- in as few steps as it can be.
-            return held.pack, held.mask
-        return self.zoneState(path, tmatrix, bvolume)
 
     def lightsOffFor(self, path: Any, tmatrix: Any, bvolume: Any) -> int:
         """The mask of the lights that are off for an object: those the zones switch off and the scoped lights it is outside"""
         scope = self.lightScopes.mask(path)
-        return self._zonesOf(path, tmatrix, bvolume)[1] | scope if self._zones else scope
+        return self.zonePlanner.stateFor(path, tmatrix, bvolume)[1] | scope if self.zonePlanner.zones else scope
 
     def groupApart(self, records: Sequence[Any]) -> Optional[Callable[[Any], Hashable]]:
         """For the instance grouping of ``records``: what a record must share with the others of its group, or None
@@ -623,9 +223,9 @@ class ZonesMixin(PassResources):
         records that differ only in that share a group.
         """
         planes = getattr(self, 'clipPlanes', None)
-        if not (self.lightScopes or self._lightZones or planes):
+        if not (self.lightScopes or self.zonePlanner.lightZones or planes):
             return None
-        if self._lightZones:
+        if self.zonePlanner.lightZones:
             self.refreshZones(records)
         clip = getattr(self, 'clipApart', None) if planes else None
         return lambda record: (self.lightsOffFor(record[4], record[2], record[3]),
@@ -634,9 +234,9 @@ class ZonesMixin(PassResources):
     def zoneKey(self, path: Any, tmatrix: Any, bvolume: Any) -> Hashable:
         """What :meth:`applyZones` would hand the program for an object: equal for two objects given the same zones and lights off"""
         scope = self.lightScopes.mask(path)
-        if not self._zones:
+        if not self.zonePlanner.zones:
             return scope
-        pack, mask = self._zonesOf(path, tmatrix, bvolume)
+        pack, mask = self.zonePlanner.stateFor(path, tmatrix, bvolume)
         return (None if pack is None else pack.key, mask | scope)
 
     def applyZonesToGroup(self, shader: Any, members: Sequence[Any],
@@ -662,7 +262,7 @@ class ZonesMixin(PassResources):
         clip = getattr(self, 'applyClipPlanes', None)
         if clip is not None:
             clip(shader, None, None)
-        if not self._zones:
+        if not self.zonePlanner.zones:
             self._applyLightsOff(shader, self._groupScope(members), program)
             return
         if len(members) == 1:
@@ -682,29 +282,13 @@ class ZonesMixin(PassResources):
 
     def _groupZoneState(self, members: Sequence[Any], key: Hashable) -> tuple[Optional[ZonePack], int]:
         """The zone pack of the box round an instanced group of two or more members, and the lights off for its members"""
-        groups = self._zoneGroups
-        if groups is None:
-            groups = self._zoneGroups = {}
-        matrices = tuple(record[2] for record in members)
-        bounds = tuple(record[3] for record in members)
-        held = groups.get(key)
-        if held is None or not _same(held[0], matrices) or not _same(held[1], bounds):
-            # A member moved, or the group is new: the box round all of them,
-            # as the bounds of one object placed where it already is.
-            lows, highs = self._measure(list(zip(matrices, bounds, strict=True)))[:2]
-            low, high = lows.min(axis=0), highs.max(axis=0)
-            if held is not None:
-                self._forgetObject(held[2])
-            held = (matrices, bounds, _GroupBox(low, high), np.identity(4))
-            groups[key] = held
-        _matrices, _bounds, box, where = held
         first = members[0]
-        mask = self.lightsOffFor(first[4], first[2], first[3]) if self._lightZones else self._groupScope(members)
-        return self.zoneState(box, where, box)[0], mask
+        mask = self.lightsOffFor(first[4], first[2], first[3]) if self.zonePlanner.lightZones else self._groupScope(members)
+        return self.zonePlanner.groupPack(members, key), mask
 
     def groupZoneKey(self, members: Sequence[Any], key: Hashable) -> Hashable:
         """What :meth:`applyZonesToGroup` hands the program for an instanced group: equal for two groups given the same zones and lights off"""
-        if not self._zones:
+        if not self.zonePlanner.zones:
             return self._groupScope(members)
         if len(members) == 1:
             record = members[0]
@@ -736,17 +320,10 @@ class ZonesMixin(PassResources):
         """The world-space box around an object's bounds, or a vast one without."""
         return zonelayers.world_box(tmatrix, bvolume)
 
-    def _zoneWarn(self, message: str) -> None:
-        """Say once, for the pass, that an object crosses more zones than it can take."""
-        if not self._zoneWarned:
-            self._zoneWarned = True
-            log.info('zones: %s; objects this large are given the zones nearest '
-                     'the camera, chosen again as it moves', message)
-
     # -- probes --------------------------------------------------------------
     def environmentZonesHaveProbes(self) -> bool:
         """Whether a zone of the frame lights from a probe of its own: an image-based light or a capture"""
-        for placed in self._environmentZones:
+        for placed in self.zonePlanner.environmentZones:
             setting = placed.setting(ENVIRONMENT)
             if isinstance(getattr(setting, 'light', None), ImageBasedLight) or bool(getattr(setting, 'capture', False)):
                 return True
@@ -849,7 +426,7 @@ class ZonesMixin(PassResources):
                     uploaded[key] = light.version
                     if schedule.layer(key) is None:
                         schedule.finished(key)
-                    self._probeVersion += 1
+                    self.zonePlanner.probeVersion += 1
         scene = self.sceneImageLight()
         if scene is not None and getattr(scene, 'generated', None) is not None:
             self._convolveGenerated(probe, scene)
@@ -983,7 +560,7 @@ class ZonesMixin(PassResources):
                      None if probe is None else (probe.arrayed, probe.ready))
         if signature != self._probeSignature:
             self._probeSignature = signature
-            self._probeVersion += 1
+            self.zonePlanner.probeVersion += 1
         schedule = self._zoneCaptures
         probe = getattr(self, '_ibl_probe', None)
         if probe is not None and schedule is None and self.sceneImageLight() is not None \
@@ -996,19 +573,19 @@ class ZonesMixin(PassResources):
         if probe.lost != self._probeLost:
             self._probeLost = probe.lost
             schedule.lost()
-            self._probeVersion += 1
+            self.zonePlanner.probeVersion += 1
             self._waitingLights().update(self._everyImageLight())
         self.uploadImageLights(probe)
         camera = self._frameCamera(frames)
         if camera is not None:
             weights = self.zoneWeightsAt(camera)
-            for placed in self._environmentZones:
+            for placed in self.zonePlanner.environmentZones:
                 setting = placed.setting(ENVIRONMENT)
                 if bool(getattr(setting, 'capture', False)) \
                         and weights.get(placed, 0.0) >= 1.0:
                     schedule.camera_inside(placed.zone)
         by_key: dict[Hashable, PlacedZone] = {
-            zone.zone: zone for zone in self._environmentZones}
+            zone.zone: zone for zone in self.zonePlanner.environmentZones}
         key = schedule.next(lambda k: self._captureDistance(by_key.get(k), camera))
         if key is None:
             return
@@ -1020,8 +597,8 @@ class ZonesMixin(PassResources):
             if probe.lost != self._probeLost:
                 self._probeLost = probe.lost
                 schedule.lost()
-                self._probeVersion += 1
-            self._probeVersion += 1
+                self.zonePlanner.probeVersion += 1
+            self.zonePlanner.probeVersion += 1
         faces = schedule.faces(key, self.zoneCaptureFaces())
         whole = bool(faces) and faces[-1] == 5
         name = getattr(zone.zone, 'DEF', None) or 'unnamed'
@@ -1033,7 +610,7 @@ class ZonesMixin(PassResources):
             log.exception('zone %r capture failed; it is lit by the scene\'s '
                           'environment until the probes are made again', name)
             schedule.failed(key)
-            self._probeVersion += 1
+            self.zonePlanner.probeVersion += 1
             return
         if not drawn:
             return
@@ -1043,7 +620,7 @@ class ZonesMixin(PassResources):
             if target is not None and target.cube is not None and layer is not None \
                     and probe.convolve(target.cube.id, layer, target.size):
                 schedule.finished(key)
-                self._probeVersion += 1
+                self.zonePlanner.probeVersion += 1
                 log.info('zone %r captured into probe layer %d (capture %d)',
                          name, layer, schedule.captured(key))
             elif schedule.refused(key):
@@ -1057,7 +634,7 @@ class ZonesMixin(PassResources):
     def _everyImageLight(self) -> dict[Any, Any]:
         """Every zone's image-based light, to upload again after a loss."""
         found = {}
-        for zone in self._environmentZones:
+        for zone in self.zonePlanner.environmentZones:
             light = getattr(zone.setting(ENVIRONMENT), 'light', None)
             if isinstance(light, ImageBasedLight):
                 found[light] = light
@@ -1176,7 +753,7 @@ class ZonesMixin(PassResources):
             if mirrors is not None:
                 mirrors.lookups = {}
             self._zoneCapturing = zone
-            self._probeVersion += 1
+            self.zonePlanner.probeVersion += 1
             for face in faces:
                 view = shadowmath.cube_face_view(centre, face)
                 modelproj = np.dot(view, projection)
@@ -1207,7 +784,7 @@ class ZonesMixin(PassResources):
             shader.set_hdr_output(frameplan.plan_of(self).hdr)
             self.applyCaptureGlow(shader, False)
             self._zoneCapturing = None
-            self._probeVersion += 1
+            self.zonePlanner.probeVersion += 1
             if mirrors is not None:
                 mirrors.lookups = lookups if lookups is not None else {}
             self.clearPlanarReflection()
@@ -1280,7 +857,7 @@ class ZonesMixin(PassResources):
             if mirrors is not None:
                 mirrors.lookups = {}
             self._zoneCapturing = None
-            self._probeVersion += 1
+            self.zonePlanner.probeVersion += 1
             self.mirrors.claimReflectionUnit()
             atlas.unbind()
             for start in range(0, len(jobs), limit):
@@ -1313,7 +890,7 @@ class ZonesMixin(PassResources):
             shader.use(lit=True)
             shader.set_hdr_output(frameplan.plan_of(self).hdr)
             self.applyCaptureGlow(shader, False)
-            self._probeVersion += 1
+            self.zonePlanner.probeVersion += 1
             if mirrors is not None:
                 mirrors.lookups = lookups if lookups is not None else {}
             self.clearPlanarReflection()
@@ -1443,127 +1020,23 @@ class ZonesMixin(PassResources):
     # -- what the camera sees ------------------------------------------------
     #: The nodes zones hide from the view being culled.
     _zoneHidden: frozenset[Any] = frozenset()
-    #: :meth:`zoneShown`'s masks, by the hidden set each was made for: the walk's nodes and a bool for each path.
-    _zoneMasks: Optional[dict[frozenset[Any], tuple[Any, np.ndarray]]] = None
-    #: :meth:`zoneShownLevels`' last answer, with the path generation and hidden set it was made for.
-    _zoneLevels: Optional[tuple[tuple[int, frozenset[Any]], list[Any]]] = None
 
     def zoneHiddenAt(self, point: Optional[Any]) -> frozenset[Any]:
-        """The nodes the zones hide from a camera at ``point``.
-
-        A node a ``ZoneVisibility`` shows is drawn only for a camera inside a
-        zone showing it, and one it hides is drawn only for a camera outside
-        every zone hiding it. Where several zones name one node, the one on
-        top at the camera decides.
-        """
-        if point is None or not self._zones:
-            return frozenset()
-        return zonelayers.hidden_nodes(self._zones, lambda: self.zoneWeightsAt(point))
-
-    def zoneShown(self, gathered: Any) -> Optional[np.ndarray]:
-        """A bool for each path of ``gathered``, False where a hidden node is on it, or None where nothing is hidden.
-
-        A mask is kept for each set of hidden nodes, so a camera that stays where it is, or crosses back and
-        forth over a zone's surface, asks about no path again until the walk is of other paths.
-        """
-        hidden = self._zoneHidden
-        if not hidden:
-            return None
-        masks = self._zoneMasks
-        if masks is None:
-            masks = self._zoneMasks = {}
-        held = masks.pop(hidden, None)
-        if held is None or held[0] is not gathered.nodes:
-            held = (gathered.nodes, np.fromiter(map(hidden.isdisjoint, gathered.paths), bool, len(gathered.paths)))
-        masks[hidden] = held
-        while len(masks) > ZONE_MASKS:
-            del masks[next(iter(masks))]
-        return held[1]
-
-    def zoneShownLevels(self, paths: Sequence[Any], hidden: frozenset[Any], generation: int) -> Sequence[Any]:
-        """Those of ``paths`` with no node of ``hidden`` on them.
-
-        ``generation`` is the pass's count of changes to its paths; the answer is kept until it or ``hidden`` changes.
-        """
-        if not hidden:
-            return paths
-        held = self._zoneLevels
-        if held is None or held[0] != (generation, hidden):
-            held = self._zoneLevels = ((generation, hidden), [path for path in paths if hidden.isdisjoint(path)])
-        return held[1]
+        """The nodes the zones hide from a camera at ``point`` (:meth:`ZonePlanner.hiddenAt <OpenGLContext.passes.zoneplan.ZonePlanner.hiddenAt>`)."""
+        return self.zonePlanner.hiddenAt(point)
 
     def mirrorsZoned(self) -> bool:
         """Whether any zone has a say over which mirrors draw a reflection."""
-        return any(zone.setting(MIRRORS) is not None for zone in self._zones)
+        return self.zonePlanner.mirrorsZoned()
 
     def mirrorAllowed(self, record: Any, eye: Any) -> bool:
-        """Whether a mirror's reflection may be drawn for a camera at ``eye``.
-
-        A mirror a ``ZoneMirrors`` names draws its reflection only for a
-        camera inside a zone naming it. Any other mirror draws its reflection
-        except for a camera wholly inside a zone that switches mirrors off.
-        """
-        path = record[4]
-        on_path = set(path)
-        candidates = []
-        names: dict[Any, list[Any]] = {}
-        controlled = False
-        weights = self.zoneWeightsAt(eye)
-        for zone in self._zones:
-            setting = zone.setting(MIRRORS)
-            if setting is None:
-                continue
-            candidate = zone.candidate(MIRRORS, weights[zone])
-            candidates.append(candidate)
-            if candidate[1] is not None:
-                mine = [node for node in getattr(setting, 'nodes', None) or ()
-                        if node in on_path]
-                if mine:
-                    controlled = True
-                    names[candidate[0]] = ['mirror']
-        stack = zonemath.layers(candidates)
-        if controlled:
-            return zonemath.named_shares(stack, names).get('mirror', 0.0) > 0.0
-        off = sum(layer.share for layer in stack if layer.block is None)
-        return off < 1.0
+        """Whether a mirror's reflection may be drawn for a camera at ``eye``."""
+        return self.zonePlanner.mirrorAllowed(record, eye)
 
     def zoneLightSeen(self, light: Any, frusta: Sequence[Any]) -> bool:
-        """Whether ``light`` can light anything the views with ``frusta`` see.
-
-        A light a ``ZoneLights`` names lights only what reaches a zone naming
-        it, so where every such zone's shape and blend band is outside every
-        frustum, nothing it lights is seen and its shadow map is not drawn. A
-        light no zone names is not ruled out here, nor is any light where a
-        frustum has no planes.
-        """
-        naming = self._controlledLights.get(light)
-        if not naming:
-            return True
-        from OpenGLContext.frustum import boxes_outside
-        to_world = np.linalg.inv(np.array([zone.shape.to_local for zone in naming]))
-        halves = np.array([np.asarray(zone.shape.reach, 'd') + zone.blend for zone in naming])
-        for frustum in frusta:
-            planes = getattr(frustum, 'planes', None)
-            if planes is None:
-                return True
-            if not boxes_outside(np.zeros(3), halves, to_world, planes).all():
-                return True
-        return False
+        """Whether ``light`` can light anything the views with ``frusta`` see."""
+        return self.zonePlanner.lightSeen(light, frusta)
 
     def zoneWeightsAt(self, point: Any) -> dict[PlacedZone, float]:
-        """Every zone's weight at ``point``, by its placement.
-
-        Worked out for every zone at once, and kept for as long as the zones
-        and the point are the same, so the questions a view asks from its
-        camera share one answer.
-        """
-        table = self._allTable
-        if table is None:
-            return {}
-        where = tuple(float(v) for v in np.asarray(point, dtype='d')[:3])
-        kept = self._weightsAt
-        if kept is not None and kept[0] is table and kept[1] == where:
-            return kept[2]
-        weights = zonelayers.point_weights(table, where)
-        self._weightsAt = (table, where, weights)
-        return weights
+        """Every zone's weight at ``point``, by its placement."""
+        return self.zonePlanner.weightsAt(point)

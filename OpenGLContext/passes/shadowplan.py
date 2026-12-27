@@ -754,7 +754,7 @@ class ShadowPlanner:
         held = self._caster_pool
         if held is not None and held[0] is gathered and held[1] == inputs:
             return held[2]
-        shown = self.owner.zoneShown(gathered) if hidden else None
+        shown = self.owner.zonePlanner.shown(gathered, hidden) if hidden else None
         derive = getattr(gathered, 'derive', None)
         if derive is not None and derive('columnar', lambda: all(shapestate.has_state(node) or shapestate.neutral(node)
                                                                  for node in gathered.nodes)):

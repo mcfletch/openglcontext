@@ -50,7 +50,7 @@ class VariantSelection:
         self.owner = owner
         self.shader = shader
         self._frame = shaderfeatures.frame_needs(
-            environment_zones=bool(getattr(owner, '_environmentZones', ())),
+            environment_zones=bool(getattr(getattr(owner, 'zonePlanner', None), 'environmentZones', ())),
             own_zone_probes=bool(getattr(owner, 'environmentZonesHaveProbes', lambda: False)()),
             probe_grid=bool(getattr(owner, '_probeGridActive', False)),
             vertex_lighting=renderoptions.option_choice(owner, 'vertexLighting'))

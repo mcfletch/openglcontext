@@ -38,10 +38,12 @@ The modules
      - When each zone is captured and which probe layer it has
        (``CaptureSchedule``, no GL), and the cube a capture is drawn into
        (``CaptureTarget``).
+   * - ``passes/zoneplan.py``
+     - ``ZonePlanner``, which a pass holds as ``zonePlanner``: the frame's
+       placed zones, what each object gets from them, and the camera's
+       visibility and mirror decisions. No GL.
    * - ``passes/zonepass.py``
-     - The render pass's side: placing zones each frame, applying them per
-       draw, drawing captures, and the camera's visibility and mirror
-       decisions.
+     - The GL pass's side: applying zones per draw and drawing captures.
    * - ``passes/webgpuzones.py``
      - The WebGPU pass's side, over the same arithmetic: placing zones, the
        layers and light mask each draw is given, the nodes hidden from the

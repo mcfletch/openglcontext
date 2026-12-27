@@ -45,7 +45,7 @@ COST = os.path.join(TESTS_DIR, 'helpers', '_zone_cost_harness.py')
 
 def _held(zoned, path):
     """What the pass last worked out for ``path``, checked to be that path's."""
-    held = zoned._zoneObjects.get(id(path))
+    held = zoned.zonePlanner.objects.get(id(path))
     assert held is not None and held.path is path
     return held
 
@@ -582,7 +582,7 @@ class TestManyZones:
         first, _mask = zoned.zoneState(path, where, Box(1))
         found = _held(zoned, path).reach
         layer[0] = 2.0
-        zoned._probeVersion += 1        # as a finished capture does
+        zoned.zonePlanner.probeVersion += 1        # as a finished capture does
         second, _mask = zoned.zoneState(path, where, Box(1))
         assert _held(zoned, path).reach is found
         assert second is not first and second.light[0][2] == 2.0
@@ -598,7 +598,7 @@ class TestMovingObjectsTogether:
         records = [(None, None, at(x), Box(1), ('car', x), None)
                    for x in (0.0, 4.5, 20.0, 60.0, -30.0)]
         calls = []
-        table = zoned._environmentTable
+        table = zoned.zonePlanner._environmentTable
         real = table.classify_many
         table.classify_many = lambda *a: calls.append(1) or real(*a)
         zoned.refreshZones(records)
@@ -648,8 +648,8 @@ class TestInstancedGroups:
         zoned.setupZones(np.identity(4))
         members = [(None, None, at(x), Box(1), ('tree', x), None) for x in (-2.0, 0.0, 2.0)]
         calls = []
-        real = zoned._classify
-        zoned._classify = lambda items: calls.append(len(items)) or real(items)
+        real = zoned.zonePlanner._classify
+        zoned.zonePlanner._classify = lambda items: calls.append(len(items)) or real(items)
         shader = zoned.shader_program
         zoned.applyZonesToGroup(shader, members, key='trees')
         zoned.applyZonesToGroup(shader, members, key='trees')
@@ -896,8 +896,8 @@ class TestAGroupFrameByFrame:
         for first in range(4):
             visible = list(zip(paths, range(6)))[first:first + 2]
             zoned.applyZonesToGroup(shader, self.frame(visible), key='trees')
-        assert len(zoned._zoneGroups) == 1
-        assert len(zoned._zoneObjects) == 1
+        assert len(zoned.zonePlanner._groups) == 1
+        assert len(zoned.zonePlanner.objects) == 1
 
 
 class TestOneZoneMoving:
@@ -914,8 +914,8 @@ class TestOneZoneMoving:
                    for index, x in enumerate(np.linspace(-20.0, 920.0, 1000))]
         zoned.refreshZones(records)
         counted = []
-        real = zoned._classify
-        zoned._classify = lambda items: counted.append(len(items)) or real(items)
+        real = zoned.zonePlanner._classify
+        zoned.zonePlanner._classify = lambda items: counted.append(len(items)) or real(items)
         return zoned, records, counted
 
     def test_only_the_objects_near_it_are_classified_again(self):
