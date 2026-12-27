@@ -2,7 +2,7 @@
 
 // The filter of the half-size ambient occlusion (passes/ambientocclusion.py). The search turns its two slices by a
 // pattern that repeats every few texels, so one texel of it is a rough estimate; this averages the 4 x 4 texels about
-// each, weighting each by how near its surface is to the plane of the texel's triangle and how alike they face.
+// each, weighting each by how alike its surface is to the texel's (_upsample_inc.glsl).
 
 layout(location = 0) out vec4 frag;
 
@@ -20,11 +20,7 @@ uniform sampler2D gSurface;
 
 #include "_octahedral_inc.glsl"
 #include "_gbuffer_inc.glsl"
-#include "_geometric_normal_inc.glsl"
-
-vec3 positionOf(ivec2 pixel) {
-    return viewPositionAt((vec2(pixel) + 0.5) * sizes.xy, texelFetch(sceneDepth, pixel, 0).r);
-}
+#include "_upsample_inc.glsl"
 
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
@@ -34,19 +30,14 @@ void main() {
         frag = texelFetch(searched, texel, 0);
         return;
     }
-    vec3 P = positionOf(pixel);
-    vec3 flatNormal = geometricNormal(sizes.xy, pixel, P, viewNormalAt(pixel));
+    UpsampleCentre here = upsampleCentre(sizes.xy, pixel, viewNormalAt(pixel));
     ivec2 limit = textureSize(searched, 0) - 1;
     vec4 sum = vec4(0.0);
     float total = 0.0;
     for (int dy = -1; dy <= 2; ++dy) {
         for (int dx = -1; dx <= 2; ++dx) {
             ivec2 at = clamp(texel + ivec2(dx, dy), ivec2(0), limit);
-            ivec2 source = at * 2;
-            vec3 position = positionOf(source);
-            vec3 other = geometricNormal(sizes.xy, source, position, viewNormalAt(source));
-            float offPlane = abs(dot(position - P, flatNormal));
-            float w = exp(-offPlane / (0.01 * -P.z + 0.01)) * pow(max(dot(flatNormal, other), 0.0), 8.0) + 1e-5;
+            float w = upsampleWeight(here, sizes.xy, at * 2) + 1e-5;
             sum += w * texelFetch(searched, at, 0);
             total += w;
         }

@@ -8,7 +8,7 @@
    about the surface, stepped through the pyramid, its hit shaded with the previous frame's colour taken where
    the hit was a frame ago. A hit is checked against the previous frame's pyramid. A miss has coverage 0.
 3. ``shaders/ssr_resolve.frag`` filters the rays, radiance and coverage together, over a radius that grows with
-   roughness, and blends the result with the frame before.
+   roughness, and blends the result with what the frame before showed of the same surface.
 4. ``shaders/ssr_apply.frag`` replaces the covered part of the image-based specular light by what the rays found,
    and leaves what is not covered for ambient occlusion to scale.
 
@@ -97,7 +97,7 @@ class ScreenSpaceReflections:
                 'sceneDepth': 0, 'gNormal': 1, 'gSurface': 2, 'pyramid': 3, 'previousColour': 4,
                 'previousDepth': 5})
             self._build('resolve', 'ssr_resolve.frag', {
-                'sceneDepth': 0, 'gNormal': 1, 'gSurface': 2, 'traced': 3, 'previous': 4})
+                'sceneDepth': 0, 'gNormal': 1, 'gSurface': 2, 'traced': 3, 'previous': 4, 'previousGuide': 5})
             self._build('apply', 'ssr_apply.frag', {
                 'scene': 0, 'gSurface': 1, 'gAmbientSpecular': 2, 'gSpecularWeight': 3, 'reflection': 4,
                 'sceneDepth': 5, 'gNormal': 6})
@@ -118,8 +118,18 @@ class ScreenSpaceReflections:
         sizes = {'traced': half, 'filtered0': half, 'filtered1': half, 'corrected': size, 'specular': size}
         for name, extent in sizes.items():
             self._textures[name] = _texture(*extent)
-        for name in ('traced', 'filtered0', 'filtered1'):
-            self._targets[name] = targets.create_target([TextureTarget(self._textures[name])], None, 'reflection ' + name)
+        # the distance of each texel's surface, which the next frame's resolve checks its history against
+        for name in ('distance0', 'distance1'):
+            self._textures[name] = _texture(*half, TextureFormat.R32_FLOAT, FilterMode.NEAREST)
+        self._targets['traced'] = targets.create_target([TextureTarget(self._textures['traced'])], None, 'reflection traced')
+        for number in (0, 1):
+            name = 'filtered%d' % number
+            self._targets[name] = targets.create_target(
+                [TextureTarget(self._textures[name]), TextureTarget(self._textures['distance%d' % number])], None,
+                'reflection ' + name)
+            # the first resolve reads the other pair, which shows no surface until it has been drawn
+            with self._targets[name].begin([ColorOps(clear=(0.0, 0.0, 0.0, 0.0))] * 2, viewport=(0, 0, *half)):
+                pass
         self._targets['apply'] = targets.create_target(
             [TextureTarget(self._textures['corrected']), TextureTarget(self._textures['specular'])], None,
             'reflection apply')
@@ -164,7 +174,8 @@ class ScreenSpaceReflections:
         previous = self._textures['filtered%d' % (1 - self._write)]
         written = self._textures['filtered%d' % self._write]
         self._run('resolve', self._targets['filtered%d' % self._write], written,
-                  [depth, gbuffer.normal, gbuffer.surface, traced, previous])
+                  [depth, gbuffer.normal, gbuffer.surface, traced, previous,
+                   self._textures['distance%d' % (1 - self._write)]])
         probe = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
         self._run('apply', self._targets['apply'], self._textures['corrected'],
                   [scene, gbuffer.surface, probe, gbuffer.specular_weight, written, depth, gbuffer.normal])

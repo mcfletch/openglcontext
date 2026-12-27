@@ -17,15 +17,7 @@
 #include "_history_uv.slang"
 #include "_ssr.slang"
 #include "_surface_history.slang"
-
-// How many standard deviations of the 3 x 3 rays about a pixel the frame before may stray from their mean.
-static const float HISTORY_SIGMAS = 1.5;
-// The rays taken to have met nothing, and as many taken to have met what the others did, beside those about a pixel of a rough surface:
-// the rays of a rough lobe that all met something do not show that every ray would.
-static const float UNSEEN_RAYS = 2.0;
-// The roughness below which a surface is a mirror, whose ray is the same every frame, and above which its rays are samples of a lobe.
-static const float MIRROR_ROUGHNESS = 0.08;
-static const float LOBE_ROUGHNESS = 0.2;
+#include "_screen_constants.slang"
 
 // The point of the eye space that is `distance` in front of the eye, in the direction of the target's pixel `pixel` (the first of its block of the frame).
 float3 eye_point(int2 pixel, float distance) {
@@ -51,10 +43,10 @@ float4 resolve_fragment(Screen input) : SV_Target {
     float z = here.w;
     if (ssr.traced.y < 0.5) return traced.Load(int3(pixel.x, limit.y - pixel.y, 0));
     float rough_share = clamp(roughness / max(ssr.params.x, 1e-3), 0.0, 1.0);
-    float sigma = lerp(0.6, 2.2, rough_share);
+    float sigma = lerp(SSR_SIGMA_MIRROR, SSR_SIGMA_ROUGH, rough_share);
     int reach = 2;
-    if (rough_share < 0.25) reach = 1;
-    if (rough_share > 0.35) reach = 3;
+    if (rough_share < SSR_NARROW_ROUGHNESS) reach = 1;
+    if (rough_share > SSR_WIDE_ROUGHNESS) reach = 3;
 
     // The mean brightness of the rays about the pixel, which a ray far brighter than it is held to: a small bright thing in a rough lobe is
     // found by a ray in a few, and a pixel that found it stands out from its neighbours by far more than the light it stands for.
@@ -90,7 +82,7 @@ float4 resolve_fragment(Screen input) : SV_Target {
             float dz = abs(other.w - z);
             float depth_weight = exp(-dz / (0.03 * z + 0.02));
             float normal_weight = pow(max(dot(n, other.xyz), 0.0), 8.0);
-            float rough_weight = exp(-abs(surfaces.Load(int3(at.x, limit.y - at.y, 0)).x - roughness) * 8.0);
+            float rough_weight = exp(-abs(surfaces.Load(int3(at.x, limit.y - at.y, 0)).x - roughness) * SSR_ROUGHNESS_FALLOFF);
             float w = spatial * depth_weight * normal_weight * rough_weight + 1e-6;
             float brightness = dot(ray.rgb, float3(0.2126, 0.7152, 0.0722));
             float held = 2.0 * mean_luminance + 0.03;
@@ -108,9 +100,9 @@ float4 resolve_fragment(Screen input) : SV_Target {
     float4 filtered = total > 0.0 ? sum / total : float4(0.0);
 
     // How much of a lobe the surface's rays are samples of: 0 for a mirror.
-    float lobe = smoothstep(MIRROR_ROUGHNESS, LOBE_ROUGHNESS, roughness);
+    float lobe = smoothstep(SSR_MIRROR_ROUGHNESS, SSR_LOBE_ROUGHNESS, roughness);
     float4 hit_colour = float4(mean.rgb / max(hits, 1.0), 1.0);
-    float unseen = lobe * UNSEEN_RAYS;
+    float unseen = lobe * SSR_UNSEEN_RAYS;
     float counted = max(near + 2.0 * unseen, 1.0);
     mean = (mean + unseen * hit_colour) / counted;
     moment = (moment + unseen * hit_colour * hit_colour) / counted;
@@ -138,7 +130,7 @@ float4 resolve_fragment(Screen input) : SV_Target {
             // about the pixel.
             float loose = anchored ? lobe : 0.0;
             if (found && loose < 1.0) {
-                float4 spread = HISTORY_SIGMAS * sqrt(max(moment - mean * mean, float4(0.0))) + 0.02;
+                float4 spread = SSR_HISTORY_SIGMAS * sqrt(max(moment - mean * mean, float4(0.0))) + 0.02;
                 earlier = lerp(clamp(earlier, mean - spread, mean + spread), earlier, loose);
             }
         }

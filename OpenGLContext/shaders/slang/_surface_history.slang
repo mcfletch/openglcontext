@@ -2,12 +2,13 @@
 // (what the frame before wrote) and `previous_guide` (its guide, whose w is the distance in front of the eye, 0 for no surface).
 #ifndef OGLC_SURFACE_HISTORY
 #define OGLC_SURFACE_HISTORY
+#include "_screen_constants.slang"
 
 // How far a texel's distance may be from the one expected: what one texel of the surface at its slant (the eye-space normal `n`, a texel
 // `footprint` metres wide) moves the distance by, and a share of the distance, which is far less than a column stands in front of the wall behind it.
 float history_tolerance(float expected, float footprint, float3 n) {
-    float slope = min(length(n.xy) / max(abs(n.z), 0.2), 6.0);
-    return 0.005 * expected + 0.02 + 1.5 * footprint * slope;
+    float slope = min(length(n.xy) / max(abs(n.z), 0.2), HISTORY_STEEPEST);
+    return HISTORY_SHARE * expected + HISTORY_METRES + HISTORY_SLANT * footprint * slope;
 }
 
 // The frame before's value at `uv` (texture coordinates): the bilinear mean of the four texels about it that show this pixel's surface,

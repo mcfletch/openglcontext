@@ -262,7 +262,8 @@ surface takes from behind, wherever the environment lights its front.
   reads as fully visible.
 - A filter averages the 4 x 4 half-size texels about each that lie on the same surface, which evens out the
   per-pixel turning of the slices.
-- The result is upsampled with a filter guided by depth and normal, so occlusion does not cross a depth edge.
+- The result is upsampled by the plane and the facing of each pixel's triangle, both taken from the depth, so
+  occlusion does not cross a depth edge, and a normal map does not split one surface in two.
 - Diffuse light is scaled by the visibility, brightened for light surfaces by the multi-bounce
   approximation. Specular light is scaled by how much of the specular lobe the bent normal's visibility cone
   covers, so a metal surface in a fold stops reflecting the open sky.
@@ -302,9 +303,12 @@ G-buffer as ambient occlusion, and the colour of the frame before.
 - The colour is the previous frame's, finished and before bloom and tone mapping, taken where the hit was a
   frame ago (on a device with volumetric fog, the lit colour before the medium is applied). A mirror facing a mirror gains a bounce a frame. Each sample's luminance is clamped at 32, so a
   bright sample does not grow through the frame to frame loop.
-- The rays are filtered with their coverage, radiance and coverage together, over a radius that grows with
-  roughness and is bounded by depth, normal and roughness, a ray far brighter than its neighbours counting for
-  less, and blended with the frame before within the spread of the rays around the pixel.
+- The rays are filtered with their coverage, radiance and coverage together, over a radius of one to three rays
+  that grows with roughness and is bounded by depth, normal and roughness, a ray far brighter than its neighbours
+  counting for less. The result is blended with the frame before, read only where that frame showed the same
+  surface, within the spread of the rays around the pixel.
+- The half-size result is upsampled by each pixel's triangle and roughness, so a rough surface does not borrow
+  the sharp reflection of its neighbour.
 - While the camera moves a new frame weighs 0.3. While it stays the frames are averaged, a new one weighing
   down to 1/16, and the window draws up to 15 more frames to finish the average.
 - Where the rays cover a pixel, they replace that share of its image-based specular light, weighted as the

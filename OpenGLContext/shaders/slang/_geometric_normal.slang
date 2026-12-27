@@ -4,8 +4,8 @@
 #ifndef OGLC_GEOMETRIC_NORMAL
 #define OGLC_GEOMETRIC_NORMAL
 
-// The spacing of the depth buffer's 32-bit values at its far end, which bounds the error of a position found from them.
-static const float DEPTH_STEP = 5.9604645e-8;
+#include "_screen_constants.slang"
+
 // Whether the depth buffer places adjacent pixels closely enough to show the slope between them, `pixel` being at `p`.  It does not where
 // one step of the buffer moves a point by an eighth or more of the spacing of the pixels: far from the camera, or with many pixels to
 // a degree.

@@ -1,3 +1,20 @@
 // Written by OpenGLContext/passes/screenconstants.py; change the numbers there.
 const float FINITE_LIMIT = 65000.0;
 const float MOST_BEHIND = 2.0;
+const float DEPTH_STEP = 5.9604645e-08;
+const float UPSAMPLE_PLANE_SHARE = 0.01;
+const float UPSAMPLE_PLANE_METRES = 0.01;
+const float UPSAMPLE_NORMAL_POWER = 8.0;
+const float SSR_ROUGHNESS_FALLOFF = 8.0;
+const float SSR_SIGMA_MIRROR = 0.6;
+const float SSR_SIGMA_ROUGH = 2.2;
+const float SSR_NARROW_ROUGHNESS = 0.25;
+const float SSR_WIDE_ROUGHNESS = 0.35;
+const float SSR_HISTORY_SIGMAS = 1.5;
+const float SSR_UNSEEN_RAYS = 2.0;
+const float SSR_MIRROR_ROUGHNESS = 0.08;
+const float SSR_LOBE_ROUGHNESS = 0.2;
+const float HISTORY_SHARE = 0.005;
+const float HISTORY_METRES = 0.02;
+const float HISTORY_SLANT = 1.5;
+const float HISTORY_STEEPEST = 6.0;
