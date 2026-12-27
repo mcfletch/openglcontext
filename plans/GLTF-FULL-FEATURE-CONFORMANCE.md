@@ -205,7 +205,7 @@ when approving the OpenGL picture.
 ## Open: reflections that follow the rounding of the depth buffer
 
 The ray traced Crown differs between a Radeon 8060S and an RTX 3060 Ti by 1.98%
-of its pixels, and House by 2.04%. The other 23 ray traced views differ by less than 1%.
+of its pixels, House by 2.04% and Dragon by 1.74%. The other 22 ray traced views differ by less than 1%.
 
 - A reflection ray starts from a position rebuilt from the depth buffer. In the
   Crown the whole subject is between depths 0.9991 and 0.9998, where one step of
@@ -218,7 +218,7 @@ of its pixels, and House by 2.04%. The other 23 ray traced views differ by less 
 - The sampled shadows of the Crown's lamps change from frame to frame, since the
   view is drawn without `quality.temporalAA`. With `taa` the cards differ by 0.75%,
   and the relief of the gold is softer.
-- To find out for House: whether the depth is its cause too, and what makes the
+- To find out for House and Dragon: whether the depth is the cause too, and for House what makes the
   dark specks on its white walls.
 
 ## Verification
