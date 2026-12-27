@@ -157,11 +157,11 @@ def test_the_table_of_an_instanced_draws_matrices_is_float32_in_the_order_of_the
 
 
 def test_a_draw_made_again_has_every_field_of_the_first_and_is_changed_on_its_own():
-    from OpenGLContext.passes.webgpupass import _Draw
+    from OpenGLContext.passes.devicedraw import Draw
 
-    draw = _Draw(None, b'block', None, 'back', 'ccw', False, 2.0)
+    draw = Draw(None, b'block', None, 'back', 'ccw', False, 2.0)
     draw.prepassed, draw.instances = True, 7
     made = draw.again()
-    assert made is not draw and type(made) is _Draw and vars(made) == vars(draw)
+    assert made is not draw and type(made) is Draw and vars(made) == vars(draw)
     made.prepassed = False
     assert draw.prepassed

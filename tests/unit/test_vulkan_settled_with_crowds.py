@@ -1,4 +1,4 @@
-"""A view whose crowds are drawn from columns keeps its walk of the other shapes while nothing changes (``webgpupass._Settled``)."""
+"""A view whose crowds are drawn from columns keeps its walk of the other shapes while nothing changes (``devicedraw.Settled``)."""
 import contextlib
 
 import pytest

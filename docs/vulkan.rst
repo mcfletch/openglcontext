@@ -1746,7 +1746,7 @@ count is 0 and returns that frame; ``tests/unit/test_webgpu_many_meshes.py`` dra
 different meshes each way.
 
 Until the pass has drawn a frame with every shape its scene had, no frame shows what is already on screen, and each frame builds for a
-slice of 50 ms (``webgpupass.LOADING_SECONDS``) and holds what it made.  Where the rest of a frame takes longer than that, the slice is as
+slice of 50 ms (``devicedraw.LOADING_SECONDS``) and holds what it made.  Where the rest of a frame takes longer than that, the slice is as
 long as the rest, up to 250 ms (``LOADING_STRETCH`` times the slice).  A glTF scene of ten thousand shapes, each with a mesh and a material
 of its own, is drawn in under half a minute.
 

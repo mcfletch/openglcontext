@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpupass, webgpuscene  # noqa: E402 after the skip
+from OpenGLContext.passes import devicedraw, webgpupass, webgpuscene  # noqa: E402 after the skip
 
 
 class Mesh:
@@ -19,7 +19,7 @@ class Mesh:
 def draw(emissive, x, **named):
     tail = np.zeros(webgpuscene.OBJECT_BYTES // 4 - 32, np.float32)
     tail[4:7] = emissive
-    made = webgpupass._Draw(Mesh(), b'', None, 'none', 'ccw', False, 0.0, kind=named.pop('kind', 'mesh'))
+    made = devicedraw.Draw(Mesh(), b'', None, 'none', 'ccw', False, 0.0, kind=named.pop('kind', 'mesh'))
     made.tail = tail.tobytes()
     made.world = np.eye(4)
     made.world[3, 0] = x

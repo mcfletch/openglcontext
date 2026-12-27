@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpupass  # noqa: E402 after the skip
+from OpenGLContext.passes import devicedraw, webgpupass  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
@@ -134,7 +134,7 @@ def test_the_shapes_leave_the_store_where_the_option_is_switched_off():
         switched = drawn(context)
         assert not held(context)
         context.contextDefinition.orderIndependentTransparency = True
-        for _ in range(webgpupass.HOLD_EVERY + 1):
+        for _ in range(devicedraw.HOLD_EVERY + 1):
             # The shapes are in every frame, those before the store takes them too.
             assert np.abs(drawn(context, 1) - first).max() <= 1
         assert sum(held(context)) == PANES

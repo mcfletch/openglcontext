@@ -565,6 +565,8 @@ OpenGLContext/
 │   ├── shaderpass.py # SceneShaderProgram -- uniforms and binding of the programs
 │   ├── webgpupass.py # The raster pass of an api='webgpu' or api='vulkan' context: opaque
 │   │                 # then blended draws through a render device -- docs/backends.rst#webgpu-window-system
+│   ├── devicedraw.py # What the webgpu pass makes before it records a frame: meshes, statics, draws, kept
+│   │                 # walks, build budgets and plans -- docs/vulkan.rst
 │   ├── webgpupassstate.py  # PassReads: the textures one render pass reads, and PassState: what it is, as a value its pipelines,
 │   │                 # plans and bind groups are keyed on -- no device
 │   ├── webgpuscene.py  # What a WebGPU frame is made from, with no device: clip space,

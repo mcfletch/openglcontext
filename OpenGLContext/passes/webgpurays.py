@@ -70,7 +70,7 @@ _WHOLE_ABOVE, _GONE_BELOW = 0.97, 0.02
 _COVERAGE_SIDE = 256
 #: The seconds a frame spends making the structures of new geometry: the rest are made in the frames after it, and rays miss them until then.
 BUILD_SECONDS = 0.003
-#: The same for the frames before the pass has drawn all that it was first given (:data:`~OpenGLContext.passes.webgpupass.LOADING_SECONDS`): a
+#: The same for the frames before the pass has drawn all that it was first given (:data:`~OpenGLContext.passes.devicedraw.LOADING_SECONDS`): a
 #: loading phase builds in slices of this many seconds.
 LOADING_BUILD_SECONDS = 0.05
 

@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpupass, webgpustore  # noqa: E402 after the skip
+from OpenGLContext.passes import devicedraw, webgpupass, webgpustore  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.instancedshape import InstancedShape, placement_matrices  # noqa: E402 after the skip
@@ -20,7 +20,7 @@ SIZE = (128, 96)
 #: How many frames a set stands still for before the store holds it, in these tests.
 STILL = 2
 #: How many frames it takes to be held: the store takes in what is new to it on every ``HOLD_EVERY`` frames.
-SETTLED = STILL + webgpupass.HOLD_EVERY + 2
+SETTLED = STILL + devicedraw.HOLD_EVERY + 2
 
 
 @pytest.fixture

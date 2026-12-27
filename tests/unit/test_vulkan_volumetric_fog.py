@@ -221,10 +221,10 @@ def test_a_light_shows_in_the_air_it_reaches_and_not_in_the_air_it_does_not(trac
 def test_the_light_of_frames_drawn_before_the_ray_scene_is_built_is_not_kept(slices, monkeypatch):
     """The hall's meshes take frames to build into the ray scene, and the air they shade is lit meanwhile as if they were not there."""
     from OpenGLContext.bin.fog_demo import FogHall  # noqa: PLC0415 kept with its use
-    from OpenGLContext.passes import webgpupass, webgpurays
+    from OpenGLContext.passes import devicedraw, webgpurays
     if slices == 'one-a-frame':
         # Slices of no time make one shape and one structure a frame, as a loaded machine does.
-        for module, name in ((webgpupass, 'LOADING_SECONDS'), (webgpupass, 'STATIC_SECONDS'), (webgpupass, 'STATIC_FREE_SECONDS'),
+        for module, name in ((devicedraw, 'LOADING_SECONDS'), (devicedraw, 'STATIC_SECONDS'), (devicedraw, 'STATIC_FREE_SECONDS'),
                              (webgpurays, 'LOADING_BUILD_SECONDS'), (webgpurays, 'BUILD_SECONDS')):
             monkeypatch.setattr(module, name, 0.0)
     hall = FogHall()

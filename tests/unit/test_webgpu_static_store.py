@@ -6,6 +6,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.passes import devicedraw  # noqa: E402 after the skip
 from OpenGLContext import renderoptions  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
@@ -225,14 +226,13 @@ def test_a_shape_outside_the_view_is_held_and_not_drawn():
 
 
 def test_the_shapes_of_an_arriving_tile_are_made_over_the_frames_that_follow(monkeypatch):
-    from OpenGLContext.passes import webgpupass
 
-    monkeypatch.setattr(webgpupass, 'STATIC_FREE', 10)
-    monkeypatch.setattr(webgpupass, 'STATIC_FREE_SECONDS', 1e9)
-    monkeypatch.setattr(webgpupass, 'LOADING_FREE', 10)
-    monkeypatch.setattr(webgpupass, 'HOLD_EVERY', 1)
-    monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
-    monkeypatch.setattr(webgpupass, 'LOADING_SECONDS', 0.0)
+    monkeypatch.setattr(devicedraw, 'STATIC_FREE', 10)
+    monkeypatch.setattr(devicedraw, 'STATIC_FREE_SECONDS', 1e9)
+    monkeypatch.setattr(devicedraw, 'LOADING_FREE', 10)
+    monkeypatch.setattr(devicedraw, 'HOLD_EVERY', 1)
+    monkeypatch.setattr(devicedraw, 'STATIC_SECONDS', 0.0)
+    monkeypatch.setattr(devicedraw, 'LOADING_SECONDS', 0.0)
     shapes = [basenodes.Shape(geometry=triangle(0.05 * n, 0.0, 0.04), appearance=colour(n % 9)) for n in range(40)]
     with scene_context([scenes.sun(), *shapes], size=SIZE, api='vulkan', software=True, ibl='off') as context:
         counts = []
@@ -243,14 +243,14 @@ def test_the_shapes_of_an_arriving_tile_are_made_over_the_frames_that_follow(mon
 
 
 def test_a_traced_frame_gathers_the_rays_of_the_shapes_that_arrived_and_no_others(monkeypatch):
-    from OpenGLContext.passes import webgpupass, webgpurays
+    from OpenGLContext.passes import webgpurays
 
-    monkeypatch.setattr(webgpupass, 'STATIC_FREE', 10)
-    monkeypatch.setattr(webgpupass, 'STATIC_FREE_SECONDS', 1e9)
-    monkeypatch.setattr(webgpupass, 'LOADING_FREE', 10)
-    monkeypatch.setattr(webgpupass, 'HOLD_EVERY', 1)
-    monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
-    monkeypatch.setattr(webgpupass, 'LOADING_SECONDS', 0.0)
+    monkeypatch.setattr(devicedraw, 'STATIC_FREE', 10)
+    monkeypatch.setattr(devicedraw, 'STATIC_FREE_SECONDS', 1e9)
+    monkeypatch.setattr(devicedraw, 'LOADING_FREE', 10)
+    monkeypatch.setattr(devicedraw, 'HOLD_EVERY', 1)
+    monkeypatch.setattr(devicedraw, 'STATIC_SECONDS', 0.0)
+    monkeypatch.setattr(devicedraw, 'LOADING_SECONDS', 0.0)
     gathered = [0]
     inner = webgpurays.FrameRays._gather
 
@@ -342,14 +342,13 @@ def test_a_tabled_shape_drawn_one_at_a_time_has_no_row_in_its_state_slot(monkeyp
 
 @pytest.mark.parametrize('hold_every', [1, 4], ids=['held-as-made', 'held-in-groups'])
 def test_the_frames_that_follow_an_arrival_ask_the_store_only_for_the_shapes_still_waiting(monkeypatch, hold_every):
-    from OpenGLContext.passes import webgpupass
 
-    monkeypatch.setattr(webgpupass, 'STATIC_FREE', 4)
-    monkeypatch.setattr(webgpupass, 'STATIC_FREE_SECONDS', 1e9)
-    monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
-    monkeypatch.setattr(webgpupass, 'LOADING_FREE', 40)
-    monkeypatch.setattr(webgpupass, 'LOADING_SECONDS', 0.0)
-    monkeypatch.setattr(webgpupass, 'HOLD_EVERY', hold_every)
+    monkeypatch.setattr(devicedraw, 'STATIC_FREE', 4)
+    monkeypatch.setattr(devicedraw, 'STATIC_FREE_SECONDS', 1e9)
+    monkeypatch.setattr(devicedraw, 'STATIC_SECONDS', 0.0)
+    monkeypatch.setattr(devicedraw, 'LOADING_FREE', 40)
+    monkeypatch.setattr(devicedraw, 'LOADING_SECONDS', 0.0)
+    monkeypatch.setattr(devicedraw, 'HOLD_EVERY', hold_every)
     shapes = [basenodes.Shape(geometry=triangle(0.05 * n, 0.0, 0.04), appearance=colour(n % 9)) for n in range(40)]
     more = [basenodes.Shape(geometry=triangle(0.05 * n, 1.0, 0.04), appearance=colour(n % 9)) for n in range(40)]
     sun = scenes.sun()
@@ -374,14 +373,13 @@ def test_the_frames_that_follow_an_arrival_ask_the_store_only_for_the_shapes_sti
 
 
 def test_the_shapes_a_scene_starts_with_are_made_in_long_slices_and_those_that_arrive_later_in_short_ones(monkeypatch):
-    from OpenGLContext.passes import webgpupass
 
-    monkeypatch.setattr(webgpupass, 'STATIC_FREE', 4)
-    monkeypatch.setattr(webgpupass, 'STATIC_FREE_SECONDS', 1e9)
-    monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
-    monkeypatch.setattr(webgpupass, 'LOADING_FREE', 40)
-    monkeypatch.setattr(webgpupass, 'LOADING_SECONDS', 0.0)
-    monkeypatch.setattr(webgpupass, 'HOLD_EVERY', 8)
+    monkeypatch.setattr(devicedraw, 'STATIC_FREE', 4)
+    monkeypatch.setattr(devicedraw, 'STATIC_FREE_SECONDS', 1e9)
+    monkeypatch.setattr(devicedraw, 'STATIC_SECONDS', 0.0)
+    monkeypatch.setattr(devicedraw, 'LOADING_FREE', 40)
+    monkeypatch.setattr(devicedraw, 'LOADING_SECONDS', 0.0)
+    monkeypatch.setattr(devicedraw, 'HOLD_EVERY', 8)
     shapes = [basenodes.Shape(geometry=triangle(0.05 * n, 0.0, 0.04), appearance=colour(n % 9)) for n in range(40)]
     more = [basenodes.Shape(geometry=triangle(0.05 * n, 1.0, 0.04), appearance=colour(n % 9)) for n in range(40)]
     sun = scenes.sun()
@@ -417,13 +415,13 @@ def test_a_shape_placed_at_several_paths_is_drawn_at_every_one(monkeypatch):
 
 def test_the_ids_watched_stay_the_size_of_the_scene_as_nodes_come_and_go(monkeypatch):
     """Nodes added and removed many times over, as a streamed world's tiles are, leave no ids behind them."""
-    from OpenGLContext.passes import webgpupass, webgpuwatch
+    from OpenGLContext.passes import webgpuwatch
 
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
     monkeypatch.setattr(webgpuwatch, 'SPARE_IDS', 16)
-    monkeypatch.setattr(webgpupass, 'HOLD_EVERY', 1)   # the store takes a shape in the frame it arrives
+    monkeypatch.setattr(devicedraw, 'HOLD_EVERY', 1)   # the store takes a shape in the frame it arrives
 
     def box(x, colour=(1, 0, 0)):
         return basenodes.Transform(translation=(x, 0, -5), children=[basenodes.Shape(

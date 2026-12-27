@@ -1,13 +1,13 @@
 """A count of the changes to what the static store's shapes are drawn from, so that a frame in which none was made asks nothing of them.
 
-A shape the store holds is drawn from its place (the transforms above it), its :class:`~OpenGLContext.passes.webgpupass._Static`
+A shape the store holds is drawn from its place (the transforms above it), its :class:`~OpenGLContext.passes.devicedraw.Static`
 (its geometry, appearance and the nodes those hold) and the textures' pictures.  :class:`Changes` counts a signal from any of the
 nodes of a held shape's path or pictures, and a :class:`StaticHolder` counts the clearing of a static; a frame whose count is
 the one the last answered for, over the same shapes, finds the entries it found.
 
 A node that chooses which of its children is drawn (a ``Switch``, a LOD node) and chooses another changes which shapes the walk has and nothing the
 shapes it keeps are drawn from: it is not counted either, and a walk that differs from the last in the shapes under it is patched
-(:meth:`~OpenGLContext.passes.webgpupass._Settled.patched`).
+(:meth:`~OpenGLContext.passes.devicedraw.Settled.patched`).
 
 A transform of a path that has one of its own fields set has moved the shapes under it and changed nothing they are drawn from:
 :class:`Changes` names it in :meth:`~Changes.take_moved` and does not count it, so that a frame in which some shapes moved asks

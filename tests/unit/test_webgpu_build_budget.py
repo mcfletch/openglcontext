@@ -1,11 +1,11 @@
 """A frame makes the statics of the shapes it has not drawn before for as long as the budget allows, and no shape costs it more than the one it was in."""
 import pytest
 
-from OpenGLContext.passes import webgpupass, webgpurays
+from OpenGLContext.passes import devicedraw, webgpurays
 import math
 import sys
 
-from OpenGLContext.passes.webgpupass import STATIC_FREE, STATIC_FREE_SECONDS, STATIC_SECONDS, _BuildBudget
+from OpenGLContext.passes.devicedraw import STATIC_FREE, STATIC_FREE_SECONDS, STATIC_SECONDS, BuildBudget
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -13,7 +13,7 @@ from OpenGLContext.testing.scenes import drawn_image, scene_context
 
 def made_in_a_frame(cost, remake=False, free=STATIC_FREE, seconds=STATIC_SECONDS):
     """How many shapes of ``cost`` seconds each a frame's budget lets be made."""
-    budget = _BuildBudget(seconds, free)
+    budget = BuildBudget(seconds, free)
     made = 0
     while made < 10_000 and budget.allows(remake):
         budget.spend(cost, remake)
@@ -46,9 +46,9 @@ def test_shapes_that_are_remade_are_held_to_half_of_the_same():
 
 
 def test_a_loading_frame_builds_for_a_twentieth_of_a_second_so_that_ten_frames_a_second_are_drawn():
-    made, _budget = made_in_a_frame(0.02, free=webgpupass.LOADING_FREE, seconds=webgpupass.LOADING_SECONDS)
+    made, _budget = made_in_a_frame(0.02, free=devicedraw.LOADING_FREE, seconds=devicedraw.LOADING_SECONDS)
     assert made == 3
-    assert webgpurays.LOADING_BUILD_SECONDS == webgpupass.LOADING_SECONDS
+    assert webgpurays.LOADING_BUILD_SECONDS == devicedraw.LOADING_SECONDS
 
 
 @pytest.mark.parametrize('cost', [0.0001, 0.001, 0.005, 0.03])
@@ -63,13 +63,13 @@ def test_the_free_shapes_of_a_frame_may_spend_half_of_sixty_hertz():
 
 
 @pytest.mark.parametrize('frame, stored, rays_behind, busy', [
-    (webgpupass.HOLD_EVERY * 3, 100, False, True),
-    (webgpupass.HOLD_EVERY * 3 + 1, 100, False, False),
-    (webgpupass.HOLD_EVERY * 3 + 1, 100, True, True),
-    (webgpupass.HOLD_EVERY * 3, 0, False, False),
+    (devicedraw.HOLD_EVERY * 3, 100, False, True),
+    (devicedraw.HOLD_EVERY * 3 + 1, 100, False, False),
+    (devicedraw.HOLD_EVERY * 3 + 1, 100, True, True),
+    (devicedraw.HOLD_EVERY * 3, 0, False, False),
 ], ids=['takes shapes into the store', 'between those', 'the ray scene has meshes to take in', 'nothing is stored'])
 def test_a_frame_with_the_store_or_the_ray_scene_to_fill_makes_one_shape(frame, stored, rays_behind, busy):
-    budget = webgpupass._budget_of_a_frame(frame, stored, rays_behind)
+    budget = devicedraw.budget_of_a_frame(frame, stored, rays_behind)
     made = 0
     while made < 100 and budget.allows():
         budget.spend(0.0002, False)
@@ -79,7 +79,7 @@ def test_a_frame_with_the_store_or_the_ray_scene_to_fill_makes_one_shape(frame, 
 
 def test_a_shape_whose_field_was_set_is_made_again_in_a_busy_frame_as_in_any_other():
     """What changed is drawn as it was until it is made again, so the frames that take in what arrived do not hold it back."""
-    busy, ordinary = (webgpupass._budget_of_a_frame(webgpupass.HOLD_EVERY * 3 + offset, 100, False) for offset in (0, 1))
+    busy, ordinary = (devicedraw.budget_of_a_frame(devicedraw.HOLD_EVERY * 3 + offset, 100, False) for offset in (0, 1))
     counts = []
     for budget in (busy, ordinary):
         made = 0
@@ -146,10 +146,10 @@ def test_shapes_that_arrive_after_the_first_frames_and_take_ten_milliseconds_eac
 
 def test_a_loading_frame_builds_for_as_long_as_the_rest_of_the_frame_takes():
     """A scene whose frames take long to draw, of ten thousand shapes, builds for half of each frame."""
-    pace, least = webgpupass._LoadingPace(), webgpupass.LOADING_SECONDS
+    pace, least = devicedraw.LoadingPace(), devicedraw.LOADING_SECONDS
     now = 10.0
     assert pace.seconds(now) == least
-    for rest, expected in ((0.12, 0.12), (0.01, least), (60.0, webgpupass.LOADING_STRETCH * least), (0.2, 0.2)):
+    for rest, expected in ((0.12, 0.12), (0.01, least), (60.0, devicedraw.LOADING_STRETCH * least), (0.2, 0.2)):
         built = 0.03
         pace.built(built)
         now += built + rest
@@ -157,8 +157,8 @@ def test_a_loading_frame_builds_for_as_long_as_the_rest_of_the_frame_takes():
 
 
 def test_a_loading_slice_of_nothing_stays_nothing(monkeypatch):
-    monkeypatch.setattr(webgpupass, 'LOADING_SECONDS', 0.0)
-    pace = webgpupass._LoadingPace()
+    monkeypatch.setattr(devicedraw, 'LOADING_SECONDS', 0.0)
+    pace = devicedraw.LoadingPace()
     pace.seconds(1.0)
     assert pace.seconds(5.0) == 0.0
 
@@ -170,7 +170,7 @@ def test_a_captured_run_makes_every_shape_in_the_frame_it_is_first_drawn(api, mo
     if reason:
         pytest.skip(reason)
     for name in ('STATIC_SECONDS', 'STATIC_FREE', 'STATIC_FREE_SECONDS', 'STATIC_BUSY_SECONDS'):
-        monkeypatch.setattr(webgpupass, name, 0)
+        monkeypatch.setattr(devicedraw, name, 0)
 
     def box(x):
         return basenodes.Transform(translation=(x, 0, 0), children=[basenodes.Shape(
@@ -188,7 +188,7 @@ def test_a_captured_run_makes_every_shape_in_the_frame_it_is_first_drawn(api, mo
 
 def test_a_frame_with_no_limit_waits_however_long_a_shape_takes():
     """A captured run's budget is infinite, and a wait takes None for no limit: an infinite timeout is out of its range."""
-    budget = _BuildBudget(math.inf, sys.maxsize)
+    budget = BuildBudget(math.inf, sys.maxsize)
     budget.built = [1, 1]
     assert budget.patience() is None and budget.patience(remake=True) is None
 
@@ -202,9 +202,9 @@ def test_a_frame_of_several_views_is_loading_until_none_of_them_left_a_shape(mon
     reason = api_unavailable('webgpu', software=True)
     if reason:
         pytest.skip(reason)
-    monkeypatch.setattr(webgpupass, 'LOADING_SECONDS', 0.0)
-    monkeypatch.setattr(webgpupass, 'LOADING_STRETCH', 0)
-    monkeypatch.setattr(webgpupass, 'STATIC_FREE_SECONDS', 0.0)
+    monkeypatch.setattr(devicedraw, 'LOADING_SECONDS', 0.0)
+    monkeypatch.setattr(devicedraw, 'LOADING_STRETCH', 0)
+    monkeypatch.setattr(devicedraw, 'STATIC_FREE_SECONDS', 0.0)
 
     def layer(count):
         return basenodes.Layer(children=[basenodes.Transform(translation=(0.02 * n, 0, -5), children=[basenodes.Shape(

@@ -4,8 +4,8 @@ import random
 
 import pytest
 
-from OpenGLContext.passes import webgpupass
-from OpenGLContext.passes.webgpupass import _Settled, same_pairs
+from OpenGLContext.passes import devicedraw
+from OpenGLContext.passes.devicedraw import Settled, same_pairs
 
 
 class Thing:
@@ -31,7 +31,7 @@ def settled(count=20, hidden=None, changed=3, loose=2):
     shapes = [(Thing('s%d' % n), Thing('p%d' % n)) for n in range(count)]
     held = shapes[:count - loose]
     known = {shape: Entry('e%d' % n) for n, (shape, _path) in enumerate(held)}
-    return _Settled(shapes, hidden, changed, (1, 1), list(known.values()), known, shapes[count - loose:], [Thing('m%d' % n) for n in range(count)], True, lambda: [])
+    return Settled(shapes, hidden, changed, (1, 1), list(known.values()), known, shapes[count - loose:], [Thing('m%d' % n) for n in range(count)], True, lambda: [])
 
 
 def test_a_walk_that_swaps_a_few_shapes_keeps_the_entries_of_the_others():
@@ -138,8 +138,8 @@ def test_what_arrived_and_what_left_are_what_comparing_every_shape_and_path_find
 
 def test_a_patch_opens_the_shapes_that_changed_and_not_the_others(monkeypatch):
     opened = [0]
-    original = webgpupass._is_in
-    monkeypatch.setattr(webgpupass, '_is_in', lambda *a: opened.__setitem__(0, opened[0] + 1) or original(*a))
+    original = devicedraw._is_in
+    monkeypatch.setattr(devicedraw, '_is_in', lambda *a: opened.__setitem__(0, opened[0] + 1) or original(*a))
     base = settled(count=2000, loose=200)
     assert base.patched([*base.shapes[10:], *((Thing('t'), Thing('q')) for _ in range(10))], None, 3) is not None
     assert opened[0] <= 40
@@ -181,7 +181,7 @@ def held_walk(count=50):
     shapes = [(Thing('s%d' % n), Thing('p%d' % n)) for n in range(count)]
     entries = [Held('e%d' % n, 10 + n, casts=n % 3 != 0, dynamic=n % 10 == 0) for n in range(count)]
     known = {shape: entry for (shape, _path), entry in zip(shapes, entries, strict=True)}
-    return _Settled(shapes, None, 1, (1, 1), list(entries), known, [], [], True, lambda: []), entries
+    return Settled(shapes, None, 1, (1, 1), list(entries), known, [], [], True, lambda: []), entries
 
 
 def test_which_entries_cast_is_asked_of_each_entry_once_while_the_walk_is_kept():
