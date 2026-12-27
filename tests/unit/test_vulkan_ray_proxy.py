@@ -38,7 +38,7 @@ def traced(children, **definition):
             picture = drawn_image(context)
         if not context.windowsystem.device.ray_queries:
             pytest.skip('the device offers no ray queries')
-        placed = list(context._webgpuPass._scene_rays._placed)
+        placed = list(context._webgpuPass._ray_scene.made._placed)
     return picture.astype(float), len(placed), sum(len(geometry.indices) for geometry, _world in placed)
 
 
@@ -108,7 +108,7 @@ def test_the_ray_scene_does_not_change_when_a_level_of_detail_does():
     stand_in = RayProxy(children=[static_shape(surfaces.moved(surfaces.block((2.0, 0.2, 2.0)), (0.0, 2.0, 0.0)), PhysicalMaterial(baseColor=(0.8, 0.8, 0.8)))])
     with scene_context(floor_scene(chain, stand_in), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
         settled_image(context)
-        rays = context._webgpuPass._scene_rays
+        rays = context._webgpuPass._ray_scene.made
         version, placed = rays.version, len(rays._placed)
         context.getViewPlatform().position = (0.0, 40.0, 0.0)
         for _ in range(4):
@@ -129,7 +129,7 @@ def test_a_proxy_shape_that_is_moved_or_added_is_placed_where_it_is_now():
                 picture = drawn_image(context).astype(float)
             if not context.windowsystem.device.ray_queries:
                 pytest.skip('the device offers no ray queries')
-            rays = context._webgpuPass._scene_rays
+            rays = context._webgpuPass._ray_scene.made
             return picture, rays.version, len(rays._placed)
 
         shadowed, version, count = frames()

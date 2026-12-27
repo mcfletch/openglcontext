@@ -336,7 +336,7 @@ def test_figures_in_the_ray_scene_are_in_no_shadow_map_and_cast_where_their_pose
     traced, planned, passed = _bar_shadows(True, bend_to=-1.2)
     assert len(passed._store.posed_entries()) == 2
     assert not [each for each in planned.map_casters if each.skin is not None], 'the figures are traced, not drawn into maps'
-    assert passed._figure_rays is not None and not passed._figure_rays.failed
+    assert passed._ray_scene._figures is not None and not passed._ray_scene.figures_failed
     mapped, planned, _passed = _bar_shadows(False, bend_to=-1.2)
     assert len([each for each in planned.map_casters if each.skin is not None]) == 2
     for ray, cast in zip(traced, mapped, strict=True):

@@ -30,6 +30,8 @@ def differences(held, fresh, path, depth=0):
     """
     if held is fresh or depth > DEPTH:
         return []
+    if depth and isinstance(held, webgpupass.WebGPUPass):
+        return []  # a reference back to the pass, whose attributes are compared from the top
     if type(held) is not type(fresh):
         return ['%s is a %s, a new pass has a %s' % (path, type(held).__name__, type(fresh).__name__)]
     if isinstance(held, np.ndarray):

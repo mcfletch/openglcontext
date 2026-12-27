@@ -61,7 +61,7 @@ def pictures(monkeypatch, frames=4, held=True, **definition):
             found.append(drawn_image(context).astype(int))
         assert not context.windowsystem.device.messages
         if held:
-            entries = webgpu_pass(context)._stored
+            entries = webgpu_pass(context).last_view.stored
             assert len(entries) == len(places) and sum(entry.dynamic for entry in entries) == 3
     return found
 
@@ -128,11 +128,11 @@ def test_shapes_that_stop_moving_are_held_with_those_that_stand_still_again(monk
         step(places, 0)
         drawn_image(context)
         pool = webgpu_pass(context)
-        assert sum(entry.dynamic for entry in pool._stored) == 3
+        assert sum(entry.dynamic for entry in pool.last_view.stored) == 3
         for _ in range(8):
             drawn_image(context)
-        assert sum(entry.dynamic for entry in pool._stored) == 0
-        assert len(pool._stored) == len(places)
+        assert sum(entry.dynamic for entry in pool.last_view.stored) == 0
+        assert len(pool.last_view.stored) == len(places)
 
 
 def test_a_shape_that_moves_with_the_group_above_it_is_placed_by_the_group():
@@ -144,8 +144,8 @@ def test_a_shape_that_moves_with_the_group_above_it_is_placed_by_the_group():
         group.translation = (0.5, 0.25, 0.0)
         drawn_image(context)
         pool = webgpu_pass(context)
-        assert all(entry.dynamic for entry in pool._stored)
-        for place, entry in zip(places, sorted(pool._stored, key=lambda held: held.slot), strict=True):
+        assert all(entry.dynamic for entry in pool.last_view.stored)
+        for place, entry in zip(places, sorted(pool.last_view.stored, key=lambda held: held.slot), strict=True):
             expected = np.array(NodePath([group, place, place.children[0]]).transformMatrix())
             assert np.allclose(entry.world, expected)
 
@@ -164,7 +164,7 @@ def test_the_work_of_a_frame_in_which_three_shapes_move_does_not_grow_with_the_s
                 drawn_image(context)
                 if not context.wantsMoreFrames():
                     break
-            assert len(webgpu_pass(context)._stored) == n
+            assert len(webgpu_pass(context).last_view.stored) == n
             frame = [0]
 
             def run():

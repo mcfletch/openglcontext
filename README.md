@@ -378,6 +378,10 @@ carries no environment, and a publisher that names one will not match.
   `OPENGLCONTEXT_` names the engine does not list. `docs/environment.rst`.
 - Ambient occlusion draws no stripes on open surfaces where the depth buffer's
   steps are coarse.
+- WebGPU and Vulkan: a window drawn on demand settles its screen-space bounce
+  light; a frame is loading while any of its views is; a shape that cannot be
+  built is logged once and tried again when a field of it is set; projector
+  pictures are decoded once.
 - `packaging` is a dependency, for content packs' `requires` specifiers.
 
 ### 3.0.0a2 to 3.0.0a5

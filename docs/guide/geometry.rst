@@ -44,17 +44,17 @@ frame, make the work of many shapes with array operations, and make fewer, large
 How the engine does it
 ~~~~~~~~~~~~~~~~~~~~~~
 
-``WebGPUPass.prepare`` (``OpenGLContext/passes/webgpupass.py``) makes the plan of a frame, a ``_Planned``. It does five things in order.
+``WebGPUPass.prepare`` (``OpenGLContext/passes/webgpupass.py``) makes the plan of a frame, a ``Planned``. It does five things in order.
 
 1. It walks the scene (``webgpuscene.SceneWalk.walked``) and gets a ``Walked``: the shapes, lights, backgrounds, fogs and LOD nodes, each
    with its path. The walk is kept while the scene's structure does not change.
 2. It chooses the level of each LOD node for the frame's cameras (``level_walk``) and walks again where a choice changed.
-3. For each part of the frame, ``_prepare_part`` calls ``shape_draws``, which turns every shape into a ``_Draw`` or into an entry of the
+3. For each part of the frame, ``_prepare_part`` calls ``shape_draws``, which turns every shape into a ``Draw`` or into an entry of the
    static store.
 4. It splits the draws into opaque, glass and blended lists, collapses the opaque ones into instanced draws, and adds the store's runs.
 5. It orders the lists into the colour passes of the frame (``plan_steps``) and plans the shadow maps, the motion and the fog.
 
-A ``_Draw`` is one thing to record. The fields that matter for this chapter are in the table.
+A ``Draw`` is one thing to record. The fields that matter for this chapter are in the table.
 
 .. list-table::
    :header-rows: 1
@@ -86,8 +86,8 @@ A ``_Draw`` is one thing to record. The fields that matter for this chapter are 
 
 ``shape_draws`` is the loop over the frame's shapes, so it asks as little of each as it can. A shape that the static store holds is asked
 once (``store.find``) and then not again while the store's entry is current. A view whose shapes, hidden set and scene generation match
-the last view's is answered from the kept walk (``_Settled``), and a frame that changed a few shapes keeps the entries of the rest
-(``_Settled.patched``). The build of a shape's ``_Static`` (its mesh, material and maps) is paced over frames so a world that arrives does
+the last view's is answered from the kept walk (``Settled``), and a frame that changed a few shapes keeps the entries of the rest
+(``Settled.patched``). The build of a shape's ``Static`` (its mesh, material and maps) is paced over frames so a world that arrives does
 not stop the frame it arrives in; :ref:`vulkan-build-pace` gives the budgets.
 
 The static store and the mesh pool
@@ -236,7 +236,7 @@ leaves the other entries as they were.
 Mirror views
 ~~~~~~~~~~~~
 
-A mirror is drawn by planning the scene again through the mirror's camera into a tile of an atlas (``plan_mirror_views``,
+A mirror is drawn by planning the scene again through the mirror's camera into a tile of an atlas (``DeviceMirrors.plan_views``,
 ``encode_mirror_view``). The shapes of the first view are asked of the store once and their entries serve the mirror views of the frame.
 Where rays are traced, a mirror view writes the depth of its store runs first and shades them in a pass that holds the depth read-only,
 the same shape as the main view's prepass below. :doc:`reflections` describes the atlas and the planner.

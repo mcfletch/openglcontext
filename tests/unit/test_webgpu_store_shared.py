@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpupass  # noqa: E402 after the skip
+from OpenGLContext.passes import devicedraw  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
@@ -25,7 +25,7 @@ def available(monkeypatch):
     if reason:
         pytest.skip(reason)
     monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
-    monkeypatch.setattr(webgpupass, 'HOLD_EVERY', 1)
+    monkeypatch.setattr(devicedraw, 'HOLD_EVERY', 1)
 
 
 def appearance():

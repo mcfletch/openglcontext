@@ -62,3 +62,15 @@ def test_the_option_stopping_gives_the_targets_back_and_the_frame_is_the_plain_o
         again = drawn_image(context).astype(int)
         assert webgpu_pass(context)._bounce is None
     assert np.abs(again - frames(1)[0]).max() <= 2
+
+
+def test_bounce_alone_asks_for_frames_until_its_filter_has_settled():
+    with scene_context(room(), size=(SIZE, SIZE), api='webgpu', screenSpaceGI=True) as context:
+        drawn_image(context)
+        assert context.framesToConverge() > 0
+        for _ in range(40):
+            drawn_image(context)
+        assert context.framesToConverge() == 0
+        context.getViewPlatform().setPosition((0, 3.5, 5.5))
+        drawn_image(context)
+        assert context.framesToConverge() > 0

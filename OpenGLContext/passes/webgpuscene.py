@@ -911,6 +911,10 @@ class LampTable:
             held = self._kept[node] = (token, row)
         return held[1]
 
+    def forget_places(self) -> None:
+        """Make the rows from the lamps again at the next :meth:`rows`, which watches their paths again."""
+        self._placed = None
+
     def _same(self, lamps: Sequence[tuple[Any, Any]]) -> bool:
         """Whether nothing the rows of the last frame were made from has changed but where some lamps are: the lamps, their nodes and their paths.
 

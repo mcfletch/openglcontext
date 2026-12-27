@@ -369,7 +369,7 @@ class TestOnTheDevice:
             drawn_image(context)
             pass_ = webgpu_pass(context)
             planned = pass_.prepare(context)
-        assert len(pass_._zone_states) == 1 and pass_._sources is None
+        assert len(pass_._zone_states) == 1 and pass_.last_view.view.sources is None
         assert not any(np.frombuffer(d.block[-12:-8], dtype=np.float32)[0] for d in planned.draws_of_shapes)
 
     def test_the_draws_a_zone_reaches_carry_the_index_of_its_layers(self):

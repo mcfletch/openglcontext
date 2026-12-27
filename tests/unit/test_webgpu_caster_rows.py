@@ -107,7 +107,7 @@ def _rows_made_by_an_arrival(settled, arrivals):
         context.getSceneGraph().children.extend(more)
         for _ in range(24):
             drawn_image(context)
-        assert len(pool._stored) == settled + arrivals
+        assert len(pool.last_view.stored) == settled + arrivals
         return pool._caster_rows.made - before
 
 

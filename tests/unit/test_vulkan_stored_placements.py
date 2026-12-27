@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpupass, webgpustore  # noqa: E402 after the skip
+from OpenGLContext.passes import devicedraw, devicerayscene, webgpupass, webgpustore  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.instancedshape import InstancedShape, placement_matrices  # noqa: E402 after the skip
@@ -20,7 +20,7 @@ SIZE = (128, 96)
 #: How many frames a set stands still for before the store holds it, in these tests.
 STILL = 2
 #: How many frames it takes to be held: the store takes in what is new to it on every ``HOLD_EVERY`` frames.
-SETTLED = STILL + webgpupass.HOLD_EVERY + 2
+SETTLED = STILL + devicedraw.HOLD_EVERY + 2
 
 
 @pytest.fixture
@@ -141,8 +141,8 @@ def test_a_held_set_that_left_the_scene_does_not_end_the_kept_walk(available):
         frames(context, 4)
         in_place(held, None)
         frames(context, 2)
-        assert webgpu_pass(context)._stored_snapshot is not None
-        assert webgpu_pass(context)._stored_snapshot.age >= 4
+        assert webgpu_pass(context).last_view.stored_snapshot is not None
+        assert webgpu_pass(context).last_view.stored_snapshot.age >= 4
 
 
 def test_the_columns_of_a_set_let_go_are_used_again(available):
@@ -169,11 +169,11 @@ def test_rays_meet_each_placement(available):
         entry = held_in_store(context, held)
         store = webgpu_pass(context)._store
         expected = lattice().astype('d') @ np.asarray(entry.matrix, 'd')
-        for found in (webgpupass._stored_casts(entry), list(webgpupass._stored_seen(_Plan([entry])))):
+        for found in (devicerayscene._stored_casts(entry), list(devicerayscene._stored_seen(_Plan([entry])))):
             np.testing.assert_allclose(np.array([each[1] for each in found]), expected, atol=1e-9)
         np.testing.assert_allclose(store.worlds_at(webgpustore.columns_of([entry])), expected, atol=1e-9)
         entry.dynamic = False
-        parts = webgpupass._ray_parts([entry], (), (), True, webgpupass._OthersKey())
+        parts = devicerayscene._ray_parts([entry], (), (), True, devicerayscene._OthersKey())
         assert len(parts.casters(parts.keys[0])) == len(parts.seen(parts.keys[0])) == 15
 
 

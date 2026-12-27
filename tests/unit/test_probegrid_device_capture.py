@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import probegridbake, renderpass, scenegrid, shadowmath, tonemapping, webgpupass, webgpustore
+from OpenGLContext.passes import devicedraw, probegridbake, renderpass, scenegrid, shadowmath, tonemapping, webgpustore
 from OpenGLContext.scenegraph.basenodes import (
     Appearance, Background, Box, DirectionalLight, NavigationInfo, PointLight, Shape, SimpleBackground, Transform, Viewpoint,
 )
@@ -156,7 +156,7 @@ def test_the_sun_is_shadowed_all_round_a_probe_as_on_desktop_gl(api):
 def test_a_shape_at_two_paths_is_captured_by_faces_that_see_one_of_them(api, monkeypatch):
     """A mesh two nodes place is in view of one face of a capture at one path and of another face at the other,
     and the static store holds it for each path whichever a face sees."""
-    monkeypatch.setattr(webgpupass, 'HOLD_EVERY', 1)
+    monkeypatch.setattr(devicedraw, 'HOLD_EVERY', 1)
     post = Shape(geometry=triangle(0.0, 0.0), appearance=Appearance(material=PhysicalMaterial(baseColor=(0.7, 0.7, 0.7))))
     posts = [Transform(translation=(x, 0.4, z), children=[post]) for x, z in ((1.5, 0.0), (0.0, 1.5))]
     node = LightProbeGrid(center=(0.0, 1.0, 0.0), size=(0.2, 0.2, 0.2), resolution=(2, 2, 2), probesPerFrame=4)
@@ -204,10 +204,10 @@ def test_a_face_of_a_capture_is_planned_with_the_shapes_in_its_view(api, monkeyp
     planned = []
     plain = WebGPUPass.prepare_part
 
-    def counting(self, context, scene, walked, *given, **named):
-        if self._capturing:
+    def counting(self, context, scene, walked, request):
+        if request.capturing:
             planned.append(len(walked.shapes))
-        return plain(self, context, scene, walked, *given, **named)
+        return plain(self, context, scene, walked, request)
 
     monkeypatch.setattr(WebGPUPass, 'prepare_part', counting)
     node = LightProbeGrid(center=(0.0, 2.0, 0.0), size=(1.0, 1.0, 1.0), resolution=(1, 1, 1), probesPerFrame=1)

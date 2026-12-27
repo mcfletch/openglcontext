@@ -118,10 +118,10 @@ class TestInAFrame:
         with scene_context(scenes.box(), size=(32, 32), api='webgpu', ibl='off') as context:
             drawn_image(context)
             from OpenGLContext.passes.renderpass import webgpu_pass
-            from OpenGLContext.passes.webgpupass import _Static
+            from OpenGLContext.passes.devicedraw import Static
 
             pass_ = webgpu_pass(context)
-            static = _Static(pass_._device, 'mesh')
+            static = Static(pass_._device, 'mesh')
             alone, _array = pass_.extension_maps(pass_._device, Material(retroreflection=pixel, multiscatterColor=pixel), static)
             shared, _array = pass_.extension_maps(
                 pass_._device, Material(retroreflection=pixel, multiscatterColor=pixel, iridescence=pixel, clearcoatNormal=pixel),

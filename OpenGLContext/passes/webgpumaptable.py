@@ -2,7 +2,7 @@
 
 A device that indexes a table of textures (:attr:`~OpenGLContext.render.device.Device.texture_table_size`) lets a lit
 shader read a map from ``map_table[place]``.  :class:`MapTable` gives each texture a place in the table and each set of
-six maps (a :class:`~OpenGLContext.passes.webgpupass._Resources`) a row of the ``table_materials`` buffer holding the places of
+six maps (a :class:`~OpenGLContext.passes.devicedraw.Resources`) a row of the ``table_materials`` buffer holding the places of
 its maps.  A draw names its row in ``Object.scope.y`` (:func:`with_row`), and the shader of the ``TABLE`` variant of
 ``pbr_lit.slang`` finds its textures from it.  A place or a row is held for as long as the resources that own it live.
 

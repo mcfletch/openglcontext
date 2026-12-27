@@ -343,7 +343,7 @@ def test_a_shape_that_comes_to_rest_or_starts_to_move_between_two_askings_gives_
 def test_the_ray_parts_of_a_frame_are_the_entries_that_stand_still_by_their_count_and_the_proxies_together():
     from types import SimpleNamespace
 
-    from OpenGLContext.passes import webgpupass
+    from OpenGLContext.passes import devicerayscene
 
     store, found = held(4)
     entries = [entry for _shape, entry in found]
@@ -352,11 +352,11 @@ def test_the_ray_parts_of_a_frame_are_the_entries_that_stand_still_by_their_coun
         entry.static.mapping = entry.static.resources = None
     store.move([entries[2]], [place(9.0)])
     stand_in = SimpleNamespace(mesh=Mesh(3, 0, 0), casts=True, tail=b'', mapping=None, resources=None)
-    others = webgpupass._OthersKey()
-    parts = webgpupass._ray_parts(entries, [], [(stand_in, place(2.0))], True, others)
+    others = devicerayscene._OthersKey()
+    parts = devicerayscene._ray_parts(entries, [], [(stand_in, place(2.0))], True, others)
     assert parts.keys == [(entries[0], entries[0].serial, 0.0), (entries[1], entries[1].serial, 0.0), others]
     # Which casters glow is read at the frame's lamp threshold, so another threshold is another part.
-    brighter = webgpupass._ray_parts(entries, [], [(stand_in, place(2.0))], True, others, threshold=0.5)
+    brighter = devicerayscene._ray_parts(entries, [], [(stand_in, place(2.0))], True, others, threshold=0.5)
     assert brighter.keys[:2] == [(entries[0], entries[0].serial, 0.5), (entries[1], entries[1].serial, 0.5)]
     assert [mesh for mesh, _world, *_rest in parts.casters(parts.keys[0])] == [entries[0].static.mesh]
     assert list(parts.casters(parts.keys[1])) == []

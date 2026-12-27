@@ -117,7 +117,7 @@ def test_plans_of_draws_no_frame_has_made_lately_are_let_go_and_made_again_by_th
 
 def test_a_draw_names_its_static_and_does_not_hold_it():
     """A draw a pass keeps (a shadow map's casters are compared with the next frame's) must not keep a shape's mesh alive: a mesh that changed is let go."""
-    from OpenGLContext.passes.webgpupass import _Static
+    from OpenGLContext.passes.devicedraw import Static
 
     with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off') as context:
         for _ in range(3):
@@ -126,7 +126,7 @@ def test_a_draw_names_its_static_and_does_not_hold_it():
         draws = [each for each in planned.draws if each.kind == 'mesh']
         # A run of the static store (the skinned bars') is kept by its key.
         assert draws and all(each.token is not None for each in draws if each.run_key is None)
-        assert not [value for each in draws for value in vars(each).values() if isinstance(value, _Static)]
+        assert not [value for each in draws for value in vars(each).values() if isinstance(value, Static)]
 
 
 def test_the_native_loop_holds_a_device_while_it_lives():
@@ -142,7 +142,7 @@ def test_the_native_loop_holds_a_device_while_it_lives():
 
 
 def test_the_draws_of_a_crowd_name_their_static_and_do_not_hold_it():
-    from OpenGLContext.passes.webgpupass import _Static
+    from OpenGLContext.passes.devicedraw import Static
     from tests.unit.test_vulkan_settled_with_crowds import crowd, statics
 
     with scene_context([scenes.sun(), *statics(4), *crowd()], size=SIZE, api='vulkan', software=True, ibl='off') as context:
@@ -155,7 +155,7 @@ def test_the_draws_of_a_crowd_name_their_static_and_do_not_hold_it():
             planned = pool.prepare(context)
             groups = [each for each in planned.draws if each.instanced and each.run_key is None]
             assert groups and all(each.token is not None for each in groups)
-            assert not [value for each in groups for value in vars(each).values() if isinstance(value, _Static)]
+            assert not [value for each in groups for value in vars(each).values() if isinstance(value, Static)]
 
 
 def test_the_draws_of_a_shadow_map_have_plans_of_their_own(monkeypatch):

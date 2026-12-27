@@ -7,6 +7,7 @@ afresh. The memos are the ones a frame is drawn from: which shapes batch,
 which level of detail each node draws, which shapes are mirrors, and where
 each zone is.
 """
+import functools
 import numpy as np
 import pytest
 from PIL import Image
@@ -320,3 +321,34 @@ def _same_shape(a, b):
         elif x != y:
             return False
     return True
+
+
+# --- the device pass's answer for light let through ------------------------
+
+def test_the_translucency_answer_follows_the_surfaces_of_the_frame():
+    """Whether the shadow mask traces the light's side follows each material drawn, a level of detail swapped for another among them."""
+    from types import MethodType, SimpleNamespace  # noqa: PLC0415 kept with its use
+
+    from OpenGLContext.passes.devicerayscene import RayScene  # noqa: PLC0415 kept with its use
+    from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: PLC0415 kept with its use
+
+    store = SimpleNamespace(generation=1)
+    passing = SimpleNamespace(_store=store)
+    passing.stored_token = MethodType(WebGPUPass.stored_token, passing)
+    scene = RayScene()
+    scene._through.update({b'clear': True, b'solid': False})
+
+    def entry(mapping):
+        return SimpleNamespace(static=SimpleNamespace(mapping=mapping))
+
+    solid, clear = entry(b'solid'), entry(b'clear')
+    main = SimpleNamespace(stored=[solid], draws_of_shapes=[], kept_walk=lambda: None)
+
+    def swap(held):
+        main.stored = [held]
+
+    check_memo_inputs(lambda: scene.translucent(functools.partial(passing.stored_token, main), main.draws_of_shapes), [  # noqa: SLF001 the memo this test holds to its inputs
+        ('a held level swapped for one that lets light through', lambda: swap(clear)),
+        ('and swapped back', lambda: swap(solid)),
+        ('a draw outside the store that lets light through', lambda: main.draws_of_shapes.append(SimpleNamespace(mapping=b'clear'))),
+    ])

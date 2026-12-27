@@ -13,11 +13,12 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.reflector import PlanarReflector
 from OpenGLContext.passes.reflectionplanner import SETTLE_FRAMES
-from OpenGLContext.testing.glcontext import profile_unavailable
+from OpenGLContext.testing.glcontext import api_unavailable, profile_unavailable
 from OpenGLContext.testing.layers import check_failing_layer
-from OpenGLContext.testing.scenes import scene_context
+from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.passes import renderpass
 from OpenGLContext.passes.bloom import BloomPass
+from OpenGLContext.passes.renderpass import webgpu_pass
 from tests.unit.test_pbr_zones import CaptureProbe, CapturingPass
 
 SETTLING = SETTLE_FRAMES + 2
@@ -93,3 +94,19 @@ def test_a_zone_capture_that_fails_is_not_tried_again():
     zoned._ibl_probe.lost += 1           # every probe made again: capture anew
     check_failing_layer(lambda: zoned.frames(1), zoned, '_drawCapture',
                         context=zoned.context)
+
+
+def test_a_shape_that_cannot_be_built_is_tried_once_and_again_when_it_is_edited():
+    refused = api_unavailable('webgpu', software=True)
+    if refused:
+        pytest.skip(refused)
+    with scene_context([basenodes.Transform(translation=(0, 0, -5), children=[])], api='webgpu', software=True) as context:
+        context.OnDraw(force=1)
+        passing = webgpu_pass(context)
+        shape = basenodes.Shape(geometry=basenodes.Box(), appearance=basenodes.Appearance(
+            material=PhysicalMaterial(baseColor=(1, 0, 0), emissiveColor=(1, 0, 0))))
+        context.getSceneGraph().children[0].children = [shape]
+        check_failing_layer(lambda: context.OnDraw(force=1), passing, 'build_static', context=context)
+        assert drawn_image(context)[:, :, 0].max() < 128, 'the shape that failed is left out'
+        shape.geometry.size = (2, 2, 2)
+        assert drawn_image(context)[:, :, 0].max() > 128, 'an edit of the shape tries it again'

@@ -10,6 +10,9 @@ and the colour of the frame before (:class:`~OpenGLContext.passes.webgpuframehis
    colour, and leaves the rest for ambient occlusion to scale.
 
 A frame with no frame before it gathers nothing. A pixel no lit draw wrote (surface class 0) is left as it was.
+
+A view that stays as it is is wanted for :data:`SETTLE_FRAMES` frames more (:attr:`WebGPUGI.converging`), which is what a window that draws
+on demand keeps drawing until.
 """
 from __future__ import annotations
 
@@ -24,10 +27,14 @@ from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
 from OpenGLContext.render.device import Device, Frame, Texture, TextureFormat, TextureUsage
 
-__all__ = ['BLOCK_BYTES', 'DEFAULT_RADIUS', 'WebGPUGI', 'block']
+__all__ = ['BLOCK_BYTES', 'DEFAULT_RADIUS', 'SETTLE_FRAMES', 'WebGPUGI', 'block']
 
 #: The bytes of the uniform block the draws read: two matrices and three vectors.
 BLOCK_BYTES = 2 * 64 + 3 * 16
+
+#: The frames of a view that stays as it is that are wanted after the one that changed it: the filter keeps 1 - :data:`NEW_FRAME` of its
+#: history, so after 16 frames 1% of the first estimate is left in it.
+SETTLE_FRAMES = 16
 
 _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
 
@@ -63,6 +70,14 @@ class WebGPUGI:
         self._size: Optional[tuple[int, int]] = None
         self._textures: dict[str, Texture] = {}
         self._write = 0
+        #: What the last traced frame saw, and how many frames in a row have seen the same since the one that changed it.
+        self._seen: Optional[bytes] = None
+        self._still = 0
+
+    @property
+    def converging(self) -> int:
+        """The frames a view that stays as it is still wants for the filter to settle; 0 where nothing has been traced."""
+        return 0 if self._seen is None else max(0, SETTLE_FRAMES - self._still)
 
     def _fit(self, size: tuple[int, int]) -> None:
         if self._size == size:
@@ -109,17 +124,23 @@ class WebGPUGI:
         return made
 
     def trace(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
-              model_view: np.ndarray, radius: float = DEFAULT_RADIUS, number: int = 0) -> Texture:
+              model_view: np.ndarray, radius: float = DEFAULT_RADIUS, number: int = 0, seen: Optional[bytes] = None) -> Texture:
         """Record the search and its filter: the light seen from each pixel, at half the frame's size, valid until the next call.
 
         ``projection`` is what the frame was drawn with and ``model_view`` the camera's world-to-eye matrix, in the row-vector
         convention, without jitter. ``scene`` is the frame's lit colour, bound where there is no frame before to read.
+        ``seen`` is equal from frame to frame while the view and its lights stay as they are (:attr:`converging`), and is
+        the two matrices where none is given.
         """
         size = gbuffer.size
         self._fit(size)
         found = self.history.eye_to_previous(model_view)
         previous_colour = self.history.texture
         usable = found is not None and previous_colour is not None
+        if seen is None:
+            seen = np.asarray(projection).tobytes() + np.asarray(model_view).tobytes()
+        self._still = self._still + 1 if usable and seen == self._seen else 0
+        self._seen = seen
         traced = self._textures['traced']
         previous = self._textures['filtered%d' % (1 - self._write)]
         written = self._textures['filtered%d' % self._write]
@@ -143,3 +164,4 @@ class WebGPUGI:
             each.release()
         self._textures = {}
         self._size = None
+        self._seen, self._still = None, 0

@@ -5,7 +5,7 @@ import contextlib
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpugenerated, webgpupass, webgpuscene
+from OpenGLContext.passes import devicedraw, webgpugenerated, webgpupass, webgpuscene
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -275,8 +275,8 @@ class TestTheDepthOfAPicture:
 
 class TestWhatIsDrawnInOne:
     def test_a_captures_steps_have_no_copy_of_the_opaque_picture_for_glass(self):
-        steps = [webgpupass._Step('colour', ['a']), webgpupass._Step('backdrop', []), webgpupass._Step('colour', ['b']),
-                 webgpupass._Step('weighted', ['c'])]
+        steps = [devicedraw.Step('colour', ['a']), devicedraw.Step('backdrop', []), devicedraw.Step('colour', ['b']),
+                 devicedraw.Step('weighted', ['c'])]
         kept = webgpupass.WebGPUPass.capture_steps(steps)
         assert [(step.kind, step.draws) for step in kept] == [('colour', ['a', 'b']), ('weighted', ['c'])]
 

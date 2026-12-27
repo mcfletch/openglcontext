@@ -45,7 +45,7 @@ def matrix_holder(path: Any) -> Any:
 class CrowdGroup:
     """The figures of one instanced draw, as arrays: the matrices of their paths, the material half of each block and each first joint.
 
-    ``statics`` are the figures' :class:`~OpenGLContext.passes.webgpupass._Static`, ``shapes`` and ``paths`` their nodes and ``matrices`` the
+    ``statics`` are the figures' :class:`~OpenGLContext.passes.devicedraw.Static`, ``shapes`` and ``paths`` their nodes and ``matrices`` the
     world matrices their paths answered, which stay the figures' while each path's holder still answers the same object.
     """
 

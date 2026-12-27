@@ -112,7 +112,7 @@ OpenGLContext/
 ├── multiview/        # Several views of one scene -- docs/multiview.rst
 ├── nav/              # Navigation mesh generated from a collision mesh -- docs/navmesh.rst
 ├── packaging/        # Shipping an application: /opt environments, .deb -- docs/packaging.rst
-├── passes/           # Rendering passes, GL and device (webgpu*) -- docs/renderpasses.rst, flat.rst, pbr.rst
+├── passes/           # Rendering passes, GL and device (webgpu*, device*) -- docs/renderpasses.rst, flat.rst, pbr.rst
 ├── __pyinstaller/    # PyInstaller hooks, found by entry point -- docs/packaging.rst
 ├── physics/          # The physics service every context hosts -- docs/physics.rst
 ├── render/           # What the engine calls to draw, with no API import -- docs/renderapi.rst

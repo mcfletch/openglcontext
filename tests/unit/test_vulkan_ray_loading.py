@@ -11,7 +11,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import acceleration  # noqa: E402 after the skip
-from OpenGLContext.passes import webgpupass  # noqa: E402 after the skip
+from OpenGLContext.passes import devicedraw, webgpupass  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.temporalaa import TemporalPlan  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
@@ -74,7 +74,7 @@ def needs_rays(context):
 
 
 def one_shape_a_frame(monkeypatch):
-    monkeypatch.setattr(webgpupass.WebGPUPass, 'build_budget', lambda self, loading: webgpupass._BuildBudget(0.0, 1))
+    monkeypatch.setattr(webgpupass.WebGPUPass, 'build_budget', lambda self, loading: devicedraw.BuildBudget(0.0, 1))
 
 
 def one_structure_a_frame(monkeypatch):

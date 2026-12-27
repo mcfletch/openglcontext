@@ -418,9 +418,9 @@ before, as the reflections do.
 - The estimate is a gather over what is on screen and not an integral over the hemisphere, so the light it adds is
   smaller than a lightmap's or a ray tracer's for the same room.
 
-The filter gives each new frame a quarter of the result. After the camera moves or the window is resized, the context
-asks for 13 more frames (``context.framesToConverge()``), so a window that draws on demand finishes the average. A
-change in the scene with a still camera does not restart the count.
+The filter gives each new frame a quarter of the result. A window that draws on demand keeps drawing after the camera or
+a light changes, so that the filter settles: ``context.framesToConverge()`` asks for 13 more frames on OpenGL, where a
+change in the scene with a still camera does not restart the count, and for 16 on WebGPU and Vulkan.
 
 Limits: the first frame and a frame after a resize gather nothing; only what is on screen lends light; a surface that
 moves lends its colour from where it was a frame ago; and the same limits on what writes the G-buffer apply as for

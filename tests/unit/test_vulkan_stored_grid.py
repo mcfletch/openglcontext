@@ -52,7 +52,7 @@ def frames(context, count=3):
 def singly(monkeypatch):
     """Draw each shape under a grid by itself, with the state of its own that a draw has."""
     original = WebGPUPass.stores
-    monkeypatch.setattr(WebGPUPass, 'stores', lambda self, device: original(self, device) and (self._sources is None or self._sources[2] is None))
+    monkeypatch.setattr(WebGPUPass, 'stores', lambda self, device, view: original(self, device, view) and (view.sources is None or view.sources[2] is None))
 
 
 #: What is done to the scene between its frames: a shape moved, the grid's fields edited, the grid gone and come.
@@ -71,7 +71,7 @@ def pictured(edit):
         frames(context)
         edit(context, light, nodes)
         image = frames(context, 2)
-        stored = len(webgpu_pass(context)._stored)
+        stored = len(webgpu_pass(context).last_view.stored)
         assert not context.windowsystem.device.messages
     return image, stored
 
@@ -146,7 +146,7 @@ def test_shapes_that_leave_and_come_are_lit_where_they_are(available, monkeypatc
             for node in nodes[5:10]:
                 node.children[0].appearance = nodes[0].children[0].appearance
             made.append(frames(context, 4))
-            return made, len(webgpu_pass(context)._stored)
+            return made, len(webgpu_pass(context).last_view.stored)
 
     found, stored = run()
     assert stored == 15
@@ -176,7 +176,7 @@ def test_posed_figures_under_a_grid(available, monkeypatch):
     assert passed._store.posed_entries()
     singly(monkeypatch)
     alone, _planned, passed = figures._drawn(True, steps=steps)
-    assert not passed._stored
+    assert not passed.last_view.stored
     for each, other in zip(held[3:], alone[3:], strict=True):
         assert np.abs(each - other).max() <= 2
     assert np.abs(held[0] - dark[0]).max() > 10
@@ -204,7 +204,7 @@ def test_textured_shapes_wear_their_own_pictures(available, monkeypatch):
             node.children[0].appearance = looks[index % 3]
         with opened([grid(), *nodes]) as context:
             image = frames(context, 4)
-            return image, len(webgpu_pass(context)._stored)
+            return image, len(webgpu_pass(context).last_view.stored)
 
     found, stored = run()
     assert stored == 15

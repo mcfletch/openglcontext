@@ -127,7 +127,7 @@ def test_a_pose_the_cpu_holds_is_drawn_by_the_store_when_it_changes(monkeypatch)
 
 
 def test_a_figure_that_arrives_between_the_frames_that_hold_shapes_is_drawn_alone_until_one_holds_it():
-    from OpenGLContext.passes import webgpupass
+    from OpenGLContext.passes import devicedraw
     from OpenGLContext.scenegraph import basenodes
     from tests.unit import webgpu_scenes as scenes
 
@@ -137,14 +137,14 @@ def test_a_figure_that_arrives_between_the_frames_that_hold_shapes_is_drawn_alon
         for _ in range(4):
             drawn_image(context)
         passed = webgpu_pass(context)
-        while (passed._frames + 1) % webgpupass.HOLD_EVERY == 0:
+        while (passed._frames + 1) % devicedraw.HOLD_EVERY == 0:
             drawn_image(context)
         before = drawn_image(context).astype(int)
         context.getSceneGraph().children.append(later)
         arrived = drawn_image(context).astype(int)
         assert len(passed._store.posed_entries()) == 2, 'not held on a frame that holds no new shapes'
         assert np.abs(arrived - before).max() > 30, 'and drawn all the same'
-        for _ in range(webgpupass.HOLD_EVERY):
+        for _ in range(devicedraw.HOLD_EVERY):
             drawn_image(context)
         assert len(passed._store.posed_entries()) == 3
 

@@ -213,7 +213,7 @@ class TestWhatTheDrawsCarry:
 
     def test_a_scene_with_none_of_them_has_the_empty_table_and_no_sources(self):
         planned, pass_ = self.draws_of([seen_from_six(), emissive_ball()])
-        assert len(pass_._states) == 1 and pass_._sources is None
+        assert len(pass_._states) == 1 and pass_.last_view.view.sources is None
         assert all(self.index_of(d) == 0 for d in planned.draws_of_shapes)
 
     def test_a_disabled_fog_and_a_disabled_plane_give_a_draw_nothing(self):
