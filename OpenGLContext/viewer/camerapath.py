@@ -73,6 +73,8 @@ class CameraPath:
         """The path as the file form ``read`` takes."""
         body: dict[str, Any] = {'name': self.name, 'duration': self.duration, 'loop': self.loop,
                                 'points': [[round(float(v), 3) for v in p] for p in self.points]}
+        if not np.allclose(self.times, np.linspace(0.0, self.duration, len(self.times))):
+            body['times'] = [round(float(t), 3) for t in self.times]
         if self.look is not None:
             body['look'] = [[round(float(v), 3) for v in p] for p in self.look]
         return json.dumps(body)

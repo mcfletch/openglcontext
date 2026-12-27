@@ -72,3 +72,16 @@ def test_the_platform_quaternion_turns_the_view_toward_the_target():
     forward = view @ np.array([0.0, 0.0, -1.0])
     toward = np.array([10.0, -10.0, -10.0]) / np.linalg.norm([10.0, -10.0, -10.0])
     assert np.allclose(forward, toward, atol=1e-3)
+
+
+def test_a_path_with_uneven_times_is_written_and_read_back(tmp_path):
+    path = CameraPath([(0, 0, 0), (1, 0, 0), (5, 0, 0)], 10.0, times=[0.0, 1.0, 10.0])
+    saved = tmp_path / 'path.json'
+    saved.write_text(path.to_json())
+    found = CameraPath.read(saved)
+    assert found.times == pytest.approx(path.times)
+    assert found.eye_at(4.0) == pytest.approx(path.eye_at(4.0))
+
+
+def test_a_path_with_even_times_is_written_without_them():
+    assert 'times' not in CameraPath([(0, 0, 0), (1, 0, 0), (5, 0, 0)], 10.0).to_json()
