@@ -33,7 +33,6 @@ class _Context(context_module.Context):
         self.contextDefinition = ContextDefinition(
             physics=physics if physics is not None else PhysicsDefinition(mode='inline'),
             **definition)
-        self._captureClock = None
         self.redraws = []
         self.windowsystem = SimpleNamespace(release=lambda: None)
         self.sceneLoader = None
@@ -123,7 +122,7 @@ def test_a_stall_does_not_hand_the_world_one_huge_step(ctx, clock):
 
 def test_a_capture_runs_the_world_inline_whatever_the_definition_says():
     made = _Context(physics=PhysicsDefinition(mode='thread'))
-    made._captureClock = object()
+    made.captureRun.clock = object()
     try:
         assert made.physics.definition.mode == 'inline'
         assert made.contextDefinition.physics.mode == 'thread'
@@ -306,7 +305,7 @@ def test_a_recording_holds_the_world_in_lockstep(tmp_path):
 def test_a_mode_change_while_capturing_keeps_the_world_inline():
 
     made = _Context(physics=PhysicsDefinition(mode='thread'))
-    made._captureClock = object()
+    made.captureRun.clock = object()
     try:
         made.physics.set_config(PhysicsDefinition(mode='thread'))
         assert made.physics._engine.mode == 'inline'

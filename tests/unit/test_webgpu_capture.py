@@ -63,7 +63,7 @@ class TestTheAutoExitCapture:
         monkeypatch.setenv('OPENGLCONTEXT_AUTO_EXIT_CAPTURE_NAME', 'webgpu_scene')
         with scene_context(scene(), size=(40, 30), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            context._autoExitCaptureDir = str(tmp_path)
+            context.captureRun.directory = str(tmp_path)
             context._autoExitDraw()
             shown = context.windowsystem.readFrame().astype(int)
         assert (read_png(tmp_path / 'webgpu_scene.png') == shown).all()

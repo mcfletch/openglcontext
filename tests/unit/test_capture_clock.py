@@ -103,14 +103,14 @@ class TestTheContextDrivesIt:
     def test_a_capture_run_installs_it(self, monkeypatch):
         monkeypatch.setenv('OPENGLCONTEXT_AUTO_EXIT_FRAMES', '8')
         held = _Context()
-        assert systemtime.timeSource() is held._captureClock
+        assert systemtime.timeSource() is held.captureRun.clock
 
     def test_an_ordinary_run_leaves_the_clock_alone(self, monkeypatch):
         monkeypatch.delenv('OPENGLCONTEXT_AUTO_EXIT_FRAMES', raising=False)
         monkeypatch.delenv('OPENGLCONTEXT_CAPTURE_FPS', raising=False)
         before = systemtime.timeSource()
         held = _Context()
-        assert held._captureClock is None
+        assert held.captureRun.clock is None
         assert systemtime.timeSource() is before
 
     def test_finishing_gives_the_wall_clock_back(self, monkeypatch):

@@ -764,26 +764,26 @@ class TestABoundedRunWaitsForItsScene:
     """A capture counts frames of the scene it photographs, not of the wait."""
 
     def test_frames_are_not_counted_while_a_load_is_pending(self, empty_context):
-        empty_context._autoExitFrames = 100
-        empty_context._autoExitFrameCount = 0
+        empty_context.captureRun.frames = 100
+        empty_context.captureRun.count = 0
         release = threading.Event()
         request = empty_context.sceneLoader.submit(lambda: release.wait(5.0))
         for _frame in range(4):
             empty_context.OnDraw(force=1)
-        assert empty_context._autoExitFrameCount == 0
+        assert empty_context.captureRun.count == 0
         assert empty_context.loadsPending()
         release.set()
         assert request.wait(5.0)
         empty_context.runRenderQueue()
         assert not empty_context.loadsPending()
         empty_context.OnDraw(force=1)
-        assert empty_context._autoExitFrameCount == 1
+        assert empty_context.captureRun.count == 1
 
     def test_a_cancelled_load_stops_holding_the_count(self, empty_context):
-        empty_context._autoExitFrames = 100
-        empty_context._autoExitFrameCount = 0
+        empty_context.captureRun.frames = 100
+        empty_context.captureRun.count = 0
         release = threading.Event()
         empty_context.sceneLoader.submit(lambda: release.wait(5.0)).cancel()
         empty_context.OnDraw(force=1)
         release.set()
-        assert empty_context._autoExitFrameCount == 1
+        assert empty_context.captureRun.count == 1

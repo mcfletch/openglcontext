@@ -275,7 +275,7 @@ class TestWhetherItRuns:
         readings(100.0)
         seen = used(monkeypatch)
         with lit(qualityLadder=True) as context:
-            context._capturing = True
+            context.captureRun.capturing = True
             draw(context, ENOUGH)
             assert context.renderStats.qualityRung is None
         assert seen[-1]['sampleLightsShare'] == 1 and seen[-1]['rayTracedReflectionShare'] == 1

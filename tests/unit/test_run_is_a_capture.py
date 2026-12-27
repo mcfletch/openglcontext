@@ -48,14 +48,14 @@ class TestWhetherTheFramesAreRead:
     def test_the_final_frame_is_still_part_of_the_capture(self, monkeypatch):
         """The frame that is saved is drawn with the auto-exit branch off.
 
-        ``_autoExitDraw`` clears the frame count so its forced redraw renders
+        ``_autoExitDraw`` disarms the run so its forced redraw renders
         instead of recursing, and that redraw is the frame the picture is of.
         A run that stopped counting itself there would pin nothing on the one
         frame anybody sees.
         """
         monkeypatch.setenv('OPENGLCONTEXT_AUTO_EXIT_FRAMES', '5')
         context = bounded_context()
-        context._autoExitFrames = None  # noqa: SLF001 takes away the frame bound, so only the flag says it is a capture
+        context.captureRun.disarm()  # takes away the frame bound, so only the flag says it is a capture
         assert context.renderingForCapture is True
 
 

@@ -1131,6 +1131,9 @@ OpenGLContext/
 │                     # engine's INTERFACE; None otherwise -- docs/vulkan.rst
 ├── screenshot.py     # The F2 key every context binds -- docs/capturing.rst
 ├── swapcontrol.py    # Waiting for the refresh, for backends that name nothing
+├── capturerun.py     # CaptureRun: a bounded run's frame count, capture and clock, held
+│                     # as context.captureRun; no window
+├── windowopening.py  # WindowOpening: the APIs tried where a window will not open
 ├── contextresources.py   # Caches let go of a GL context's names as it dies;
 │                         # ContextKey, what a per-context table keys on
 ├── contextdefinition.py  # The fields a context is configured by

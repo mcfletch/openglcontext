@@ -43,12 +43,15 @@ from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import resources as render_resources
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import APIUnavailable, DeviceUnavailable
+from OpenGLContext.capturerun import CaptureRun
+from OpenGLContext.windowopening import WindowOpening, field_is_set
 from OpenGLContext.renderapi import contexts as renderapi_contexts
 from vrml.vrml97 import nodetypes
 from vrml import node, cache
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Optional, TypeVar, cast
 from collections.abc import Callable, Mapping, Sequence
 import weakref
+import functools
 import os
 import sys
 import time
@@ -92,17 +95,6 @@ def _note(error: BaseException, text: str) -> None:
         log.error(text)
     else:
         add(text)
-
-
-def _fieldIsSet(definition: ContextDefinition, name: str) -> bool:
-    """Whether ``name`` holds a value, as opposed to resolving to its default.
-
-    A field default is a callable the field runs on first read, so reading the
-    field to find out would settle it and destroy the answer.
-    """
-    from vrml import field, protofunctions
-    declared = protofunctions.getField(definition, name)
-    return isinstance(declared, field.Field) and bool(declared.fhas(definition))
 
 
 #: How far inside its own bounding sphere the camera has to be before an
@@ -426,22 +418,6 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
     #: Set once ``OnInit`` has run; see :meth:`completeInit`.
     initialised = False
 
-    # Auto-exit support for automated testing
-    # Set OPENGLCONTEXT_AUTO_EXIT_FRAMES environment variable to exit after N frames
-    # Set OPENGLCONTEXT_AUTO_EXIT_CAPTURE_DIR to capture screenshot before exit
-    _autoExitFrames: int | None = None
-    _autoExitFrameCount = 0
-    _autoExitCaptureDir: str | None = None
-    #: Whether this run's frames are read back.  Set once by
-    #: :meth:`setupAutoExit` for a bounded run, and by the viewer's
-    #: ``setupCapture`` for a settle capture; not cleared, because
-    #: ``_autoExitFrames`` is -- ``_autoExitDraw`` clears that to keep its
-    #: forced redraw from recursing, and that redraw is the frame the picture
-    #: is of.
-    _capturing = False
-    #: The frame-counting clock this run advances, if it is a capture.
-    _captureClock: FixedStepClock | None = None
-
     # when defined, an animation player
     _player = None # animation player
 
@@ -553,39 +529,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         not to be used unasked, ``gl`` is tried after any ``apiFallback``, and the
         reason is logged once.
         """
-        implicit = renderapi_contexts.by_default(definition)
-        chosen = str(definition.api)
-        chain = [chosen] + [str(named) for named in definition.apiFallback]
-        apis = (str(type(self).api),) if type(self).api else type(self).supportedAPIs
-        fallback = renderapi_contexts.fallback_for(chosen, apis) if implicit else ''
-        if fallback:
-            if fallback not in chain:
-                chain.append(fallback)
-        elif not definition.apiFallback:
-            return self.openFor(definition, parent)
-        reasons: list[str] = []
-        failure: Optional[BaseException] = None
-        for index, api in enumerate(chain):
-            if index:
-                definition.api = api
-                renderapi_contexts.settle(definition, profile_named=_fieldIsSet(definition, 'profile'))
-            try:
-                unfit = renderapi_contexts.unfit_by_default(api) if fallback and not index else None
-                if unfit is None:
-                    ready = self.openFor(definition, parent)
-                    definition.api = api
-                    return ready
-            except Exception as error:
-                # A default nobody asked for is passed over whatever stops it: a binding
-                # that will not import or a driver that raises its own error.
-                if not isinstance(error, APIUnavailable) and not (fallback and not index):
-                    raise
-                unfit, failure = str(error), error
-                self.discardWindowSystem()
-            reasons.append('%s: %s' % (api, unfit))
-            if fallback and not index:
-                renderapi_contexts.report_fallback(api, chain[1], unfit)
-        raise APIUnavailable('None of the graphics APIs asked for is available; %s' % ('; '.join(reasons),)) from failure
+        return WindowOpening(definition, self.openFor, self.discardWindowSystem,
+                             api=type(self).api, supported=type(self).supportedAPIs).open(parent)
 
     def openFor(self, definition: ContextDefinition, parent: Any = None) -> bool:
         """Open the window system for ``definition.api``; the backend and the activation are made first and left on the context."""
@@ -720,6 +665,11 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         self.ViewPort(*self.windowsystem.drawableSize())
         return True
 
+    @functools.cached_property
+    def captureRun(self) -> CaptureRun:
+        """The frames this run draws before it exits, what it captures and the clock it runs on."""
+        return CaptureRun()
+
     def setupAutoExit(self) -> None:
         """Setup auto-exit for automated testing.
 
@@ -730,20 +680,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         If OPENGLCONTEXT_AUTO_EXIT_CAPTURE_DIR is also set, a screenshot
         will be captured before exiting.
         """
-        auto_exit = renderoptions.env_text('OPENGLCONTEXT_AUTO_EXIT_FRAMES')
-        if auto_exit:
-            try:
-                self._autoExitFrames = int(auto_exit)
-                self._autoExitFrameCount = 0
-                self._capturing = True
-                log.info(f"Auto-exit enabled: will exit after {self._autoExitFrames} frames")
-            except ValueError:
-                log.warning(f"Invalid OPENGLCONTEXT_AUTO_EXIT_FRAMES value: {auto_exit}")
-
-        capture_dir = renderoptions.env_text('OPENGLCONTEXT_AUTO_EXIT_CAPTURE_DIR')
-        if capture_dir:
-            self._autoExitCaptureDir = capture_dir
-            log.info(f"Auto-exit capture enabled: screenshots will be saved to {capture_dir}")
+        self.captureRun.read_environment()
 
     @property
     def renderingForCapture(self) -> bool:
@@ -763,7 +700,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         capture is driving the run and that the scene is therefore loaded up
         front and simulated not at all.
         """
-        return self._capturing
+        return self.captureRun.capturing
 
     def setupCaptureClock(self) -> FixedStepClock | None:
         """Put this run on a frame-counting clock if it is a capture.
@@ -773,14 +710,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         advanced by.  See OpenGLContext.video.clock.capture_clock for when one
         is installed and what follows it.
         """
-        from OpenGLContext.video.clock import capture_clock
-
-        clock = capture_clock()
-        if clock is not None:
-            clock.install()
-            log.info("Capture clock: %s frames a second, counted", clock.frame_rate[0])
-        self._captureClock = clock
-        return clock
+        return self.captureRun.install_clock()
 
     def stopCaptureClock(self) -> None:
         """Give back whatever clock this context replaced.  Safe to call twice.
@@ -788,9 +718,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         The time source is process-wide, so a context that has finished must
         not leave the world being advanced by frames nobody is drawing.
         """
-        if self._captureClock is not None:
-            self._captureClock.restore()
-            self._captureClock = None
+        self.captureRun.restore_clock()
 
     def drawAndReadFrame(self, read: Callable[[], _Read]) -> _Read:
         """Draw one frame and call ``read()`` on it before it is presented.
@@ -836,25 +764,21 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
 
     def _autoExitDraw(self) -> None:
         """Render one final frame and capture it before auto-exit."""
-        if not self._autoExitCaptureDir:
+        if not self.captureRun.directory:
             return
         # Suppress the auto-exit branch so the forced redraw below renders normally
         # instead of recursing back into here.
-        self._autoExitFrames = None
+        self.captureRun.disarm()
         self.drawAndReadFrame(self._autoExitCapture)
 
     def _autoExitCapture(self) -> None:
         """Write the current back buffer to the configured capture path."""
-        if not self._autoExitCaptureDir:
+        # Use the class attribute or class name where the environment names no test
+        filepath = self.captureRun.capture_path(getattr(self, 'test_name', self.__class__.__name__))
+        if filepath is None:
             return
         try:
             from OpenGLContext.capture import capture_to_png
-            # Use test name from environment, or fall back to class attribute or class name
-            test_name = renderoptions.env_text(
-                'OPENGLCONTEXT_AUTO_EXIT_CAPTURE_NAME',
-                getattr(self, 'test_name', self.__class__.__name__)
-            )
-            filepath = os.path.join(self._autoExitCaptureDir, f"{test_name}.png")
             if capture_to_png(filepath, skip_blank=False, context=self):
                 log.info(f"Auto-exit capture saved: {filepath}")
         except Exception as e:
@@ -904,7 +828,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         else:
             if not isinstance(definition, contextdefinition.ContextDefinition):
                 definition = contextdefinition.ContextDefinition(**definition)
-            versionWasSet = _fieldIsSet(definition, 'version')
+            versionWasSet = field_is_set(definition, 'version')
             for key, value in named.items():
                 setattr(definition, key, value)
             if 'profile' in named and 'version' not in named and not versionWasSet:
@@ -917,12 +841,12 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
                 # which fails at the first fixed-function call it was asked for.
                 definition.version = contextdefinition.version_for_profile(
                     definition.profile)
-        if not passed and cls.profile and not _fieldIsSet(definition, 'profile'):
+        if not passed and cls.profile and not field_is_set(definition, 'profile'):
             definition.profile = cls.profile
-            if not _fieldIsSet(definition, 'version'):
+            if not field_is_set(definition, 'version'):
                 definition.version = contextdefinition.version_for_profile(cls.profile)
         callerNamedOne = 'windowsystem' in named or (
-            passed and _fieldIsSet(definition, 'windowsystem'))
+            passed and field_is_set(definition, 'windowsystem'))
         if cls.windowSystemName and not callerNamedOne:
             # Over the class's own declaration, but under what the caller
             # passed: a program that asked for PygameContext meant pygame,
@@ -934,9 +858,9 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             program=cls.__name__)
         if apis:
             renderapi_contexts.settle_declared(
-                definition, apis, named=_fieldIsSet(definition, 'api'), program=cls.__name__)
+                definition, apis, named=field_is_set(definition, 'api'), program=cls.__name__)
         renderapi_contexts.settle(
-            definition, profile_named=_fieldIsSet(definition, 'profile'))
+            definition, profile_named=field_is_set(definition, 'profile'))
         renderapi_contexts.report_renderer(cls.renderer, definition.renderer)
         return definition
 
@@ -1140,8 +1064,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         # A bounded run counts no frames while loads are arriving (loadsPending), so it draws on until it has
         # counted the frames it was asked for: a scene whose textures take longer than the loop's own frames would end
         # uncaptured.
-        return self.framesToConverge() > 0 or self.shapesPreparing() > 0 or (
-            self._autoExitFrames is not None and self._autoExitFrameCount < self._autoExitFrames)
+        return self.framesToConverge() > 0 or self.shapesPreparing() > 0 or self.captureRun.wants_frames()
 
     #: Frames a resolve over time still wants with the camera where it is; see :meth:`noteConvergence`.
     _framesToConverge = 0
@@ -1390,7 +1313,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         from OpenGLContext.physics.settings import definition_for
 
         definition = definition_for(self)
-        if ((self._captureClock is not None or self.telemetry is not None)
+        if ((self.captureRun.clock is not None or self.telemetry is not None)
                 and definition.mode != 'inline'):
             definition = definition.replaced(mode='inline')
         request = getattr(self, 'redrawRequest', None)
@@ -1398,7 +1321,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
                           mark=self.mark, recording=lambda: self.telemetry is not None,
                           audio=lambda: self.audio, mount=self._mountOverlay,
                           render_thread=self._renderThread, scene=self.getSceneGraph)
-        service.pin_inline(self._captureClock is not None or self.telemetry is not None)
+        service.pin_inline(self.captureRun.clock is not None or self.telemetry is not None)
         self.__dict__['_physicsSteps'] = FrameStep(longest=float(definition.maxCatchUp))
         queue = getattr(self, 'renderQueue', None)
         if queue is not None:
@@ -1724,7 +1647,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         """Hold an existing physics world inline while a capture or a session record runs."""
         service = self.__dict__.get('_physics')
         if service is not None:
-            service.pin_inline(self._captureClock is not None or self.telemetry is not None)
+            service.pin_inline(self.captureRun.clock is not None or self.telemetry is not None)
 
     def tracePhase(self, name: str) -> AbstractContextManager[None]:
         """Charge the wrapped block to a named phase of the loop iteration
@@ -2020,25 +1943,16 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         t = perf()
 
         # A capture's world moves on by one frame per call, before the cascade
-        # that reads the clock.  Unconditionally: a scene whose only change is
-        # the one a timer drives would otherwise return early below, leaving
-        # the clock where it was and the animation stopped.
+        # that reads the clock, and the calls are counted whether or not they
+        # draw: a scene whose only change is the one a timer drives would
+        # otherwise return early below, leaving the clock where it was.
         # A bounded run counts frames of the scene it is to capture, so the
-        # frames drawn while a load is still arriving are not among them: the
-        # clock stands still and the count does not move until it is mounted.
-        counting = not self.loadsPending()
-        if self._captureClock is not None and counting:
-            self._captureClock.advance()
-
-        # Check for auto-exit on each OnDraw call, even if we return early
-        # This ensures we count total calls rather than just rendered frames
-        if self._autoExitFrames is not None and counting:
-            self._autoExitFrameCount += 1
-            if self._autoExitFrameCount >= self._autoExitFrames:
-                log.info(f"Auto-exit: {self._autoExitFrameCount} OnDraw calls")
-                self._autoExitDraw()
-                self.OnQuit()
-                return 0
+        # frames drawn while a load is still arriving are not among them.
+        if self.captureRun.frame(self.loadsPending()):
+            log.info(f"Auto-exit: {self.captureRun.count} OnDraw calls")
+            self._autoExitDraw()
+            self.OnQuit()
+            return 0
 
         self.lockScenegraph()
         try:

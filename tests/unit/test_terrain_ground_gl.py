@@ -122,11 +122,13 @@ def test_a_tile_placed_by_its_transform_reads_the_ground_there(tmp_path):
     placed[:3, 3] = (25.0, 0.0, 0.0)          # column-vector: M . p
     uploader = GLTileUploader()
     uploader.ground = shading
-    uploader.upload(types.SimpleNamespace(content_transform=placed),
-                    (types.SimpleNamespace(group=group,
-                                           materials={GROUND_MATERIAL: material}), 0))
-    patch = group.children[0].geometry
+    drawable, _ = uploader.upload(types.SimpleNamespace(content_transform=placed),
+                                  (types.SimpleNamespace(group=group,
+                                                         materials={GROUND_MATERIAL: material}), 0))
+    # The ground is mounted on the tile's own copy of the parsed nodes.
+    patch = drawable.tile_root.children[0].geometry
     assert isinstance(patch, GroundPatch)
+    assert group.children[0].geometry is mesh
     try:
         red, green, _blue = _draw(patch, placed.T)
         assert green > 40 and green > 2 * red
