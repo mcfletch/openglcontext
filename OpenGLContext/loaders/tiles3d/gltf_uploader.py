@@ -36,7 +36,7 @@ from OpenGLContext.passes import priming
 from OpenGLContext.scenegraph import unattached
 from OpenGLContext.scenegraph.group import Group
 from OpenGLContext.scenegraph.transform import MatrixTransform
-from OpenGLContext.scenegraph.walk import reachable
+from OpenGLContext.scenegraph.walk import copy_above, reachable
 
 if TYPE_CHECKING:
     from OpenGLContext.loaders.gltf import GLTFScene
@@ -103,6 +103,40 @@ _SCENES: "weakref.WeakValueDictionary[tuple, GLTFScene]" = weakref.WeakValueDict
 _SIZES: "weakref.WeakKeyDictionary[GLTFScene, int]" = weakref.WeakKeyDictionary()     # the bytes each was read from
 _SCENE_LOCK = threading.Lock()
 _PARSING: "dict[tuple, threading.Lock]" = {}
+
+
+class _Holders:
+    """Which contexts have drawables made from a parsed scene
+
+    A scene is parsed once for the process, and its GL objects are made in the
+    cache of each context that draws it. They are deleted from a context's cache
+    when the last tile drawn from the scene in that context is released. A scene
+    is known by its group, with one entry for each drawable.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._contexts: "weakref.WeakKeyDictionary[Any, list[Any]]" = weakref.WeakKeyDictionary()
+
+    def hold(self, group: Any, context: Any) -> bool:
+        """Record a drawable of ``group`` in ``context``; whether it is the only one anywhere"""
+        with self._lock:
+            contexts = self._contexts.setdefault(group, [])
+            contexts.append(context)
+            return len(contexts) == 1
+
+    def let_go(self, group: Any, context: Any) -> bool:
+        """Drop one drawable of ``group`` in ``context``; whether it was the last there"""
+        with self._lock:
+            contexts = self._contexts.get(group, [])
+            for index, holder in enumerate(contexts):
+                if holder is context:
+                    del contexts[index]
+                    break
+            return not any(holder is context for holder in contexts)
+
+
+_HOLDERS = _Holders()
 
 
 def _content_key(uri: Any) -> tuple:
@@ -191,6 +225,27 @@ def _drawable_shapes(root: Any) -> Iterator[Any]:
     for node in reachable(root):
         if getattr(node, 'geometry', None) is not None:
             yield node
+
+
+def _draws_material(shape: Any, material: Any) -> bool:
+    """Whether a node has a mesh, drawn with ``material``"""
+    geometry = getattr(shape, 'geometry', None)
+    if geometry is None:
+        return False
+    return any(
+        getattr(getattr(node, 'appearance', None), 'material', None) is material
+        for node in (shape, geometry))
+
+
+def _dispose_ground(drawable: Any) -> None:
+    """Delete the GL objects of the ground meshes a drawable was given"""
+    from OpenGLContext.context import getCurrentContext
+    if getCurrentContext() is None:
+        return                              # reclaimed by the collector instead
+    from OpenGLContext.scenegraph.terrain.ground import GroundPatch
+    for shape in _drawable_shapes(drawable):
+        if isinstance(shape.geometry, GroundPatch):
+            shape.geometry.dispose()
 
 
 def _mark_static(scene: Any) -> None:
@@ -376,8 +431,6 @@ class GLTileUploader:
         self.own_materials = own_materials
         #: The thread the tiles' GL objects are made on, once attached (:meth:`prepare`).
         self.uploads = TileUploads()
-        #: How many drawables are made from each scene, by the scene: what decides when its GL objects are deleted.
-        self._uses: dict[int, int] = {}
 
     def upload(self, tile: "RuntimeTile",
                payload: "tuple[_Scene, int]") -> "tuple[Any, int]":
@@ -385,28 +438,36 @@ class GLTileUploader:
         # content_transform, not world_transform: it carries the rotation from the
         # content's own up axis into the tile's Z-up frame as well as the placement.
         m = tile.content_transform
-        key = id(scene)
-        uses = self._uses.get(key, 0)
-        self._uses[key] = uses + 1
-        drawable: Any
-        if uses == 0 and np.allclose(m, np.identity(4)):
-            drawable = scene.group
-        else:
-            # content_transform is column-vector (M·p); MatrixTransform is row-vector (p·M).  A scene a tile before this one
-            # holds is drawn through a transform of its own, since the same nodes cannot stand in two places bare.
-            drawable = MatrixTransform(localMatrix=m.T, children=[scene.group])
+        root = scene.group
         if self.ground is not None:
             from OpenGLContext.scenegraph.terrain.ground import (
                 GROUND_MATERIAL,
                 mount_ground,
             )
-            # The tile's own transform, not the wrapper's: which layer is on the
-            # ground here is read from world XZ. Row-vector, as the wrapper's.
-            mount_ground(drawable, self.ground,
-                         material=getattr(scene, 'materials', {}).get(GROUND_MATERIAL),
-                         model=m.T)
-        drawable.dispose = self._releaser(key, drawable)
+            material = getattr(scene, 'materials', {}).get(GROUND_MATERIAL)
+            if material is not None:
+                # The parsed nodes belong to every tile and world that names this
+                # file, so the ground is mounted on copies of the nodes above it.
+                root = copy_above(root, lambda node: _draws_material(node, material))
+                # The tile's own transform, not the wrapper's: which layer is on
+                # the ground here is read from world XZ. Row-vector, as the wrapper's.
+                mount_ground(root, self.ground, material=material, model=m.T)
+        from OpenGLContext.context import getCurrentContext
+        context = getCurrentContext()
+        groups = [part.group for part in getattr(scene, 'scenes', None) or [scene]]
+        alone = all([_HOLDERS.hold(group, context) for group in groups])   # a list, so that each is held
+        # content_transform is column-vector (M·p); MatrixTransform is row-vector (p·M).
+        # The nodes are drawn bare for one tile of the process at a time. Another tile
+        # or world holding them draws them through a transform of its own: what is set
+        # on a drawable is its uploader's, and the same nodes cannot stand in two places bare.
+        drawable: Any
+        if alone and np.allclose(m, np.identity(4)):
+            drawable = root
+        else:
+            drawable = MatrixTransform(localMatrix=m.T, children=[root])
+        drawable.dispose = self._releaser(groups, context, drawable)
         drawable.shared_scene = scene          # holds the scene, and so its entry in the parse table, while the tile is drawn
+        drawable.tile_root = root              # what this tile draws: the scene's group, or its copy with the ground mounted
         return drawable, nbytes
 
     def prepare(self, tile: "RuntimeTile", drawable: Any) -> "Optional[Future[Any]]":
@@ -425,8 +486,9 @@ class GLTileUploader:
         scene = getattr(drawable, 'shared_scene', None)
         if thread is None or scene is None:
             return None
+        root = getattr(drawable, 'tile_root', scene.group)
         job = PBRMesh.prepare_job(
-            [shape.geometry for shape in _drawable_shapes(scene.group) if isinstance(shape.geometry, PBRMesh)])
+            [shape.geometry for shape in _drawable_shapes(root) if isinstance(shape.geometry, PBRMesh)])
         try:
             future: "Future[Any]" = thread.submit(job)
         except UploadThreadClosed:
@@ -444,20 +506,23 @@ class GLTileUploader:
             self.uploads.detach()
             log.warning('Tiles will be uploaded on the render thread: the upload thread failed: %s', error)
 
-    def _releaser(self, key: int, drawable: Any) -> Callable[[], None]:
-        """A drawable's ``dispose``: the scene's GL objects are deleted when the last tile that holds the scene is released."""
+    def _releaser(self, groups: "list[Any]", context: Any, drawable: Any) -> Callable[[], None]:
+        """A drawable's ``dispose``
+
+        The ground meshes are the drawable's own and are deleted with it. A
+        parsed scene's GL objects are deleted when the last tile drawn from it
+        in ``context`` is released.
+        """
         released = {'done': False}
 
         def dispose() -> None:
             if released['done']:
                 return
             released['done'] = True
-            remaining = self._uses.get(key, 1) - 1
-            if remaining > 0:
-                self._uses[key] = remaining
-                return
-            self._uses.pop(key, None)
-            _make_dispose(drawable, self.own_materials)()
+            _dispose_ground(drawable)
+            for group in groups:
+                if _HOLDERS.let_go(group, context):
+                    _make_dispose(group, self.own_materials)()
 
         return dispose
 
