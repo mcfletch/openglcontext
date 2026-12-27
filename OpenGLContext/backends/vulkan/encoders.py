@@ -187,6 +187,15 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         self.bind()
         self.record.draw_indirect(buffer.handle, offset, 1, indexed)
 
+    def _listed(self, groups: Sequence[tuple[int, BindGroup, Sequence[int]]]) -> list[tuple[int, int, list[int]]]:
+        """``(index, descriptor set, dynamic offsets)`` of each of ``groups``, as the native loop takes them; the frame holds the groups."""
+        listed = []
+        for index, group, offsets in groups:
+            assert isinstance(group, _VulkanBindGroup)
+            listed.append((index, int(group.set), list(offsets)))
+            self.frame.hold_group(group)
+        return listed
+
     def draw_runs(self, shared: Sequence[tuple[int, BindGroup, Sequence[int]]],
                   runs: Sequence[tuple[RunPlan, int, Buffer, int, int]]) -> None:
         device = self.frame.device
@@ -215,11 +224,7 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
             made.append((*row, handles[6]) if joints else row)
             kept.update(held[1])
             kept[indirect] = None
-        common = []
-        for index, group, offsets in shared:
-            assert isinstance(group, _VulkanBindGroup)
-            common.append((index, int(group.set), list(offsets)))
-            self.frame.hold_group(group)
+        common = self._listed(shared)
         if device.audit is not None:
             device.audit.uses(self.commands, ints_of_native(made, common))
         NATIVE.record_runs(int(device.instance), int(device.handle), int(self.commands), common, made, device.most_draws)
@@ -244,14 +249,7 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
                 planned.add(plan)
                 kept.update(_run_resources(plan))
         kept[indirect] = None
-        common = []
-        for each in shared:
-            listed = []
-            for index, group, offsets in each:
-                assert isinstance(group, _VulkanBindGroup)
-                listed.append((index, int(group.set), list(offsets)))
-                frame.hold_group(group)
-            common.append(listed)
+        common = [self._listed(each) for each in shared]
         record(int(device.instance), int(device.handle), int(self.commands), common, np.asarray(numbers, dtype=np.uint32),
                np.ascontiguousarray(rows, dtype=np.int64), int(indirect.handle), device.most_draws)
         self.pipeline, self.groups, self.unbound = None, {}, set()
@@ -279,14 +277,7 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
             made.append((handles[0], handles[1], handles[2], draw.offsets, handles[3], handles[4], draw.index_count, draw.instances,
                          draw.first_index, draw.base_vertex, draw.first_instance, draw.shared))
             kept.update(held[1])
-        common = []
-        for each in shared:
-            listed = []
-            for index, group, offsets in each:
-                assert isinstance(group, _VulkanBindGroup)
-                listed.append((index, int(group.set), list(offsets)))
-                self.frame.hold_group(group)
-            common.append(listed)
+        common = [self._listed(each) for each in shared]
         if self.frame.device.audit is not None:
             self.frame.device.audit.uses(self.commands, ints_of_native(made, common))
         record(int(self.frame.device.instance), int(self.frame.device.handle), int(self.commands), common, made)
@@ -324,14 +315,7 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
             if plan not in planned:
                 planned.add(plan)
                 kept.update(_resources_of(plan))
-        common = []
-        for each in shared:
-            listed = []
-            for index, group, offsets in each:
-                assert isinstance(group, _VulkanBindGroup)
-                listed.append((index, int(group.set), list(offsets)))
-                frame.hold_group(group)
-            common.append(listed)
+        common = [self._listed(each) for each in shared]
         record(int(frame.device.instance), int(frame.device.handle), int(self.commands), common, np.asarray(numbers, dtype=np.uint32),
                np.ascontiguousarray(rows, dtype=np.int64))
         self.pipeline, self.groups, self.unbound = None, {}, set()
@@ -348,18 +332,11 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         if meshes.kept_in is None or meshes.kept_in() is not self.frame:
             kept.update(alive)
             meshes.kept_in = weakref.ref(self.frame)
-        common = []
-        for each in shared:
-            listed = []
-            for index, group, offsets in each:
-                assert isinstance(group, _VulkanBindGroup)
-                listed.append((index, int(group.set), list(offsets)))
-                self.frame.hold_group(group)
-                if self.frame.device.audit is not None:
-                    self.frame.device.audit.uses_resources(self.commands, [group])
-            common.append(listed)
-        if self.frame.device.audit is not None:
-            self.frame.device.audit.uses_resources(self.commands, alive)
+        common = [self._listed(each) for each in shared]
+        audit = self.frame.device.audit
+        if audit is not None:
+            audit.uses_resources(self.commands, [group for each in shared for _index, group, _offsets in each])
+            audit.uses_resources(self.commands, alive)
         record(int(self.frame.device.instance), int(self.frame.device.handle), int(self.commands), common, plan, lists, args,
                np.ascontiguousarray(members, dtype=np.uint32), first_offset, stride)
         self.pipeline, self.groups, self.unbound = None, {}, set()
