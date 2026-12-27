@@ -1727,7 +1727,9 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         the last few seconds is exactly what a session that ended badly is
         worth reading for.
         """
-        self.sessionHooks.close_journals(reason)
+        if self.stallJournal is not None:
+            self.stallJournal.close()
+        self.stopTelemetry(reason)
 
     def loopIteration(self) -> bool:
         """One pass of the main loop; False once the loop is over

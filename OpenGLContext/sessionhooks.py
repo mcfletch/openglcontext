@@ -25,8 +25,8 @@ class SessionHooks:
     """The session record and per-frame hooks of one context.
 
     ``context`` is what the telemetry records and replays into, and where the
-    ``renderQueue``, ``loopTrace`` and ``stallJournal`` are read from; a context
-    without one of them does that much less. ``changed()`` is called after a
+    ``renderQueue`` and ``loopTrace`` are read from; a context without one of
+    them does that much less. ``changed()`` is called after a
     session has been started or stopped here.
     """
 
@@ -92,10 +92,3 @@ class SessionHooks:
         """A block charged to the loop trace's phase ``name``, or to nothing where there is no trace."""
         trace = getattr(self.context, 'loopTrace', None)
         return nullcontext() if trace is None else trace.phase(name)
-
-    def close_journals(self, reason: str) -> None:
-        """Finish the stall journal and any session record, for ``reason``."""
-        journal = getattr(self.context, 'stallJournal', None)
-        if journal is not None:
-            journal.close()
-        self.stop(reason)

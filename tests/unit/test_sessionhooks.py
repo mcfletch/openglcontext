@@ -3,6 +3,7 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 
 from OpenGLContext import telemetry
+from OpenGLContext.context import Context
 from OpenGLContext.sessionhooks import SessionHooks
 
 
@@ -102,9 +103,13 @@ def test_a_phase_is_charged_to_the_trace_where_there_is_one():
         pass
 
 
-def test_closing_the_journals_finishes_the_stall_journal_and_the_session():
+def test_closing_the_journals_finishes_the_stall_journal_and_asks_the_context_to_stop():
+    """An application that overrides stopTelemetry is told the session ended."""
     closed = []
-    hooks, _ = _hooks(stallJournal=SimpleNamespace(close=lambda: closed.append('stall')))
-    hooks.session = session = _Session()
-    hooks.close_journals('interrupted')
-    assert closed == ['stall'] and session.calls == [('close', 'interrupted')]
+    context = SimpleNamespace(
+        stallJournal=SimpleNamespace(close=lambda: closed.append('stall')), stopTelemetry=closed.append)
+    Context.closeJournals(context, 'interrupted')
+    assert closed == ['stall', 'interrupted']
+    context.stallJournal = None
+    Context.closeJournals(context, 'quit')
+    assert closed == ['stall', 'interrupted', 'quit']
