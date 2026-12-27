@@ -64,10 +64,11 @@ uniform sampler2DArray       shadowArrayRaw;   // same texture, raw depth for PC
 // against the default 1024^2 spot/CSM maps so a normal_offset-biased contact
 // shadow hardens at the contact and softens with blocker distance at a plausible
 // rate; if you change the shadow-map resolution or the light's frustum, these are
-// what re-scale. The artist-facing lever is `shadowLightSize` (bigger light ->
-// wider penumbra), one uniform for every light; a penumbra per light would be
-// shadowLightSize as a per-slot array, here and in the Python, rather than
-// these calibrations made per light.
+// what re-scale. `shadowLightSize` is the light's size relative to these: a bigger
+// value gives a wider penumbra. It is one uniform for every light, set from
+// ShadowMixin._lightSize() in passes/shadowmixin.py, which returns 0.02. A
+// penumbra for each light would take it as a per-slot array, here and in the
+// Python.
 const float PCSS_SEARCH_SCALE   = 300.0;   // blocker-search radius per unit light size (texels)
 const float PCSS_PENUMBRA_SCALE = 3000.0;  // penumbra depth -> PCF filter radius (texels)
 

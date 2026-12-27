@@ -450,6 +450,7 @@ Documentation
    extensions/OGLC_materials_lightmap
    typing
    numeric_arrays
+   modules
    api/index
 
 Source and support

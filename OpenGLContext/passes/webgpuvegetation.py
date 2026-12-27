@@ -11,6 +11,8 @@ shadow map), and every draw has a visible buffer and a command of its own, so on
 cross-fades between levels of detail counted from the lower left of the target as ``gl_FragCoord`` is.  Only the near meshes
 cast shadows, as they do on GL: the same vertices placed by the light and the cutout of the atlas.  The meshes and the clumps write the
 G-buffer the screen-space passes read (the ``*_fragment_gbuffer`` entries); the cards do not.
+
+See ``docs/vegetation.rst#vegetation-rays``.
 """
 from __future__ import annotations
 

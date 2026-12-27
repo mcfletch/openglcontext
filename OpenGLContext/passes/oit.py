@@ -20,6 +20,8 @@ The targets take the view's own depth copy as their depth buffer
 (:meth:`OpenGLContext.passes.volumepass.VolumePassMixin.opaqueDepth`), so the
 opaque scene hides what is behind it. The shaders' side is
 ``shaders/_oit_inc.glsl``; :class:`OITTargets` holds the GL side.
+
+See ``docs/x3d.rst#x3d-browser-options``.
 """
 from __future__ import annotations
 

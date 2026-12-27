@@ -59,6 +59,8 @@ Helpers
 :func:`scroll` return an :class:`AnimationChannel` each. A channel that moves a
 node starts from the node's own translation and rotation, so the node is placed
 as it is written and the motion is about that placement.
+
+See ``docs/baking.rst#writing-animation``.
 """
 from __future__ import annotations
 

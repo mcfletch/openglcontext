@@ -1,4 +1,4 @@
-"""Box node for use in geometry attribute of Shapes"""
+"""Coordinate node: the points a geometry node draws."""
 from typing import Any
 
 from vrml import cache

@@ -843,16 +843,16 @@ Demo: a canal at dusk
 .. figure:: images/demos/water_demo_canal.jpg
    :alt: A canal at dusk between cobbled quays, with a stone arch bridge strung with coloured bulbs, brick houses with lit windows, a lamp on the quay and a moored boat, all reflected in rippled water
 
-   ``oglc-water-demo``: the canal at dusk, drawn at 1280 by 720 on a software Vulkan device with the traced options on.
+   ``oglc-water-demo`` (from ``openglcontext-raytrace-demo``): the canal at dusk, drawn at 1280 by 720 on a software Vulkan device with the traced options on.
 
 .. figure:: images/demos/water_demo_boat.jpg
    :alt: A moored boat with a teal hull and a lit cabin beside a bridge, a white foam line where the hull meets the water
 
    The moored boat: foam at the waterline, the lit windows and the bridge's arch in the water.
 
-``oglc-water-demo`` opens a stone-walled canal at dusk on ``api='vulkan'``: cobbled quays over walls of dressed stone, brick houses
+``oglc-water-demo``, a command of ``openglcontext-raytrace-demo``, opens a stone-walled canal at dusk on ``api='vulkan'``: cobbled quays over walls of dressed stone, brick houses
 with lit windows, a stone arch bridge strung with coloured bulbs, lamps along the quays and a moored boat with a varnished hull, a cabin and
-a lantern. The scenery is :mod:`OpenGLContext.bin.harbour`, built from :mod:`~OpenGLContext.scenegraph.surfaces` with the boat's hull
+a lantern. The scenery is ``openglcontext_raytrace_demo.harbour``, built from :mod:`~OpenGLContext.scenegraph.surfaces` with the boat's hull
 lofted as a ``Geometry``; the sheet is a ``water_surface`` of a ``BREEZE`` style that the boat floats on, bobbing and rolling with the
 wave field (``wave_height`` and ``wave_normal``). The lights are the moon, four lamps, two coloured lights on the bridge and the
 boat's lantern: the eight a frame carries.

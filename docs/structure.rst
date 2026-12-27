@@ -11,6 +11,9 @@ of it. Parts that are useful outside OpenGLContext, such as ``omi_audio``,
 ``pyjoltphysics``, ``opengl_extrusions`` and ``pyopengl-video``, are separate
 packages.
 
+:doc:`modules` lists each module of the engine with the first sentence of its
+docstring.
+
 .. mermaid::
 
    block-beta

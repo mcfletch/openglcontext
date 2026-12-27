@@ -13,6 +13,8 @@ The file is JSON::
 second, and the camera faces along the route.
 
 Nothing here touches GL or the scenegraph.
+
+See ``docs/viewer.rst#viewer-walk-route``.
 """
 from __future__ import annotations
 

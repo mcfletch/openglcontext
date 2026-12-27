@@ -27,6 +27,8 @@ ragdoll up.
 
 Both are stepped through each context that draws them, and let go of their
 bodies when no context does.
+
+See ``docs/x3d.rst#x3d-cloth-ragdoll``.
 """
 from __future__ import annotations
 

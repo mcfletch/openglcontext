@@ -5,6 +5,8 @@ into two float targets, depth-tested against the frame's opaque depth: the first
 colour times its opacity ``a`` and its weight ``w`` and keeps the product of ``1 - a`` in its alpha, the
 second adds ``a * w``.  The composite lays ``(1 - product) * sum(c a w) / sum(a w)`` over the frame.  The
 weight is ``fragment_weighted`` of ``shaders/slang/pbr_lit.slang`` and the composite ``shaders/slang/oit.slang``.
+
+See ``docs/renderapi.rst#webgpu-oit``.
 """
 from __future__ import annotations
 

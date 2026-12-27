@@ -99,7 +99,7 @@ def fixed_function_calls(tree: ast.AST) -> list[str]:
 #: The backend packages that belong to one API.  Code outside ``backends/`` reaches them through
 #: ``OpenGLContext.render.backend.current`` and the ``render/`` protocols; ``common`` and ``windowing``
 #: hold nothing of one API's and are open to every module.
-API_BACKENDS = ('gl', 'gles', 'webgpu')
+API_BACKENDS = ('gl', 'gles', 'vulkan', 'webgpu')
 
 #: The WebGPU pass modules.  Each builds its pipelines with ``backends.webgpu.pipelines`` (and the larger
 #: ones begin their passes through ``backends.webgpu.targets``), which have no GL
@@ -113,6 +113,11 @@ BACKEND_IMPORTERS: dict[str, str] = {
     'passes/webgpu%s.py' % name: WEBGPU_PASSES for name in (
         'generated', 'glass', 'grid', 'ibl', 'mirrors', 'oit', 'overlay', 'particles', 'pass', 'probecapture',
         'reflections', 'rain', 'screenpass', 'splats', 'temporal', 'terrain', 'text', 'vegetation', 'volume', 'water')
+} | {
+    'windowsystem/vulkan%s.py' % name: 'a Vulkan window system: it makes the VulkanDevice and its surface'
+    for name in ('', 'pygame', 'tk', 'window', 'wx')
+} | {
+    'testing/glcontext.py': 'the test harness asks whether this machine has a Vulkan device and a CPU rasteriser',
 }
 
 

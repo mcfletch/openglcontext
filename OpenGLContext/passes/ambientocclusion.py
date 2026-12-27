@@ -12,6 +12,8 @@
 
 Direct light is not occluded. A pixel no PBR draw wrote (surface class 0) is left as it was. The pass
 needs the projection the frame was drawn with, which is the jittered one for a frame resolved over time.
+
+See ``docs/lighting-pipeline.rst#ambient-occlusion``.
 """
 from __future__ import annotations
 

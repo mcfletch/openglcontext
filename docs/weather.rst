@@ -13,7 +13,7 @@ of a Vulkan context show the same wet surfaces as the frame does.
 .. figure:: images/weather-storm.jpg
    :alt: A street at dusk in a storm: a wet road reflecting a red neon strip, lamps and lit towers, with rain falling past the lamps
 
-   ``oglc-weather-demo`` in its storm state: the road under water, rain lit by the lamps, and the neon, the lit windows
+   ``oglc-weather-demo`` (from ``openglcontext-raytrace-demo``) in its storm state: the road under water, rain lit by the lamps, and the neon, the lit windows
    and the car's tail lamps in the road.
 
 .. _weather-node:
@@ -252,7 +252,7 @@ rain 1 (65,536 streaks) is 0.06 and 0.05 ms over it. The runs differ from one an
 Demo
 ----
 
-``oglc-weather-demo`` is a street and a petrol forecourt at dusk: brick shopfronts with lit windows and a magenta neon sign on the left,
+``oglc-weather-demo``, a command of ``openglcontext-raytrace-demo``, is a street and a petrol forecourt at dusk: brick shopfronts with lit windows and a magenta neon sign on the left,
 a forecourt under a steel canopy with a red neon strip and a lit price totem on the right, two sodium lamps, a parked car and a
 skyline at the end of the road. Its materials are procedural asphalt, concrete, brick, sandstone, tile, wood and brushed metal
 (:doc:`surfaces`), and neon and windows are emissive materials that are not ``wettable``. Walk with the arrow keys; ``1`` to ``4`` set the weather: dry, wet,

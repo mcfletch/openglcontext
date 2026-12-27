@@ -12,13 +12,17 @@ definition it opens the window with::
         title='My program', **definition_fields(options.api)))
 
 ``--api gl`` is desktop OpenGL, ``--api gles`` is OpenGL ES 3 and ``--api webgpu``
-is WebGPU through wgpu (``pip install OpenGLContext[webgpu]``). Without the option
+is WebGPU through wgpu (``pip install OpenGLContext[webgpu]``). ``--api vulkan``
+is Vulkan 1.3. Without the option
 the API is ``OPENGLCONTEXT_API``, and where that is unset the platform's default
 (:func:`~OpenGLContext.render.api.platform_default`).
+
+See ``docs/viewer.rst``.
 """
 from __future__ import annotations
 
 import argparse
+from collections.abc import Sequence
 from typing import Any, Optional
 
 from OpenGLContext import renderoptions
@@ -27,15 +31,15 @@ from OpenGLContext.render import api as render_api
 __all__ = ['add_api_argument', 'apply_api', 'definition_fields']
 
 
-def add_api_argument(parser: argparse.ArgumentParser) -> None:
-    """Add ``--api`` to ``parser``.
+def add_api_argument(parser: argparse.ArgumentParser, choices: Optional[Sequence[str]] = None) -> None:
+    """Add ``--api`` to ``parser``, taking ``choices`` where a program draws with only some APIs.
 
     The value lands in ``api`` as one of :func:`~OpenGLContext.render.api.names`, the
     registered APIs, which include any a distribution registers.
     Where the option is not given, ``api`` is the parser's own default for an
     option nobody passed (``None``, unless the parser sets ``argument_default``).
     """
-    choices = render_api.names()
+    choices = tuple(choices or render_api.names())
     parser.add_argument(
         '--api', choices=choices, metavar='{%s}' % ','.join(choices),
         help='the graphics API to draw with: gl (desktop OpenGL), gles (OpenGL ES 3), '

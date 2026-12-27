@@ -141,8 +141,9 @@ class TestTheLayering:
         assert [name for name in listed if name not in found] == [], (
             'these modules no longer import a backend package; take them off BACKEND_IMPORTERS')
 
-    def test_every_listed_importer_is_a_webgpu_pass_with_a_reason(self, surface):
-        assert all(name.startswith('passes/webgpu') and surface.BACKEND_IMPORTERS[name]
+    def test_every_listed_importer_has_a_reason(self, surface):
+        assert all(surface.BACKEND_IMPORTERS[name] for name in surface.BACKEND_IMPORTERS)
+        assert all(name.startswith(('passes/webgpu', 'windowsystem/vulkan', 'testing/'))
                    for name in surface.BACKEND_IMPORTERS)
 
     @pytest.mark.parametrize('source', [
@@ -151,6 +152,7 @@ class TestTheLayering:
         'import OpenGLContext.backends.webgpu.pipelines\n',
         'from OpenGLContext.backends import gles\n',
         'def f():\n    from OpenGLContext.backends.webgpu import targets\n',
+        'from OpenGLContext.backends.vulkan import device\n',
     ])
     def test_a_module_off_the_list_that_imports_an_api_backend_is_refused(self, surface, tmp_path, source):
         write(tmp_path, 'scenegraph/x.py', source)

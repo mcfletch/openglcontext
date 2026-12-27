@@ -27,6 +27,8 @@ The node's fields are those of the blaxxun NURBS proposal, recorded in
 engine's own component, `OpenGLContext` (`vrml.x3d.components`), so an X3D
 document of any encoding names it and a scene holding one is written with
 ``COMPONENT OpenGLContext:1``. A VRML97 world names it as the proposal's node.
+
+See ``docs/nurbs.rst``.
 """
 from __future__ import annotations
 

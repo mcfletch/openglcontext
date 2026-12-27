@@ -11,6 +11,8 @@ A program holds its own uniform state, and a pass remembers what it has set for 
 draws that follow (the zones and light mask, the reflection and the probe a mirror reads, the local fog, the clip
 planes). The memos belong to the program the draw is made with, so a switch keeps the
 memos of the program it leaves and takes up those of the one it enters.
+
+See ``docs/ubershader.rst``.
 """
 from __future__ import annotations
 

@@ -11,6 +11,8 @@ paths, from 1, and 0 is nothing.  The shader's side is ``fragment_pick`` of ``sh
 The texel under each pointer event is copied into a staging buffer by the frame that drew the targets
 (:meth:`Targets.copy_out`) and read on a frame that follows, once the GPU has finished: a frame with a
 pick does not wait for it.
+
+See ``docs/renderapi.rst#webgpu-picking``.
 """
 from __future__ import annotations
 

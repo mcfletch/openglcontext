@@ -762,7 +762,7 @@ It fails at moving edges, where the reused half belongs to another position. The
 Try it
 ------
 
-- ``oglc-forecourt --no-rays --render-scale 0.5 --taa taau`` draws the forecourt at half size and upscales it. The ``t`` key steps ``temporalAA`` through ``taa``, ``taau`` and ``off``. Hold the camera still after each step and
+- ``oglc-forecourt --no-rays --render-scale 0.5 --taa taau`` (from ``openglcontext-raytrace-demo``) draws the forecourt at half size and upscales it. The ``t`` key steps ``temporalAA`` through ``taa``, ``taau`` and ``off``. Hold the camera still after each step and
   watch the noise of the sampled shadows and the staircase of the edges settle over about 32 frames.
 - ``OPENGLCONTEXT_TAA=taau OPENGLCONTEXT_RENDER_SCALE=0.5`` sets the same on any program. Add ``OPENGLCONTEXT_DYNAMIC_RESOLUTION=1`` and watch ``Context.framesToConverge()`` reset as the scale moves.
 - ``OPENGLCONTEXT_TEXTURE_LOD_BIAS=-1`` at ``renderScale`` 0.5 reads textures a level finer than the bias of -1 already gives. At 1.0 it reads them a level finer than the frame's pixels call for.

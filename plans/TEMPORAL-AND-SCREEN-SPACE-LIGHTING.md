@@ -1,6 +1,10 @@
 # Temporal rendering and screen-space lighting
 
-**Status:** 📋 Planned (2026-11-27). The five design decisions were made the same day. Nothing is built.
+**Status:** 🟡 Landed, with open items. Phases 1 to 11 are in `develop`, on GL and
+WebGPU, off by default ("Status by phase"). Open: parts of phase 0 (the three
+starting facts, the cost of a fragment-stage prepass), the 4 by 4 reference exit
+of phase 4, and the lists under "Progress". The sections from "Why this belongs
+in the engine" on are the design as decided on 2026-11-27.
 
 The engine draws every frame from nothing: no history, no per-pixel normals, no motion, no
 ambient occlusion, no screen-space reflections. This plan adds a thin G-buffer, temporal

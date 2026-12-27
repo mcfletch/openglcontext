@@ -13,6 +13,8 @@
    colour times the surface's diffuse colour, and leaves the rest for ambient occlusion to scale.
 
 A frame with no frame before it gathers nothing. A pixel no PBR draw wrote (surface class 0) is left as it was.
+
+See ``docs/lighting-pipeline.rst#screen-space-gi``.
 """
 from __future__ import annotations
 

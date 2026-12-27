@@ -531,7 +531,7 @@ harness = "auto-exit"
 frames = 40
 timeout = 300
 env = { OPENGLCONTEXT_API = "vulkan", OPENGLCONTEXT_RAY_SHADOWS = "1" }
-argv = ["-m", "OpenGLContext.bin.fog_demo"]
+argv = ["-m", "openglcontext_raytrace_demo.fog_demo"]
 
 [[image]]
 id = "demos/water_demo"

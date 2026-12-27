@@ -873,7 +873,7 @@ Try it
 #. ``python docs/guide/examples/lighting_filter.py``. Edit ``STEPS`` in the file to ``(1,)`` and compare the penumbra's error, then to ``(1, 2, 4, 8, 16)``. Set ``edge_stopping=False`` in ``filtered`` to see the edge go.
 #. ``python docs/guide/examples/lighting_selection.py``. Set ``SELECT_PICKS = 1`` and ``SELECT_TOP = 0`` and watch the spread of the equal-chance estimate against the weighted one.
 #. ``python docs/guide/examples/lighting_shadow_mask.py --size 128 --lamps 24``. Add ``--hardware`` on a GPU with ray queries.
-#. ``oglc-forecourt``: ``s`` switches ``rayTracedShadows``, ``e`` the emissive lights, ``b`` the 120 bulbs and ``t`` the temporal anti-aliasing that averages the sampled shadows' noise. Watch the neon strip's shadow soften when ``e`` and ``s`` are both on.
+#. ``oglc-forecourt`` (from ``openglcontext-raytrace-demo``): ``s`` switches ``rayTracedShadows``, ``e`` the emissive lights, ``b`` the 120 bulbs and ``t`` the temporal anti-aliasing that averages the sampled shadows' noise. Watch the neon strip's shadow soften when ``e`` and ``s`` are both on.
 #. ``OPENGLCONTEXT_SAMPLE_LIGHTS_FROM=0 oglc-showcase`` shades every light, and ``OPENGLCONTEXT_SAMPLE_LIGHTS_FROM=24`` selects. Compare the frame and the lit pass's time with ``scripts/gpu_pass_profile.py``.
 #. ``OPENGLCONTEXT_SHADOWS_SOFT=1`` and ``OPENGLCONTEXT_SHADOW_CASCADES=1``, ``2`` and ``4`` change the maps. Look at the seam where the cascade changes on a long shadow.
 

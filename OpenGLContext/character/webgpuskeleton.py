@@ -493,7 +493,7 @@ class WebGPUSkeleton(SkeletonCompute):
             self._records = self.device.create_buffer(BufferUsage.UNIFORM, size=self._stride * 3)
             self._tables['hierarchy'].write(np.ascontiguousarray(parents, dtype=np.int32))
         except Exception as err:
-            log.warning('WebGPU skeleton unavailable (%s); staying on the CPU', err)
+            log.warning('%s skeleton unavailable (%s); staying on the CPU', self.device.api, err)
             self.release()
             return False
         return True

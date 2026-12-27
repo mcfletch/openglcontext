@@ -8,6 +8,8 @@ one ray a pixel at half resolution against the frame's
 a :class:`~OpenGLContext.passes.webgpurayfilter.RayFilter` filters them and accumulates them over frames,
 for the correction to read.  With a ``share`` of 2 half the pixels trace a frame, in a checkerboard that swaps each frame, and the
 filter fills the others from the pixels about them and the frames before.  It names no graphics API.
+
+See ``docs/vulkan.rst#vulkan-ray-occlusion``.
 """
 from __future__ import annotations
 

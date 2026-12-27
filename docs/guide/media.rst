@@ -391,7 +391,7 @@ The inject pass runs one thread for each cell and the apply pass one thread for 
    * - Scene
      - Setting
      - ms for the fog passes
-   * - Hall of ``oglc-fog-demo``, 1920 by 1080 upscaled to 3840 by 2160, 901,120 cells
+   * - Hall of ``oglc-fog-demo`` (from ``openglcontext-raytrace-demo``), 1920 by 1080 upscaled to 3840 by 2160, 901,120 cells
      - Shadow maps
      - 0.52
    * - The same
@@ -560,7 +560,7 @@ layer node (``RainDrawer``), drawn in the colour pass, and the fog then hazes it
 Cost, measurements and limits
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-On a Radeon 8060S through Mesa, at 3840 by 2160 drawn from 1080p with traced shadows, reflections and occlusion, bloom and ambient occlusion, walking the street of ``oglc-weather-demo`` (``docs/weather.rst``,
+On a Radeon 8060S through Mesa, at 3840 by 2160 drawn from 1080p with traced shadows, reflections and occlusion, bloom and ambient occlusion, walking the street of ``oglc-weather-demo`` (from ``openglcontext-raytrace-demo``) (``docs/weather.rst``,
 median of three runs, the rows of ``RT-REALTIME-PARITY.md`` dated 2026-12-06): the option off 7.0 ms, on and dry 7.0, wet 7.7, rain 7.9 and a storm 7.6. The option adds no time while the scene is dry. Wetness and puddles add about 0.7 ms. The rain adds under the 0.3 ms by which the runs differ. Timed alone (3840 by 2160 from 1080p, 696 frames, card timestamps, a scene of eight lamps and seven pillars), 65,536 streaks cost 0.05 and 0.06 ms
 over no rain in two runs. The vertex stage places each streak, and each of its four vertices walks at most 16 lights.
 
@@ -732,7 +732,7 @@ Styles add the water's body (``bodyVisibility``, ``bodyColor``, ``bodyAbsorption
 Cost, measurements and limits
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-On a Radeon 8060S through Mesa at 3840 by 2160 drawn from 1080p (``docs/water.rst``), the canal of ``oglc-water-demo`` takes a median 10.9 ms a frame with no water, 12.1 to 12.7 ms with the water traced, and 17.9 to 19.1 ms with it blended and planar-mirrored (two runs of 300 frames each). A
+On a Radeon 8060S through Mesa at 3840 by 2160 drawn from 1080p (``docs/water.rst``), the canal of ``oglc-water-demo`` (from ``openglcontext-raytrace-demo``) takes a median 10.9 ms a frame with no water, 12.1 to 12.7 ms with the water traced, and 17.9 to 19.1 ms with it blended and planar-mirrored (two runs of 300 frames each). A
 9 by 9 field of 28 m sheets seen to the horizon at 3840 by 2160 with no upscaling takes 3.8 ms of the water pass in the ``LAKE`` style and 4.6 ms in ``CHOPPY``, with caustics at 0.5. The pass walks the lights of each tile, so a scene of hundreds of lights costs a sheet the lights that reach its tiles.
 
 Limits: a camera under the surface sees no sheet. A frame of several views or an X3D layer stack draws its water blended. The picture under the water is read from the screen, so a bed behind something in front of the sheet reads the picture at the pixel's own place. Skinned meshes, water and other
@@ -1015,7 +1015,7 @@ Try it
 #. ``python docs/guide/examples/media_froxels.py``. Change ``SLICES`` and the arguments of ``thinning_errors`` to see where the rectangle sum stops being a bad approximation. Change ``HISTORY_WEIGHT`` to 0.5 and watch the cell's error rise, then to 0.02 to see the lag.
 #. ``python docs/guide/examples/media_oit.py``. Change ``WEIGHT_CAP`` to 100 and read the table, then add a layer of opacity 0.02 to ``three_layers`` and watch the depth start to matter.
 #. ``python docs/guide/examples/media_fog.py --size 128 --extinction 0.1``. Add ``--gpu`` on a graphics card. Read the closed form against the target as the extinction rises and the first cell's depth starts to show.
-#. ``oglc-fog-demo``: ``f`` switches the fog, ``[`` and ``]`` halve and double its density, ``a`` steps the anisotropy, ``s`` the sun and ``l`` the lamps. ``--ray-shadows`` traces the shafts' visibility and ``--taa taau --render-scale 0.5`` draws at half size.
+#. ``oglc-fog-demo`` (from ``openglcontext-raytrace-demo``): ``f`` switches the fog, ``[`` and ``]`` halve and double its density, ``a`` steps the anisotropy, ``s`` the sun and ``l`` the lamps. ``--ray-shadows`` traces the shafts' visibility and ``--taa taau --render-scale 0.5`` draws at half size.
 #. ``oglc-weather-demo --weather storm``: ``1`` to ``4`` set dry, wet, rain and a storm. Walk the street and watch the puddles keep their place as the camera moves.
 #. ``oglc-water-demo``: ``w`` switches the water between traced and blended and planar-mirrored, ``c`` between a calm canal and a choppy one. Compare the bed through the water.
 #. Open ``fog.corrected``, ``oit.accumulated`` and ``oit.weights`` with ``webgpudebug.picture(context, name)`` after a few frames, and list the frame's passes with ``PassLog.attach(context.windowsystem.device)``. The debug targets are in :ref:`frame-debug-targets`.

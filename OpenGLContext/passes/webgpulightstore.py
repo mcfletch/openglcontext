@@ -3,6 +3,8 @@
 The lit surface (``shaders/slang/_lit_frame.slang``) reads both as storage buffers, at the places each view's ``Frame`` block names
 (:func:`~OpenGLContext.passes.webgpuscene.with_light_info`).  :class:`LightStore` grows them with the lights of the frame; how many
 lights a frame may have is the device's storage buffer range divided by the size of a record.
+
+See ``docs/vulkan.rst#vulkan-lights``.
 """
 from __future__ import annotations
 

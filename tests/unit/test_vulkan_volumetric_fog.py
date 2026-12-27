@@ -217,20 +217,33 @@ def test_a_light_shows_in_the_air_it_reaches_and_not_in_the_air_it_does_not(trac
     assert right > 4.0 * left + 0.01, (left, right)
 
 
+def dusk_hall():
+    """The hall of ``bin.mirrorhall`` in a haze, under a low sun through its windows and no other light."""
+    from OpenGLContext.bin.mirrorhall import Hall  # noqa: PLC0415 kept with its use
+    from OpenGLContext.scenegraph import basenodes, surfaces  # noqa: PLC0415 kept with its use
+    hall = Hall()
+    unwanted = (basenodes.DirectionalLight, basenodes.PointLight, basenodes.Viewpoint, basenodes.Background)
+    return [
+        basenodes.Viewpoint(position=(-7.2, 1.4, 3.5), orientation=(0.0, 1.0, 0.0, -1.745)),
+        DirectionalLight(direction=(-0.88, -0.40, -0.25), color=(1.0, 0.66, 0.38), intensity=30.0),
+        Fog(color=(1.0, 0.86, 0.70), extinction=0.045, anisotropy=0.45, ambientIntensity=0.04),
+        basenodes.Background(skyColor=[(0.10, 0.12, 0.24), (0.55, 0.36, 0.30), (0.95, 0.62, 0.36)], skyAngle=[1.2, 1.5],
+                             groundColor=[(0.10, 0.09, 0.08), (0.20, 0.15, 0.11)], groundAngle=[1.35]),
+        *(node for node in hall.room() if not isinstance(node, unwanted)),
+        *hall.floor(surfaces.pbr_material(hall.finish.floor, roughness=0.14), surfaces.pbr_material(hall.finish.border, roughness=0.18)),
+    ]
+
+
 @pytest.mark.parametrize('slices', ['as-timed', 'one-a-frame'])
 def test_the_light_of_frames_drawn_before_the_ray_scene_is_built_is_not_kept(slices, monkeypatch):
     """The hall's meshes take frames to build into the ray scene, and the air they shade is lit meanwhile as if they were not there."""
-    from OpenGLContext.bin.fog_demo import FogHall  # noqa: PLC0415 kept with its use
     from OpenGLContext.passes import webgpupass, webgpurays
     if slices == 'one-a-frame':
         # Slices of no time make one shape and one structure a frame, as a loaded machine does.
         for module, name in ((webgpupass, 'LOADING_SECONDS'), (webgpupass, 'STATIC_SECONDS'), (webgpupass, 'STATIC_FREE_SECONDS'),
                              (webgpurays, 'LOADING_BUILD_SECONDS'), (webgpurays, 'BUILD_SECONDS')):
             monkeypatch.setattr(module, name, 0.0)
-    hall = FogHall()
-    for lamp in hall.lamps:
-        lamp.intensity = 0.0
-    with opened(hall.children, rayTracedShadows=True, volumetricFogGrid=[40, 22, 32]) as context:
+    with opened(dusk_hall(), rayTracedShadows=True, volumetricFogGrid=[40, 22, 32]) as context:
         pictures, built = [], None
         # The structures are built in slices of wall-clock time, so the frame that finishes them depends on the machine's load.
         while built is None or len(pictures) < built + 30:

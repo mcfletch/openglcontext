@@ -13,6 +13,8 @@ The pass holds one :class:`TemporalDriver`. A frame goes through it in four step
 A frame is resolved only when the window is one view. A window of several views, or of layers, is
 drawn as it would be without the option: each part has a rectangle of its own and a camera of its own,
 which a history of the whole window does not describe.
+
+See ``docs/lighting-pipeline.rst``.
 """
 from __future__ import annotations
 

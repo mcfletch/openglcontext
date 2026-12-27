@@ -120,7 +120,7 @@ class WebGPUOverlayRenderer(OverlayRenderer):
             self._disc = self._uploadTexture(DISC_SIZE, DISC_SIZE, disc_coverage(DISC_SIZE))
             self._program = True
         except Exception:  # noqa: BLE001 a device that refuses leaves the frame without an overlay
-            log.warning('the overlay renderer is unavailable on WebGPU', exc_info=True)
+            log.warning('the overlay renderer is unavailable on %s', self.device.api, exc_info=True)
             self._program = None
             return False
         return True
@@ -133,7 +133,7 @@ class WebGPUOverlayRenderer(OverlayRenderer):
             if not text.initialize() or not text.char_width:
                 return False
         except Exception:  # noqa: BLE001 a font that cannot be read leaves the frame without an overlay
-            log.warning('the overlay font is unavailable on WebGPU', exc_info=True)
+            log.warning('the overlay font is unavailable on %s', self.device.api, exc_info=True)
             return False
         self._text = text
         self.metrics = metrics_for(text)

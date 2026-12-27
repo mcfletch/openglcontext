@@ -1,6 +1,9 @@
 # A native frame loop for the Vulkan pass
 
-**Status:** in progress on branch `native-frame`, from `develop` at 888fa1de (2026-12-25).
+**Status:** 🟡 Landed in part. In `develop`. Built: steps 1, 2, 3, 6, 7, 8, 9, 10,
+11, 13 and 14; step 12 made cheaper. Not built: steps 4 and 5. The native core is
+on hold ([RUST-SCENE-CORE.md](RUST-SCENE-CORE.md)). Open points are listed under
+each step.
 
 ## Goal
 

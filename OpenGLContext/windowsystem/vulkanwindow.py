@@ -7,6 +7,8 @@ for one.  A definition asks for it with ``Context(api='vulkan',
 windowsystem='glfw')``.  GLFW windows on Windows, X11 and Wayland are
 presented to; the colour target keeps being readable
 (``windowsystem.readFrame()``).
+
+See ``docs/vulkan.rst``.
 """
 from __future__ import annotations
 
