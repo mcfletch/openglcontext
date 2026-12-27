@@ -18,9 +18,13 @@ __all__ = ['CONSTANTS', 'glsl_text', 'paths', 'slang_text', 'write']
 #: The value a colour is clamped to before it is blended or filtered: inside the range of a half float (65504).
 FINITE_LIMIT = 65000.0
 
+#: The most light from behind a translucent surface the diffuse G-buffer holds, as a share of the light in front.
+MOST_BEHIND = 2.0
+
 #: Each constant by the name the shaders read it by.
 CONSTANTS: dict[str, float] = {
     'FINITE_LIMIT': FINITE_LIMIT,
+    'MOST_BEHIND': MOST_BEHIND,
 }
 
 _HEADER = '// Written by OpenGLContext/passes/screenconstants.py; change the numbers there.\n'

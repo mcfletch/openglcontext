@@ -29,7 +29,7 @@ static float3 g_diffuse = float3(0.0);
 static float g_diffuse_share = 1.0;
 // The most light from behind a surface the bounce light stands for, as a multiple of the light in front of it, since the error of the bounce
 // light in front is multiplied by as much again.
-static const float MOST_BEHIND = 2.0;
+#include "_screen_constants.slang"
 static float3 g_specular = float3(0.0);
 // The luminance of the environment's irradiance on the surface, in the units of the traced bounce light, which ssgi_apply.slang scales the
 // environment's specular light by the bounce light over.

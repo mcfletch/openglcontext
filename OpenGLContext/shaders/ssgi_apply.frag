@@ -34,11 +34,14 @@ float eyeDistance(float depth) {
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     vec4 colour = texelFetch(scene, pixel, 0);
-    vec3 ambient = texelFetch(gAmbientDiffuse, pixel, 0).rgb;
+    // The alpha is the surface's diffuse light over the part of it that arrives in front, which the bounce light
+    // gathered in front stands for.
+    vec4 diffuseLight = texelFetch(gAmbientDiffuse, pixel, 0);
+    vec3 ambient = diffuseLight.rgb;
     float kind = texelFetch(gSurface, pixel, 0).b * 255.0;
     if (kind < 0.5) {
         colourOut = colour;
-        diffuseOut = vec4(ambient, 1.0);
+        diffuseOut = diffuseLight;
         return;
     }
     float depth = texelFetch(sceneDepth, pixel, 0).r;
@@ -64,7 +67,7 @@ void main() {
     found /= total;
     float coverage = clamp(found.a, 0.0, 1.0);
     vec3 diffuseColour = texelFetch(gDiffuseColour, pixel, 0).rgb;
-    vec3 result = colour.rgb - coverage * ambient + diffuseColour * found.rgb;
+    vec3 result = colour.rgb - coverage * ambient + diffuseColour * diffuseLight.a * found.rgb;
     colourOut = vec4(max(result, vec3(0.0)), colour.a);
     diffuseOut = vec4((1.0 - coverage) * ambient, 1.0);
 }

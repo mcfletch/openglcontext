@@ -533,6 +533,8 @@ OpenGLContext/
 │   │                 # correction of the lit colour -- docs/lighting-pipeline.rst#ambient-occlusion
 │   ├── optionsupport.py # Which lighting options an API and a context can run, with the reason, for the settings page -- no GL
 │   ├── framehistory.py # The finished colour and camera of the frame before, for the passes that shade hits with it
+│   ├── screenconstants.py # The numbers the GLSL and Slang screen passes share, written into an
+│   │                 # include for each -- no GL
 │   ├── screenspacegi.py # Bounce light gathered from the frame's own picture -- docs/lighting-pipeline.rst#screen-space-gi
 │   ├── hiz.py        # The nearest-depth pyramid of a frame's depth, for traces
 │   ├── screenspacereflections.py # Rays traced through the pyramid, filtered, applied to the lit

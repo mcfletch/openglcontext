@@ -827,7 +827,7 @@ layout(location = 1) out vec4 fragObjectId;
 // and masked for every other draw.
 layout(location = 2) out vec4 gNormal;           // rg: the view-space shading normal, octahedral
 layout(location = 3) out vec4 gSurface;          // r: roughness, g: metallic, b: surface class / 255, a: base colour luminance
-layout(location = 4) out vec4 gAmbientDiffuse;   // rgb: the image-based diffuse light, before screen-space occlusion
+layout(location = 4) out vec4 gAmbientDiffuse;   // rgb: the image-based diffuse light, before screen-space occlusion; a: that over the part from in front
 layout(location = 5) out vec4 gAmbientSpecular;  // rgb: the image-based specular light, before screen-space occlusion
 layout(location = 6) out vec4 gSpecularWeight;   // rgb: what the specular lobe multiplies incoming radiance by (F0 * A + F90 * B)
 layout(location = 7) out vec4 gMotion;           // rg: the point's motion since the frame before, in normalised device coordinates
@@ -836,6 +836,7 @@ in vec4 vMotionBefore;
 
 // Set where the attachments are written; main() clears them for a fragment that took another path. A clear at the top of
 // shadeFragment() would hold six vec4 in registers through the whole program.
+#include "_screen_constants_inc.glsl"
 bool gbufferWritten = false;
 
 vec4 motionOfFragment() {
@@ -1721,6 +1722,12 @@ void shadeFragment() {
     // the environment is, and that reflection where the picture has nothing; the picture is radiance
     // the scene was drawn with, which no grid's normalisation scales.
     ambSpecular = mirrorReflected(ambSpecular, (F0 * ab.x + specF90 * ab.y) * ao, N, roughness);
+#if PBR_GBUFFER
+    // The ambient light the irradiance in front of the surface gives, and the share of it that the surface's layers
+    // pass: they are what the bounce light replaces and multiplies (_lit_shade.slang).
+    vec3 ambientFront = ambDiffuse;
+    float ambientPassed = 1.0 - diffuseTransFactorEff;
+#endif
     // Diffuse transmission gives up some reflected-diffuse energy to a back-lit lobe
     // fed by the environment behind the surface (the punctual back lobe is added in
     // the light loop above; this is its image-based counterpart).
@@ -1756,6 +1763,9 @@ void shadeFragment() {
         float ccFr = F_Schlick(NcdotV, 0.04);
         float ccAtt = 1.0 - ccFactorEff * ccFr;
         ambDiffuse *= ccAtt;
+#if PBR_GBUFFER
+        ambientPassed *= ccAtt;
+#endif
         ambSpecular = ambSpecular * ccAtt + ccEnv * ccFr * ccFactorEff;
         // The reflection is one lobe of the two layers' light: the weight it is traced with is theirs together, and its
         // roughness and normal are theirs by the share each reflects, so that a mirror coat over a rough base is traced as the
@@ -1871,7 +1881,16 @@ void shadeFragment() {
     fragObjectId = encodeObjectId(effectiveObjectId());
 #if PBR_GBUFFER
     // Picking uses the region render while the G-buffer is written, so attachment 1 carries the diffuse colour.
-    fragObjectId = vec4(albedo * (1.0 - metallic), 1.0);
+    fragObjectId = vec4(albedo * (1.0 - metallic) * ao * ambientPassed, 1.0);
+    // The light from behind is held to MOST_BEHIND times the light in front, and the alpha says by how much the light
+    // in front stands for both.
+    const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+    vec3 frontLight = ambientFront * ambientPassed;
+    float frontLevel = dot(frontLight, LUMA);
+    float behindLevel = max(dot(ambDiffuse - frontLight, LUMA), 0.0);
+    float behindShare = frontLevel > 1e-8 ? min(behindLevel / frontLevel, MOST_BEHIND) : 0.0;
+    vec3 behindLight = behindLevel > 0.0 ? (ambDiffuse - frontLight) * (behindShare * frontLevel / behindLevel)
+                                         : vec3(0.0);
     gNormal = vec4(encodeNormalOctahedral(lobeNormal), 0.0, 1.0);
 #if PBR_PLANAR_REFLECTION
     float surfaceClass = hasPlanarReflection ? 5.0 : 1.0;
@@ -1881,7 +1900,7 @@ void shadeFragment() {
     gSurface = vec4(lobeRoughness, metallic, surfaceClass / 255.0,
                     clamp(dot(albedo, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
     // The terms are written as they enter the colour, which the camera's exposure has multiplied.
-    gAmbientDiffuse = vec4(ambDiffuse * cameraExposure, 1.0);
+    gAmbientDiffuse = vec4((frontLight + behindLight) * cameraExposure, 1.0 + behindShare);
     gAmbientSpecular = vec4(ambSpecular * cameraExposure, 1.0);
     gSpecularWeight = vec4(iblSpecularWeight, 1.0);
     gMotion = motionOfFragment();
