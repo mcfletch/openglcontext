@@ -61,7 +61,7 @@ The colour passes draw into the window's 8-bit colour target unless a later pass
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
    :language: python
-   :start-at: bloom = self._capture_hdr or glow
+   :start-at: bloom = request.capture_hdr or glow
    :end-at: target_size = window if resolved_at is None else resolved_at
    :lineno-match:
    :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass._prepare_part

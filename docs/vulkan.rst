@@ -1717,7 +1717,7 @@ Building a scene over frames
 
 A shape's draw is made from its mesh, material and maps the first time a frame asks for it.  A frame
 makes that for the first shape that has none, for up to 16 more while it has spent under 8 ms, and for as many more as fit in 4 ms
-(``STATIC_FREE``, ``STATIC_FREE_SECONDS`` and ``STATIC_SECONDS`` in ``passes/webgpupass.py``), and leaves the others for the
+(``STATIC_FREE``, ``STATIC_FREE_SECONDS`` and ``STATIC_SECONDS`` in ``passes/devicedraw.py``), and leaves the others for the
 frames that follow, so a world that arrives does not stop the frame it arrives in: shapes that take 25 ms each to make,
 a mesh and several maps of a megapixel or more, are one to a frame, where sixteen of them would be a frame of 400 ms.  Shapes the pass
 holds as columns (:ref:`vulkan-static-store`) join the columns on every eighth frame once it holds
@@ -1910,8 +1910,8 @@ The ray scene places the shapes that moved lately from columns as well (``RayCol
 ``RayScene.set(placements, fixed, moving)``): each one's mesh, mask and hit record are made once for as long as the set of those shapes is the
 same, and a frame writes their places from the store's world matrices with one array assignment into the scene's instance records.  No object is
 made for a moving shape in a frame that moves it.  What a frame asks of every held shape (whether it casts, whether it is in the ray scene, which
-moved lately, its column) is asked of the entries of a kept walk once while the walk is kept (``_Settled.token``, ``moving`` and ``slots`` in
-``passes/webgpupass.py``).
+moved lately, its column) is asked of the entries of a kept walk once while the walk is kept (``Settled.token``, ``moving`` and ``slots`` in
+``passes/devicedraw.py``).
 
 A shape that comes to move, or comes to rest, changes the token of the set, and the set is made again.  A set made again asks only the entries
 the one before did not hold (``FrameRays._moved_items``, by entry and whether reflections show it), and keeps the placement of each row, by its geometry, mask and

@@ -130,7 +130,7 @@ Jitter
 
 Kept walk
    The result of walking the scenegraph, kept from frame to frame while nothing that shapes it has changed: no node added, removed, shown or hidden. ``SceneWalk``
-   in ``passes/webgpuscene.py`` keeps the paths, and asks again only the top-level node that holds a ``Switch`` or ``LOD`` that chose another child. ``_Settled`` in
+   in ``passes/webgpuscene.py`` keeps the paths, and asks again only the top-level node that holds a ``Switch`` or ``LOD`` that chose another child. ``Settled`` in
    ``passes/webgpupass.py`` keeps the entries of a view's shapes. See :doc:`ray-scene` (:ref:`guide-ray-scene-proxies`) and :doc:`geometry`.
 
 .. _guide-glossary-level-of-detail:

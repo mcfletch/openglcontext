@@ -2021,7 +2021,7 @@ Each call that dispatches records a frame of its own and hands it to ``Device.su
 ``OPENGLCONTEXT_GPU_SKELETON=0`` and ``OPENGLCONTEXT_GPU_BLEND=0`` apply as on GL.  The palettes and the blended pose match the numpy ones within 1e-5 for a 57-joint rig, a shallow rig,
 masked layers, two clips at unequal weights, linear and cubic-spline clips and a figure carrying something (``tests/unit/test_webgpu_skeleton.py``).
 
-A crowd is drawn from a table (``WebGPUPass.crowd_batches``).  Shapes that draw alike (``_Static.crowd_key``, and the winding of their placement), in a number that
+A crowd is drawn from a table (``WebGPUPass.crowd_batches``).  Shapes that draw alike (``Static.crowd_key``, and the winding of their placement), in a number that
 instancing collapses, are made into one instanced draw from their matrices and material tails with no draw object for each shape, and into one ``_CasterBatch`` (mesh,
 worlds, first joints and boxes as arrays) for the shadow maps, whose world points also fit the maps (``webgpushadow.plan_shadows(bounded=...)``).  A frame whose draws
 carry state of their own (a LocalFog, ClipPlanes, zones, picking, the wireframe, a capture) draws each shape as a draw of its own.  The boxes of a crowd's figures whose
@@ -2124,7 +2124,7 @@ and classified against every zone together (``FrameZones.refresh``, ``zonelayers
   has the scene drawn into a 128 texel ``rgba16float`` cube from its capture centre, a face being the plan of a part through a fixed camera as a generated
   texture's is (:ref:`webgpu-generated`): linear HDR (the frame's ``hdr`` flag), the opaque draws and the background, a transmissive surface as an
   opaque one, no shadows.  The cube's mips are made as a generated cube's and the cube is convolved into the zone's layer in the frame that draws its last
-  face (``_Planned.convolve``).  The schedule is the GL pass's own (``CaptureSchedule``): a zone is asked for when something it lights is first drawn
+  face (``Planned.convolve``).  The schedule is the GL pass's own (``CaptureSchedule``): a zone is asked for when something it lights is first drawn
   and captured twice, the first with no environment of its own and the second lit by the first, and once more when the camera is first inside it;
   the nearest zone is captured first and ``zoneCaptureFaces`` (``OPENGLCONTEXT_ZONE_CAPTURE_FACES``, 6 by default) faces are drawn a frame.  A zone reads the
   scene's environment until its first capture is convolved.  The faces read the shadow maps the frame's own view made, through their own cameras, as
@@ -3054,7 +3054,7 @@ A ``GeneratedCubeMapTexture`` is the scene drawn into the six faces of a cube fr
   draws go through the targets of order-independent transparency, of the drawing's own size, where the definition has
   ``orderIndependentTransparency`` on, and are blended in order where it is off, as the frame's are.  A surface that transmits light is
   drawn as an opaque one whatever the ``transmission`` mode, as GL draws it: the draw is the shape's static made with no transmission
-  (``_Static.captured``), so no copy of the picture is made for glass and a glass ball is its lit base colour.  Lights are those of the
+  (``Static.captured``), so no copy of the picture is made for glass and a glass ball is its lit base colour.  Lights are those of the
   scene that is drawn and its headlight the one its NavigationInfo says (a ``scene`` of a ``RenderedTexture`` with none has the default
   headlight).  In a scene with a ``LayerSet`` the frame's own scene is drawn in the layer navigation drives, and its Billboards are turned for the cameras of the frame that draws it.
 * A ``RenderedTexture`` is read through a copy with a mip chain, each level the bilinear read of the one above
