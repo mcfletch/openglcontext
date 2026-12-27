@@ -1,4 +1,5 @@
 """Reading a definition's rendering option changes nothing a render pass is told."""
+from operator import attrgetter
 from typing import Any
 
 import pytest
@@ -8,7 +9,7 @@ from OpenGLContext import renderoptions
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.ui.session import SettingsSession, copy_node
 
-#: The sections of a settings screen whose fields are the definition's own.
+#: What a settings screen offers: fields of the definition, and ``group.field`` for those of a settings node it holds.
 OFFERED = ContextDefinition.RENDERING_FIELDS + ContextDefinition.INTERFACE_FIELDS
 
 
@@ -24,7 +25,7 @@ def _answers(definition: ContextDefinition) -> dict[str, Any]:
 @pytest.mark.parametrize('name', OFFERED)
 def test_reading_a_field_stores_nothing(name):
     definition = ContextDefinition()
-    getattr(definition, name)
+    attrgetter(name)(definition)
     assert renderoptions._value(definition, name) is None
     assert not renderoptions.was_set(definition, name, 'OPENGLCONTEXT_UNSET_IN_THIS_TEST')
 
@@ -46,7 +47,7 @@ def test_a_settings_screen_changes_no_answer_of_the_live_definition():
     unset = _answers(definition)
     with SettingsSession(definition) as session:
         for name in OFFERED:
-            getattr(session.draft, name)
+            attrgetter(name)(session.draft)
         assert not session.dirty
         session.commit()
     assert _answers(definition) == unset
@@ -57,3 +58,11 @@ def test_what_was_assigned_is_copied_the_default_included():
     clone = copy_node(definition)
     assert renderoptions._value(clone, 'shadows') is True
     assert renderoptions._value(clone, 'reflectionAtlas') == 0.5
+
+
+def test_an_assigned_field_of_a_settings_node_is_copied():
+    definition = ContextDefinition()
+    definition.gi.rays = 3
+    clone = copy_node(definition)
+    assert renderoptions._value(clone, 'gi.rays') == 3
+    assert renderoptions._value(clone, 'gi.range') is None
