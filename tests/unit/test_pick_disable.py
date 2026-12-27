@@ -3,6 +3,7 @@
 Pure/headless: exercises the env default, the field, and the addPickEvent gate
 without needing a GL context.
 """
+from OpenGLContext.events.pickqueue import PickQueue
 from OpenGLContext import contextdefinition as cd
 from OpenGLContext.context import Context, ContextCore
 
@@ -30,8 +31,8 @@ class _StubContext:
     routeEvent = Context.routeEvent
 
     def __init__(self, definition):
-        self.pickEvents = {}
         self.contextDefinition = definition
+        self.pickQueue = PickQueue(route=self.routeEvent, definition=lambda: self.contextDefinition)
 
 
 class TestPickingDefault:
@@ -66,25 +67,25 @@ class TestAddPickEventGate:
         d.pickEnabled = True
         ctx = _StubContext(d)
         Context.addPickEvent(ctx, _FakeEvent())
-        assert len(ctx.pickEvents) == 1
+        assert len(ctx.pickQueue.events) == 1
 
     def test_dropped_when_disabled(self):
         d = cd.ContextDefinition()
         d.pickEnabled = False
         ctx = _StubContext(d)
         Context.addPickEvent(ctx, _FakeEvent())
-        assert ctx.pickEvents == {}
+        assert ctx.pickQueue.events == {}
 
     def test_records_when_definition_missing(self):
         # A context created before its definition is attached must still record
         # events (back-compat: the old behaviour was unconditional).
         ctx = _StubContext(None)
         Context.addPickEvent(ctx, _FakeEvent())
-        assert len(ctx.pickEvents) == 1
+        assert len(ctx.pickQueue.events) == 1
 
     def test_an_event_offering_no_pick_key_is_keyed_as_it_always_was(self):
         """`_FakeEvent` has only `getKey`, as an event outside the tree may."""
         ctx = _StubContext(None)
         event = _FakeEvent(key=(7, 8))
         Context.addPickEvent(ctx, event)
-        assert ctx.pickEvents == {('mousebutton', (7, 8)): event}
+        assert ctx.pickQueue.events == {('mousebutton', (7, 8)): event}

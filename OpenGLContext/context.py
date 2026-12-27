@@ -46,6 +46,7 @@ from OpenGLContext.render.device import APIUnavailable, DeviceUnavailable
 from OpenGLContext.capturerun import CaptureRun
 from OpenGLContext.contextservices import ContextServices
 from OpenGLContext.sessionhooks import SessionHooks
+from OpenGLContext.events import pickqueue
 from OpenGLContext.windowopening import WindowOpening, field_is_set
 from OpenGLContext.renderapi import contexts as renderapi_contexts
 from vrml.vrml97 import nodetypes
@@ -494,7 +495,6 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             self.setupDefaultEventCallbacks()
             self.setupCallbacks()
             self.allContexts.append(weakref.ref(self))
-            self.pickEvents: dict[tuple[str, Any], Any] = {}
             self.eventCascadeQueue: queue.Queue[Any] = queue.Queue()
             self.setupCache()
             self.setupFrameRateCounter()
@@ -2049,11 +2049,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         context is drawing goes on the event cascade queue rather than to its
         handler, and this empties that queue as a frame would.
         """
-        pass_ = self.drawingPass()
-        flush = getattr(pass_, 'flushAsyncPicks', None)
-        delivered: int = flush() if flush is not None else 0
-        self.DoEventCascade()
-        return delivered
+        return self.pickQueue.flush(self.drawingPass(), self.DoEventCascade)
 
     def redrawAt(self, when: float) -> None:
         """Draw a frame once the session clock reaches ``when``.
@@ -2216,6 +2212,21 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
     # instead of crashing.
     getViewport = getViewPort
 
+    @functools.cached_property
+    def pickQueue(self) -> pickqueue.PickQueue:
+        """The pick events waiting for a selection render."""
+        return pickqueue.PickQueue(route=lambda event: self.routeEvent(event),
+                                   definition=lambda: self.contextDefinition)
+
+    @property
+    def pickEvents(self) -> dict[tuple[str, Any], Any]:
+        """The queued pick events, by ``(type, pick key)``.  See :meth:`addPickEvent`."""
+        return self.pickQueue.events
+
+    @pickEvents.setter
+    def pickEvents(self, events: dict[tuple[str, Any], Any]) -> None:
+        self.pickQueue.events = events
+
     def addPickEvent(self, event: Any) -> None:
         """Add event to list of events to be processed by selection-render-mode
 
@@ -2233,12 +2244,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         line). An event object that does not offer one is keyed as it always
         was, so a hand-rolled event still records.
         """
-        self.routeEvent(event)
-        cd = self.contextDefinition
-        if cd is not None and not cd.pickEnabled:
-            return
-        key = getattr(event, 'getPickKey', event.getKey)()
-        self.pickEvents[(event.type, key)] = event
+        self.pickQueue.add(event)
 
     def getPickEvents(self) -> dict[tuple[str, Any], Any]:
         """Get the currently active pick-events"""
@@ -2248,25 +2254,12 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         """Check if any mouse-move related handlers are registered.
 
         Returns True if there are handlers for mousemove, mousein, or mouseout
-        events. Used to optimize selection by skipping mouse-move processing
-        when no handlers would receive the events. Asks each relevant event
-        manager whether it has live receivers rather than walking the pydispatch
-        registry here.
-
-        **A captured type counts.** ``captureEvents`` swaps a manager into the
-        slot instead of registering anything with the dispatcher, which is how
-        a drag receives its own events -- so the receiver test answers "no" for
-        precisely the interaction that exists to consume them. Right-drag to
-        examine started and then never saw a single movement, because every one
-        was filtered away before it arrived.
+        events, or one of those is captured. Selection skips mouse movement
+        where none would receive it; see
+        :func:`~OpenGLContext.events.pickqueue.mouse_motion_wanted`.
         """
-        for event_type in ('mousemove', 'mousein', 'mouseout'):
-            if self.isCapturingEvents(event_type) or self.observersOf(event_type):
-                return True
-            manager = self.getEventManager(event_type)
-            if manager is not None and manager.hasReceivers():
-                return True
-        return False
+        return pickqueue.mouse_motion_wanted(
+            self.isCapturingEvents, self.observersOf, self.getEventManager)
 
     def sceneBounds(self) -> tuple[Point, float] | None:
         """``(centre, radius)`` around this context's scene, or None.
