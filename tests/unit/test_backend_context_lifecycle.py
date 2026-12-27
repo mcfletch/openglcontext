@@ -18,6 +18,7 @@ import pytest
 from OpenGL import _dispatch, dispatch
 
 from OpenGLContext import backends, context as context_module, contextresources
+from OpenGLContext.contextservices import ContextServices
 from OpenGLContext.testing.glcontext import gl_available
 from OpenGLContext.windowsystem.base import WindowSystem
 
@@ -306,6 +307,9 @@ class _AnyContext:
     """Any object the contract is called against; it records its own handle."""
 
     backend = backends.for_api('gl')
+
+    def __init__(self):
+        self.services = ContextServices(self)
 
 
 class TestTheContractIsStatedOnce:

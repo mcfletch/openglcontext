@@ -9,6 +9,7 @@ import types
 
 import pytest
 
+from OpenGLContext.capturerun import CaptureRun
 from OpenGLContext.windowsystem.wgl import WGLWindowSystem
 
 try:
@@ -25,6 +26,7 @@ class _Context:
     def __init__(self, frame_count=1, driven_frames=0):
         self.frameCount = frame_count
         self.loopTrace = None
+        self.captureRun = CaptureRun()
         self.calls = []
         self._driven = driven_frames
 

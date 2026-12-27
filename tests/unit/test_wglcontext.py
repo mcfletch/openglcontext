@@ -31,6 +31,7 @@ from OpenGLContext import (
     context as contextmodule, contextdefinition, plugins, wglcontext, windowsystem,
 )
 from OpenGLContext.windowsystem.wgl import WGLWindowSystem
+from OpenGLContext.capturerun import CaptureRun
 from OpenGLContext.events import synthetic
 from OpenGLContext.video.recorder import RecordingMixin
 from OpenGLContext.viewer.capture import SettleCaptureMixin
@@ -404,7 +405,8 @@ class TestWhetherAnythingWantsAnotherFrame:
 
     def test_a_settle_capture_wants_frames_until_it_has_taken_one(self):
         class Viewer(SettleCaptureMixin):
-            pass
+            def __init__(self):
+                self.captureRun = CaptureRun()
 
         viewer = Viewer()
         viewer.setupCapture(None)

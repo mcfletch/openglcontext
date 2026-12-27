@@ -48,7 +48,7 @@ def test_the_overlay_follows_the_scene_the_context_draws_and_leaves_on_close():
     drawn = {'scene': first}
     context = Context.__new__(Context)
     context.getSceneGraph = lambda: drawn['scene']
-    physics = Physics(PhysicsDefinition(mode='inline'), mount=context._mountOverlay)
+    physics = Physics(PhysicsDefinition(mode='inline'), mount=context.services.mount_overlay)
     try:
         physics.add_dynamic(None, proxy=Proxy.box((1, 1, 1)), mass=1.0)
         physics.frame(1 / 60)

@@ -13,6 +13,7 @@ import time
 import pytest
 from vrml import node as vrmlnode
 
+from OpenGLContext.events.renderqueue import RenderQueue
 from OpenGLContext.testing.gl_env import import_unconfigured
 from OpenGLContext.move.navigationdefinition import Navigation
 
@@ -648,9 +649,10 @@ class TestAnimationControl:
         inst.setupAnimation(scene)
         inst._animationPlaying = True                    # what OnInit sets from options.animate
         steps = []
+        queue = inst.renderQueue = RenderQueue(wake=lambda: None)
         inst.animate(steps.append)
-        inst._frameAnimations()
-        inst._frameAnimations()
+        queue.frame()
+        queue.frame()
         assert len(steps) == 2 and steps[0] == 0.0       # the first frame steps by nought
         assert inst._animations == [clip]
         assert inst.advanceAnimation() is True

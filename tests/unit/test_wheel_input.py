@@ -14,6 +14,7 @@ fractions of one, where a notch is the sum of a stream of them.
 
 import pytest
 
+from OpenGLContext.events.pickqueue import PickQueue
 from OpenGLContext.context import Context, ContextCore
 from OpenGLContext.events import glutevents, pygameevents
 from OpenGLContext.events.inputstate import InputState
@@ -273,7 +274,7 @@ class TestEveryNotchSurvivesTheFrame:
         routeEvent = Context.routeEvent
 
         def __init__(self):
-            self.pickEvents = {}
+            self.pickQueue = PickQueue(route=self.routeEvent, definition=lambda: None)
 
     def notch(self, queue, button=WHEEL_UP):
         queue.addPickEvent(glfwevents.GLFWMouseButtonEvent(
@@ -283,20 +284,20 @@ class TestEveryNotchSurvivesTheFrame:
         queue = self.Queue()
         for _ in range(3):
             self.notch(queue)
-        assert len(queue.pickEvents) == 3
+        assert len(queue.pickQueue.events) == 3
 
     def test_a_click_repeated_in_one_frame_is_still_one_click(self):
         """The wheel is the exception; nothing else changes about the queue."""
         queue = self.Queue()
         for _ in range(3):
             self.notch(queue, button=0)
-        assert len(queue.pickEvents) == 1
+        assert len(queue.pickQueue.events) == 1
 
     def test_a_notch_up_is_not_confused_with_a_notch_down(self):
         queue = self.Queue()
         self.notch(queue, WHEEL_UP)
         self.notch(queue, WHEEL_DOWN)
-        assert len(queue.pickEvents) == 2
+        assert len(queue.pickQueue.events) == 2
 
 
 class _Viewport:

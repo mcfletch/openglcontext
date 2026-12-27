@@ -25,8 +25,6 @@ LOOK = PhysicalMaterial(baseColor=(0.5, 0.5, 0.5))
 class _Context(context_module.Context):
     """A context with the window taken out: the parts the services use."""
 
-    telemetry = None
-
     def __init__(self, physics=None, **definition):
         self.redrawRequest = threading.Event()
         self.renderQueue = RenderQueue(wake=self.redrawRequest.set)
@@ -64,7 +62,7 @@ def clock():
 def ctx():
     made = _Context()
     yield made
-    if '_physics' in made.__dict__ or '_audio' in made.__dict__:
+    if made.services.physics is not None or made.services.audio is not None:
         made.releaseWindow()
 
 
@@ -78,7 +76,7 @@ def test_physics_is_made_on_first_use_and_is_the_same_each_time(ctx):
 
 
 def test_a_context_that_never_mentions_physics_makes_none(ctx):
-    assert '_physics' not in ctx.__dict__
+    assert ctx.services.physics is None
 
 
 def test_physics_takes_its_definition_from_the_contexts(ctx):
@@ -187,7 +185,7 @@ def test_releasing_the_window_closes_audio(ctx, monkeypatch):
 def test_the_services_cost_a_context_that_does_not_use_them_nothing(ctx):
     ctx.renderQueue.frame()
     ctx.releaseWindow()
-    assert '_physics' not in ctx.__dict__ and '_audio' not in ctx.__dict__
+    assert ctx.services.physics is None and ctx.services.audio is None
 
 
 class _Listener:

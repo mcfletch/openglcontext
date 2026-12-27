@@ -279,7 +279,7 @@ def test_the_ball_is_carried_up_inside_the_zone(gl_context):
 
 def test_the_ball_thuds_where_it_lands_at_a_gain_that_follows_its_speed(gl_context):
     with running('physics', 'physics_stairs_sound') as run:
-        audio = run.context.__dict__['_audio'] = RecordingAudio(run.context)
+        audio = run.context.services.audio = RecordingAudio(run.context)
         assert run.until(lambda: len(audio.plays) >= 2, seconds=15.0)
         for play in audio.plays:
             assert play.source is run.module.THUD
@@ -291,7 +291,7 @@ def test_the_ball_thuds_where_it_lands_at_a_gain_that_follows_its_speed(gl_conte
 
 def test_a_sound_on_the_material_plays_without_a_handler(gl_context):
     with running('physics', 'physics_stairs_surface_sound') as run:
-        audio = run.context.__dict__['_audio'] = RecordingAudio(run.context)
+        audio = run.context.services.audio = RecordingAudio(run.context)
         assert run.until(lambda: len(audio.plays) >= 2, seconds=15.0)
         assert all(play.source is run.module.THUD for play in audio.plays)
         assert not hasattr(run.module.TestContext, 'OnBallHit')
@@ -371,7 +371,7 @@ def test_the_camera_follows_the_fox_from_behind(gl_context):
 def test_a_jump_lands_with_a_thud_and_the_slide_lasts_as_long_as_it_is_told(gl_context):
     with running('character', 'character_jump') as run:
         context = run.context
-        audio = context.__dict__['_audio'] = RecordingAudio(context)
+        audio = context.services.audio = RecordingAudio(context)
         run.seconds(1.0)                                        # settled after its first drop
         audio.clear()
         assert context.hero.jump()
@@ -390,7 +390,7 @@ def test_a_jump_lands_with_a_thud_and_the_slide_lasts_as_long_as_it_is_told(gl_c
 def test_each_foot_plays_the_clip_of_the_material_under_it(gl_context):
     with running('character', 'character_footsteps') as run:
         context = run.context
-        audio = context.__dict__['_audio'] = RecordingAudio(context)
+        audio = context.services.audio = RecordingAudio(context)
         run.seconds(0.5)
         run_forward(run)
         assert run.until(lambda: context.hero.position[2] < run.module.SLAB_AT[1] - 3.0,

@@ -104,7 +104,7 @@ OpenGLContext/
 ├── debug/            # Buffer dumps, GL state, leak counts, pass log -- docs/guide/performance.rst
 ├── demos/            # A view inside a Tk or wx application -- docs/embedding.rst
 ├── edit/             # Editor toolkit: tool modes, plan and orbit views, handles -- docs/editing.rst
-├── events/           # Cross-backend event generation and dispatch -- docs/eventmodel.rst
+├── events/           # Cross-backend event generation and dispatch; pickqueue.py is Context.pickQueue -- docs/eventmodel.rst
 ├── loaders/          # File formats into the scenegraph -- docs/loading.rst, gltf.rst, vrml97.rst
 │   ├── gltf/         # glTF 2.0 / GLB -- docs/gltf.rst
 │   └── tiles3d/      # Streamed OGC 3D Tiles -- docs/tiles3d.rst
@@ -135,6 +135,8 @@ OpenGLContext/
 │   └── adapters/     # One per format: read it, and present it to a viewer
 ├── windowsystem/     # The window a Context draws in, one module per toolkit -- docs/backends.rst
 ├── context.py        # Context; the other top-level modules are in docs/modules.rst
+├── contextservices.py # Context.services: physics, audio, scene loader, animations, upload thread
+├── sessionhooks.py   # Context.sessionHooks: the session record, marks and per-frame hooks
 ├── packs.json        # The engine's content packs -- docs/contentpacks.rst#engine-packs
 └── py.typed          # The engine's declarations are real -- docs/typing.rst
 ```
