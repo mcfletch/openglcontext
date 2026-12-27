@@ -8,7 +8,7 @@ from OpenGLContext.passes import levelchoice
 from OpenGLContext.passes.levelchoice import LevelChoice
 from OpenGLContext.scenegraph import lod
 from OpenGLContext.scenegraph.transform import Transform
-from tests.unit.requirednative import native_core
+from tests.unit.requirednative import native_core, use_core
 
 
 class Path(list):
@@ -331,9 +331,9 @@ class TestNativeLevels:
             current = random.integers(-1, 4, len(columns.nodes))
             current = np.where(current >= columns.levels, columns.levels - 1, current)
             shown = random.random(len(columns.nodes)) < 0.7
-            monkeypatch.setattr(levelchoice, 'NATIVE', None)
+            use_core(monkeypatch, None)
             expected = columns.levels_seen(worlds, viewer, current, shown)
-            monkeypatch.setattr(levelchoice, 'NATIVE', native)
+            use_core(monkeypatch, native)
             assert columns.levels_seen(worlds, viewer, current, shown).tolist() == expected.tolist(), step
 
     def test_the_native_core_chooses_where_it_is_there(self, monkeypatch):
@@ -346,7 +346,7 @@ class TestNativeLevels:
                 asked.append(len(arguments[0]))
                 return native.lod_levels(*arguments)
 
-        monkeypatch.setattr(levelchoice, 'NATIVE', Native)
+        use_core(monkeypatch, Native)
         found = node()
         LevelChoice().choose([Path(found)], [viewer(15.0)], 1)
         assert asked == [1]

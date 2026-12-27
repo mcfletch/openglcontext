@@ -31,7 +31,8 @@ which the cases of :mod:`OpenGLContext.testing.conformance` take.
 The plugin also supplies the ``performance`` marker. A test that measures how
 *fast* something draws is asking about the renderer as much as about the code,
 so on a CPU rasteriser -- a CI runner with no GPU, say -- those are skipped
-instead of held to a speed no CPU reaches::
+instead of held to a speed no CPU reaches. A test that holds anything to a
+number of seconds takes the marker too: such a run is on a shared machine::
 
     @pytest.mark.performance
     def test_instancing_is_faster(gl_context):

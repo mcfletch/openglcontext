@@ -17,19 +17,23 @@ from typing import Optional
 
 from OpenGLContext.testing import renderregression
 
-__all__ = ['WAIVERS', 'TOLERANCES', 'VULKAN_TOLERANCES', 'VULKAN_WAIVERS', 'waiver', 'tolerance_for']
+__all__ = ['WAIVERS', 'GL_WAIVERS', 'TOLERANCES', 'VULKAN_TOLERANCES', 'VULKAN_WAIVERS', 'waiver', 'tolerance_for']
 
 #: Scenes whose glTF features OpenGLContext does not yet support. They render but
-#: not to reference parity, so they are not gated: their comparison is reported
-#: and never fails. Keyed by scene name, valued by the reason.
+#: not to reference parity, so they are not gated: ``oglc-gltf-regression`` reports
+#: their comparison and never fails on it, and the suite expects it to fail and
+#: fails when it passes. Keyed by scene name, valued by the reason.
 WAIVERS: dict[str, str] = {
-    'ScatteringSkull':
-        'the baseline is desktop GL\'s translucent bone: KHR_materials_diffuse_transmission and the '
-        'volume\'s absorption, with none of the subsurface scatter KHR_materials_volume_scatter asks for. '
-        'A view drawn with the scatter differs from it by that light.',
     'USDShaderBallForGltf':
         'nested-shell (multi-layer) transmission is not implemented; the outer '
         'shell does not refract through the inner layers as the reference does.',
+}
+
+#: Scenes waived on desktop GL alone, as ``WAIVERS`` are on every API. Keyed by scene name, valued by the reason.
+GL_WAIVERS: dict[str, str] = {
+    'ScatteringSkull':
+        'desktop GL\'s baseline has none of the subsurface scatter KHR_materials_volume_scatter asks for; '
+        'the view is drawn with it and differs by that light. Vulkan\'s baseline has it.',
 }
 
 #: Scenes Vulkan draws short of the glTF feature they show, waived on Vulkan as ``WAIVERS`` are on every API, and left
@@ -91,8 +95,11 @@ VULKAN_TOLERANCES: dict[str, tuple[float, str]] = {
 def waiver(scene: str, api: Optional[str] = None) -> Optional[str]:
     """The reason `scene` is waived when drawn with `api` (None for desktop GL), or None where it is gated"""
     found = WAIVERS.get(scene)
-    if found is None and api == 'vulkan':
-        found = VULKAN_WAIVERS.get(scene)
+    if found is None:
+        if api == 'vulkan':
+            found = VULKAN_WAIVERS.get(scene)
+        elif api in (None, 'gl'):
+            found = GL_WAIVERS.get(scene)
     return found
 
 

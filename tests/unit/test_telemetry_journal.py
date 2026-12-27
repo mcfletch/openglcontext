@@ -181,14 +181,39 @@ class _SlowFile:
         self._handle.close()
 
 
+class _HeldFile:
+    """A file whose writes and flushes block until ``release`` is set, as a busy disk's can"""
+
+    def __init__(self, handle):
+        self._handle = handle
+        self.release = threading.Event()
+        #: Writes and flushes that were not released within half a minute
+        self.stuck = 0
+
+    def _held(self):
+        if not self.release.wait(30.0):
+            self.stuck += 1
+
+    def write(self, text):
+        self._held()
+        return self._handle.write(text)
+
+    def flush(self):
+        self._held()
+        self._handle.flush()
+
+    def close(self):
+        self._handle.close()
+
+
 class TestARoutineRecordDoesNotWaitForTheDisk:
     def test_a_frame_record_is_offered_and_returns_before_the_disk_has_it(self, tmp_path):
         target = tmp_path / 'session.jsonl'
         journal = SessionJournal(target)
-        journal._handle = _SlowFile(journal._handle, 0.2)  # noqa: SLF001 a disk that takes 200 ms for a write
-        started = time.perf_counter()
+        disk = journal._handle = _HeldFile(journal._handle)  # noqa: SLF001 a disk that does not finish a write until told to
         journal({'kind': 'frames', 'ms': [16.0]})
-        assert time.perf_counter() - started < 0.1
+        assert not disk.stuck
+        disk.release.set()
         journal.close()
         assert [record['kind'] for record in lines(target)] == ['header', 'frames']
 

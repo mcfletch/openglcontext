@@ -9,7 +9,7 @@ that publishes no accumulation-buffer framebuffer config -- freeglut finds no
 matching config and aborts the process before any window exists, under either
 profile.
 """
-import inspect
+from unittest import mock
 
 import pytest
 
@@ -20,9 +20,8 @@ from OpenGL.GLUT import (
 )
 
 from OpenGLContext.contextdefinition import ContextDefinition
-from OpenGLContext.windowsystem.glut import (
-    GLUTWindowSystem, displayModeFromDefinition,
-)
+from OpenGLContext.windowsystem import glut as glutsystem
+from OpenGLContext.windowsystem.glut import displayModeFromDefinition
 
 
 def flags(**named):
@@ -47,12 +46,21 @@ def test_the_buffers_a_default_context_does_want_are_untouched():
         assert default & bit == bit
 
 
-def test_a_compatibility_context_is_asked_for_by_name():
+def test_a_compatibility_context_is_asked_for_by_name(monkeypatch):
     """GLUT names the profile it wants, as the other window systems do.
 
     A version hint with no profile hint leaves the profile to the driver, which
     for GL 3.2 and above may answer with a core context -- so a request for the
     fixed-function pipeline has to say so rather than say nothing.
     """
-    source = inspect.getsource(GLUTWindowSystem.open)
-    assert 'GLUT_COMPATIBILITY_PROFILE' in source
+    made = {}
+    for name in [name for name in vars(glutsystem) if name.startswith('glut')]:
+        monkeypatch.setattr(glutsystem, name, lambda *args, name=name: made.setdefault(name, []).append(args) or 1)
+    monkeypatch.setattr(glutsystem, 'ensureGlutInitialised', lambda: False)
+    monkeypatch.setattr(glutsystem, 'available', lambda function: True)
+    system = glutsystem.GLUTWindowSystem.__new__(glutsystem.GLUTWindowSystem)
+    system.context = mock.MagicMock()
+    system.applyVSync = lambda definition: None
+    system.open(ContextDefinition(profile='compatibility'))
+    assert made['glutInitContextProfile'] == [(glutsystem.GLUT_COMPATIBILITY_PROFILE,)]
+    assert made['glutInitContextFlags'] == [(0,)]

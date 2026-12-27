@@ -34,18 +34,16 @@ def test_a_tile_is_made_in_another_process_and_its_arrays_arrive_whole(processes
     assert array.shape == (200, 300) and array.dtype == np.float32 and (array == 7.0).all()
 
 
-def test_tiles_are_made_at_the_same_time_by_as_many_processes_as_there_are(processes):
-    pool = processes(args=(0.8,), count=2)
+def test_tiles_are_made_at_the_same_time_by_as_many_processes_as_there_are(processes, tmp_path):
+    pool = processes('Meeting', args=(str(tmp_path), 2), count=2)
     pool.make(0)
     pool.make(1)
     answers = []
-    started = time.perf_counter()
     threads = [threading.Thread(target=lambda k=k: answers.append(pool.make(k))) for k in (2, 3)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
-    assert time.perf_counter() - started < 1.4
     assert len({pid for pid, _ in answers}) == 2
 
 

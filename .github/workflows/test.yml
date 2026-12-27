@@ -9,23 +9,25 @@
 # A GPU runner is not free: GitHub's is a larger runner, billed per minute on
 # Team/Enterprise plans and never free, whatever the repository's visibility.
 #
-# Three groups of tests are not run here:
+# The jobs:
 #
-#   `visual` -- the reference images are blessed on one renderer, and a second
-#   renderer's rasterisation differs from them by more than the pixel gate
-#   allows (2-6% of pixels at a mean delta under 1.5/255: precision, not a wrong
-#   render). Comparing against them here would report a driver difference as a
-#   regression. Per-renderer baselines would settle it; until there are some,
-#   this job does not pretend to guard rendering.
+#   `gates` -- ruff, the OGC rules and mypy, as the OpenGL-dev workspace's
+#   release gate (tools/preflight.toml) runs them for this project.
 #
-#   `serial` -- the tests that compare wall-clock margins and want the machine to
-#   themselves. A shared runner rasterising on the CPU is not that machine.
-#   They run under tools/preflight.py.
+#   `llvmpipe`, `gles`, `webgpu`, `native` -- the suite, without the tests marked
+#   `serial`, `visual` or `performance`.
 #
-#   `performance` on llvmpipe -- an assertion about how fast something draws is
-#   unanswerable on a CPU rasteriser. `OpenGLContext.testing.plugin` skips them
-#   on a software renderer of its own accord, so this is belt and braces rather
-#   than the only guard.
+#   `serial` -- the tests that compare wall-clock margins, one at a time in one
+#   process.
+#
+#   `visual` -- every demo script and glTF view drawn, so one that raises or
+#   draws no frame fails. The comparison with the reference images is skipped:
+#   they are drawn on a GPU, and a second renderer's rasterisation differs from
+#   them by more than the pixel gate allows.
+#
+# `performance` runs in no job: an assertion about how fast something draws is
+# unanswerable on a CPU rasteriser, and `OpenGLContext.testing.plugin` skips
+# those on a software renderer.
 
 on:
   push:
@@ -44,6 +46,46 @@ env:
   OPENGLCONTEXT_BACKEND: glfw
 
 jobs:
+  # Ruff, the OGC rules and mypy, over a non-editable install: mypy cannot
+  # follow an editable install's import hook, and reads a sibling it cannot
+  # follow as Any.
+  gates:
+    name: Linux / ruff, oglc-check, mypy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install OpenGLContext, its siblings and the checkers
+        # uv's if-necessary-or-explicit takes a pre-release only where a
+        # requirement names one or has no other release, as the workspace's lock
+        # does. --pre would also take NumPy's release candidates, whose stubs
+        # are not the ones the release gate checks against.
+        run: |
+          python -m pip install --upgrade pip uv
+          uv pip install --system --prerelease if-necessary-or-explicit \
+            "PyOpenGL @ git+https://github.com/mcfletch/pyopengl.git@develop" \
+            "PyOpenGL-accelerate @ git+https://github.com/mcfletch/pyopengl.git@develop#subdirectory=accelerate" \
+            "pyjoltphysics @ git+https://github.com/mcfletch/pyjoltphysics.git@develop" \
+            "opengl_basisu @ git+https://github.com/mcfletch/opengl_basisu.git@develop" \
+            openglcontext-checks \
+            ".[dev]"
+
+      - name: ruff
+        run: ruff check .
+
+      - name: oglc-check
+        if: always()
+        run: oglc-check
+
+      - name: mypy
+        if: always()
+        run: mypy OpenGLContext
+
   # The suite, in two parts that each fit the time limit: the Vulkan tests
   # (ray tracing on lavapipe is the slowest of the suite) and everything else.
   # The WebGPU tests are in neither: the `webgpu` job runs them.
@@ -147,6 +189,97 @@ jobs:
           ${{ matrix.tests }}
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
+
+  # The tests that measure against the clock, in one process so each has the
+  # runner to itself.
+  serial:
+    name: Linux / serial tests (llvmpipe)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      # Collection reads the sidecar files; the pictures are not compared.
+      - name: Fetch the reference images' sidecars
+        run: GIT_LFS_SKIP_SMUDGE=1 git submodule update --init --depth 1 tests/reference_images
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Mesa, its Vulkan drivers, Xvfb, freeglut and the libraries GLFW links
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb freeglut3-dev libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 \
+            libx11-6 libxrandr2 libxinerama1 libxcursor1 libxi6 \
+            libxxf86vm1 libxext6 libvulkan1 mesa-vulkan-drivers glslang-tools libgles2
+
+      - name: Install OpenGLContext and its test dependencies
+        # scipy for the terrain vegetation test of this group.
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --pre \
+            "PyOpenGL @ git+https://github.com/mcfletch/pyopengl.git@develop" \
+            "PyOpenGL-accelerate @ git+https://github.com/mcfletch/pyopengl.git@develop#subdirectory=accelerate" \
+            "pyjoltphysics @ git+https://github.com/mcfletch/pyjoltphysics.git@develop" \
+            -e .[dev]
+          python -m pip install 'setuptools>=77' wheel scipy
+
+      - name: Build the Slang modules
+        uses: ./.github/actions/shaders
+
+      - name: Run the serial tests
+        run: xvfb-run -a python -m pytest -v -rs -m serial
+
+  # Every demo script and glTF view, drawn on llvmpipe. The glTF sample models
+  # are downloaded as the tests ask for them.
+  visual:
+    name: Linux / scripts and views drawn (llvmpipe)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      # The sidecar files say what each view is held to. The pictures stay
+      # Git LFS pointers: no comparison is made on this renderer.
+      - name: Fetch the reference images' sidecars
+        run: GIT_LFS_SKIP_SMUDGE=1 git submodule update --init --depth 1 tests/reference_images
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Mesa, its Vulkan drivers, Xvfb, freeglut and the libraries GLFW links
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb freeglut3-dev libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 \
+            libx11-6 libxrandr2 libxinerama1 libxcursor1 libxi6 \
+            libxxf86vm1 libxext6 libvulkan1 mesa-vulkan-drivers glslang-tools libgles2
+
+      - name: Install OpenGLContext and its test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --pre \
+            "PyOpenGL @ git+https://github.com/mcfletch/pyopengl.git@develop" \
+            "PyOpenGL-accelerate @ git+https://github.com/mcfletch/pyopengl.git@develop#subdirectory=accelerate" \
+            "pyjoltphysics @ git+https://github.com/mcfletch/pyjoltphysics.git@develop" \
+            -e .[dev]
+          python -m pip install 'setuptools>=77' wheel
+
+      - name: Build the Slang modules
+        uses: ./.github/actions/shaders
+
+      - name: Draw the scripts and views
+        run: >
+          xvfb-run -a python -m pytest -v -rs -n logical --dist loadgroup -m visual
+          tests/test_all_scripts.py tests/unit/test_gltf_conformance.py
+          tests/unit/test_scene_sweep.py
 
   # The same engine drawn through OpenGL ES, on Mesa's EGL with llvmpipe: a
   # surfaceless EGL context per test. The tests of windows, and of desktop
@@ -388,3 +521,6 @@ jobs:
           tests/unit/test_levelchoice.py tests/unit/test_webgpu_emitters.py
           tests/unit/test_webgpu_lights.py tests/unit/test_vulkan_light_grid.py
           tests/unit/test_vulkan_taped_frames.py tests/unit/test_vulkan_run_rows.py
+          tests/unit/test_vulkan_mesh_plans.py tests/unit/test_vulkan_caster_sets.py
+          tests/unit/test_vulkan_stored_figures.py tests/unit/test_webgpu_static_store.py
+          tests/unit/test_particle_scale.py

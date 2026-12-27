@@ -12,7 +12,6 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import frame as vulkan_frame  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import commands, device as vulkan_device, quirks  # noqa: E402 the import skips above
 from OpenGLContext.debug.passlog import PassLog  # noqa: E402 the import skips above
@@ -31,6 +30,7 @@ from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E40
 from tests.unit.test_vulkan_device import (  # noqa: E402 the import skips above
     DOUBLE, FLAT, GROUPS, INDICES, LAYOUT, pipeline_of, program, quad, tint, vertices,
 )
+from tests.unit.requirednative import use_core
 
 SIZE = 8
 RGBA = TextureFormat.RGBA8_UNORM
@@ -500,7 +500,7 @@ def test_a_device_with_no_native_recorder_makes_the_calls(monkeypatch):
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    monkeypatch.setattr(vulkan_encoders, 'NATIVE', None)
+    use_core(monkeypatch, None)
     made = vulkan_device.VulkanDevice.create(prefer='software')
     try:
         assert not made.taped

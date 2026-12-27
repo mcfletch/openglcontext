@@ -8,8 +8,6 @@ the swap.  That split is what most of this file is about.
 """
 import os
 import sys
-import importlib
-import inspect
 
 import pytest
 import numpy as np
@@ -192,15 +190,10 @@ class TestTheMomentItIsTaken:
 
 
 class TestThePassPresentsTheFrame:
-    """Both flat passes hand the finished frame back rather than swapping it."""
+    """Presenting a frame takes the screenshot asked for and swaps.
 
-    @pytest.mark.parametrize('module', ['OpenGLContext.passes._flat',
-                                        'OpenGLContext.passes.flatcompat'])
-    def test_it_asks_the_context_to_present(self, module):
-        source = inspect.getsource(
-            importlib.import_module(module).FlatPass.Render)
-        assert 'presentFrame' in source
-        assert 'context.SwapBuffers()' not in source
+    ``test_flat_overlay_hook`` holds both flat passes to presenting through the context.
+    """
 
     def test_presenting_takes_the_picture_and_swaps(self, recorder):
         recorder.requestScreenshot()

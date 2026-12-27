@@ -205,6 +205,9 @@ carries no environment, and a publisher that names one will not match.
   `appearance_shaders`. In `loaders.tiles3d`: `geomorph`, `grass_tuft`,
   `bush`, `build_forest_patch`, `ground_patch_node`, `ground_patch_split` and
   `textured_ground`.
+- The native core (`native/render_core`) is interface 3: a core built before is
+  not used until it is built again. `renderoptions.set_env` switches it on and
+  off in a running process.
 - Fixed on Vulkan: closing a window after the device timed out leaves what a
   running submission uses; a device lost while polling, acquiring or presenting
   is replaced; a device or resource that cannot be made gives back what it took,

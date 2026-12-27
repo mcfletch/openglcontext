@@ -11,12 +11,11 @@ The viewer binds PageDown to its own camera cycling, and
 ``OnNextViewpoint``. The application asked, the framework overruled it, and the
 key silently did the other thing.
 """
-import inspect
-
 import pytest
 
 from OpenGLContext.context import Context, ContextCore
 from OpenGLContext.screenshot import ScreenshotMixin
+from OpenGLContext.testing.scenes import scene_context
 from OpenGLContext.viewer.sceneviewer import SceneViewerMixin
 
 
@@ -74,13 +73,9 @@ class _Application(_Host):
 
 
 def _setup(host):
-    """The pair, in the order :meth:`Context.__init__` runs them."""
-    source = inspect.getsource(Context.__init__)
-    first = source.index('self.setupCallbacks()')
-    second = source.index('self.setupDefaultEventCallbacks()')
-    for _position, call in sorted([(first, host.setupCallbacks),
-                                   (second, host.setupDefaultEventCallbacks)]):
-        call()
+    """The pair, in the order :class:`TestTheOrderItself` holds a context to."""
+    host.setupDefaultEventCallbacks()
+    host.setupCallbacks()
 
 
 class TestWhoHoldsAKeyBothWant:
@@ -103,9 +98,20 @@ class TestWhoHoldsAKeyBothWant:
 class TestTheOrderItself:
     def test_the_defaults_are_bound_first(self):
         """They are the fallback, so everything else lands on top of them."""
-        source = inspect.getsource(Context.__init__)
-        assert (source.index('self.setupDefaultEventCallbacks()')
-                < source.index('self.setupCallbacks()'))
+        ran = []
+
+        class Recording(Context):
+            def setupDefaultEventCallbacks(self):
+                ran.append('default')
+                super().setupDefaultEventCallbacks()
+
+            def setupCallbacks(self):
+                ran.append('application')
+                super().setupCallbacks()
+
+        with scene_context([], base=Recording, size=(32, 32)):
+            pass
+        assert ran == ['default', 'application']
 
     def test_the_docstring_lists_them_in_the_order_they_run(self):
         source = Context.__init__.__doc__

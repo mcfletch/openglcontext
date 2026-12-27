@@ -4,9 +4,10 @@ import pytest
 
 from OpenGLContext.passes import webgpustore
 from tests.unit.requirednative import native_core
+from OpenGLContext import nativecore
 
 core = native_core()
-pytestmark = pytest.mark.skipif(webgpustore.NATIVE is None, reason="no native core for this engine's interface is in use (native/render_core)")
+pytestmark = pytest.mark.skipif(nativecore.load() is None, reason="no native core for this engine's interface is in use (native/render_core)")
 
 
 class Shape:

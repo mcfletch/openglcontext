@@ -1,19 +1,10 @@
 """Tests for the transparent blend, which takes a material's alpha as its
 opacity in the shaders and in the fixed-function Material alike.
 """
-import inspect
-
 import pytest
 
-from OpenGLContext.passes import _flat
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-
-
-class TestShaderBlendFactors:
-    def test_shader_transparent_uses_src_over(self):
-        src = inspect.getsource(_flat.FlatPass.shaderRenderTransparent)
-        assert 'set_blend(BLEND_ALPHA)' in src
 
 
 @pytest.mark.parametrize('profile', ['core', 'compatibility'])

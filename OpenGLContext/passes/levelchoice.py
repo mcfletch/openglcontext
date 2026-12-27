@@ -24,9 +24,6 @@ import numpy as np
 from OpenGLContext import nativecore
 from OpenGLContext.scenegraph import lod
 
-#: The native loop (``native/render_core``), None where it is not installed or is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``lod_levels`` chooses no levels.
-NATIVE: Any = nativecore.load()
-
 __all__ = ['WARM_PATIENCE', 'LevelChoice']
 
 log = logging.getLogger(__name__)
@@ -328,9 +325,9 @@ class LevelColumns:
     def levels_seen(self, worlds: np.ndarray, viewer: 'lod.Viewer', current: np.ndarray, shown: np.ndarray) -> np.ndarray:
         """The level each node would draw for ``viewer``, as ``worlds`` place the nodes (:meth:`levels_for` at the distances and scales they are seen at)."""
         view = np.ascontiguousarray(viewer.modelview, 'd')
-        native = getattr(NATIVE, 'lod_levels', None)
-        if native is not None:
-            found: np.ndarray = native(np.ascontiguousarray(worlds, 'd'), view, float(viewer.tangent), bool(viewer.orthographic), self.centres,
+        core = nativecore.load()
+        if core is not None:
+            found: np.ndarray = core.lod_levels(np.ascontiguousarray(worlds, 'd'), view, float(viewer.tangent), bool(viewer.orthographic), self.centres,
                                        self.coverage, self.levels, self.band, self.radius, self.thresholds, self.empty, current, shown)
             return found
         modelviews = worlds @ view

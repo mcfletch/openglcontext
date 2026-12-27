@@ -7,7 +7,7 @@ import math
 
 import numpy as np
 import pytest
-from tests.unit.requirednative import native_core
+from tests.unit.requirednative import native_core, use_core
 
 pytest.importorskip('OpenGL.vk')
 
@@ -69,9 +69,9 @@ def scattered_rows(seed, count):
 def test_the_native_grid_is_the_numpy_grid(monkeypatch, seed, count):
     native = native_core()
     made = scattered_rows(seed, count)
-    monkeypatch.setattr(webgpulightgrid, 'NATIVE', None)
+    use_core(monkeypatch, None)
     expected = webgpulightgrid.shape_of(made)
-    monkeypatch.setattr(webgpulightgrid, 'NATIVE', native)
+    use_core(monkeypatch, native)
     found = webgpulightgrid.shape_of(made)
     if expected is None:
         assert found is None
@@ -83,8 +83,6 @@ def test_the_native_grid_is_the_numpy_grid(monkeypatch, seed, count):
 
 def test_the_native_core_makes_the_grid_where_it_is_there(monkeypatch):
     native = native_core()
-    if not hasattr(native, 'light_grid_shape'):
-        pytest.skip('the installed opengl_render_core is built without light_grid_shape')
     asked = []
 
     class Native:
@@ -93,7 +91,7 @@ def test_the_native_core_makes_the_grid_where_it_is_there(monkeypatch):
             asked.append(len(arguments[0]))
             return native.light_grid_shape(*arguments)
 
-    monkeypatch.setattr(webgpulightgrid, 'NATIVE', Native)
+    use_core(monkeypatch, Native)
     webgpulightgrid.shape_of(row_of_lamps((10.0, 3.0, 10.0)))
     assert asked
 

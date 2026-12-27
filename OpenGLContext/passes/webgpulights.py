@@ -18,15 +18,12 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Optional, Union
+from typing import Optional, Union
 
 import numpy as np
 
 from OpenGLContext import nativecore
 from OpenGLContext.passes.webgpuscene import NO_TILES, LightRecord
-
-#: The native loop (``native/render_core``), None where it is not installed or is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``tile_lists`` has none to list the lights of each tile with.
-NATIVE: Any = nativecore.load()
 
 __all__ = ['CUTOFF', 'DEVICE_FILL', 'DIRECTION', 'FACES', 'FLAGS', 'GLOWS', 'REACH', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'SELECT_FROM', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'DeviceTiles', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows', 'device_tiles',
            'importance', 'importances', 'listed_words', 'nearest_indices', 'reach', 'reaches', 'rows_of', 'strongest', 'strongest_indices', 'strongest_rows', 'view_lights']
@@ -358,11 +355,11 @@ def bin_rows(rows: np.ndarray, clip: np.ndarray, area: tuple[float, float, float
     ranked, wide, high, sizes = ranked[fits], wide[fits], high[fits], sizes[fits]
     if len(ranked) == 0:
         return LightTiles(grid, empty.words, dropped)
-    native_lists = getattr(NATIVE, 'tile_lists', None)
-    if native_lists is not None:
+    core = nativecore.load()
+    if core is not None:
         # The native function answers the start of each tile's list and then the lists; the words the shader reads are a counter and
         # the first word and length of each tile's list.
-        made = native_lists(np.ascontiguousarray(rects[ranked], dtype=np.int64), np.ascontiguousarray(ranked, dtype=np.uint32), grid[0], tiles)
+        made = core.tile_lists(np.ascontiguousarray(rects[ranked], dtype=np.int64), np.ascontiguousarray(ranked, dtype=np.uint32), grid[0], tiles)
         return LightTiles(grid, _words_of(tiles, np.diff(made[:tiles + 1].astype(np.int64)), made[tiles + 1:]), dropped)
     # A light covers a rectangle of tiles: a run of consecutive tiles for each row of it.  The runs are made light by light in rank
     # order, so a stable sort of the tiles of every run keeps each tile's lights in rank order; a 16-bit key is sorted by radix.

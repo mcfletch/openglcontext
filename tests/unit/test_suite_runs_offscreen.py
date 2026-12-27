@@ -15,7 +15,6 @@ import sys
 
 import pytest
 from OpenGLContext.testing import subprocess_runner
-import inspect
 from OpenGLContext import renderoptions
 
 
@@ -37,10 +36,12 @@ def test_a_subprocess_test_inherits_it():
     assert result.stdout.strip() == '1'
 
 
-def test_the_runner_passes_it_through_its_own_overrides():
+def test_the_runner_passes_it_through_its_own_overrides(tmp_path):
     """It merges over ``os.environ`` rather than replacing it."""
-    source = inspect.getsource(subprocess_runner.run_test_with_popen)
-    assert '{**os.environ,' in source, 'a clean env would drop the default'
+    script = tmp_path / 'report.py'
+    script.write_text('import os\nprint(os.environ.get("OPENGLCONTEXT_HIDDEN"), os.environ.get("OVERRIDE"))\n')
+    result = subprocess_runner.run_test_with_popen(script, env={'OVERRIDE': 'yes'}, with_coverage=False)
+    assert result.stdout.split() == ['1', 'yes'], result.stderr
 
 
 def test_it_can_be_turned_off_to_watch_something(monkeypatch):

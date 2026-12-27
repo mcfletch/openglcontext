@@ -2,13 +2,14 @@
 import ast
 import logging
 import pathlib
+import re
 import sys
 import types
 
 import pytest
 
 import OpenGLContext
-from OpenGLContext import nativecore
+from OpenGLContext import nativecore, renderoptions
 
 
 def core(**named):
@@ -21,9 +22,9 @@ def core(**named):
 def fresh(monkeypatch):
     """:func:`nativecore.load` asked again, with the variable unset; asked again after the test too."""
     monkeypatch.delenv('OPENGLCONTEXT_NATIVE', raising=False)
-    nativecore.load.cache_clear()
+    renderoptions.reset_env_cache()
     yield monkeypatch
-    nativecore.load.cache_clear()
+    renderoptions.reset_env_cache()
 
 
 def test_a_core_built_for_this_interface_is_taken():
@@ -66,6 +67,17 @@ def test_the_variable_switches_the_core_off(fresh):
     assert nativecore.load() is None
 
 
+def test_set_env_takes_effect_on_the_next_call(fresh):
+    module = core(INTERFACE=nativecore.INTERFACE)
+    fresh.setitem(sys.modules, nativecore.MODULE, module)
+    fresh.setenv('OPENGLCONTEXT_NATIVE', '')
+    assert nativecore.load() is module
+    renderoptions.set_env('OPENGLCONTEXT_NATIVE', 'off')
+    assert nativecore.load() is None
+    renderoptions.set_env('OPENGLCONTEXT_NATIVE', '')
+    assert nativecore.load() is module
+
+
 def test_only_nativecore_imports_the_core():
     root = pathlib.Path(OpenGLContext.__file__).parent
     importers = []
@@ -76,3 +88,24 @@ def test_only_nativecore_imports_the_core():
             if nativecore.MODULE in names:
                 importers.append(path.relative_to(root).as_posix())
     assert importers == ['nativecore.py']
+
+
+#: ``native/render_core``'s sources, which a checkout has and an installed package does not.
+SOURCES = pathlib.Path(__file__).parents[2] / 'native' / 'render_core' / 'src'
+
+
+def test_the_core_declares_the_interface_the_engine_calls():
+    declared = re.search(r'^const INTERFACE: u32 = (\d+);', (SOURCES / 'lib.rs').read_text(encoding='utf-8'), re.M)
+    assert declared is not None
+    assert int(declared[1]) == nativecore.INTERFACE
+
+
+def test_the_tape_opcodes_are_the_same_on_both_sides():
+    written = {name: int(value) for name, value in re.findall(
+        r'^const ([A-Z_]+): u64 = (\d+);', (SOURCES / 'tape.rs').read_text(encoding='utf-8'), re.M)}
+    tree = ast.parse((pathlib.Path(OpenGLContext.__file__).parent / 'backends' / 'vulkan' / 'commands.py').read_text(encoding='utf-8'))
+    ((names, first, past),) = [(node.targets[0].elts, *[value.value for value in node.value.args]) for node in tree.body
+                               if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+                               and isinstance(node.value.func, ast.Name) and node.value.func.id == 'range']
+    assert written
+    assert {name.id: value for name, value in zip(names, range(first, past), strict=True)} == written

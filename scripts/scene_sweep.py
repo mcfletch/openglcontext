@@ -45,6 +45,9 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from benchlib import percentile  # noqa: E402 found beside this script
+
 #: The marker the worker's report line starts with.
 REPORT = 'SWEEP '
 SIZE = '1920x1080'
@@ -507,11 +510,6 @@ def _load_figure_helper() -> Any:
 # ---------------------------------------------------------------------------------------------------------------------------------
 # What the numbers are.
 
-def percentile(ordered: Sequence[float], share: float) -> float:
-    """The value at ``share`` (0 to 1) of an ascending list, by nearest rank."""
-    return ordered[min(len(ordered) - 1, max(0, int(math.ceil(share * len(ordered))) - 1))]
-
-
 def summarise(*, blocks: Sequence[float], draws: Sequence[float], updates: Sequence[float], cpu_seconds: float, frames: int, gpu: Sequence[float]) -> dict[str, Any]:
     """The report's timings, milliseconds a frame, from the timed run.
 
@@ -524,13 +522,13 @@ def summarise(*, blocks: Sequence[float], draws: Sequence[float], updates: Seque
     ordered = sorted(blocks)
     report: dict[str, Any] = {
         'frame': round(statistics.median(blocks), 3), 'frame_min': round(ordered[0], 3), 'frame_max': round(ordered[-1], 3),
-        'frame_p90': round(percentile(ordered, 0.9), 3),
+        'frame_p90': round(percentile(ordered, 90), 3),
         'cpu': round(cpu_seconds * 1000.0 / max(1, frames), 3), 'draw': round(statistics.median(draws), 3), 'update': round(statistics.median(updates), 3),
         'frames': frames,
     }
     if gpu:
         report['gpu'] = round(statistics.median(gpu), 3)
-        report['gpu_p95'] = round(percentile(sorted(gpu), 0.95), 3)
+        report['gpu_p95'] = round(percentile(sorted(gpu), 95), 3)
     return report
 
 

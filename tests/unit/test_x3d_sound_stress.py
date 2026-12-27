@@ -235,21 +235,25 @@ class TestCost:
             return lambda: stress.measure(path, seconds=0.5, voices=stations).block
         check_scaling(prepare, n=32, most=6.0, measure='count')
 
+    @pytest.mark.performance
     def test_a_voice_budget_of_stations_is_mixed_in_a_quarter_of_the_time_it_plays_for(
             self, needs_gl, sized):
         found = stress.measure(sized(32), seconds=1.0)
         assert found.voices == 32
         assert found.load < 0.25, str(found)
 
+    @pytest.mark.performance
     def test_the_shipped_document_is_mixed_in_a_quarter_of_the_time_it_plays_for(
             self, needs_gl, shipped):
         found = stress.measure(shipped, seconds=1.0)
         assert found.load < 0.25, str(found)
 
+    @pytest.mark.performance
     def test_the_shipped_document_is_kept_in_step_in_half_a_frame(self, needs_gl, shipped):
         found = stress.measure(shipped, seconds=1.0)
         assert found.frame < 1000.0 / 60 / 2, str(found)
 
+    @pytest.mark.performance
     def test_every_station_heard_at_once_is_mixed_faster_than_it_plays(self, needs_gl, shipped):
         found = stress.measure(shipped, seconds=1.0, voices=stress.STATIONS)
         assert found.voices == stress.STATIONS

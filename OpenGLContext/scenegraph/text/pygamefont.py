@@ -99,7 +99,7 @@ class PyGameBitmapFont( font.NoDepthBufferMixIn, font.BitmapFontMixIn, font.Font
         try:
             letter_render = self.font.render(
                 char,
-                1,
+                True,
                 (255,255,255)
             )
         except Exception:

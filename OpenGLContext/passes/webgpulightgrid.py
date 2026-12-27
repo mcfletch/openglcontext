@@ -9,7 +9,7 @@ every cell.  It names no graphics API.
 from __future__ import annotations
 
 import math
-from typing import Any, NamedTuple, Optional
+from typing import NamedTuple, Optional
 
 import numpy as np
 
@@ -18,9 +18,6 @@ from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, ComputePipelineDescription, Device, Frame, Pipeline, ShaderStages,
 )
-
-#: The native loop (``native/render_core``), None where it is not installed or is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``light_grid_shape`` sizes no grid.
-NATIVE: Any = nativecore.load()
 
 __all__ = ['CELLS', 'GRID_FROM', 'HEADER_WORDS', 'GridShape', 'LightGrid', 'header_of', 'shape_of']
 
@@ -50,9 +47,9 @@ def shape_of(rows: np.ndarray) -> Optional[GridShape]:
 
     The grid spans the positions of the lights that a range or a radius ends, with cells as near cubes as :data:`CELLS` of them allow.
     """
-    sized = getattr(NATIVE, 'light_grid_shape', None)
-    if sized is not None and rows.dtype == np.float32 and rows.flags.c_contiguous:
-        found = sized(rows, _KIND, _RADIUS, _POSITION.start, _RANGE, _OFF, _DIRECTIONAL, CELLS, MOST_ALONG)
+    core = nativecore.load()
+    if core is not None and rows.dtype == np.float32 and rows.flags.c_contiguous:
+        found = core.light_grid_shape(rows, _KIND, _RADIUS, _POSITION.start, _RANGE, _OFF, _DIRECTIONAL, CELLS, MOST_ALONG)
         return None if found is None else GridShape(*(tuple(each) for each in found))
     kind = rows[:, _KIND]
     ends = (kind != _OFF) & (kind != _DIRECTIONAL) & ((rows[:, _RANGE] > 0.0) | (rows[:, _RADIUS] > 0.0))

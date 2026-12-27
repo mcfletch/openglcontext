@@ -39,10 +39,7 @@ import numpy as np
 from OpenGLContext import entropy, nativecore
 
 
-__all__ = ['NATIVE', 'Route', 'TURNING', 'WAITING', 'WALKING', 'Walkers']
-
-#: The native step of :class:`Walkers` (``native/render_core``, ``walkers.rs``), None where it is not installed or is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
-NATIVE: Any = getattr(nativecore.load(), 'walkers_step', None)
+__all__ = ['Route', 'TURNING', 'WAITING', 'WALKING', 'Walkers']
 
 #: Walking along the route.
 WALKING = 0
@@ -323,8 +320,9 @@ class Walkers:
             self._fresh = 0
         if not count:
             return
-        if NATIVE is not None:
-            self._step_native(step)
+        core = nativecore.load()
+        if core is not None:
+            self._step_native(core, step)
             return
         self.timer -= step
         self._wait_over()
@@ -335,7 +333,7 @@ class Walkers:
         self._arrive()
         self._place(np.arange(count), initial=False, moved=True)
 
-    def _step_native(self, dt: float) -> None:
+    def _step_native(self, core: Any, dt: float) -> None:
         """:meth:`step` in the native core, which moves the walkers one at a time over the same arrays."""
         if self._packed is None:
             self._packed = (
@@ -345,7 +343,7 @@ class Walkers:
                 np.column_stack([self._lengths, self._closed, self._wraps]).astype('d'))
         # A step makes these anew, so that what a caller holds of the step before is left as it was.
         self.station, self.side, self.speed = self.station.copy(), self.side.copy(), self.speed.copy()
-        arrived = NATIVE(dt, self, *self._packed, self.route, self.lane, self.pace, self.station, self.direction, self.side, self.position,
+        arrived = core.walkers_step(dt, self, *self._packed, self.route, self.lane, self.pace, self.station, self.direction, self.side, self.position,
                          self.heading, self.goal, self.moving, self.speed, self.timer, self.state, self.walked, self.turned)
         if arrived:
             self.timer[arrived] = self._rng.uniform(self._pause[0], self._pause[1], len(arrived))

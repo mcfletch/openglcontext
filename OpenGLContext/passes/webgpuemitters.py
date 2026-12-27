@@ -39,9 +39,6 @@ from OpenGLContext import nativecore
 from OpenGLContext.passes.webgpulights import (
     AMBIENT, ATTENUATION, COLOUR, DIRECTION, FACES, FLAGS, FLOOR, GLOWS, INTENSITY, KIND, POSITION, RADIUS, RANGE, ROW_FLOATS)
 
-#: The native loop (``native/render_core``), None where it is not installed or is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``emitter_lights`` places no lights.
-NATIVE: Any = nativecore.load()
-
 __all__ = ['CUTOFF', 'LEAST_SHARE', 'MAX_PARTS', 'MERGE_CELL', 'NEAR', 'RANGE_RATIO', 'THRESHOLD', 'Emitters', 'emitters_of', 'glowing', 'joined',
            'surface_of']
 
@@ -318,12 +315,12 @@ def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emi
         parts = np.rint(sides / kinds).astype(np.int64)
         return Emitters(position, colour[owner], intensity, source, near, None, facing, worlds[owner], boxes[owner], parts[owner])
 
-    placed = getattr(NATIVE, 'emitter_lights', None)
-    if placed is not None:
+    core = nativecore.load()
+    if core is not None:
         # The core copies each shape's colour onto its lights, so it is given the shape's number there.
         numbered = np.zeros_like(colour)
         numbered[:, 0] = np.arange(len(colour))
-        position, numbers, intensity, source, near, facing = placed(worlds, centres, halves, numbered, measured, max_parts, NEAR, LEAST_SHARE)
+        position, numbers, intensity, source, near, facing = core.emitter_lights(worlds, centres, halves, numbered, measured, max_parts, NEAR, LEAST_SHARE)
         return made(position, intensity, source, near, facing, np.rint(numbers[:, 0]).astype(np.int64))
     scale = np.linalg.norm(worlds[:, :3, :3], axis=2)
     axes = worlds[:, :3, :3] / np.maximum(scale[:, :, None], 1e-12)

@@ -320,11 +320,12 @@ def interactive_runner(event_sender):
             sender = event_sender(socket_path)
             if not sender.connect(timeout=min(timeout, 30.0)):
                 _kill_process_tree(proc.pid)
+                stdout, stderr = _Output(proc).finish()
                 return SubprocessResult(
                     script=script_path.name,
                     returncode=1,
-                    stdout='',
-                    stderr=f'Failed to connect to event socket: {socket_path}',
+                    stdout=stdout,
+                    stderr=f'Failed to connect to event socket: {socket_path}\n{stderr}',
                     timed_out=False,
                     duration=time.time() - start_time,
                 )

@@ -301,7 +301,8 @@ tests the machine can run.
    GLUT is not installed. A test with no marker uses the run's context; see
    :ref:`Which context a run gets <testing-choosing>`.
 ``performance``
-   The test asserts how fast something draws. A CPU rasteriser is slower by
+   The test asserts how fast something draws, or holds anything to a number of
+   seconds. A CPU rasteriser is slower by
    orders of magnitude, so the plugin skips these tests where
    ``describe_gl().software`` is true, and names the renderer in the skip
    reason. ``OPENGLCONTEXT_PERFORMANCE_TESTS=1`` runs them anyway, for
@@ -470,16 +471,19 @@ on a developer's machine.
 The workflow (``.github/workflows/test.yml``) divides the suite among jobs that
 run beside each other: the Vulkan tests (``tests/unit/test_vulkan_*.py``), the
 WebGPU tests (``tests/unit/test_webgpu_*.py``), the OpenGL ES files, and the
-rest. A new test file is run by the job its name puts it in. All of the suite
-in one run is:
+rest. A new test file is run by the job its name puts it in. A ``gates`` job
+runs ``ruff check``, ``oglc-check`` and ``mypy OpenGLContext``, and a
+``native`` job builds ``native/render_core`` and compares it with the NumPy
+paths. All of the suite in one run is:
 
 .. code-block:: bash
 
    xvfb-run -a python -m pytest -m "not serial and not visual and not performance"
 
-The ``serial`` tests compare wall-clock margins and want the machine to
-themselves, which a shared runner rasterising on the CPU is not; they run from
-``tools/preflight.py`` on a developer's machine.
+The ``serial`` tests compare wall-clock margins and have a job of their own,
+which runs them in one process. The ``visual`` job draws every demo script and
+glTF view, so one that raises or draws no frame fails; the comparisons with the
+reference images are skipped on llvmpipe.
 
 To reproduce a CI failure on a machine with a GPU, set
 ``LIBGL_ALWAYS_SOFTWARE=1`` to use the software renderer.
@@ -953,9 +957,11 @@ suite and the command both read, so a view has one standing under both:
   on Vulkan is held to these and to the general tolerance, against the Vulkan
   baselines, and not to ``TOLERANCES``, which are differences between desktop GL
   drivers.
-* ``WAIVERS`` - scenes whose glTF feature is not implemented. The suite marks them
-  ``xfail``; the command compares them and reports the difference as ``WAIVED``
-  without failing the run.
+* ``WAIVERS`` - scenes whose glTF feature is not implemented. The suite draws each
+  and compares it under a strict ``xfail``, so a view that matches its baseline
+  fails the run until its waiver is removed. The command compares them and
+  reports the difference as ``WAIVED`` without failing the run.
+* ``GL_WAIVERS`` - scenes waived on desktop GL only, in the same way.
 * ``VULKAN_WAIVERS`` - scenes Vulkan draws short of the feature they show, waived
   on Vulkan only and given no Vulkan baseline; a Vulkan run reports each as
   ``WAIVED`` and shows it beside desktop GL's baseline.

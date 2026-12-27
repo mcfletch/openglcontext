@@ -37,9 +37,6 @@ from vrml import olist
 from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3dnodes
 
-#: The native loop (``native/render_core``), None where it is not installed or is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``world_corners`` places no boxes.
-NATIVE: Any = nativecore.load()
-
 __all__ = [
     'BACKGROUND_LAYOUT', 'FRAME_BYTES', 'LAYER_LIGHTS', 'LIGHT_BYTES', 'LIGHT_INFO_OFFSET', 'LampTable', 'LightRecord', 'NO_TILES', 'OBJECT_BYTES', 'PROJECTORS_OFFSET',
     'VERTEX_FLOATS', 'WEATHER_OFFSET',
@@ -461,10 +458,11 @@ def box_corners(positions: Any) -> np.ndarray:
 def world_corners(local: Any, worlds: Any) -> np.ndarray:
     """``local`` corners, ``(8, 3)`` for all or ``(n, 8, 3)`` one box each, placed by ``(n, 4, 4)`` ``worlds``, as ``(n, 8, 3)``."""
     matrices = np.asarray(worlds, dtype=np.float64).reshape(-1, 4, 4)
-    if NATIVE is not None and hasattr(NATIVE, 'world_corners'):
+    core = nativecore.load()
+    if core is not None:
         own = np.asarray(local, dtype=np.float64)
         if own.shape == (8, 3) or own.shape == (len(matrices), 8, 3):
-            return np.asarray(NATIVE.world_corners(np.ascontiguousarray(own.reshape(-1, 8, 3)), np.ascontiguousarray(matrices)))
+            return np.asarray(core.world_corners(np.ascontiguousarray(own.reshape(-1, 8, 3)), np.ascontiguousarray(matrices)))
     boxes = np.broadcast_to(np.asarray(local, dtype=np.float64), (len(matrices), 8, 3))
     homogeneous = np.concatenate([boxes, np.ones((len(matrices), 8, 1))], axis=2)
     return np.asarray(np.einsum('nki,nij->nkj', homogeneous, matrices)[..., :3])

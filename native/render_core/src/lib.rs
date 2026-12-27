@@ -26,8 +26,9 @@ const SINGULAR: f64 = 1e-12;
 const HEAD: usize = 32;
 
 /// The interface the engine calls (`OpenGLContext.nativecore.INTERFACE`): raised, here and there together, whenever a
-/// function of this module changes its arguments or its answer, so the engine refuses a core built from older sources.
-const INTERFACE: u32 = 2;
+/// function of this module is added, removed or changes its arguments or its answer, so the engine refuses a core built
+/// from older sources.
+const INTERFACE: u32 = 3;
 
 #[pyfunction]
 fn version() -> &'static str {

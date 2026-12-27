@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Optional, cast
 
 from OpenGL import vk
 
-from OpenGLContext.backends.vulkan import audit as auditing, quirks as driver_quirks, formats, commands as recorders, encoders
+from OpenGLContext.backends.vulkan import audit as auditing, quirks as driver_quirks, formats, commands as recorders
 from OpenGLContext.backends.vulkan.encoders import _VulkanComputeEncoder, _VulkanRenderEncoder
 from OpenGLContext.backends.vulkan.pipelines import _VulkanBindGroup
 from OpenGLContext.backends.vulkan.queries import _VulkanOcclusion, _VulkanReadback, _VulkanTimer
@@ -52,7 +52,7 @@ class _VulkanFrame(Frame):
         self.unseen = False
         self.recorded = _OpenFrame(self.commands, self.readbacks, self.timers)
         #: What the frame's commands are recorded with, None once it is submitted.
-        self.record: Any = (recorders.TapedCommands(encoders.NATIVE, device.instance, device.handle, self.commands) if device.taped
+        self.record: Any = (recorders.TapedCommands(device.native, device.instance, device.handle, self.commands) if device.taped
                             else recorders.DirectCommands(self.commands))
         #: Where the pass being recorded begins on the tape (its words, what they name by address and the flushes before it), and its
         #: attachments, area and signature.

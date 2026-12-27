@@ -5,11 +5,9 @@ import pytest
 from OpenGLContext.passes import webgpulights as lights
 from OpenGLContext.passes import webgpuscene as scene
 from tests.unit.test_webgpu_lights import AREA, lamp, perspective
-from tests.unit.requirednative import native_core
+from tests.unit.requirednative import native_core, use_core
 
 core = native_core()
-if not hasattr(core, 'tile_lists'):
-    pytest.skip('the installed opengl_render_core has no tile_lists', allow_module_level=True)
 
 
 def crowd(count, seed):
@@ -28,9 +26,9 @@ def crowd(count, seed):
 def test_the_native_lists_are_the_numpy_lists(monkeypatch, count, seed):
     records = crowd(count, seed)
     clip = perspective()
-    monkeypatch.setattr(lights, 'NATIVE', core)
+    use_core(monkeypatch, core)
     native = lights.bin_lights(records, clip, AREA)
-    monkeypatch.setattr(lights, 'NATIVE', None)
+    use_core(monkeypatch, None)
     wanted = lights.bin_lights(records, clip, AREA)
     assert np.array_equal(native.words, wanted.words) and native.dropped == wanted.dropped
     assert len(wanted.words) > native.tiles
@@ -38,9 +36,9 @@ def test_the_native_lists_are_the_numpy_lists(monkeypatch, count, seed):
 
 def test_a_budget_that_leaves_lights_out_leaves_the_same_ones_out(monkeypatch):
     records, clip = crowd(300, 4), perspective()
-    monkeypatch.setattr(lights, 'NATIVE', core)
+    use_core(monkeypatch, core)
     native = lights.bin_lights(records, clip, AREA, budget=6000)
-    monkeypatch.setattr(lights, 'NATIVE', None)
+    use_core(monkeypatch, None)
     wanted = lights.bin_lights(records, clip, AREA, budget=6000)
     assert wanted.dropped > 0
     assert np.array_equal(native.words, wanted.words) and native.dropped == wanted.dropped

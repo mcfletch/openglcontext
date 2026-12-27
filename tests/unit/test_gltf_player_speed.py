@@ -150,6 +150,7 @@ class TestPlayerWrites:
 
 class TestPlayerCost:
     @pytest.mark.serial
+    @pytest.mark.performance
     def test_a_frame_of_a_hundred_channels_takes_well_under_a_millisecond(self):
         import time
         scene, _ = _doc(100)

@@ -8,10 +8,11 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
-from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import test_vulkan_mesh_plans as meshes  # noqa: E402 after the skip
+from tests.unit.requirednative import native_core, use_core
+from OpenGLContext import nativecore
 
 SIZE = meshes.SIZE
 
@@ -56,39 +57,21 @@ def test_runs_are_recorded_by_the_calls_that_record_them_together(available, mon
         for _ in range(3):
             drawn_image(context)
     assert sum(rows) >= 3
-    assert not singly or vulkan_encoders.NATIVE is None or not hasattr(vulkan_encoders.NATIVE, 'record_run_rows')
+    assert not singly or nativecore.load() is None
 
 
 @pytest.mark.parametrize('definition', [{}, {'shadows': True}, {'rayTracedShadows': True, 'rayTracedOcclusion': True}, {'temporalAA': 'taa'}],
                          ids=['plain', 'shadows', 'traced', 'taa'])
 def test_runs_recorded_by_rows_are_the_picture_of_runs_recorded_by_the_device_with_no_native_loop(available, monkeypatch, definition):
     together = meshes.picture(**definition)
-    monkeypatch.setattr(vulkan_encoders, 'NATIVE', None)
+    use_core(monkeypatch, None)
     alone = meshes.picture(**definition)
     assert together.max() > 60
     assert np.abs(together - alone).max() == 0
 
 
-def test_a_native_loop_with_no_call_for_run_rows_leaves_them_to_the_runs_it_records_a_list_at_a_time(available, monkeypatch):
-    real = vulkan_encoders.NATIVE
-    if real is None:
-        pytest.skip('the native loop is not installed')
-
-    class Older:
-        def __getattr__(self, name):
-            if name == 'record_run_rows':
-                raise AttributeError(name)
-            return getattr(real, name)
-
-    native = meshes.picture()
-    monkeypatch.setattr(vulkan_encoders, 'NATIVE', Older())
-    assert np.abs(native - meshes.picture()).max() == 0
-
-
 def test_the_native_loop_refuses_a_row_that_names_no_plan_a_plan_let_go_and_values_out_of_range():
-    native = vulkan_encoders.NATIVE
-    if native is None or not hasattr(native, 'record_run_rows'):
-        pytest.skip('the native loop has no call for run rows')
+    native = native_core()
     number = native.register_plan(1, 2, 3, [4, 5], 6)
     try:
         take = np.array([number], dtype=np.uint32)

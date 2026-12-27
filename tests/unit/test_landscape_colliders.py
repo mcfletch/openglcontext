@@ -6,7 +6,6 @@ shape for each radius class. The rocks are made as a focus nears them and droppe
 as it leaves.
 """
 import threading
-import time
 
 import numpy as np
 import pytest
@@ -427,15 +426,19 @@ class TestSampledGround:
         cached.close()
 
     def test_making_tiles_ahead_does_not_hold_up_the_caller(self):
-        class Slow(CountingGround):
+        release = threading.Event()
+        stuck = []
+
+        class Held(CountingGround):
             def sample(self, x, z):
-                time.sleep(0.05)
+                if not release.wait(30.0):
+                    stuck.append(True)
                 return super().sample(x, z)
 
-        cached = SampledGround(Slow(), spacing=1.0, tile=16.0)
-        started = time.perf_counter()
+        cached = SampledGround(Held(), spacing=1.0, tile=16.0)
         cached.prefetch(0.0, 0.0)
-        assert time.perf_counter() - started < 0.04
+        assert not stuck and cached.tile_count == 0
+        release.set()
         assert cached.wait(10.0)
         cached.close()
 

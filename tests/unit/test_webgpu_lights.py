@@ -4,8 +4,11 @@ import math
 import numpy as np
 import pytest
 
+from OpenGLContext.testing.scaling import check_scaling, python_calls
+
 from OpenGLContext.passes import webgpulights as lights
 from OpenGLContext.passes import webgpuscene as scene
+from tests.unit.requirednative import use_core
 
 AREA = (0.0, 0.0, 640.0, 480.0)
 
@@ -204,7 +207,7 @@ class TestNativeTileLists:
                 calls.append(arguments)
                 return TestNativeTileLists.native_like(*arguments)
 
-        monkeypatch.setattr(lights, 'NATIVE', Native)
+        use_core(monkeypatch, Native)
         found = lights.bin_lights(records, perspective(), AREA)
         assert calls
         assert np.array_equal(found.words, wanted.words) and found.dropped == wanted.dropped
@@ -248,11 +251,15 @@ class TestViewLights:
         assert view.tiles is not None and view.tile_base == 0
         assert view.count == lights.TILED_FROM + 1
 
-    def test_a_hundred_lights_are_binned_in_a_frames_time(self):
-        import time
-        rng = np.random.default_rng(1)
-        records = [lamp(float(x), 1.0, float(z), intensity=5.0, light_range=4.0)
-                   for x, z in zip(rng.uniform(-15, 15, 300), rng.uniform(-40, -2, 300), strict=True)]
-        started = time.perf_counter()
-        lights.bin_lights(records, perspective(), (0.0, 0.0, 1920.0, 1080.0))
-        assert time.perf_counter() - started < 0.1
+    def test_binning_calls_no_function_for_each_light_and_tile(self):
+        def prepare(n):
+            rng = np.random.default_rng(1)
+            records = [lamp(float(x), 1.0, float(z), intensity=5.0, light_range=4.0)
+                       for x, z in zip(rng.uniform(-15, 15, n), rng.uniform(-40, -2, n), strict=True)]
+            projection = perspective()
+
+            def binned():
+                lights.bin_lights(records, projection, (0.0, 0.0, 1920.0, 1080.0))
+            return lambda: python_calls(binned, c_calls=True)
+
+        check_scaling(prepare, n=100, most=4.5, measure='count')

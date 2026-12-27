@@ -8,7 +8,6 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
-from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
@@ -16,6 +15,7 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: 
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+from tests.unit.requirednative import native_core, use_core
 
 SIZE = (96, 96)
 
@@ -82,7 +82,7 @@ def test_meshes_are_recorded_by_the_calls_that_record_them_together(monkeypatch)
 
 def test_meshes_are_the_same_picture_where_the_device_records_none_natively(monkeypatch):
     native = picture()
-    monkeypatch.setattr(vulkan_encoders, 'NATIVE', None)
+    use_core(monkeypatch, None)
     assert np.abs(native - picture()).max() == 0
 
 
@@ -95,23 +95,6 @@ def test_a_still_scene_has_its_plans_made_once():
         drawn_image(context)
         assert set(pool._groups.plans) == set(held)
         assert all(pool._groups.plans[key] is plan for key, plan in held.items())
-
-
-def test_a_native_loop_with_no_call_for_meshes_leaves_them_to_the_device(monkeypatch):
-    """A build of ``native/render_core`` from before ``record_meshes`` still records the runs, and the meshes are bound one at a time."""
-    real = vulkan_encoders.NATIVE
-    if real is None:
-        pytest.skip('the native loop is not installed')
-
-    class Older:
-        def __getattr__(self, name):
-            if name == 'record_meshes':
-                raise AttributeError(name)
-            return getattr(real, name)
-
-    native = picture()
-    monkeypatch.setattr(vulkan_encoders, 'NATIVE', Older())
-    assert np.abs(native - picture()).max() == 0
 
 
 def test_plans_of_draws_no_frame_has_made_lately_are_let_go_and_made_again_by_the_next_that_draws_them():
@@ -148,9 +131,7 @@ def test_a_draw_names_its_static_and_does_not_hold_it():
 
 def test_the_native_loop_holds_a_device_while_it_lives():
     """Its function pointers are held by the device's handle, which a device made after it may be given again by another driver."""
-    native = vulkan_encoders.NATIVE
-    if native is None or not hasattr(native, 'loaded_devices'):
-        pytest.skip('the native loop is not installed, or is one with no table of devices')
+    native = native_core()
     before = native.loaded_devices()
     with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off') as context:
         for _ in range(3):
@@ -242,23 +223,6 @@ def test_the_plans_of_a_still_scene_are_the_same_objects_after_the_bind_groups_a
         assert [pool._steady_casters[3].resolved] == sets if sets else True
 
 
-def test_a_native_loop_with_no_call_for_rows_leaves_them_to_the_draws_it_records_one_at_a_time(monkeypatch):
-    """A build of ``native/render_core`` from before ``record_mesh_rows`` records the same rows through ``record_meshes``."""
-    real = vulkan_encoders.NATIVE
-    if real is None:
-        pytest.skip('the native loop is not installed')
-
-    class Older:
-        def __getattr__(self, name):
-            if name == 'record_mesh_rows':
-                raise AttributeError(name)
-            return getattr(real, name)
-
-    native = picture()
-    monkeypatch.setattr(vulkan_encoders, 'NATIVE', Older())
-    assert np.abs(native - picture()).max() == 0
-
-
 def test_the_rows_of_a_device_with_no_native_loop_are_the_draws_of_meshes_in_order():
     from OpenGLContext.render.device import MESH_ROW_WIDTH, MeshDraw, RenderPassEncoder
 
@@ -275,9 +239,7 @@ def test_the_rows_of_a_device_with_no_native_loop_are_the_draws_of_meshes_in_ord
 
 
 def test_the_native_loop_refuses_a_row_that_names_no_plan_a_plan_let_go_and_values_out_of_range():
-    native = vulkan_encoders.NATIVE
-    if native is None or not hasattr(native, 'record_mesh_rows'):
-        pytest.skip('the native loop has no call for rows')
+    native = native_core()
     number = native.register_plan(1, 2, 3, [4], 5)
     try:
         take = np.array([number], dtype=np.uint32)

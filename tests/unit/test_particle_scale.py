@@ -2,17 +2,17 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.scenegraph import particlesim
 from OpenGLContext.scenegraph.particlesim import ParticlePool
+from tests.unit.requirednative import native_core, use_core
 
 
 @pytest.fixture(params=['numpy', 'native'])
 def stepping(request, monkeypatch):
     """The step in NumPy, and in the native loop where one is installed."""
     if request.param == 'numpy':
-        monkeypatch.setattr(particlesim, 'NATIVE', None)
-    elif particlesim.NATIVE is None:
-        pytest.skip('the native loop in use has no particle step')
+        use_core(monkeypatch, None)
+    else:
+        native_core()
     return request.param
 
 
@@ -155,13 +155,12 @@ class TestPulledByGravityInProportion:
 class TestTheNativeStepIsTheNumpyStep:
     @pytest.mark.parametrize('seed', range(4))
     def test_a_scaled_pool_steps_the_same_in_both(self, monkeypatch, seed):
-        if particlesim.NATIVE is None:
-            pytest.skip('the native loop in use has no particle step')
+        native_core()
         scales = np.random.default_rng(seed).uniform(0.3, 3.0, 90)
         made, wanted = (scaled(seed=seed, count=90, scales=scales) for _ in range(2))
         for _ in range(10):
             made.step(1 / 60, gravity=(0.0, -9.8, 0.2), drag=0.4)
-        monkeypatch.setattr(particlesim, 'NATIVE', None)
+        use_core(monkeypatch, None)
         for _ in range(10):
             wanted.step(1 / 60, gravity=(0.0, -9.8, 0.2), drag=0.4)
         assert made.live == wanted.live > 0
@@ -169,9 +168,7 @@ class TestTheNativeStepIsTheNumpyStep:
             assert np.array_equal(getattr(made, name)[:made.live], getattr(wanted, name)[:wanted.live]), name
 
     def test_the_native_drift_with_no_scale_is_a_scale_of_one(self):
-        native = particlesim.NATIVE
-        if native is None:
-            pytest.skip('the native loop in use has no particle step')
+        native = native_core()
         velocity = np.zeros((5, 3), np.float32)
         again = velocity.copy()
         native.pool_drift(velocity, 5, 0.1, None, (0.0, -3.0, 0.0))
@@ -179,8 +176,6 @@ class TestTheNativeStepIsTheNumpyStep:
         assert np.array_equal(velocity, again)
 
     def test_the_native_drift_refuses_fewer_scales_than_particles(self):
-        native = particlesim.NATIVE
-        if native is None:
-            pytest.skip('the native loop in use has no particle step')
+        native = native_core()
         with pytest.raises(ValueError, match='living particles'):
             native.pool_drift(np.zeros((5, 3), np.float32), 5, 0.1, None, (0.0, -3.0, 0.0), np.ones(2, np.float32))

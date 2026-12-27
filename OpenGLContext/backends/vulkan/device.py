@@ -40,8 +40,8 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 from OpenGL import vk
 from OpenGL.vk import debug
 
-from OpenGLContext import processexit, renderoptions
-from OpenGLContext.backends.vulkan import audit as auditing, quirks as driver_quirks, pipelinecache, commands as recorders, encoders
+from OpenGLContext import nativecore, processexit, renderoptions
+from OpenGLContext.backends.vulkan import audit as auditing, quirks as driver_quirks, pipelinecache, commands as recorders
 from OpenGLContext.backends.vulkan.acceleration import VulkanRayScene, scratch_alignment
 from OpenGLContext.backends.vulkan.adapters import (
     _driver_id, _is_software, _shades_coarsely, _texture_table_size, choose_adapter, served_platforms,
@@ -228,9 +228,12 @@ class VulkanDevice(VulkanPipelines, VulkanResources):
         if mode:
             self.audit = auditing.DeviceAudit(self, serial=mode == 'serial', raising=mode != 'log')
             auditing.install_command_hooks()
+        #: The native recorder this device was made with (:func:`~OpenGLContext.nativecore.load`), None where there is none: its plans and
+        #: function pointers are held by one module, so a device keeps it for its life.
+        self.native: Any = nativecore.load()
         #: Whether frames are recorded as a tape the native recorder plays (:mod:`~OpenGLContext.backends.vulkan.commands`): it is installed,
         #: and no audit watches the calls.
-        self.taped = self.audit is None and hasattr(encoders.NATIVE, 'record_tape')
+        self.taped = self.audit is None and self.native is not None
 
     def _destroy_made(self) -> None:
         """Destroy the command pool, the pipeline cache and the ``VkDevice``, those of them that were made."""
@@ -566,10 +569,9 @@ class VulkanDevice(VulkanPipelines, VulkanResources):
         vk.vkDestroyPipelineCache(self.handle, self.pipeline_cache)
         self.memory.close()
         vk.vkDestroyCommandPool(self.handle, self.command_pool)
-        forget = getattr(encoders.NATIVE, 'forget_device', None)
-        if forget is not None:
+        if self.native is not None:
             # The native loop holds the device's function pointers by its handle, which a device made later may be given again.
-            forget(int(self.instance), int(self.handle))
+            self.native.forget_device(int(self.instance), int(self.handle))
         vk.vkDestroyDevice(self.handle)
         if self._messenger is not None:
             self._messenger.close()

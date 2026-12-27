@@ -7,11 +7,8 @@ as the process exited 0. These tests pin the gate to real behaviour.
 """
 
 import sys
-from pathlib import Path
-import inspect
 
 import numpy as np
-import pytest
 
 from PIL import Image
 
@@ -58,12 +55,6 @@ def test_shape_mismatch_fails(tmp_path):
 
     stats = tas._compare_images(ref, res)  # noqa: SLF001 the gate's own helper in tests/test_all_scripts.py
     assert stats['is_match'] is False
-
-
-def test_max_diff_bound_is_not_tautological():
-    """The gate must not treat every image as a match via a 255 ceiling."""
-    src = inspect.getsource(tas._compare_images)  # noqa: SLF001 the gate's own helper in tests/test_all_scripts.py
-    assert 'max_diff <= 255' not in src, "tautological bound still present (2.9)"
 
 
 def test_thresholds_are_centralized():

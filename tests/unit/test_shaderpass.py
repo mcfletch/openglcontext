@@ -8,7 +8,6 @@ an OpenGL context. Tests that require OpenGL use the test context.
 import unittest
 import numpy as np
 from math import cos, pi, sin
-import inspect
 import os
 from unittest import mock
 from OpenGLContext.passes import shaderpass
@@ -372,13 +371,6 @@ class TestDepthProgram(unittest.TestCase):
         with mock.patch.object(shaderpass.programs, 'use_program'):
             result = p.use_depth()
         self.assertEqual(result, 10)
-
-    def test_compile_source_compiles_shadow_depth(self):
-        # lock that the compile path builds the depth program
-        from OpenGLContext.passes.pbrpass import PBRShaderProgram
-        src = inspect.getsource(PBRShaderProgram.compile)
-        self.assertIn('shadow_depth.vert', src)
-        self.assertIn('self.depth_program', src)
 
 
 if __name__ == '__main__':

@@ -592,6 +592,7 @@ class TestMipChains:
 
 
 @pytest.mark.serial
+@pytest.mark.performance
 def test_the_levels_of_a_large_srgb_picture_are_made_in_seconds():
     """A 2048 square picture is what a game's material brings, and a scene has many."""
     texels = np.random.default_rng(1).integers(0, 256, (2048, 2048, 4), np.uint8)

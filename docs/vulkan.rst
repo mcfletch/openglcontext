@@ -1800,7 +1800,9 @@ samplers and winding, whose matrices, instance records and indirect records are 
 over the whole column at once, in the native loop of ``native/render_core`` where it is
 installed (``OPENGLCONTEXT_NATIVE=off`` uses NumPy).  A core declares the interface it was
 built for (``INTERFACE`` in ``src/lib.rs``), and one built for another, from older or newer sources
-than the engine, is refused with a warning and NumPy used (``OpenGLContext/nativecore.py``).  The native loop also records the
+than the engine, is refused with a warning and NumPy used (``OpenGLContext/nativecore.py``).  A program that
+sets the variable with :func:`~OpenGLContext.renderoptions.set_env` changes what the NumPy work uses from its next call; a
+Vulkan device keeps the recorder it was made with.  The native loop also records the
 binds and draws of a pass's runs into the command buffer, fits the cascades of a
 directional light's shadow maps (``native/render_core/src/shadow.rs``, the arithmetic of
 ``passes/shadowmath.py``), which every graphics API's shadow planning calls, and lists the lights

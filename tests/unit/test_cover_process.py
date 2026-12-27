@@ -97,6 +97,7 @@ class TestWhenTheCoverUsesIt:
         remote.use_process(process)
         remote.update((0.0, 0.0, 0.0))
         assert process.requests == 0
+        remote.update((0.0, 0.0, 0.0))        # takes what the worker made
         assert len(remote.rungs[0].cards.pos) > 0
 
     def test_ground_prepared_ahead_is_made_by_the_child(self, child) -> None:
@@ -167,18 +168,18 @@ class TestWhenTheCoverUsesIt:
         remote.shutdown()
         assert process.closed
 
-    def test_shutting_down_does_not_wait_for_ground_still_being_made_ahead(self, child) -> None:
+    @pytest.mark.timeout(120)
+    def test_shutting_down_does_not_wait_for_ground_still_being_made_ahead(self, child, tmp_path) -> None:
         cover = local_cover(background=True)
-        process = child('slow')
+        process = child('gated', args=(str(tmp_path / 'never'), 'warm'))
         cover.use_process(process)
         process.wait_until_ready()
         cover.update((0.0, 0.0, 0.0))
         cover.wait(60.0)
         cover.prepare([(0.0, -10.0 * step) for step in range(1, 13)])
         time.sleep(0.5)                       # the worker is part-way through
-        started = time.perf_counter()
-        cover.shutdown()
-        assert time.perf_counter() - started < 2.0
+        cover.shutdown()                      # a shutdown that waits for the child runs into the test's timeout
+        assert process.closed
 
     def test_ground_to_make_ahead_goes_to_the_child_in_batches(self, child) -> None:
         cover = local_cover()
@@ -190,14 +191,17 @@ class TestWhenTheCoverUsesIt:
         cover.prepare([(0.0, -20.0 * step) for step in range(1, 8)])
         assert 0 < process.requests - before <= 7
 
-    def test_the_frame_that_asks_does_not_wait_for_the_child(self, child) -> None:
+    @pytest.mark.timeout(120)
+    def test_the_frame_that_asks_does_not_wait_for_the_child(self, child, tmp_path) -> None:
         remote = local_cover(background=True)
-        process = child()
+        gate = tmp_path / 'gate'
+        process = child('gated', args=(str(gate), 'disc', 'warm'))
         remote.use_process(process)
-        started = time.perf_counter()
-        remote.update((0.0, 0.0, 0.0))
-        assert time.perf_counter() - started < 0.5
+        remote.update((0.0, 0.0, 0.0))        # an update that waits for the child runs into the test's timeout
+        gate.touch()
         remote.wait(60.0)
+        remote.update((0.0, 0.0, 0.0))        # takes what the worker made
+        assert len(remote.rungs[0].cards.pos) > 0
         remote.shutdown()
 
 
