@@ -74,16 +74,17 @@ def test_each_tile_lists_the_lights_the_host_lists_in_the_order_of_the_light_buf
 
 
 def test_one_work_group_is_made_for_each_tile(device, monkeypatch):
+    from OpenGLContext.backends.vulkan import encoders as vulkan_encoders
     from OpenGLContext.backends.vulkan import device as vulkan_device
 
     groups = []
-    real = vulkan_device._VulkanComputeEncoder.dispatch
+    real = vulkan_encoders._VulkanComputeEncoder.dispatch
 
     def recording(self, x, y=1, z=1):
         groups.append((x, y, z))
         return real(self, x, y, z)
 
-    monkeypatch.setattr(vulkan_device._VulkanComputeEncoder, 'dispatch', recording)
+    monkeypatch.setattr(vulkan_encoders._VulkanComputeEncoder, 'dispatch', recording)
     grid, _found = device_lists(device, lamps(20))
     assert (grid[0], grid[1], 1) in groups
 

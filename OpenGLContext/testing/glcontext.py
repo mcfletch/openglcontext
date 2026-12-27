@@ -1073,7 +1073,7 @@ def vulkan_unavailable(ray_tracing: bool = False, prefer: str = '') -> str | Non
 
     if importlib.util.find_spec('OpenGL.vk') is None:
         return 'this PyOpenGL has no OpenGL.vk'
-    from OpenGLContext.backends.vulkan.device import ADAPTER_VARIABLE
+    from OpenGLContext.backends.vulkan.adapters import ADAPTER_VARIABLE
 
     asked = (ray_tracing, prefer, _adapter_environment(ADAPTER_VARIABLE))
     if asked not in _VULKAN_REFUSAL:

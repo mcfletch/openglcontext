@@ -126,6 +126,7 @@ def test_objects_are_a_stride_apart_that_the_device_binds_at(alignment, stride):
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
 from OpenGLContext.passes import webgpupass  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
@@ -165,8 +166,8 @@ def picture(nodes=None, **definition):
 
 def test_the_casters_of_a_map_are_one_draw_and_one_call_records_them(available, monkeypatch):
     recorded = []
-    original = vulkan_device._VulkanRenderEncoder.draw_mesh_set
-    monkeypatch.setattr(vulkan_device._VulkanRenderEncoder, 'draw_mesh_set',
+    original = vulkan_encoders._VulkanRenderEncoder.draw_mesh_set
+    monkeypatch.setattr(vulkan_encoders._VulkanRenderEncoder, 'draw_mesh_set',
                         lambda self, shared, meshes, members, offset, stride: recorded.append(len(members)) or original(self, shared, meshes, members, offset, stride))
     with scene_context(casters(), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2) as context:
         drawn_image(context)
@@ -202,12 +203,12 @@ def test_a_picture_with_the_casters_recorded_as_a_set_is_the_picture_with_them_r
 
 def test_a_picture_is_the_same_where_the_device_records_no_set_natively(available, monkeypatch):
     native = picture()
-    monkeypatch.setattr(vulkan_device, 'NATIVE', None)
+    monkeypatch.setattr(vulkan_encoders, 'NATIVE', None)
     assert np.abs(native - picture()).max() == 0
 
 
 def test_a_native_loop_with_no_call_for_sets_leaves_them_to_the_device(available, monkeypatch):
-    real = vulkan_device.NATIVE
+    real = vulkan_encoders.NATIVE
     if real is None:
         pytest.skip('the native loop is not installed')
 
@@ -218,7 +219,7 @@ def test_a_native_loop_with_no_call_for_sets_leaves_them_to_the_device(available
             return getattr(real, name)
 
     native = picture()
-    monkeypatch.setattr(vulkan_device, 'NATIVE', Older())
+    monkeypatch.setattr(vulkan_encoders, 'NATIVE', Older())
     assert np.abs(native - picture()).max() == 0
 
 
@@ -324,7 +325,7 @@ def test_a_picture_is_the_same_with_the_columns_of_casters_that_stand_still_made
 
 
 def test_the_plans_of_a_set_are_given_back_to_the_native_loop_as_they_are_let_go(available):
-    native = vulkan_device.NATIVE
+    native = vulkan_encoders.NATIVE
     if native is None or not hasattr(native, 'held_plans'):
         pytest.skip('the native loop has no table of plans')
     import gc
@@ -341,7 +342,7 @@ def test_the_plans_of_a_set_are_given_back_to_the_native_loop_as_they_are_let_go
 
 
 def test_the_native_loop_refuses_a_member_that_is_not_a_template_and_a_plan_that_was_let_go():
-    native = vulkan_device.NATIVE
+    native = vulkan_encoders.NATIVE
     if native is None or not hasattr(native, 'record_mesh_set'):
         pytest.skip('the native loop has no call for sets')
     number = native.register_plan(1, 2, 3, [4], 5)
@@ -359,7 +360,7 @@ def test_the_native_loop_refuses_a_member_that_is_not_a_template_and_a_plan_that
 
 
 def test_the_native_loop_refuses_offsets_that_do_not_fit_32_bits_and_templates_with_a_negative_count():
-    native = vulkan_device.NATIVE
+    native = vulkan_encoders.NATIVE
     if native is None or not hasattr(native, 'record_mesh_set'):
         pytest.skip('the native loop has no call for sets')
     number = native.register_plan(1, 2, 3, [4], 5)
@@ -378,7 +379,7 @@ def test_the_native_loop_refuses_offsets_that_do_not_fit_32_bits_and_templates_w
 
 
 def test_the_native_loop_refuses_a_null_device_and_does_not_abort():
-    native = vulkan_device.NATIVE
+    native = vulkan_encoders.NATIVE
     if native is None or not hasattr(native, 'record_mesh_set'):
         pytest.skip('the native loop has no call for sets')
     number = native.register_plan(1, 2, 3, [4], 5)

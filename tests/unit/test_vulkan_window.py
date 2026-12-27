@@ -15,7 +15,8 @@ import pytest
 
 vk = pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.backends.vulkan.device import VulkanDevice, served_platforms  # noqa: E402 after the skip
+from OpenGLContext.backends.vulkan.adapters import served_platforms  # noqa: E402 after the skip
+from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.surface import VulkanSurface  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.render.device import DeviceUnavailable, SurfaceLost, TextureFormat, TextureUsage  # noqa: E402 after the skip

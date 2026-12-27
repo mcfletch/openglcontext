@@ -11,6 +11,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext import renderoptions  # noqa: E402 after the skip
+from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
 from OpenGLContext.passes import fogvolume, qualityladder, temporalaa, webgpuquality  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
@@ -433,14 +434,14 @@ class TestADeviceThatShadesEveryPixel:
 def rates(monkeypatch):
     """The shading rates the passes set, other than the 1 by 1 each starts with."""
     seen = []
-    setting = vulkan_device._VulkanRenderEncoder.set_shading_rate
+    setting = vulkan_encoders._VulkanRenderEncoder.set_shading_rate
 
     def noting(encoder, width, height):
         if (width, height) != (1, 1):
             seen.append((width, height))
         setting(encoder, width, height)
 
-    monkeypatch.setattr(vulkan_device._VulkanRenderEncoder, 'set_shading_rate', noting)
+    monkeypatch.setattr(vulkan_encoders._VulkanRenderEncoder, 'set_shading_rate', noting)
     return seen
 
 

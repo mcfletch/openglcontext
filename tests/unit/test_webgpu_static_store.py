@@ -120,12 +120,13 @@ def test_traced_shadows_and_reflections_of_stored_shapes_match(monkeypatch):
 
 
 def test_the_native_recorder_draws_what_the_python_recorder_draws(monkeypatch):
+    from OpenGLContext.backends.vulkan import encoders as vulkan_encoders
     from OpenGLContext.backends.vulkan import device as vulkan_device
-    if vulkan_device.NATIVE is None:
+    if vulkan_encoders.NATIVE is None:
         pytest.skip('opengl_render_core is not installed')
     pictures = []
-    for native in (vulkan_device.NATIVE, None):
-        monkeypatch.setattr(vulkan_device, 'NATIVE', native)
+    for native in (vulkan_encoders.NATIVE, None):
+        monkeypatch.setattr(vulkan_encoders, 'NATIVE', native)
         with scene_context(field(), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True) as context:
             drawn(context)
             pictures.append(drawn(context))

@@ -123,12 +123,16 @@ OpenGLContext/
 │   │                 # backend has it -- docs/renderapi.rst#render-compat
 │   ├── gles/         # OpenGL ES 3; imports OpenGL.GLES3 only: the same, with
 │   │                 # ShaderDialect, the ES compile and the ES forms of each call
-│   ├── vulkan/       # Vulkan 1.3 through OpenGL.vk: device.py (render/device.py's
-│   │                 # Device), memory.py (resources in shared blocks, no API),
-│   │                 # submission.py (frames in flight and uploads), commands.py (a frame's
-│   │                 # commands as calls or as a tape, and the passes kept), surface.py
-│   │                 # (the swapchain), acceleration.py (ray scenes), shaders.py (WGSL and GLSL to SPIR-V, with naga and
-│   │                 # glslang), formats.py (the enums as Vulkan's) -- docs/vulkan.rst
+│   ├── vulkan/       # Vulkan 1.3 through OpenGL.vk -- docs/vulkan.rst: device.py
+│   │                 # (render/device.py's Device: making, lifetime, commands, submission),
+│   │                 # adapters.py (which physical device), resources.py (buffers, textures,
+│   │                 # samplers), pipelines.py (programs, pipelines, bind groups), frame.py,
+│   │                 # encoders.py (render and compute passes, the native recording loop),
+│   │                 # queries.py (read-backs, timers, occlusion), memory.py (resources in shared
+│   │                 # blocks, no API), submission.py (frames in flight and uploads), commands.py
+│   │                 # (a frame's commands as calls or as a tape, and the passes kept), surface.py
+│   │                 # (the swapchain), acceleration.py (ray scenes), shaders.py (WGSL and GLSL to
+│   │                 # SPIR-V, with naga and glslang), formats.py (the enums as Vulkan's)
 │   ├── windowing/    # The windowing libraries PyOpenGL binds, a module each
 │   │                 # (EGL, GLX, WGL, CGL, GLUT, Tk): window systems and
 │   │                 # swapcontrol import them here and name no OpenGL package

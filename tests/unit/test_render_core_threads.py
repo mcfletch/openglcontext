@@ -15,7 +15,7 @@ from tests.unit.requirednative import native_core
 pytest.importorskip('OpenGL.vk')
 native_core()
 
-from OpenGLContext.backends.vulkan.device import NATIVE  # noqa: E402 after the skip
+from OpenGLContext.backends.vulkan.encoders import NATIVE  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 
 RECORDING = """
@@ -24,12 +24,13 @@ import time
 
 import numpy as np
 
+from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import device as vulkan_device
 from OpenGLContext.render.device import (
     BindingKind, BindingLayout, BufferBinding, BufferUsage, ShaderStages, TextureFormat, TextureUsage)
 import test_vulkan_device as cases
 
-native = vulkan_device.NATIVE
+native = vulkan_encoders.NATIVE
 assert native is not None and hasattr(native, 'record_mesh_set')
 device = vulkan_device.VulkanDevice.create(prefer='software')
 groups = (cases.GROUPS[0], (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),))

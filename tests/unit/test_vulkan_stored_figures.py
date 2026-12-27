@@ -85,9 +85,10 @@ def test_the_motion_of_stored_figures_is_drawn_as_that_of_figures_drawn_one_by_o
 
 
 def test_a_native_loop_that_binds_two_vertex_buffers_leaves_the_runs_of_figures_to_the_device(monkeypatch):
+    from OpenGLContext.backends.vulkan import encoders as vulkan_encoders
     from OpenGLContext.backends.vulkan import device as vulkan_device
 
-    real = vulkan_device.NATIVE
+    real = vulkan_encoders.NATIVE
     if real is None:
         pytest.skip('the native loop is not installed')
     steps = (0.0, 0.0, 0.0, 0.1)
@@ -99,7 +100,7 @@ def test_a_native_loop_that_binds_two_vertex_buffers_leaves_the_runs_of_figures_
                 raise AttributeError(name)
             return getattr(real, name)
 
-    monkeypatch.setattr(vulkan_device, 'NATIVE', Older())
+    monkeypatch.setattr(vulkan_encoders, 'NATIVE', Older())
     older, _planned, _passed = _drawn(True, steps=steps)
     assert np.abs(native[-1] - older[-1]).max() == 0
 

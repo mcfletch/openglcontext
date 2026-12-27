@@ -16,7 +16,8 @@ from typing import Any, Optional
 
 from OpenGL import vk
 
-from OpenGLContext.backends.vulkan.device import VulkanDevice, VulkanSwapImage
+from OpenGLContext.backends.vulkan.device import VulkanDevice
+from OpenGLContext.backends.vulkan.resources import VulkanSwapImage
 from OpenGLContext.backends.vulkan.submission import noting_loss
 from OpenGLContext.render.device import (
     DeviceUnavailable, Surface, SurfaceCapabilities, SurfaceLost, SurfaceOccluded, Texture, TextureFormat,

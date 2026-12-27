@@ -5,6 +5,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.backends.vulkan import frame as vulkan_frame  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
 from OpenGLContext.passes import webgpugbuffer, webgpumotion  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
@@ -33,13 +34,13 @@ def test_the_pass_that_writes_the_g_buffer_as_it_shades_holds_the_prepass_depth_
     if reason:
         pytest.skip(reason)
     passes = []
-    made = vulkan_device._VulkanFrame.render_pass
+    made = vulkan_frame._VulkanFrame.render_pass
 
     def recording(self, color, depth=None, *args, **named):
         passes.append((len(named.get('extra_colors', ())), named.get('depth_read_only', False)))
         return made(self, color, depth, *args, **named)
 
-    monkeypatch.setattr(vulkan_device._VulkanFrame, 'render_pass', recording)
+    monkeypatch.setattr(vulkan_frame._VulkanFrame, 'render_pass', recording)
     with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
         for _ in range(3):
             drawn_image(context)

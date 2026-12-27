@@ -206,10 +206,10 @@ class TestWindowSystem:
 class TestUnfit:
     def test_vulkan_answers_why(self, monkeypatch):
         from OpenGL import vk
-        from OpenGLContext.backends.vulkan import device
+        from OpenGLContext.backends.vulkan import adapters
 
         # either of these settles the answer before the loader is asked
-        monkeypatch.delenv(device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv(adapters.ADAPTER_VARIABLE, raising=False)
         monkeypatch.delenv('LIBGL_ALWAYS_SOFTWARE', raising=False)
         renderoptions.reset_env_cache()
         monkeypatch.setattr(vk, 'loader_available', lambda: False)
@@ -217,27 +217,27 @@ class TestUnfit:
 
     @pytest.mark.parametrize('adapter,refused', [('', True), ('software', False), ('lavapipe', False)])
     def test_a_cpu_rasteriser(self, monkeypatch, adapter, refused):
-        from OpenGLContext.backends.vulkan import device
+        from OpenGLContext.backends.vulkan import adapters
 
-        monkeypatch.setattr(device, 'available_adapters', lambda: [('lavapipe', True)])
+        monkeypatch.setattr(adapters, 'available_adapters', lambda: [('lavapipe', True)])
         monkeypatch.delenv('LIBGL_ALWAYS_SOFTWARE', raising=False)
-        monkeypatch.setenv(device.ADAPTER_VARIABLE, adapter)
+        monkeypatch.setenv(adapters.ADAPTER_VARIABLE, adapter)
         renderoptions.reset_env_cache()
         assert bool(render_api.for_api('vulkan').unfit_as_default()) is refused
 
     def test_a_software_gl_run(self, monkeypatch):
-        from OpenGLContext.backends.vulkan import device
+        from OpenGLContext.backends.vulkan import adapters
 
-        monkeypatch.delenv(device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv(adapters.ADAPTER_VARIABLE, raising=False)
         monkeypatch.setenv('LIBGL_ALWAYS_SOFTWARE', '1')
         renderoptions.reset_env_cache()
         assert 'LIBGL_ALWAYS_SOFTWARE' in render_api.for_api('vulkan').unfit_as_default()
 
     def test_a_gpu_is_fit(self, monkeypatch):
-        from OpenGLContext.backends.vulkan import device
+        from OpenGLContext.backends.vulkan import adapters
 
-        monkeypatch.setattr(device, 'available_adapters', lambda: [('a gpu', False), ('lavapipe', True)])
-        monkeypatch.delenv(device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.setattr(adapters, 'available_adapters', lambda: [('a gpu', False), ('lavapipe', True)])
+        monkeypatch.delenv(adapters.ADAPTER_VARIABLE, raising=False)
         monkeypatch.delenv('LIBGL_ALWAYS_SOFTWARE', raising=False)
         renderoptions.reset_env_cache()
         assert render_api.for_api('vulkan').unfit_as_default() is None

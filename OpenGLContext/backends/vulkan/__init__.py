@@ -52,14 +52,14 @@ class VulkanBackend:
         ``OPENGLCONTEXT_VULKAN_ADAPTER`` names a Vulkan device, the rasteriser
         among them (``software``), and is taken as the choice of Vulkan.
         """
-        from OpenGLContext.backends.vulkan import device
+        from OpenGLContext.backends.vulkan import adapters
 
-        if renderoptions.env_text(device.ADAPTER_VARIABLE).strip():
+        if renderoptions.env_text(adapters.ADAPTER_VARIABLE).strip():
             return None
         if renderoptions.env_flag('LIBGL_ALWAYS_SOFTWARE', False):
             return 'LIBGL_ALWAYS_SOFTWARE asks for a CPU rasteriser'
         try:
-            found = device.available_adapters()
+            found = adapters.available_adapters()
         except DeviceUnavailable as error:
             return str(error)
         if all(software for _name, software in found):

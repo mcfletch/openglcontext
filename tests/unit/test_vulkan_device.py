@@ -17,10 +17,12 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.backends.vulkan import adapters as vulkan_adapters  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import formats as vulkan_formats  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import submission  # noqa: E402 after the skip
-from OpenGLContext.backends.vulkan.device import VulkanDevice, choose_adapter  # noqa: E402 after the skip
+from OpenGLContext.backends.vulkan.adapters import choose_adapter  # noqa: E402 after the skip
+from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.debug.passlog import PassLog  # noqa: E402 after the skip
 from OpenGLContext.render.framelist import FrameList  # noqa: E402 after the skip
@@ -486,7 +488,7 @@ class TestWhichAdapterIsTaken:
         return (name, Properties())
 
     def test_a_discrete_gpu_before_an_integrated_one_whatever_the_enumeration_order(self, monkeypatch):
-        monkeypatch.delenv(vulkan_device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv(vulkan_adapters.ADAPTER_VARIABLE, raising=False)
         monkeypatch.delenv('LIBGL_ALWAYS_SOFTWARE', raising=False)
         integrated = self.adapter(1, b'Intel(R) UHD Graphics 630')
         discrete = self.adapter(2, b'NVIDIA GeForce GTX 1650')
@@ -494,21 +496,21 @@ class TestWhichAdapterIsTaken:
         assert choose_adapter([discrete, integrated])[0] == discrete[0]
 
     def test_an_integrated_gpu_before_a_cpu_rasteriser(self, monkeypatch):
-        monkeypatch.delenv(vulkan_device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv(vulkan_adapters.ADAPTER_VARIABLE, raising=False)
         monkeypatch.delenv('LIBGL_ALWAYS_SOFTWARE', raising=False)
         cpu = self.adapter(4, b'llvmpipe')
         integrated = self.adapter(1, b'AMD Radeon Graphics')
         assert choose_adapter([cpu, integrated])[0] == integrated[0]
 
     def test_devices_of_one_kind_keep_the_order_the_driver_listed_them_in(self, monkeypatch):
-        monkeypatch.delenv(vulkan_device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv(vulkan_adapters.ADAPTER_VARIABLE, raising=False)
         monkeypatch.delenv('LIBGL_ALWAYS_SOFTWARE', raising=False)
         first = self.adapter(2, b'GPU one')
         second = self.adapter(2, b'GPU two')
         assert choose_adapter([first, second])[0] == first[0]
 
     def test_a_name_still_takes_the_integrated_gpu(self, monkeypatch):
-        monkeypatch.delenv(vulkan_device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv(vulkan_adapters.ADAPTER_VARIABLE, raising=False)
         integrated = self.adapter(1, b'Intel(R) UHD Graphics 630')
         discrete = self.adapter(2, b'NVIDIA GeForce GTX 1650')
         assert choose_adapter([discrete, integrated], 'intel')[0] == integrated[0]
@@ -716,7 +718,7 @@ class TestErrorPaths:
         monkeypatch.setattr(vulkan_device.vk, 'vkEnumeratePhysicalDevices',
                             refused('vkEnumeratePhysicalDevices', vulkan_device.vk.VK_ERROR_INITIALIZATION_FAILED))
         with pytest.raises(DeviceUnavailable, match='vkEnumeratePhysicalDevices'):
-            vulkan_device.available_adapters()
+            vulkan_adapters.available_adapters()
 
     def test_commands_whose_recording_raises_are_freed(self, monkeypatch):
         required_software()
@@ -754,7 +756,7 @@ class TestClosingADeviceNotedLost:
         if reason:
             pytest.skip(reason)
         run = subprocess.run([sys.executable, '-X', 'faulthandler', '-c', BUSY], capture_output=True, text=True, timeout=300,
-                             check=False, env={**os.environ, vulkan_device.ADAPTER_VARIABLE: 'software'})
+                             check=False, env={**os.environ, vulkan_adapters.ADAPTER_VARIABLE: 'software'})
         assert run.returncode == 0, (run.returncode, run.stderr[-1500:])
         assert run.stdout.split() == ['closed', 'False']
 
