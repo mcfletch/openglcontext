@@ -18,15 +18,13 @@ The command line sets the starting options.
 """
 from __future__ import annotations
 
-import logging
 import sys
 from typing import Any, ClassVar, Optional
 
+from OpenGLContext.bin import demoshell
 from OpenGLContext.bin.mirrorhall import Hall
 from OpenGLContext.scenegraph import basenodes, surfaces
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-
-log = logging.getLogger(__name__)
 
 __all__ = ['LightingLab', 'MODES', 'SCALES', 'arguments', 'main']
 
@@ -44,7 +42,7 @@ SPHERES: tuple[tuple[float, float, float], ...] = (
     (-2.5, 4.0, 0.45), (0.0, 2.0, 0.35), (2.5, 4.5, 0.55), (-1.0, -1.5, 0.4))
 
 
-class LightingLab:
+class LightingLab(demoshell.Demo):
     """The hall and what each key does to it; no GL.
 
     :attr:`children` is the scene. :meth:`press` applies a key to the context's definition and answers what
@@ -99,28 +97,15 @@ class LightingLab:
             return 'render scale %.3f' % definition.renderScale
         return ''
 
-    @classmethod
-    def help(cls) -> str:
-        """The keys, one to a line."""
-        return '\n'.join('  %s -- %s' % item for item in cls.KEYS.items())
-
 
 def build_parser() -> Any:
     """The command line of ``oglc-lighting-lab``."""
-    import argparse  # noqa: PLC0415 only the command parses arguments
-    from OpenGLContext import apioption  # noqa: PLC0415 kept with the command line
-    parser = argparse.ArgumentParser(
-        prog='oglc-lighting-lab',
-        description=(__doc__ or '').split('\n\n')[0],
-        epilog='keys:\n' + LightingLab.help(),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
+    parser = demoshell.parser('oglc-lighting-lab', __doc__, LightingLab, api=None)
     parser.add_argument('--taa', choices=MODES, default='off', help='temporal anti-aliasing to start with')
     parser.add_argument('--ao', action='store_true', help='start with ambient occlusion on')
     parser.add_argument('--ssr', action='store_true', help='start with screen-space reflections on')
     parser.add_argument('--render-scale', type=float, default=1.0, metavar='SCALE',
                         help='the fraction of the window a taau frame is drawn at, 0.5 to 1.0')
-    apioption.add_api_argument(parser)
     return parser
 
 
@@ -132,34 +117,9 @@ def arguments(argv: Optional[list[str]] = None) -> Any:
 def main(argv: list[str] | None = None) -> int:
     """Open the hall in a window; ``--help`` prints the keys and exits."""
     options = arguments(argv)
-    from OpenGLContext import apioption
-    from OpenGLContext.context import Context as BaseContext
-    from OpenGLContext.contextdefinition import ContextDefinition
-
-    class LabContext(BaseContext):
-        renderer = 'pbr'
-
-        def OnInit(self) -> None:
-            self.lab = LightingLab()
-            self.sg = basenodes.sceneGraph(children=self.lab.children)
-            for key in LightingLab.KEYS:
-                self.addEventHandler('keypress', name=key, function=self.OnKey)
-            print('oglc-lighting-lab\n' + LightingLab.help())
-
-        def OnKey(self, event: Any) -> None:
-            said = self.lab.press(event.name, self.contextDefinition)
-            if said:
-                print(said)
-                self.triggerRedraw(True)
-
-    logging.basicConfig(level=logging.INFO)
-    apioption.apply_api(options.api)
-    LabContext.ContextMainLoop(definition=ContextDefinition(
-        title='OpenGLContext lighting lab', size=(1280, 720),
+    return demoshell.main(options, LightingLab, prog='oglc-lighting-lab', title='OpenGLContext lighting lab', fields=dict(
         temporalAA=options.taa, ambientOcclusion='gtao' if options.ao else 'off',
-        screenSpaceReflections=options.ssr, renderScale=options.render_scale,
-        **apioption.definition_fields(options.api)))
-    return 0
+        screenSpaceReflections=options.ssr, renderScale=options.render_scale))
 
 
 if __name__ == '__main__':
