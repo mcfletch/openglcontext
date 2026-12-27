@@ -304,7 +304,9 @@ context current, as an X11 window has.  A device is made with that context
 released for the search and current again afterwards; where the only adapter
 left is the OpenGL backend's, making the device raises ``DeviceUnavailable``.  A
 device of that backend made with no GLX context current has to be used with none:
-install a Vulkan driver to use WebGPU beside GLX.
+install a Vulkan driver to use WebGPU beside GLX.  An EGL context, as an
+offscreen window has, is likewise released for the search and current again
+afterwards.
 
 The adapter is chosen from ``OPENGLCONTEXT_WEBGPU_ADAPTER``, then the definition's
 ``webgpuAdapter`` field, and with both empty by ``LIBGL_ALWAYS_SOFTWARE``, so one

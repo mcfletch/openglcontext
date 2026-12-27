@@ -159,6 +159,8 @@ carries no environment, and a publisher that names one will not match.
 
 - On NVIDIA with Vulkan, the second lamp, spot light or zone probe of a frame
   is read from its own shadow map or probe layer and not from the third's.
+- An EGL context, as an offscreen window has, stays current when a WebGPU
+  device is made on its thread.
 - **PBR is the only core-profile renderer.** The VRML97 renderer is removed.
   - `renderer='vrml97'` and `OPENGLCONTEXT_RENDERER=vrml97` are accepted, log a
     warning and draw with PBR. A scene built in code changes appearance:
