@@ -413,3 +413,37 @@ def test_a_shape_placed_at_several_paths_is_drawn_at_every_one(monkeypatch):
     assert np.abs(with_store - without).max() <= 1
     half = SIZE[0] // 2
     assert with_store[:, :half].max() > 60 and with_store[:, half:].max() > 60
+
+
+def test_the_ids_watched_stay_the_size_of_the_scene_as_nodes_come_and_go(monkeypatch):
+    """Nodes added and removed many times over, as a streamed world's tiles are, leave no ids behind them."""
+    from OpenGLContext.passes import webgpupass, webgpuwatch
+
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    monkeypatch.setattr(webgpuwatch, 'SPARE_IDS', 16)
+    monkeypatch.setattr(webgpupass, 'HOLD_EVERY', 1)   # the store takes a shape in the frame it arrives
+
+    def box(x, colour=(1, 0, 0)):
+        return basenodes.Transform(translation=(x, 0, -5), children=[basenodes.Shape(
+            appearance=basenodes.Appearance(material=basenodes.PhysicalMaterial(emissiveColor=colour)),
+            geometry=triangle(-0.5, -0.5, 1.0))])
+
+    stays = box(0)
+    with scene_context([basenodes.Transform(children=[stays])], api='vulkan', software=True) as context:
+        root = context.getSceneGraph().children[0]
+        for _ in range(3):
+            drawn_image(context)
+        passing = webgpu_pass(context)
+        first = len(passing._changes)
+        gone = []       # held, so that no node made later takes the id of one that went
+        for n in range(40):
+            gone.append(box(1 + 0.01 * n, (0, 1, 0)))
+            root.children = [stays, gone[-1]]
+            drawn_image(context)
+            root.children = [stays]
+            drawn_image(context)
+        assert len(passing._changes) <= 2 * first + 2 * 16
+        stays.translation = (30, 0, -5)
+        assert drawn_image(context)[:, :, 0].max() < 128, 'a node watched since before is still watched'

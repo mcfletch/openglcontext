@@ -16,7 +16,7 @@ for the places of the shapes under those transforms and nothing of the rest.  Th
 from __future__ import annotations
 
 import weakref
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from pydispatch import dispatcher
@@ -25,7 +25,10 @@ from vrml.vrml97 import nodetypes
 
 from OpenGLContext.scenegraph.switch import SWITCH_CHANGE_SIGNAL
 
-__all__ = ['Changes', 'StaticHolder', 'Stamp']
+__all__ = ['Changes', 'StaticHolder', 'Stamp', 'SPARE_IDS']
+
+#: The ids :class:`Changes` holds over twice those of its last rebuild before it is :meth:`~Changes.overgrown`.
+SPARE_IDS = 256
 
 
 def _sets_a_value(signal: Any) -> bool:
@@ -90,6 +93,8 @@ class Changes:
         # Ids, not nodes: a node that has gone leaves its id, which a node made later may take, and a signal from that one is then counted for nothing.
         self._ids: set[int] = set()
         self._placing: set[int] = set()
+        #: How many ids the last :meth:`rebuild` left.
+        self._kept = 0
         self._moved: weakref.WeakSet[Any] = weakref.WeakSet()
         self._stamps: weakref.WeakSet[Stamp] = weakref.WeakSet()
         #: The ids of the senders of the signals no stamp has been told of.
@@ -127,6 +132,24 @@ class Changes:
             self._ids.add(ident)
             if isinstance(node, nodetypes.Transforming):
                 self._placing.add(ident)
+
+    def __len__(self) -> int:
+        """How many nodes' ids are watched."""
+        return len(self._ids)
+
+    def overgrown(self) -> bool:
+        """Whether enough ids have been added since the last :meth:`rebuild` to be worth dropping those of nodes that are gone."""
+        return len(self._ids) > 2 * self._kept + SPARE_IDS
+
+    def rebuild(self, watch: Callable[[], None]) -> None:
+        """Watch no node, then those ``watch()`` watches, which are all that are still drawn from.
+
+        An id stays after its node has gone, so a scene whose nodes come and go is rebuilt as it grows.
+        """
+        self._ids.clear()
+        self._placing.clear()
+        watch()
+        self._kept = len(self._ids)
 
     def take_moved(self) -> list[Any]:
         """The transforming nodes watched that were moved since the last call."""

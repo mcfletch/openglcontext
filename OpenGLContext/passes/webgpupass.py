@@ -2009,6 +2009,8 @@ class WebGPUPass:
         #: The nodes bound to the context, and the walk they were found by.
         self._bound: weakref.WeakSet[Any] = weakref.WeakSet()
         self._bound_at: Optional[tuple[int, int]] = None
+        #: The walk's generation as :meth:`forget_gone_nodes` last saw it.
+        self._watched_at: Optional[tuple[int, int]] = None
         #: The frame the store was last told began, and the settled walk the last view's entries were found by.
         self._store_frame = -1
         self._stored_snapshot: Optional[_Settled] = None
@@ -3129,6 +3131,7 @@ class WebGPUPass:
             nodes = scene.renderedChildren()
         self._nodes = nodes
         walked = self._scene_walk.walked(nodes)
+        self.forget_gone_nodes()
         self.bind_nodes()
         self.stats.reset()
         self._states.reset()
@@ -3196,6 +3199,25 @@ class WebGPUPass:
             planned.pick_paths = paths
         self.finish_build()
         return planned
+
+    def forget_gone_nodes(self) -> None:
+        """Where the walk was made again and the watched ids have outgrown what is drawn, watch again what is still drawn from."""
+        found = self._scene_walk.generation
+        if found == self._watched_at:
+            return
+        self._watched_at = found
+        if self._changes.overgrown():
+            self._changes.rebuild(self.watch_live)
+
+    def watch_live(self) -> None:
+        """Watch the nodes of what is held from frame to frame: the paths and pictures of the static store's entries, and the lamps."""
+        self._lamp_table.forget_places()
+        for entry in self._store.entries():
+            path = entry.path()
+            if path is not None:
+                self._changes.watch_path(path)
+            # Watched with no path too: a shape that comes back at a new path is held by the same static.
+            self._changes.watch(node for node, _image in entry.static.pictures)
 
     def bind_nodes(self) -> None:
         """Bind the nodes of the scene that are bound to the context that draws them (a TimeSensor that polls the clock, a KeySensor) once each, where the walk was made again."""
