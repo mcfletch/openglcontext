@@ -28,10 +28,7 @@ uniform sampler2D reflection;
 
 #include "_octahedral_inc.glsl"
 #include "_gbuffer_inc.glsl"
-
-float eyeDistance(float depth) {
-    return -viewPositionAt(vec2(0.5), depth).z;
-}
+#include "_upsample_inc.glsl"
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -48,9 +45,8 @@ void main() {
     float fade = 1.0 - smoothstep(0.8 * params.x, params.x, surface.r);
     // The reflections are half the scene's size: their four nearest texels, weighted by how near they are and
     // how alike their surface is.
-    float depth = texelFetch(sceneDepth, pixel, 0).r;
     vec3 N = viewNormalAt(pixel);
-    float z = eyeDistance(depth);
+    UpsampleCentre centre = upsampleCentre(sizes.xy, pixel, N);
     ivec2 limit = ivec2(1.0 / sizes.zw) - 1;
     vec2 halfPosition = vec2(pixel) * 0.5;
     ivec2 base = ivec2(floor(halfPosition));
@@ -62,8 +58,9 @@ void main() {
             ivec2 at = clamp(base + ivec2(dx, dy), ivec2(0), limit);
             ivec2 other = at * 2;
             float bilinear = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y);
-            float dz = abs(eyeDistance(texelFetch(sceneDepth, other, 0).r) - z);
-            float w = bilinear * exp(-dz / (0.03 * z + 0.02)) * pow(max(dot(N, viewNormalAt(other)), 0.0), 16.0) + 1e-5;
+            // A rougher lobe's reflection does not borrow a sharper one's.
+            float roughWeight = exp(-abs(texelFetch(gSurface, other, 0).r - surface.r) * SSR_ROUGHNESS_FALLOFF);
+            float w = bilinear * upsampleWeight(centre, sizes.xy, other) * roughWeight + 1e-5;
             found += w * texelFetch(reflection, at, 0);
             total += w;
         }

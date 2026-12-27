@@ -55,7 +55,7 @@ Applied apply_fragment(Screen input) {
             HalfTap tap = half_tap(taps, dx, dy);
             // How alike the texel's surface is (the plane and the triangle's normal), and its roughness, which a rougher lobe's
             // reflection does not borrow a sharper one's by.
-            float rough_weight = exp(-abs(g_surface.Load(int3(flip_row(tap.pixel), 0)).r - surface.r) * 8.0);
+            float rough_weight = exp(-abs(g_surface.Load(int3(flip_row(tap.pixel), 0)).r - surface.r) * SSR_ROUGHNESS_FALLOFF);
             float w = tap.bilinear * upsample_weight(centre, ssr.inverse_projection, ssr.sizes.xy, tap.pixel) * rough_weight + 1e-5;
             found = found + w * reflection.Load(tap.texel);
             total = total + w;

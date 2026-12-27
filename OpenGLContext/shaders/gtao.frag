@@ -61,7 +61,7 @@ void main() {
     vec3 N = viewNormalAt(pixel);
     vec3 P = viewPositionAt(centre, depth);
     vec3 V = normalize(-P);
-    vec3 flatNormal = geometricNormal(sizes.xy, pixel, P, N);
+    vec3 flatNormal = resolvedNormal(sizes.xy, pixel, P, N);
     float radius = params.x;
     float falloffFrom = radius * (1.0 - params.y);
     float falloffMul = -1.0 / max(radius - falloffFrom, 1e-4);

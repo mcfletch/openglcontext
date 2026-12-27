@@ -4,6 +4,7 @@
 // A module includes this after _gbuffer_view.slang and _geometric_normal.slang.
 #ifndef OGLC_UPSAMPLE
 #define OGLC_UPSAMPLE
+#include "_screen_constants.slang"
 
 // A pixel of the frame as the upsample sees it: where it is in the eye's space, the normal of its triangle and its distance.
 struct UpsampleCentre {
@@ -27,7 +28,8 @@ float upsample_weight(UpsampleCentre centre, float4x4 inverse_projection, float2
     float3 position = view_position(inverse_projection, (float2(other) + 0.5) * texel, depth_at(other));
     float off_plane = abs(dot(position - centre.position, centre.flat_normal));
     float3 other_flat = resolved_normal(inverse_projection, texel, other, position, view_normal_at(other));
-    return exp(-off_plane / (0.01 * centre.distance + 0.01)) * pow(max(dot(centre.flat_normal, other_flat), 0.0), 8.0);
+    float plane = exp(-off_plane / (UPSAMPLE_PLANE_SHARE * centre.distance + UPSAMPLE_PLANE_METRES));
+    return plane * pow(max(dot(centre.flat_normal, other_flat), 0.0), UPSAMPLE_NORMAL_POWER);
 }
 
 #endif

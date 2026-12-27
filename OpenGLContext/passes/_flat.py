@@ -3097,8 +3097,9 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         # MRT selection path: resolve picks from the object-id buffer.
         # An id buffer drawn into a jittered frame names the neighbouring object at a silhouette, so a
         # frame that is resolved over time picks by the region render, with the camera's own projection.
+        # A frame writing the G-buffer has no id buffer to draw into, and picks by the region render too.
         use_mrt = (self.use_shaders and self.use_mrt_selection and not debugSelection
-                   and not self._temporal_frame)
+                   and not self._temporal_frame and not self._gbuffer_active)
         self.use_async_pick = (use_mrt and
                                getattr(context.contextDefinition, 'pickAsync', True))
         # Deferred events submitted on earlier frames are dispatched here as soon
@@ -3160,7 +3161,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                 id_map = None
                 vp_size = context.getViewPort()
 
-                if use_mrt and self._pick_warm_frames > 0 and not self._gbuffer_active:
+                if use_mrt and self._pick_warm_frames > 0:
                     selection_buffer = self._getSelectionBuffer()
                     if selection_buffer.ensure_size(int(vp_size[0]), int(vp_size[1])):
                         id_map = self._selectionIdMap()

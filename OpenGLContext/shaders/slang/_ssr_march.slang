@@ -21,9 +21,7 @@ float2 cell_count(int level) {
 // The nearest depth of a cell of the traversal's level: level 0 is the scene's depth, level n the pyramid's n - 1.
 float nearest_at(int2 cell, int level) {
     if (level == 0) return depth_at(cell);
-    uint width, height, levels;
-    pyramid.GetDimensions(uint(level - 1), width, height, levels);
-    return pyramid.Load(int3(min(cell, int2(int(width), int(height)) - int2(1)), level - 1)).r;
+    return pyramid.Load(int3(min(cell, int2(cell_count(level)) - int2(1)), level - 1)).r;
 }
 
 float3 to_cell_boundary(float3 o, float3 d, float2 cell, float2 cells, float2 direction) {

@@ -26,6 +26,7 @@ uniform sampler2D occlusion;
 
 #include "_octahedral_inc.glsl"
 #include "_gbuffer_inc.glsl"
+#include "_upsample_inc.glsl"
 
 const float PI = 3.14159265;
 
@@ -47,10 +48,6 @@ float capOverlap(float a, float b, float delta) {
     return share * whole / max(2.0 * PI * (1.0 - cos(b)), 1e-4);
 }
 
-float eyeDistance(float depth) {
-    return -viewPositionAt(vec2(0.5), depth).z;
-}
-
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     vec4 colour = texelFetch(scene, pixel, 0);
@@ -62,7 +59,7 @@ void main() {
         return;
     }
     vec3 N = viewNormalAt(pixel);
-    float z = eyeDistance(depth);
+    UpsampleCentre centre = upsampleCentre(sizes.xy, pixel, N);
 
     // The occlusion target is half the scene's size: its four nearest texels, weighted by how near they are
     // and how alike their surface is, so the occlusion does not bleed across a depth edge.
@@ -78,10 +75,7 @@ void main() {
             ivec2 at = clamp(base + ivec2(dx, dy), ivec2(0), limit);
             ivec2 source = at * 2;
             float bilinear = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y);
-            float dz = abs(eyeDistance(texelFetch(sceneDepth, source, 0).r) - z);
-            float depthWeight = exp(-dz / (0.03 * z + 0.02));
-            float normalWeight = pow(max(dot(N, viewNormalAt(source)), 0.0), 16.0);
-            float w = bilinear * depthWeight * normalWeight + 1e-5;
+            float w = bilinear * upsampleWeight(centre, sizes.xy, source) + 1e-5;
             vec4 taken = texelFetch(occlusion, at, 0);
             visibility += w * taken.a;
             bent += w * (taken.rgb * 2.0 - 1.0);

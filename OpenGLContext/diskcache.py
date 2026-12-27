@@ -31,6 +31,7 @@ import hashlib
 import functools
 import importlib
 import importlib.metadata
+import importlib.util
 import inspect
 import json
 import logging

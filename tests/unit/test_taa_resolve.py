@@ -264,3 +264,46 @@ class TestUpscaling:
             resolve.release()
             for each in (target, colour, depth):
                 each.delete()
+
+
+def _poke(texture, x, y, value):
+    """Set the texel at (``x``, ``y``) of ``texture`` to ``value`` in every channel."""
+    GL.glBindTexture(GL.GL_TEXTURE_2D, texture.id)
+    GL.glTexSubImage2D(GL.GL_TEXTURE_2D, 0, x, y, 1, 1, GL.GL_RGBA, GL.GL_FLOAT, np.full(4, value, 'f4'))
+    GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
+
+
+def _read_all(texture, size):
+    GL.glBindTexture(GL.GL_TEXTURE_2D, texture.id)
+    raw = GL.glGetTexImage(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA, GL.GL_FLOAT)
+    GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
+    return np.frombuffer(raw, dtype='f4').reshape(size, size, 4)
+
+
+@pytest.mark.parametrize('value', [np.nan, np.inf], ids=['nan', 'infinity'])
+@pytest.mark.parametrize('mode, scale', [('taa', 1.0), ('taau', 0.5)])
+@pytest.mark.parametrize('where', ['scene', 'history'])
+def test_a_texel_that_is_not_finite_stays_out_of_the_resolve(scene, value, mode, scale, where):
+    """The texel is black where it is in the scene, and nothing of it is left once the scene is finite again."""
+    resolve = TemporalResolve()
+    inside = round(SIZE * scale)
+    colour, depth = _colour_texture(inside), _depth_texture(inside)
+    target = targets.create_target([TextureTarget(colour)], TextureTarget(depth), 'flat')
+    plan = temporalaa.TemporalPlan(mode=mode, scale=scale)
+    try:
+        previous = None
+        for number in range(5):
+            with target.begin([ColorOps(clear=(0.25, 0.25, 0.25, 1.0))], DepthOps(), viewport=(0, 0, inside, inside)):
+                pass
+            if where == 'scene' and number == 2:
+                _poke(colour, inside // 2, inside // 2, value)
+            if where == 'history' and number == 2:
+                _poke(previous, SIZE // 2, SIZE // 2, value)
+            planned = plan.begin_frame(size=(SIZE, SIZE), fov=1.0, layout='one', scene=1)
+            previous = resolve.resolve(colour, depth, planned, _view_projection())
+            assert np.isfinite(_read_all(previous, SIZE)).all()
+        assert _read_all(previous, SIZE)[..., :3] == pytest.approx(0.25, abs=2e-2)
+    finally:
+        resolve.release()
+        for each in (target, colour, depth):
+            each.delete()

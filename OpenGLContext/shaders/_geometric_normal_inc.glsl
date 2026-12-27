@@ -2,6 +2,19 @@
 // normal map or a smoothed vertex normal does.  _geometric_normal.slang in GLSL.  A pass includes this after
 // _gbuffer_inc.glsl and declares the sampler sceneDepth.
 
+#include "_screen_constants_inc.glsl"
+
+// Whether the depth buffer places adjacent pixels closely enough to show the slope between them, `pixel` being at `p`.
+// It does not where one step of the buffer moves a point by an eighth or more of the spacing of the pixels: far from the
+// camera, or with many pixels to a degree.
+bool depthResolves(vec2 texel, ivec2 pixel, vec3 p) {
+    vec2 uv = (vec2(pixel) + 0.5) * texel;
+    float depth = texelFetch(sceneDepth, pixel, 0).r;
+    float unsure = length(viewPositionAt(uv, depth - DEPTH_STEP) - p);
+    float spacing = length(viewPositionAt(uv + vec2(texel.x, 0.0), depth) - p);
+    return 8.0 * unsure < spacing;
+}
+
 // The step from `p`, the eye-space point of `pixel`, to its neighbour along `step`, from whichever side of the pixel is
 // nearer in depth, so that an edge beside it is not taken for the surface.
 vec3 surfaceStep(vec2 texel, ivec2 pixel, ivec2 step, vec3 p) {
@@ -21,4 +34,11 @@ vec3 geometricNormal(vec2 texel, ivec2 pixel, vec3 p, vec3 shading) {
     if (dot(found, found) < 1e-20) return shading;
     found = normalize(found);
     return dot(found, shading) < 0.0 ? -found : found;
+}
+
+// geometricNormal() for a caller whose `shading` is the surface's own normal, which is the answer where the depth buffer
+// cannot resolve the slope between adjacent pixels.
+vec3 resolvedNormal(vec2 texel, ivec2 pixel, vec3 p, vec3 shading) {
+    if (!depthResolves(texel, pixel, p)) return shading;
+    return geometricNormal(texel, pixel, p, shading);
 }

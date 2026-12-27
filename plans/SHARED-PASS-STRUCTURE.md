@@ -1,6 +1,6 @@
 # One structure for the GL pass and the device pass
 
-Status: proposed 2026-12-27, not started. Answers R-22 and R-25 of [the review of 2026-12-26](2026-12-26-review-since-3.0.0a9.md).
+Status: started 2026-12-27; step 1 is done. Answers R-22 and R-25 of [the review of 2026-12-26](2026-12-26-review-since-3.0.0a9.md).
 
 `PBRPass` draws on OpenGL and OpenGL ES. `WebGPUPass` draws on Vulkan and WebGPU. The two can share how a frame is described and how its parts are named. The recording of draws stays separate: OpenGL changes state in a context, and a device records pipelines and bind groups into a list of passes.
 

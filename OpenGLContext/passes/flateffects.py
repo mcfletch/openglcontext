@@ -957,6 +957,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         """
         frames: Sequence[Any] = getattr(self, 'viewFrames', None) or ()
         if len(frames) != 1 or getattr(frames[0], 'part', None) is not None:
+            if self._bounce is not None:
+                self._bounce.forget()
             return None
         buffers, depth, scene = pass_.gbuffer_textures, pass_.depth_texture, pass_.scene_texture
         if buffers is None or depth is None or scene is None:
@@ -983,6 +985,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             corrected, probe_diffuse = self._bounce.apply(
                 scene, depth, buffers, projection, frames[0].modelView,
                 gi_radius, number)
+            self._bounce.settle(frames[0].modelproj)
             scene = corrected
         if renderoptions.option_choice(self, 'ambientOcclusion') != 'off':
             if self._ambient_occlusion is None:
@@ -1055,14 +1058,20 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         picture a still camera converges on. :meth:`Context.noteConvergence
         <OpenGLContext.context.Context.noteConvergence>` keeps the count for the loop and for a
         settled capture; the request is the one a frame that is not finished makes.  A light-probe grid kept fresh by captures
-        wants frames until its light has settled as well, and screen-space reflections until their rays have averaged out.
+        wants frames until its light has settled as well, and screen-space reflections and bounce light until their
+        rays have averaged out.
         """
         wanted = self._temporal.frames_to_converge() if self._temporal is not None else 0
         grids = getattr(self, 'probeGridFramesToSettle', None)
         if grids is not None:
             wanted = max(wanted, int(grids()))
-        if self._reflections is not None and renderoptions.option_flag(self, 'screenSpaceReflections'):
-            wanted = max(wanted, self._reflections.converging)
+        # A screen-space pass that failed runs no more, and what it last counted is not waited for
+        guard = self._screen_space_guard
+        if guard is None or not guard.failed:
+            if self._reflections is not None and renderoptions.option_flag(self, 'screenSpaceReflections'):
+                wanted = max(wanted, self._reflections.converging)
+            if self._bounce is not None and renderoptions.option_flag(self, 'screenSpaceGI'):
+                wanted = max(wanted, self._bounce.converging)
         context = getattr(self, 'context', None)
         note = getattr(context, 'noteConvergence', None)
         if note is not None:

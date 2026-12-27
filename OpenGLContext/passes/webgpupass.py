@@ -3925,7 +3925,10 @@ class WebGPUPass:
 
     def _node_swarms(self) -> Swarms:
         """The swarms of the layer nodes; the renderer of a swarm that is dropped is dropped with it."""
-        return swarms_of(self, changes=self._changes, release=lambda swarm: self._drawers.pop(swarm, None))
+        def release(swarm: Any) -> None:
+            self._drawers.pop(swarm, None)
+
+        return swarms_of(self, changes=self._changes, release=release)
 
     def node_shadow_draws(self, drawer: webgpunodes.NodeDrawer, path: Any, frame: webgpunodes.NodeFrame,
                           view: np.ndarray, clip: np.ndarray, size: int) -> list[_Draw]:
