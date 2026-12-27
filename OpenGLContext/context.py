@@ -44,6 +44,7 @@ from OpenGLContext.render import resources as render_resources
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import APIUnavailable, DeviceUnavailable
 from OpenGLContext.capturerun import CaptureRun
+from OpenGLContext.sessionhooks import SessionHooks
 from OpenGLContext.windowopening import WindowOpening, field_is_set
 from OpenGLContext.renderapi import contexts as renderapi_contexts
 from vrml.vrml97 import nodetypes
@@ -143,7 +144,7 @@ class LockingError(Exception):
 import queue
 import ctypes
 import threading
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager
 
 perf = time.perf_counter
 contextLock = threading.RLock()
@@ -343,7 +344,6 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
     frameCounter: FrameCounter | None = None
     loopTrace: LoopTrace | None = None
     stallJournal: StallJournal | None = None
-    telemetry: SessionRecording | ReplaySession | None = None
 
     #: Calls background threads have queued to be made on the render thread,
     #: which the main loop makes before ``OnIdle``.  See
@@ -783,6 +783,20 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
                 log.info(f"Auto-exit capture saved: {filepath}")
         except Exception as e:
             log.warning(f"Auto-exit capture failed: {e}")
+
+    @functools.cached_property
+    def sessionHooks(self) -> SessionHooks:
+        """The session record and the main loop's per-frame hooks."""
+        return SessionHooks(self, changed=self._pinPhysics)
+
+    @property
+    def telemetry(self) -> SessionRecording | ReplaySession | None:
+        """The recording or replay of this session, or None.  See :meth:`startTelemetry`."""
+        return self.sessionHooks.session
+
+    @telemetry.setter
+    def telemetry(self, session: SessionRecording | ReplaySession | None) -> None:
+        self.sessionHooks.session = session
 
     def setupLogging(self) -> None:
         logging.basicConfig(level=logging.WARNING)
@@ -1249,9 +1263,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         has switched this on for pays nothing. See OpenGLContext.telemetry,
         and startTelemetry for switching it on from the application.
         """
-        from OpenGLContext import telemetry
-
-        self.telemetry = telemetry.install(self)
+        self.sessionHooks.install()
 
     def setupRenderQueue(self) -> None:
         """Make ``self.renderQueue`` and ``self.sceneLoader``
@@ -1530,8 +1542,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         :meth:`OnIdle`.  Answers how many calls were made.  A context assembled
         without ``__init__`` -- a test double -- has no queue and makes none.
         """
-        queue = getattr(self, 'renderQueue', None)
-        return queue.run() if queue is not None else 0
+        return self.sessionHooks.run_queue()
 
     def runFrameHooks(self) -> None:
         """Do the frame's own work: physics, audio, animations and following cameras.
@@ -1541,9 +1552,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         moves the world in the same frame and the draw shows the poses that
         step wrote. See :meth:`~OpenGLContext.events.renderqueue.RenderQueue.frame`.
         """
-        queue = getattr(self, 'renderQueue', None)
-        if queue is not None:
-            queue.frame()
+        self.sessionHooks.run_frame_hooks()
 
     def mark(self, name: str, /, **fields: Any) -> None:
         """Note something this application knows and the engine cannot
@@ -1571,9 +1580,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         included -- what a game calls the map, the weapon and the player --
         because the mark's own name is positional.
         """
-        session = self.telemetry
-        if session is not None:
-            session.mark(name, **fields)
+        self.sessionHooks.mark(name, **fields)
 
     def reachedMark(self, name: str) -> bool:
         """Whether this session is at the point a recording made `name`
@@ -1593,8 +1600,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         recording holds no such mark still to answer -- so a replay never
         waits for something that never happened.
         """
-        session = self.telemetry
-        return True if session is None else session.reached(name)
+        return self.sessionHooks.reached(name)
 
     def overdueMark(self, name: str) -> bool:
         """Whether a recording had made `name` by the frame this session is on
@@ -1609,8 +1615,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         False whenever nothing is being replayed, and false in a replay
         whose recording holds no such mark still to answer.
         """
-        session = self.telemetry
-        return False if session is None else session.overdue(name)
+        return self.sessionHooks.overdue(name)
 
     def startTelemetry(self, path: str | None = None,
                        **named: Any) -> SessionRecording:
@@ -1625,23 +1630,11 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
 
             self.telemetry.mark('level-loaded', map='ztn3dm1')
         """
-        from OpenGLContext import telemetry
-
-        self.stopTelemetry()
-        session = telemetry.start(self, path, **named)
-        self._pinPhysics()
-        return session
+        return self.sessionHooks.start(path, **named)
 
     def stopTelemetry(self, reason: str = 'stopped') -> None:
         """Finish any recording or replay in progress"""
-        session = self.telemetry
-        if session is not None:
-            try:
-                session.close(reason)
-            except Exception:
-                log.debug('could not close the session recording', exc_info=True)
-            self.telemetry = None
-            self._pinPhysics()
+        self.sessionHooks.stop(reason)
 
     def _pinPhysics(self) -> None:
         """Hold an existing physics world inline while a capture or a session record runs."""
@@ -1660,10 +1653,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         or from a test that calls OnDraw directly -- is measured and
         discarded, so this is safe wherever OnDraw is safe.
         """
-        trace = self.loopTrace
-        if trace is None:
-            return nullcontext()
-        return trace.phase(name)
+        return self.sessionHooks.phase(name)
 
     def setupRedrawRequest(self) -> None:
         """Setup the redraw-request (threading) event"""
@@ -1859,9 +1849,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         the last few seconds is exactly what a session that ended badly is
         worth reading for.
         """
-        if self.stallJournal is not None:
-            self.stallJournal.close()
-        self.stopTelemetry(reason)
+        self.sessionHooks.close_journals(reason)
 
     def loopIteration(self) -> bool:
         """One pass of the main loop; False once the loop is over

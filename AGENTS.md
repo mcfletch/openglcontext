@@ -135,6 +135,7 @@ OpenGLContext/
 │   └── adapters/     # One per format: read it, and present it to a viewer
 ├── windowsystem/     # The window a Context draws in, one module per toolkit -- docs/backends.rst
 ├── context.py        # Context; the other top-level modules are in docs/modules.rst
+├── sessionhooks.py   # Context.sessionHooks: the session record, marks and per-frame hooks
 ├── packs.json        # The engine's content packs -- docs/contentpacks.rst#engine-packs
 └── py.typed          # The engine's declarations are real -- docs/typing.rst
 ```

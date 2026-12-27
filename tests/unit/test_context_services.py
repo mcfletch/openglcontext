@@ -25,8 +25,6 @@ LOOK = PhysicalMaterial(baseColor=(0.5, 0.5, 0.5))
 class _Context(context_module.Context):
     """A context with the window taken out: the parts the services use."""
 
-    telemetry = None
-
     def __init__(self, physics=None, **definition):
         self.redrawRequest = threading.Event()
         self.renderQueue = RenderQueue(wake=self.redrawRequest.set)
