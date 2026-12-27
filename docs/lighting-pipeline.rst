@@ -405,7 +405,7 @@ before, as the reflections do.
   estimates are filtered with their coverage and blended with the frame before.
 - Where they cover a pixel, they replace that share of its image-based diffuse light, by the colour seen times the
   surface's diffuse colour. The rest of the environment's light stays, and ambient occlusion scales it when that is on.
-  On the Vulkan and WebGPU passes the diffuse colour is the factor that multiplies the environment's irradiance in the
+  The diffuse colour is the factor that multiplies the environment's irradiance in the
   surface's ambient light: the base colour less the metal share, the occlusion map, the clear coat's attenuation and
   less the share of the surface's diffuse light that comes from behind it (``diffuseTransmission``). The light a translucent
   surface takes from behind is replaced too, by the light seen in front of it times the brightness of the light from behind
@@ -413,6 +413,10 @@ before, as the reflections do.
   in front keeps the light from behind, as does the light from behind over twice the light in front.
 - The estimate is a gather over what is on screen and not an integral over the hemisphere, so the light it adds is
   smaller than a lightmap's or a ray tracer's for the same room.
+
+The filter gives each new frame a quarter of the result. After the camera moves or the window is resized, the context
+asks for 13 more frames (``context.framesToConverge()``), so a window that draws on demand finishes the average. A
+change in the scene with a still camera does not restart the count.
 
 Limits: the first frame and a frame after a resize gather nothing; only what is on screen lends light; a surface that
 moves lends its colour from where it was a frame ago; and the same limits on what writes the G-buffer apply as for
