@@ -235,7 +235,7 @@ def reflected_on_both(device, roughness, frames, thickness=0.5):
     for number, depth in enumerate(frames):
         drawn = on_device.depth_texture(device, depth)
 
-        def record(frame):
+        def record(frame, drawn=drawn, number=number):
             found = passes.apply(frame, scene, drawn, textures, PROJECTION, IDENTITY, 0.6, thickness=thickness, number=number)
             passes.remember(frame, shown, PROJECTION)
             return found
@@ -322,7 +322,7 @@ def test_bounce_light_is_gathered_filtered_and_applied_alike(vulkan):
     history = WebGPUFrameHistory(vulkan)
     passes = WebGPUGI(vulkan, history)
     for number in range(3):
-        def record(frame):
+        def record(frame, number=number):
             found = passes.apply(frame, lit, drawn, textures, PROJECTION, IDENTITY, 2.0, number)
             history.remember(frame, shown, PROJECTION)
             return found
@@ -357,7 +357,7 @@ def test_the_temporal_resolve_blends_alike(vulkan):
     for plan, picture in zip(plans, pictures):
         scene = on_device.colour_texture(vulkan, picture)
 
-        def record(frame):
+        def record(frame, scene=scene, plan=plan):
             passes.begin(frame)
             return passes.resolve(scene, drawn, plan, PROJECTION)
 
