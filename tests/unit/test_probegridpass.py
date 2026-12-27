@@ -139,6 +139,8 @@ class _Recapturing(_Pass):
 
     def __init__(self, nodes):
         super().__init__(nodes)
+        #: The fake answers for the zones' stage too.
+        self.zoneStage = self
         self.scene = None
         self.requested = []
         self.cutoffs = []
@@ -146,7 +148,7 @@ class _Recapturing(_Pass):
         self.world = 0
         self._pathGeneration = 1
 
-    def _frameCamera(self, frames):
+    def frameCamera(self, frames):
         return np.zeros(3)
 
     def requestMirrorProbe(self, point, size, depth=False, faces_per_serve=6, glow_cutoff=0.0):
@@ -154,7 +156,7 @@ class _Recapturing(_Pass):
         self.cutoffs.append(glow_cutoff)
         return _Request()
 
-    def _askForFrame(self):
+    def askForFrame(self):
         self.frames_asked += 1
 
     def probeWorld(self):

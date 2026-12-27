@@ -1234,7 +1234,7 @@ divide the work:
   ``reflectionatlas.py`` -- planar reflections: which shapes are mirrors, which
   mirror views a frame draws, how they are packed, and the texture they are
   drawn into. See :doc:`Reflections <reflections>`.
-- ``zoneplan.py``, ``zonepass.py``, ``zonelayers.py``, ``zoneprobes.py`` -- zones:
+- ``zoneplan.py``, ``zonepass.py``, ``glzones.py``, ``zonelayers.py``, ``zoneprobes.py`` -- zones:
   placing them, what they give each draw, and capturing their probes. See :doc:`Zones
   <zones>`.
 - ``bloom.py`` -- the HDR target and the glow composited from it.

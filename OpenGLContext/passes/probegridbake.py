@@ -97,7 +97,7 @@ def bake_probe_grid(context: Any, grid: LightProbeGrid, size: int = SIZE, bounce
     renderpass.require_gl(context)
     context.OnDraw(force=1)
     flat = renderpass.current_pass()
-    if flat is None or not hasattr(flat, 'requestMirrorProbe'):
+    if flat is None or not hasattr(flat, 'zoneStage'):
         raise RuntimeError('the context drew no render pass that captures probes')
     positions = probegridpass.world_positions(grid, _matrix_of(flat, grid))
     cap = capture_distance(grid)
@@ -162,7 +162,7 @@ def _capture(context: Any, flat: Any, point: Point, size: int, cap: float, frame
              frames_per_probe: int, before_frame: Optional[Callable[[Point], None]]) -> tuple[np.ndarray, np.ndarray]:
     """Draw the scene into a cube at ``point``: the radiance faces and the distance faces, each ``(6, size, size)`` deep."""
     _approach(context, point, frames_before, before_frame)
-    request = flat.requestMirrorProbe(point, size, depth=True)
+    request = flat.zoneStage.requestMirrorProbe(point, size, depth=True)
     for _ in range(max(1, int(frames_per_probe))):
         if before_frame is not None:
             before_frame(point)

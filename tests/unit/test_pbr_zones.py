@@ -744,7 +744,7 @@ class TestImageLightsWhileZonesMove:
         lift = Zone(size=(2, 2, 2), settings=[ZoneEnvironment(intensity=0.5)])
         zoned = ZonedPass([(lit, at(0)), (lift, at(30))])
         probe = zoned._ibl_probe = ImageProbe()
-        zoned._zoneLighting = ('full', probe)
+        zoned.zoneStage.lighting = ('full', probe)
         placed = zoned.placeZones()[0]
         assert zoned.zoneProbeLayer(placed) == -1.0       # reserved, not yet filled
         zoned.uploadImageLights(probe)
@@ -766,7 +766,7 @@ class TestAnImageLightEdited:
         lit = Zone(size=(10, 10, 10), settings=[ZoneEnvironment(light=light)])
         zoned = ZonedPass([(lit, at(0))])
         probe = zoned._ibl_probe = ImageProbe()
-        zoned._zoneLighting = ('full', probe)
+        zoned.zoneStage.lighting = ('full', probe)
         placed = zoned.placeZones()[0]
         zoned.zoneProbeLayer(placed)
         zoned.uploadImageLights(probe)
@@ -984,7 +984,7 @@ class CapturingPass(ZonedPass):
         self.room = Zone(size=(10, 10, 10), settings=[ZoneEnvironment(capture=True)])
         super().__init__([(self.room, at(0))])
         self._ibl_probe = probe
-        self._captureTarget = CaptureTarget()
+        self.zoneStage.captureTarget = CaptureTarget()
         self.activeFrame = type('Frame', (), {'view': None, 'camera': None,
                                               'modelView': at(50)})()
         self.drawn = draw or (lambda _records: None)
@@ -1035,7 +1035,7 @@ class TestCaptures:
         monkeypatch.setenv('OPENGLCONTEXT_ZONE_CAPTURE_FACES', '2')
         zoned = CapturingPass(CaptureProbe())
         zoned.frames(4)
-        assert zoned._captureTarget.ended == [False, False, True]
+        assert zoned.zoneStage.captureTarget.ended == [False, False, True]
         assert zoned._ibl_probe.convolved == [1]
 
     def test_a_failed_capture_is_not_drawn_again_and_the_others_are_kept(self, caplog):
@@ -1044,9 +1044,9 @@ class TestCaptures:
         zoned = CapturingPass(CaptureProbe(), draw=broken)
         with caplog.at_level('ERROR', logger='OpenGLContext.passes.zonepass'):
             zoned.frames(5)
-        assert zoned._captureTarget.begun == 1
-        assert zoned._captureTarget.ended == [False]
-        assert zoned._zoneCaptures is not None and zoned._zoneCaptures.given_up(zoned.room)
+        assert zoned.zoneStage.captureTarget.begun == 1
+        assert zoned.zoneStage.captureTarget.ended == [False]
+        assert zoned.zoneStage.captures is not None and zoned.zoneStage.captures.given_up(zoned.room)
         failures = [r for r in caplog.records if 'capture failed' in r.getMessage()]
         assert len(failures) == 1 and failures[0].exc_info is not None
         assert zoned.zoneProbeLayer(zoned.zones[0]) == -1.0
@@ -1060,9 +1060,9 @@ class TestCaptures:
 
     def test_the_capture_target_goes_with_the_passs_gl_objects(self):
         zoned = CapturingPass(CaptureProbe())
-        target = zoned._captureTarget
+        target = zoned.zoneStage.captureTarget
         zoned.disposeResources()
-        assert target.released and zoned._captureTarget is None
+        assert target.released and zoned.zoneStage.captureTarget is None
 
     def test_a_zone_given_up_is_captured_again_once_the_probes_are_lost(self):
         def broken(_records):

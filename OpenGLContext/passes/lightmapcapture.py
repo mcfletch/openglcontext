@@ -20,7 +20,7 @@ bouncing off other surfaces is read from radiance cubes captured at a coarse lat
 spread over the texels between. Each bounce draws the scene lit by the lightmaps the bounce before made:
 :mod:`~OpenGLContext.passes.lightmapgpu` draws every face of a batch of cubes in one draw of each shape, and
 :func:`capture_cubes` has the render pass draw the scene (through
-:meth:`~OpenGLContext.passes.zonepass.ZonesMixin.requestMirrorProbe`), the first bounce lit by the scene's
+:meth:`~OpenGLContext.passes.glzones.Zones.requestMirrorProbe`), the first bounce lit by the scene's
 lamps and the later ones by lightmaps with the lamps off. The arithmetic is
 :mod:`OpenGLContext.passes.lightmapbake`; ``docs/lightmaps.rst`` has the limits.
 
@@ -191,7 +191,7 @@ def capture_cubes(context: Any, centres: Any, size: int = 16,
     renderpass.require_gl(context)
     context.OnDraw(force=1)
     flat = renderpass.current_pass()
-    if flat is None or not hasattr(flat, 'requestMirrorProbe'):
+    if flat is None or not hasattr(flat, 'zoneStage'):
         raise RuntimeError('the context drew no render pass that captures probes')
     out = np.zeros((len(centres), 6, size, size, 3), dtype=np.float32)
     per_frame = max(1, int(per_frame))
@@ -200,7 +200,7 @@ def capture_cubes(context: Any, centres: Any, size: int = 16,
     flat.captureBatch, flat.captureNear = per_frame, CAPTURE_NEAR
     try:
         for first in range(0, len(centres), per_frame):
-            group = [(index, flat.requestMirrorProbe(tuple(float(c) for c in centres[index]), size))
+            group = [(index, flat.zoneStage.requestMirrorProbe(tuple(float(c) for c in centres[index]), size))
                      for index in range(first, min(first + per_frame, len(centres)))]
             for _ in range(max(1, int(frames_per_capture))):
                 context.OnDraw(force=1)
@@ -266,7 +266,7 @@ class _GpuBounces:
             context.OnDraw(force=1)
         else:
             log.warning('%d textures of the scene have not loaded; they are left off the capture', scene.pending_textures(flat))
-        sky = flat.captureSky(size) if hasattr(flat, 'captureSky') else None
+        sky = flat.zoneStage.captureSky(size) if hasattr(flat, 'zoneStage') else None
         if sky is not None:
             sky = sky / capture_exposure(flat)
         receiver_of = []

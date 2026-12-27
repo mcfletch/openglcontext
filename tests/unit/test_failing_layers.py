@@ -92,7 +92,7 @@ def test_a_zone_capture_that_fails_is_not_tried_again():
     zoned.context = _Context()
     zoned.frames(1)
     zoned._ibl_probe.lost += 1           # every probe made again: capture anew
-    check_failing_layer(lambda: zoned.frames(1), zoned, '_drawCapture',
+    check_failing_layer(lambda: zoned.frames(1), zoned.zoneStage, '_drawCapture',
                         context=zoned.context)
 
 

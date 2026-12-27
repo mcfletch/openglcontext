@@ -2,7 +2,7 @@
 
 A probe is made once, by whatever bakes a world: :func:`bake_mirror_probes` stands the camera at each
 point, lets the world stream in around it, and has the render pass draw the six faces
-(:meth:`~OpenGLContext.passes.zonepass.ZonesMixin.requestMirrorProbe`). What it returns is what
+(:meth:`~OpenGLContext.passes.glzones.Zones.requestMirrorProbe`). What it returns is what
 :mod:`~OpenGLContext.passes.mirrorprobe` writes to a file, for the caller to keep beside its document
 and name in a water tag's ``reflectionProbe``. ::
 
@@ -90,7 +90,7 @@ def serve(flat: Any, requests: list[ProbeRequest], frames: Sequence[Any], lighti
 
     A request is settled either way: its faces, or ``failed`` where drawing raised. Each request is drawn
     ``faces_per_serve`` faces in a call. Requests of one size whose next faces are the same are drawn together
-    (:meth:`~OpenGLContext.passes.zonepass.ZonesMixin.drawCubeBatch`), their depth read from the same tiles,
+    (:meth:`~OpenGLContext.passes.glzones.Zones.drawCubeBatch`), their depth read from the same tiles,
     where the pass can, and the rest a cube at a time. A request alone is drawn the way it would be drawn with
     others, so a probe captured again compares with what it held. The time a call took is shared among the
     requests it drew, in their :attr:`~ProbeRequest.seconds`.
@@ -124,12 +124,12 @@ def _glow_cutoff(flat: Any, cutoff: float) -> Iterator[None]:
 
 def _serve_some(flat: Any, waiting: list[ProbeRequest], frames: Sequence[Any], lighting: Any) -> tuple[list[ProbeRequest], bool]:
     """Capture the requests of ``waiting``, together where the pass can; the requests drawn, and False where the pass had nothing to draw from."""
-    together = _serve_together(flat, waiting, frames, lighting) if waiting and hasattr(flat, 'drawCubeBatch') else set()
+    together = _serve_together(flat, waiting, frames, lighting) if waiting and hasattr(flat, 'zoneStage') else set()
     drawn = [request for place, request in enumerate(waiting) if place in together]
     rest = [request for place, request in enumerate(waiting) if place not in together]
     if rest:
         # The cubes share one fit of the directional shadows about all their centres, drawn once for the frame.
-        with flat.shadowsAround([request.centre for request in rest], frames):
+        with flat.zoneStage.shadowsAround([request.centre for request in rest], frames):
             for request in rest:
                 if not _serve_one(flat, request, frames, lighting):
                     return drawn, False
@@ -140,16 +140,16 @@ def _serve_some(flat: Any, waiting: list[ProbeRequest], frames: Sequence[Any], l
 def _serve_one(flat: Any, request: ProbeRequest, frames: Sequence[Any], lighting: Any) -> bool:
     """Draw the next ``faces_per_serve`` faces of ``request``'s cube under the shadows in force, and settle it with the last; False where the pass had nothing to draw from."""
     from OpenGLContext.passes.zoneprobes import CaptureTarget, DepthCapture
-    target = getattr(flat, '_probeTarget', None)
+    target = flat.zoneStage.probeTarget
     if target is None or target.size != request.size:
         if target is not None:
             target.release()
-        target = flat._probeTarget = CaptureTarget(request.size)
+        target = flat.zoneStage.probeTarget = CaptureTarget(request.size)
     if request.wants_depth and request._depth is None:
         request._depth = DepthCapture()
     faces = range(request.drawn, min(6, request.drawn + max(1, int(request.faces_per_serve))))
     try:
-        if not flat.drawCubeFaces(target, request.centre, faces, frames, lighting, False, depth=request._depth, shadows=False):
+        if not flat.zoneStage.drawCubeFaces(target, request.centre, faces, frames, lighting, False, depth=request._depth, shadows=False):
             return False
         request._radiance.append(read_faces(target, faces) / capture_exposure(flat))
         request.drawn = faces.stop
@@ -180,7 +180,7 @@ def _serve_together(flat: Any, waiting: list[ProbeRequest], frames: Sequence[Any
             if request.wants_depth and request._depth is None:
                 request._depth = DepthCapture()
         try:
-            faces = flat.drawCubeBatch([request.centre for request in same], size, frames, lighting,
+            faces = flat.zoneStage.drawCubeBatch([request.centre for request in same], size, frames, lighting,
                                        [request._depth for request in same], range(first, stop))
         except Exception:
             log.exception('%d mirror probes were not captured together', len(same))
@@ -230,7 +230,7 @@ def bake_mirror_probes(context: Any, centres: Sequence[Point], size: int = SIZE,
     renderpass.require_gl(context)
     context.OnDraw(force=1)
     flat = renderpass.current_pass()
-    if flat is None or not hasattr(flat, 'requestMirrorProbe'):
+    if flat is None or not hasattr(flat, 'zoneStage'):
         raise RuntimeError('the context drew no render pass that captures probes')
     baked: list[np.ndarray] = []
     for index, centre in enumerate(centres):
@@ -240,7 +240,7 @@ def bake_mirror_probes(context: Any, centres: Sequence[Point], size: int = SIZE,
             if before_frame is not None:
                 before_frame(point)
             context.OnDraw(force=1)
-        request = flat.requestMirrorProbe(point, size)
+        request = flat.zoneStage.requestMirrorProbe(point, size)
         for _ in range(max(1, int(frames_per_probe))):
             if before_frame is not None:
                 before_frame(point)

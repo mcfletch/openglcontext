@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.loaders.x3d import prototypes
+from OpenGLContext.passes.glzones import Zones
 from OpenGLContext.passes.zonepass import ZonesMixin
 from OpenGLContext.scenegraph.environmentlight import EnvironmentLight
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
@@ -210,9 +211,9 @@ def test_a_generated_light_replaced_by_another_is_convolved_again():
     convolved = []
     probe = SimpleNamespace(lost=0, prefilter=object(), convolve_scene=lambda *_a: convolved.append(1) or True)
     source = SimpleNamespace(size=16)
-    held = SimpleNamespace(_sceneLightMark=None, sceneEnvironmentLight=lambda: (object(), object()),
-                           requestGenerated=lambda _source, _path: SimpleNamespace(texture=1),
-                           generatedSchedule=lambda: SimpleNamespace(drawn=lambda _source: 1))
+    held = SimpleNamespace(_sceneLightMark=None, owner=SimpleNamespace(
+        sceneEnvironmentLight=lambda: (object(), object()), requestGenerated=lambda _source, _path: SimpleNamespace(texture=1),
+        generatedSchedule=lambda: SimpleNamespace(drawn=lambda _source: 1)))
 
     class Light:
         generated = source
@@ -223,7 +224,7 @@ def test_a_generated_light_replaced_by_another_is_convolved_again():
 
     for step in range(40):
         scene = Light()
-        ZonesMixin._convolveGenerated(held, probe, scene)
+        Zones._convolveGenerated(held, probe, scene)
         assert len(convolved) == step + 1, 'light %d was taken for the one before it' % step
         del scene
 

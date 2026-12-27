@@ -7,7 +7,7 @@ program of its own instead: every face of every cube in a batch is one instance 
 shape, and lands in its own layer of an array texture (``gl_Layer``, written by the vertex stage where the
 driver allows it and by a geometry stage where it does not). A shape's surface sends back its albedo times the
 baked irradiance of its lightmap, plus what it emits; the sky is the scene's background, captured once
-(:meth:`~OpenGLContext.passes.zonepass.ZonesMixin.captureSky`) and put in wherever a face drew nothing.
+(:meth:`~OpenGLContext.passes.glzones.Zones.captureSky`) and put in wherever a face drew nothing.
 
 The scene's shapes are gathered once, in the world, into one vertex buffer and one index buffer
 (:class:`CaptureScene`, no GL); each bounce hands the draw its lightmaps and a batch of cube centres

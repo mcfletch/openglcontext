@@ -85,7 +85,7 @@ def test_the_grid_between_probes_matches_a_capture_made_at_that_point(baked):
         flat = renderpass.current_pass()
         context.platform.setPosition((0.0, 0.0, 0.0))
         context.OnDraw(force=1)
-        request = flat.requestMirrorProbe((0.0, 0.0, 0.0), SIZE, depth=True)
+        request = flat.zoneStage.requestMirrorProbe((0.0, 0.0, 0.0), SIZE, depth=True)
         for _ in range(6):
             context.OnDraw(force=1)
             if request.settled:
@@ -264,7 +264,7 @@ def test_a_world_that_streams_in_is_brought_to_the_grid_before_probes_are_judged
 def _captured(context, flat, centres, batch):
     """The requests for ``centres``, each wanting depth, served ``batch`` to a frame."""
     flat.captureBatch = batch
-    requests = [flat.requestMirrorProbe(centre, SIZE, depth=True) for centre in centres]
+    requests = [flat.zoneStage.requestMirrorProbe(centre, SIZE, depth=True) for centre in centres]
     for _ in range(2 * len(centres)):
         context.OnDraw(force=1)
         if all(request.settled for request in requests):
@@ -276,7 +276,7 @@ def _captured(context, flat, centres, batch):
 def test_probes_that_want_depth_are_drawn_together_and_agree_with_one_at_a_time(monkeypatch):
     """A frame's probe captures are drawn many faces to a walk of the scene, their depth read from the same tiles."""
     from OpenGLContext.passes import renderpass  # noqa: PLC0415 GL
-    from OpenGLContext.passes._flat import FlatPass  # noqa: PLC0415 GL
+    from OpenGLContext.passes.glzones import Zones  # noqa: PLC0415 GL
     centres = [(-1.0, -1.0, -1.0), (1.0, 0.5, 1.0), (0.0, 1.0, -2.0)]
     with scene_context(room(), size=(48, 48)) as context:
         context.OnDraw(force=1)
@@ -285,13 +285,13 @@ def test_probes_that_want_depth_are_drawn_together_and_agree_with_one_at_a_time(
             pytest.skip('this driver draws no shared submission across views')
         alone = _captured(context, flat, centres, batch=1)
         walks = []
-        one_at_a_time = FlatPass._drawCubeFaces
+        one_at_a_time = Zones._drawCubeFaces
 
         def counted(self, *args, **named):
             walks.append(args[1])
             return one_at_a_time(self, *args, **named)
 
-        monkeypatch.setattr(FlatPass, '_drawCubeFaces', counted)
+        monkeypatch.setattr(Zones, '_drawCubeFaces', counted)
         together = _captured(context, flat, centres, batch=len(centres))
     assert walks == []
     for single, shared in zip(alone, together):
@@ -337,7 +337,7 @@ def test_a_frame_that_captures_a_probe_draws_the_shadow_maps_once_for_the_captur
         context.OnDraw(force=1)
         alone = len(drawn)
         drawn.clear()
-        request = flat.requestMirrorProbe((0.0, 0.0, 0.0), SIZE)
+        request = flat.zoneStage.requestMirrorProbe((0.0, 0.0, 0.0), SIZE)
         context.OnDraw(force=1)
         del flat.renderFrameShadows
     assert request.settled

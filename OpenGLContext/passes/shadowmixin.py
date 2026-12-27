@@ -66,7 +66,7 @@ class ShadowMapMixin(PassResources):
     shadow_soft: bool = False
 
     #: The point a cube capture is drawn around and the distance its probes spread over, while a capture's shadows are drawn
-    #: (:meth:`shadowsAround`); None for a frame's own, whose cascades are fitted to the view.
+    #: (:meth:`~OpenGLContext.passes.glzones.Zones.shadowsAround`); None for a frame's own, whose cascades are fitted to the view.
     _shadow_fit: Optional[tuple[np.ndarray, float]] = None
     _shadows: Optional[Shadows] = None
 

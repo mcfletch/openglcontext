@@ -241,8 +241,8 @@ def test_a_probe_capture_that_leaves_out_glow_does_not_see_the_panel_glow(batch)
         flat = renderpass.current_pass()
         flat.captureBatch = batch
         centres = [(0.0, 1.5, 0.0)] * batch
-        seen = [flat.requestMirrorProbe(centre, 16) for centre in centres]
-        left_out = [flat.requestMirrorProbe(centre, 16, glow_cutoff=1.0) for centre in centres]
+        seen = [flat.zoneStage.requestMirrorProbe(centre, 16) for centre in centres]
+        left_out = [flat.zoneStage.requestMirrorProbe(centre, 16, glow_cutoff=1.0) for centre in centres]
         for _ in range(8):
             context.OnDraw(force=1)
             if all(request.settled for request in seen + left_out):

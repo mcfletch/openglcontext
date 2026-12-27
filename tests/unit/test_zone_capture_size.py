@@ -52,5 +52,5 @@ def test_a_zone_is_captured_at_its_size_and_convolved_into_a_layer(asked, drawn)
     with scene_context(children, size=(64, 64), ibl='full') as context:
         baked = bake_zone_lights(context, frames_per_zone=30)
         flat = renderpass.current_pass()
-        assert flat._captureTarget is not None and flat._captureTarget.size == drawn  # noqa: SLF001 the target the capture is drawn into
+        assert flat.zoneStage.captureTarget is not None and flat.zoneStage.captureTarget.size == drawn  # noqa: SLF001 the target the capture is drawn into
     assert len(baked) == 1 and len(baked[0].irradiance) == 6
