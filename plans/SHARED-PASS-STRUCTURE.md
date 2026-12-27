@@ -57,7 +57,7 @@ Each step is a commit with no change of picture on either side, checked by the p
 3. `FramePlan` in both. The GL pass loses the G-buffer, bloom and temporal flags, which fixes R-04 if it is still open. GL done 2026-12-27: `passes/frameplan.py` (`FrameOptions`, `FrameConditions`, `FramePlan`, `FramePlanner`), no API. The device pass can read `FrameOptions` with `read_options` and has not taken it yet. Shadows, zones and mirrors enter the plan with their stage objects.
 4. Mirrors, whose planner is already shared.
 5. Shadows, then zones, each planner first. These are the largest: 1,563 and 1,216 lines of mixin on the GL side.
-6. The scene walk of `_flat.py`, and the device pass's `shape_draws`, over one `ViewRequest`.
+6. The scene walk of `_flat.py`, and the device pass's `shape_draws`, over one `ViewRequest`. The GL walk is in `passes/pathobserver.py`, `scenewalk.py` and `renderset.py` since 2026-12-27, with no graphics API; `ViewRequest` is not started.
 
 ## Risks
 

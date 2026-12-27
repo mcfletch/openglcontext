@@ -35,7 +35,7 @@ import logging
 
 if TYPE_CHECKING:
     from OpenGLContext.multiview.strategy import ViewFrame
-    from OpenGLContext.passes._flat import GatheredPaths
+    from OpenGLContext.passes.scenewalk import GatheredPaths
     from OpenGLContext.passes.flateffects import Lighting
     from OpenGLContext.scenegraph import lod
 

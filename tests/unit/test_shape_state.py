@@ -18,6 +18,7 @@ from OpenGLContext import frustum, lighting
 from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.passes import quality, shapestate
 from OpenGLContext.passes._flat import FlatPass
+from OpenGLContext.passes.scenewalk import SceneWalk
 from OpenGLContext.passes.instancing import GroupMemo, build_instance_groups
 from OpenGLContext.passes.pbrpass import PBRPass
 from OpenGLContext.scenegraph import basenodes
@@ -600,8 +601,8 @@ def test_a_moved_path_is_the_only_one_walked_again(monkeypatch):
     passing, moves = _pass(count=20)
     passing._walkPaths()  # noqa: SLF001 as above
     walked = []
-    real = FlatPass._walkPath  # noqa: SLF001 counts calls to the private step whose work is measured
-    monkeypatch.setattr(FlatPass, '_walkPath', lambda self, index, *rest: walked.append(index) or real(self, index, *rest))
+    real = SceneWalk.walk_path
+    monkeypatch.setattr(SceneWalk, 'walk_path', lambda self, index, *rest: walked.append(index) or real(self, index, *rest))
     moves[7].translation = (0, 3, 0)
     passing._walkPaths()  # noqa: SLF001 as above
     assert len(walked) == 1
@@ -666,7 +667,7 @@ def test_a_still_frame_groups_nothing_walks_nothing_and_makes_no_state(scene_con
     """The second frame of a scene nothing has touched reads the grouping, the walk and every state as they were"""
     asked = {'states': 0, 'keys': 0, 'walked': 0, 'groups': 0}
     real_state, real_key = shapestate.ShapeState.__init__, PBRPass._instanceKey  # noqa: SLF001 counts the work a frame makes
-    real_walk, real_groups = FlatPass._walkPath, GroupMemo.groups_of  # noqa: SLF001 as above
+    real_walk, real_groups = SceneWalk.walk_path, GroupMemo.groups_of  # noqa: SLF001 as above
 
     def count(name, function):
         def counted(*args, **named):
@@ -675,7 +676,7 @@ def test_a_still_frame_groups_nothing_walks_nothing_and_makes_no_state(scene_con
         return counted
     monkeypatch.setattr(shapestate.ShapeState, '__init__', count('states', real_state))
     monkeypatch.setattr(PBRPass, '_instanceKey', count('keys', real_key))
-    monkeypatch.setattr(FlatPass, '_walkPath', count('walked', real_walk))
+    monkeypatch.setattr(SceneWalk, 'walk_path', count('walked', real_walk))
     monkeypatch.setattr(GroupMemo, 'groups_of', count('groups', real_groups))
     with scene_context(_field(), size=(64, 64), ibl='off', shadows=False) as context:
         for _ in range(4):
@@ -691,10 +692,10 @@ def test_a_still_frame_groups_nothing_walks_nothing_and_makes_no_state(scene_con
 def test_a_shape_edited_between_frames_is_the_only_one_made_again(scene_context, monkeypatch):
     made = []
     walked = []
-    real_state, real_walk = shapestate.ShapeState.__init__, FlatPass._walkPath  # noqa: SLF001 counts the work a frame makes
+    real_state, real_walk = shapestate.ShapeState.__init__, SceneWalk.walk_path  # noqa: SLF001 counts the work a frame makes
     monkeypatch.setattr(shapestate.ShapeState, '__init__',
                         lambda self, shape: made.append(shape) or real_state(self, shape))
-    monkeypatch.setattr(FlatPass, '_walkPath', lambda self, *args: walked.append(args[0]) or real_walk(self, *args))
+    monkeypatch.setattr(SceneWalk, 'walk_path', lambda self, *args: walked.append(args[0]) or real_walk(self, *args))
     scene = _field()
     with scene_context(scene, size=(64, 64), ibl='off', shadows=False) as context:
         for _ in range(4):

@@ -31,7 +31,7 @@ from OpenGLContext.passes.layerguard import LayerGuard
 
 if TYPE_CHECKING:
     from OpenGLContext.multiview.strategy import ViewFrame
-    from OpenGLContext.passes._flat import GatheredPaths
+    from OpenGLContext.passes.scenewalk import GatheredPaths
     from OpenGLContext.passes.flateffects import Lighting
     from OpenGLContext.passes.framestate import FrameState
     from OpenGLContext.passes.gputimer import GpuTimer

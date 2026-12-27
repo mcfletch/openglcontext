@@ -9,7 +9,8 @@ from vrml.vrml97 import nodetypes
 
 from OpenGLContext import frustum
 from OpenGLContext.passes import shapestate
-from OpenGLContext.passes._flat import FlatPass, WalkedPath
+from OpenGLContext.passes._flat import FlatPass
+from OpenGLContext.passes.scenewalk import WalkedPath
 from OpenGLContext.scenegraph import basenodes, boundingvolume
 from OpenGLContext.testing.memo import check_memo_inputs
 from OpenGLContext.testing.scaling import check_scaling

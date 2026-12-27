@@ -139,7 +139,7 @@ class TestAnswersKeptForAPath:
     def test_a_placed_matrix_goes_with_its_path(self, watched) -> None:
         import numpy as np
         watcher, scene, subtrees = watched
-        watcher._placings = None
+        watcher.sceneWalk.placings = None
         path = paths_through(watcher, subtrees[0])[0]
         matrix = np.identity(4)
         placed = watcher.placedMatrix(path, matrix, (1.0, 2.0, 3.0))
@@ -151,7 +151,7 @@ class TestAnswersKeptForAPath:
         del path, each
         gc.collect()
         assert gone() is None
-        assert not watcher._placings
+        assert not watcher.sceneWalk.placings
 
     def test_the_scope_bits_of_a_path_go_with_it(self, watched) -> None:
         from OpenGLContext.passes import lightscope

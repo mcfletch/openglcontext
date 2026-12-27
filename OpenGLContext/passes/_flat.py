@@ -24,23 +24,19 @@ from OpenGLContext.render.state import BLEND_ALPHA, ColorMask, PipelineState
 import contextlib
 from dataclasses import replace
 import functools
-import operator
-import threading
-import weakref
-from operator import itemgetter
 from types import MappingProxyType
-from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
-from typing import Any, NamedTuple, Optional, TYPE_CHECKING, cast
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from typing import Any, Optional, TYPE_CHECKING, cast
 
-from OpenGLContext.scenegraph import nodepath,switch,boundingvolume,lod,lightgrid,lightprobegrid,billboard,layering
+from OpenGLContext.scenegraph import boundingvolume,lod,lightgrid,lightprobegrid,billboard,layering
 from OpenGLContext.scenegraph import rendermodes
 from OpenGLContext.scenegraph import zone as zonenodes
 from OpenGLContext.scenegraph import bindable
-from OpenGLContext.passes import frameblocks, gbuffer, glowlights, glstate, shadersource, shapestate
+from OpenGLContext.passes import frameblocks, gbuffer, glowlights, shadersource, shapestate
 from OpenGLContext.render import targets as render_targets
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGLContext.arrays import (
-    arange, array, asarray, dot, flatnonzero, zeros,
+    array, asarray, dot,
 )
 import numpy
 
@@ -51,21 +47,17 @@ from OpenGLContext.passes import ibl, levelchoice, lightchoice, lightscope, mate
 from OpenGLContext.passes.pickids import PickIds
 from OpenGLContext.passes.disposal import let_go
 from OpenGLContext.passes.framestate import FrameState
-from OpenGLContext.passes.pathanswers import PathAnswers, matrix_holder
 from OpenGLContext.debug.logs import getTraceback
 from OpenGLContext.passes.renderfailures import describe
 from OpenGLContext.passes.uploadbudget import DEFAULT_MILLISECONDS
 from OpenGLContext.passes.shapedraw import frame_allows, plan_run
 from OpenGLContext.scenegraph.particleswarm import ADDITIVE_SWARM_MINIMUM, swarms_of
 from OpenGLContext.passes.variantdraw import VariantSelection
-from OpenGLContext.passes.walklooks import WalkLooks
 from OpenGLContext.passes.instancing import winding_signs
 from vrml.vrml97 import nodetypes
-from vrml import olist
 from vrml.x3d import binding
 from vrml.x3d import nodes as x3dnodes
 from OpenGLContext.scenegraph import shaders
-from pydispatch.dispatcher import connect
 
 if TYPE_CHECKING:
     class _MatrixUniform:
@@ -111,6 +103,9 @@ __all__ = (
 )
 
 
+from OpenGLContext.passes.pathobserver import SGObserver
+from OpenGLContext.passes.renderset import RecordSets, RenderSet, frustum_survivors, opaqueDrawOrder
+from OpenGLContext.passes.scenewalk import GatheredPaths, SceneWalk
 from OpenGLContext.passes.selection import (
     SelectionMixin,
 )
@@ -147,36 +142,6 @@ def disable_object_id_blend() -> None:
         log.debug("indexed blend disable unavailable: %s", err)
 
 
-def opaqueDrawOrder(opaque: Sequence[tuple[Any, Any]],
-                    program: Optional[Callable[[Any], Any]] = None) -> list[tuple[Any, Any]]:
-    """``(index, record)`` pairs in the order the opaque shapes are drawn.
-
-    Grouped by appearance, since a CAD assembly is hundreds of parts sharing a
-    handful of appearances and consecutive shapes sharing one skip the
-    appearance upload; nearest first within a group, so early depth rejection
-    still helps.  The groups come in the order their first shape does, and
-    shapes at one depth keep the order they arrived in: where two fragments
-    land at the same depth the later draw is the one seen, so an order that
-    changed from run to run would change the frame. A shape whose appearance
-    sets its own blend or depth state comes after the others, so a DepthMode's
-    test is made against the rest of the scene. Where ``program`` says which lit
-    program a record is drawn with, the shapes of one program are drawn together,
-    the programs in the order their first shape comes.
-    """
-    rank: dict[Any, int] = {}
-    programs: dict[Any, int] = {}
-    keyed = []
-    moded = rendermodes.mode_memo()
-    for item in opaque:
-        record = item[1]
-        appearance = getattr(record[5], 'appearance', None)
-        order = rank.setdefault((getattr(appearance, 'material', None), appearance), len(rank))
-        chosen = programs.setdefault(program(record), len(programs)) if program is not None else 0
-        keyed.append(((moded(appearance), chosen, order, -record[1][3][2]), item))
-    keyed.sort(key=itemgetter(0))
-    return [item for _key, item in keyed]
-
-
 #: The state a frame's opaque shapes are drawn in.
 FRAME_STATE = PipelineState(
     cull=CullMode.BACK, front_face=FrontFace.CCW, depth=DepthState(True, CompareFunction.LESS))
@@ -193,587 +158,6 @@ def background_matrix(view: Any, path: Any) -> Any:
     """
     return dot(path.transformMatrix(translate=0, scale=0, rotate=1), view)
 
-
-class GatheredPaths( NamedTuple ):
-    """One frame's answers about every renderable path in the scene.
-
-    What :meth:`FlatPass.gatherPaths` produces and everything else in the
-    frame reads. Camera-independent throughout: the viewpoint enters after this,
-    which is what lets the colour pass and a light's depth pass share one table.
-    """
-
-    #: Every path to a renderable node, in the order the scene declares them.
-    paths: list[Any]
-    #: The node each path ends at, so nothing has to walk the path again.
-    nodes: list[Any]
-    #: ``(N,4,4)`` world transforms stacked, for the arithmetic done at once.
-    matrices: numpy.ndarray
-    #: The same transforms as the scenegraph's cache handed them over -- one
-    #: object per unmoved node, a fresh one once it moves. What a memo keys on.
-    own: list[Any]
-    #: Each node's bounding volume, or None where it draws nothing.
-    volumes: list[Any]
-    #: ``(N,8,4)`` bounding corners, meaningful where ``bounded`` says so.
-    points: numpy.ndarray
-    #: Which paths offer the eight corners a frustum test needs.
-    bounded: numpy.ndarray
-    #: Which paths have anything to put on screen at all.
-    drawing: numpy.ndarray
-    #: Which paths draw with a volume that has no extent: one that offers no corners at all.
-    unbounded: numpy.ndarray
-    #: Each path's sort key where it is the same every frame and nothing else is asked of the node to
-    #: place it (:attr:`WalkedPath.fixed`), else None.
-    fixed: list[Any]
-    #: What a stage works out from the table alone, kept with it (:meth:`derive`).
-    derived: dict[Hashable, Any]
-
-    def derive( self, key: Hashable, make: Callable[[], Any] ) -> Any:
-        """What ``make()`` answers for ``key``, worked out once for this table"""
-        held = self.derived
-        if key not in held:
-            held[key] = make()
-        return held[key]
-
-    def column( self, key: Hashable, answer: Callable[[Any], bool] ) -> numpy.ndarray:
-        """``answer(node)`` for the node of each path, as a boolean array worked out once for this table
-
-        Where the walk before had the column and says which shapes' states have changed since, this is
-        that array with those shapes' answers made again, so a frame in which one shape's state changes
-        asks one shape rather than every shape of the scene.
-        """
-        held = self.derived.get( key )
-        if held is None:
-            stale = self.derived.pop( ('stale', key), None )
-            if stale is None:
-                held = numpy.array( [answer( node ) for node in self.nodes], dtype=bool )
-            else:
-                held = stale[0].copy()
-                for at in stale[1]:
-                    held[at] = answer( self.nodes[at] )
-            self.derived[key] = held
-        return cast( numpy.ndarray, held )
-
-
-#: The keys of :meth:`GatheredPaths.derive` whose answers follow from the types of the table's nodes, which
-#: no change of state makes different.
-TYPE_ANSWERS = frozenset( ('neutral', 'shapes', 'columnar') )
-#: The keys of :meth:`GatheredPaths.column`, whose answers are made from the table's nodes and their states.
-COLUMN_ANSWERS = frozenset( ('casts', 'transmissive', 'scatters') )
-#: What the table holds of what each path is drawn with (:class:`~OpenGLContext.passes.walklooks.WalkLooks`).
-LOOKS_ANSWER = 'looks'
-#: The keys of :meth:`GatheredPaths.derive` and :meth:`GatheredPaths.column` whose answers are made from the table's nodes and their states alone.
-NODE_ANSWERS = TYPE_ANSWERS | COLUMN_ANSWERS | {LOOKS_ANSWER}
-
-
-class WalkedPath( NamedTuple ):
-    """What the walk of the scene keeps of one path between frames."""
-
-    node: Any
-    #: The path's matrix as the transform cache handed it over: the path has not moved while it is the same object.
-    matrix: Any
-    #: The matrix the node is placed with: ``matrix``, or that placed from the node's own origin.
-    own: Any
-    volume: Any
-    bounded: bool
-    drawing: bool
-    #: Whether the entry is read again from the matrix and the volume alone. A neutral node has no state, and its
-    #: entry is kept while its volume is the one it had.
-    kept: bool
-    #: The corners ``volume`` answered, which it answers as the same object until its extent changes.
-    corners: Any
-    #: The node's state (:mod:`OpenGLContext.passes.shapestate`) the entry was made from.
-    state: Any
-    #: The sort key a state holds for the node, where its sort key is that and it has no set of placements;
-    #: :data:`shapestate.BY_VIEW` where the key is made from the node's fields and the view alone; else None.
-    fixed: Any = None
-
-    def unchanged( self ) -> bool:
-        """Whether the entry still describes its node: it is kept, and its state, volume and corners are the ones it had"""
-        if not self.kept or (self.state is not None and shapestate.state_of( self.node ) is not self.state):
-            return False
-        volume = boundingvolume.getCachedVolume( self.node )
-        if volume is not self.volume:
-            return False
-        if volume is None:
-            return True
-        try:
-            return bool( volume.getPoints() is self.corners )
-        except (AttributeError, boundingvolume.UnboundedObject):
-            return False
-
-
-#: Sets of records :meth:`FlatPass.renderSet` keeps: the views of a frame, a mirror's each. Together they keep at
-#: most :data:`RECORD_MEMO_ROWS` records, so a camera moving over a large scene holds the sets of a frame or two.
-RECORD_MEMOS = 6
-RECORD_MEMO_ROWS = 20000
-
-
-def _make_room( memos: dict[Any, Any], walk_of: Callable[[Any], Any], rows_of: Callable[[Any], int],
-                gathered: GatheredPaths, incoming: int ) -> None:
-    """Drop from ``memos``, oldest first, what a set of ``incoming`` records made from ``gathered`` has no room beside
-
-    Everything made from another walk goes, and then the oldest until fewer than :data:`RECORD_MEMOS` sets are
-    held and they and the incoming set hold at most :data:`RECORD_MEMO_ROWS` records.
-    """
-    for stale in [key for key, held in memos.items() if walk_of( held ) is not gathered]:
-        del memos[stale]
-    while memos and (len( memos ) >= RECORD_MEMOS
-                     or sum( rows_of( held ) for held in memos.values() ) + incoming > RECORD_MEMO_ROWS):
-        del memos[next( iter( memos ) )]
-
-
-class _Layout( NamedTuple ):
-    """What a record set is made of other than its modelviews, kept for a frame that keeps the same paths of the same walk"""
-
-    gathered: GatheredPaths
-    #: The frame's layer mask, projection and viewport, which the keys were made under.
-    inputs: tuple[Any, ...]
-    #: The walk's rows the frustum kept.
-    keep: Any
-    placed: list[int]
-    keys: list[Any]
-    columns: list[list[Any]]
-    #: The order the records were sorted into, or None where they were in order.
-    order: Optional[list[int]]
-    #: The records' walk rows and whether each is blended, in record order.
-    rows: Any
-    blended: Any
-    unbounded: bool
-    seen: dict[int, Any]
-
-
-class _Ordered( list ):
-    """``(position, record)`` pairs of a record set in drawing order, with the positions as an array"""
-
-    __slots__ = ('positions',)
-    positions: Any
-
-
-class RenderSet( list ):
-    """The records :meth:`FlatPass.renderSet` answers, with what the walk knew about their volumes
-
-    The same set is answered again while the walk, the view and the frustum are the ones it was
-    made for, so what a stage works out from the records alone is kept on it (:meth:`derive`)
-    and lasts exactly as long as they do.
-    """
-
-    __slots__ = ('blended', 'depths', 'derived', 'rows', 'stack', 'unbounded', 'walked')
-
-    def __init__( self ) -> None:
-        super().__init__()
-        #: Whether a record's volume has no extent, so the projection cannot be trimmed to the records.
-        self.unbounded = False
-        self.derived: dict[Hashable, Any] = {}
-        #: The walk the records were made from, and each record's row in it, whether its key says it is
-        #: blended, and how far in front of the eye its origin is placed (the modelview's ``[3][2]``).
-        self.walked: Optional[GatheredPaths] = None
-        self.rows: Any = None
-        self.blended: Any = None
-        self.depths: Any = None
-        #: Every record's modelview as one ``(N,4,4)`` float32 array, row ``i`` the matrix of record ``i``.
-        self.stack: Any = None
-
-    def derive( self, key: Hashable, make: Callable[[], Any] ) -> Any:
-        """What ``make()`` answers for ``key``, worked out once for these records"""
-        held = self.derived
-        if key not in held:
-            held[key] = make()
-        return held[key]
-
-
-class WalkMemo:
-    """The walk of the scene one frame made, kept for the frames that follow
-
-    A scene that is not being edited has the same paths in the same places
-    from frame to frame. The walk is made again for a path whose matrix, volume
-    or shape state is not what it was, and every other path keeps its entry
-    (:class:`WalkedPath`) and its rows of the frame's arrays. The table the
-    walk answers is the one before while no path changed.
-    """
-
-    __slots__ = ('entries', 'generation', 'holders', 'matrices', 'nodes', 'paths', 'points', 'positions', 'raws', 'result', 'volatile')
-
-    def __init__( self, paths: Sequence[Any], points: Any, matrices: Any ) -> None:
-        self.paths = list( paths )
-        self.nodes = [path[-1] for path in paths]
-        self.entries: list[Optional[WalkedPath]] = [None] * len( self.paths )
-        self.points = points
-        self.matrices = matrices
-        self.result: Optional[GatheredPaths] = None
-        #: :func:`shapestate.generation` before the walk that made :attr:`result`: while it is the
-        #: same, no shape's state or volume has been cleared since.
-        self.generation = -1
-        #: Each path's matrix holder, and the matrix the entry was made from, so that a path
-        #: that has not moved is told by an identity comparison of two lists.
-        self.holders: list[Any] = [None] * len( self.paths )
-        self.raws: list[Any] = [None] * len( self.paths )
-        #: The paths whose entry is made again every frame (:attr:`WalkedPath.kept` is false).
-        self.volatile: list[int] = list( range( len( self.paths ) ) )
-        #: The paths that end at each node, made when a change of state names a node.
-        self.positions: Optional[dict[Any, list[int]]] = None
-
-    def positionsOf( self, nodes: Iterable[Any] ) -> list[int]:
-        """The paths that end at any of ``nodes``, in the walk's order"""
-        found = self.positions
-        if found is None:
-            found = self.positions = {}
-            for index, node in enumerate( self.nodes ):
-                found.setdefault( node, [] ).append( index )
-        return sorted( {index for node in nodes for index in found.get( node, () )} )
-
-    def moved( self ) -> list[int]:
-        """The paths whose matrix is not the one their entry was made from"""
-        return [index for index, (holder, raw) in enumerate( zip( self.holders, self.raws ) )
-                if holder is None or holder.data is not raw]
-
-    def fits( self, paths: Sequence[Any], points: Any, matrices: Any ) -> bool:
-        """Whether the walk was made over these paths, into these arrays"""
-        held = self.paths
-        return (self.points is points and self.matrices is matrices and len( held ) == len( paths )
-                and all( map( operator.is_, held, paths ) ))
-
-
-class SGObserver( object ):
-    """Observer of a scenegraph that creates a flat set of paths
-
-    Uses dispatcher watches to observe any changes to the (rendering)
-    structure of a scenegraph and uses it to update an internal set
-    of paths for all renderable objects in the scenegraph.
-    """
-    INTERESTING_TYPES: list[type] = []
-
-    #: Counts changes to the *set* of paths rendered from, so per-path data
-    #: gathered against it is rebuilt rather than read against a set it no
-    #: longer describes. Declared on the class rather than set up in
-    #: ``__init__`` because a pass may be built by a subclass or a test harness
-    #: that never reaches this one, and a gather must work on any of them.
-    _pathGeneration = 0
-    #: Weakrefs to the contexts this pass draws for; none for a pass built
-    #: without ``__init__``.
-    contexts: Sequence[Any] = ()
-    #: The ``(N,8,4)`` array :meth:`_boundingArrays` stacks corners into, kept
-    #: so a frame allocates nothing for a scene whose size has not changed.
-    _pointsBuffer: Optional[Any] = None
-    #: The walk of the last frame, kept while its paths are the ones walked: :class:`WalkMemo`.
-    _walk: Optional['WalkMemo'] = None
-    #: The last few records :meth:`renderSet` made, by the view, frustum and mask they were made for: the walk
-    #: they were made from, the records and the placements the frustum kept. A frame draws several views.
-    _recordMemo: Optional[dict[tuple[Any, ...], tuple[GatheredPaths, 'RenderSet', dict[int, Any]]]] = None
-
-    #: What the last record set of each view was made of besides its modelviews, by the mask, projection and viewport
-    #: of the view, for the next frame whose frustum keeps the same paths of the same walk.
-    _layoutMemo: Optional[dict[tuple[Any, ...], '_Layout']] = None
-
-    #: What the last opaque orders were worked out from, besides the depths: the walk, the records' rows and blended
-    #: flags, the skipped records and the program order. One for each of the last :data:`RECORD_MEMOS` record sets.
-    _orderMemo: Optional[list[tuple[Any, ...]]] = None
-    #: The ``(N,4,4)`` array :meth:`_worldMatrices` fills each frame, kept so a
-    #: frame allocates nothing for a scene whose size has not changed.
-    _matrixBuffer: Optional[Any] = None
-    #: Each path whose geometry is drawn from an origin of its own: (its world
-    #: matrix as the transform cache handed it over, the origin, the matrix
-    #: placing the geometry). An entry goes when its path is freed.
-    _placings: Optional[PathAnswers[tuple[Any, Any, Any]]] = None
-    #: The frame being drawn, from :meth:`drawingFrame`; None between frames.
-    frameState: Optional[FrameState] = None
-    #: Which copies of each declared set this gather's frustum kept, by ``id``
-    #: of the record's path. Belongs to the gather rather than to the shapes: a
-    #: depth pass culling against a light must not read the camera's answer.
-    visiblePlacements: Optional[dict[int, Any]] = None
-
-    def _pathSetChanged( self ) -> None:
-        """Say that the set of paths to render is not the one last gathered."""
-        self._pathGeneration += 1
-
-    def __init__( self, scene: Any, contexts: Any ) -> None:
-        """Initialize the FlatPass for this scene and set of contexts
-
-        - ``scene`` - the scenegraph to manage as a flattened hierarchy
-        - ``contexts`` - weakrefs to the contexts this pass draws for. A node
-          with a ``bind`` method is bound to each as it comes into the scene,
-          and one with an ``unbindContext`` method unbound from each as it leaves
-          (:meth:`release`)
-        """
-        self.scene = scene
-        self.contexts = contexts
-        #: Which paths lead to a node of each declared interesting type.
-        self.paths: dict[type, list[Any]] = {}
-        #: Each integrated node -> every live path that ends at it. Keyed by
-        #: the node, which its paths hold anyway.
-        self.nodePaths: dict[Any, list[Any]] = {}
-        if scene:
-            self.integrate( scene )
-        connect(
-            self.onChildAdd,
-            signal = olist.OList.NEW_CHILD_EVT,
-        )
-        connect(
-            self.onChildRemove,
-            signal = olist.OList.DEL_CHILD_EVT,
-        )
-        connect(
-            self.onSwitchChange,
-            signal = switch.SWITCH_CHANGE_SIGNAL,
-        )
-        connect(
-            self.onChildrenChange,
-            signal = switch.CHILDREN_CHANGE_SIGNAL,
-        )
-        connect(
-            self.onVisibleChange,
-            signal = self.VISIBLE_SIGNAL,
-        )
-    def integrate( self, node: Any, parentPath: Any = None ) -> None:
-        """Integrate any children of node which are of interest"""
-        if parentPath is None:
-            parentPath = nodepath.NodePath( [] )
-        todo = [ (node,parentPath) ]
-        while todo:
-            next,parents = todo.pop(0)
-            if isinstance( next, x3dnodes.X3DBoundedObject ) and not next.visible:
-                self._hidden.setdefault( next, [] ).append( parents )
-                continue
-            path = parents + next
-            np = self.npFor( next )
-            np.append( path )
-            if hasattr( next, 'bind' ):
-                for context in self.contexts:
-                    context = context()
-                    if context is not None:
-                        next.bind( context )
-            _ = self.npFor(next)
-            for typ in self.INTERESTING_TYPES:
-                if isinstance( next, typ ):
-                    self.paths.setdefault( typ, []).append( path )
-                    self._pathSetChanged()
-            if hasattr(next, 'renderedChildren'):
-                # watch for next's changes...
-                for child in next.renderedChildren( ):
-                    if any( child is ancestor for ancestor in path ):
-                        # A document can put a node among its own descendants
-                        log.warning( '%s is inside itself; it is drawn once', child )
-                        continue
-                    todo.append( (child,path) )
-    def release( self, nodes: Optional[Iterable[Any]] = None ) -> None:
-        """Unbind ``nodes`` from this pass's contexts; every node it holds, given none.
-
-        What :meth:`integrate` bound: a node stepped or told of events through
-        a context stops when the context no longer draws it.
-        """
-        contexts = [ context for context in ( ref() for ref in self.contexts )
-                     if context is not None ]
-        for node in list( self.nodePaths if nodes is None else nodes ):
-            unbind = getattr( node, 'unbindContext', None )
-            if unbind is not None:
-                for context in contexts:
-                    unbind( context )
-    def npFor( self, node: Any ) -> list[Any]:
-        """The paths ending at ``node``, a record made for it if it has none."""
-        current = self.nodePaths.get( node )
-        if current is None:
-            self.nodePaths[node] = current = []
-        return current
-    def onSwitchChange( self, sender: Any, value: Any ) -> None:
-        """A Switch has chosen a different child, or none at all.
-
-        `value` is None for a Switch drawing nothing -- `whichChoice` of -1,
-        which is how VRML97 hides a subtree. Then there is only the old path to
-        break, and nothing to walk in its place.
-
-        A Switch may name the child it already has -- level-of-detail assigns
-        its choice from the viewer's distance every frame -- so a live path to
-        `value` is kept rather than walked again. Exactly one survives: walking
-        it afresh each time would leave a second path to the same node, and a
-        third, each holding the transforms cached against it.
-        """
-        for path in self.nodePaths.get( sender, () ):
-            keeping = None
-            for childPath in path.iterchildren():
-                if ( value is not None and childPath[-1] is value
-                     and not childPath.broken and keeping is None ):
-                    keeping = childPath
-                else:
-                    childPath.invalidate()
-            if value is not None and keeping is None:
-                self.integrate( value, path )
-        self.purge()
-    #: Guards :attr:`_pendingWalks`, which any thread adds to.
-    _pendingLock = threading.Lock()
-
-    @property
-    def _pendingWalks( self ) -> 'weakref.WeakSet[Any]':
-        """Nodes whose rendered children were replaced since the last frame"""
-        found: 'weakref.WeakSet[Any]' = self.__dict__.setdefault(
-            '_pendingWalksSet', weakref.WeakSet() )
-        return found
-
-    @property
-    def _hidden( self ) -> 'weakref.WeakKeyDictionary[Any, list[Any]]':
-        """Each node whose X3D `visible` is false -> the parent paths it was hidden from"""
-        found: 'weakref.WeakKeyDictionary[Any, list[Any]]' = self.__dict__.setdefault(
-            '_hiddenNodes', weakref.WeakKeyDictionary() )
-        return found
-
-    #: Sent when any node's X3D `visible` is set: one field, declared on
-    #: `X3DBoundedObject`, for every grouping node and shape.
-    VISIBLE_SIGNAL = ( 'set', x3dnodes.X3DBoundedObject.visible )
-
-    def onVisibleChange( self, sender: Any, value: Any ) -> None:
-        """`sender`'s X3D `visible` has been set: drop its paths, or walk it again"""
-        if value:
-            for parent in self._hidden.pop( sender, () ):
-                if not parent.broken:
-                    self.integrate( sender, parent )
-            return
-        paths = [ path for path in self.nodePaths.get( sender, () ) if not path.broken ]
-        if not paths:
-            return
-        hidden = self._hidden.setdefault( sender, [] )
-        for path in paths:
-            hidden.append( path.parent )
-            path.invalidate()
-        self.purge()
-    def onChildrenChange( self, sender: Any ) -> None:
-        """`sender`'s rendered children have been replaced: walk them at the next frame
-
-        Sent from whichever thread replaced them (an Inline's from the loader
-        pool), so the walk waits for :meth:`walkPending` on the render thread.
-
-        The other handlers that change the path tables (:meth:`onChildAdd`,
-        :meth:`onChildRemove`, :meth:`onSwitchChange`, :meth:`onVisibleChange`)
-        run on the thread that set the field. A scene that is being drawn is
-        changed on the render thread, as the render queue and the physics
-        thread's updates do, and an Inline's read is the one loader that
-        changes it from another thread.
-        """
-        with self._pendingLock:
-            self._pendingWalks.add( sender )
-    def walkPending( self ) -> None:
-        """Walk again each node whose rendered children were replaced; once a frame"""
-        with self._pendingLock:
-            pending = list( self._pendingWalks )
-            self._pendingWalks.clear()
-        for sender in pending:
-            self._walkAgain( sender )
-        if pending:
-            self.purge()
-    #: The lights of the scene's glowing shapes (``emissiveLights``), under a group walked beside the scene; None until the option is on.
-    _glowLights: Optional[glowlights.GlowLights] = None
-
-    def placeGlowLights( self, context: Any ) -> None:
-        """Have the lights of the scene's glowing shapes walked with its own lights, where ``emissiveLights`` is on; once a frame
-
-        The lights are made again where a path was added or removed, or a shape's state or volume was cleared, since the frame
-        before; the walk of their own group counts as neither.
-        """
-        threshold = glowlights.lamp_threshold( context )
-        held = self._glowLights
-        if threshold <= 0.0:
-            if held is not None and held.clear():
-                self._walkAgain( held.group )
-                self.purge()
-            return
-        if held is None:
-            held = self._glowLights = glowlights.GlowLights()
-            self.integrate( held.group )
-        budget = self.glowShadowBudget()
-        if held.update( self.paths.get( nodetypes.Rendering, () ), threshold, (self._pathGeneration, shapestate.generation()), budget ):
-            self._walkAgain( held.group )
-            self.purge()
-            held.keep( (self._pathGeneration, shapestate.generation()), threshold )
-
-    def glowShadowBudget( self ) -> int:
-        """The shadow maps left for the lights of glowing shapes once the scene's own casting lights have theirs; 0 for no limit,
-        where no shadows are drawn or none is left"""
-        if not getattr( self, 'use_shadows', False ):
-            return 0
-        own = sum( 1 for path in self.paths.get( nodetypes.Light, () )
-                   if not hasattr( path[-1], '_shadow_ignores' ) and getattr( path[-1], 'shadows', True ) )
-        return max( 0, shadersource.resolve_shadow_config()[0] - own )
-
-    def _walkAgain( self, node: Any ) -> None:
-        """Walk the children of ``node``, which were replaced, again under each of its paths; the caller purges the old paths"""
-        for path in list( self.nodePaths.get( node, () ) ):
-            for childPath in path.iterchildren():
-                childPath.invalidate()
-            for child in node.renderedChildren():
-                self.integrate( child, path )
-
-    def onChildAdd( self, sender: Any, value: Any ) -> None:
-        """Sender has a new child named value
-
-        Every pass is told of every node's new children, whichever scene the
-        node is in; one that holds no path to `sender` leaves it alone, since
-        asking it for its rendered children can build what a node of another
-        scene, still being read, is not ready to answer.
-        """
-        paths = list( self.nodePaths.get( sender, () ) )
-        if paths and hasattr( sender, 'renderedChildren' ):
-            if value in sender.renderedChildren():
-                for path in paths:
-                    self.integrate( value, path )
-    def onChildRemove( self, sender: Any, value: Any ) -> None:
-        """Invalidate all paths where sender has value as its child IFF child no longer in renderedChildren
-
-        A sender this pass holds no path to is left alone, as in :meth:`onChildAdd`.
-        """
-        if self.nodePaths.get( sender ) and hasattr( sender, 'renderedChildren' ):
-            children = sender.renderedChildren()
-            if value not in children:
-                for path in self.nodePaths.get( sender, () ):
-                    for childPath in path.iterchildren():
-                        if childPath[-1] is value:
-                            childPath.invalidate()
-                self.purge()
-    def purge( self ) -> None:
-        """Drop every path whose subtree has left the scenegraph
-
-        Both records have to let go. ``paths`` is the draw set a render walks;
-        ``nodePaths`` is keyed by node and holds a path for every integrated
-        node, including nodes this pass draws nothing for, so it cannot be
-        maintained from ``paths`` alone.
-
-        A path left in either record keeps alive every transform matrix cached
-        against it, and each of those caches stays registered for the fields it
-        depends on. Content streaming in and out of a world then grows the set
-        of receivers every sender must notify, so the cost of a frame rises
-        with how long the session has run rather than with what is on screen.
-        """
-        dropped = []
-        gone: list[Any] = []
-        for _key, values in self.paths.items():
-            live = []
-            for v in values:
-                if v.broken:
-                    dropped.append( v )
-                else:
-                    live.append( v )
-            if len(live) != len(values):
-                self._pathSetChanged()
-            values[:] = live
-        for node in list( self.nodePaths ):
-            paths = self.nodePaths[node]
-            # By identity, not equality: two distinct paths running the same
-            # route compare equal, and only this one is known to be broken.
-            live = [ p for p in paths if not p.broken ]
-            if len(live) == len(paths):
-                continue
-            dropped.extend([ p for p in paths if p.broken ])
-            if live:
-                paths[:] = live
-            else:
-                del self.nodePaths[node]
-                gone.append( node )
-        self.release( gone )
-        # Retire the removed paths' persistent picking ids: they stop being live,
-        # and go on naming their paths only for the frames the id buffers that
-        # hold them are in use (:class:`~OpenGLContext.passes.pickids.PickIds`).
-        sel_map = getattr( self, '_sel_id_map', None )
-        if sel_map is not None:
-            for v in dropped:
-                oid = getattr( v, '_sel_id', 0 )
-                if oid:
-                    sel_map.retire( oid )
 
 def get_modelview( shader: Any, mode: Any ) -> Any:
     return mode.matrix 
@@ -955,6 +339,67 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
     _failures: Optional['RenderFailureLog'] = None
 
     _pipeline: Any = None
+
+    #: The frame being drawn, from :meth:`drawingFrame`; None between frames.
+    frameState: Optional[FrameState] = None
+    #: Which copies of each declared set this gather's frustum kept, by ``id``
+    #: of the record's path. Belongs to the gather rather than to the shapes: a
+    #: depth pass culling against a light must not read the camera's answer.
+    visiblePlacements: Optional[dict[int, Any]] = None
+    #: The walk and the record sets, made on first use: a pass may be built
+    #: without ``__init__``.
+    _sceneWalk: Optional[SceneWalk] = None
+    _recordSets: Optional[RecordSets] = None
+
+    @property
+    def sceneWalk( self ) -> SceneWalk:
+        """The walk of the scene, with what it keeps between frames."""
+        found = self._sceneWalk
+        if found is None:
+            found = self._sceneWalk = SceneWalk()
+        return found
+
+    @property
+    def recordSets( self ) -> RecordSets:
+        """The record sets of the views, with what is kept of them between frames."""
+        found = self._recordSets
+        if found is None:
+            found = self._recordSets = RecordSets()
+        return found
+
+    #: The lights of the scene's glowing shapes (``emissiveLights``), under a group walked beside the scene; None until the option is on.
+    _glowLights: Optional[glowlights.GlowLights] = None
+
+    def placeGlowLights( self, context: Any ) -> None:
+        """Have the lights of the scene's glowing shapes walked with its own lights, where ``emissiveLights`` is on; once a frame
+
+        The lights are made again where a path was added or removed, or a shape's state or volume was cleared, since the frame
+        before; the walk of their own group counts as neither.
+        """
+        threshold = glowlights.lamp_threshold( context )
+        held = self._glowLights
+        if threshold <= 0.0:
+            if held is not None and held.clear():
+                self._walkAgain( held.group )
+                self.purge()
+            return
+        if held is None:
+            held = self._glowLights = glowlights.GlowLights()
+            self.integrate( held.group )
+        budget = self.glowShadowBudget()
+        if held.update( self.paths.get( nodetypes.Rendering, () ), threshold, (self._pathGeneration, shapestate.generation()), budget ):
+            self._walkAgain( held.group )
+            self.purge()
+            held.keep( (self._pathGeneration, shapestate.generation()), threshold )
+
+    def glowShadowBudget( self ) -> int:
+        """The shadow maps left for the lights of glowing shapes once the scene's own casting lights have theirs; 0 for no limit,
+        where no shadows are drawn or none is left"""
+        if not getattr( self, 'use_shadows', False ):
+            return 0
+        own = sum( 1 for path in self.paths.get( nodetypes.Light, () )
+                   if not hasattr( path[-1], '_shadow_ignores' ) and getattr( path[-1], 'shadows', True ) )
+        return max( 0, shadersource.resolve_shadow_config()[0] - own )
 
     @property
     def pipeline(self) -> Any:
@@ -2425,64 +1870,9 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
 
     def _orderedByColumns( self, toRender: Any, skip: Optional[set],
                            selection: Any = None ) -> Optional[list[tuple[Optional[int], Any]]]:
-        """:func:`opaqueDrawOrder` of the opaque records of ``toRender``, from the columns of the walk, or None where they cannot say
+        """The opaque records of ``toRender`` in drawing order, or None where the walk's columns cannot say (:meth:`RecordSets.ordered`)"""
+        return self.recordSets.ordered( toRender, skip, selection )
 
-        A record set holds each record's row in the walk and its depth, and the walk's looks
-        (:class:`~OpenGLContext.passes.walklooks.WalkLooks`) hold each shape's appearance group, the parts of the
-        lit program it needs and whether its appearance sets its own blend or depth state, asked of the shapes
-        a frame draws and not of those the scene has.
-        The order is the one :func:`opaqueDrawOrder` makes: the shapes with no state of their own first,
-        with a ``selection`` the shapes of one lit program together in the order their first shape comes, a
-        group where its first shape comes, nearest first within a group, and shapes at one depth as they arrived.
-        """
-        walked = getattr( toRender, 'walked', None )
-        if walked is None or not shapestate.all_columnar( toRender ):
-            return None
-        # A selection that does not say what its variants were made under is asked again.
-        keyed = selection is None or hasattr( selection, 'order_key' )
-        stamp = (None if not skip else frozenset( skip ), None if selection is None else selection.order_key()) if keyed else None
-        held = None
-        if keyed and self._orderMemo is not None:
-            held = next( (each for each in self._orderMemo if each[0] is walked and each[1] is toRender.rows
-                          and each[2] is toRender.blended and each[3] == stamp), None )
-        if held is not None:
-            positions, ranks = held[4], held[5]
-        else:
-            mask = ~toRender.blended
-            if skip:
-                mask[list( skip )] = False
-            positions = flatnonzero( mask )
-            rows = toRender.rows[positions]
-            group, moded, needs_id, needs_list = walked.derive(
-                LOOKS_ANSWER, lambda: WalkLooks( len( walked.nodes ) ) ).of( rows, walked.nodes )
-            ranks = [self._firstSeenRank( group )]
-            if selection is not None:
-                table = numpy.zeros( len( needs_list ), dtype=int )
-                variants: dict[Any, int] = {}
-                for each in numpy.unique( needs_id ).tolist():
-                    needs = needs_list[each]
-                    table[each] = variants.setdefault(
-                        None if needs is None else selection.variant_for_needs( needs ), len( variants ) )
-                ranks.append( self._firstSeenRank( table[needs_id] ) )
-            ranks.append( moded )
-            if keyed:
-                orders = self._orderMemo = [each for each in self._orderMemo or () if each[0] is walked][-(RECORD_MEMOS - 1):]
-                orders.append( (walked, toRender.rows, toRender.blended, stamp, positions, ranks) )
-        keys = [-toRender.depths[positions], *ranks]
-        wanted = positions[numpy.lexsort( keys )]
-        listed = wanted.tolist()
-        ordered = _Ordered( zip( listed, map( toRender.__getitem__, listed ) ) )
-        ordered.positions = wanted
-        return ordered
-
-    @staticmethod
-    def _firstSeenRank( labels: Any ) -> Any:
-        """The rank of each of ``labels`` among the distinct ones, in the order each first appears"""
-        _unique, first, inverse = numpy.unique( labels, return_index=True, return_inverse=True )
-        rank = numpy.empty( len( first ), dtype=int )
-        rank[numpy.argsort( first, kind='stable' )] = numpy.arange( len( first ) )
-        found: Any = rank[inverse.reshape( -1 )]
-        return found
 
     def renderSet( self, matrix: Any,
                    gathered: Optional[GatheredPaths] = None,
@@ -2514,163 +1904,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         """
         if gathered is None:
             gathered = self.frameGather()
-        paths, volumes, matrices, own = (gathered.paths, gathered.volumes,
-                                         gathered.matrices, gathered.own)
-        if not paths:
-            return []
-        projection, viewport = getattr( self, 'projection', None ), getattr( self, 'viewport', None )
-        inputs = (asarray( matrix, 'd' ).tobytes(), asarray( self.frustum.planes, 'd' ).tobytes(),
-                  None if among is None else asarray( among ).tobytes(),
-                  None if projection is None else asarray( projection, 'd' ).tobytes(),
-                  None if viewport is None else tuple( viewport ),
-                  self._zoneHidden)
-        memos = self._recordMemo
-        held = None if memos is None else memos.get( inputs )
-        if memos is not None and held is not None and held[0] is gathered:
-            self.visiblePlacements = held[2]
-            memos[inputs] = memos.pop( inputs )
-            return held[1]
-        drawing = gathered.drawing if among is None else gathered.drawing & among
-        shown = self.zoneShown( gathered )
-        if shown is not None:
-            drawing = drawing & shown
-        extents = gathered.derive( 'extents', functools.partial( self._extentsOf, gathered.points ) )
-        keep = self._frustumSurvivors( matrices, gathered.points, gathered.bounded, drawing, extents,
-                                       gathered.derive( 'placed', lambda: frustum.place_boxes( extents[0], extents[1], matrices ) ) )
-        if not len(keep):
-            return []
-        kept = matrices[keep]
-        # One product for the whole surviving set. `matrix` is the camera's, so
-        # this is the only place the frame's viewpoint enters the gather. Both
-        # are double precision and only the product, relative to the camera,
-        # is single, so a scene far from the origin keeps its millimetres.
-        modelviews = ( kept @ asarray( matrix, 'd' ) ).astype( 'f' )
-        toRender = RenderSet()
-        layouts = self._layoutMemo
-        layout = None if layouts is None else layouts.get( inputs[2:] )
-        if (layouts is not None and layout is not None and layout.gathered is gathered
-                and layout.inputs == inputs[2:] and numpy.array_equal( layout.keep, keep )):
-            # The frustum keeps the paths it kept, and every key is one a state holds: what the
-            # records are made of other than their modelviews is what the frame before made.
-            self.visiblePlacements = layout.seen
-            # The layouts that go first are those of views no frame has drawn lately.
-            layouts[inputs[2:]] = layouts.pop( inputs[2:] )
-            stack = modelviews[layout.placed]
-            toRender.extend( zip( layout.keys, list( stack ), *layout.columns ) )
-            toRender.unbounded = layout.unbounded
-            if layout.order is not None:
-                toRender[:] = [toRender[at] for at in layout.order]
-                stack = stack[layout.order]
-            toRender.walked = gathered
-            toRender.stack = stack
-            toRender.rows = layout.rows
-            toRender.blended = layout.blended
-            toRender.depths = stack[:, 3, 2]
-            self._keepRecords( inputs, gathered, toRender, layout.seen )
-            return toRender
-        unbounded = gathered.unbounded[keep]
-        seen = self.visiblePlacements = {}
-        fixed = gathered.fixed
-        nodes = gathered.nodes
-        plain = shapestate.PLAIN_SORT_KEY
-        byView = shapestate.BY_VIEW
-        dynamic = False
-        # A key made from a shape's fields and the view is the window depth of its origin, from its world
-        # matrix and the projection: neither moves with the camera, so the walk keeps the keys it has made.
-        viewKeys = gathered.derive( ( 'viewKeys', inputs[3], inputs[4] ), dict )
-        # The surviving paths, by position in `keep`.
-        indices: list[int] = keep.tolist()
-        placed: list[int] = list( range( len( indices ) ) )
-        keys = [fixed[index] for index in indices]
-        dropped: set[int] = set()
-        for at in [at for at, key in enumerate( keys ) if key is None or key is byView]:
-            index = indices[at]
-            path = paths[index]
-            node = nodes[index]
-            tmatrix = own[index]
-            key = keys[at]
-            if key is None:
-                dynamic = True
-            # A declared set is one object to the test above, so its whole box
-            # survived if any of it did. Ask it which of its copies this frustum
-            # actually keeps, and drop the record if the answer is none.
-            within = getattr( node, 'visibleRows', None )
-            if within is not None:
-                rows = within( self.frustum, tmatrix, mode=self )
-                if rows is not None:
-                    if not len(rows):
-                        dropped.add( at )
-                        continue
-                    every = node.instancePlacements()
-                    # The entry holds the path, the placements kept and which rows of the set they are.
-                    seen[id(path)] = (path, every if len(rows) == len(every) else every[rows], rows)  # noqa: OGC131 the entry holds the path
-            if key is byView and within is None:
-                key = viewKeys.get( index )
-                if key is None:
-                    key = viewKeys[index] = node.sortKey( self, tmatrix )
-            else:
-                key = node.sortKey( self, tmatrix )
-            keys[at] = key
-        if dropped:
-            left = [at for at in range( len( indices ) ) if at not in dropped]
-            placed = [placed[at] for at in left]
-            indices = [indices[at] for at in left]
-            keys = [keys[at] for at in left]
-        columns = [[column[index] for index in indices] for column in (own, volumes, paths, nodes)]
-        stack = modelviews[placed]
-        toRender.extend( zip( keys, list( stack ), *columns ) )
-        rows = keep[placed]
-        blended = numpy.array( [bool( key[0] ) for key in keys], dtype=bool )
-        depths = stack[:, 3, 2]
-        if bool( unbounded.any() ) and unbounded[placed].any():
-            toRender.unbounded = True
-        order = None
-        if not all( key is plain for key in keys ):
-            # The columns follow the records through the sort.
-            order = sorted( range( len( keys ) ), key = keys.__getitem__ )
-            toRender[:] = [toRender[at] for at in order]
-            rows, blended, depths, stack = rows[order], blended[order], depths[order], stack[order]
-        toRender.walked = gathered
-        toRender.stack = stack
-        toRender.rows = rows
-        toRender.blended = blended
-        toRender.depths = depths
-        if not dynamic:
-            # Every key is one a state holds and nothing is asked of a node, so these records are
-            # what the same walk, view, frustum and hidden set make again.
-            self._keepRecords( inputs, gathered, toRender, seen )
-            if not seen and not dropped:
-                self._keepLayout( _Layout( gathered, inputs[2:], keep, placed, keys, columns, order, rows, blended,
-                                           toRender.unbounded, seen ) )
-            elif self._layoutMemo is not None:
-                # What this view's frustum keeps has a placement set a frame with the same paths would not have.
-                self._layoutMemo.pop( inputs[2:], None )
-        return toRender
+        return self.recordSets.records( self, matrix, gathered, among )
 
-    def _keepRecords( self, inputs: tuple[Any, ...], gathered: GatheredPaths, records: 'RenderSet', seen: dict[int, Any] ) -> None:
-        """Keep ``records``, made for ``inputs``, for the frame that asks for the same view
-
-        At most :data:`RECORD_MEMOS` sets are kept and :data:`RECORD_MEMO_ROWS` records between them, the oldest
-        going first, and none made from a walk other than ``gathered``.
-        """
-        memos = self._recordMemo
-        if memos is None:
-            memos = self._recordMemo = {}
-        memos.pop( inputs, None )
-        _make_room( memos, lambda held: held[0], lambda held: len( held[1] ), gathered, len( records ) )
-        memos[inputs] = (gathered, records, seen)
-
-    def _keepLayout( self, layout: '_Layout' ) -> None:
-        """Keep ``layout`` for the next frame of its view, which is the one with the same mask, projection and viewport
-
-        The layouts of the last :data:`RECORD_MEMOS` views are kept, :data:`RECORD_MEMO_ROWS` records between them.
-        """
-        layouts = self._layoutMemo
-        if layouts is None:
-            layouts = self._layoutMemo = {}
-        layouts.pop( layout.inputs, None )
-        _make_room( layouts, lambda held: held.gathered, lambda held: len( held.keep ), layout.gathered, len( layout.keep ) )
-        layouts[layout.inputs] = layout
 
     @contextlib.contextmanager
     def drawingFrame( self ) -> Iterator[FrameState]:
@@ -2710,244 +1945,25 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         return self.gatherPaths()
 
     def _walkPaths( self, fresh: bool = False ) -> GatheredPaths:
-        """Everything this frame needs to know about every renderable path.
-
-        One walk of the scene, because everything in it is asked for more than
-        once a frame and every asking gets the same answer: the gather culls and
-        sorts against it, the shadow pass's caster pool is drawn from it, and
-        the draw reads it again. Walking a path is not free -- the node at the
-        end of it, its world matrix and its bounding volume each come through
-        the scenegraph's own caches, and a scene has as many of them as it has
-        shapes -- so the frame pays for one walk rather than three.
-
-        The table stands for the frame that built it, and :meth:`gatherPaths`
-        keeps it in the frame's state for the rest of that frame. It says nothing
-        about *where* anything is seen from: the camera enters afterwards, which
-        is what lets one table serve the colour pass and a light's depth pass
-        alike.
-
-        ``volumes`` is asked of every node every frame rather than remembered,
-        because a volume is not a property of the shape alone: an
-        :class:`~OpenGLContext.scenegraph.instancedshape.InstancedShape` bounds
-        all of its placements, so its extent changes whenever they do, and a set
-        of corners kept from an earlier frame would cull this frame's copies
-        against where the last frame's were. The node's own volume cache is
-        where that question is already answered correctly; this only stacks the
-        answers so the test can be done to the whole scene at once.
-
-        ``bounded`` marks the paths whose volume offers the eight corners the
-        test needs. A volume that offers none is *unbounded* -- of unknown
-        extent -- and is never culled: not knowing where a thing is has to mean
-        drawing it.
-
-        ``drawing`` is the separate question of whether the node has anything to
-        put on screen at all, which it answers itself through
-        :meth:`~OpenGLContext.scenegraph.shape.Shape.drawsNothing`. A node that
-        says no is left out: it is not culled for being outside the frustum, it
-        simply is not there this frame.
-
-        ``matrices`` and ``own`` are the same transforms twice over, and both
-        are wanted. The stack is for the arithmetic the whole scene is put
-        through at once -- the camera product and the frustum test. The
-        *objects* are for everything that remembers a per-object answer between
-        frames: the transform cache hands back one matrix object while a node is
-        unmoved and a fresh one once it moves, so a memo can read "this has not
-        moved" straight off the identity. A row of the stack carries the same
-        numbers but is a new object every frame, and every such memo keyed on it
-        would miss every time.
+        """Walk the scene's renderable paths (:meth:`SceneWalk.walk`).
 
         ``fresh`` walks into arrays of its own rather than the frame's, for a
         walk of paths other than the frame's (a RenderedTexture's scene).
         """
-        paths = self.paths.get( nodetypes.Rendering, ())
-        count = len(paths)
-        points = None if fresh else self._pointsBuffer
-        if points is None or len(points) != count:
-            points = zeros( (count, 8, 4), 'f' )
-            if not fresh:
-                self._pointsBuffer = points
-        matrices = None if fresh else self._matrixBuffer
-        if matrices is None or len(matrices) != count:
-            matrices = zeros( (count, 4, 4), 'd' )
-            if not fresh:
-                self._matrixBuffer = matrices
-        walk = None if fresh else self._walk
-        if walk is not None and not walk.fits( paths, points, matrices ):
-            walk = None
-        if walk is None:
-            walk = WalkMemo( paths, points, matrices )
-            if not fresh:
-                self._walk = walk
-        walked = walk.entries
-        changed = False
-        generation = shapestate.generation()
-        # The shapes whose states have changed since the walk, where that is known: None says any path may differ.
-        named: Optional[set[Any]] = None
-        if walk.result is not None:
-            named = set() if walk.generation == generation else shapestate.changed_since( walk.generation )
-        previous = walk.result if named is not None else None
-        unmoved = walk.generation == generation
-        touched: list[int] = []
-        if named is None:
-            candidates: Iterable[int] = range( len( paths ) )
-        else:
-            # Only a path whose matrix moved, one whose entry is made afresh every frame and one whose
-            # shape's state changed can differ from its entry.
-            touched = walk.positionsOf( named )
-            candidates = sorted( {*walk.moved(), *walk.volatile, *touched} )
-        for index in candidates:
-            path = paths[index]
-            held = walked[index]
-            # A shape no field has touched is where it was while its matrix is the one it had, and
-            # its volume is the one it had with the corners it had.
-            if held is not None and path.transformMatrix() is held.matrix and held.unchanged():
-                continue
-            entry = walked[index] = self._walkPath( index, path, points, matrices )
-            walk.holders[index] = matrix_holder( path )
-            walk.raws[index] = entry.matrix
-            changed = True
-        if changed:
-            walk.volatile = [index for index, entry in enumerate( walked ) if entry is not None and not entry.kept]
-        walk.generation = generation
-        if not changed and walk.result is not None:
-            return walk.result
-        entries = cast( 'list[WalkedPath]', walked )
-        result = GatheredPaths(
-            list(paths), walk.nodes, matrices, [entry.own for entry in entries],
-            [entry.volume for entry in entries], points,
-            array( [entry.bounded for entry in entries], dtype=bool ),
-            array( [entry.drawing for entry in entries], dtype=bool ),
-            array( [entry.corners is None for entry in entries], dtype=bool ),
-            [entry.fixed for entry in entries],
-            self._carried( previous, unmoved, touched ),
-        )
-        walk.result = result
-        return result
+        return self.sceneWalk.walk( self.paths.get( nodetypes.Rendering, ()), self, fresh )
 
-    @staticmethod
-    def _carried( previous: Optional[GatheredPaths], unmoved: bool, touched: list[int] ) -> dict[Hashable, Any]:
-        """What the table before made from its nodes that a table made now starts with
-
-        While no state has changed that is every :data:`NODE_ANSWERS` answer, though a path whose entry is made
-        again each frame (an emitter whose volume covers its living particles) makes a new table. Where some
-        have, which have named the shapes of the paths ``touched``, it is the answers of the types of the nodes,
-        the columns of states with those paths to be asked again (:meth:`GatheredPaths.column`) and what is known
-        of what the other paths are drawn with.
-        """
-        if previous is None:
-            return {}
-        held = previous.derived
-        if unmoved:
-            return {key: value for key, value in held.items() if key in NODE_ANSWERS}
-        carried: dict[Hashable, Any] = {key: value for key, value in held.items() if key in TYPE_ANSWERS}
-        if LOOKS_ANSWER in held:
-            carried[LOOKS_ANSWER] = held[LOOKS_ANSWER].forgetting( touched )
-        for key in COLUMN_ANSWERS:
-            if key in held:
-                carried[('stale', key)] = (held[key], touched)
-        return carried
-
-    def _walkPath( self, index: int, path: Any, points: Any, matrices: Any ) -> 'WalkedPath':
-        """What the walk keeps of one path: its matrices, volume and corners, written into row ``index``"""
-        node = path[-1]
-        raw = matrix = path.transformMatrix()
-        stateful = shapestate.stateful( node )
-        state = None
-        if stateful:
-            state = shapestate.state_of( node )
-            origin = state.origin
-            nothing = not state.drawing
-        else:
-            placing = getattr( node, 'meshOrigin', None )
-            origin = placing() if placing is not None else None
-            drawsNothing = getattr( node, 'drawsNothing', None )
-            nothing = drawsNothing is not None and drawsNothing()
-        if origin is not None:
-            matrix = self.placedMatrix( path, matrix, origin )
-        matrices[index] = matrix
-        fixed = None
-        if state is not None and shapestate.sorts_by_state( node ):
-            fixed = state.sort_fixed if state.sort_fixed is not None else (
-                shapestate.BY_VIEW if state.by_view else None )
-        elif shapestate.neutral( node ):
-            fixed = getattr( node, 'fixedSortKey', None )
-        if nothing:
-            return WalkedPath( node, raw, matrix, None, False, False, False, None, state, fixed )
-        if origin is not None:
-            volume = node.meshVolume( self )
-        else:
-            volume = node.boundingVolume( self ) if hasattr(
-                node, 'boundingVolume' ) else None
-        corners = None
-        found = None
-        if volume is not None:
-            try:
-                found = volume.getPoints()
-                corners = asarray( found, 'f' )
-            except (AttributeError, boundingvolume.UnboundedObject):
-                corners = None
-        has_corners = corners is not None and corners.shape == (8, 4)
-        if has_corners:
-            points[index] = corners
-        # Only a shape drawn from its own coordinates with a volume it holds is read again from its
-        # matrix: a volume that is asked for each frame answers for the frame.
-        kept = ((stateful or shapestate.neutral( node )) and origin is None and not nothing
-                and boundingvolume.getCachedVolume( node ) is volume)
-        return WalkedPath( node, raw, matrix, volume, has_corners, True, kept, found, state, fixed )
 
     def placedMatrix( self, path: Any, matrix: Any, origin: Any ) -> Any:
-        """`matrix` with the geometry's `origin` moved to first, in double precision
+        """`matrix` with the geometry's `origin` moved to first (:meth:`SceneWalk.placed_matrix`)"""
+        return self.sceneWalk.placed_matrix( path, matrix, origin )
 
-        A shape whose geometry is drawn relative to an origin of its own
-        (``Shape.meshOrigin()``) is drawn, culled and lit through this
-        matrix, with the geometry's own bounds (``Shape.meshVolume()``). The
-        same matrix object is answered while the path's matrix and the origin
-        are, so a memo keyed on a record's matrix reads "unmoved" off it.
-        """
-        placings = self._placings
-        if placings is None:
-            placings = self._placings = PathAnswers()
-        held = placings.get( path )
-        if held is not None and held[0] is matrix and numpy.array_equal( held[1], origin ):
-            return held[2]
-        moved = numpy.identity( 4 )
-        moved[3, :3] = origin
-        placed = moved @ asarray( matrix, 'd' )
-        placings.set( path, (matrix, numpy.array( origin, 'd' ), placed) )
-        return placed
-
-    @staticmethod
-    def _extentsOf( points: Any ) -> tuple[Any, Any]:
-        """The centre and half-extents of each path's box, from its ``(N,8,4)`` corners"""
-        # Reduced over the corners as the leading axis: numpy reduces a short
-        # trailing axis one row at a time.
-        corners = numpy.ascontiguousarray( points[:, :, :3].transpose( 1, 0, 2 ) )
-        low = corners.min( axis=0 )
-        high = corners.max( axis=0 )
-        return (low + high) * 0.5, (high - low) * 0.5
 
     def _frustumSurvivors( self, matrices: Any, points: Any, bounded: Any,
                            drawing: Any, extents: Optional[tuple[Any, Any]] = None,
                            placed: Optional[tuple[Any, Any]] = None ) -> Any:
-        """Indices of the paths the frustum does not reject.
+        """Indices of the paths the frustum does not reject (:func:`~OpenGLContext.passes.renderset.frustum_survivors`)"""
+        return frustum_survivors( self.frustum.planes, matrices, points, bounded, drawing, extents, placed )
 
-        A shape is rejected when some clipping plane has all eight of its
-        corners behind it, which is the same decision
-        :meth:`OpenGLContext.scenegraph.boundingvolume.BoundingBox.visible`
-        makes one shape at a time, made for the whole scene by
-        :func:`OpenGLContext.frustum.boxes_outside`. ``extents`` is
-        :meth:`_extentsOf` of ``points``, where the caller holds it, and ``placed``
-        the boxes carried into world space (:func:`~OpenGLContext.frustum.place_boxes`).
-        """
-        planes = asarray( self.frustum.planes, 'd' )
-        if not len(planes):
-            return flatnonzero( drawing )
-        if placed is not None:
-            outside = frustum.placed_boxes_outside( placed, planes ) & bounded
-            return flatnonzero( drawing & ~outside )
-        centres, halves = extents if extents is not None else self._extentsOf( points )
-        outside = frustum.boxes_outside( centres, halves, matrices, planes ) & bounded
-        return flatnonzero( drawing & ~outside )
 
     def greatestDepth( self, toRender: Sequence[Any] ) -> float:
         """How far back the projection may be trimmed to, for this frame.

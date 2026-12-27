@@ -15,6 +15,7 @@ from OpenGLContext import frustum
 from OpenGLContext.multiview.grid import Grid
 from OpenGLContext.passes import instancing, shapestate
 from OpenGLContext.passes._flat import FlatPass, opaqueDrawOrder
+from OpenGLContext.passes.scenewalk import SceneWalk
 from OpenGLContext.passes.walklooks import WalkLooks
 from OpenGLContext.passes.shadowmixin import ShadowMapMixin
 from OpenGLContext.scenegraph import basenodes, boundingvolume
@@ -97,7 +98,7 @@ def test_the_walk_of_a_still_scene_with_a_neutral_node_is_the_one_it_made():
 
 
 def test_a_walk_with_a_neutral_node_makes_no_entry_again(monkeypatch):
-    made = _counting(monkeypatch, FlatPass, '_walkPath')
+    made = _counting(monkeypatch, SceneWalk, 'walk_path')
     passing = _pass(_scene(20, [Grid(), Marker()]))
     passing._walkPaths()  # noqa: SLF001 the walk is the work counted
     made.clear()
@@ -223,7 +224,7 @@ def test_the_walk_with_neutral_nodes_follows_every_input_it_is_made_from():
         return _described(passing._walkPaths())  # noqa: SLF001 the walk is the memo
 
     def fresh():
-        passing._walk = None  # noqa: SLF001 the answer with no memo to read
+        passing.sceneWalk.memo = None  # noqa: SLF001 the answer with no memo to read
         return _described(passing._walkPaths())  # noqa: SLF001 as above
     check_memo_inputs(asked, [
         ('a neutral node moved', lambda: setattr(moving, 'translation', (5, 0, 0))),

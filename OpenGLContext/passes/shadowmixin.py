@@ -605,7 +605,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     def _visibleCasters(self, toRender: list) -> tuple[list, Optional[np.ndarray]]:
         """The camera-visible records that cast a shadow, and their world points for fitting the cascades
 
-        Held with a set of records that is held (:class:`~OpenGLContext.passes._flat.RenderSet`)
+        Held with a set of records that is held (:class:`~OpenGLContext.passes.renderset.RenderSet`)
         while every record is a shape, whose answer is its state's; a neutral node says each time
         whether it casts a shadow.
         """

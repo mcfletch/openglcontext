@@ -672,7 +672,7 @@ Watching the scenegraph
 
 The flat pass does not traverse the scenegraph every frame. It observes the
 graph and keeps a flat list of paths to every renderable node. The
-``SGObserver`` base class (in ``passes/_flat.py``) connects to the
+``SGObserver`` base class (``passes/pathobserver.py``) connects to the
 scenegraph's change signals (child added, child removed, Switch changed) and
 builds a ``NodePath`` for each affected node. A ``NodePath`` caches the
 combined transform matrix from the root to its node. Each frame then iterates
@@ -1183,6 +1183,14 @@ The passes package
 divide the work:
 
 - ``_flat.py`` -- the ``FlatPass`` base class, with both code paths.
+- ``pathobserver.py`` -- the paths to the renderable nodes of the scene, kept
+  as the scene changes.
+- ``scenewalk.py`` -- the walk of those paths that a frame culls and draws from
+  (``SceneWalk``, ``GatheredPaths``).
+- ``renderset.py`` -- the records of a view, culled and ordered from the walk
+  (``RecordSets``, ``RenderSet``), and the opaque draw order. The pass holds
+  the walk and the record sets as ``pass_.sceneWalk`` and
+  ``pass_.recordSets``.
 - ``flatcompat.py`` -- the compatibility-profile pass, using the
   fixed-function pipeline (``glLight*``, ``glMaterial*``).
 - ``flatcore.py`` -- what a core-profile pass reads from the context (shadows,
