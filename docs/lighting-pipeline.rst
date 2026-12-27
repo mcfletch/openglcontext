@@ -414,6 +414,9 @@ before, as the reflections do.
 - The estimate is a gather over what is on screen and not an integral over the hemisphere, so the light it adds is
   smaller than a lightmap's or a ray tracer's for the same room.
 
+A window that draws on demand keeps drawing after the camera or a light changes, so that the filter settles: the WebGPU
+and Vulkan passes ask for 16 more frames (``context.framesToConverge()``).
+
 Limits: the first frame and a frame after a resize gather nothing; only what is on screen lends light; a surface that
 moves lends its colour from where it was a frame ago; and the same limits on what writes the G-buffer apply as for
 ambient occlusion. While the G-buffer is written, its attachment 1 holds the diffuse colour in place of object ids.

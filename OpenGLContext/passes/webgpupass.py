@@ -2766,6 +2766,8 @@ class WebGPUPass:
             wanted = max(wanted, self._probe_grid.frames_to_settle(self._probe_paths))
         if self._traced_bounce is not None:
             wanted = max(wanted, self._traced_bounce.converging)
+        if self._bounce is not None:
+            wanted = max(wanted, self._bounce.converging)
         note = getattr(context, 'noteConvergence', None)
         if note is not None:
             note(wanted)
@@ -8316,7 +8318,9 @@ class WebGPUPass:
             if self._bounce is None:
                 self._bounce = webgpugi.WebGPUGI(device, self._frame_history)
             source = corrected if corrected is not None else lit
-            bounced = self._bounce.trace(frame, source, depth, gbuffer, plan.clip_projection, plan.model_view, webgpugi.DEFAULT_RADIUS, number)
+            # The clip projection is jittered under temporalAA, so what says the view is as it was is the one without.
+            seen = np.asarray(plan.projection).tobytes() + np.asarray(plan.model_view).tobytes() + plan.view_lights.rows.tobytes()
+            bounced = self._bounce.trace(frame, source, depth, gbuffer, plan.clip_projection, plan.model_view, webgpugi.DEFAULT_RADIUS, number, seen=seen)
             if not fused:
                 corrected, probe_diffuse, probe_specular = self._bounce.correct(
                     frame, source, depth, gbuffer, plan.clip_projection, bounced, webgpugi.DEFAULT_RADIUS, number, ambient_specular=probe_specular)
