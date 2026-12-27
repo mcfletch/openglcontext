@@ -1048,7 +1048,7 @@ Exercises:
    sends no ray beyond 100 m and takes the cache.
 #. Set ``rayTracedGIReference=16`` with ``rayTracedGIRays=4`` and compare the picture with the production light of the same view. The
    differences are the cache's bias, the filter's blur and the lag.
-#. Run ``oglc-gi-demo`` and press ``g`` to switch the bounce light and ``e`` to switch the glowing surfaces as lamps. Run ``oglc-bridge``
+#. Run ``oglc-gi-demo`` (from ``openglcontext-raytrace-demo``) and press ``g`` to switch the bounce light and ``e`` to switch the glowing surfaces as lamps. Run ``oglc-bridge``
    (openglcontext-raytrace-demo) and compare the underside of the highway deck with the light off and on.
 
 Read a target from your own context:

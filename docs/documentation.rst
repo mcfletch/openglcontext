@@ -131,21 +131,13 @@ Installing the package puts these commands on your path:
    Vulkan feature on. They are the separate, CC0-licensed project ``openglcontext-raytrace-demo``, which also holds the
    scenes' content library of cars, vegetation, people, street furniture and signs. The engine pages cite its frame
    measurements.
-``oglc-forecourt``
-   A petrol forecourt at dusk lit by a neon strip, a sign and 120 coloured bulbs, with emissive lights
-   and traced shadows on ``api='vulkan'``. See :ref:`the forecourt <vulkan-forecourt>`.
-``oglc-fog-demo``
-   A hall at dusk with sunlight shafts through its windows, spots over the dais and a haze of its own, drawn with volumetric
-   fog on Vulkan. See :ref:`Volumetric fog <vulkan-volumetric-fog>`.
-``oglc-weather-demo``
-   A street and a petrol forecourt at dusk with neon, lamps and lit windows, that goes from dry to wet to a storm with
-   keys ``1`` to ``4``. See :doc:`Weather <weather>`.
-``oglc-water-demo``
-   A canal at dusk on ``api='vulkan'``: a bridge, lamps, lit windows and a moored boat reflected in water that is shaded by
-   ray query, with keys for the water, the traced reflections and shadows. See :ref:`water-demo-traced`.
-``oglc-gi-demo``
-   A narrow alley at night lit only by neon strips, signs and windows, whose white walls take their colours through
-   traced global illumination, with keys for it, reflections and bloom. See :ref:`gi-demo`.
+
+   The same project installs ``oglc-forecourt``, a petrol forecourt at dusk lit by emissive shapes and 120 bulbs
+   (:ref:`the forecourt <vulkan-forecourt>`); ``oglc-fog-demo``, a hall at dusk in volumetric fog
+   (:ref:`Volumetric fog <vulkan-volumetric-fog>`); ``oglc-weather-demo``, a street that goes from dry to a storm
+   (:doc:`Weather <weather>`); ``oglc-water-demo``, a canal whose water is shaded by ray query
+   (:ref:`water-demo-traced`); and ``oglc-gi-demo``, an alley lit by neon through traced global illumination
+   (:ref:`gi-demo`).
 ``oglc-mirrors``
    A hall of mirrors: a polished marble floor, a large wall mirror, a corridor
    of small mirrors, a pool and a window that shows only its reflection, with

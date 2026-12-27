@@ -620,7 +620,7 @@ Try it
 #. ``python docs/guide/examples/post_blur.py``. Call ``report(3)`` and watch the reach (12 texels) and the standard deviation (:math:`\sqrt{n}\,\sigma_1`). ``report(8)`` raises: ``bloomkernel.taps(8)`` needs 17 rows and ``MAX_ROWS`` is 16.
 #. ``python docs/guide/examples/post_tone_curves.py``. Add ``exposure=4`` to ``shown`` in ``curve_table`` and read the table again.
 #. ``python docs/guide/examples/post_bloom.py --size 64``, then ``--size 128`` for a target of 64 by 64, which is still under 160. Set ``EMISSIVE_STRENGTH`` to 1: the box's luminance is 0.82, under the threshold, and ``bloom.glow`` is 0 everywhere. At 1.5 the luminance is 1.23 and the glow peaks at 0.11.
-#. ``oglc-gi-demo``: ``b`` switches the bloom. Look at the neon strip's halo.
+#. ``oglc-gi-demo`` (from ``openglcontext-raytrace-demo``): ``b`` switches the bloom. Look at the neon strip's halo.
 #. ``OPENGLCONTEXT_TONE_MAPPING=khr_pbr_neutral``, ``aces_hill`` and ``none`` on a scene with a lamp. Look at the lamp's colour at the centre of the glow.
 #. ``OPENGLCONTEXT_EXPOSURE=0.25`` and ``4``. Compare ``output`` with the frame's ``scene`` target (``OPENGLCONTEXT_DEBUG_TARGETS=1``, ``temporalAA='taa'``).
 #. ``OPENGLCONTEXT_COLOR_SPACE=srgb`` on a glTF scene: the composite stops encoding and the picture darkens.

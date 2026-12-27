@@ -766,7 +766,7 @@ from the camera, and stills at three times of the path:
 Demo: a forecourt at dusk
 -------------------------
 
-``oglc-forecourt`` is a petrol forecourt after dusk: a canopy over four pumps with a red neon strip along its front edge and a blue one
+``oglc-forecourt``, a command of ``openglcontext-raytrace-demo``, is a petrol forecourt after dusk: a canopy over four pumps with a red neon strip along its front edge and a blue one
 along its back, a brick shop with lit windows, a pole sign with a price board, two cars with their headlights on, and three strings of 40
 coloured festoon bulbs. The ground is wet asphalt. It runs on ``api='vulkan'`` (``--api`` names another) with ``emissiveLights``,
 ``rayTracedShadows``, ``rayTracedReflections``, ``rayTracedOcclusion`` and ``bloom`` on:
@@ -1032,7 +1032,7 @@ Volumetric fog and light shafts
 With ``volumetricFog`` on (``Context(api='vulkan', volumetricFog=True)``, or ``OPENGLCONTEXT_VOLUMETRIC_FOG=1``), the scene's
 bound ``Fog`` is a medium that the frame's lights scatter in, in place of a fade of the colour by distance. A light that
 casts a shadow lights only the air it reaches, so light that comes through a window or between shapes shows as shafts.
-``oglc-fog-demo`` (:ref:`below <vulkan-fog-demo>`) is a hall with this.
+``oglc-fog-demo`` (from ``openglcontext-raytrace-demo``) (:ref:`below <vulkan-fog-demo>`) is a hall with this.
 
 .. code-block:: python
 
@@ -1290,7 +1290,7 @@ Demo
 
    ``oglc-fog-demo``: the low sun comes through a window of the hall into a haze, and the glazing bars lay their shadow in the shaft.
 
-``oglc-fog-demo`` is the hall of ``oglc-mirrors`` at dusk: a low orange sun comes in through its two windows into a haze (a
+``oglc-fog-demo``, a command of ``openglcontext-raytrace-demo``, is the hall of ``oglc-mirrors`` at dusk: a low orange sun comes in through its two windows into a haze (a
 ``Fog`` with an extinction of 0.04 per metre), two spots hang over the dais and the lamps on the columns are lit warm.
 ``f`` switches the fog, ``[`` and ``]`` halve and double its density, ``a`` steps its anisotropy, ``s`` switches the sun and
 ``l`` the lamps. ``--api vulkan`` is its default; ``--ray-shadows`` traces the shadows, which shadows the shafts by rays, and
@@ -1455,7 +1455,7 @@ the option off the rays count all of it. Either way a surface near a glowing sha
 An emissive material lights what is near it through its hits: a glowing strip, sign or window needs no light node, and a
 surface it cannot be seen from is dark. A small bright emitter is hit by few rays, and the light it casts by them is grain that the filter
 and the frames only partly remove: the filter spreads it into a mottle, which changes from frame to frame. With ``emissiveLights`` on, the emitter is a lamp, sampled by a ray toward it, and the surfaces
-about it are lit without grain; ``oglc-gi-demo`` turns it on and ``e`` switches it to show the difference.
+about it are lit without grain; ``oglc-gi-demo`` (from ``openglcontext-raytrace-demo``) turns it on and ``e`` switches it to show the difference.
 
 ``oglc-gi-demo`` is an alley lit by neon alone (:ref:`gi-demo`); ``oglc-bridge`` of openglcontext-raytrace-demo is a street and a canal in full sun under a highway, whose underside is
 lit by the sunlit ground beside it.
@@ -1578,7 +1578,7 @@ Limits:
 The alley
 ~~~~~~~~~
 
-``oglc-gi-demo`` is a service alley 3.4 m wide and 27 m long between white plaster walls, with a brick plinth, wet stone
+``oglc-gi-demo``, a command of ``openglcontext-raytrace-demo``, is a service alley 3.4 m wide and 27 m long between white plaster walls, with a brick plinth, wet stone
 setts and puddles, wooden doors and crates, a rolled steel shutter, brushed steel pipes, a fire escape and a dumpster, each
 wearing generated colour, roughness and normal maps (``OpenGLContext.scenegraph.surfaces``). The scene has no light but a faint moon.
 What lights it glows: a magenta strip along the left wall, a cyan one along the right, an orange blade sign, a green cross,
@@ -1596,7 +1596,7 @@ two thirds of the window's size. ``g`` switches the bounce light (``rayTracedGI`
 with no ray queries draws the screen-space one), ``r`` the reflections, ``e`` the glowing surfaces as lamps (``emissiveLights``; off, the
 neon's light reaches the walls by the rays alone and shows as grain), ``b`` the bloom, ``[`` and ``]`` halve and double
 ``rayTracedGIIntensity`` between 0.25 and 8, and ``m`` steps the render scale among 1.0, 0.667 and 0.5. The scene is
-``OpenGLContext.bin.gi_alley.Alley``, which holds no GL.
+``openglcontext_raytrace_demo.gi_alley.Alley``, which holds no GL.
 
 .. _vulkan-ray-tracing:
 

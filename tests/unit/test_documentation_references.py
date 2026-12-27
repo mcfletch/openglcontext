@@ -82,6 +82,11 @@ SIBLING_COMMANDS = {
     'oglc-showcase': 'openglcontext-raytrace-demo',
     'oglc-bridge': 'openglcontext-raytrace-demo',
     'oglc-garden': 'openglcontext-raytrace-demo',
+    'oglc-forecourt': 'openglcontext-raytrace-demo',
+    'oglc-fog-demo': 'openglcontext-raytrace-demo',
+    'oglc-weather-demo': 'openglcontext-raytrace-demo',
+    'oglc-water-demo': 'openglcontext-raytrace-demo',
+    'oglc-gi-demo': 'openglcontext-raytrace-demo',
 }
 
 #: Paths the documentation names inside a sibling package's own checkout, in a
