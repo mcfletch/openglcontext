@@ -486,17 +486,20 @@ class TestWhatTheDeviceAllows:
         assert not skeleton.run(None, [(0, 0, -1, 0)], device.create_buffer(BufferUsage.STORAGE, size=128),
                                 count=count)
 
-    def test_a_context_with_no_compute_is_not_given_a_skeleton(self, device):
+    def test_a_context_with_no_compute_is_not_given_a_skeleton(self, device, caplog):
         from OpenGLContext.character import webgpuskeleton
         from OpenGLContext.render.device import DeviceUnavailable
 
         class Bare:
+            api = device.api
+            shader_language = device.shader_language
             uniform_alignment = 256
 
             def create_compute_pipeline(self, description):
                 raise DeviceUnavailable('this device has no compute pipelines')
 
         assert not webgpuskeleton.WebGPUSkeleton(Bare(), np.array([-1], dtype=np.int32), 1).ok
+        assert 'no compute pipelines' in caplog.text
 
 
 class TestTheInterface:
