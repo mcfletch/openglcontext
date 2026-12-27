@@ -128,6 +128,7 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
 from OpenGLContext.passes import webgpupass  # noqa: E402 after the skip
+from OpenGLContext.passes.devicepipelines import DevicePipelines  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
@@ -196,7 +197,7 @@ def test_the_draws_a_pass_makes_for_its_maps_do_not_grow_with_the_casters_they_s
 def test_a_picture_with_the_casters_recorded_as_a_set_is_the_picture_with_them_recorded_one_at_a_time(available, monkeypatch):
     together = picture()
     assert together.max() > 60
-    monkeypatch.setattr(WebGPUPass, 'MESH_PLANS', False)
+    monkeypatch.setattr(DevicePipelines, 'MESH_PLANS', False)
     alone = picture()
     assert np.abs(together - alone).max() == 0
 

@@ -72,10 +72,10 @@ def test_occlusion_under_temporal_upscaling_draws_at_the_windows_size_and_darken
 def test_the_option_stopping_gives_the_targets_back_and_the_frame_is_the_plain_one_again():
     with scene_context(room(), size=(SIZE, SIZE), api='webgpu', ambientOcclusion='gtao') as context:
         drawn_image(context)
-        assert webgpu_pass(context)._occlusion is not None
+        assert 'ambient_occlusion' in webgpu_pass(context).report().stages
         context.contextDefinition.ambientOcclusion = 'off'
         again = drawn_image(context).astype(int)
-        assert webgpu_pass(context)._occlusion is None
+        assert 'ambient_occlusion' not in webgpu_pass(context).report().stages
         assert webgpu_pass(context).gbuffer_textures is None
     assert np.abs(again - frame()).max() <= 2
 

@@ -11,7 +11,7 @@ import re
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import shadersource, webgpupass
+from OpenGLContext.passes import shadersource, devicepipelines
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import BindingKind, DeviceUnavailable, ShaderStages, TextureFormat, TextureUsage
 
@@ -23,7 +23,7 @@ def textures_of(groups):
                and ShaderStages.FRAGMENT in each.visibility)
 
 
-LIT_GROUPS = (webgpupass.OBJECT_GROUP, webgpupass.SHADOW_GROUP, webgpupass.ENVIRONMENT_GROUP)
+LIT_GROUPS = (devicepipelines.OBJECT_GROUP, devicepipelines.SHADOW_GROUP, devicepipelines.ENVIRONMENT_GROUP)
 
 
 def a_device_on(backend):
@@ -50,27 +50,27 @@ def a_device_on(backend):
 
 class TestTheGroups:
     def test_the_lit_groups_read_22_textures(self):
-        assert textures_of(LIT_GROUPS) == webgpupass.LIT_TEXTURES == 22
+        assert textures_of(LIT_GROUPS) == devicepipelines.LIT_TEXTURES == 22
 
     def test_without_the_layers_they_read_16(self):
-        lite = tuple(webgpupass.lit_groups(group, layers=False) for group in LIT_GROUPS)
-        assert textures_of(lite) == webgpupass.LIT_TEXTURES_WITHOUT_LAYERS == 16
+        lite = tuple(devicepipelines.lit_groups(group, layers=False) for group in LIT_GROUPS)
+        assert textures_of(lite) == devicepipelines.LIT_TEXTURES_WITHOUT_LAYERS == 16
 
     def test_without_the_layers_no_binding_from_20_to_29_is_declared(self):
-        lite = webgpupass.lit_groups(webgpupass.OBJECT_GROUP, layers=False)
+        lite = devicepipelines.lit_groups(devicepipelines.OBJECT_GROUP, layers=False)
         assert not {each.index for each in lite} & set(range(20, 30))
         assert {each.index for each in lite} >= {0, 1, 2, 16, 17, 31, 32, 33}
 
     def test_with_the_layers_the_group_is_the_one_given(self):
-        assert webgpupass.lit_groups(webgpupass.OBJECT_GROUP, layers=True) is webgpupass.OBJECT_GROUP
+        assert devicepipelines.lit_groups(devicepipelines.OBJECT_GROUP, layers=True) is devicepipelines.OBJECT_GROUP
 
     def test_the_groups_that_have_no_layers_are_as_they_were(self):
-        assert webgpupass.lit_groups(webgpupass.SHADOW_GROUP, layers=False) == webgpupass.SHADOW_GROUP
+        assert devicepipelines.lit_groups(devicepipelines.SHADOW_GROUP, layers=False) == devicepipelines.SHADOW_GROUP
 
 
 def lit_wgsl(layers=True, blockers=True):
     """The lit surface's WGSL in a variant."""
-    return slang.load(webgpupass.LIT_MODULE, 'wgsl', webgpupass.lit_defines(layers, blockers)).code
+    return slang.load(devicepipelines.LIT_MODULE, 'wgsl', devicepipelines.lit_defines(layers, blockers)).code
 
 
 def object_bindings(text):
@@ -81,13 +81,13 @@ def object_bindings(text):
 class TestTheShader:
     def test_the_full_module_declares_the_layer_textures(self):
         text = lit_wgsl(layers=True)
-        assert set(webgpupass.LAYER_BINDINGS) <= object_bindings(text)
+        assert set(devicepipelines.LAYER_BINDINGS) <= object_bindings(text)
         assert re.search(r'var layer_texture0\w* : texture_2d<f32>', text) and re.search(r'var layer_volume\w* : texture_3d<f32>', text)
         assert re.search(r'textureSampleGrad\(\(?layer_texture0', text)
 
     def test_the_module_without_layers_declares_and_reads_none(self):
         text = lit_wgsl(layers=False)
-        assert not set(webgpupass.LAYER_BINDINGS) & object_bindings(text)
+        assert not set(devicepipelines.LAYER_BINDINGS) & object_bindings(text)
         assert not re.search(r'\blayer_(cube|volume|sampler|texture\d)', text)
 
     @pytest.mark.parametrize('layers', [True, False])
@@ -120,11 +120,11 @@ class TestTheShader:
 class TestTheDevicesLimit:
     @pytest.mark.parametrize('limit, fits', [(16, False), (21, False), (22, True), (24, True)])
     def test_the_layers_need_22_textures(self, limit, fits):
-        assert webgpupass.layers_fit(limit) is fits
+        assert devicepipelines.layers_fit(limit) is fits
 
     def test_a_device_with_fewer_than_16_cannot_make_the_lit_pipelines(self):
         with pytest.raises(DeviceUnavailable, match=r'16 sampled textures.*allows 15.*max-sampled-textures-per-shader-stage'):
-            webgpupass.layers_fit(15)
+            devicepipelines.layers_fit(15)
 
     def test_the_device_reports_the_limit(self):
         from OpenGLContext.testing.glcontext import webgpu_unavailable

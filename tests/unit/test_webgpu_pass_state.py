@@ -1,10 +1,7 @@
 """A WebGPU pass given a new device starts as a new pass does: nothing made on the first one, and nothing planned for the frames drawn on it, is left."""
 
-import ast
 import collections
 import enum
-import inspect
-import textwrap
 import weakref
 
 import numpy as np
@@ -106,28 +103,19 @@ class TestForgettingTheDevice:
             assert all(getattr(held, name) is value for name, value in kept.items())
 
 
-def assigned_in(function):
-    """The names ``function`` assigns on ``self``."""
-    tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
-    found = set()
-    for node in ast.walk(tree):
-        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
-        for target in targets:
-            for each in ast.walk(target):
-                if isinstance(each, ast.Attribute) and isinstance(each.value, ast.Name) and each.value.id == 'self':
-                    found.add(each.attr)
-    return found
-
-
 class TestANewAttributeCannotBeMissed:
-    def test_the_constructor_sets_only_what_a_new_device_leaves(self):
-        assert assigned_in(webgpupass.WebGPUPass.__init__) == set(webgpupass.WebGPUPass.PERSISTENT)
+    def test_the_constructor_sets_only_what_a_new_device_leaves(self, monkeypatch):
+        monkeypatch.setattr(webgpupass.WebGPUPass, '_reset_device_state', lambda self: None)
+        assert set(vars(webgpupass.WebGPUPass(object()))) == set(webgpupass.WebGPUPass.PERSISTENT)
 
     def test_every_other_attribute_is_set_where_a_new_device_sets_it_again(self):
-        reset = assigned_in(webgpupass.WebGPUPass._reset_device_state)
-        assert not reset & set(webgpupass.WebGPUPass.PERSISTENT)
         made = webgpupass.WebGPUPass(object())
-        assert set(vars(made)) == set(webgpupass.WebGPUPass.PERSISTENT) | reset
+        again = object.__new__(webgpupass.WebGPUPass)
+        kept = {name: getattr(made, name) for name in webgpupass.WebGPUPass.PERSISTENT}
+        vars(again).update(kept)
+        again._reset_device_state()
+        assert set(vars(again)) == set(vars(made))
+        assert all(getattr(again, name) is value for name, value in kept.items())
 
 
 class TestPicksInFlightWhenTheDeviceChanges:

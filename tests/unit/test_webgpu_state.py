@@ -209,17 +209,17 @@ class TestWhatTheDrawsCarry:
         by_shape = {id(d.model_view): d for d in planned.draws_of_shapes}
         indices = [self.index_of(d) for d in by_shape.values()]
         assert sorted(indices) == [0, 1, 1]
-        assert len(pass_._states) == 2
+        assert pass_.report().states == 2
 
     def test_a_scene_with_none_of_them_has_the_empty_table_and_no_sources(self):
         planned, pass_ = self.draws_of([seen_from_six(), emissive_ball()])
-        assert len(pass_._states) == 1 and pass_.last_view.view.sources is None
+        assert pass_.report().states == 1 and pass_.last_view.view.sources is None
         assert all(self.index_of(d) == 0 for d in planned.draws_of_shapes)
 
     def test_a_disabled_fog_and_a_disabled_plane_give_a_draw_nothing(self):
         group = basenodes.Group(children=[LocalFog(enabled=False), x3dnodes.ClipPlane(enabled=False), emissive_ball()])
         planned, pass_ = self.draws_of([seen_from_six(), group])
-        assert len(pass_._states) == 1
+        assert pass_.report().states == 1
         assert not any(d.clipped for d in planned.draws_of_shapes)
 
     def test_a_clipped_caster_is_drawn_alone_by_its_own_pipeline_in_every_map(self):
@@ -360,7 +360,7 @@ class TestPipelinesAreMadeForWhatTheirDrawsRead:
                 return real(description)
 
             device.create_pipeline = record
-            webgpu_pass(context)._pipelines.clear()
+            webgpu_pass(context).recorder.made.clear()
             drawn_image(context)
         return [int(description.constants['FEATURES']) for description in made
                 if entry_of(description, ShaderStage.FRAGMENT) in ('fragment_main', 'fragment_instanced')]

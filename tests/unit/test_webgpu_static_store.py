@@ -385,7 +385,7 @@ def test_the_shapes_a_scene_starts_with_are_made_in_long_slices_and_those_that_a
     with scene_context([sun, *shapes], size=SIZE, api='vulkan', software=True, ibl='off') as context:
         drawn(context, 1)
         pool = webgpu_pass(context)
-        assert len(pool.last_view.stored) == 40 and not pool._loading
+        assert len(pool.last_view.stored) == 40 and not pool.report().loading
         context.getSceneGraph().children.extend(more)
         counts = []
         for _ in range(40):

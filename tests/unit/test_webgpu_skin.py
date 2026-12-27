@@ -289,13 +289,13 @@ class TestOnTheDevice:
         with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
             for _ in range(3):
                 bent = drawn_image(context).astype(int)
-            pipelines = dict(context._webgpuPass._pipelines)
+            pipelines = dict(context._webgpuPass.recorder.made)
             bar.geometry.set_skin_matrices(np.array([np.eye(4), scenes.bend(-0.9)]))
             for _ in range(2):
                 other = drawn_image(context).astype(int)
             assert np.abs(bent - other).max() > 60
             assert made.count(bar) == 1
-            assert set(context._webgpuPass._pipelines) == set(pipelines)
+            assert set(context._webgpuPass.recorder.made) == set(pipelines)
 
     def test_the_draw_carries_the_first_joint_of_the_meshs_range(self):
         from OpenGLContext.passes.renderpass import webgpu_pass

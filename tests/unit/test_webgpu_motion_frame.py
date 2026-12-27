@@ -170,11 +170,11 @@ def test_the_option_stopping_gives_the_motion_texture_back():
         drawn_image(context)
         mover.translation = (0.4, 0.0, -8.0)
         drawn_image(context)
-        assert webgpu_pass(context)._motion is not None
+        assert 'motion' in webgpu_pass(context).report().stages
         context.contextDefinition.temporalAA = 'off'
         mover.translation = (0.8, 0.0, -8.0)
         drawn_image(context)
-        assert webgpu_pass(context)._motion is None
+        assert 'motion' not in webgpu_pass(context).report().stages
 
 
 def test_a_skinned_bar_has_motion_where_it_bends_and_none_where_it_is_held():

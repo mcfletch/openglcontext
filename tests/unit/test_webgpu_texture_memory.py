@@ -95,7 +95,7 @@ class TestWhatIsKeptOfAPicture:
                 drawn_image(context)
             gc.collect()
             assert watch() is None
-            assert len(context._webgpuPass._textures) == 0
+            assert context._webgpuPass.report().textures == 0
 
 
 def textured(texture, x=0.0):

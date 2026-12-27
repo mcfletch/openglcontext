@@ -64,11 +64,11 @@ class TestInAFrame:
 
     def test_a_scene_with_no_scattering_shape_draws_no_scatter_pass(self):
         context, pass_, _planned = planned_frame(scenes.box())
-        assert pass_._scatter is None
+        assert 'scatter' not in pass_.report().stages
 
     def test_the_buffer_is_the_target_s_size_and_a_float_target(self):
         context, pass_, _planned = planned_frame(scenes.sphere_that_scatters())
-        assert pass_._scatter is not None
+        assert 'scatter' in pass_.report().stages
         assert pass_._scatter.size == (48, 48)
         assert pass_._scatter.color.format == TextureFormat.RGBA32_FLOAT and pass_._scatter.depth.format == TextureFormat.DEPTH32_FLOAT
 

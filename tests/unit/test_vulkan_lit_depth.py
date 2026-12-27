@@ -54,19 +54,19 @@ def test_the_pass_that_writes_the_g_buffer_as_it_shades_holds_the_prepass_depth_
 def test_the_prepass_and_the_motion_pass_shade_only_the_draws_that_may_discard(monkeypatch):
     """A draw none of whose fragments is discarded takes the vertex stage alone into the prepass and writes its motion without shading; a
     draw of an alpha-masked material shades to discard where the lit draw does, in both."""
-    from OpenGLContext.passes.webgpupass import WebGPUPass
+    from OpenGLContext.passes.devicepipelines import DevicePipelines
     from tests.unit import webgpu_scenes as scenes
 
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    made, chosen = WebGPUPass.lit_program, WebGPUPass.pipeline
+    made, chosen = DevicePipelines.lit_program, DevicePipelines.pipeline
     fragments = {'prepass': set(), 'motion': set()}
     states = []
 
-    def choosing(self, device, system, draw, state):
+    def choosing(self, device, draw, state):
         states.append(state)
-        return chosen(self, device, system, draw, state)
+        return chosen(self, device, draw, state)
 
     def recording(self, device, vertex, fragment=None, tabled=False, traced=False):
         if states and states[-1].depth_only:
@@ -75,8 +75,8 @@ def test_the_prepass_and_the_motion_pass_shade_only_the_draws_that_may_discard(m
             fragments['motion'].add(fragment)
         return made(self, device, vertex, fragment, tabled, traced)
 
-    monkeypatch.setattr(WebGPUPass, 'pipeline', choosing)
-    monkeypatch.setattr(WebGPUPass, 'lit_program', recording)
+    monkeypatch.setattr(DevicePipelines, 'pipeline', choosing)
+    monkeypatch.setattr(DevicePipelines, 'lit_program', recording)
     sun, box, quad = scenes.alpha_mask()
     children = [sun, box, Transform(children=[quad])]
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True, instancing=False,

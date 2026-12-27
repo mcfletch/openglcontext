@@ -103,7 +103,7 @@ class TestResolving:
     def test_a_frame_with_no_event_makes_no_pick_target(self):
         with scene_context(scenes.pick_row(), size=SIZE, api='webgpu', ibl='off') as context:
             context.OnDraw(force=1)
-            assert context._webgpuPass._pick is None
+            assert 'pick' not in context._webgpuPass.report().stages
 
     def test_the_pick_target_is_kept_while_the_frame_is_the_same_size(self):
         found = {}
@@ -132,7 +132,7 @@ class TestResolving:
             move.buttons, move.modifiers, move.pickPoint = (0,), (0, 0, 0), (48, 48)
             context.addPickEvent(move)
             context.OnDraw(force=1)
-            assert context._webgpuPass._pick is None
+            assert 'pick' not in context._webgpuPass.report().stages
             assert not context.getPickEvents()
 
     def test_a_projection_is_trimmed_where_every_shape_has_bounds_and_is_not_where_one_has_none(self, monkeypatch):
@@ -223,11 +223,11 @@ class TestWithoutWaiting:
         found = self.click(context)
         context.OnDraw(force=1)
         pass_ = context._webgpuPass
-        assert not found and len(pass_._pick_batches) == 1
+        assert not found and pass_.report().picks_in_flight == 1
         context.OnDraw(force=1)
         assert not found, 'a later frame does not deliver it while the GPU is not done'
         assert context.flushPendingPicks() == 1
-        assert found and not pass_._pick_batches
+        assert found and not pass_.report().picks_in_flight
 
     def test_a_later_frame_delivers_it_once_the_gpu_is_done(self, context):
         found = self.click(context)
@@ -237,7 +237,7 @@ class TestWithoutWaiting:
                 break
             context.OnDraw(force=1)
         context.DoEventCascade()
-        assert found and not context._webgpuPass._pick_batches
+        assert found and not context._webgpuPass.report().picks_in_flight
 
     def test_the_event_is_answered_with_the_camera_of_the_frame_it_was_taken_in(self, context, monkeypatch):
         from OpenGLContext.passes import webgpupick
@@ -273,7 +273,7 @@ class TestWithoutWaiting:
             event.button, event.state, event.modifiers, event.pickPoint = 0, 1, (0, 0, 0), (10 + index, 48)
             context.addPickEvent(event)
             context.OnDraw(force=1)
-        assert len(context._webgpuPass._pick_batches) == context._webgpuPass.MAX_PICKS_IN_FLIGHT
+        assert context._webgpuPass.report().picks_in_flight == context._webgpuPass.MAX_PICKS_IN_FLIGHT
         context.flushPendingPicks()
         assert len(found) == context._webgpuPass.MAX_PICKS_IN_FLIGHT + 2
 
@@ -285,16 +285,16 @@ class TestWithoutWaiting:
         found = self.click(context)
         context.OnDraw(force=1)
         pass_ = context._webgpuPass
-        assert not found and len(pass_._pick_batches) == 1
+        assert not found and pass_.report().picks_in_flight == 1
         lose(context.windowsystem.device)
         context.OnDraw(force=1)
         context.DoEventCascade()
         assert len(found) == 1 and found[0].getObjectPaths() == [[]]
-        assert not pass_._pick_batches
+        assert not pass_.report().picks_in_flight
 
     def test_a_point_outside_the_targets_needs_no_copy(self, context):
         found = self.click(context, (500, 500))
         context.OnDraw(force=1)
-        assert not context._webgpuPass._pick_batches, 'nothing was copied, so there was nothing to wait for'
+        assert not context._webgpuPass.report().picks_in_flight, 'nothing was copied, so there was nothing to wait for'
         context.flushPendingPicks()
         assert found[0].getObjectPaths() == [[]]

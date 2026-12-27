@@ -33,12 +33,12 @@ An 8-bit target loses them. ``RGBA8_UNORM`` holds 256 levels from 0 to 1 and cla
 surfaces, a blur of a lamp and a fog that mixes toward a bright sky would all be taken at 1 before they were added. The engine therefore draws the
 frame into ``RGBA16_FLOAT`` when a later pass needs the radiance:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/devicepipelines.py
    :language: python
    :start-at: #: The linear HDR format
    :end-at: HDR_FORMAT = TextureFormat.RGBA16_FLOAT
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, the HDR format
+   :caption: OpenGLContext/passes/devicepipelines.py, the HDR format
 
 A 16-bit float has 1 sign bit, 5 exponent bits and 10 mantissa bits. It holds values up to 65504 with a relative step of
 :math:`2^{-10}`, about 0.1 per cent, at every magnitude. An 8-bit linear value has a step of 1/255 at every magnitude, which is 39 per cent of

@@ -21,7 +21,7 @@ def available():
 
 def failing_encode(pass_, when):
     """Replace the pass's ``encode`` with one that raises where ``when`` holds of the textures it reads, the first time it does."""
-    real = pass_.encode
+    real = pass_.recorder.encode
     state = {'raised': False}
 
     def encode(*arguments, **keywords):
@@ -30,7 +30,7 @@ def failing_encode(pass_, when):
             raise RuntimeError('the pass failed while encoding')
         return real(*arguments, **keywords)
 
-    pass_.encode = encode
+    pass_.recorder.encode = encode
     return state
 
 

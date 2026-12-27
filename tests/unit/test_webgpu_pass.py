@@ -118,7 +118,7 @@ class TestWhatItCannotDraw:
             device = context.windowsystem.device
             device.software, device.description = False, 'AMD Radeon 8060S (IntegratedGPU, Vulkan)'
             drawn_image(context)
-            assert context._webgpuPass._probe is not None
+            assert 'probe' in context._webgpuPass.report().stages
 
     def test_a_panorama_that_changes_builds_the_probe_again(self):
         from OpenGLContext.passes import ibl
@@ -173,7 +173,7 @@ class TestWhatItCannotDraw:
     def test_the_first_probe_is_finished_in_the_frame_that_asks_for_it(self):
         with scene_context(scenes.probe_of_the_studio(), size=(48, 48), api='webgpu', ibl='full') as context:
             drawn_image(context)
-            assert context._webgpuPass._probe is not None and context._webgpuPass._probe_build is None
+            assert 'probe' in context._webgpuPass.report().stages and context._webgpuPass._probe_build is None
 
     def test_an_image_light_that_is_edited_builds_the_probe_again(self):
         light = scenes.image_light()
@@ -210,7 +210,7 @@ class TestGlass:
         with scene_context(self.glass_scene(), size=(48, 48), api='webgpu', ibl='off', webgpuAdapter='software') as context:
             drawn_image(context)
             assert context._webgpuPass.transmission_mode() == 'blend'
-            assert context._webgpuPass._backdrop is None
+            assert 'backdrop' not in context._webgpuPass.report().stages
 
     def test_a_hardware_adapter_refracts_glass_by_default(self):
         with scene_context(self.glass_scene(), size=(48, 48), api='webgpu', ibl='off') as context:
@@ -218,7 +218,7 @@ class TestGlass:
             device.software, device.description = False, 'AMD Radeon 8060S (IntegratedGPU, Vulkan)'
             drawn_image(context)
             assert context._webgpuPass.transmission_mode() == 'full'
-            assert context._webgpuPass._backdrop is not None
+            assert 'backdrop' in context._webgpuPass.report().stages
 
     def test_the_backdrop_is_kept_while_the_target_is_the_same_size(self):
         with scene_context(self.glass_scene(), size=(48, 48), api='webgpu', ibl='off', transmission='full') as context:
@@ -231,7 +231,7 @@ class TestGlass:
     def test_a_frame_with_no_glass_makes_no_backdrop(self):
         with scene_context(scenes.box(), size=(48, 48), api='webgpu', ibl='off', transmission='full') as context:
             drawn_image(context)
-            assert context._webgpuPass._backdrop is None
+            assert 'backdrop' not in context._webgpuPass.report().stages
 
     def test_glass_that_blends_by_its_alpha_mode_is_not_refracted(self):
         shape = scenes.glass()
@@ -240,7 +240,7 @@ class TestGlass:
         with scene_context([*scenes.stripes(), shape], size=(48, 48), api='webgpu', ibl='off',
                            transmission='full') as context:
             drawn_image(context)
-            assert context._webgpuPass._backdrop is None
+            assert 'backdrop' not in context._webgpuPass.report().stages
 
     def test_glass_refracts_what_is_behind_it_in_full_and_is_solid_when_off(self):
         full = drawn(self.glass_scene(), transmission='full')
@@ -284,11 +284,11 @@ def test_a_context_given_a_new_device_starts_its_resources_again():
     with scene_context(scenes.box(), size=(32, 32), api='webgpu') as context:
         drawn_image(context)
         pass_ = context._webgpuPass
-        first_pipelines = dict(pass_._pipelines)
+        first_pipelines = dict(pass_.recorder.made)
         assert first_pipelines
         pass_._forget(object())
-        assert pass_._pipelines == {} and len(pass_._meshes) == 0
-        assert pass_._pipelines is not first_pipelines
+        assert pass_.recorder.made == {} and pass_.report().meshes == 0
+        assert pass_.recorder.made is not first_pipelines
 
 
 def test_the_gl_context_is_never_needed():

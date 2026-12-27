@@ -3,7 +3,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
+from OpenGLContext.passes.devicepipelines import DevicePipelines  # noqa: E402 after the skip
 from OpenGLContext.render.framelist import FrameList  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
@@ -29,7 +29,7 @@ def test_the_surfaces_a_mirror_views_prepass_drew_are_drawn_over_its_depth_witho
     current = []
     drawn = []
     made = FrameList.render_pass
-    encoded = WebGPUPass.encode
+    encoded = DevicePipelines.encode
 
     def render_pass(self, color, depth=None, *args, **named):
         current.append(named.get('depth_read_only', False))
@@ -41,7 +41,7 @@ def test_the_surfaces_a_mirror_views_prepass_drew_are_drawn_over_its_depth_witho
         return encoded(self, device, encoder, draws, slot, reads, state, **named)
 
     monkeypatch.setattr(FrameList, 'render_pass', render_pass)
-    monkeypatch.setattr(WebGPUPass, 'encode', encode)
+    monkeypatch.setattr(DevicePipelines, 'encode', encode)
     with scene_context([*scenes.a_mirror_on_the_wall(), *stored_triangles()], size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
         for _ in range(10):
             drawn_image(context)
