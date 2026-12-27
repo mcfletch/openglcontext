@@ -134,6 +134,7 @@ from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+from tests.unit.requirednative import native_core, use_core
 
 SIZE = (96, 96)
 
@@ -202,23 +203,7 @@ def test_a_picture_with_the_casters_recorded_as_a_set_is_the_picture_with_them_r
 
 def test_a_picture_is_the_same_where_the_device_records_no_set_natively(available, monkeypatch):
     native = picture()
-    monkeypatch.setattr(vulkan_device, 'NATIVE', None)
-    assert np.abs(native - picture()).max() == 0
-
-
-def test_a_native_loop_with_no_call_for_sets_leaves_them_to_the_device(available, monkeypatch):
-    real = vulkan_device.NATIVE
-    if real is None:
-        pytest.skip('the native loop is not installed')
-
-    class Older:
-        def __getattr__(self, name):
-            if name == 'record_mesh_set':
-                raise AttributeError(name)
-            return getattr(real, name)
-
-    native = picture()
-    monkeypatch.setattr(vulkan_device, 'NATIVE', Older())
+    use_core(monkeypatch, None)
     assert np.abs(native - picture()).max() == 0
 
 
@@ -324,9 +309,7 @@ def test_a_picture_is_the_same_with_the_columns_of_casters_that_stand_still_made
 
 
 def test_the_plans_of_a_set_are_given_back_to_the_native_loop_as_they_are_let_go(available):
-    native = vulkan_device.NATIVE
-    if native is None or not hasattr(native, 'held_plans'):
-        pytest.skip('the native loop has no table of plans')
+    native = native_core()
     import gc
 
     gc.collect()    # the plans of passes that earlier tests left to be let go
@@ -341,9 +324,7 @@ def test_the_plans_of_a_set_are_given_back_to_the_native_loop_as_they_are_let_go
 
 
 def test_the_native_loop_refuses_a_member_that_is_not_a_template_and_a_plan_that_was_let_go():
-    native = vulkan_device.NATIVE
-    if native is None or not hasattr(native, 'record_mesh_set'):
-        pytest.skip('the native loop has no call for sets')
+    native = native_core()
     number = native.register_plan(1, 2, 3, [4], 5)
     try:
         args = np.zeros((1, 3), dtype=np.int32)
@@ -359,9 +340,7 @@ def test_the_native_loop_refuses_a_member_that_is_not_a_template_and_a_plan_that
 
 
 def test_the_native_loop_refuses_offsets_that_do_not_fit_32_bits_and_templates_with_a_negative_count():
-    native = vulkan_device.NATIVE
-    if native is None or not hasattr(native, 'record_mesh_set'):
-        pytest.skip('the native loop has no call for sets')
+    native = native_core()
     number = native.register_plan(1, 2, 3, [4], 5)
     try:
         take, lists = np.array([number], dtype=np.uint32), np.zeros(1, dtype=np.uint32)
@@ -378,9 +357,7 @@ def test_the_native_loop_refuses_offsets_that_do_not_fit_32_bits_and_templates_w
 
 
 def test_the_native_loop_refuses_a_null_device_and_does_not_abort():
-    native = vulkan_device.NATIVE
-    if native is None or not hasattr(native, 'record_mesh_set'):
-        pytest.skip('the native loop has no call for sets')
+    native = native_core()
     number = native.register_plan(1, 2, 3, [4], 5)
     try:
         with pytest.raises(ValueError, match='null'):

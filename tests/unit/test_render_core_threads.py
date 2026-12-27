@@ -15,7 +15,6 @@ from tests.unit.requirednative import native_core
 pytest.importorskip('OpenGL.vk')
 native_core()
 
-from OpenGLContext.backends.vulkan.device import NATIVE  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 
 RECORDING = """
@@ -24,13 +23,14 @@ import time
 
 import numpy as np
 
+from OpenGLContext import nativecore
 from OpenGLContext.backends.vulkan import device as vulkan_device
 from OpenGLContext.render.device import (
     BindingKind, BindingLayout, BufferBinding, BufferUsage, ShaderStages, TextureFormat, TextureUsage)
 import test_vulkan_device as cases
 
-native = vulkan_device.NATIVE
-assert native is not None and hasattr(native, 'record_mesh_set')
+native = nativecore.load()
+assert native is not None
 device = vulkan_device.VulkanDevice.create(prefer='software')
 groups = (cases.GROUPS[0], (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),))
 pipeline = cases.pipeline_of(device, groups=groups)
@@ -70,8 +70,7 @@ print('recorded')
 
 
 def test_a_plan_let_go_on_another_thread_does_not_wait_for_a_recording_that_waits_for_the_interpreter():
-    if NATIVE is None:
-        pytest.skip("no native core for this engine's interface is in use (native/render_core)")
+    native_core()
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)

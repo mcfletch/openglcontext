@@ -15,6 +15,7 @@ from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 aft
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
 from tests.unit.test_webgpu_mesh_pool import triangle  # noqa: E402 after the skip
+from tests.unit.requirednative import native_core, use_core
 
 SIZE = (64, 64)
 
@@ -121,11 +122,9 @@ def test_traced_shadows_and_reflections_of_stored_shapes_match(monkeypatch):
 
 def test_the_native_recorder_draws_what_the_python_recorder_draws(monkeypatch):
     from OpenGLContext.backends.vulkan import device as vulkan_device
-    if vulkan_device.NATIVE is None:
-        pytest.skip('opengl_render_core is not installed')
     pictures = []
-    for native in (vulkan_device.NATIVE, None):
-        monkeypatch.setattr(vulkan_device, 'NATIVE', native)
+    for native in (native_core(), None):
+        use_core(monkeypatch, native)
         with scene_context(field(), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True) as context:
             drawn(context)
             pictures.append(drawn(context))
