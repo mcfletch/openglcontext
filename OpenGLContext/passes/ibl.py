@@ -92,7 +92,7 @@ _CUBE_EXTS = ('.jpg', '.jpeg', '.png', '.bmp')
 #: scene with no lights of its own is lit by the studio and the default headlight
 #: alone, so the studio keeps its strength there, as does an environment the
 #: scene supplies.
-STUDIO_FILL = 0.15
+STUDIO_FILL: float = renderoptions.OPTIONS['iblStudioFill'].default
 
 
 class HasStudio(Protocol):
