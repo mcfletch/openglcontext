@@ -111,29 +111,40 @@ class _Holders:
     A scene is parsed once for the process, and its GL objects are made in the
     cache of each context that draws it. They are deleted from a context's cache
     when the last tile drawn from the scene in that context is released. A scene
-    is known by its group, with one entry for each drawable.
+    is known by its group, with one entry for each drawable. Contexts are held
+    weakly: one closed with tiles in it holds nothing.
     """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._contexts: "weakref.WeakKeyDictionary[Any, list[Any]]" = weakref.WeakKeyDictionary()
+        self._contexts: "weakref.WeakKeyDictionary[Any, list[Callable[[], Any]]]" = weakref.WeakKeyDictionary()
+
+    def _live(self, group: Any) -> "list[Callable[[], Any]]":
+        """The references of ``group`` whose context is open"""
+        held = [each for each in self._contexts.get(group, []) if each is _no_context or each() is not None]
+        self._contexts[group] = held
+        return held
 
     def hold(self, group: Any, context: Any) -> bool:
         """Record a drawable of ``group`` in ``context``; whether it is the only one anywhere"""
         with self._lock:
-            contexts = self._contexts.setdefault(group, [])
-            contexts.append(context)
-            return len(contexts) == 1
+            held = self._live(group)
+            held.append(_no_context if context is None else weakref.ref(context))
+            return len(held) == 1
 
     def let_go(self, group: Any, context: Any) -> bool:
         """Drop one drawable of ``group`` in ``context``; whether it was the last there"""
         with self._lock:
-            contexts = self._contexts.get(group, [])
-            for index, holder in enumerate(contexts):
-                if holder is context:
-                    del contexts[index]
+            held = self._live(group)
+            for index, holder in enumerate(held):
+                if holder() is context:
+                    del held[index]
                     break
-            return not any(holder is context for holder in contexts)
+            return not any(holder() is context for holder in held)
+
+
+def _no_context() -> None:
+    """The holder of a drawable made with no context current"""
 
 
 _HOLDERS = _Holders()

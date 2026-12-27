@@ -5,8 +5,6 @@ A tile file is parsed once for the process, so two
 same nodes. Each draws its own ground, and releasing one's tile leaves the
 other's GL objects in place.
 """
-import types
-
 import numpy as np
 import pytest
 from vrml.cache import Cache
@@ -36,6 +34,13 @@ def _mesh(name, lift, colour):
         normals=np.tile([0, 1, 0], (3, 1)).astype('f'),
         indices=np.array([0, 1, 2], np.uint32),
         appearance=Appearance(material=PhysicalMaterial(baseColor=colour, DEF=name)))
+
+
+class _Window:
+    """Stands for a context: its cache, and weakly referenced as a context is"""
+
+    def __init__(self):
+        self.cache = Cache()
 
 
 class _Tile:
@@ -72,7 +77,7 @@ def _geometries(drawable, kind):
 
 @pytest.fixture
 def context(monkeypatch):
-    holder = [types.SimpleNamespace(cache=Cache())]
+    holder = [_Window()]
     monkeypatch.setattr(ctxmod, 'getCurrentContext', lambda: holder[0])
     return holder
 
@@ -138,7 +143,7 @@ def test_each_context_frees_its_own_objects(tile_file, context):
     (rock,) = _geometries(one, PBRMesh)
     here_gpu = _uploaded(here, rock)
 
-    there = context[0] = types.SimpleNamespace(cache=Cache())
+    there = context[0] = _Window()
     second, two = _world(load, tile)
     there_gpu = _uploaded(there, rock)
 

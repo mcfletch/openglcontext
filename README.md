@@ -197,6 +197,18 @@ carries no environment, and a publisher that names one will not match.
   command are removed. `rayTracedShadows`, `rayTracedReflections`,
   `rayTracedOcclusion`, `rayTracedGI` and `rayTracedWater` trace rays in the
   ordinary Vulkan frame. [docs/vulkan.rst](docs/vulkan.rst).
+- Unused names are removed. Cluster culling: `instancing.cluster_cull`,
+  `build_clusters`, `Cluster`, `forget_cull_state` and
+  `OPENGLCONTEXT_INSTANCE_CLUSTER_CULL`. `set_anisotropy`,
+  `set_diffuse_transmission`, `yeildVertices`, `allIncreasing`,
+  `measure_text`, `debugImageTexture`, `getNearFar`, `hasExtension`,
+  `appearance_shaders`. In `loaders.tiles3d`: `geomorph`, `grass_tuft`,
+  `bush`, `build_forest_patch`, `ground_patch_node`, `ground_patch_split` and
+  `textured_ground`.
+- Fixed: two worlds over the same 3D Tiles files no longer share ground meshes;
+  particle swarms that are not drawn are dropped; the disk cache makes keys in a
+  zipped or frozen application; `CameraPath.to_json` keeps uneven times;
+  `lettering.find_font` finds a face by its name.
 - The built Slang modules are not in version control. A source checkout builds
   them with `python -m OpenGLContext.render.slang`, which needs `slangc`; a wheel
   carries them.
@@ -398,7 +410,7 @@ needs changing. Everything else here is additive.
   chosen from the source by a registered `SceneAdapter`, so a third party adds a
   format without touching the viewer. It carries a launch menu, a model library,
   and settings and controls screens. `oglc-vrml`
-  is a deprecated alias for it. `docs/viewer.rst`.
+  is removed: use `oglc-view`. `docs/viewer.rst`.
 
 - An overlay UI (`ui/`) - panels, widgets, layout and a skin, drawn in one
   batched call, with a settings screen generated from a node's own fields, a
