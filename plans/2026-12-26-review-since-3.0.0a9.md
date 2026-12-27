@@ -14,14 +14,14 @@ Each finding carries a `- Resolution:` line. `python scripts/review_status.py pl
 | status | findings |
 |---|---|
 | open | 3 |
-| in-progress | 7 |
-| fixed | 32 |
+| in-progress | 6 |
+| fixed | 33 |
 | deferred | 0 |
 | not-reproduced | 0 |
 | declined | 0 |
 | total | 42 |
 
-Not yet fixed or settled: R-22, R-26, R-27, R-29, R-31, R-35, R-36, R-37, R-40, R-42.
+Not yet fixed or settled: R-22, R-26, R-27, R-29, R-31, R-35, R-36, R-40, R-42.
 <!-- status-board:end -->
 
 ## The diff in numbers
@@ -339,7 +339,7 @@ R-36. The suite is one flat directory whose modules import each other.
   3. Then sort into directories by subject (`gltf`, `physics`, `x3d`, `ui`, `passes`, `scenegraph`, `tooling`), with `backends/vulkan` and `backends/webgpu` for tests of one API. Update the globs in `test.yml` and the paths in `test-costs.json`.
 
 R-37. Tests and gates that let a fault through.
-- Resolution: in-progress; the CI jobs, the strict waivers, the wall-clock limits, the device pass report and the shared `percentile` are done (f5a0766e6, 530945563, dfc863267, 144431e88, 4008d0771, 2a7b49fe4; `tests/unit/test_gltf_conformance.py`, `tests/unit/test_webgpu_pass_report.py`), and `tests/unit/test_object_id_blend.py` still asserts on the source of two `FlatPass` methods (cb9dc5a4f removed the others).
+- Resolution: fixed; the CI jobs, the strict waivers, the wall-clock limits, the device pass report and the shared `percentile` are done (f5a0766e6, 530945563, dfc863267, 144431e88, 4008d0771, 2a7b49fe4; `tests/unit/test_gltf_conformance.py`, `tests/unit/test_webgpu_pass_report.py`), and the tests that read engine source to check behaviour now run it (cb9dc5a4f, 2cd6f9407; `tests/unit/test_object_id_blend.py`). `test_declared_shims.py` still reads source, for `TYPE_CHECKING` declarations that exist nowhere else, and `test_webgpu_device_loss.py` reads wgpu's.
 - Evidence: the CI and `xfail` items are verified, the others read.
   - No workflow runs ruff, mypy or `oglc-check`. They run in preflight and the edit hook only. The `serial` and `visual` tests run in no CI job.
   - A waived glTF view calls `pytest.xfail` before it compares, so a fixed view is not reported (`test_gltf_conformance.py:182`). Use a strict marker.
@@ -384,7 +384,7 @@ R-39. `AGENTS.md` is 145 KB and is out of step with the packages.
 - Fix: one line per package in `AGENTS.md`. Generate the module list from the first line of each docstring into `docs/`, with a test that fails on a module that has none.
 
 R-40. Text that is wrong or hard to read.
-- Resolution: in-progress; the wrong text listed is corrected (6454350b9, a9f011b78), and E501 is not enabled for `passes/`; `_shadow_inc.glsl:69` names `ShadowMixin._lightSize()`, which 75e4569ad replaced with `glshadows.LIGHT_SIZE`.
+- Resolution: in-progress; the wrong text listed is corrected (6454350b9, a9f011b78, 2cd6f9407), and E501 is not enabled for `passes/`.
 - Evidence: read.
   - `contextdefinition.py`, near line 177, calls compatibility the default profile. Core is the default.
   - `backends/__init__.py` calls WebGPU a stub and omits Vulkan.
