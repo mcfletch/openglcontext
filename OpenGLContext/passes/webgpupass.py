@@ -1897,6 +1897,8 @@ class WebGPUPass:
         self._layer_textures: 'weakref.WeakKeyDictionary[Any, tuple[tuple, Texture]]' = weakref.WeakKeyDictionary()
         #: The array of the texture projectors' pictures, the picture each layer holds, and the one-layer stand-in's use.
         self._projector_images: Optional[Texture] = None
+        #: The image each projected texture node held and the texels decoded from it (:meth:`projector_texels`).
+        self._projector_texels: 'weakref.WeakKeyDictionary[Any, tuple[Any, Optional[np.ndarray]]]' = weakref.WeakKeyDictionary()
         self._projector_pictures: list[Optional[tuple[Any, np.ndarray]]] = [None] * webgpulayers.MAX_PROJECTORS
         #: Arrays of extension maps by the digest of their pictures, held while a draw's resources hold them.
         self._extension_arrays: 'weakref.WeakValueDictionary[tuple, Texture]' = weakref.WeakValueDictionary()
@@ -3991,7 +3993,7 @@ class WebGPUPass:
         for path in projectorpass.cast_projectors([path for _node, path in walked.projectors]):
             node = path[-1]
             picture = projectorpass.picture_of(node.texture)
-            texels = webgpuscene.texture_texels(picture) if picture is not None else None
+            texels = self.projector_texels(picture) if picture is not None else None
             if texels is None:
                 continue
             aspect = texels.shape[1] / texels.shape[0]
@@ -4006,6 +4008,15 @@ class WebGPUPass:
         return (webgpulayers.pack_projectors([(node, found) for _path, node, found in cast]),
                 lightscope.scoped_lights([path for path, _node, _found in cast], first=projectorpass.PROJECTOR_SCOPE_BIT))
 
+    def projector_texels(self, node: Any) -> Optional[np.ndarray]:
+        """The texels of the picture of texture ``node`` (:func:`~OpenGLContext.passes.webgpuscene.texture_texels`), decoded once
+        for each image the node holds."""
+        image = getattr(node, 'image', None)
+        held = self._projector_texels.get(node)
+        if held is None or held[0] is not image:
+            held = self._projector_texels[node] = (image, webgpuscene.texture_texels(node))
+        return held[1]
+
     def projector_picture(self, device: Device, slot: int, node: Any, texels: np.ndarray) -> None:
         """Stretch ``texels``, the picture of texture ``node``, into layer ``slot`` of the projectors' array, unless it holds them."""
         if self._projector_images is None:
@@ -4014,10 +4025,10 @@ class WebGPUPass:
                 TextureUsage.SAMPLED | TextureUsage.COPY_DST, layers=webgpulayers.MAX_PROJECTORS)
             self._groups.clear()
         held = self._projector_pictures[slot]
-        if held is not None and held[0] is node and np.array_equal(held[1], texels):
+        if held is not None and held[0] is node and held[1] is texels:
             return
         self._projector_images.write(webgpuscene.blit_linear(texels, webgpulayers.PICTURE_SIZE), layer=slot)
-        self._projector_pictures[slot] = (node, texels.copy())
+        self._projector_pictures[slot] = (node, texels)
 
     def projector_texture(self, device: Device) -> Texture:
         """The array of the projectors' pictures, or a one-texel stand-in while no projector has cast."""

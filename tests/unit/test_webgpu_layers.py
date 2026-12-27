@@ -216,6 +216,16 @@ class TestInAFrame:
             drawn_image(context)
             assert pass_._projector_pictures[0] is not held
 
+    def test_a_still_frame_decodes_no_projector_picture(self, monkeypatch):
+        from OpenGLContext.passes import webgpuscene
+
+        with prepared(scenes.two_projectors()) as (context, _pass, _planned):
+            decoded = []
+            real = webgpuscene.texture_texels
+            monkeypatch.setattr(webgpuscene, 'texture_texels', lambda node: decoded.append(node) or real(node))
+            drawn_image(context)
+            assert not decoded
+
     def test_a_scoped_projector_has_scope_bits_from_the_first_projector_bit(self):
         from OpenGLContext.passes import projectorpass
 
