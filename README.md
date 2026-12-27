@@ -220,6 +220,11 @@ carries no environment, and a publisher that names one will not match.
   `appearance_shaders`. In `loaders.tiles3d`: `geomorph`, `grass_tuft`,
   `bush`, `build_forest_patch`, `ground_patch_node`, `ground_patch_split` and
   `textured_ground`.
+- `WebGPUPass.report()` returns what the device pass holds, as a `PassReport`.
+- The OpenGL pass holds its shadows and zones as objects (`shadows`,
+  `zonePlanner`, `zoneStage`); the probe capture calls are on `zoneStage`.
+- The Khronos sample models are read at one commit,
+  `loaders.gltf.SAMPLE_MODELS_REVISION`.
 - The native core (`native/render_core`) is interface 3: a core built before is
   not used until it is built again. `renderoptions.set_env` switches it on and
   off in a running process.
