@@ -149,7 +149,7 @@ def test_the_vrml97_passes_need_an_api_that_has_them(tmp_path, api, skipped):
 
 def _samples():
     """Every demo script and engine demo there is, runners and helpers of the suite aside."""
-    runners = {'run_teapot_regression.py', 'runalltests.py', 'run_core_tests.py'}
+    runners = {'run_teapot_regression.py'}
     found = [*TESTS.glob('*.py'), *TESTS.glob('tutorials/**/*.py'),
              *(TESTS.parent / 'OpenGLContext' / 'bin').glob('*.py')]
     return sorted(

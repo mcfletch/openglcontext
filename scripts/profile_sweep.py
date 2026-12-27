@@ -49,8 +49,7 @@ TESTS = os.path.join(HERE, 'tests')
 #: Scripts that are not a profile question: platform-specific, their own test
 #: harness, or this file's siblings.
 SKIP = {
-    '__init__.py', 'conftest.py', 'runalltests.py', 'run_core_tests.py',
-    'run_teapot_regression.py', 'test_all_scripts.py', 'numpyfields.py',
+    '__init__.py', 'conftest.py',     'run_teapot_regression.py', 'test_all_scripts.py', 'numpyfields.py',
     'frust_test_module.py', 'profile_view.py',
     # Windows-only (WGL)
     'wgl_font.py', 'wgl_bitmap_font.py', 'wglpixelformatarb.py', 'glprint.py',

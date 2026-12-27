@@ -686,8 +686,6 @@ WIN32UI_SCRIPTS = [
 
 # Scripts that are test runners (not individual tests)
 RUNNER_SCRIPTS = [
-    'runalltests.py',
-    'run_core_tests.py',
     'run_teapot_regression.py',
     'diag_live.py',   # interactive perf monitor, driven by hand (never auto-run)
 ]
