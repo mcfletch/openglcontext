@@ -280,23 +280,37 @@ class VulkanDevice(Device):
         #: The most records one multi-draw command takes.
         self.most_draws = max(1, int(limits.maxDrawIndirectCount))
         self.family = self._queue_family(physical)
+        # What an environment variable can refuse is read before anything is made.
+        #: The names of the rows of :data:`~OpenGLContext.backends.vulkan.quirks.QUIRKS` that hold for this driver, as ``OPENGLCONTEXT_VULKAN_QUIRKS`` leaves them.
+        self.quirks = self._driver_quirks(physical, properties)
+        mode = auditing.audit_mode(audit)
         self.handle = self._create_device()
+        #: None until made, as is :attr:`command_pool`, so that a failure destroys what there is.
+        self.pipeline_cache: Any = None
+        self.command_pool: Any = None
+        try:
+            self._make_on_device(mode)
+        except BaseException:
+            self._destroy_made()
+            raise
+        # A bounded run ends the process through flush_and_exit, which skips close().  Registered once nothing can fail.
+        processexit.at_exit(self.save_pipeline_cache)
+
+    def _make_on_device(self, mode: str) -> None:
+        """Make what the device owns once there is a ``VkDevice``; ``mode`` is the audit's (:func:`~OpenGLContext.backends.vulkan.audit.audit_mode`)."""
+        physical, properties, limits, ray_queries = self.physical, self.properties, self.properties.limits, self.ray_queries
         self.queue = vk.vkGetDeviceQueue(self.handle, self.family, 0)
         #: What the driver compiled the pipelines it made with, read from the last run's and written back at :meth:`close`.
         self.pipeline_cache, self._cache_baseline = self._create_pipeline_cache()
         self._pipelines_made = 0
         self._pipelines_stored = 0
         self._last_pipeline = time.monotonic()
-        # A bounded run ends the process through flush_and_exit, which skips close().
-        processexit.at_exit(self.save_pipeline_cache)
         self.scratch_alignment = scratch_alignment(self) if ray_queries else 1
         families = vk.vkGetPhysicalDeviceQueueFamilyProperties(physical)
         #: Whether the queue writes the timestamps a GPU timer reads.
         self.timestamps = families[self.family].timestampValidBits > 0
         #: How many of the 64 bits of a timestamp the queue writes; :func:`timestamp_ticks` reads two of them.
         self.timestamp_bits = int(families[self.family].timestampValidBits)
-        #: The names of the rows of :data:`~OpenGLContext.backends.vulkan.quirks.QUIRKS` that hold for this driver, as ``OPENGLCONTEXT_VULKAN_QUIRKS`` leaves them.
-        self.quirks = self._driver_quirks(physical, properties)
         #: The colour and depth images of the reset pass of :data:`~OpenGLContext.backends.vulkan.quirks.COLOUR_ONLY_AFTER_DEPTH`, made when first needed.
         self._reset_images: Optional[tuple[VulkanTexture, VulkanTexture]] = None
         self.timestamp_period = float(limits.timestampPeriod)
@@ -309,13 +323,20 @@ class VulkanDevice(Device):
         self.timeline = Timeline(self)
         #: The passes of the last few frames, played again from their words.
         self.kept_passes = recorders.KeptPasses()
-        mode = auditing.audit_mode(audit)
         if mode:
             self.audit = auditing.DeviceAudit(self, serial=mode == 'serial', raising=mode != 'log')
             auditing.install_command_hooks()
         #: Whether frames are recorded as a tape the native recorder plays (:mod:`~OpenGLContext.backends.vulkan.commands`): it is installed,
         #: and no audit watches the calls.
         self.taped = self.audit is None and hasattr(NATIVE, 'record_tape')
+
+    def _destroy_made(self) -> None:
+        """Destroy the command pool, the pipeline cache and the ``VkDevice``, those of them that were made."""
+        if self.command_pool is not None:
+            vk.vkDestroyCommandPool(self.handle, self.command_pool)
+        if self.pipeline_cache is not None:
+            vk.vkDestroyPipelineCache(self.handle, self.pipeline_cache)
+        vk.vkDestroyDevice(self.handle)
 
     # -- making the device ----------------------------------------------------------
 

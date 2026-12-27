@@ -601,6 +601,69 @@ print('closed', device.leaked)
 '''
 
 
+class TestADeviceThatFailsPartWayThroughItsMaking:
+    """What was made is destroyed, in order, and nothing is left to run at exit."""
+
+    #: The calls that make and destroy what a device owns, in the order they are expected to be destroyed.
+    DESTROYERS = ('vkDestroyCommandPool', 'vkDestroyPipelineCache', 'vkDestroyDevice', 'vkDestroyInstance')
+
+    @pytest.fixture
+    def making(self, monkeypatch):
+        """``(calls made, exit hooks registered)`` of a device made while these are watched."""
+        required_software()
+        calls, hooks = [], []
+
+        def noting(name):
+            real = getattr(vulkan_device.vk, name)
+
+            def made(*arguments):
+                calls.append(name)
+                return real(*arguments)
+
+            return made
+
+        for name in ('vkCreateDevice', *self.DESTROYERS):
+            monkeypatch.setattr(vulkan_device.vk, name, noting(name))
+        monkeypatch.setattr(vulkan_device.processexit, 'at_exit', hooks.append)
+        return calls, hooks
+
+    def test_a_misspelt_quirk_is_refused_before_the_device_is_made(self, making, monkeypatch):
+        calls, hooks = making
+        monkeypatch.setenv(vulkan_device.driver_quirks.QUIRKS_VARIABLE, 'nonesuch')
+        with pytest.raises(ValueError, match='nonesuch'):
+            VulkanDevice.create('software')
+        assert calls == ['vkDestroyInstance']
+        assert not hooks
+
+    @pytest.mark.parametrize('failing, destroyed', [
+        ('vkCreatePipelineCache', DESTROYERS[2:]),
+        ('vkCreateCommandPool', DESTROYERS[1:]),
+    ])
+    def test_a_failure_after_the_device_destroys_what_was_made(self, making, monkeypatch, failing, destroyed):
+        calls, hooks = making
+
+        def fail(*arguments):
+            raise RuntimeError('a stand-in failure')
+
+        monkeypatch.setattr(vulkan_device.vk, failing, fail)
+        with pytest.raises(RuntimeError, match='stand-in'):
+            VulkanDevice.create('software')
+        assert calls == ['vkCreateDevice', *destroyed]
+        assert not hooks
+
+    def test_a_failure_of_the_last_thing_made_destroys_all_before_it(self, making, monkeypatch):
+        calls, hooks = making
+
+        def fail(*arguments):
+            raise RuntimeError('a stand-in failure')
+
+        monkeypatch.setattr(vulkan_device.recorders, 'KeptPasses', fail)
+        with pytest.raises(RuntimeError, match='stand-in'):
+            VulkanDevice.create('software')
+        assert calls == ['vkCreateDevice', *self.DESTROYERS]
+        assert not hooks
+
+
 class TestClosingADeviceNotedLost:
     """A wait that ran out notes the device lost though its queue may only be slow, and the driver faults on the destruction of what a running submission uses."""
 
