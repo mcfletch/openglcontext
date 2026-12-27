@@ -853,6 +853,24 @@ class _BuildBudget:
         self.spent[part] += seconds
 
 
+class _FrameBuild:
+    """What the views of one frame left to be made, counted together so that the frame is decided about once."""
+
+    def __init__(self) -> None:
+        self.shapes = False
+        self.deferred = 0
+        self.unbuilt = 0
+        #: The seconds spent, which the budgets of a frame's views share.
+        self.spent: Sequence[float] = ()
+
+    def view(self, shaped: bool, budget: _BuildBudget) -> None:
+        """Count a view, ``shaped`` where it walked any shape, that made statics within ``budget``."""
+        self.shapes = self.shapes or shaped
+        self.deferred += budget.deferred
+        self.unbuilt += budget.unbuilt
+        self.spent = budget.spent
+
+
 def same_pairs(shapes: Sequence[Any], pairs: Sequence[Any], flat: tuple[Any, ...]) -> bool:
     """Whether ``shapes``, ``(shape, path)`` pairs as many as ``pairs``, name the same shapes at the same paths in the same order, by identity.
 
@@ -1924,6 +1942,8 @@ class WebGPUPass:
         self._level_nodes: frozenset[Any] = frozenset()
         #: How many shapes the last frame left unbuilt, which the levels' warm-up waits on.
         self._unbuilt = 0
+        #: What the views of the frame being planned have left to be made.
+        self._building = _FrameBuild()
         #: The shapes left out of a walk to be made in a later frame, counted over the life of the pass.
         self._deferred_shapes = 0
         self._level_generation = 0
@@ -3095,6 +3115,7 @@ class WebGPUPass:
         device = self._device
         assert device is not None
         self._frames += 1
+        self._building = _FrameBuild()
         self._main_part = False
         if self._temporal is not None:
             self._temporal.next_frame()
@@ -3179,6 +3200,7 @@ class WebGPUPass:
                 each.pick_draws, found = self.pick_draws(each.draws_of_shapes + [d for d in each.draws if d.kind == 'node'], len(paths))
                 paths.extend(found)
             planned.pick_paths = paths
+        self.finish_build()
         return planned
 
     def bind_nodes(self) -> None:
@@ -5346,18 +5368,7 @@ class WebGPUPass:
         if holding:
             self.pose_stored()
             self._grid_lights.light()
-        if loading and shapes and not budget.deferred and not self._levels.warming:
-            self._loading = False
-            self.stop_reading_ahead()
-        self._unbuilt = budget.unbuilt
-        self._deferred_shapes += budget.deferred
-        notice = getattr(self.context, 'notePreparing', None)
-        if notice is not None:
-            notice(budget.unbuilt + self._levels.warming)
-        if loading:
-            self._loading_pace.built(sum(budget.spent))
-        if budget.deferred or self._levels.warming:
-            self.request_redraw()
+        self._building.view(bool(shapes), budget)
         # The walk is kept with the shapes it left for a later frame among those it asks again, so the frames that make a tile's shapes ask
         # for those and not for the whole scene.  A kept walk is made again where it came to hold more.
         if holding and self._changes.generation == started and (settled is None or len(self._stored) != len(settled.stored)):
@@ -5416,6 +5427,22 @@ class WebGPUPass:
                 each.caster = each.may_cast and each.kind in ('mesh', 'line', 'point') and static.casts
                 draws.append(each)
         return draws
+
+    def finish_build(self) -> None:
+        """Decide from what every view of the frame left unbuilt whether the pass is still loading, and ask for the next frame where one is due."""
+        built = self._building
+        if self._loading:
+            self._loading_pace.built(sum(built.spent))
+            if built.shapes and not built.deferred and not self._levels.warming:
+                self._loading = False
+                self.stop_reading_ahead()
+        self._unbuilt = built.unbuilt
+        self._deferred_shapes += built.deferred
+        notice = getattr(self.context, 'notePreparing', None)
+        if notice is not None:
+            notice(built.unbuilt + self._levels.warming)
+        if built.deferred or self._levels.warming:
+            self.request_redraw()
 
     def build_budget(self, loading: bool) -> '_BuildBudget':
         """What a view of this frame may spend making statics, which its views share.

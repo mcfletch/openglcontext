@@ -192,3 +192,29 @@ def test_a_frame_with_no_limit_waits_however_long_a_shape_takes():
     budget.built = [1, 1]
     assert budget.patience() is None and budget.patience(remake=True) is None
 
+
+
+@pytest.mark.parametrize('counts', [(1, 20), (20, 1)], ids=['small layer below', 'small layer above'])
+def test_a_frame_of_several_views_is_loading_until_none_of_them_left_a_shape(monkeypatch, counts):
+    """The shapes left unbuilt are counted over every view of the frame, and the loading phase ends once for the frame."""
+    from OpenGLContext.passes.renderpass import webgpu_pass
+
+    reason = api_unavailable('webgpu', software=True)
+    if reason:
+        pytest.skip(reason)
+    monkeypatch.setattr(webgpupass, 'LOADING_SECONDS', 0.0)
+    monkeypatch.setattr(webgpupass, 'LOADING_STRETCH', 0)
+    monkeypatch.setattr(webgpupass, 'STATIC_FREE_SECONDS', 0.0)
+
+    def layer(count):
+        return basenodes.Layer(children=[basenodes.Transform(translation=(0.02 * n, 0, -5), children=[basenodes.Shape(
+            appearance=basenodes.Appearance(material=basenodes.PhysicalMaterial()),
+            geometry=basenodes.Box(size=(0.1, 0.1 + 0.01 * (n + count), 0.1)))]) for n in range(count)])
+
+    stack = basenodes.LayerSet(layers=[layer(count) for count in counts], order=[1, 2], activeLayer=1)
+    with scene_context([stack], api='webgpu', software=True) as context:
+        drawn_image(context)
+        passing = webgpu_pass(context)
+        assert passing._loading
+        assert passing._unbuilt >= sum(counts) - 4
+        assert context.shapesPreparing() == passing._unbuilt
