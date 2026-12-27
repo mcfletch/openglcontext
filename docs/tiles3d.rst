@@ -645,7 +645,7 @@ Demos and tests
 
 The tests in ``tests/tiles3d/`` cover screen-space error, traversal,
 residency, the load manager, the runtime, the frustum, procedural terrain,
-DEMs, scattering and vegetation, geomorphing and skirts, and navigation
+DEMs, scattering and vegetation, skirts, and navigation
 (gravity settles the avatar on the surface, walking follows it, flying
 rises, and switching from flying to walking drops to the surface, including
 on streamed colliders). Offscreen render regressions are in

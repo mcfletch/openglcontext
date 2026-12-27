@@ -1,5 +1,5 @@
 """Targeted coverage for the tiles3d modules with only a line or two uncovered:
-fetch, loadmanager, scatter, geomorph, boundingvolume, runtime, tileset.
+fetch, loadmanager, scatter, boundingvolume, runtime, tileset.
 """
 import json
 import os
@@ -11,7 +11,6 @@ import pytest
 from OpenGLContext.loaders.tiles3d import fetch
 from OpenGLContext.loaders.tiles3d.loadmanager import LoadQueue
 from OpenGLContext.loaders.tiles3d.scatter import scatter_on_mesh
-from OpenGLContext.loaders.tiles3d.geomorph import morph_factor
 from OpenGLContext.loaders.tiles3d.boundingvolume import SphereBV
 from OpenGLContext.loaders.tiles3d.runtime import TilesetRuntime
 from OpenGLContext.loaders.tiles3d.tileset import build_runtime_tileset
@@ -48,14 +47,6 @@ def test_scatter_on_mesh_zero_density_is_empty():
     s = scatter_on_mesh(p, t, density=0.0, seed=1)   # count rounds to 0
     assert len(s) == 0
     assert s.positions.shape == (0, 3)
-
-
-# --- geomorph zero-band -------------------------------------------------------
-
-def test_morph_factor_zero_band_is_a_hard_step():
-    # band <= 0 collapses the ramp to a step at coarsen_sse.
-    assert morph_factor(sse=10.0, coarsen_sse=5.0, band=0.0) == 0.0   # above -> detail
-    assert morph_factor(sse=2.0, coarsen_sse=5.0, band=0.0) == 1.0    # below -> parent
 
 
 # --- boundingvolume SphereBV.bounding_sphere ----------------------------------

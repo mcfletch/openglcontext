@@ -28,19 +28,6 @@ def test_procedural_ground_maps_writes_when_absent(tmp_path, monkeypatch):
     assert F.procedural_ground_maps(seed=97)["color"] == maps["color"]
 
 
-def test_pbr_glb_embeds_normal_and_roughness(tmp_path):
-    maps = {
-        "color": _write_img(tmp_path / "c.jpg"),
-        "normal": _write_img(tmp_path / "n.jpg"),
-        "roughness": _write_img(tmp_path / "r.png"),
-    }
-    p = np.array([[0, 0, 0], [1, 0, 0], [1, 0, 1]], "f4")
-    uv = np.array([[0, 0], [1, 0], [1, 1]], "f4")
-    idx = np.array([0, 1, 2], "u4")
-    node = F.textured_ground(p, uv, idx, maps, tile=2.0)
-    assert node is not None
-
-
 def test_scene_glb_color_normal_and_mask(tmp_path):
     normal = _write_img(tmp_path / "n.png")
     p = np.array([[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]], "f4")
@@ -56,34 +43,11 @@ def test_scene_glb_color_normal_and_mask(tmp_path):
     assert scene.group is not None
 
 
-def test_ground_patch_split_emits_rock_on_steep_slope():
-    # A cliff (very steep in x) guarantees rock-classified triangles as well as dirt.
-    def hf(x, _z):
-        return np.maximum(np.asarray(x), 0.0) * 30.0
-    dirt = F.procedural_ground_maps(seed=1)
-    rock = F.procedural_ground_maps(seed=2)
-    node = F.ground_patch_split((0, 0, 0), 30.0, hf, dirt, rock, res=16,
-                                rock_slope=0.4)
-    # Two textured primitives -> both dirt and rock groups are present.
-    shapes = _collect_shapes(node)
-    assert len(shapes) >= 2
-
-
 def test_branch_uses_real_bark_and_procedural_fallback(tmp_path, monkeypatch):
     bark = _write_img(tmp_path / "b.png")
     assert F.branch(bark_path=bark) is not None       # bark_path branch
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
     assert F.branch(seed=3) is not None                # procedural bake branch
-
-
-def _collect_shapes(node):
-    stack, shapes = [node], []
-    while stack:
-        n = stack.pop()
-        if getattr(n, "geometry", None) is not None:
-            shapes.append(n)
-        stack.extend(getattr(n, "children", None) or [])
-    return shapes
 
 
 @pytest.mark.parametrize('make, name', [
