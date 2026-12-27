@@ -522,7 +522,7 @@ class TestInstancing:
         field = scenes.sphere_field()
         shapes = [placed.children[0] for placed in field[1:]]
         with scene_context(field, size=(32, 32), api='webgpu', ibl='off') as context:
-            drawn_image(context)
+            settled_image(context)
             meshes = {id(context._webgpuPass._meshes[shape.geometry]) for shape in shapes}
         assert len(meshes) == 1
 
@@ -530,9 +530,9 @@ class TestInstancing:
         field = scenes.sphere_field()
         shapes = [placed.children[0] for placed in field[1:]]
         with scene_context(field, size=(32, 32), api='webgpu', ibl='off') as context:
-            drawn_image(context)
+            settled_image(context)
             shapes[0].geometry.radius = 1.2
-            drawn_image(context)
+            settled_image(context)
             held = context._webgpuPass._meshes
             assert held[shapes[0].geometry] is not held[shapes[1].geometry]
             assert held[shapes[1].geometry] is held[shapes[2].geometry]
