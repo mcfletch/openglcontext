@@ -13,6 +13,8 @@ from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.passes import shadowmixin
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.passes.glshadows import Shadows
+from OpenGLContext.passes import glshadows
 
 CASCADES = 3
 
@@ -32,12 +34,12 @@ class _Frames:
 
     def __init__(self, interval, monkeypatch, environment=None):
         self.depth_draws = 0
-        real = shadowmixin.ShadowMapMixin._renderDepth
+        real = Shadows._renderDepth
 
         def counting(owner, *arguments, **named):
             self.depth_draws += 1
             return real(owner, *arguments, **named)
-        monkeypatch.setattr(shadowmixin.ShadowMapMixin, '_renderDepth', counting)
+        monkeypatch.setattr(glshadows.Shadows, '_renderDepth', counting)
         floor = _slab((0, -1, -120), (60, 0.1, 300))
         slabs = [_slab((0, 1, -z), (2, 0.2, 2)) for z in range(10, 190, 12)]
         self.sun = basenodes.DirectionalLight(direction=(1, -1, 0), intensity=1.0, shadows=True)

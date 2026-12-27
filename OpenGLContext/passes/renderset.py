@@ -210,7 +210,7 @@ class RecordSets:
             memos[inputs] = memos.pop( inputs )
             return held[1]
         drawing = gathered.drawing if among is None else gathered.drawing & among
-        shown = mode.zoneShown( gathered )
+        shown = mode.zonePlanner.shown( gathered, mode._zoneHidden )
         if shown is not None:
             drawing = drawing & shown
         extents = gathered.derive( 'extents', functools.partial( extents_of, gathered.points ) )

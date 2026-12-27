@@ -4,6 +4,8 @@ A selection is the pass's side of per-material programs and is made of plain obj
 shader that answers the variant for a set of parts, and a pass that holds the memos of what
 its draws have left set. The tests give it neither a context nor GL.
 """
+import types
+
 import numpy as np
 import pytest
 
@@ -65,7 +67,7 @@ class Owner:
         for name in PASS_MEMOS + SHARED_MEMOS:
             setattr(self, name, None)
         self.castProjectors = []
-        self._environmentZones = ()
+        self.zonePlanner = types.SimpleNamespace(environmentZones=())
 
 
 def _shape(**material):
@@ -115,7 +117,7 @@ class TestWhichVariantAShapeIsDrawnWith:
 
     def test_what_the_frame_adds_is_asked_with_it(self):
         owner, shader = Owner(), Shader()
-        owner._environmentZones = (object(),)
+        owner.zonePlanner.environmentZones = (object(),)
         VariantSelection.for_pass(owner, shader, picking=False).variant_of(_shape())
         assert shader.asked == [frozenset({'zone-probes', 'zone-loops'})]
 

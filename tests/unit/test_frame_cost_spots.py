@@ -6,13 +6,14 @@ casters and on nothing else, so a still frame reads the answer made before and d
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.shadowmixin import ShadowMapMixin, _ReachState
+from OpenGLContext.passes.shadowplan import ReachState, ShadowPlanner
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.light import SpotLight
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.memo import check_memo_inputs
 from OpenGLContext.testing.scenes import drawn_image
 from tests.unit.frame_costs import counting as _counting
+from OpenGLContext.passes import shadowplan
 
 
 def _lit(geometry, colour):
@@ -45,10 +46,10 @@ def _hall_context(scene_context, casters, spots):
 @pytest.mark.parametrize(('casters', 'spots'), [(6, 1), (24, 1), (24, 4)])
 def test_a_still_frame_works_out_the_casters_of_no_cone(scene_context, monkeypatch, casters, spots):
     hall, manager = _hall_context(scene_context, casters, spots)
-    entries = _counting(monkeypatch, ShadowMapMixin, '_casterEntries')
-    within = _counting(monkeypatch, ShadowMapMixin, '_castersWithin')
-    states = _counting(monkeypatch, _ReachState, '__init__')
-    fits = _counting(monkeypatch, ShadowMapMixin, '_spotViewProjection')
+    entries = _counting(monkeypatch, ShadowPlanner, '_casterEntries')
+    within = _counting(monkeypatch, ShadowPlanner, 'castersWithin')
+    states = _counting(monkeypatch, ReachState, '__init__')
+    fits = _counting(monkeypatch, ShadowPlanner, '_spotViewProjection')
     with manager as context:
         for _ in range(4):
             context.OnDraw(force=1)
@@ -65,7 +66,7 @@ def test_a_still_frame_works_out_the_casters_of_no_cone(scene_context, monkeypat
 
 def test_a_caster_that_moves_has_its_cones_worked_out_once_a_light_and_not_once_a_caster(scene_context, monkeypatch):
     hall, manager = _hall_context(scene_context, 24, 3)
-    within = _counting(monkeypatch, ShadowMapMixin, '_castersWithin')
+    within = _counting(monkeypatch, ShadowPlanner, 'castersWithin')
     with manager as context:
         for _ in range(4):
             context.OnDraw(force=1)
@@ -83,8 +84,8 @@ def test_the_picture_follows_every_input_a_cone_is_worked_out_from(scene_context
 
         def fresh():
             with monkeypatch.context() as patched:
-                patched.setattr(ShadowMapMixin, '_reach_held', property(lambda self: None, lambda self, value: None))
-                patched.setattr(ShadowMapMixin, '_depthMapFresh', lambda self, *args, **named: False)
+                patched.setattr(shadowplan.ShadowPlanner, '_reach_held', property(lambda self: None, lambda self, value: None))
+                patched.setattr(shadowplan.ShadowPlanner, 'depthMapFresh', lambda self, *args, **named: False)
                 return _drawn(context)
         check_memo_inputs(lambda: _drawn(context), [
             ('a caster', lambda: setattr(hall.balls[3], 'translation', (-1.5, 2.0, -1))),

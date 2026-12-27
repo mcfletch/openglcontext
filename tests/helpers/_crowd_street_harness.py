@@ -206,10 +206,12 @@ def _device_name(api: str, context: Any) -> str:
 
 
 #: The steps inside the GL shadow stage, which ``detail=1`` also reports.  They overlap: each includes the ones under it.
-SHADOW_DETAIL = tuple('OpenGLContext.passes.shadowmixin:ShadowMapMixin.' + name for name in (
-    'renderShadowMaps', '_renderDirectional', '_renderPoint', '_renderCubeFaces', '_castersInReach', '_cullOccluders', '_renderDepth',
-    '_depthGrouping', '_renderDepthGroups', '_placeDepthGroup', '_castersWithin', '_casterBoxes', '_visibleCasters', '_refreshCasterData',
-    '_cascadeCasters'))
+SHADOW_DETAIL = tuple('OpenGLContext.passes.' + name for name in (
+    'glshadows:Shadows.render', 'glshadows:Shadows._renderDirectional', 'glshadows:Shadows._renderPoint',
+    'glshadows:Shadows._renderCubeFaces', 'shadowplan:ShadowPlanner.castersInReach', 'shadowplan:ShadowPlanner.cullOccluders',
+    'glshadows:Shadows._renderDepth', 'glshadows:Shadows._depthGrouping', 'glshadows:Shadows._renderDepthGroups',
+    'glshadows:Shadows._placeDepthGroup', 'shadowplan:ShadowPlanner.castersWithin', 'shadowplan:ShadowPlanner.casterBoxes',
+    'shadowplan:ShadowPlanner.visibleCasters', 'shadowplan:ShadowPlanner.refresh', 'shadowplan:ShadowPlanner.cascadeCasters'))
 
 
 def _stage_timers(api: str, detail: bool = False) -> dict[str, list[float]]:

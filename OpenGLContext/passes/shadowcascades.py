@@ -2,8 +2,8 @@
 
 A cascade is another depth pass over the casters, so the count is a cost the frame rate pays for: one cascade, then a second
 once the frame rate has been above :data:`FPS_UP` for :data:`UP_FRAMES` frames, and one fewer as soon as it falls to
-:data:`FPS_DOWN`, with no climbing again for :data:`COOLDOWN` frames.  The GL pass's controller
-(``shadowpool._CascadeControllerMixin``) takes its thresholds from here, and the WebGPU pass counts with a :class:`CascadeCount`.
+:data:`FPS_DOWN`, with no climbing again for :data:`COOLDOWN` frames.  The GL pass's planner
+(:class:`~OpenGLContext.passes.shadowplan.ShadowPlanner`) and the WebGPU pass each count with a :class:`CascadeCount`.
 A count a definition pins (``shadowCascades``, ``OPENGLCONTEXT_SHADOW_CASCADES``) bypasses all of it.  Nothing here touches a graphics API.
 """
 from __future__ import annotations

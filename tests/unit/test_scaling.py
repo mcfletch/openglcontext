@@ -50,8 +50,8 @@ def test_one_room_moving_classifies_the_objects_near_it_however_long_the_street(
     def prepare(objects):
         zoned, records = _street(objects)
         classified = []
-        real = zoned._classify  # noqa: SLF001 counts calls to the private step whose work is being measured
-        zoned._classify = lambda items: classified.append(len(items)) or real(items)  # noqa: SLF001 counts calls to the private step whose work is being measured
+        real = zoned.zonePlanner._classify  # noqa: SLF001 counts calls to the private step whose work is being measured
+        zoned.zonePlanner._classify = lambda items: classified.append(len(items)) or real(items)  # noqa: SLF001 counts calls to the private step whose work is being measured
         steps = iter(range(1, 1000))
 
         def creep():

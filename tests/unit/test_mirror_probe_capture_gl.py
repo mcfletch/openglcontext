@@ -120,7 +120,7 @@ def test_setting_sun_light_after_the_sky_is_drawn_takes_the_sun_out_of_the_next_
 
 def _served(context, flat, **named):
     """A depth request for the origin, the frames it took and its answer."""
-    request = flat.requestMirrorProbe((0.0, 0.0, 0.0), 16, depth=True, **named)
+    request = flat.zoneStage.requestMirrorProbe((0.0, 0.0, 0.0), 16, depth=True, **named)
     frames = 0
     while not request.settled and frames < 12:
         context.OnDraw(force=1)
@@ -147,7 +147,7 @@ def test_a_capture_drawn_over_several_frames_sums_the_time_it_took(render_scene,
     base_env(monkeypatch, OPENGLCONTEXT_SHADOWS='0', OPENGLCONTEXT_SHADER_FEATURES='planar-reflection')
     context = render_scene(_scene(), frames=2, size=(64, 64)).context
     flat = renderpass.current_pass()
-    request = flat.requestMirrorProbe((0.0, 0.0, 0.0), 16, depth=True, faces_per_serve=3)
+    request = flat.zoneStage.requestMirrorProbe((0.0, 0.0, 0.0), 16, depth=True, faces_per_serve=3)
     context.OnDraw(force=1)
     after_one = request.seconds
     assert not request.settled and after_one > 0.0
@@ -161,14 +161,14 @@ def test_a_capture_drawn_in_slices_through_the_shared_draw_is_the_one_drawn_whol
     context = render_scene(_scene(), frames=2, size=(64, 64)).context
     flat = renderpass.current_pass()
     asked = []
-    drawn = flat.drawCubeBatch
+    drawn = flat.zoneStage.drawCubeBatch
 
     def spy(centres, size, frames, lighting, depths=None, faces=range(6)):
         found = drawn(centres, size, frames, lighting, depths, faces)
         asked.append((list(faces), found is not None))
         return found
 
-    monkeypatch.setattr(flat, 'drawCubeBatch', spy)
+    monkeypatch.setattr(flat.zoneStage, 'drawCubeBatch', spy)
     whole, _ = _served(context, flat)
     sliced, sliced_frames = _served(context, flat, faces_per_serve=4)
     if not all(answered for _faces, answered in asked):

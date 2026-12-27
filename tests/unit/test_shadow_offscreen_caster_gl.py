@@ -32,6 +32,7 @@ os.environ['OPENGLCONTEXT_NO_VSYNC'] = '1'
 try:
     import glfw
     from OpenGLContext.passes.shadowmixin import ShadowMapMixin
+    from OpenGLContext.passes.shadowplan import ShadowPlanner
 
     SEEN = {'visible': set(), 'pool': set()}
 
@@ -43,11 +44,11 @@ try:
     ShadowMapMixin.renderShadowMaps = _rsm_wrap
 
     # The pool _cullOccluders receives = every candidate caster (pre light-cull).
-    _cull = ShadowMapMixin._cullOccluders
+    _cull = ShadowPlanner.cullOccluders
     def _cull_wrap(self, toRender, light_view, light_proj):
         SEEN['pool'].update(id(r[4][-1]) for r in toRender)
         return _cull(self, toRender, light_view, light_proj)
-    ShadowMapMixin._cullOccluders = _cull_wrap
+    ShadowPlanner.cullOccluders = _cull_wrap
 
     from OpenGLContext.context import Context as Base
     from OpenGLContext.scenegraph import basenodes

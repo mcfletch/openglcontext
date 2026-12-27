@@ -2,7 +2,6 @@
 
 from OpenGLContext.passes import shadowcascades
 from OpenGLContext.passes.shadowcascades import CascadeCount
-from OpenGLContext.passes.shadowpool import _CascadeControllerMixin
 
 
 def test_a_frame_of_unknown_rate_has_one_cascade():
@@ -40,9 +39,3 @@ def test_a_frame_rate_between_the_two_holds_the_count_and_restarts_the_climb():
         count.next(500.0, 2)
     count.next((shadowcascades.FPS_UP + shadowcascades.FPS_DOWN) / 2.0, 2)
     assert count.next(500.0, 2) == 1, 'the streak began again'
-
-
-def test_the_gl_controller_reads_the_same_thresholds():
-    assert (_CascadeControllerMixin._CASCADE_FPS_UP, _CascadeControllerMixin._CASCADE_FPS_DOWN,
-            _CascadeControllerMixin._CASCADE_UP_FRAMES, _CascadeControllerMixin._CASCADE_COOLDOWN) == (
-        shadowcascades.FPS_UP, shadowcascades.FPS_DOWN, shadowcascades.UP_FRAMES, shadowcascades.COOLDOWN)

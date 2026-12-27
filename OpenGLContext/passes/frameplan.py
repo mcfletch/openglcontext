@@ -18,12 +18,8 @@ from typing import Any, NamedTuple, Optional
 
 from OpenGLContext import renderoptions
 
-__all__ = ('STUDIO_FILL', 'FrameOptions', 'FrameConditions', 'FramePlan', 'FramePlanner',
+__all__ = ('FrameOptions', 'FrameConditions', 'FramePlan', 'FramePlanner',
            'DIRECT', 'read_options', 'make_plan', 'plan_of')
-
-#: The default of ``ContextDefinition.iblStudioFill``: the factor on what the
-#: studio probe supplies while the scene carries lights of its own.
-STUDIO_FILL = 0.15
 
 
 class FrameOptions(NamedTuple):
@@ -37,7 +33,7 @@ class FrameOptions(NamedTuple):
     ssr_max_roughness: float = 0.0
     occlusion_radius: float = 0.0
     ibl_intensity: float = 1.0
-    studio_fill: float = STUDIO_FILL
+    studio_fill: float = renderoptions.OPTIONS['iblStudioFill'].default
     debug_view: str = 'off'
     debug_selection: bool = False
     pick_async: bool = True

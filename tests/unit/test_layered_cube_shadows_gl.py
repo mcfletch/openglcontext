@@ -28,17 +28,17 @@ try:
     import numpy as np
     from OpenGL import GL as gl
     from OpenGLContext.passes import shadowmap
-    from OpenGLContext.passes.shadowmixin import ShadowMapMixin
+    from OpenGLContext.passes.glshadows import Shadows
 
     seen = {'layered': 0, 'faces': None}
-    _depth = ShadowMapMixin._renderDepth
+    _depth = Shadows._renderDepth
     def counted(self, toRender, light_view, light_proj, grouping=None, layers=None):
         if layers is not None and grouping and grouping[0]:
             seen['layered'] += 1   # a draw of instanced groups into all six faces
         return _depth(self, toRender, light_view, light_proj, grouping, layers)
-    ShadowMapMixin._renderDepth = counted
+    Shadows._renderDepth = counted
 
-    _faces = ShadowMapMixin._renderCubeFaces
+    _faces = Shadows._renderCubeFaces
     def read(self, smap, *args, **named):
         done = _faces(self, smap, *args, **named)
         if isinstance(smap, shadowmap.ShadowMapCubeArray):
@@ -50,7 +50,7 @@ try:
                               for face in range(6)])
         seen['faces'] = np.asarray(depth, dtype='f').copy()
         return done
-    ShadowMapMixin._renderCubeFaces = read
+    Shadows._renderCubeFaces = read
 
     from OpenGLContext import testingcontext
     from OpenGLContext.scenegraph import basenodes

@@ -2321,7 +2321,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         Draws that the zones reach alike are neighbours of one run.
         """
         apart = None
-        if self._zones:
+        if self.zonePlanner.zones:
             apart = [self.zoneKey(record[4], record[2], record[3]) if row is not None and row.piece is not None and row.piece.slot is not None
                      else None for row, (_obj_index, record) in zip(planned, singles, strict=True)]
         # Which neighbours run together is a function of their keys, which a frame that plans what it planned before has again.
@@ -2712,7 +2712,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         geometry = group.geometry
         return (held[1], None if selection is None else selection.variant_of_group(group),
                 geometry._front_face(group.members[0][1], bool(getattr(self, 'mirroredDraw', False))),
-                self.groupZoneKey(group.members, group.key) if self._zones or self.lightScopes else None)
+                self.groupZoneKey(group.members, group.key) if self.zonePlanner.zones or self.lightScopes else None)
 
     def instanceRuns(self, groups: list, selection: Any, shader: Any, id_map: Optional[dict]) -> list[list]:
         """``groups`` in order, cut into the runs that are each drawn with one call; a group that has no neighbour to share state with is a run of itself"""

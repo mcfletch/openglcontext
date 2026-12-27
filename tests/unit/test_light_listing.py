@@ -5,6 +5,8 @@ part of a view's listing that no camera changes, rewrites the row of a light
 whose values changed, and uploads the rows it rewrote. Each test edits one thing
 those answers are made from.
 """
+import types
+
 import numpy as np
 import pytest
 
@@ -26,8 +28,8 @@ class Pass(ClusteredLightsMixin):
         self.every = paths
         self.limit = 1024
         self.headlight = False
-        self._shadow_bindings = []
-        self._controlledLights = {}
+        self.shadowBindings = []
+        self.zonePlanner = types.SimpleNamespace(controlledLights={})
         self.table = LightTable(lightclusterpass.read_light)
 
     def listing(self, camera=None):
@@ -58,8 +60,8 @@ def test_the_listing_follows_everything_it_is_made_from(check_memo_inputs):
     def fresh():
         other = Pass(host.every)
         other.limit, other.headlight = host.limit, host.headlight
-        other._shadow_bindings = host._shadow_bindings
-        other._controlledLights = host._controlledLights
+        other.shadowBindings = host.shadowBindings
+        other.zonePlanner = host.zonePlanner
         return described(other.listing())
 
     check_memo_inputs(lambda: described(host.listing()), {
@@ -69,8 +71,8 @@ def test_the_listing_follows_everything_it_is_made_from(check_memo_inputs):
         'a light moved by its transform': setting(paths[7][0], 'translation', (0.0, 5.0, 0.0)),
         'a light switched off': setting(paths[1][-1], 'on', False),
         'a light added': lambda: host.every.extend(lamps(1)),
-        'a shadow map': setting(host, '_shadow_bindings', [{'path': paths[3]}]),
-        'a zone naming a light': setting(host, '_controlledLights', {first: ['zone']}),
+        'a shadow map': setting(host, 'shadowBindings', [{'path': paths[3]}]),
+        'a zone naming a light': setting(host.zonePlanner, 'controlledLights', {first: ['zone']}),
         'a light scoped to its group': setting(paths[4][-1], 'global', False),
         'the headlight': setting(host, 'headlight', True),
         'the limit': setting(host, 'limit', 10),

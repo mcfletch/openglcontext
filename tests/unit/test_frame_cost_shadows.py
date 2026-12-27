@@ -8,12 +8,14 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import shadowmath
-from OpenGLContext.passes.shadowmixin import ShadowMapMixin
+from OpenGLContext.passes.glshadows import Shadows
+from OpenGLContext.passes.shadowplan import ShadowPlanner
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.memo import check_memo_inputs
 from OpenGLContext.testing.scenes import drawn_image
 from tests.unit.frame_costs import counting as _counting
+from OpenGLContext.passes import shadowplan
 
 
 def _lit(geometry, colour):
@@ -49,7 +51,7 @@ def room_context(scene_context):
 
 def test_a_still_frame_draws_no_cascade_and_fits_none(room_context, monkeypatch):
     _room, context = room_context
-    drawn = _counting(monkeypatch, ShadowMapMixin, '_renderDepth')
+    drawn = _counting(monkeypatch, Shadows, '_renderDepth')
     fitted = _counting(monkeypatch, shadowmath, 'directional_cascade')
     _frame(context)
     assert not drawn and not fitted
@@ -57,7 +59,7 @@ def test_a_still_frame_draws_no_cascade_and_fits_none(room_context, monkeypatch)
 
 def test_a_moved_camera_or_caster_or_light_draws_the_cascades(room_context, monkeypatch):
     room, context = room_context
-    drawn = _counting(monkeypatch, ShadowMapMixin, '_renderDepth')
+    drawn = _counting(monkeypatch, Shadows, '_renderDepth')
     for edit in (lambda: setattr(context.getViewPlatform(), 'position', (1, 6, 12)),
                  lambda: setattr(room.balls[2], 'translation', (0, 2, -2)),
                  lambda: setattr(room.light, 'direction', (-1, -2, -1))):
@@ -75,7 +77,7 @@ def test_the_picture_follows_every_input_the_cascades_are_drawn_from(room_contex
 
     def fresh():
         with monkeypatch.context() as patched:
-            patched.setattr(ShadowMapMixin, '_directional_memo', property(lambda self: {}))
+            patched.setattr(shadowplan.ShadowPlanner, '_directional_memo', property(lambda self: {}))
             return _frame(context)
     check_memo_inputs(lambda: _frame(context), [
         ('the camera', lambda: setattr(context.getViewPlatform(), 'position', (3, 6, 12))),
@@ -88,10 +90,10 @@ def test_the_picture_follows_every_input_the_cascades_are_drawn_from(room_contex
 
 @pytest.mark.parametrize('count', [8, 32])
 def test_a_moving_camera_over_still_casters_reads_their_boxes_made_before(scene_context, monkeypatch, count):
-    from OpenGLContext.passes import shadowmixin
+    from OpenGLContext.passes import shadowplan
     room = _Room(count)
-    boxes = _counting(monkeypatch, shadowmixin, '_local_box')
-    entries = _counting(monkeypatch, ShadowMapMixin, '_casterEntries')
+    boxes = _counting(monkeypatch, shadowplan, '_local_box')
+    entries = _counting(monkeypatch, ShadowPlanner, '_casterEntries')
     with scene_context(room.nodes, size=(64, 64), ibl='off', shadows=True, shadowCascades=2) as context:
         platform = context.getViewPlatform()
         x = 0.0
@@ -127,9 +129,9 @@ def test_a_group_of_casters_is_stacked_once_while_it_stands_still(room_context, 
 
 
 def test_the_casters_of_a_moved_view_are_read_from_the_walk(room_context, monkeypatch):
-    from OpenGLContext.passes import shadowmixin
+    from OpenGLContext.passes import shadowplan
     room, context = room_context
-    asked = _counting(monkeypatch, shadowmixin, 'casts_shadow')
+    asked = _counting(monkeypatch, shadowplan, 'casts_shadow')
     platform = context.getViewPlatform()
     for step in range(3):
         platform.position = (0.2 * step, 0, 10)
@@ -147,7 +149,7 @@ def test_a_caster_posed_by_the_palette_draws_the_cascades_again_when_its_pose_ch
     bar = scenes.skinned_bar([np.eye(4), scenes.bend(0.3)])
     bar.castShadow = True
     room.nodes.append(basenodes.Transform(translation=(0, 0, -4), scale=(0.5, 0.5, 0.5), children=[bar]))
-    drawn = _counting(monkeypatch, ShadowMapMixin, '_renderDepth')
+    drawn = _counting(monkeypatch, Shadows, '_renderDepth')
     with scene_context(room.nodes, size=(64, 64), ibl='off', shadows=True, shadowCascades=2) as context:
         for _ in range(3):
             context.OnDraw(force=1)

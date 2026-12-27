@@ -20,7 +20,7 @@ from OpenGLContext.passes import bloom, flatcore, ibl
 from OpenGLContext.passes.flatcore import FlatPass
 from OpenGLContext.passes.flateffects import _FlatEffectsMixin as FlatEffectsMixin
 from OpenGLContext.passes.pbrpass import PBRPass
-from OpenGLContext.passes.shadowpool import _CascadeControllerMixin
+from OpenGLContext.passes.shadowplan import ShadowPlanner
 from OpenGLContext.scenegraph import tessellationlod
 
 
@@ -206,13 +206,10 @@ class TestPassesHonourTheFields:
 
     def test_the_shadow_cascade_count_can_be_pinned_from_the_definition(self):
 
-        class Program:
-            MAX_CASCADES = 4
+        class Pass:
+            context = FakeContext(ContextDefinition(shadowCascades=2))
 
-        render = _CascadeControllerMixin.__new__(_CascadeControllerMixin)
-        render.context = FakeContext(ContextDefinition(shadowCascades=2))
-        render.shader_program = Program()
-        assert render._effectiveCascades() == 2  # noqa: SLF001 the cascade count the pass settles on has no public reader
+        assert ShadowPlanner(Pass()).effectiveCascades(4) == 2
 
 
 class TestEnvironmentIsReadOnceAndOnlyOnce:

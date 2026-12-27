@@ -371,8 +371,9 @@ class ClusteredLightsMixin:
         """
         host = cast(Any, self)
         eligible = lightset.shading
-        mapped = [binding.get('path') for binding in getattr(host, '_shadow_bindings', None) or ()]
-        controlled = getattr(self, '_controlledLights', None) or _NOTHING_CONTROLLED
+        mapped = [binding.get('path') for binding in getattr(host, 'shadowBindings', ())]
+        planner = getattr(self, 'zonePlanner', None)
+        controlled = planner.controlledLights if planner is not None and planner.controlledLights else _NOTHING_CONTROLLED
         settings = (limit, headlight, controlled)
         held = self._listing
         if (held is not None and held.holds_settings(settings) and held.holds_view(camera)

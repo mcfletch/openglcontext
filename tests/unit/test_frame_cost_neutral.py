@@ -22,6 +22,7 @@ from OpenGLContext.scenegraph import basenodes, boundingvolume
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.memo import check_memo_inputs
 from tests.unit.frame_costs import counting as _counting
+from OpenGLContext.passes.shadowplan import ShadowPlanner
 
 
 class Marker(nodetypes.Rendering, nodetypes.Children, node.Node):
@@ -143,19 +144,19 @@ def test_a_neutral_node_that_says_it_casts_no_shadow_is_left_out_of_the_casters(
     passing = _pass(_scene(4, [marker, Grid()]))
     walk = passing._walkPaths()  # noqa: SLF001 the walk is what is culled
     records = passing.renderSet(np.eye(4), walk)
-    nodes = [record[5] for record in ShadowMapMixin._castingRecords(records)]  # noqa: SLF001 the casters are the work
+    nodes = [record[5] for record in ShadowPlanner.castingRecords(records)]  # noqa: SLF001 the casters are the work
     assert marker in nodes and not any(isinstance(each, Grid) for each in nodes)
     marker.castShadow = False
-    assert marker not in [record[5] for record in ShadowMapMixin._castingRecords(records)]  # noqa: SLF001 as above
+    assert marker not in [record[5] for record in ShadowPlanner.castingRecords(records)]  # noqa: SLF001 as above
 
 
 def test_the_casters_of_a_held_walk_ask_the_shapes_nothing_again(monkeypatch):
     passing = _pass(_scene(12, [Grid(), Marker()]))
     walk = passing._walkPaths()  # noqa: SLF001 the walk is what is culled
     records = passing.renderSet(np.eye(4), walk)
-    ShadowMapMixin._castingRecords(records)  # noqa: SLF001 as above
+    ShadowPlanner.castingRecords(records)  # noqa: SLF001 as above
     asked = _counting(monkeypatch, shapestate, 'state_of')
-    ShadowMapMixin._castingRecords(records)  # noqa: SLF001 as above
+    ShadowPlanner.castingRecords(records)  # noqa: SLF001 as above
     assert not asked
 
 

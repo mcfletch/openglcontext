@@ -154,11 +154,9 @@ class ProbeGridMixin(PassResources):
     scene: Any
     paths: Any
     shader_program: Any
-    _frameCamera: Any
-    requestMirrorProbe: Any
+    zoneStage: Any
     captureBatch: int
     captureNear: Optional[float]
-    _askForFrame: Any
     frameAnswer: Any
     _probeGridTextures: Optional[ProbeGridTextures] = None
     #: Whether the frame has a grid the program is told about: the lit program parts a frame needs.
@@ -227,7 +225,7 @@ class ProbeGridMixin(PassResources):
         cost, self._probeServeCost = self._probeServeCost, None
         if cost is not None:
             grids.note_cost(cost)
-        camera = self._frameCamera(frames)
+        camera = self.zoneStage.frameCamera(frames)
         # A settled capture waits for the grid, and the frame rate it waits at is no one's to keep.
         settling = bool(getattr(getattr(self, 'context', None), 'settlingCapture', False))
         cutoff = self.probeGlowCutoff()
@@ -235,10 +233,10 @@ class ProbeGridMixin(PassResources):
             found, camera, self.lightPositions() if camera is not None else (),
             None if camera is None else self.probeWorld(), settling=settling,
             buried=lambda positions, reach: probegridbake.buried_in(self.scene, positions, reach),
-            request=lambda point, faces: self.requestMirrorProbe(
+            request=lambda point, faces: self.zoneStage.requestMirrorProbe(
                 point, probegridbake.SIZE, depth=True, faces_per_serve=faces, glow_cutoff=cutoff))
         if wants:
-            self._askForFrame()
+            self.zoneStage.askForFrame()
 
     def probeWorld(self) -> tuple[Any, ...]:
         """What the probes light, as a value that differs when it may have changed (:meth:`ProbeGridState.world

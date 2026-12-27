@@ -48,6 +48,7 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.testing.glcontext import gl_available
 from OpenGLContext.testing.plugin import NO_CONTEXT_STATUS
+from OpenGLContext.passes.shadowplan import ShadowPlanner
 
 try:
     import glfw
@@ -99,13 +100,13 @@ def main():
 
     NodePath.__getitem__ = counted_walk
 
-    _derive = shadowmixin.ShadowMapMixin._casterGeometryBatch.__func__  # noqa: SLF001 counts caster derivations; the shadow pass keeps no count of them
+    _derive = ShadowPlanner._casterGeometryBatch  # noqa: SLF001 counts caster derivations; the shadow pass keeps no count of them
 
-    def counted_derive(cls, records):
+    def counted_derive(records):
         counts['derivations'] += len(records)
-        return _derive(cls, records)
+        return _derive(records)
 
-    shadowmixin.ShadowMapMixin._casterGeometryBatch = classmethod(counted_derive)  # noqa: SLF001 counts caster derivations; the shadow pass keeps no count of them
+    ShadowPlanner._casterGeometryBatch = staticmethod(counted_derive)  # noqa: SLF001 counts caster derivations; the shadow pass keeps no count of them
 
     _seen = levelchoice.LevelColumns.levels_seen
 

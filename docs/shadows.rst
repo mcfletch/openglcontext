@@ -396,8 +396,8 @@ texel that the shadow's edge is already quantized to.
 
 .. rst-class:: technical
 
-The polygon offset and the normal offset are in ``passes/shadowmixin.py``
-(``SHADOW_POLYGON_OFFSET_FACTOR/UNITS``, ``SHADOW_NORMAL_OFFSET``). The depth
+The polygon offset is in ``passes/shadowmath.py`` (``SHADOW_POLYGON_OFFSET_FACTOR/UNITS``) and the
+normal offset in ``passes/glshadows.py`` (``SHADOW_NORMAL_OFFSET``). The depth
 bias is ``shadowmath.SHADOW_DEPTH_BIAS``, which is also the default of every
 light's ``shadowBias`` field. ``shadowmath.depth_bias_terms`` converts each
 light's value against that light's projection, once per map (once per cascade
@@ -548,10 +548,11 @@ that the nine taps are issued together; the wider kernel of a soft shadow loops 
 draw the same pixels. Where the driver has cube-map arrays the slots are read in a loop, so that the lit program holds the lookup of a spot, a directional and a point light once and not
 once for each of the slots (``SHADOW_SLOT_LOOP``); a driver without them writes each slot out, since its cube samplers need a literal index. Cascade
 fitting (splitting the view frustum and fitting a light-space box to each
-slice) is GL-free math in ``passes/shadowmath.py``. The per-frame work and the
-adaptive cascade controller are in ``passes/shadowmixin.py``. The VRML97 core
-pass and the PBR pass both inherit this through ``ShadowMapMixin``, so their
-shadows are identical. The design notes, including techniques not yet
+slice) is GL-free math in ``passes/shadowmath.py``. What a frame draws into the maps (the casting lights and
+their slots, the casters of each map, which maps are drawn again and the cascade count) is planned in
+``passes/shadowplan.py``, which makes no GL call, and ``passes/glshadows.py`` draws it into the textures of
+``passes/shadowpool.py``. The VRML97 core pass and the PBR pass both hold these as ``shadows`` through
+``passes/shadowmixin.py``, so their shadows are identical. The design notes, including techniques not yet
 implemented such as variance shadow maps, are in the `shadow-mapping plan
 <https://github.com/mcfletch/openglcontext/blob/main/plans/SHADOW-MAPPING.md>`__.
 

@@ -141,7 +141,7 @@ def test_a_capture_after_the_sky_was_captured_draws_every_face_of_a_room():
     with scene_context(children, size=(32, 32), environment=DARK) as context:
         context.OnDraw(force=1)
         flat = renderpass.current_pass()
-        assert flat.captureSky(16) is not None
+        assert flat.zoneStage.captureSky(16) is not None
         placed = lightmapcapture.scene_shapes(context.getSceneGraph())
         scene = lightmapgpu.CaptureScene.gather([(shape, matrix, shape.geometry) for shape, matrix in placed])
         with lightmapgpu.GpuCubeCapture(scene) as gpu:

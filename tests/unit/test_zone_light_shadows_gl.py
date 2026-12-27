@@ -12,18 +12,20 @@ from OpenGLContext.scenegraph.basenodes import (
     Box, DirectionalLight, Shape, Transform, Zone, ZoneLights,
 )
 from tests.unit.glrender import base_env
+from OpenGLContext.passes.glshadows import Shadows
+from OpenGLContext.passes import glshadows
 
 
 @pytest.fixture
 def lit(monkeypatch):
     base_env(monkeypatch, OPENGLCONTEXT_SHADOWS='1', OPENGLCONTEXT_SHADOW_CASCADES='1')
     drawn = []
-    real = shadowmixin.ShadowMapMixin._renderLight  # noqa: SLF001 wrapped to record each light the pass draws a shadow for
+    real = Shadows._renderLight  # noqa: SLF001 wrapped to record each light the pass draws a shadow for
 
     def recording(self, path, light_node, *args, **named):
         drawn.append(light_node)
         return real(self, path, light_node, *args, **named)
-    monkeypatch.setattr(shadowmixin.ShadowMapMixin, '_renderLight', recording)
+    monkeypatch.setattr(glshadows.Shadows, '_renderLight', recording)
     return drawn
 
 
