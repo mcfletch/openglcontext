@@ -21,13 +21,31 @@ uniform sampler2D history;      // the resolve before this one, at the window's 
 uniform sampler2D gMotion;      // the G-buffer's motion and surface class, at the scene's size
 uniform sampler2D gSurface;
 
-// This frame's jitter, in scene pixels.
-vec2 jitterPixels() {
-    return jitter.xy * 0.5 / texel.zw;
-}
+#include "_screen_constants_inc.glsl"
 
 vec3 compress(vec3 c) {
     return c / (1.0 + dot(c, vec3(0.25, 0.5, 0.25)));
+}
+
+// A colour that is not finite (a glint from a surface lit far past the range of a half float) is black: a NaN
+// or an infinity in the scene would enter the history and the filters that read it, and stay there.
+vec3 finiteColour(vec3 c) {
+    return mix(clamp(c, 0.0, FINITE_LIMIT), vec3(0.0), bvec3(ivec3(isnan(c)) | ivec3(isinf(c))));
+}
+
+vec4 historySample(vec2 at) {
+    vec4 stored = texture(history, at);
+    return vec4(finiteColour(stored.rgb), isnan(stored.a) || isinf(stored.a) ? 0.0 : stored.a);
+}
+
+// The scene pixel `pixel`, compressed.
+vec3 sceneCompressed(ivec2 pixel) {
+    return compress(finiteColour(texelFetch(scene, pixel, 0).rgb));
+}
+
+// This frame's jitter, in scene pixels.
+vec2 jitterPixels() {
+    return jitter.xy * 0.5 / texel.zw;
 }
 
 vec3 expand(vec3 c) {
@@ -62,11 +80,11 @@ vec4 historyAt(vec2 uvp) {
     float c = w12.x * w12.y;
     float d = w3.x * w12.y;
     float e = w12.x * w3.y;
-    vec4 sum = texture(history, vec2(t12.x, t0.y)) * a
-             + texture(history, vec2(t0.x, t12.y)) * b
-             + texture(history, t12) * c
-             + texture(history, vec2(t3.x, t12.y)) * d
-             + texture(history, vec2(t12.x, t3.y)) * e;
+    vec4 sum = historySample(vec2(t12.x, t0.y)) * a
+             + historySample(vec2(t0.x, t12.y)) * b
+             + historySample(t12) * c
+             + historySample(vec2(t3.x, t12.y)) * d
+             + historySample(vec2(t12.x, t3.y)) * e;
     return max(sum / (a + b + c + d + e), 0.0);
 }
 
@@ -84,7 +102,7 @@ vec3 gather(ivec2 base, vec2 at, ivec2 last, out float total) {
         for (int x = 0; x < 4; ++x) {
             ivec2 pixel = base + ivec2(x - 1, y - 1);
             vec2 d = vec2(pixel) + 0.5 - jitterPixels() - at;
-            colours[y * 4 + x] = compress(texelFetch(scene, clamp(pixel, ivec2(0), last), 0).rgb);
+            colours[y * 4 + x] = sceneCompressed(clamp(pixel, ivec2(0), last));
             distances[y * 4 + x] = dot(d, d);
             nearestDistance = min(nearestDistance, distances[y * 4 + x]);
         }
@@ -111,7 +129,7 @@ void main() {
     float weights = 1.0;
     bool upscaling = texel.z != texel.x || texel.w != texel.y;
     vec3 now = toYCoCg(upscaling ? gather(ivec2(floor(at + jitterPixels())), at, last, weights)
-                                 : compress(texelFetch(scene, centre, 0).rgb));
+                                 : sceneCompressed(centre));
     if (jitter.z < 0.5) {
         frag = vec4(expand(fromYCoCg(now)), upscaling ? min(weights, clip.z) : 1.0);
         return;
@@ -126,7 +144,7 @@ void main() {
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             ivec2 pixelAt = clamp(centre + ivec2(x, y), ivec2(0), last);
-            vec3 c = toYCoCg(compress(texelFetch(scene, pixelAt, 0).rgb));
+            vec3 c = toYCoCg(sceneCompressed(pixelAt));
             m1 += c;
             m2 += c * c;
             float z = texelFetch(sceneDepth, pixelAt, 0).r;

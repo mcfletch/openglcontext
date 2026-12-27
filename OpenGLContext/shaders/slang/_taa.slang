@@ -13,6 +13,8 @@
 #ifndef OGLC_TAA
 #define OGLC_TAA
 
+#include "_screen_constants.slang"
+
 struct Taa {
     // the unjittered current NDC to the previous frame's NDC, for this camera
     float4x4 reproject;
@@ -61,7 +63,7 @@ float3 from_ycocg(float3 c) {
 // A colour that is not finite (a glint from a surface lit far past the range of a half float) is black: a NaN or an infinity
 // in the scene would enter the history and the filters that read it, and stay there.
 float3 finite_colour(float3 c) {
-    return select(isfinite(c), clamp(c, 0.0, 65000.0), float3(0.0));
+    return select(isfinite(c), clamp(c, 0.0, FINITE_LIMIT), float3(0.0));
 }
 
 float4 finite_colour(float4 c) {
