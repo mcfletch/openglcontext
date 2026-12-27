@@ -36,7 +36,7 @@ _NO_WEATHER = bytes(WEATHER_BYTES)
 
 def enabled(context: Any) -> bool:
     """Whether ``context``'s ``weather`` option is on: its definition's field, whose default is ``OPENGLCONTEXT_WEATHER``."""
-    return renderoptions.flag(context, 'weather', renderoptions.env_flag_once('OPENGLCONTEXT_WEATHER', False))
+    return renderoptions.option_flag(context, 'weather')
 
 
 def weather_of(layers: Iterable[tuple[Any, Any]]) -> Optional[weathernodes.Weather]:

@@ -31,16 +31,7 @@ log = logging.getLogger(__name__)
 __all__ = ['VARIABLES', 'QualityPacer', 'Reading', 'fragment_size']
 
 #: The environment variable of each setting the ladder may change.
-VARIABLES: Mapping[str, str] = MappingProxyType({
-    'sampleLightsShare': 'OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE',
-    'sampleLightsNearest': 'OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST',
-    'rayTracedReflectionShare': 'OPENGLCONTEXT_RAY_REFLECTION_SHARE',
-    'rayTracedOcclusionShare': 'OPENGLCONTEXT_RAY_OCCLUSION_SHARE',
-    'volumetricFogHaloLights': 'OPENGLCONTEXT_FOG_HALO_LIGHTS',
-    'litShadingRate': 'OPENGLCONTEXT_LIT_SHADING_RATE',
-    'emissiveMergeDistance': 'OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE',
-    'levelDetail': 'OPENGLCONTEXT_LEVEL_DETAIL',
-})
+VARIABLES: Mapping[str, str] = MappingProxyType({name: str(renderoptions.OPTIONS[name].variable) for name in SETTINGS})
 
 _NOTHING: Mapping[str, Any] = MappingProxyType({})
 
@@ -63,6 +54,9 @@ def fragment_size(name: str) -> tuple[int, int]:
 def read_back(context: Any) -> bool:
     """Whether the frames of ``context`` are read back, so that their quality may not follow the machine's speed."""
     return bool(getattr(context, 'renderingForCapture', False) or getattr(context, 'recording', False))
+
+#: The pacer reads for the device pass.
+_DEVICE = renderoptions.Drawing(device=True)
 
 
 class QualityPacer:
@@ -97,30 +91,24 @@ class QualityPacer:
         """The settings the ladder changes for the frame."""
         return _NOTHING if self.governor is None else self.governor.ladder.settings
 
-    def number(self, context: Any, name: str, default: int) -> int:
+    def number(self, context: Any, name: str) -> int:
         """The setting ``name`` of the frame: the ladder's where it changes it, else the definition's, else the shell's."""
         found = self.settings.get(name)
-        if found is not None:
-            return int(found)
-        return int(renderoptions.number(context, name, renderoptions.env_number_once(VARIABLES[name], default)))
+        return renderoptions.option_integer(context, name, _DEVICE) if found is None else int(found)
 
-    def measure(self, context: Any, name: str, default: float) -> float:
+    def measure(self, context: Any, name: str) -> float:
         """The setting ``name`` of the frame as a number that need not be whole, found as :meth:`number` finds one."""
         found = self.settings.get(name)
-        if found is not None:
-            return float(found)
-        return renderoptions.number(context, name, renderoptions.env_number_once(VARIABLES[name], default))
+        return renderoptions.option_number(context, name, _DEVICE) if found is None else float(found)
 
-    def flag(self, context: Any, name: str, default: bool) -> bool:
+    def flag(self, context: Any, name: str) -> bool:
         """The switch ``name`` of the frame: the ladder's where it changes it, else the definition's, else the shell's."""
         found = self.settings.get(name)
-        if found is not None:
-            return bool(found)
-        return renderoptions.flag(context, name, renderoptions.env_flag_once(VARIABLES[name], default))
+        return renderoptions.option_flag(context, name, _DEVICE) if found is None else bool(found)
 
     def shading_rate(self, context: Any) -> tuple[int, int]:
         """The ``litShadingRate`` of the frame, as :func:`fragment_size` has it."""
-        return fragment_size(self.settings.get('litShadingRate') or renderoptions.option_choice(context, 'litShadingRate'))
+        return fragment_size(self.settings.get('litShadingRate') or renderoptions.option_choice(context, 'litShadingRate', _DEVICE))
 
     # -- a frame ------------------------------------------------------------
     def begin(self, context: Any, device: Device, driver: Optional[TemporalDriver], loading: bool = False,
@@ -148,7 +136,7 @@ class QualityPacer:
         if self.target_milliseconds:
             target = self.target_milliseconds
         elif renderoptions.was_set(context, 'qualityTarget', 'OPENGLCONTEXT_QUALITY_TARGET_MS'):
-            target = float(renderoptions.option_number(context, 'qualityTarget'))
+            target = renderoptions.option_number(context, 'qualityTarget')
         else:
             target = TARGET_MILLISECONDS if driver is None else driver.target_milliseconds
         allowed = frozenset(name for name in SETTINGS if name not in without and not renderoptions.was_set(context, name, VARIABLES[name])

@@ -88,8 +88,8 @@ def used(monkeypatch):
     number = webgpuquality.QualityPacer.number
     asked = {}
 
-    def noting(pacer, context, name, default):
-        asked[name] = number(pacer, context, name, default)
+    def noting(pacer, context, name):
+        asked[name] = number(pacer, context, name)
         if name == 'rayTracedReflectionShare':
             seen.append(dict(asked))
         return asked[name]
@@ -167,8 +167,8 @@ def merge_distances(monkeypatch):
     seen = []
     measure = webgpuquality.QualityPacer.measure
 
-    def noting(pacer, context, name, default):
-        found = measure(pacer, context, name, default)
+    def noting(pacer, context, name):
+        found = measure(pacer, context, name)
         if name == 'emissiveMergeDistance':
             seen.append(found)
         return found
@@ -223,8 +223,8 @@ class TestTheLastRungDrawsCoarserLevels:
         shares = []
         measure = webgpuquality.QualityPacer.measure
 
-        def noting(pacer, context, name, default):
-            found = measure(pacer, context, name, default)
+        def noting(pacer, context, name):
+            found = measure(pacer, context, name)
             if name == 'levelDetail':
                 shares.append(found)
             return found

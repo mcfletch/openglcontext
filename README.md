@@ -371,6 +371,13 @@ carries no environment, and a publisher that names one will not match.
   all, and a lock for two processes writing the same one.
 - The documentation is a Sphinx site built by `build-docs.py`, with a page per
   module and the tutorials written from `tests/*.py`.
+- Rendering options - `renderoptions.OPTIONS` lists each with its variable and
+  default. Reading a `ContextDefinition` rendering field no longer fixes its
+  value, `OPENGLCONTEXT_SHADOW_DISTANCE` takes effect, and
+  `clean_environment()` removes the adapter choices, `OPENGLCONTEXT_NATIVE` and
+  `OPENGLCONTEXT_` names the engine does not list. `docs/environment.rst`.
+- Ambient occlusion draws no stripes on open surfaces where the depth buffer's
+  steps are coarse.
 - `packaging` is a dependency, for content packs' `requires` specifiers.
 
 ### 3.0.0a2 to 3.0.0a5

@@ -69,20 +69,20 @@ _current = {'primitive': 'auto', 'texture': 'auto'}
 def default_primitive_quality() -> str:
     """``OPENGLCONTEXT_PRIMITIVE_QUALITY``, one of :data:`CHOICES`, else ``auto``"""
     from OpenGLContext import renderoptions
-    return renderoptions.env_choice_once('OPENGLCONTEXT_PRIMITIVE_QUALITY', CHOICES, {}, 'auto')
+    return renderoptions.option_choice(None, 'primitiveQuality')
 
 
 def default_texture_quality() -> str:
     """``OPENGLCONTEXT_TEXTURE_QUALITY``, one of :data:`CHOICES`, else ``auto``"""
     from OpenGLContext import renderoptions
-    return renderoptions.env_choice_once('OPENGLCONTEXT_TEXTURE_QUALITY', CHOICES, {}, 'auto')
+    return renderoptions.option_choice(None, 'textureQuality')
 
 
 def chosen(source: Any) -> tuple[str, str]:
     """(primitive, texture) choices ``source``'s definition makes"""
     from OpenGLContext import renderoptions
-    return (renderoptions.choice(source, 'primitiveQuality', default_primitive_quality()),
-            renderoptions.choice(source, 'textureQuality', default_texture_quality()))
+    return (renderoptions.option_choice(source, 'primitiveQuality'),
+            renderoptions.option_choice(source, 'textureQuality'))
 
 
 def resolve(choice: str) -> str:

@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 
 def pooling(source: Any) -> bool:
     """Whether materials are drawn from the pool: the definition's ``materialPool``, else ``OPENGLCONTEXT_MATERIAL_POOL``"""
-    return renderoptions.flag(source, 'materialPool', renderoptions.env_flag_once('OPENGLCONTEXT_MATERIAL_POOL', False))
+    return renderoptions.option_flag(source, 'materialPool')
 
 
 def pooled_now(source: Any) -> bool:

@@ -143,14 +143,12 @@ DEFAULT_OPTIONS = WaterOptions()
 
 def options_of(source: Any) -> WaterOptions:
     """The :class:`WaterOptions` of ``source``'s definition, each from its environment variable where the definition sets none."""
-    ripple = renderoptions.choice(source, 'waterReflectionRipple', renderoptions.env_choice_once(
-        'OPENGLCONTEXT_WATER_REFLECTION_RIPPLE', RIPPLE_MODES, {}, RIPPLE_MODES[0]))
+    ripple = renderoptions.option_choice(source, 'waterReflectionRipple')
     return WaterOptions(
-        share=int(renderoptions.number(source, 'waterReflectionShare', renderoptions.env_number_once('OPENGLCONTEXT_WATER_REFLECTION_SHARE', 1))),
-        reach=renderoptions.number(source, 'waterReflectionReach', renderoptions.env_number_once('OPENGLCONTEXT_WATER_REFLECTION_REACH', 0.0)),
+        share=renderoptions.option_integer(source, 'waterReflectionShare'),
+        reach=renderoptions.option_number(source, 'waterReflectionReach'),
         ripple=ripple if ripple in RIPPLE_MODES else RIPPLE_MODES[0],
-        scale=0.5 if renderoptions.number(source, 'waterReflectionScale', renderoptions.env_number_once(
-            'OPENGLCONTEXT_WATER_REFLECTION_SCALE', 1.0)) <= 0.75 else 1.0)
+        scale=0.5 if renderoptions.option_number(source, 'waterReflectionScale') <= 0.75 else 1.0)
 
 
 def pipeline_flags(mask: bool, thinned: bool, shared: bool, shaded_ripple: bool = False, half_read: bool = False) -> int:

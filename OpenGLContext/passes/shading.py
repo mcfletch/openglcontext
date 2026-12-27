@@ -40,13 +40,13 @@ SYNONYMS: dict[str, str] = {'pointset': 'point'}
 def default_shading() -> str:
     """``OPENGLCONTEXT_SHADING``, one of :data:`CHOICES`, else ``auto``"""
     from OpenGLContext import renderoptions
-    return renderoptions.env_choice_once('OPENGLCONTEXT_SHADING', CHOICES, SYNONYMS, 'auto')
+    return renderoptions.option_choice(None, 'shading')
 
 
 def chosen(source: Any) -> str:
     """The shading ``source``'s definition chooses, as it is spelt there"""
     from OpenGLContext import renderoptions
-    return renderoptions.choice(source, 'shading', default_shading())
+    return renderoptions.option_choice(source, 'shading')
 
 
 def resolve(choice: str, document: bool) -> str:

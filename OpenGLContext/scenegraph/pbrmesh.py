@@ -1122,8 +1122,7 @@ class PBRMesh(x3d.X3DGeometryNode):
         key = self._GPU_CACHE_KEY if (pooled or not self.static) else self._GPU_CACHE_KEY + '-own'
         gpu = mode.cache.getData(self, key=key)
         if gpu is None:
-            pooling = pooled and self.static and renderoptions.flag(
-                mode, 'meshPool', renderoptions.env_flag('OPENGLCONTEXT_MESH_POOL', False))
+            pooling = pooled and self.static and renderoptions.option_flag(mode, 'meshPool')
             uploads = getattr(mode, 'uploads', None)
             started = uploads.start() if uploads is not None else 0.0
             if pooling:
@@ -1314,7 +1313,7 @@ class PBRMesh(x3d.X3DGeometryNode):
         """
         if (not self.static or self.skin_joints is not None or self.waveStyle or self.fog_depths is not None
                 or getattr(self, 'texGen', None) is not None or self.positions is None or not len(self.positions)
-                or not renderoptions.flag(mode, 'meshPool', renderoptions.env_flag('OPENGLCONTEXT_MESH_POOL', False))):
+                or not renderoptions.option_flag(mode, 'meshPool')):
             return None
         slot = getattr(self._gpu(mode), 'slot', None)
         return slot if slot is not None and slot.pool.vao is not None else None

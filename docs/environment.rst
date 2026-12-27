@@ -28,16 +28,19 @@ Booleans
    software rasteriser when set to ``auto``.
 
 When they are read
-   These are start-up settings: set them before the program starts. Some are
-   read the first time they are needed and then kept
-   (``renderoptions.env_flag_once``, ``env_number_once``, ``env_choice_once``
-   and ``env_text_once``), among them every switch a render pass consults
-   while it draws; others, such as ``OPENGLCONTEXT_BLOOM``,
-   ``OPENGLCONTEXT_LOD``, ``OPENGLCONTEXT_GPU_SKINNING`` and
-   ``OPENGLCONTEXT_SHADOW_CASCADES``, are read each time the setting is asked
-   for while its ``ContextDefinition`` field is unset. To change a feature
-   while the program runs, set the ``ContextDefinition`` field, which takes
-   precedence over the variable.
+   These are start-up settings: set them before the program starts.
+   ``renderoptions.OPTIONS`` lists each rendering option: its field, variable,
+   default, the graphics APIs that act on it and, in ``once``, whether the
+   passes read the variable the first time it is needed and keep the answer.
+   ``device_once`` marks those that the WebGPU and Vulkan passes read once and
+   the OpenGL passes read at each asking.
+   The others, such as ``OPENGLCONTEXT_LOD``, ``OPENGLCONTEXT_GPU_SKINNING``,
+   ``OPENGLCONTEXT_TAA`` and ``OPENGLCONTEXT_SHADOW_DISTANCE``, are
+   read each time the setting is asked for while its ``ContextDefinition``
+   field is unassigned. To change a feature while the program runs, assign the
+   ``ContextDefinition`` field, which takes precedence over the variable.
+   Reading a field answers the variable's value or the default and assigns
+   nothing.
 
 Setting one from a program
    A program that pins a variable before it opens a context, as its command
@@ -59,12 +62,22 @@ Setting one from a program
 
 Reproducible renders
    To start a subprocess whose render must be reproducible, build its
-   environment with ``renderoptions.clean_environment()``. It removes every
-   variable in the tables below except the two marked *presentation*, those
-   under :ref:`Sound and diagnostics <env-diagnostics>` and
-   ``OPENGLCONTEXT_CONTENT``, then sets the values
-   you pass it. A reference image then does not depend on what the parent
-   process had set.
+   environment with ``renderoptions.clean_environment()``, then pass the values
+   the render needs. It removes every ``OPENGLCONTEXT_`` variable except:
+
+   * the two marked *presentation* (``OPENGLCONTEXT_HIDDEN`` and
+     ``OPENGLCONTEXT_NO_VSYNC``);
+   * those in ``renderoptions.INHERITED``: sound and diagnostics, the settings
+     of a test run, what the Vulkan device audits and where it places buffers,
+     ``OPENGLCONTEXT_PHYSICS_ENGINE``, and the paths of tools and data
+     (``OPENGLCONTEXT_SLANGC``, ``OPENGLCONTEXT_NAGA``,
+     ``OPENGLCONTEXT_CONTENT``, ``OPENGLCONTEXT_PARTHENON``,
+     ``OPENGLCONTEXT_PROGRAM_CACHE``).
+
+   The device choices (``OPENGLCONTEXT_EGL_DEVICE``,
+   ``OPENGLCONTEXT_VULKAN_ADAPTER``, ``OPENGLCONTEXT_WEBGPU_ADAPTER``) are
+   removed, so the subprocess draws on the default device unless you pass one.
+   A reference image then does not depend on what the parent process had set.
 
 Choosing the renderer
 ---------------------
@@ -129,6 +142,11 @@ Choosing the renderer
      - Whether an ``api='vulkan'`` context holds its skinned figures in the store of
        static meshes, which draws the figures of a page in one run, or draws them
        as crowds. See :ref:`vulkan-static-store`.
+   * - ``OPENGLCONTEXT_NATIVE``
+     - ``off``, or unset
+     - unset
+     - ``off`` computes in NumPy what the native core of ``native/render_core``
+       computes where it is installed. The frames are the same.
    * - ``OPENGLCONTEXT_MIRROR_RAYS``
      - ``1`` or ``0``
      - ``1``
@@ -958,6 +976,58 @@ switched on for a run therefore also applies to the subprocesses it starts.
      - yes/no
      - off
      - Log each scroll notch as the GLFW backend translates it.
+   * - ``OPENGLCONTEXT_PHYSICS_ENGINE``
+     - ``jolt``
+     - ``jolt``
+     - The physics engine of the run. See :doc:`Physics <physics>`.
+   * - ``OPENGLCONTEXT_PROGRAM_CACHE``
+     - path, or ``0``
+     - the user's cache directory
+     - Where linked GL programs are kept, or off. See :ref:`program-binaries`.
+   * - ``OPENGLCONTEXT_GC_BETWEEN_FRAMES``
+     - yes/no
+     - off
+     - Collect garbage at the frame boundary. See :doc:`Viewer <viewer>`.
+   * - ``OPENGLCONTEXT_VULKAN_AUDIT``
+     - ``1``, ``serial`` or ``0``
+     - off
+     - Audit the Vulkan device's use of its resources. See :doc:`Vulkan <vulkan>`.
+   * - ``OPENGLCONTEXT_VULKAN_AUDIT_FILE``
+     - path
+     - a file in the temporary directory
+     - Where the audit writes its report.
+   * - ``OPENGLCONTEXT_VULKAN_VALIDATION_FEATURES``
+     - list, such as ``sync``
+     - unset
+     - Enable the validation layer with these checks.
+   * - ``OPENGLCONTEXT_VULKAN_PLACEMENT``
+     - ``auto``, ``discrete``, ``unified``
+     - ``auto``
+     - Which memory the Vulkan device places buffers in.
+   * - ``OPENGLCONTEXT_VULKAN_MEMORY``
+     - a discrete card's memory layout, such as ``window``
+     - unset
+     - Place buffers as that card would. See :doc:`Vulkan <vulkan>`.
+   * - ``OPENGLCONTEXT_TEST_WINDOWING``
+     - ``offscreen``
+     - unset
+     - How the test harness makes a GL context. See :doc:`Testing <testing>`.
+   * - ``OPENGLCONTEXT_PERFORMANCE_TESTS``
+     - yes/no
+     - by the rasteriser
+     - Whether performance tests run. See :doc:`Testing <testing>`.
+   * - ``OPENGLCONTEXT_FORBID_DESKTOP_GL``
+     - yes/no
+     - off
+     - A pytest run refuses desktop OpenGL imports. See :doc:`Testing <testing>`.
+   * - ``OPENGLCONTEXT_GLFW_TEARDOWN``
+     - the answer of the probe
+     - probed
+     - Whether a test process releases its GL contexts on exit. See :doc:`Testing <testing>`.
+   * - ``OPENGLCONTEXT_NGG_CULLING``
+     - the answer of the probe
+     - probed
+     - Whether the driver's vertex-stage culling is switched off. See :doc:`Testing <testing>`.
 
 .. _env-content:
 

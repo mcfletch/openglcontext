@@ -80,7 +80,7 @@ class TemporalDriver:
             mode = 'off'
         if mode == 'taau' and read_back is not None:
             self.govern_by_ladder(source, read_back)
-        scale = min(1.0, max(temporalaa.MIN_SCALE, float(renderoptions.option_number(source, 'renderScale'))))
+        scale = min(1.0, max(temporalaa.MIN_SCALE, renderoptions.option_number(source, 'renderScale')))
         if mode == 'taau' and self._follows_frame_time(source):
             if self.dynamic is None or self.dynamic.steps[-1] != scale:
                 self.dynamic = DynamicResolution(self.target_milliseconds, ceiling=scale, floor=min(scale, temporalaa.MIN_SCALE))
@@ -89,7 +89,7 @@ class TemporalDriver:
         else:
             self.dynamic = None
         self.plan.configure(mode, scale)
-        self.plan.lod_bias = float(renderoptions.option_number(source, 'textureLodBias'))
+        self.plan.lod_bias = renderoptions.option_number(source, 'textureLodBias')
 
     def govern_by_ladder(self, source: Any, read_back: bool = False) -> None:
         """Let ``qualityLadder`` of ``source`` move the render scale by the GPU's time, as it does where the pass has a ladder of settings too.
@@ -100,7 +100,7 @@ class TemporalDriver:
         self.governed = renderoptions.option_flag(source, 'qualityLadder') and not read_back
         if self.governed:
             if renderoptions.was_set(source, 'qualityTarget', 'OPENGLCONTEXT_QUALITY_TARGET_MS'):
-                self.target_milliseconds = float(renderoptions.option_number(source, 'qualityTarget'))
+                self.target_milliseconds = renderoptions.option_number(source, 'qualityTarget')
             else:
                 self.target_milliseconds = TARGET_MILLISECONDS
 

@@ -10,11 +10,14 @@ show it, change it and have the change take effect on the next frame.
 A render pass asks through here rather than reading the environment itself,
 because a pass knows its context and the context knows its definition::
 
-    if renderoptions.flag(self, 'shadows', True):
+    if renderoptions.option_flag(self, 'shadows'):
         ...
 
-Anything with no definition behind it -- a bare pass in a unit test -- gets the
-default, so nothing has to construct a context to render.
+:data:`OPTIONS` is the table of them: field name, variable, default and the
+graphics APIs that act on it.  Anything with no definition behind it -- a bare
+pass in a unit test -- gets the default, so nothing has to construct a context
+to render.  :func:`flag`, :func:`choice` and :func:`number` read a field the
+table does not hold, with the caller's default.
 
 Three-valued settings use ``'auto'``, which means "the engine decides": IBL and
 transmission both degrade themselves on a software rasteriser, and a screen that
@@ -29,25 +32,28 @@ variable it pins before opening a context (:func:`set_env`,
 
 from __future__ import annotations
 
+import contextlib
+import importlib
 import logging
 import os
-import contextlib
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from types import MappingProxyType
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 from vrml import field, protofunctions
 
 log = logging.getLogger(__name__)
 
 __all__ = ['hidden_window', 'fullscreen_window',
-           'definition', 'flag', 'choice', 'number', 'option_flag', 'option_choice', 'option_number', 'option_default',
-           'LIGHTING_OPTIONS', 'was_set', 'env_flag', 'env_choice',
+           'definition', 'flag', 'choice', 'number', 'option_flag', 'option_choice', 'option_number', 'option_integer', 'option_sequence',
+           'option_default', 'Option', 'OPTIONS', 'Drawing', 'PLAIN', 'GL_APIS', 'DEVICE_APIS', 'EVERY_API', 'VULKAN_ONLY',
+           'was_set', 'env_flag', 'env_choice',
            'env_number', 'env_text', 'env_flag_once', 'env_number_once',
            'env_choice_once', 'env_once', 'env_text_once', 'reset_env_cache', 'set_env',
            'default_env', 'scoped_env', 'environment', 'rendering_settings',
            'clean_environment', 'is_render_configuration', 'CHOICES', 'LABELS',
-           'CONFIGURATION_PREFIXES', 'ENVIRONMENT']
+           'CONFIGURATION_PREFIXES', 'ENVIRONMENT', 'INHERITED', 'PRESENTATION',
+           'is_rendering_setting']
 
 #: What marks a variable as saying *which kind of render a program gets*, as
 #: against which machine it is running on.  ``OPENGLCONTEXT_`` is this module's
@@ -55,8 +61,7 @@ __all__ = ['hidden_window', 'fullscreen_window',
 #: checking, each of which changes what a context is and what a call through it
 #: does.
 #:
-#: A prefix rather than a list, because :data:`ENVIRONMENT` below is a list and
-#: the thing a list does is fall behind: the deny-list that
+#: A prefix rather than a list, because the thing a list does is fall behind: the deny-list that
 #: ``tests/test_all_scripts.py`` kept had no ``PYOPENGL_PLATFORM`` in it, and
 #: that one absence handed every script the suite launched a platform module
 #: that does not exist on the machine it ran on.
@@ -80,10 +85,46 @@ def is_render_configuration(name: str) -> bool:
     """
     return name.startswith(CONFIGURATION_PREFIXES) and name not in MACHINE
 
-#: Every environment variable that changes what a frame looks like or how it is
-#: produced.  Named here because this module is what reads them, and because
-#: anything spawning a renderer to compare its pixels needs the *list* rather
-#: than the readers: see :func:`clean_environment`.
+#: The ``OPENGLCONTEXT_`` variables a child process **keeps** when it draws a
+#: picture to compare (:func:`clean_environment`).  Each changes what is logged,
+#: collected or checked, or says where this machine keeps a file, and none
+#: changes what a frame holds.  Every other ``OPENGLCONTEXT_`` variable is a
+#: rendering setting (:func:`is_rendering_setting`), so a new one is dropped
+#: without being listed anywhere.
+INHERITED: tuple[str, ...] = (
+    # Sound.
+    'OPENGLCONTEXT_AUDIO', 'OPENGLCONTEXT_AUDIO_VOLUME', 'OPENGLCONTEXT_AUDIO_MICROPHONE',
+    # Whether a physics handler's exception is raised from the frame or only logged.
+    'OPENGLCONTEXT_PHYSICS_HANDLER_ERRORS',
+    # Which physics engine a whole run is made on: a suite run on one engine makes
+    # its captures on that engine.  A capture that needs one pins it.
+    'OPENGLCONTEXT_PHYSICS_ENGINE',
+    # Diagnostics: when a log line is written and what counts as a stall.
+    'OPENGLCONTEXT_DEBUG_WHEEL', 'OPENGLCONTEXT_STALL_MS', 'OPENGLCONTEXT_TRACE_STALLS',
+    'OPENGLCONTEXT_STALL_TRACE', 'OPENGLCONTEXT_DEBUG_TARGETS',
+    # Which tests are collected, how a test is given a context, whether a pytest run
+    # refuses desktop GL imports and whether a process releases its contexts on exit.
+    'OPENGLCONTEXT_PERFORMANCE_TESTS', 'OPENGLCONTEXT_TEST_WINDOWING',
+    'OPENGLCONTEXT_FORBID_DESKTOP_GL', 'OPENGLCONTEXT_GLFW_TEARDOWN',
+    # Whether the driver's vertex-stage culling is switched off (testing.drivercull).
+    'OPENGLCONTEXT_NGG_CULLING',
+    # When garbage is collected.
+    'OPENGLCONTEXT_GC_BETWEEN_FRAMES',
+    # What the Vulkan device audits and validates, where it places its buffers and
+    # which driver workarounds it records: the same frames either way.
+    'OPENGLCONTEXT_VULKAN_AUDIT', 'OPENGLCONTEXT_VULKAN_AUDIT_FILE',
+    'OPENGLCONTEXT_VULKAN_VALIDATION', 'OPENGLCONTEXT_VULKAN_VALIDATION_FEATURES',
+    'OPENGLCONTEXT_VULKAN_PLACEMENT', 'OPENGLCONTEXT_VULKAN_MEMORY', 'OPENGLCONTEXT_VULKAN_QUIRKS',
+    # Where tools and data are: the same files whichever process reads them, and a
+    # child without them would fail or go to the network.
+    'OPENGLCONTEXT_SLANGC', 'OPENGLCONTEXT_NAGA', 'OPENGLCONTEXT_CONTENT', 'OPENGLCONTEXT_PARTHENON',
+    *MACHINE,
+)
+
+#: Every environment variable the engine reads that changes what a frame looks like
+#: or how it is produced, for a caller that wants the names.  A test holds it to
+#: the names in the package.  :func:`clean_environment` goes by the prefix
+#: (:func:`is_rendering_setting`), so it also drops a variable not listed here.
 ENVIRONMENT: tuple[str, ...] = (
     'OPENGLCONTEXT_PROFILE', 'OPENGLCONTEXT_API', 'OPENGLCONTEXT_BACKEND', 'OPENGLCONTEXT_RENDERER',
     'OPENGLCONTEXT_LIGHTING',
@@ -145,6 +186,9 @@ ENVIRONMENT: tuple[str, ...] = (
     # it would be rendered by a different GPU -- or by a CPU rasteriser -- than
     # the reference it is compared against.
     'OPENGLCONTEXT_EGL_DEVICE',
+    'OPENGLCONTEXT_VULKAN_ADAPTER', 'OPENGLCONTEXT_WEBGPU_ADAPTER',
+    # Whether the native core makes the static store's runs, or NumPy.
+    'OPENGLCONTEXT_NATIVE',
     # The same question on Windows: accepting a pixel format that is not fully
     # accelerated can put a capture on a different renderer from the reference
     # it is compared against.  See OpenGLContext.windowsystem.wgl.
@@ -175,7 +219,7 @@ ENVIRONMENT: tuple[str, ...] = (
     'OPENGLCONTEXT_GLTF_HOOKS',
 )
 
-#: The two of those that say **how a render is presented** rather than what it
+#: The two rendering settings that say **how a render is presented** rather than what it
 #: contains.  Whether the window is mapped and whether the swap waits on a
 #: compositor change nothing about the pixels, so :func:`clean_environment`
 #: carries them across rather than dropping them: a caller that forgot to pin
@@ -186,9 +230,15 @@ PRESENTATION: tuple[str, ...] = (
 )
 
 
+def is_rendering_setting(name: str) -> bool:
+    """Whether the variable ``name`` may change what a frame holds or how it is produced:
+    an ``OPENGLCONTEXT_`` variable that is not one of :data:`INHERITED`."""
+    return name.startswith(CONFIGURATION_PREFIXES[0]) and name not in INHERITED
+
+
 def clean_environment(base: Optional[dict[str, str]] = None,
                       **pinned: str) -> dict[str, str]:
-    """``base`` with every rendering variable dropped, then ``pinned`` set.
+    """``base`` with every rendering setting (:func:`is_rendering_setting`) dropped, then ``pinned`` set.
 
     For anything that **spawns a renderer and then compares its pixels**: a
     reference image whose content depends on which variables the parent
@@ -199,10 +249,10 @@ def clean_environment(base: Optional[dict[str, str]] = None,
     started afterwards inherits it -- so the same command renders differently
     depending on what ran before it.
 
-    Dropping the whole family rather than the few a caller remembers is the
-    point: the next variable to be added is exactly the one nobody would think
-    to clear.  Pass what the render actually needs as ``pinned``, and the
-    result is reproducible from the call alone.
+    The whole ``OPENGLCONTEXT_`` family is dropped but :data:`INHERITED`, which
+    includes the choice of graphics device (``OPENGLCONTEXT_EGL_DEVICE``,
+    ``OPENGLCONTEXT_VULKAN_ADAPTER``, ``OPENGLCONTEXT_WEBGPU_ADAPTER``): a capture
+    is drawn on the machine's default device unless ``pinned`` names one.
 
     :data:`PRESENTATION` is carried across rather than dropped.  Those two say
     how a render is *shown*, not what it contains, so they cannot make a
@@ -210,13 +260,9 @@ def clean_environment(base: Optional[dict[str, str]] = None,
     caller who forgot to pin them opened a window on somebody's desktop.
     ``pinned`` still overrides them.
     """
-    source = dict(os.environ if base is None else base)
-    found = dict(source)
-    for name in ENVIRONMENT:
-        found.pop(name, None)
-    for name in PRESENTATION:
-        if name in source:
-            found[name] = source[name]
+    source = os.environ if base is None else base
+    found = {name: value for name, value in source.items()
+             if name in PRESENTATION or not is_rendering_setting(name)}
     found.update({name: str(value) for name, value in pinned.items()})
     return found
 
@@ -270,6 +316,250 @@ LABELS: dict[str, tuple[str, ...]] = {
     'debugView': DEBUG_VIEW_LABELS,
     'lighting': ('By the scene', 'X3D', 'Engine'),
 }
+
+
+# -- the rendering options ------------------------------------------------
+#: The graphics APIs of the OpenGL passes, of the device pass, and of both.
+GL_APIS: tuple[str, ...] = ('gl', 'gles')
+DEVICE_APIS: tuple[str, ...] = ('webgpu', 'vulkan')
+EVERY_API: tuple[str, ...] = GL_APIS + DEVICE_APIS
+VULKAN_ONLY: tuple[str, ...] = ('vulkan',)
+
+
+class Drawing(NamedTuple):
+    """What of the frame being drawn the default of an option may depend on."""
+
+    #: Whether the device pass draws it (``api`` 'webgpu' or 'vulkan').
+    device: bool = False
+    #: Whether it traces rays.
+    traced: bool = False
+
+
+#: A frame the OpenGL passes draw, which is also what a definition's field reads its default for.
+PLAIN = Drawing()
+
+
+class Option(NamedTuple):
+    """One rendering option of :data:`OPTIONS`."""
+
+    #: The environment variable that sets it where nothing assigned the field, or None where there is none.
+    variable: Optional[str]
+    #: 'flag', 'unless' (a flag its variable switches off), 'number', 'integer', 'integers', 'choice' or 'text'.
+    kind: str
+    #: The value where neither says, or a function of the :class:`Drawing` that gives it.
+    default: Any
+    #: The graphics APIs whose pass acts on it.
+    apis: tuple[str, ...] = EVERY_API
+    #: Whether the passes read the variable once for the process (:func:`env_once`) rather than at each asking.
+    once: bool = False
+    #: As ``once``, for a reader that names a device pass (:attr:`Drawing.device`) where the OpenGL passes read at each asking.
+    device_once: bool = False
+    #: The range the variable's number is held to.
+    bounds: Optional[tuple[float, float]] = None
+    #: For a choice, a function giving the values it accepts; empty for :data:`CHOICES` of the field's name.
+    choices: Optional[Callable[[], Sequence[str]]] = None
+    #: For a choice, other spellings the variable may give a value by.
+    synonyms: Mapping[str, str] = MappingProxyType({})
+
+
+def _of(module: str, name: str) -> Callable[[], Sequence[str]]:
+    """``OpenGLContext.passes.<module>.<name>``, imported when it is asked for (those modules import this one)"""
+    return lambda: getattr(importlib.import_module('OpenGLContext.passes.' + module), name)
+
+
+#: Every rendering option of a :class:`~OpenGLContext.contextdefinition.ContextDefinition`, by field name. The fields take their
+#: types and defaults from it, and the passes ask through :func:`option_flag` and the other ``option_`` readers, so a
+#: default is stated here and nowhere else.
+OPTIONS: Mapping[str, Option] = MappingProxyType({
+    # the window and what is picked from it
+    'fullscreen': Option('OPENGLCONTEXT_FULLSCREEN', 'flag', False),
+    'vsync': Option('OPENGLCONTEXT_NO_VSYNC', 'unless', True),
+    'multisampleSamples': Option('OPENGLCONTEXT_MULTISAMPLING', 'integer', -1, apis=GL_APIS),
+    'uiScale': Option('OPENGLCONTEXT_UI_SCALE', 'number', 1.0),
+    'pickEnabled': Option('OPENGLCONTEXT_PICKING', 'flag', True),
+    'renderer': Option('OPENGLCONTEXT_RENDERER', 'choice', 'pbr'),
+    # lights and shadows
+    'lighting': Option('OPENGLCONTEXT_LIGHTING', 'choice', 'auto', once=True),
+    'headlight': Option(None, 'choice', 'auto', choices=lambda: ('auto', 'on', 'off')),
+    'maximumLights': Option('OPENGLCONTEXT_MAXIMUM_LIGHTS', 'integer', 1024, apis=GL_APIS, once=True),
+    'shadows': Option('OPENGLCONTEXT_SHADOWS', 'flag', True, once=True),
+    'shadowsSoft': Option('OPENGLCONTEXT_SHADOWS_SOFT', 'flag', False, once=True),
+    'shadowCascades': Option('OPENGLCONTEXT_SHADOW_CASCADES', 'integer', 0, device_once=True),
+    'shadowDistance': Option('OPENGLCONTEXT_SHADOW_DISTANCE', 'number', 0.0),
+    'shadowFarInterval': Option('OPENGLCONTEXT_SHADOW_FAR_INTERVAL', 'integer', 1, apis=GL_APIS),
+    'layeredCubeShadows': Option('OPENGLCONTEXT_LAYERED_CUBE_SHADOWS', 'flag', True, apis=GL_APIS, once=True),
+    'shadowSourceReads': Option('OPENGLCONTEXT_SHADOW_SOURCE_READS', 'integer', 32, once=True),
+    'shadowReads': Option('OPENGLCONTEXT_SHADOW_READS', 'choice', 'auto', apis=GL_APIS),
+    'emissiveLights': Option('OPENGLCONTEXT_EMISSIVE_LIGHTS', 'flag', False, once=True),
+    'emissiveLightThreshold': Option('OPENGLCONTEXT_EMISSIVE_THRESHOLD', 'number', 1.0, once=True),
+    'emissiveMergeDistance': Option('OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE', 'number', 0.0, apis=DEVICE_APIS, once=True),
+    'sampleLightsFrom': Option('OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', 'integer', 24, apis=DEVICE_APIS, once=True),
+    'sampleLightsShare': Option('OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE', 'integer', 1, apis=DEVICE_APIS, once=True),
+    'sampleLightsNearest': Option('OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST', 'flag', False, apis=DEVICE_APIS, once=True),
+    # ray tracing
+    'rayTracedShadows': Option('OPENGLCONTEXT_RAY_SHADOWS', 'flag', False, apis=VULKAN_ONLY, once=True),
+    'rayTracedMaskLights': Option('OPENGLCONTEXT_RAY_MASK_LIGHTS', 'integer', 4, apis=VULKAN_ONLY, once=True),
+    'rayTracedFigures': Option('OPENGLCONTEXT_RAY_FIGURES', 'flag', True, apis=VULKAN_ONLY, once=True),
+    'rayTracedReflections': Option('OPENGLCONTEXT_RAY_REFLECTIONS', 'flag', False, apis=VULKAN_ONLY, once=True),
+    'rayTracedReflectionShare': Option('OPENGLCONTEXT_RAY_REFLECTION_SHARE', 'integer', 1, apis=VULKAN_ONLY, once=True),
+    'rayTracedOcclusion': Option('OPENGLCONTEXT_RAY_OCCLUSION', 'flag', False, apis=VULKAN_ONLY, once=True),
+    'rayTracedOcclusionShare': Option('OPENGLCONTEXT_RAY_OCCLUSION_SHARE', 'integer', 1, apis=VULKAN_ONLY, once=True),
+    'rayTracedWater': Option('OPENGLCONTEXT_RAY_WATER', 'flag', False, apis=VULKAN_ONLY, once=True),
+    'waterReflectionShare': Option('OPENGLCONTEXT_WATER_REFLECTION_SHARE', 'integer', 1, apis=VULKAN_ONLY, once=True),
+    'waterReflectionReach': Option('OPENGLCONTEXT_WATER_REFLECTION_REACH', 'number', 0.0, apis=VULKAN_ONLY, once=True),
+    'waterReflectionRipple': Option('OPENGLCONTEXT_WATER_REFLECTION_RIPPLE', 'choice', 'traced', choices=lambda: ('traced', 'shaded'), apis=VULKAN_ONLY, once=True),
+    'waterReflectionScale': Option('OPENGLCONTEXT_WATER_REFLECTION_SCALE', 'number', 1.0, apis=VULKAN_ONLY, once=True),
+    'rayTracedGI': Option('OPENGLCONTEXT_RAY_GI', 'flag', False, apis=VULKAN_ONLY),
+    'rayTracedGIRange': Option('OPENGLCONTEXT_RAY_GI_RANGE', 'number', 30.0, bounds=(1.0, 1000.0), apis=VULKAN_ONLY),
+    'rayTracedGIRays': Option('OPENGLCONTEXT_RAY_GI_RAYS', 'integer', 1, bounds=(1, 16), apis=VULKAN_ONLY),
+    'rayTracedGIIntensity': Option('OPENGLCONTEXT_RAY_GI_INTENSITY', 'number', 1.0, bounds=(0.0, 8.0), apis=VULKAN_ONLY),
+    'rayTracedGICell': Option('OPENGLCONTEXT_RAY_GI_CELL', 'number', 1.0, bounds=(0.25, 16.0), apis=VULKAN_ONLY),
+    'rayTracedGIReference': Option('OPENGLCONTEXT_RAY_GI_REFERENCE', 'integer', 0, bounds=(0, 16), apis=VULKAN_ONLY),
+    'rayTracedGIFar': Option('OPENGLCONTEXT_RAY_GI_FAR', 'number', 6.0, bounds=(0.0, 1000.0), apis=VULKAN_ONLY),
+    # fog, weather and reflections
+    'volumetricFog': Option('OPENGLCONTEXT_VOLUMETRIC_FOG', 'flag', False, apis=DEVICE_APIS, once=True),
+    'volumetricFogRange': Option(None, 'number', 160.0, apis=DEVICE_APIS),
+    'volumetricFogGrid': Option(None, 'integers', (160, 88, 64), apis=DEVICE_APIS),
+    'volumetricFogDensity': Option(None, 'number', 1.0, apis=DEVICE_APIS),
+    'volumetricFogHaloLights': Option('OPENGLCONTEXT_FOG_HALO_LIGHTS', 'integer', 8, apis=DEVICE_APIS, once=True),
+    'weather': Option('OPENGLCONTEXT_WEATHER', 'flag', False, apis=DEVICE_APIS, once=True),
+    'planarReflections': Option('OPENGLCONTEXT_PLANAR_REFLECTIONS', 'flag', True, once=True),
+    'reflectionViews': Option('OPENGLCONTEXT_REFLECTION_VIEWS', 'integer', 0, once=True),
+    'reflectionBounces': Option('OPENGLCONTEXT_REFLECTION_BOUNCES', 'integer', 2, once=True),
+    'reflectionSeparateViews': Option('OPENGLCONTEXT_REFLECTION_SEPARATE_VIEWS', 'integer', 4, once=True),
+    # a frame that traces draws each mirror view with rays per fragment, which costs by the pixel
+    'reflectionAtlas': Option('OPENGLCONTEXT_REFLECTION_ATLAS', 'number', lambda drawing: 0.25 if drawing.traced else 0.5, once=True),
+    'reflectionMilliseconds': Option('OPENGLCONTEXT_REFLECTION_MS', 'number', 0.0, once=True),
+    'zoneCaptureFaces': Option('OPENGLCONTEXT_ZONE_CAPTURE_FACES', 'integer', 6, once=True),
+    'screenSpaceReflections': Option('OPENGLCONTEXT_SSR', 'flag', False),
+    'ssrMaxRoughness': Option('OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 'number', 0.6, bounds=(0.0, 1.0)),
+    # indirect light, materials and the display
+    'ambientOcclusion': Option('OPENGLCONTEXT_AO', 'choice', 'off'),
+    'ambientOcclusionRadius': Option('OPENGLCONTEXT_AO_RADIUS', 'number', 0.6, bounds=(0.05, float('inf'))),
+    'screenSpaceGI': Option('OPENGLCONTEXT_SSGI', 'flag', False),
+    'probeGrid': Option('OPENGLCONTEXT_PROBE_GRID', 'flag', True),
+    'sceneProbeGrid': Option('OPENGLCONTEXT_SCENE_PROBE_GRID', 'flag', False),
+    'ibl': Option('OPENGLCONTEXT_IBL', 'choice', 'auto', synonyms={'on': 'full', '1': 'full', 'approx': 'analytic', 'analytical': 'analytic', 'none': 'off', '0': 'off'}),
+    'iblIntensity': Option('OPENGLCONTEXT_IBL_INTENSITY', 'number', 1.0),
+    'iblStudioFill': Option('OPENGLCONTEXT_IBL_STUDIO_FILL', 'number', 0.15),
+    'transmission': Option('OPENGLCONTEXT_TRANSMISSION', 'choice', 'auto', synonyms={'on': 'full', '1': 'full', 'fake': 'blend', 'none': 'off', '0': 'off'}),
+    'bloom': Option('OPENGLCONTEXT_BLOOM', 'flag', False, device_once=True),
+    'toneMapping': Option('OPENGLCONTEXT_TONE_MAPPING', 'choice', 'auto', once=True, choices=_of('tonemapping', 'TONE_MAPPING_CHOICES')),
+    'exposure': Option('OPENGLCONTEXT_EXPOSURE', 'number', 1.0, once=True),
+    'colorSpace': Option('OPENGLCONTEXT_COLOR_SPACE', 'choice', 'auto', once=True, choices=_of('tonemapping', 'COLOR_SPACE_CHOICES')),
+    'shading': Option('OPENGLCONTEXT_SHADING', 'choice', 'auto', once=True, choices=_of('shading', 'CHOICES'), synonyms={'pointset': 'point'}),
+    'primitiveQuality': Option('OPENGLCONTEXT_PRIMITIVE_QUALITY', 'choice', 'auto', once=True, choices=_of('quality', 'CHOICES')),
+    'textureQuality': Option('OPENGLCONTEXT_TEXTURE_QUALITY', 'choice', 'auto', once=True, choices=_of('quality', 'CHOICES')),
+    'orderIndependentTransparency': Option('OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY', 'flag', True, once=True),
+    'shaderFeatures': Option('OPENGLCONTEXT_SHADER_FEATURES', 'text', 'auto', apis=GL_APIS, once=True),
+    'debugView': Option('OPENGLCONTEXT_DEBUG_VIEW', 'choice', 'off', apis=GL_APIS),
+    # resolution and the frame time
+    'temporalAA': Option('OPENGLCONTEXT_TAA', 'choice', 'off'),
+    'renderScale': Option('OPENGLCONTEXT_RENDER_SCALE', 'number', 1.0, bounds=(0.25, 1.0)),
+    'dynamicResolution': Option('OPENGLCONTEXT_DYNAMIC_RESOLUTION', 'flag', False),
+    'textureLodBias': Option('OPENGLCONTEXT_TEXTURE_LOD_BIAS', 'number', 0.0),
+    'qualityLadder': Option('OPENGLCONTEXT_QUALITY_LADDER', 'flag', False),
+    'qualityTarget': Option('OPENGLCONTEXT_QUALITY_TARGET_MS', 'number', 15.0, bounds=(1.0, 1000.0)),
+    'levelDetail': Option('OPENGLCONTEXT_LEVEL_DETAIL', 'number', 1.0, bounds=(0.05, 1.0), device_once=True),
+    'litShadingRate': Option('OPENGLCONTEXT_LIT_SHADING_RATE', 'choice', '1x1', apis=VULKAN_ONLY, device_once=True),
+    # how the draws and the GL objects are made
+    'depthPrepass': Option('OPENGLCONTEXT_DEPTH_PREPASS', 'flag', lambda drawing: drawing.device),
+    'depthPrepassCutouts': Option('OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS', 'flag', True, apis=GL_APIS),
+    'depthPrepassAuto': Option('OPENGLCONTEXT_DEPTH_PREPASS_AUTO', 'flag', False, apis=GL_APIS),
+    'opaqueDepthBlit': Option('OPENGLCONTEXT_OPAQUE_DEPTH_BLIT', 'flag', True, apis=GL_APIS),
+    'instancing': Option('OPENGLCONTEXT_INSTANCING', 'flag', True, once=True),
+    'shapeRecords': Option('OPENGLCONTEXT_SHAPE_RECORDS', 'flag', True, apis=GL_APIS, once=True),
+    'materialPool': Option('OPENGLCONTEXT_MATERIAL_POOL', 'flag', False, apis=GL_APIS, once=True),
+    'meshPool': Option('OPENGLCONTEXT_MESH_POOL', 'flag', False, apis=GL_APIS),
+    'drawRuns': Option('OPENGLCONTEXT_DRAW_RUNS', 'flag', True, apis=GL_APIS, once=True),
+    'temporalVisibility': Option('OPENGLCONTEXT_TEMPORAL_VISIBILITY', 'flag', False, apis=GL_APIS),
+    'temporalVisibilityFrames': Option('OPENGLCONTEXT_TEMPORAL_FRAMES', 'integer', 6, apis=GL_APIS),
+    'uploadMilliseconds': Option('OPENGLCONTEXT_UPLOAD_MS', 'number', 0.0, apis=GL_APIS),
+    'backgroundUploads': Option('OPENGLCONTEXT_BACKGROUND_UPLOADS', 'flag', False, apis=GL_APIS),
+    'vertexLighting': Option('OPENGLCONTEXT_VERTEX_LIGHTING', 'choice', 'off', apis=GL_APIS),
+    'gpuSkinning': Option('OPENGLCONTEXT_GPU_SKINNING', 'flag', True, apis=GL_APIS),
+    'tessellationLOD': Option('OPENGLCONTEXT_LOD', 'flag', True),
+    'multiview': Option('OPENGLCONTEXT_MULTIVIEW', 'choice', 'auto', synonyms={'vs': 'vertex', 'gs': 'geometry', 'loop': 'sequential'}, apis=GL_APIS, once=True),
+})
+
+
+def _parse(option: Option, name: str) -> Any:
+    """What ``option``'s variable says of the field ``name``, or None where it says nothing that can be used."""
+    variable = option.variable
+    assert variable is not None
+    if option.kind == 'flag':
+        return _parse_flag(variable)
+    if option.kind == 'unless':
+        switched_off = _parse_flag(variable)
+        return None if switched_off is None else not switched_off
+    if option.kind == 'text':
+        return env_text(variable) or None
+    if option.kind == 'choice':
+        allowed = option.choices() if option.choices is not None else CHOICES[name]
+        return _parse_choice(variable, allowed, option.synonyms)
+    found = _parse_number(variable, option.kind == 'integer')
+    if found is None or option.bounds is None:
+        return found
+    low, high = option.bounds
+    return type(found)(min(high, max(low, found)))
+
+
+def _unassigned(name: str, drawing: Drawing, once: bool) -> Any:
+    """The option ``name`` where no field was assigned: its variable's value, else its default."""
+    option = OPTIONS[name]
+    found = None
+    if option.variable is not None:
+        if once:
+            found = env_once(option.variable, lambda: _parse(option, name), form=name)
+        else:
+            found = _parse(option, name)
+    if found is None:
+        found = option.default(drawing) if callable(option.default) else option.default
+    return found
+
+
+def option_default(name: str, drawing: Drawing = PLAIN) -> Any:
+    """What the option ``name`` is now where no definition assigns it: its variable's value, else its default for ``drawing``.
+
+    A definition's field answers this when read.
+    """
+    return _unassigned(name, drawing, False)
+
+
+def _answer(source: Any, name: str, drawing: Drawing) -> Any:
+    value = _value(source, name)
+    if value is None or (isinstance(value, str) and not value):
+        option = OPTIONS[name]
+        return _unassigned(name, drawing, option.once or (drawing.device and option.device_once))
+    return value
+
+
+def option_flag(source: Any, name: str, drawing: Drawing = PLAIN) -> bool:
+    """The switch ``name`` for ``source`` (a pass, a context, a definition or None): the assigned field, else :data:`OPTIONS`."""
+    return bool(_answer(source, name, drawing))
+
+
+def option_choice(source: Any, name: str, drawing: Drawing = PLAIN) -> str:
+    """The choice or text option ``name`` for ``source``: the assigned field, else :data:`OPTIONS`."""
+    return str(_answer(source, name, drawing))
+
+
+def option_number(source: Any, name: str, drawing: Drawing = PLAIN) -> float:
+    """The number option ``name`` for ``source``: the assigned field, else :data:`OPTIONS`."""
+    return float(_answer(source, name, drawing))
+
+
+def option_integer(source: Any, name: str, drawing: Drawing = PLAIN) -> int:
+    """The whole-number option ``name`` for ``source``: the assigned field, else :data:`OPTIONS`."""
+    return int(_answer(source, name, drawing))
+
+
+def option_sequence(source: Any, name: str, drawing: Drawing = PLAIN) -> list[float]:
+    """The list option ``name`` for ``source``: the assigned field where it has items, else :data:`OPTIONS`."""
+    value = _value(source, name)
+    if value is None or not len(value):
+        value = _unassigned(name, drawing, OPTIONS[name].once)
+    return [float(each) for each in value]
 
 
 _DEFINITION_CLASS: Optional[type] = None
@@ -328,13 +618,13 @@ def _value(source: Any, name: str) -> Any:
     return getattr(found, name, None)
 
 
-def was_set(source: Any, name: str, variable: str) -> bool:
-    """Whether the application or the shell chose the option ``name``: its field has a value of its own, or ``variable`` is set.
+def was_set(source: Any, name: str, variable: Optional[str] = None) -> bool:
+    """Whether the application or the shell chose ``name``: its field was assigned, or ``variable`` is set.
 
-    A field of a definition has a value of its own once it is assigned one.  Reading it also stores one, except on the settings the
-    quality ladder may change, so this tells an assignment from a read for those alone.
+    ``variable`` is by default the one :data:`OPTIONS` names for ``name``.
     """
-    return _value(source, name) is not None or bool(env_text(variable))
+    variable = variable or OPTIONS[name].variable
+    return _value(source, name) is not None or bool(variable and env_text(variable))
 
 
 def flag(source: Any, name: str, default: bool) -> bool:
@@ -382,7 +672,7 @@ FALSE_WORDS = ('0', 'off', 'false', 'no', 'none')
 TRUE_WORDS = ('1', 'on', 'true', 'yes')
 
 #: The answers already settled, keyed by variable name.  See :func:`env_flag_once`.
-_ENV_CACHE: dict[str, Any] = {}
+_ENV_CACHE: dict[str, dict[Optional[str], Any]] = {}
 
 
 def reset_env_cache() -> None:
@@ -396,38 +686,37 @@ def reset_env_cache() -> None:
     _ENV_CACHE.clear()
 
 
-def env_once(name: str, read: Callable[[], Any]) -> Any:
+def env_once(name: str, read: Callable[[], Any], form: Optional[str] = None) -> Any:
     """What ``read()`` answered the first time ``name`` was asked, and the same answer after.
 
     For a setting whose parsing is not one of the ``_once`` forms below.  The
     answer is forgotten by :func:`set_env` of ``name`` and by
-    :func:`reset_env_cache`.
+    :func:`reset_env_cache`.  Readers that parse one variable differently each
+    give a ``form`` of their own.
     """
-    if name not in _ENV_CACHE:
-        _ENV_CACHE[name] = read()
-    return _ENV_CACHE[name]
+    kept = _ENV_CACHE.setdefault(name, {})
+    if form not in kept:
+        kept[form] = read()
+    return kept[form]
 
 
 def env_flag_once(name: str, default: bool) -> bool:
-    """A boolean environment variable, read once and then remembered."""
-    if name not in _ENV_CACHE:
-        _ENV_CACHE[name] = env_flag(name, default)
-    return bool(_ENV_CACHE[name])
+    """A boolean environment variable, read once and then remembered; ``default`` where it was unset or unrecognised."""
+    found = env_once(name, lambda: _parse_flag(name), 'flag')
+    return bool(default if found is None else found)
 
 
 def env_number_once(name: str, default: float, integer: bool = False) -> float:
-    """A numeric environment variable, read once and then remembered."""
-    if name not in _ENV_CACHE:
-        _ENV_CACHE[name] = env_number(name, default, integer=integer)
-    return float(_ENV_CACHE[name])
+    """A numeric environment variable, read once and then remembered; ``default`` where it was unset or unparseable."""
+    found = env_once(name, lambda: _parse_number(name, integer), 'integer' if integer else 'number')
+    return float(default if found is None else found)
 
 
-def env_choice_once(name: str, allowed: Sequence[str], synonyms: dict[str, str],
+def env_choice_once(name: str, allowed: Sequence[str], synonyms: Mapping[str, str],
                     default: str = 'auto') -> str:
-    """A named environment variable, read once and then remembered."""
-    if name not in _ENV_CACHE:
-        _ENV_CACHE[name] = env_choice(name, allowed, synonyms, default)
-    return str(_ENV_CACHE[name])
+    """A named environment variable, read once and then remembered; ``default`` where it was unset or unrecognised."""
+    found = env_once(name, lambda: _parse_choice(name, allowed, synonyms), 'choice')
+    return str(default if found is None else found)
 
 
 #: How rays meet alpha-masked surfaces (``OPENGLCONTEXT_RAY_ALPHA``): ``exact`` tests the picture at every candidate, ``thinned`` does so for shadow rays
@@ -449,14 +738,12 @@ def ray_alpha_mode() -> str:
 def default_lighting() -> str:
     """The rules a scene is lit by where its definition names none:
     ``OPENGLCONTEXT_LIGHTING``, one of :data:`CHOICES` ``['lighting']``, else ``auto``"""
-    return env_choice_once('OPENGLCONTEXT_LIGHTING', CHOICES['lighting'], {}, 'auto')
+    return option_choice(None, 'lighting')
 
 
 def env_text_once(name: str, default: str = '') -> str:
-    """A text environment variable, read once and then remembered."""
-    if name not in _ENV_CACHE:
-        _ENV_CACHE[name] = env_text(name, default)
-    return str(_ENV_CACHE[name])
+    """A text environment variable, read once and then remembered; ``default`` where it was unset or blank."""
+    return str(env_once(name, lambda: env_text(name), 'text') or default)
 
 
 def set_env(name: str, value: str) -> None:
@@ -512,8 +799,8 @@ def environment() -> Mapping[str, str]:
 
 
 def rendering_settings() -> dict[str, str]:
-    """The variables of :data:`ENVIRONMENT` that are set, and their values."""
-    return {name: os.environ[name] for name in ENVIRONMENT if name in os.environ}
+    """The rendering settings (:func:`is_rendering_setting`) that are set, and their values."""
+    return {name: os.environ[name] for name in sorted(os.environ) if is_rendering_setting(name)}
 
 
 def hidden_window() -> bool:
@@ -543,8 +830,7 @@ def fullscreen_window(source: Any) -> bool:
     """
     if hidden_window():
         return False
-    return flag(source, 'fullscreen',
-                env_flag_once('OPENGLCONTEXT_FULLSCREEN', False))
+    return option_flag(source, 'fullscreen')
 
 
 def env_flag(name: str, default: bool) -> bool:
@@ -554,92 +840,41 @@ def env_flag(name: str, default: bool) -> bool:
     these variables are how a feature is pinned for a CI run, and a typo that
     silently reverses the pin makes the result of that run a lie.
     """
-    raw = os.environ.get(name)
-    if raw is None:
-        return default
-    raw = raw.strip().lower()
+    found = _parse_flag(name)
+    return default if found is None else found
+
+
+def _parse_flag(name: str) -> Optional[bool]:
+    """What ``name`` says, or None where it is unset, blank or neither a yes nor a no."""
+    raw = os.environ.get(name, '').strip().lower()
     if not raw:
-        return default
+        return None
     if raw in FALSE_WORDS:
         return False
     if raw in TRUE_WORDS:
         return True
     log.warning("ignoring %s=%r: expected one of %s", name, raw,
                 ', '.join(TRUE_WORDS + FALSE_WORDS))
-    return default
+    return None
 
 
-#: The temporal and screen-space lighting options: each one's environment variable, kind, default and the
-#: range a number is held to. A field of the definition that nobody set answers from here, and so does a pass that
-#: asks for the option (:func:`option_flag`, :func:`option_choice`, :func:`option_number`).
-LIGHTING_OPTIONS: dict[str, tuple[str, str, Any, Optional[tuple[float, float]]]] = {
-    'temporalAA': ('OPENGLCONTEXT_TAA', 'choice', 'off', None),
-    'renderScale': ('OPENGLCONTEXT_RENDER_SCALE', 'number', 1.0, (0.25, 1.0)),
-    'dynamicResolution': ('OPENGLCONTEXT_DYNAMIC_RESOLUTION', 'flag', False, None),
-    'textureLodBias': ('OPENGLCONTEXT_TEXTURE_LOD_BIAS', 'number', 0.0, None),
-    'ambientOcclusion': ('OPENGLCONTEXT_AO', 'choice', 'off', None),
-    'ambientOcclusionRadius': ('OPENGLCONTEXT_AO_RADIUS', 'number', 0.6, (0.05, float('inf'))),
-    'screenSpaceGI': ('OPENGLCONTEXT_SSGI', 'flag', False, None),
-    'rayTracedGI': ('OPENGLCONTEXT_RAY_GI', 'flag', False, None),
-    'rayTracedGIRange': ('OPENGLCONTEXT_RAY_GI_RANGE', 'number', 30.0, (1.0, 1000.0)),
-    'rayTracedGIRays': ('OPENGLCONTEXT_RAY_GI_RAYS', 'number', 1.0, (1.0, 16.0)),
-    'rayTracedGIIntensity': ('OPENGLCONTEXT_RAY_GI_INTENSITY', 'number', 1.0, (0.0, 8.0)),
-    'rayTracedGICell': ('OPENGLCONTEXT_RAY_GI_CELL', 'number', 1.0, (0.25, 16.0)),
-    'rayTracedGIReference': ('OPENGLCONTEXT_RAY_GI_REFERENCE', 'number', 0.0, (0.0, 16.0)),
-    'rayTracedGIFar': ('OPENGLCONTEXT_RAY_GI_FAR', 'number', 6.0, (0.0, 1000.0)),
-    'screenSpaceReflections': ('OPENGLCONTEXT_SSR', 'flag', False, None),
-    'ssrMaxRoughness': ('OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 'number', 0.6, (0.0, 1.0)),
-    'probeGrid': ('OPENGLCONTEXT_PROBE_GRID', 'flag', True, None),
-    'sceneProbeGrid': ('OPENGLCONTEXT_SCENE_PROBE_GRID', 'flag', False, None),
-    'debugView': ('OPENGLCONTEXT_DEBUG_VIEW', 'choice', 'off', None),
-    'qualityLadder': ('OPENGLCONTEXT_QUALITY_LADDER', 'flag', False, None),
-    'qualityTarget': ('OPENGLCONTEXT_QUALITY_TARGET_MS', 'number', 15.0, (1.0, 1000.0)),
-    'levelDetail': ('OPENGLCONTEXT_LEVEL_DETAIL', 'number', 1.0, (0.05, 1.0)),
-    'litShadingRate': ('OPENGLCONTEXT_LIT_SHADING_RATE', 'choice', '1x1', None),
-    'vertexLighting': ('OPENGLCONTEXT_VERTEX_LIGHTING', 'choice', 'off', None),
-    'shadowReads': ('OPENGLCONTEXT_SHADOW_READS', 'choice', 'auto', None),
-}
-
-
-def option_default(name: str) -> Any:
-    """What the environment makes of the lighting option ``name`` now: its variable's value, else its default."""
-    variable, kind, default, bounds = LIGHTING_OPTIONS[name]
-    if kind == 'flag':
-        return env_flag(variable, bool(default))
-    if kind == 'choice':
-        return env_choice(variable, CHOICES[name], {}, str(default))
-    value = env_number(variable, float(default))
-    if bounds is not None:
-        value = min(bounds[1], max(bounds[0], value))
-    return value
-
-
-def option_flag(source: Any, name: str) -> bool:
-    """The lighting option ``name`` of ``source``'s definition, from the environment where nothing set it."""
-    return flag(source, name, bool(option_default(name)))
-
-
-def option_choice(source: Any, name: str) -> str:
-    """The lighting option ``name`` of ``source``'s definition, from the environment where nothing set it."""
-    return choice(source, name, str(option_default(name)))
-
-
-def option_number(source: Any, name: str) -> float:
-    """The lighting option ``name`` of ``source``'s definition, from the environment where nothing set it."""
-    return number(source, name, float(option_default(name)))
-
-
-def env_choice(name: str, allowed: Sequence[str], synonyms: dict[str, str],
+def env_choice(name: str, allowed: Sequence[str], synonyms: Mapping[str, str],
                default: str = 'auto') -> str:
     """A named environment variable, mapped through its accepted spellings."""
+    found = _parse_choice(name, allowed, synonyms)
+    return default if found is None else found
+
+
+def _parse_choice(name: str, allowed: Sequence[str], synonyms: Mapping[str, str]) -> Optional[str]:
+    """The choice ``name`` names, or None where it is unset, blank or not one of ``allowed``."""
     raw = os.environ.get(name, '').strip().lower()
     if not raw:
-        return default
+        return None
     raw = synonyms.get(raw, raw)
     if raw not in allowed:
         log.warning("ignoring %s=%r: expected one of %s", name, raw,
                     ', '.join(allowed))
-        return default
+        return None
     return raw
 
 
@@ -651,11 +886,17 @@ def env_text(name: str, default: str = '') -> str:
 
 def env_number(name: str, default: float, integer: bool = False) -> float:
     """A numeric environment variable, unparseable falling back to ``default``."""
-    raw = os.environ.get(name)
-    if raw is None or not raw.strip():
-        return default
+    found = _parse_number(name, integer)
+    return default if found is None else found
+
+
+def _parse_number(name: str, integer: bool) -> Optional[float]:
+    """The number ``name`` holds, or None where it is unset, blank or not one."""
+    raw = os.environ.get(name, '')
+    if not raw.strip():
+        return None
     try:
         return int(raw) if integer else float(raw)
     except ValueError:
         log.warning("ignoring %s=%r: expected a number", name, raw)
-        return default
+        return None

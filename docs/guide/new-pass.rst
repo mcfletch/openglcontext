@@ -109,9 +109,10 @@ A pass of the frame has the same parts, held by ``WebGPUPass`` and recorded in `
 
    A pass that reads the G-buffer takes the six textures of ``GBufferTextures``; one that reads the depth takes the scene target's depth; one that reads
    the frame before takes the ``WebGPUFrameHistory``. A pass elsewhere in the frame is called from ``draw_frame`` itself.
-3. The option. A field of ``ContextDefinition`` (``OpenGLContext/contextdefinition.py``) with an environment variable for its default. A lighting option is also an
-   entry of ``renderoptions.LIGHTING_OPTIONS`` (variable, kind, default and range), read with ``renderoptions.option_flag``, ``option_choice`` and
-   ``option_number``. ``screen_space_options`` turns the options into the three booleans ``encode_screen_space`` takes.
+3. The option. An entry of ``renderoptions.OPTIONS``: the field's name, its environment variable, kind, default, the graphics APIs that act on it and, for a
+   number, its range. The field of ``ContextDefinition`` (``OpenGLContext/contextdefinition.py``) is declared ``name = _option('name')``, and the pass reads it
+   with ``renderoptions.option_flag``, ``option_choice``, ``option_number``, ``option_integer`` or ``option_sequence``; no default is stated at the call. A
+   default that depends on the frame is a function of ``renderoptions.Drawing``. ``screen_space_options`` turns the options into the three booleans ``encode_screen_space`` takes.
    The variable goes into ``renderoptions.ENVIRONMENT`` where a capture that compares frames must not inherit it, and into
    ``docs/environment.rst``; ``tests/unit/test_documentation_references.py`` fails for a variable of the first list that the second lacks and for one the
    page names that no module does.

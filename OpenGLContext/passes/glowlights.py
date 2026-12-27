@@ -45,9 +45,9 @@ SHADOW_STANDOFF = 0.35
 
 def lamp_threshold(context: Any) -> float:
     """The emissive channel from which a shape gives lights (``emissiveLights``), 0 where the option is off."""
-    if not renderoptions.flag(context, 'emissiveLights', renderoptions.env_flag_once('OPENGLCONTEXT_EMISSIVE_LIGHTS', False)):
+    if not renderoptions.option_flag(context, 'emissiveLights'):
         return 0.0
-    return float(renderoptions.number(context, 'emissiveLightThreshold', renderoptions.env_number_once('OPENGLCONTEXT_EMISSIVE_THRESHOLD', 1.0)))
+    return renderoptions.option_number(context, 'emissiveLightThreshold')
 
 
 def emission_of(shape: Any) -> Optional[np.ndarray]:

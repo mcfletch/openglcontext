@@ -197,7 +197,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         if shader is None or not hasattr(shader, 'set_ibl_mode'):
             return 'off', None
         from OpenGLContext.passes import ibl
-        requested = renderoptions.choice(self, 'ibl', 'auto')
+        requested = renderoptions.option_choice(self, 'ibl')
         if self._ibl_controller is None or requested != self._ibl_requested:
             self._ibl_requested = requested
             base = ibl.resolve_ibl_mode(self._gl_renderer, requested=requested)
@@ -281,14 +281,10 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         # ContextDefinition.iblIntensity scales the (un-shadowed) ambient /
         # environment term. Below 1.0 a shadow-casting key light reads clearly
         # instead of being lifted by full-strength ambient. 1.0 = unchanged.
-        ibl_scale = float(renderoptions.number(
-            self, 'iblIntensity',
-            renderoptions.env_number('OPENGLCONTEXT_IBL_INTENSITY', 1.0)))
+        ibl_scale = renderoptions.option_number(self, 'iblIntensity')
         # The bound lights are the scene's own; with none the default headlight
         # is all the light there is besides the environment.
-        studio_fill = float(renderoptions.number(
-            self, 'iblStudioFill',
-            renderoptions.env_number('OPENGLCONTEXT_IBL_STUDIO_FILL', ibl.STUDIO_FILL)))
+        studio_fill = renderoptions.option_number(self, 'iblStudioFill')
         shader.set_ibl_mode(ibl.MODE_CODE[mode], ibl_scale,
                             ibl.fill_scale(mode, probe, bool(self.boundLights),
                                            studio_fill))
@@ -384,7 +380,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         'off'. See :func:`OpenGLContext.passes.transmission.resolve_mode`.
         """
         if self._transmission_mode is None:
-            requested = renderoptions.choice(self, 'transmission', 'auto')
+            requested = renderoptions.option_choice(self, 'transmission')
             shader = None if requested == 'off' else self.shader_program
             if requested == 'off':
                 self._transmission_mode = 'off'
@@ -858,7 +854,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         on ES 3.0 and 3.1). Where the context cannot, the frame is drawn straight to the window as it is with the options off,
         and the log says so once.
         """
-        wanted = (renderoptions.flag(self, 'bloom', renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False))
+        wanted = (renderoptions.option_flag(self, 'bloom')
                   or renderoptions.option_choice(self, 'temporalAA') != 'off'
                   or renderoptions.option_choice(self, 'ambientOcclusion') != 'off'
                   or renderoptions.option_flag(self, 'screenSpaceReflections')
@@ -977,7 +973,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                 self._reflections = ScreenSpaceReflections(self._frame_history)
             corrected, probe_specular = self._reflections.apply(
                 scene, depth, buffers, projection, frames[0].modelView, frames[0].modelproj,
-                float(renderoptions.option_number(self, 'ssrMaxRoughness')), frame=number)
+                renderoptions.option_number(self, 'ssrMaxRoughness'), frame=number)
             scene = corrected
         if renderoptions.option_flag(self, 'screenSpaceGI'):
             if self._bounce is None:
@@ -990,7 +986,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         if renderoptions.option_choice(self, 'ambientOcclusion') != 'off':
             if self._ambient_occlusion is None:
                 self._ambient_occlusion = AmbientOcclusion()
-            radius = float(renderoptions.option_number(self, 'ambientOcclusionRadius'))
+            radius = renderoptions.option_number(self, 'ambientOcclusionRadius')
             corrected = self._ambient_occlusion.apply(
                 scene, depth, buffers, projection, radius, 1.0, number, ambient_specular=probe_specular,
                 ambient_diffuse=probe_diffuse)

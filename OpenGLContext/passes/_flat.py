@@ -2128,7 +2128,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         scene = getattr( self, 'scene', None )
 
         def work() -> bool:
-            chosen = renderoptions.choice( self, 'lighting', renderoptions.default_lighting() )
+            chosen = renderoptions.option_choice(self, 'lighting')
             lighting.use( chosen )
             return lighting.scene_x3d_lit( scene, chosen )
         return cast('bool', self.frameAnswer( ('x3dLighting', scene), work ))
@@ -2141,7 +2141,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         """
         return cast('bool', self.frameAnswer( ('headlight', lights), lambda: navigationinfo.headlight(
             self.currentNavigation(), lights, self.x3dLighting(),
-            renderoptions.choice( self.context, 'headlight', 'auto' ) ) ))
+            renderoptions.option_choice(self.context, 'headlight') ) ))
 
     def frameAnswer( self, key: Any, work: Callable[[], Any] ) -> Any:
         """What ``work()`` answers, asked once for ``key`` in the frame being drawn
@@ -2980,8 +2980,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
 
     def Render( self, context: Any, mode: Any ) -> None:
         """Render the geometry attached to this flat-renderer's scenegraph"""
-        self.uploads.begin_frame(renderoptions.number(self, 'uploadMilliseconds', renderoptions.env_number(
-            'OPENGLCONTEXT_UPLOAD_MS', DEFAULT_MILLISECONDS)))
+        self.uploads.begin_frame(renderoptions.option_number(self, 'uploadMilliseconds'))
         # Log render mode once on first frame
         if not self._render_mode_logged:
             self._render_mode_logged = True

@@ -644,9 +644,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         if shader.shadow_cube_array and self._shared_cube_array is not None:
             shader.bind_cube_array(self._shared_cube_array.texture)
         soft = self.shadow_soft
-        source_reads = int(renderoptions.number(
-            self, 'shadowSourceReads',
-            renderoptions.env_number_once('OPENGLCONTEXT_SHADOW_SOURCE_READS', 32, integer=True))) if bindings else 0
+        source_reads = renderoptions.option_integer(self, 'shadowSourceReads') if bindings else 0
         for prog in shader.shadow_receiver_programs():
             shader._shadow_program = prog
             shader._bind_program(prog)
@@ -783,7 +781,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         else:
             # a capture looks every way from its point: the cascades are nested cubes about it, out to the farthest caster
             near, far = shadowmath.capture_depth_range(self._caster_points_raw if self._caster_points_raw is not None else occluder_points, *fit)
-        distance = float(renderoptions.number(self, 'shadowDistance', 0.0))
+        distance = renderoptions.option_number(self, 'shadowDistance')
         fade = shadowmath.shadow_fade(distance)
         if fade is not None:
             far = max(near + 1.0, min(far, distance))
@@ -791,9 +789,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         splits = shadowmath.cascade_splits(near, far, count)
         smap = self._shared_map()
         base_layer = slot * self.shader_program.MAX_CASCADES
-        interval = max(1, int(renderoptions.number(
-            self, 'shadowFarInterval',
-            renderoptions.env_number('OPENGLCONTEXT_SHADOW_FAR_INTERVAL', 1, integer=True))))
+        interval = max(1, renderoptions.option_integer(self, 'shadowFarInterval'))
         # The cascades are fitted to the camera and the casters, so the layers a light drew last
         # frame hold what this frame would draw while those, the light and the layers are as they were.
         memo_key = None
@@ -1201,7 +1197,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         Needs a vertex stage that writes the layer, and a depth program built for it. The ``layeredCubeShadows``
         option, or ``OPENGLCONTEXT_LAYERED_CUBE_SHADOWS``, turns it off.
         """
-        if not renderoptions.flag(self, 'layeredCubeShadows', renderoptions.env_flag_once('OPENGLCONTEXT_LAYERED_CUBE_SHADOWS', True)):
+        if not renderoptions.option_flag(self, 'layeredCubeShadows'):
             return False
         caps = self._shadow_caps
         if self._layered_cubes is None:

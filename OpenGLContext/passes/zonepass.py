@@ -929,10 +929,7 @@ class ZonesMixin(PassResources):
 
     def zoneCaptureFaces(self) -> int:
         """How many faces of a zone's cube may be drawn in one frame."""
-        return max(1, min(6, int(renderoptions.number(
-            self, 'zoneCaptureFaces',
-            renderoptions.env_number_once('OPENGLCONTEXT_ZONE_CAPTURE_FACES',
-                                          FACES_PER_FRAME, integer=True)))))
+        return max(1, min(6, renderoptions.option_integer(self, 'zoneCaptureFaces')))
 
     def requestMirrorProbe(self, centre: Sequence[float], size: int = 256, depth: bool = False, faces_per_serve: int = 6,
                            glow_cutoff: float = 0.0) -> Any:

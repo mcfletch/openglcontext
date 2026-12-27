@@ -34,7 +34,7 @@ def configured_scale(context: Any) -> float:
 
     if renderoptions.option_choice(context, 'temporalAA') != 'taau':
         return 1.0
-    return min(1.0, max(0.1, float(renderoptions.option_number(context, 'renderScale'))))
+    return min(1.0, max(0.1, renderoptions.option_number(context, 'renderScale')))
 
 
 def current_scale(context: Any) -> float:

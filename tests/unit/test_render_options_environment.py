@@ -102,3 +102,26 @@ def test_scoped_env_restores_the_variables_when_the_body_raises(monkeypatch):
     with pytest.raises(RuntimeError), renderoptions.scoped_env({'OGLC_SCOPED_KEPT': 'during'}):
         raise RuntimeError('stop')
     assert renderoptions.environment()['OGLC_SCOPED_KEPT'] == 'before'
+
+
+ONCE = [
+    (renderoptions.env_flag_once, (), True, False),
+    (renderoptions.env_number_once, (), 0.25, 0.5),
+    (renderoptions.env_choice_once, (('one', 'two'), {}), 'one', 'two'),
+    (renderoptions.env_text_once, (), 'one', 'two'),
+]
+
+
+class TestTheDefaultIsTheCallers:
+    """What is kept is the variable's value, so each caller's default is applied to it."""
+
+    @pytest.mark.parametrize('read, extra, first, second', ONCE)
+    def test_an_unset_variable_answers_each_callers_default(self, read, extra, first, second):
+        assert read(NAME, *extra, default=first) == first
+        assert read(NAME, *extra, default=second) == second
+
+    @pytest.mark.parametrize('read, extra, first, second', ONCE)
+    def test_an_unset_variable_stays_unset_once_read(self, monkeypatch, read, extra, first, second):
+        assert read(NAME, *extra, default=first) == first
+        monkeypatch.setenv(NAME, '1' if isinstance(first, bool) else str(second))
+        assert read(NAME, *extra, default=first) == first

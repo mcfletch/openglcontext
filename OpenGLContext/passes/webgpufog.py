@@ -117,7 +117,7 @@ def plan_for(context: Any, device: Device, walked: Any, rows: np.ndarray, headli
     ``sky`` is the environment the haze beyond the grid is read from (:func:`sky_for`) and ``rays`` whether the frame traces its shadows.
     ``halos`` is how many lamps have a halo of their own, None for what ``volumetricFogHaloLights`` says.
     """
-    if not renderoptions.flag(context, 'volumetricFog', renderoptions.env_flag_once('OPENGLCONTEXT_VOLUMETRIC_FOG', False)):
+    if not renderoptions.option_flag(context, 'volumetricFog'):
         return None
     path = binding.current_path([p for _n, p in walked.fogs])
     if path is None or not hasattr(path[-1], 'volumetricMedium'):
@@ -125,12 +125,11 @@ def plan_for(context: Any, device: Device, walked: Any, rows: np.ndarray, headli
     medium = path[-1].volumetricMedium(path.transformMatrix())
     if medium is None:
         return None
-    density = max(renderoptions.number(context, 'volumetricFogDensity', 1.0), 0.0)
+    density = max(renderoptions.option_number(context, 'volumetricFogDensity'), 0.0)
     if density <= 0.0:
         return None
     if halos is None:
-        halos = int(renderoptions.number(context, 'volumetricFogHaloLights', renderoptions.env_number_once(
-            'OPENGLCONTEXT_FOG_HALO_LIGHTS', fogvolume.HALO_LIGHTS)))
+        halos = renderoptions.option_integer(context, 'volumetricFogHaloLights')
     return FogPlan(medium, fogvolume.grid_of(context), density,
                    fogvolume.halo_split(fogvolume.fog_lights(rows, headlight, casting, more), casting, rays, halos),
                    exposure, np.asarray(model_view, dtype=np.float64),

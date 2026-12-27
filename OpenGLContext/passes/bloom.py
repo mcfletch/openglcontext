@@ -53,10 +53,7 @@ def bloom_enabled(source: Any = None) -> bool:
     unit test gets.
     """
     from OpenGLContext import renderoptions
-    default = renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False)
-    if source is None:
-        return default
-    return renderoptions.flag(source, 'bloom', default)
+    return renderoptions.option_flag(source, 'bloom')
 
 
 #: Every program of the chain declares this block, which each draw writes whole
