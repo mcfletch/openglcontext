@@ -32,6 +32,8 @@ When they are read
    ``renderoptions.OPTIONS`` lists each rendering option: its field, variable,
    default, the graphics APIs that act on it and, in ``once``, whether the
    passes read the variable the first time it is needed and keep the answer.
+   ``device_once`` marks those that the WebGPU and Vulkan passes read once and
+   the OpenGL passes read at each asking.
    The others, such as ``OPENGLCONTEXT_LOD``, ``OPENGLCONTEXT_GPU_SKINNING``,
    ``OPENGLCONTEXT_TAA`` and ``OPENGLCONTEXT_SHADOW_DISTANCE``, are
    read each time the setting is asked for while its ``ContextDefinition``
