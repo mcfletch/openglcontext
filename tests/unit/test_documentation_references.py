@@ -193,6 +193,11 @@ class TestTheEnvironmentReferenceIsComplete:
             'docs/environment.rst: %s' % sorted(missing))
 
     @pytest.mark.skipif(not DOCS.is_dir(), reason='docs/ not in this checkout')
+    def test_every_variable_a_child_keeps_is_documented(self):
+        missing = set(renderoptions.INHERITED) - self._documented()
+        assert not missing, 'in renderoptions.INHERITED but absent from docs/environment.rst: %s' % sorted(missing)
+
+    @pytest.mark.skipif(not DOCS.is_dir(), reason='docs/ not in this checkout')
     def test_it_documents_the_inherited_ones_too(self):
         """The exemptions need documenting most: nothing else mentions them."""
         documented = self._documented()

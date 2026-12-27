@@ -9,6 +9,7 @@ pin one from the shell.
 
 
 import pathlib
+import pytest
 import re
 
 from vrml import protofunctions
@@ -363,159 +364,55 @@ class TestACleanRenderingEnvironment:
 
     def test_it_reads_the_process_environment_by_default(self, monkeypatch):
         monkeypatch.setenv('OPENGLCONTEXT_RENDERER', 'pbr')
-        monkeypatch.setenv('OPENGLCONTEXT_CLEAN_ENV_MARKER', 'kept')
+        monkeypatch.setenv('CLEAN_ENV_MARKER', 'kept')
         found = renderoptions.clean_environment()
         assert 'OPENGLCONTEXT_RENDERER' not in found
-        assert found['OPENGLCONTEXT_CLEAN_ENV_MARKER'] == 'kept'
+        assert found['CLEAN_ENV_MARKER'] == 'kept'
 
-    def test_every_variable_the_package_reads_is_listed(self):
-        """The next one added is exactly the one nobody would think to clear."""
+    @pytest.mark.parametrize('name', [
+        'OPENGLCONTEXT_VULKAN_ADAPTER', 'OPENGLCONTEXT_WEBGPU_ADAPTER', 'OPENGLCONTEXT_EGL_DEVICE',
+        'OPENGLCONTEXT_NATIVE', 'OPENGLCONTEXT_A_SETTING_ADDED_TOMORROW'])
+    def test_every_variable_of_the_prefix_is_dropped_unless_excepted(self, name):
+        assert name not in renderoptions.clean_environment({name: '1'})
+        assert renderoptions.is_rendering_setting(name)
+
+    @pytest.mark.parametrize('name', renderoptions.INHERITED)
+    def test_the_exceptions_are_kept(self, name):
+        assert renderoptions.clean_environment({name: '1'}) == {name: '1'}
+
+    @pytest.mark.parametrize('name', [
+        'OPENGLCONTEXT_SLANGC', 'OPENGLCONTEXT_NAGA', 'OPENGLCONTEXT_CONTENT', 'OPENGLCONTEXT_PROGRAM_CACHE'])
+    def test_a_child_keeps_the_tools_and_data_of_this_machine(self, name):
+        assert name in renderoptions.INHERITED
+
+    def test_the_list_names_every_setting_the_package_reads(self):
+        """``ENVIRONMENT`` is public, for a caller that wants the names."""
         root = pathlib.Path(renderoptions.__file__).parent
         seen = set()
         for path in root.rglob('*.py'):
-            # Named, because Python source is UTF-8 and the default here is the
-            # locale's encoding: on a host whose locale is cp1252 the scan stops
-            # at the first source file carrying a character cp1252 has no byte
-            # for, and the variables declared after it go unchecked.
-            seen.update(re.findall(r'OPENGLCONTEXT_[A-Z0-9_]+',
-                                   path.read_text(encoding='utf-8')))
-        # The ones that are not about what a frame looks like or how it is
-        # produced, and so are deliberately inherited.  Each says why, because
-        # the list is the only thing standing between a diagnostic and a
-        # subprocess that silently drops it -- or between a rendering setting
-        # and a reference image that inherited it.
-        allowed = {
-            # Sound is not pixels.  A capture compares images.
-            'OPENGLCONTEXT_AUDIO',
-            'OPENGLCONTEXT_AUDIO_VOLUME',
-            'OPENGLCONTEXT_AUDIO_MICROPHONE',
-            # Whether a physics handler's exception is raised from the frame or
-            # only logged: a run that draws at all draws the same pixels, and a
-            # subprocess of a test run should fail on one as the run does.
-            'OPENGLCONTEXT_PHYSICS_HANDLER_ERRORS',
-            # Diagnostics.  These decide when a log line is written and what
-            # counts as a stall; a capture renders the same pixels either way,
-            # and a diagnostic a subprocess silently dropped would be no
-            # diagnostic at all.
-            'OPENGLCONTEXT_DEBUG_WHEEL',
-            'OPENGLCONTEXT_STALL_MS',
-            'OPENGLCONTEXT_TRACE_STALLS',
-            'OPENGLCONTEXT_STALL_TRACE',
-            # Which tests are collected, not what any of them draws.  Nothing
-            # in a render pass reads it.
-            'OPENGLCONTEXT_PERFORMANCE_TESTS',
-            # Whether a pytest run refuses desktop OpenGL imports.  Only the
-            # plugin of a pytest process reads it, and a child process that is
-            # not pytest draws the same pixels whatever it says.  See
-            # OpenGLContext.testing.desktopgl.
-            'OPENGLCONTEXT_FORBID_DESKTOP_GL',
-            # What the Vulkan device audits of its own use (a violation raised or
-            # logged, where the log goes, the validation features asked for).  A
-            # diagnostic: the frames drawn are the same either way, and a
-            # subprocess that dropped it would audit nothing.
-            'OPENGLCONTEXT_VULKAN_AUDIT',
-            'OPENGLCONTEXT_VULKAN_AUDIT_FILE',
-            'OPENGLCONTEXT_VULKAN_VALIDATION_FEATURES',
-            # Which memory the Vulkan device places its buffers in (a device with
-            # memory of its own, or one that shares the host's).  The frames drawn
-            # are the same either way, and a child of a run that forced the
-            # copies a discrete device makes should make them too.
-            'OPENGLCONTEXT_VULKAN_PLACEMENT',
-            # The memory layout of a discrete card the Vulkan device places its
-            # buffers by on any device.  The frames drawn are the same, and a
-            # child of a run made under it should make the same copies.
-            'OPENGLCONTEXT_VULKAN_MEMORY',
-            # Which workarounds for a driver's faults the Vulkan device records
-            # (forced on or off).  They change the commands a device records and
-            # not the frames it draws, and a child process runs on the driver
-            # its parent did, so it inherits the choice.
-            'OPENGLCONTEXT_VULKAN_QUIRKS',
-            # Whether the device pass keeps its scene targets readable, for the
-            # frame debugger.  A diagnostic: the frame drawn is the same with it.
-            'OPENGLCONTEXT_DEBUG_TARGETS',
-            # Whether garbage is collected at the boundary of a frame.  It moves
-            # when a collection happens and not what any frame holds.
-            'OPENGLCONTEXT_GC_BETWEEN_FRAMES',
-            # Where the linked programs are kept as the driver's binaries.  A
-            # program linked from one draws what it would compiled, and a child
-            # that inherits it reuses what its parent linked (renderoptions.MACHINE).
-            'OPENGLCONTEXT_PROGRAM_CACHE',
-            # How a *test* is given a GL context -- a hidden window or a
-            # windowless surface.  It decides nothing about the frame: the same
-            # profile, the same size, the same pixels either way.  And a run
-            # that is windowless because this machine has no window system must
-            # not hand a child one it cannot open, so it is inherited on
-            # purpose.  See OpenGLContext.testing.glcontext.
-            'OPENGLCONTEXT_TEST_WINDOWING',
-            # Whether a process hands its GL contexts back or leaks them on the
-            # way out.  Nothing about a frame: it is read after the last one
-            # has been drawn.  Inherited on purpose -- a child renders on the
-            # same driver as its parent, so the answer is the same one, and
-            # inheriting it spares the child a probe of its own.  See
-            # OpenGLContext.testing.glfwteardown.
-            'OPENGLCONTEXT_GLFW_TEARDOWN',
-            # Whether the driver's vertex-stage culling is switched off where
-            # it draws back faces with a vertex at clip w = 0.  It is the
-            # driver's setting, so a child renders on the same driver as its
-            # parent, inherits AMD_DEBUG with it, and is spared a probe of its
-            # own.
-            # See OpenGLContext.testing.drivercull.
-            'OPENGLCONTEXT_NGG_CULLING',
-            # Where content packs are found instead of downloading them. It
-            # names the same data whichever process reads it, and a child that
-            # did not inherit it would go to the network for content its parent
-            # already has on disk -- or fail, on a machine that has no network
-            # and is pointed at a local copy for exactly that reason. See
-            # OpenGLContext.contentpacks.store.
-            'OPENGLCONTEXT_CONTENT',
-            # Which physics engine a whole run is made on. A game's suite run on
-            # one engine runs the captures it starts on that engine too, which is
-            # what running the suite on that engine means; a capture that needs
-            # one engine pins it. See OpenGLContext.physics.settings.
-            'OPENGLCONTEXT_PHYSICS_ENGINE',
-            # Which WebGPU adapter a process renders on: a device, as
-            # LIBGL_ALWAYS_SOFTWARE is for GL. The same scene on a GPU or a CPU
-            # adapter is the same picture to within rounding, and a child that
-            # did not inherit it would render on a different device from the run
-            # that started it. See OpenGLContext.renderapi.webgpu.device.
-            'OPENGLCONTEXT_WEBGPU_ADAPTER',
-            # The same question of a Vulkan context: which device it renders on.
-            # See OpenGLContext.backends.vulkan.device.
-            'OPENGLCONTEXT_VULKAN_ADAPTER',
-            # Whether the static store makes its runs with the native loop or with
-            # NumPy.  The same matrices and records come out of both, and a
-            # subprocess that did not inherit the choice draws the same pixels.
-            # See OpenGLContext.passes.webgpustore.
-            'OPENGLCONTEXT_NATIVE',
-            # Where the Slang compiler is: the same modules whichever process
-            # reads it.  See OpenGLContext.render.slang.
-            'OPENGLCONTEXT_SLANGC',
-            # Where the WGSL translator is: the same shaders whichever process
-            # reads it.  See OpenGLContext.backends.vulkan.shaders.
-            'OPENGLCONTEXT_NAGA',
-            # Where the Parthenon model a demo or a regression tool opens is, for a
-            # checkout that is not beside the parthenon project.  It names a file,
-            # and the frame is the same whichever process reads it.  See
-            # OpenGLContext.loaders.gltf_demos.
-            'OPENGLCONTEXT_PARTHENON',
-            # Whether the Vulkan validation layer watches.  A diagnostic: the
-            # frame is the same with it, and a child of a validated run should
-            # be validated too.
-            'OPENGLCONTEXT_VULKAN_VALIDATION',
-        }
-        assert not (seen - set(renderoptions.ENVIRONMENT) - allowed)
+            seen.update(re.findall(r'OPENGLCONTEXT_[A-Z0-9_]+', path.read_text(encoding='utf-8')))
+        assert not {name for name in seen if not name.endswith('_')} - set(renderoptions.ENVIRONMENT) - set(renderoptions.INHERITED)
+        assert not set(renderoptions.ENVIRONMENT) & set(renderoptions.INHERITED)
 
-    def test_the_exemptions_are_not_rendering_settings(self):
-        """Anything that moves the camera or the objects belongs in the tuple.
+    def test_every_exception_is_one_the_package_reads(self):
+        """A name nothing reads is an exception for nothing."""
+        root = pathlib.Path(renderoptions.__file__).parent
+        seen = set()
+        for path in root.rglob('*.py'):
+            if path.name != 'renderoptions.py':
+                # Named, because Python source is UTF-8 and the default here is the locale's encoding.
+                seen.update(re.findall(r'OPENGLCONTEXT_[A-Z0-9_]+', path.read_text(encoding='utf-8')))
+        assert not set(renderoptions.INHERITED) - seen
+
+    def test_the_camera_settings_are_dropped(self):
+        """Anything that moves the camera or the objects is a rendering setting.
 
         ``OPENGLCONTEXT_PHYSICS`` drops the avatar under gravity and collides
         it with the scene, and ``OPENGLCONTEXT_VIEW_YAW`` turns the model on
-        the framing turntable.  Both decide where the camera ends up, so a
-        reference image rendered with either inherited is a reference for
-        whatever the parent process happened to be carrying.
+        the framing turntable.
         """
         for name in ('OPENGLCONTEXT_PHYSICS', 'OPENGLCONTEXT_VIEW_YAW'):
-            assert name in renderoptions.ENVIRONMENT, name
+            assert renderoptions.is_rendering_setting(name), name
 
 
 class TestWhatCleanMeans:
@@ -588,12 +485,7 @@ class TestWhatCleanMeans:
 
 
 class TestEveryListedVariableIsRead:
-    """A variable in ``ENVIRONMENT`` that nothing reads is a promise unkept.
-
-    ``clean_environment()`` drops it, the reference page documents it, and a
-    user who sets it sees no change at all.  Every field on ContextDefinition
-    that names a variable takes its default from it.
-    """
+    """Every field on ContextDefinition that names a variable takes its default from it."""
 
     def test_the_light_ceiling_follows_its_variable(self, monkeypatch):
         monkeypatch.setenv('OPENGLCONTEXT_MAXIMUM_LIGHTS', '3')

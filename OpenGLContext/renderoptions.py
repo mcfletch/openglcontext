@@ -47,7 +47,8 @@ __all__ = ['hidden_window', 'fullscreen_window',
            'env_choice_once', 'env_once', 'env_text_once', 'reset_env_cache', 'set_env',
            'default_env', 'scoped_env', 'environment', 'rendering_settings',
            'clean_environment', 'is_render_configuration', 'CHOICES', 'LABELS',
-           'CONFIGURATION_PREFIXES', 'ENVIRONMENT']
+           'CONFIGURATION_PREFIXES', 'ENVIRONMENT', 'INHERITED', 'PRESENTATION',
+           'is_rendering_setting']
 
 #: What marks a variable as saying *which kind of render a program gets*, as
 #: against which machine it is running on.  ``OPENGLCONTEXT_`` is this module's
@@ -55,8 +56,7 @@ __all__ = ['hidden_window', 'fullscreen_window',
 #: checking, each of which changes what a context is and what a call through it
 #: does.
 #:
-#: A prefix rather than a list, because :data:`ENVIRONMENT` below is a list and
-#: the thing a list does is fall behind: the deny-list that
+#: A prefix rather than a list, because the thing a list does is fall behind: the deny-list that
 #: ``tests/test_all_scripts.py`` kept had no ``PYOPENGL_PLATFORM`` in it, and
 #: that one absence handed every script the suite launched a platform module
 #: that does not exist on the machine it ran on.
@@ -80,10 +80,46 @@ def is_render_configuration(name: str) -> bool:
     """
     return name.startswith(CONFIGURATION_PREFIXES) and name not in MACHINE
 
-#: Every environment variable that changes what a frame looks like or how it is
-#: produced.  Named here because this module is what reads them, and because
-#: anything spawning a renderer to compare its pixels needs the *list* rather
-#: than the readers: see :func:`clean_environment`.
+#: The ``OPENGLCONTEXT_`` variables a child process **keeps** when it draws a
+#: picture to compare (:func:`clean_environment`).  Each changes what is logged,
+#: collected or checked, or says where this machine keeps a file, and none
+#: changes what a frame holds.  Every other ``OPENGLCONTEXT_`` variable is a
+#: rendering setting (:func:`is_rendering_setting`), so a new one is dropped
+#: without being listed anywhere.
+INHERITED: tuple[str, ...] = (
+    # Sound.
+    'OPENGLCONTEXT_AUDIO', 'OPENGLCONTEXT_AUDIO_VOLUME', 'OPENGLCONTEXT_AUDIO_MICROPHONE',
+    # Whether a physics handler's exception is raised from the frame or only logged.
+    'OPENGLCONTEXT_PHYSICS_HANDLER_ERRORS',
+    # Which physics engine a whole run is made on: a suite run on one engine makes
+    # its captures on that engine.  A capture that needs one pins it.
+    'OPENGLCONTEXT_PHYSICS_ENGINE',
+    # Diagnostics: when a log line is written and what counts as a stall.
+    'OPENGLCONTEXT_DEBUG_WHEEL', 'OPENGLCONTEXT_STALL_MS', 'OPENGLCONTEXT_TRACE_STALLS',
+    'OPENGLCONTEXT_STALL_TRACE', 'OPENGLCONTEXT_DEBUG_TARGETS',
+    # Which tests are collected, how a test is given a context, whether a pytest run
+    # refuses desktop GL imports and whether a process releases its contexts on exit.
+    'OPENGLCONTEXT_PERFORMANCE_TESTS', 'OPENGLCONTEXT_TEST_WINDOWING',
+    'OPENGLCONTEXT_FORBID_DESKTOP_GL', 'OPENGLCONTEXT_GLFW_TEARDOWN',
+    # Whether the driver's vertex-stage culling is switched off (testing.drivercull).
+    'OPENGLCONTEXT_NGG_CULLING',
+    # When garbage is collected.
+    'OPENGLCONTEXT_GC_BETWEEN_FRAMES',
+    # What the Vulkan device audits and validates, where it places its buffers and
+    # which driver workarounds it records: the same frames either way.
+    'OPENGLCONTEXT_VULKAN_AUDIT', 'OPENGLCONTEXT_VULKAN_AUDIT_FILE',
+    'OPENGLCONTEXT_VULKAN_VALIDATION', 'OPENGLCONTEXT_VULKAN_VALIDATION_FEATURES',
+    'OPENGLCONTEXT_VULKAN_PLACEMENT', 'OPENGLCONTEXT_VULKAN_MEMORY', 'OPENGLCONTEXT_VULKAN_QUIRKS',
+    # Where tools and data are: the same files whichever process reads them, and a
+    # child without them would fail or go to the network.
+    'OPENGLCONTEXT_SLANGC', 'OPENGLCONTEXT_NAGA', 'OPENGLCONTEXT_CONTENT', 'OPENGLCONTEXT_PARTHENON',
+    *MACHINE,
+)
+
+#: Every environment variable the engine reads that changes what a frame looks like
+#: or how it is produced, for a caller that wants the names.  A test holds it to
+#: the names in the package.  :func:`clean_environment` goes by the prefix
+#: (:func:`is_rendering_setting`), so it also drops a variable not listed here.
 ENVIRONMENT: tuple[str, ...] = (
     'OPENGLCONTEXT_PROFILE', 'OPENGLCONTEXT_API', 'OPENGLCONTEXT_BACKEND', 'OPENGLCONTEXT_RENDERER',
     'OPENGLCONTEXT_LIGHTING',
@@ -145,6 +181,9 @@ ENVIRONMENT: tuple[str, ...] = (
     # it would be rendered by a different GPU -- or by a CPU rasteriser -- than
     # the reference it is compared against.
     'OPENGLCONTEXT_EGL_DEVICE',
+    'OPENGLCONTEXT_VULKAN_ADAPTER', 'OPENGLCONTEXT_WEBGPU_ADAPTER',
+    # Whether the native core makes the static store's runs, or NumPy.
+    'OPENGLCONTEXT_NATIVE',
     # The same question on Windows: accepting a pixel format that is not fully
     # accelerated can put a capture on a different renderer from the reference
     # it is compared against.  See OpenGLContext.windowsystem.wgl.
@@ -175,7 +214,7 @@ ENVIRONMENT: tuple[str, ...] = (
     'OPENGLCONTEXT_GLTF_HOOKS',
 )
 
-#: The two of those that say **how a render is presented** rather than what it
+#: The two rendering settings that say **how a render is presented** rather than what it
 #: contains.  Whether the window is mapped and whether the swap waits on a
 #: compositor change nothing about the pixels, so :func:`clean_environment`
 #: carries them across rather than dropping them: a caller that forgot to pin
@@ -186,9 +225,15 @@ PRESENTATION: tuple[str, ...] = (
 )
 
 
+def is_rendering_setting(name: str) -> bool:
+    """Whether the variable ``name`` may change what a frame holds or how it is produced:
+    an ``OPENGLCONTEXT_`` variable that is not one of :data:`INHERITED`."""
+    return name.startswith(CONFIGURATION_PREFIXES[0]) and name not in INHERITED
+
+
 def clean_environment(base: Optional[dict[str, str]] = None,
                       **pinned: str) -> dict[str, str]:
-    """``base`` with every rendering variable dropped, then ``pinned`` set.
+    """``base`` with every rendering setting (:func:`is_rendering_setting`) dropped, then ``pinned`` set.
 
     For anything that **spawns a renderer and then compares its pixels**: a
     reference image whose content depends on which variables the parent
@@ -199,10 +244,10 @@ def clean_environment(base: Optional[dict[str, str]] = None,
     started afterwards inherits it -- so the same command renders differently
     depending on what ran before it.
 
-    Dropping the whole family rather than the few a caller remembers is the
-    point: the next variable to be added is exactly the one nobody would think
-    to clear.  Pass what the render actually needs as ``pinned``, and the
-    result is reproducible from the call alone.
+    The whole ``OPENGLCONTEXT_`` family is dropped but :data:`INHERITED`, which
+    includes the choice of graphics device (``OPENGLCONTEXT_EGL_DEVICE``,
+    ``OPENGLCONTEXT_VULKAN_ADAPTER``, ``OPENGLCONTEXT_WEBGPU_ADAPTER``): a capture
+    is drawn on the machine's default device unless ``pinned`` names one.
 
     :data:`PRESENTATION` is carried across rather than dropped.  Those two say
     how a render is *shown*, not what it contains, so they cannot make a
@@ -210,13 +255,9 @@ def clean_environment(base: Optional[dict[str, str]] = None,
     caller who forgot to pin them opened a window on somebody's desktop.
     ``pinned`` still overrides them.
     """
-    source = dict(os.environ if base is None else base)
-    found = dict(source)
-    for name in ENVIRONMENT:
-        found.pop(name, None)
-    for name in PRESENTATION:
-        if name in source:
-            found[name] = source[name]
+    source = os.environ if base is None else base
+    found = {name: value for name, value in source.items()
+             if name in PRESENTATION or not is_rendering_setting(name)}
     found.update({name: str(value) for name, value in pinned.items()})
     return found
 
@@ -507,8 +548,8 @@ def environment() -> Mapping[str, str]:
 
 
 def rendering_settings() -> dict[str, str]:
-    """The variables of :data:`ENVIRONMENT` that are set, and their values."""
-    return {name: os.environ[name] for name in ENVIRONMENT if name in os.environ}
+    """The rendering settings (:func:`is_rendering_setting`) that are set, and their values."""
+    return {name: os.environ[name] for name in sorted(os.environ) if is_rendering_setting(name)}
 
 
 def hidden_window() -> bool:
