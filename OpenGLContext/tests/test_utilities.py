@@ -1,3 +1,4 @@
+"""Tests of the plane and vector utilities."""
 from typing import Any
 import unittest
 

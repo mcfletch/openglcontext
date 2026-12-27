@@ -6,6 +6,8 @@ column of the view (``columns`` by ``rows`` of them) and a slice of its depth, t
 eye and the medium's extinction, ``fog_integrate.slang`` accumulates both along each column, and ``fog_apply.slang`` takes the
 accumulated light and transmittance at each pixel's depth and composites them over the lit image.  The passes are
 :mod:`OpenGLContext.passes.webgpufog`'s; this module holds what they are made from.
+
+See ``docs/vulkan.rst#vulkan-volumetric-fog``.
 """
 from __future__ import annotations
 

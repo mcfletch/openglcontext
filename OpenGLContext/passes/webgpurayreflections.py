@@ -9,6 +9,8 @@ correction unchanged.  What the rays meet is a
 traced, a hit's diffuse colour is lit by the irradiance cache the bounce light
 wrote a frame before (:class:`HeldCache`) in place of the environment.  It names
 no graphics API.
+
+See ``docs/vulkan.rst#vulkan-ray-reflections``.
 """
 from __future__ import annotations
 

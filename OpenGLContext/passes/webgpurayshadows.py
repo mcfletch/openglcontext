@@ -9,6 +9,8 @@ however often it is drawn over, for the colour passes to read.  The rays of the
 first lights start off a surface found from the depth alone, and those of the
 rest off the vertex normal the prepass writes for them (:data:`NORMAL_ENTRY`).
 It names no graphics API.
+
+See ``docs/vulkan.rst#vulkan-ray-shadows``.
 """
 from __future__ import annotations
 

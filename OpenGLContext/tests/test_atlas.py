@@ -1,3 +1,4 @@
+"""Tests of the texture atlas packing."""
 from OpenGLContext.atlas import AtlasManager
 from OpenGLContext.texture import NumpyAdapter
 from OpenGLContext.arrays import zeros, array, allclose, dot

@@ -25,6 +25,8 @@ runs and the frame draws its opaque surfaces once.
 Only an opaque draw with the PBR program writes them. The attachments are masked for every other draw
 (:func:`set_writing`), and cleared to zero at the start of the frame, so a pixel no PBR draw covers has
 surface class 0 and the passes leave it alone.
+
+See ``docs/lighting-pipeline.rst``.
 """
 from __future__ import annotations
 

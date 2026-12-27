@@ -12,9 +12,12 @@ definition it opens the window with::
         title='My program', **definition_fields(options.api)))
 
 ``--api gl`` is desktop OpenGL, ``--api gles`` is OpenGL ES 3 and ``--api webgpu``
-is WebGPU through wgpu (``pip install OpenGLContext[webgpu]``). Without the option
+is WebGPU through wgpu (``pip install OpenGLContext[webgpu]``). ``--api vulkan``
+is Vulkan 1.3. Without the option
 the API is ``OPENGLCONTEXT_API``, and where that is unset the platform's default
 (:func:`~OpenGLContext.render.api.platform_default`).
+
+See ``docs/viewer.rst``.
 """
 from __future__ import annotations
 

@@ -11,6 +11,8 @@ checking out the tag and running that command rebuilds the bundle.
     >>> from OpenGLContext.contentpacks import bundletags
     >>> bundletags.next_tag('textures', ['content-textures-v1'])
     'content-textures-v2'
+
+See ``docs/contentpacks.rst#bundle-tags``.
 """
 
 from __future__ import annotations

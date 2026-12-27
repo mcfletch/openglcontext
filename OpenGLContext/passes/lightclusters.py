@@ -15,6 +15,8 @@ test discards the ones that do not reach.
 
 A light with no reach, or one wide enough to cover thousands of cells, is
 listed once, for every fragment.
+
+See ``docs/pbr.rst#many-lights``.
 """
 from __future__ import annotations
 

@@ -51,6 +51,8 @@ Materials with a ``VolumeScatterMaterialExtension`` have their light scattered b
 first (:mod:`~OpenGLContext.passes.webgpuscatter`).
 
 What it does not draw: the pieces of ``docs/renderapi.rst#webgpu-gaps`` and the overlay UI.  A shape that needs one of these is drawn without it.
+
+See ``docs/backends.rst#webgpu-window-system``.
 """
 from __future__ import annotations
 

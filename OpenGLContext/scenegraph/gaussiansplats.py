@@ -34,6 +34,8 @@ draws the splats' cores (where opacity reaches one half) into the shadow
 maps; ``pointerEvents`` false leaves the splats out of picking, and true
 makes their cores pickable, with the picked point on the core;
 ``bboxSize``/``bboxCenter`` replace the computed bounds where given.
+
+See ``docs/x3d.rst#x3d-gaussian-splats``.
 """
 from __future__ import annotations
 

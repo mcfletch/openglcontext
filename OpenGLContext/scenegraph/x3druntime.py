@@ -11,6 +11,8 @@ observes every keyboard event of each context it is bound to
 under X3D's names for the keys (:func:`x3d_key`), and a `StringSensor` every
 character typed (`keypress` events). A `LoadSensor` is polled by each
 context's time manager (:class:`Polled`), as the engine's `TimeSensor` is.
+
+See ``docs/x3d.rst``.
 """
 from __future__ import annotations
 

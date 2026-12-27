@@ -1,3 +1,4 @@
+"""Tests of the depth sorting of transparent triangles."""
 import types
 import unittest
 

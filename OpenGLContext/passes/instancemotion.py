@@ -8,6 +8,8 @@ instead from a texel buffer, four RGBA32F texels to a matrix in the order the in
 :class:`InstanceMotionBuffer` is that buffer. One serves every group of a pass: each group that moved appends
 its matrices after the ones the groups before it wrote in the frame, and says where they begin. A group that
 did not move writes nothing and is drawn without motion of its own.
+
+See ``docs/lighting-pipeline.rst``.
 """
 from __future__ import annotations
 

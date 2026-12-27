@@ -10,6 +10,8 @@ A scene's :class:`~OpenGLContext.scenegraph.weather.Weather` is found among the 
 A frame without weather has zeros there.  ``shaders/slang/_weather.slang`` turns the vectors and a surface into the wet surface;
 ``rt_reflect.slang`` shades the surfaces a traced ray meets with the same function.  The rain is drawn by
 :mod:`~OpenGLContext.passes.webgpurain`.
+
+See ``docs/weather.rst``.
 """
 from __future__ import annotations
 

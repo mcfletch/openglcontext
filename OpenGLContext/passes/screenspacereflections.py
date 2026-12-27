@@ -14,6 +14,8 @@
 
 A frame with no frame before it traces nothing. A surface rougher than ``max_roughness``, a planar reflector
 and a pixel no PBR draw wrote are left as the lit pass made them.
+
+See ``docs/lighting-pipeline.rst#screen-space-reflections``.
 """
 from __future__ import annotations
 

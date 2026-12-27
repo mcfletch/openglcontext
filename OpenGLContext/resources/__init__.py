@@ -1,4 +1,6 @@
-"""Design-time __init__.py for resourcepackage
+"""Generated Python modules holding icons and shader text.
+
+Design-time __init__.py for resourcepackage
 
 This is the scanning version of __init__.py for your
 resource modules. You replace it with a blank or doc-only

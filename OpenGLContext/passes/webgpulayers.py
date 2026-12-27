@@ -6,6 +6,8 @@ A ``MultiTexture``, a cube map or a 3D texture in an appearance is drawn as the 
 bound for its own place in the chain, the first cube map layer and the first 3D layer have a texture each, and a layer
 with none of those is left out as the GL pass leaves it out.  The frame's texture projectors are the end of its
 ``Frame`` block (:func:`pack_projectors`), the arithmetic of ``_projectors_inc.glsl``.
+
+See ``docs/renderapi.rst#webgpu-texture-layers``.
 """
 from __future__ import annotations
 

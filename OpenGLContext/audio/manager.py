@@ -18,6 +18,8 @@ Silence
     clip that does not decode each give an inert voice and one logged
     warning. A missing ``miniaudio`` gives an engine on a silent device, whose
     voices play to nothing. No call raises for want of sound.
+
+See ``docs/audio.rst#audio-play``.
 """
 from __future__ import annotations
 

@@ -11,6 +11,10 @@ The set has three parts:
     commentary in ``tests/tutorials/*/*.py``: a directory for each path, the
     pages generated and the screenshots and hand-written pages committed.
 
+``docs/modules.rst``
+    one page listing the engine's modules with the first sentence of each
+    docstring, written by ``docbuild/modulelist.py`` before the site is built.
+
 ``docs/api/``
     a page per Python module -- the engine, the packages it is built from and
     the ones built on it -- written by PyOpenGL's ``directdocs/dumbpydoc.py``
@@ -241,6 +245,14 @@ def build_tutorials() -> None:
             os.remove(stale)
     written = tutorials.write(output=TUTORIALS)
     log.info('%d tutorials written', len(written))
+
+
+def build_module_list() -> None:
+    """Write ``docs/modules.rst``, the engine's modules and their summaries."""
+    sys.path.insert(0, HERE)
+    from docbuild import modulelist  # noqa: PLC0415 importable only once this script's directory is on sys.path
+
+    modulelist.write()
 
 
 #: The prose reviewer, if this checkout sits in the workspace that carries it.
@@ -655,6 +667,7 @@ def main(argv: list[str] | None = None) -> int:
         if 'prose' in steps:
             check_prose()
         if 'html' in steps:
+            build_module_list()
             build_html(options.output, options.builder, options.warnings_are_errors)
         if options.stage:
             stage(options.output, options.stage)

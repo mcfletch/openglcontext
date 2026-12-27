@@ -9,6 +9,8 @@ The history is carried from one frame to the next by reprojecting each pixel wit
 matrices of the two frames, which is exact for a surface that does not move. What moves of its own
 accord is rejected by the colour box the history is clipped to, and leaves a short trail until the
 box has cut it away.
+
+See ``docs/lighting-pipeline.rst``.
 """
 from __future__ import annotations
 

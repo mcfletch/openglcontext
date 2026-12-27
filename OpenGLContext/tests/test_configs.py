@@ -1,3 +1,4 @@
+"""Tests of reading a ContextDefinition from a configuration file."""
 from OpenGLContext.contextdefinition import ContextDefinition
 import unittest
 import configparser
