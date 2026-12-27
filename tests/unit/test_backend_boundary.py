@@ -145,7 +145,7 @@ class TestTheLayering:
 
     def test_every_listed_importer_has_a_reason(self, surface):
         assert all(surface.BACKEND_IMPORTERS[name] for name in surface.BACKEND_IMPORTERS)
-        assert all(name.startswith(('passes/webgpu', 'windowsystem/vulkan', 'testing/'))
+        assert all(name.startswith(('passes/webgpu', 'passes/device', 'windowsystem/vulkan', 'testing/'))
                    for name in surface.BACKEND_IMPORTERS)
 
     @pytest.mark.parametrize('source', [
