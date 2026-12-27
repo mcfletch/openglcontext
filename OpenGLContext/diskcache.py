@@ -17,6 +17,9 @@ editing a generator makes every entry it made unreachable.  Entries are single f
 (:mod:`OpenGLContext.atomicfiles`), checked on read for their key and length, and a file that fails the check is removed
 and made again.  A cache never fails the run that uses it: a directory that cannot be written or read is a miss.
 
+Code that is not in files of its own, in a zip archive or a frozen application, is fingerprinted by the source its
+loader gives, and by the version of its distribution where the loader has none.
+
 The directory holds at most ``limit`` bytes: the first store of a run removes the entries least recently read until it fits.
 :func:`disable` makes :func:`default` answer a cache that stores and finds nothing.
 """
@@ -27,11 +30,14 @@ import dataclasses
 import hashlib
 import functools
 import importlib
+import importlib.metadata
 import inspect
 import json
 import logging
 import os
+import pkgutil
 import struct
+import sys
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from types import ModuleType
@@ -136,21 +142,62 @@ def _file_digest(path: str) -> str:
     return known
 
 
-def _source_files(module: ModuleType) -> list[tuple[str, str]]:
-    """``(name, path)`` of the Python files a module or package is made of."""
+def _distribution_version(name: str) -> str | None:
+    """The version of the distribution the module ``name`` came in, else its top package's ``__version__``; None where neither is known"""
+    top = name.partition('.')[0]
+    for distribution in importlib.metadata.packages_distributions().get(top, [top]):
+        try:
+            return importlib.metadata.version(distribution)
+        except importlib.metadata.PackageNotFoundError:
+            pass
+    version = getattr(sys.modules.get(top), '__version__', None)
+    return None if version is None else str(version)
+
+
+def _loaded_digest(name: str, loader: Any) -> str:
+    """What identifies the code of a module that has no file: its source from ``loader``, else its distribution's version"""
+    try:
+        source = loader.get_source(name)
+    except (AttributeError, ImportError, OSError):
+        source = None
+    if source is not None:
+        return hashlib.sha256(source.encode('utf-8')).hexdigest()
+    version = _distribution_version(name)
+    if version is None:
+        raise ValueError('%s has no source and no version to fingerprint' % name)
+    return 'version ' + version
+
+
+def _module_digest(module: ModuleType) -> str:
+    """What identifies the code of one module"""
+    path = getattr(module, '__file__', None)
+    if path is not None:
+        try:
+            return _file_digest(path)
+        except OSError:
+            pass
+    return _loaded_digest(module.__name__, getattr(module, '__loader__', None))
+
+
+def _source_digests(module: ModuleType) -> list[tuple[str, str]]:
+    """``(name, digest)`` of the Python code a module or package is made of."""
     folders = list(getattr(module, '__path__', ()))
     if not folders:
-        path = getattr(module, '__file__', None)
-        if path is None:
-            raise ValueError('%s has no source file to fingerprint' % module.__name__)
-        return [(module.__name__, path)]
+        return [(module.__name__, _module_digest(module))]
+    if not all(os.path.isdir(folder) for folder in folders):
+        found = [(module.__name__, _module_digest(module))]
+        for each in pkgutil.walk_packages(folders, module.__name__ + '.'):
+            spec = importlib.util.find_spec(each.name)
+            found.append((each.name, _loaded_digest(each.name, spec.loader if spec else None)))
+        return sorted(found)
     found = []
     for folder in folders:
         for directory, names, files in os.walk(folder):
             names[:] = sorted(name for name in names if name != '__pycache__')
             for file in sorted(files):
                 if file.endswith('.py'):
-                    found.append((os.path.relpath(os.path.join(directory, file), folder), os.path.join(directory, file)))
+                    path = os.path.join(directory, file)
+                    found.append((os.path.relpath(path, folder), _file_digest(path)))
     return found
 
 
@@ -158,13 +205,14 @@ def fingerprint(*sources: ModuleType | str) -> str:
     """A hex digest of the Python source of ``sources``, each a module, a package (every ``.py`` file under it) or a dotted name.
 
     Part of the key of anything made by the code in ``sources``, so that editing it leaves the old entries unread.
+    ``ValueError`` where one of them has neither source nor a version to know it by.
     """
     digest = hashlib.sha256()
     for source in sources:
         module = importlib.import_module(source) if isinstance(source, str) else source
         digest.update(module.__name__.encode() + b'\0')
-        for name, path in _source_files(module):
-            digest.update(name.encode() + b'\0' + _file_digest(path).encode() + b'\0')
+        for name, found in _source_digests(module):
+            digest.update(name.encode() + b'\0' + found.encode() + b'\0')
     return digest.hexdigest()
 
 
@@ -397,6 +445,7 @@ def cached_array(namespace: str, *depends: ModuleType | str,
     the function's module and of ``depends``, which names the modules the function calls that are not its own.  ``worth`` is called
     with the arguments as a mapping and answers whether to keep this result: an array cheaper to make than to read is not worth a file.
     The arguments are what :func:`key_of` takes.  The array that comes back from a hit is a copy the caller may change.
+    The function is called, and nothing kept, where the cache is disabled or the code cannot be fingerprinted.
     """
     def decorate(function: Callable[..., np.ndarray]) -> Callable[..., np.ndarray]:
         signature = inspect.signature(function)
@@ -408,7 +457,13 @@ def cached_array(namespace: str, *depends: ModuleType | str,
             if worth is not None and not worth(bound.arguments):
                 return function(*args, **kwargs)
             cache = default(namespace)
-            code = fingerprint(importlib.import_module(function.__module__), *depends)
+            if not cache.enabled:
+                return function(*args, **kwargs)
+            try:
+                code = fingerprint(importlib.import_module(function.__module__), *depends)
+            except ValueError as error:
+                log.debug('%s is not cached: %s', function.__qualname__, error)
+                return function(*args, **kwargs)
             key = cache.key('array', function.__qualname__, dict(bound.arguments), code)
             return cache.fetch(key, lambda: Entry({'array': function(*args, **kwargs)})).arrays['array']
         return wrapper
