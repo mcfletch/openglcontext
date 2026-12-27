@@ -953,9 +953,11 @@ suite and the command both read, so a view has one standing under both:
   on Vulkan is held to these and to the general tolerance, against the Vulkan
   baselines, and not to ``TOLERANCES``, which are differences between desktop GL
   drivers.
-* ``WAIVERS`` - scenes whose glTF feature is not implemented. The suite marks them
-  ``xfail``; the command compares them and reports the difference as ``WAIVED``
-  without failing the run.
+* ``WAIVERS`` - scenes whose glTF feature is not implemented. The suite draws each
+  and compares it under a strict ``xfail``, so a view that matches its baseline
+  fails the run until its waiver is removed. The command compares them and
+  reports the difference as ``WAIVED`` without failing the run.
+* ``GL_WAIVERS`` - scenes waived on desktop GL only, in the same way.
 * ``VULKAN_WAIVERS`` - scenes Vulkan draws short of the feature they show, waived
   on Vulkan only and given no Vulkan baseline; a Vulkan run reports each as
   ``WAIVED`` and shows it beside desktop GL's baseline.

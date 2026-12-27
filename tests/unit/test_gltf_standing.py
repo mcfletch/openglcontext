@@ -54,6 +54,10 @@ class TestStanding:
     def test_a_waived_scene_gives_its_reason(self):
         assert 'subsurface' in standing.waiver('ScatteringSkull')
 
+    def test_a_desktop_gl_waiver_does_not_waive_vulkan(self):
+        assert standing.waiver('ScatteringSkull', 'gl') == standing.waiver('ScatteringSkull')
+        assert standing.waiver('ScatteringSkull', 'vulkan') is None
+
     @pytest.fixture
     def waived_on_vulkan(self, monkeypatch):
         """MeshPrimitiveModes waived on Vulkan for the test"""
@@ -62,7 +66,7 @@ class TestStanding:
     def test_a_scene_waived_on_vulkan_is_gated_on_desktop_gl(self, waived_on_vulkan):
         assert standing.waiver('MeshPrimitiveModes') is None
         assert 'points' in standing.waiver('MeshPrimitiveModes', 'vulkan')
-        assert 'subsurface' in standing.waiver('ScatteringSkull', 'vulkan')
+        assert 'refract' in standing.waiver('USDShaderBallForGltf', 'vulkan')
 
     def test_a_vulkan_run_reports_a_scene_waived_on_vulkan(self, tmp_path, waived_on_vulkan):
         out_dir, base_dir = str(tmp_path / 'out'), str(tmp_path / 'base')
@@ -88,7 +92,7 @@ class TestStanding:
         for table in (standing.TOLERANCES, standing.VULKAN_TOLERANCES):
             for name, (percent, reason) in table.items():
                 assert (name in roster or name in views) and percent > RR.DEFAULT_TOLERANCE and reason
-        assert set(standing.WAIVERS) <= roster
+        assert set(standing.WAIVERS) <= roster and set(standing.GL_WAIVERS) <= roster
         assert set(standing.VULKAN_WAIVERS) <= roster and all(standing.VULKAN_WAIVERS.values())
 
 

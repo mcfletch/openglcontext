@@ -30,8 +30,9 @@ Two levels:
   Vulkan with traced shadows, reflections and bounce light, against the
   ``vulkan_rays`` folder (``oglc-gltf-regression --rays --bless``).
 
-``gltfconformance.WAIVERS`` lists scenes whose glTF features are not yet implemented; they are
-``xfail`` rather than gated. To (re)establish baselines after reviewing renders
+``gltfconformance.waiver`` names the views not yet drawn to reference parity. Each is drawn and
+compared under a strict ``xfail``: one that matches its baseline fails the run, so that its waiver
+is removed. To (re)establish baselines after reviewing renders
 against the upstream Khronos references::
 
     oglc-gltf-regression --bless
@@ -50,12 +51,6 @@ from OpenGLContext.loaders import gltf_demos
 from OpenGLContext.loaders.gltf import fastdecode
 from OpenGLContext.testing.display import display_available
 from OpenGLContext.testing.plugin import skip_without_gpu
-
-
-# What each view is held to -- its waiver and its tolerance -- is
-# ``OpenGLContext.testing.gltfconformance``'s, which ``oglc-gltf-regression``
-# reads as well.
-WAIVERS = standing.WAIVERS
 
 
 def _tolerance_for(spec, camera, api=None):
@@ -102,8 +97,8 @@ _IDS = [spec.slug(camera) for spec, camera in _VIEWS]
 _RAY_VIEWS = [(spec, camera) for spec, camera in _VIEWS if spec.rays]
 _RAY_IDS = [spec.slug(camera) for spec, camera in _RAY_VIEWS]
 
-def _rendered_view(spec, camera, marks=()):
-    """The parameters of a test that renders this view.
+def _rendered_view(spec, camera, marks=(), api=None):
+    """The parameters of a test that renders this view with ``api`` (None for desktop GL).
 
     A research scene takes gigabytes of GPU memory, so its renders share one ``xdist_group`` and a run over
     several workers draws one of them at a time.
@@ -111,6 +106,9 @@ def _rendered_view(spec, camera, marks=()):
     marks = list(marks)
     if spec.pack == gltf_demos.RESEARCH_PACK:
         marks.append(pytest.mark.xdist_group('research-render'))
+    waived = standing.waiver(spec.name, api)
+    if waived:
+        marks.append(pytest.mark.xfail(reason='waived: %s' % waived, raises=AssertionError, strict=True))
     return pytest.param(spec, camera, id=spec.slug(camera), marks=marks)
 
 
@@ -119,8 +117,8 @@ def _rendered_view(spec, camera, marks=()):
 _GL_VIEWS = [_rendered_view(spec, camera,
                             [pytest.mark.timeout(R.PROBE_GRID_TIMEOUT + 60)] if spec.probe_grid else [])
              for spec, camera in _VIEWS]
-_VULKAN_VIEWS = [_rendered_view(spec, camera) for spec, camera in _VIEWS]
-_TRACED_VIEWS = [_rendered_view(spec, camera) for spec, camera in _RAY_VIEWS]
+_VULKAN_VIEWS = [_rendered_view(spec, camera, api='vulkan') for spec, camera in _VIEWS]
+_TRACED_VIEWS = [_rendered_view(spec, camera, api='vulkan') for spec, camera in _RAY_VIEWS]
 
 
 def _baseline_path(spec, camera, api=None, rays=False):
@@ -175,11 +173,25 @@ def stale_reason(spec, recorded):
     return '; '.join(problems) or None
 
 
+@pytest.mark.parametrize('views,api', [(_GL_VIEWS, None), (_VULKAN_VIEWS, 'vulkan'), (_TRACED_VIEWS, 'vulkan')], ids=['gl', 'vulkan', 'rays'])
+def test_a_waived_view_that_passes_fails_its_waiver(views, api):
+    """A waived view is drawn and compared under a strict ``xfail``, so one that matches its baseline is reported.
+
+    The waiver expects the comparison's ``AssertionError`` alone: a view that draws nothing still fails.
+    """
+    for view in views:
+        marks = [mark.kwargs for mark in view.marks if mark.name == 'xfail']
+        if standing.waiver(view.values[0].name, api):
+            assert [(mark['strict'], mark['raises']) for mark in marks] == [(True, AssertionError)], view.id
+        else:
+            assert not marks, view.id
+
+
 @pytest.mark.parametrize("spec,camera", _VIEWS, ids=_IDS)
 def test_view_has_baseline_or_is_waived(spec, camera):
     """Every roster view is either baselined or explicitly waived (no GL needed)."""
-    if spec.name in WAIVERS:
-        pytest.xfail("waived (feature unsupported): %s" % WAIVERS[spec.name])
+    if standing.waiver(spec.name):
+        return
     baseline = _baseline_path(spec, camera)
     assert os.path.exists(baseline), (
         "no baseline for %s -- render it, review against the Khronos reference, "
@@ -206,9 +218,8 @@ def test_vulkan_baseline_was_rendered_for_this_view(spec, camera):
 @pytest.mark.parametrize("spec,camera", _RAY_VIEWS, ids=_RAY_IDS)
 def test_ray_traced_view_has_baseline_or_is_waived(spec, camera):
     """Every ray-traced view is either baselined or waived on Vulkan (no GL needed)."""
-    waived = standing.waiver(spec.name, 'vulkan')
-    if waived:
-        pytest.xfail("waived on Vulkan (feature unsupported): %s" % waived)
+    if standing.waiver(spec.name, 'vulkan'):
+        return
     assert os.path.exists(_baseline_path(spec, camera, 'vulkan', rays=True)), (
         "no ray-traced baseline for %s -- draw it (oglc-gltf-regression --rays --only %s), review it, "
         "then: oglc-gltf-regression --rays --bless %s" % (spec.slug(camera), spec.name, spec.name))
@@ -221,8 +232,6 @@ def test_ray_traced_baseline_was_rendered_for_this_view(spec, camera):
 
 
 def _assert_the_baseline_is_of_this_view(spec, camera, api, rays=False):
-    if spec.name in WAIVERS:
-        pytest.xfail("waived (feature unsupported): %s" % WAIVERS[spec.name])
     recorded = _recorded(spec, camera, api, rays)
     if not recorded:
         pytest.skip('no sidecar beside this baseline to read')
@@ -296,11 +305,10 @@ def test_research_views_are_rendered_one_at_a_time(views):
 @pytest.mark.parametrize("spec,camera", _GL_VIEWS)
 def test_view_matches_baseline(spec, camera, tmp_path):
     """Render each view and fail if it diverges from its blessed baseline."""
-    if spec.name in WAIVERS:
-        pytest.xfail("waived (feature unsupported): %s" % WAIVERS[spec.name])
+    waived = standing.waiver(spec.name)
     slug = spec.slug(camera)
     baseline = _baseline_path(spec, camera)
-    if not os.path.exists(baseline):
+    if not os.path.exists(baseline) and not waived:
         pytest.fail("no baseline for %s -- bless it first "
                     "(oglc-gltf-regression --bless --only %s)" % (slug, spec.name))
     # Before rendering rather than after: comparing a frame against a baseline
@@ -323,9 +331,12 @@ def test_view_matches_baseline(spec, camera, tmp_path):
     diff = str(tmp_path / (slug + '_diff.png'))
     rendered, stats = R.render_view(spec, camera, url, out, R.DEFAULT_SIZE,
                                     R.DEFAULT_FRAMES, R.DEFAULT_DELAY, backend=_viewer_backend())
-    assert rendered, "%s drew no frame: %s" % (slug, stats.get('error'))
+    if not rendered:
+        pytest.fail("%s drew no frame: %s" % (slug, stats.get('error')))
     skip_without_gpu(_BASELINE_IS_FROM_A_GPU)
 
+    if not os.path.exists(baseline):
+        pytest.xfail('drawn; waived and left without a baseline: %s' % waived)
     result, stats = RR.compare(baseline, out, diff, RR.DIFF_THRESHOLD)
     assert not RR.is_regression(result, _tolerance_for(spec, camera)), (
         "%s regressed vs baseline: %s" % (slug, result))
@@ -349,11 +360,9 @@ def test_view_matches_baseline_on_vulkan(spec, camera, tmp_path):
     if reason:
         pytest.skip(reason)
     waived = standing.waiver(spec.name, 'vulkan')
-    if waived:
-        pytest.xfail("waived on Vulkan (feature unsupported): %s" % waived)
     slug = spec.slug(camera)
     baseline = _baseline_path(spec, camera, 'vulkan')
-    if not os.path.exists(baseline):
+    if not os.path.exists(baseline) and not waived:
         pytest.fail("no Vulkan baseline for %s -- draw it (oglc-gltf-regression --api vulkan --only %s), review it "
                     "beside desktop GL's in the report, then: oglc-gltf-regression --api vulkan --bless %s"
                     % (slug, spec.name, spec.name))
@@ -369,9 +378,12 @@ def test_view_matches_baseline_on_vulkan(spec, camera, tmp_path):
     out = str(tmp_path / (slug + '.png'))
     diff = str(tmp_path / (slug + '_diff.png'))
     rendered, stats = R.render_view(spec, camera, url, out, R.DEFAULT_SIZE, R.DEFAULT_FRAMES, R.DEFAULT_DELAY, 'vulkan', 'vulkan')
-    assert rendered, "%s drew no frame on Vulkan: %s" % (slug, stats.get('error'))
+    if not rendered:
+        pytest.fail("%s drew no frame on Vulkan: %s" % (slug, stats.get('error')))
     skip_without_gpu(_BASELINE_IS_FROM_A_GPU)
 
+    if not os.path.exists(baseline):
+        pytest.xfail('drawn; waived and left without a baseline: %s' % waived)
     result, stats = RR.compare(baseline, out, diff, RR.DIFF_THRESHOLD)
     assert not RR.is_regression(result, _tolerance_for(spec, camera, 'vulkan')), (
         "%s on Vulkan regressed vs its Vulkan baseline: %s" % (slug, result))
@@ -394,11 +406,9 @@ def test_ray_traced_view_matches_baseline(spec, camera, tmp_path):
     if reason:
         pytest.skip(reason)
     waived = standing.waiver(spec.name, 'vulkan')
-    if waived:
-        pytest.xfail("waived on Vulkan (feature unsupported): %s" % waived)
     slug = spec.slug(camera)
     baseline = _baseline_path(spec, camera, 'vulkan', rays=True)
-    if not os.path.exists(baseline):
+    if not os.path.exists(baseline) and not waived:
         pytest.fail("no ray-traced baseline for %s -- draw it (oglc-gltf-regression --rays --only %s), review it, "
                     "then: oglc-gltf-regression --rays --bless %s" % (slug, spec.name, spec.name))
     reason = stale_reason(spec, _recorded(spec, camera, 'vulkan', rays=True))
@@ -414,8 +424,11 @@ def test_ray_traced_view_matches_baseline(spec, camera, tmp_path):
     diff = str(tmp_path / (slug + '_diff.png'))
     rendered, stats = R.render_view(spec, camera, url, out, R.DEFAULT_SIZE, R.DEFAULT_FRAMES, R.DEFAULT_DELAY,
                                     'vulkan', 'vulkan', rays=True)
-    assert rendered, "%s drew no ray-traced frame: %s" % (slug, stats.get('error'))
+    if not rendered:
+        pytest.fail("%s drew no ray-traced frame: %s" % (slug, stats.get('error')))
 
+    if not os.path.exists(baseline):
+        pytest.xfail('drawn; waived and left without a baseline: %s' % waived)
     result, stats = RR.compare(baseline, out, diff, RR.DIFF_THRESHOLD)
     assert not RR.is_regression(result, _tolerance_for(spec, camera, 'vulkan')), (
         "%s ray traced regressed vs its baseline: %s" % (slug, result))
