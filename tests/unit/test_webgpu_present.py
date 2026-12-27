@@ -293,6 +293,26 @@ class TestKeepingTheSurfaceInStep:
         assert shown.present(frame_of(device, (16, 12), (1, 0, 0, 1)))
         assert fake.presented == 1
 
+    @pytest.mark.parametrize('call', ['acquire', 'present', 'configure'])
+    def test_a_device_lost_while_a_frame_is_presented_presents_nothing(self, device, monkeypatch, call):
+        shown, fake = self.presenter(device)
+        frame = frame_of(device, (16, 12), (1, 0, 0, 1))
+        fake.lose_next = call == 'configure'
+
+        def lose(*_args):
+            monkeypatch.setattr(type(device), 'lost', 'the driver took it away')
+            raise RuntimeError('device lost')
+
+        monkeypatch.setattr(fake, call, lose)
+        assert shown.present(frame) is False
+        assert shown.presented == 0
+
+    def test_an_error_of_a_device_that_is_there_is_raised(self, device):
+        shown, fake = self.presenter(device)
+        fake.failure = RuntimeError('no memory')
+        with pytest.raises(RuntimeError, match='no memory'):
+            shown.present(frame_of(device, (16, 12), (1, 0, 0, 1)))
+
     def test_turning_vsync_off_changes_the_mode_and_configures_again(self, device):
         shown, fake = self.presenter(device)
         assert shown.set_vsync(False)
