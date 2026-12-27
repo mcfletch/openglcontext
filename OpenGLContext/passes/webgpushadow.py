@@ -258,13 +258,6 @@ class ShadowMemory:
         #: The keys each depth array was drawn from, with the texture they are in: ``maps`` and ``cubes``.
         self._drawn: dict[str, tuple[Any, list[tuple]]] = {}
 
-    def caster_set(self, inputs: MapInputs) -> CasterSet:
-        """The set held for ``inputs``, or a new one where the casters are not as they were."""
-        held = self.casters
-        if held is not None and inputs.same(held.inputs):
-            return held
-        return CasterSet(inputs)
-
     def kept(self, name: str, texture: Any, keys: Sequence[tuple]) -> list[bool]:
         """For each of ``keys``, the keys of the layers of ``texture``, whether that layer holds what the key says."""
         held = self._drawn.get(name)

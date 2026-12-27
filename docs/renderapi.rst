@@ -394,6 +394,13 @@ they are listed in ``BACKEND_IMPORTERS`` in ``tools/gl_surface.py``, each with i
 and a new WebGPU pass module is added there. Tests and tutorials that are about desktop OpenGL keep
 importing ``OpenGL.GL``; the rule covers the engine's package only.
 
+The same test fails when a module of ``scenegraph/`` or ``character/`` that is not listed
+in ``PASS_IMPORTERS`` imports a render pass (a ``*pass`` or ``webgpu*`` module of
+``passes/``) outside ``if TYPE_CHECKING:``. A node gets what only a pass has, such as the
+joint palette of a WebGPU device, through :mod:`OpenGLContext.render.passhooks`, where
+``passes.renderpass`` registers it; the bits of a material block's flags word are in
+:mod:`OpenGLContext.render.materialflags`.
+
 :func:`OpenGLContext.render.backend.current` answers the backend the calling
 thread draws with. A context owns its backend, ``context.backend``, and code that
 holds a context asks it. ``current()`` is GL's own "current context" model: the
@@ -2656,7 +2663,7 @@ Document lighting and shading
 
 A scene read from a VRML97 or X3D document is lit by X3D's rules, as on GL
 (``lighting``, :mod:`OpenGLContext.lighting`); a scene built in code is lit by the engine's.
-``pbr_lit.slang`` reads the draw's flag bits (``pbrpass.PHONG_BIT``, ``DISPLAYED_BIT``,
+``pbr_lit.slang`` reads the draw's flag bits (``materialflags.PHONG_BIT``, ``DISPLAYED_BIT``,
 ``BAKED_LIGHT_BIT``) from its ``Mapping`` block and does what ``pbr.frag`` does for each.
 
 * A document's ``Material`` is drawn by X3D's equation (19775-1, 17.2.2.5) on the colour values as

@@ -15,7 +15,7 @@ own pool and its own draw.
 
 :class:`Swarms` is what a render pass keeps: each frame it takes the swarmable emitters out of the blended draws it is
 handed and puts a swarm in place of each group (:meth:`Swarms.gather`). A look gets a swarm once :data:`SWARM_MINIMUM`
-emitters of it are drawn in one frame, and keeps it from then on; a scene with fewer is drawn emitter by emitter. A pass
+emitters of it are drawn in one frame, and keeps it until :data:`SWARM_IDLE` frames pass without it; a scene with fewer is drawn emitter by emitter. A pass
 that draws what it has gathered can name a lower number for additive looks, whose particles add the same in any order
 (:data:`ADDITIVE_SWARM_MINIMUM` is the one the GL pass gives).
 
@@ -40,13 +40,17 @@ from OpenGLContext.scenegraph import particles
 from OpenGLContext.scenegraph.particles import ParticleEmitter, ParticlePool
 from OpenGLContext.scenegraph.particlesim import MAX_STEP, StepClock
 
-__all__ = ['ADDITIVE_SWARM_MINIMUM', 'SWARM_MINIMUM', 'Swarm', 'Swarms', 'swarms_of']
+__all__ = ['ADDITIVE_SWARM_MINIMUM', 'SWARM_IDLE', 'SWARM_MINIMUM', 'Swarm', 'Swarms', 'swarms_of']
 
 #: How many emitters of one look a frame draws before they are drawn as a swarm.
 SWARM_MINIMUM = 4
 
 #: How many emitters of an additive look the GL pass draws before they are a swarm: their particles add the same in any order.
 ADDITIVE_SWARM_MINIMUM = 2
+
+#: How many calls of :meth:`Swarms.form` pass without a swarm before it is dropped. A pass calls it once for each view
+#: it gathers, so ten seconds of one view at 60 frames a second.
+SWARM_IDLE = 600
 
 
 def _length(vector: np.ndarray) -> float:
@@ -120,6 +124,14 @@ class Swarm(ParticleEmitter):
     def swarmKey(self) -> Optional[tuple[Any, ...]]:
         """None: a swarm is not a member of another."""
         return None
+
+    def dispose(self) -> None:
+        """Let go of the members and their paths, and release the GL objects"""
+        self._members = []
+        self._roster = None
+        if self._stamp is not None:
+            self._stamp.forget()
+        super().dispose()
 
     def gather(self, members: list[tuple[ParticleEmitter, Any]]) -> None:
         """Name the emitters, with the paths they are drawn at, that feed the next draw."""
@@ -227,13 +239,19 @@ class Swarm(ParticleEmitter):
 class Swarms:
     """The swarms of one render pass, by look."""
 
-    def __init__(self, minimum: int = SWARM_MINIMUM, additive_minimum: Optional[int] = None, changes: Any = None) -> None:
+    def __init__(self, minimum: int = SWARM_MINIMUM, additive_minimum: Optional[int] = None, changes: Any = None,
+                 release: Optional[Callable[[Swarm], None]] = None) -> None:
         self.minimum = int(minimum)
         #: What the swarms are given to count the signals of their members with (``passes.webgpuwatch.Changes``), None where a pass has none.
         self._changes = changes
         #: How many emitters of an additive look are drawn before they are a swarm: ``minimum`` where it is not given.
         self.additive_minimum = self.minimum if additive_minimum is None else min(int(additive_minimum), self.minimum)
         self._swarms: dict[tuple[Any, ...], Swarm] = {}
+        #: Called with a swarm that is dropped, for a pass to let go of what it made to draw it.
+        self._release = release
+        #: The calls of :meth:`form` so far, and the last of them each swarm was in.
+        self._calls = 0
+        self._formed: dict[tuple[Any, ...], int] = {}
 
     def __len__(self) -> int:
         return len(self._swarms)
@@ -242,7 +260,8 @@ class Swarms:
              scope: Optional[Callable[[Any], Hashable]] = None) -> list[tuple[Swarm, list[int]]]:
         """The swarms ``members`` (emitters with the paths they are drawn at) make: each with the indices of the members in it.
 
-        A swarm is made for a look once the minimum of its members are drawn together, and answers for it from then on.
+        A swarm is made for a look once the minimum of its members are drawn together, and answers for it until
+        :data:`SWARM_IDLE` calls pass without one of them.
         ``scope`` names, for a path, what else the draw of an emitter there depends on (the clip planes reaching it): emitters
         of one look in different scopes are in swarms of their own.
         """
@@ -259,8 +278,20 @@ class Swarms:
                     continue
                 swarm = self._swarms[key] = Swarm(key, members[found[0]][0], sum(int(members[i][0].maxParticles) for i in found), self._changes)
             swarm.gather([members[i] for i in found])
+            self._formed[key] = self._calls
             formed.append((swarm, found))
+        self._drop_idle()
+        self._calls += 1
         return formed
+
+    def _drop_idle(self) -> None:
+        """Drop the swarms no member has been drawn for in :data:`SWARM_IDLE` calls"""
+        for key in [key for key, last in self._formed.items() if self._calls - last >= SWARM_IDLE]:
+            del self._formed[key]
+            swarm = self._swarms.pop(key)
+            if self._release is not None:
+                self._release(swarm)
+            swarm.dispose()
 
     def gather(self, records: list[tuple[int, tuple[Any, ...]]],
                scope: Optional[Callable[[Any], Hashable]] = None) -> list[tuple[int, tuple[Any, ...]]]:
@@ -307,9 +338,10 @@ class Swarms:
         return index, (sort, placed, matrix, volume, path, swarm)
 
 
-def swarms_of(holder: Any, additive_minimum: Optional[int] = None, changes: Any = None) -> Swarms:
-    """The :class:`Swarms` kept on ``holder``, a render pass, made on first use with ``additive_minimum`` for its additive looks and the ``changes`` its swarms count with."""
+def swarms_of(holder: Any, additive_minimum: Optional[int] = None, changes: Any = None,
+              release: Optional[Callable[[Swarm], None]] = None) -> Swarms:
+    """The :class:`Swarms` kept on ``holder``, a render pass, made on first use with the arguments given (:class:`Swarms`)."""
     held = getattr(holder, '_swarms', None)
     if held is None:
-        held = holder._swarms = Swarms(additive_minimum=additive_minimum, changes=changes)
+        held = holder._swarms = Swarms(additive_minimum=additive_minimum, changes=changes, release=release)
     return held

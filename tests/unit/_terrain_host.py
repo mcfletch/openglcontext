@@ -95,7 +95,6 @@ class Host(TerrainWalkMixin, context_module.Context):
         settings = dict(mode='inline', maxCatchUp=2.0, tickHz=120.0)
         settings.update(physics)
         self.contextDefinition = ContextDefinition(physics=PhysicsDefinition(**settings))
-        self._captureClock = None
         self.windowsystem = SimpleNamespace(release=lambda: None)
         self.sceneLoader = None
         self.initializeEventManagers()

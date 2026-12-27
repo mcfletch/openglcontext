@@ -7,7 +7,7 @@ not, and the pose writer refuses a node whose rotation is one.
 import pytest
 from vrml import field, node
 
-from OpenGLContext import context, renderoptions
+from OpenGLContext import renderoptions, windowopening
 from OpenGLContext.physics import poses
 from OpenGLContext.viewer import sceneviewer
 
@@ -27,7 +27,7 @@ def test_an_event_is_not_a_set_render_option():
 
 
 def test_an_event_is_not_a_set_definition_field():
-    assert context._fieldIsSet(Rung(), 'rung') is False
+    assert windowopening.field_is_set(Rung(), 'rung') is False
 
 
 def test_an_event_is_not_a_set_viewer_field():

@@ -20,19 +20,20 @@ import contextlib
 import logging
 import weakref
 from collections.abc import Iterator, Sequence
-from typing import Any, NamedTuple, Optional, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, Optional, cast
 
 import numpy as np
 
 from OpenGLContext.character import gpuskeleton
 from OpenGLContext.character.gpuskeleton import GROUP, SkeletonCompute
-from OpenGLContext.passes import webgpuskin
-from OpenGLContext.passes.webgpuskin import SkinPalette
-from OpenGLContext.render import slang
+from OpenGLContext.render import passhooks, slang
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, ComputePipelineDescription, Device,
     Pipeline, ShaderStages,
 )
+
+if TYPE_CHECKING:
+    from OpenGLContext.passes.webgpuskin import SkinPalette
 
 log = logging.getLogger(__name__)
 
@@ -420,18 +421,16 @@ def dispatch_batch(mode: Any) -> Iterator[None]:
 
     Each crowd poses with a dispatch of its own; the poses of the crowds of a population are one submission.  Blocks nest as one.
     """
-    from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: PLC0415 kept with its use
-
-    device = webgpu_pass(getattr(mode, 'context', None) or mode).skin_palette().device
+    device = passhooks.skin_palette(getattr(mode, 'context', None) or mode).device
     if device in _OPEN:
         yield
         return
     batch = _OPEN[device] = _Batch(device)
-    webgpuskin.OPEN_BATCHES[device] = batch.flush
+    passhooks.OPEN_BATCHES[device] = batch.flush
     try:
         yield
     finally:
-        del webgpuskin.OPEN_BATCHES[device]
+        del passhooks.OPEN_BATCHES[device]
         del _OPEN[device]
         batch.flush()
 
@@ -471,8 +470,7 @@ class WebGPUSkeleton(SkeletonCompute):
 
         The palette is the device's :class:`~OpenGLContext.passes.webgpuskin.SkinPalette`, which the skeleton writes.
         """
-        from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: PLC0415 kept with its use
-        palette = webgpu_pass(getattr(mode, 'context', None) or mode).skin_palette()
+        palette = passhooks.skin_palette(getattr(mode, 'context', None) or mode)
         skeleton = cls(palette.device, parents, joints_per_figure)
         return (skeleton, palette) if skeleton.ok else None
 

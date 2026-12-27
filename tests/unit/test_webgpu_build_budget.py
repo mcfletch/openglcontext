@@ -180,7 +180,7 @@ def test_a_captured_run_makes_every_shape_in_the_frame_it_is_first_drawn(api, mo
     with scene_context([box(0)], api=api, software=True) as context:
         drawn_image(context)
         drawn_image(context)
-        context._capturing = True
+        context.captureRun.capturing = True
         context.sg.children = list(context.sg.children) + [box(x) for x in range(1, 12)]
         drawn_image(context)
         assert context.shapesPreparing() == 0

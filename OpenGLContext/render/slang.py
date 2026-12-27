@@ -254,6 +254,8 @@ def _invariant_spirv(code: bytes) -> bytes:
 def _translated(path: pathlib.Path, language: str, defines: Mapping[str, int]) -> Union[str, bytes]:
     """The module at ``path`` in ``language``: from the user's cache where the same text was translated before, else compiled."""
     cache = diskcache.default('slang')
+    if not cache.enabled:
+        return _compile(path, language, defines)
     key = cache.key(COMPILER_VERSION, diskcache.fingerprint('OpenGLContext.render.slang'), language, dict(defines),
                     [(each.name, text) for each, text in _texts(path).items()])
 

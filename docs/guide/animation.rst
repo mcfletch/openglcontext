@@ -464,9 +464,7 @@ places in a frame (each part of the frame, each shadow map) has a visible buffer
 visible buffer is made 1.5 times the size of the set (``HEADROOM``), so a set that grows by a scatter does not make a new buffer each time. A node whose ``cull`` is False draws its whole set from the staged buffer with no pass.
 
 **Switches.** ``OPENGLCONTEXT_GPU_CULL`` (default on) belongs to the GL layers: off, or on a driver without compute shaders and indirect draws, the processor chooses clusters of rows and uploads them
-(``scenegraph/vegetation/gpucull.py``, ``viewcull.py``). The device pass always culls on the device and does not read it. ``OPENGLCONTEXT_INSTANCE_CLUSTER_CULL`` (default off) is also a GL switch. It makes the flat pass's
-frustum filter sort 256 or more records by Morton code, group them in clusters of 64 and test each cluster's padded box before its members (``passes/flateffects.py``, ``passes/instancing.py``). It saves CPU time on the GL passes and
-leaves the drawn set unchanged. ``WebGPUPass`` does not call that filter, and the option has no effect on ``api='vulkan'``.
+(``scenegraph/vegetation/gpucull.py``, ``viewcull.py``). The device pass always culls on the device and does not read it.
 
 Source files: ``OpenGLContext/passes/webgpuvegetation.py``, ``OpenGLContext/passes/webgpunodes.py`` (``NodeFrame.frustum_planes``), ``OpenGLContext/shaders/slang/vegetation_cull.slang``, ``vegetation.slang``;
 the GL layers are ``OpenGLContext/scenegraph/vegetation/``. Tests: ``tests/unit/test_webgpu_vegetation.py``, ``tests/unit/test_vegetation_cull_gl.py``, ``tests/unit/test_guide_animation.py``. The user documentation is
@@ -615,7 +613,7 @@ Alternatives
      - a cheaper filter where compute is absent
      - the CPU walks every cluster each time the view moves
      - the CPU's work per cluster
-     - yes, on GL: ``CulledRows`` and ``OPENGLCONTEXT_INSTANCE_CLUSTER_CULL``
+     - yes, on GL: ``CulledRows``
    * - a hard swap between levels of detail, or an alpha cross-fade
      - one level per instance, or a smooth change
      - a visible pop, or sorting and overdraw of two levels

@@ -36,13 +36,8 @@ def test_ground_texture_is_earthy():
     assert tex[:, :, 0].mean() > tex[:, :, 2].mean()   # brown-ish (red > blue)
 
 
-def test_procedural_ground_maps_and_patch():
-    maps = F.procedural_ground_maps(seed=2)
-    assert "color" in maps
-    def hf(x, _z):
-        return np.full(np.shape(x), 5.0)
-    node = F.ground_patch_node((0, 0, 0), 40.0, hf, maps, res=12)
-    assert node is not None
+def test_procedural_ground_maps():
+    assert "color" in F.procedural_ground_maps(seed=2)
 
 
 def test_cc0_offline_safe():
@@ -64,16 +59,6 @@ def test_rock_flower_branch_build():
     assert F.flower_card() is not None
     assert F.branch(seed=2) is not None
     assert F.rock(F.procedural_ground_maps(), 1) is not None
-
-
-def test_ground_patch_split_dirt_and_rock():
-    # a ramp: half flat, half steep -> both dirt and rock primitives present
-    def hf(x, _z):
-        return np.maximum(np.asarray(x), 0.0) * 1.5
-    node = F.ground_patch_split((0, 0, 0), 30.0, hf,
-                                F.procedural_ground_maps(seed=1),
-                                F.procedural_ground_maps(seed=2), res=20)
-    assert node is not None
 
 
 def test_blended_ground_mixes_materials():

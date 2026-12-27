@@ -472,26 +472,6 @@ instanced groups, so off-screen copies never reach the instanced draw and cost
 no vertex-shader work. If half a field is off screen, the instanced draw
 contains only the visible half.
 
-What remains is the cost of the test: checking a very large field one object
-at a time, every frame, on the CPU. **Cluster culling** reduces it. It sorts
-the instances by position (a *Morton*, or Z-order, code), groups them into
-small contiguous *clusters* with a combined bounding box each, and tests the
-boxes. A cluster wholly outside the view is rejected with one test instead of
-one test per member. Clusters that cross the edge of the view fall back to the
-per-object test, so the result is identical.
-
-.. rst-class:: technical
-
-The functions are in ``passes/instancing.py`` (``morton_order``,
-``build_clusters``, ``cluster_cull``) and are called from
-``frustumVisibilityFilter``. Each cluster box is padded by the largest
-member's world radius, so it never rejects a cluster with a visible member,
-and the result matches the per-object filter exactly
-(``tests/unit/test_instance_cluster_cull_gl.py`` checks the drawn set). Cluster
-culling only saves CPU time, so it is opt-in:
-``OPENGLCONTEXT_INSTANCE_CLUSTER_CULL=1``. It applies only to frames with at
-least 256 objects.
-
 .. _instancing-controls:
 
 Switches that control instancing
@@ -522,10 +502,6 @@ values are read.
      - ``4``
      - Minimum copies for an instanced draw; smaller buckets are drawn per
        shape, because an instanced draw has a fixed setup cost.
-   * - ``OPENGLCONTEXT_INSTANCE_CLUSTER_CULL``
-     - off
-     - Cluster culling, to lower the CPU cost of frustum-testing very large
-       static fields. The result is unchanged.
 
 .. _instancing-limits:
 

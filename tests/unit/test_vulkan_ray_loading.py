@@ -115,7 +115,7 @@ def test_a_frame_that_is_read_back_has_every_ray_structure(monkeypatch):
     monkeypatch.setattr(webgpurays, 'LOADING_BUILD_SECONDS', 0.0)
     with opened() as context:
         needs_rays(context)
-        context._capturing = True
+        context.captureRun.capturing = True
         drawn_image(context)
         renderer = webgpu_pass(context)
         assert renderer.unmade() == 0

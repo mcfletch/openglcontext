@@ -61,9 +61,6 @@ __all__ = (
     'member_joint_bases',
     'per_instance',
     'morton_order',
-    'Cluster',
-    'build_clusters',
-    'cluster_cull',
     'max_materials_per_ubo',
     'GLCapabilities',
     'detect_capabilities',
@@ -446,17 +443,6 @@ def set_cull_state(mode: Any, enabled: bool, front_face: FrontFace) -> None:
     pipeline_cache(mode).set_cull(culled if enabled else CullMode.NONE, front_face)
 
 
-def forget_cull_state(mode: Any) -> None:
-    """Drop the cache's record of the state, after something else has set it.
-
-    A pass that changes the state outside the cache (the shadow depth pass disables culling and
-    puts the caller's state back through its own calls) leaves the record describing the context
-    as it was mid-pass, and the next draw would find the record agreeing with what it sets and
-    skip a call the context needed.
-    """
-    pipeline_cache(mode).forget()
-
-
 def reset_cull_state(mode: Any) -> None:
     """Put culling and winding back to the defaults after a geometry loop.
 
@@ -526,10 +512,9 @@ def morton_order(positions: Any) -> list:
 
     Morton codes interleave the bits of the quantized x/y/z coordinates, so points
     that are close in space get codes that are close in value: sorting by the code
-    lays spatially-near instances next to each other, which is what lets
-    :func:`build_clusters` cut the field into compact, contiguous clusters. The
-    quantization is to a 10-bit grid (1024^3) over the field's bounding box --
-    plenty for grouping; it does not affect rendered positions.
+    lays spatially-near instances next to each other, so a run of the order is
+    compact in space. The quantization is to a 10-bit grid (1024^3) over the
+    field's bounding box; it does not affect rendered positions.
     """
     pts = np.asarray(positions, dtype='f')
     n = len(pts)
@@ -551,65 +536,6 @@ def morton_order(positions: Any) -> list:
 
     codes = _spread(q[:, 0]) | (_spread(q[:, 1]) << 1) | (_spread(q[:, 2]) << 2)
     return list(np.argsort(codes, kind='stable'))
-
-
-class Cluster:
-    """A contiguous run of spatially-near instances with a combined world AABB.
-
-    ``indices`` are positions into the caller's instance list; ``aabb_min`` /
-    ``aabb_max`` bound those instances' world translations, so one frustum test on
-    the AABB can accept or reject the whole run.
-    """
-
-    __slots__ = ('indices', 'aabb_min', 'aabb_max')
-
-    def __init__(self, indices: list, aabb_min: np.ndarray,
-                 aabb_max: np.ndarray) -> None:
-        self.indices = indices
-        self.aabb_min = aabb_min
-        self.aabb_max = aabb_max
-
-
-def build_clusters(positions: Any, cluster_size: int = 64) -> list[Cluster]:
-    """Partition instance ``positions`` (Nx3) into Morton-ordered clusters.
-
-    Each cluster holds up to ``cluster_size`` spatially-adjacent instances and its
-    world-space AABB. Returns a list of :class:`Cluster`. Clustering is the
-    build-time half of cluster culling; the per-frame half tests each cluster's
-    AABB against the frustum (see :func:`cluster_cull`).
-    """
-    pts = np.asarray(positions, dtype='f')
-    order = morton_order(pts)
-    clusters: list[Cluster] = []
-    for start in range(0, len(order), cluster_size):
-        idx = order[start:start + cluster_size]
-        block = pts[idx]
-        clusters.append(Cluster(list(idx), block.min(axis=0), block.max(axis=0)))
-    return clusters
-
-
-def cluster_cull(records: list, positions: Any, cluster_visible: Callable,
-                 instance_visible: Callable, cluster_size: int = 64) -> list:
-    """Return the visible subset of ``records`` using cluster pre-culling.
-
-    ``positions`` are the records' world translations (Nx3). Instances are grouped
-    into spatial clusters; for each cluster, ``cluster_visible(aabb_min, aabb_max)``
-    is tested once. A cluster that is wholly outside the frustum culls all its
-    members with no per-instance work -- the win for scenes where whole regions are
-    off-screen. For a cluster that might be visible, each member falls back to the
-    exact ``instance_visible(record)`` test, so the result is identical to testing
-    every instance directly, just cheaper. Order of the surviving records is
-    preserved.
-    """
-    clusters = build_clusters(positions, cluster_size=cluster_size)
-    keep = [False] * len(records)
-    for c in clusters:
-        if not cluster_visible(c.aabb_min, c.aabb_max):
-            continue
-        for i in c.indices:
-            if instance_visible(records[i]):
-                keep[i] = True
-    return [rec for i, rec in enumerate(records) if keep[i]]
 
 
 class GroupingBackoff:

@@ -324,7 +324,7 @@ class WindowSystem(abc.ABC):
         context = self.context
         trace = context.loopTrace or LoopTrace()
         # A bounded run (OPENGLCONTEXT_AUTO_EXIT_FRAMES) draws the frames it asks for, the last of which it captures
-        frames = max(1, int(context.frameCount), int(getattr(context, '_autoExitFrames', None) or 0))
+        frames = max(1, int(context.frameCount), int(context.captureRun.frames or 0))
         drawn = 0
         # As in mainLoop, a request for a redraw sets the flag and the loop draws: otherwise each ``triggerRedraw(True)`` of an idle phase
         # (the camera, the animations) draws a frame there and then, before the rest of the frame's idle phases have run.

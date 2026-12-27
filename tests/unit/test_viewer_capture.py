@@ -8,6 +8,7 @@ with no GL.
 """
 import pytest
 
+from OpenGLContext.capturerun import CaptureRun
 from OpenGLContext.viewer.capture import SettleCaptureMixin
 
 
@@ -27,6 +28,7 @@ class _Host(SettleCaptureMixin):
     def __init__(self, fps=None):
         self.quits = 0
         self.frameCounter = fps
+        self.captureRun = CaptureRun()
 
     def OnQuit(self):
         self.quits += 1
@@ -36,7 +38,7 @@ class TestArrangingACapture:
     def test_a_path_arranges_a_settled_grab(self, tmp_path):
         host = _Host()
         host.setupCapture(str(tmp_path / 'shot.png'), delay=0.25, frames=4)
-        assert host.capturing is True
+        assert host.capturing is True and host.captureRun.capturing
         assert host.settleCapture is not None
         assert host.settleCapture.delay == pytest.approx(0.25)
         assert host.settleCapture.min_frames == 4

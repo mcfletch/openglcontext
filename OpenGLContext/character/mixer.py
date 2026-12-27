@@ -352,22 +352,6 @@ class AnimationMixer:
             self._skin_plans.append(
                 (skin, slots, inverse_bind[:len(slots)], mesh_slot))
 
-    @staticmethod
-    def _rest_value(xform: Any, path: str, width: int) -> np.ndarray:
-        """Where one path sits with nothing playing.
-
-        The node's authored transform for translation/rotation/scale. A
-        ``weights`` channel rests at zero, which is the pose glTF gives a
-        morphable mesh whose weights nothing has set.
-        """
-        if path == 'translation':
-            return np.array(getattr(xform, 'translation', (0.0, 0.0, 0.0)), dtype='d')
-        if path == 'scale':
-            return np.array(getattr(xform, 'scale', (1.0, 1.0, 1.0)), dtype='d')
-        if path == 'rotation':
-            return vrml_to_quat_xyzw(getattr(xform, 'rotation', (0.0, 1.0, 0.0, 0.0)))
-        return np.zeros(width, dtype='d')
-
     # -- layers and playback ---------------------------------------------
     def layer(self, name: str = BASE_LAYER, *,
               mask: Optional[Iterable[int]] = None,

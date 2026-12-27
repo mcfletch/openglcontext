@@ -3,11 +3,9 @@
 The command line's whole job is to turn arguments into a
 :class:`~OpenGLContext.viewer.options.ViewerOptions` and hand it to the viewer,
 so these check that and the two things it does before a window exists: listing a
-scene's cameras, and the deprecating aliases that keep the old command names
-working.  Nothing here opens a GL context.
+scene's cameras.  Nothing here opens a GL context.
 """
 import os
-import importlib
 
 import pytest
 
@@ -164,20 +162,3 @@ class TestStartingTheViewer:
         monkeypatch.delenv('GLTF', raising=False)
         with pytest.raises(SystemExit):
             V.main(['--list-cameras'])
-
-
-class TestTheOldCommandNames:
-    """``oglc-vrml`` keeps working, and says what to type now."""
-
-    @pytest.mark.parametrize('module, source', [
-        ('OpenGLContext.bin.vrml_view', VRML_WORLD),
-    ])
-    def test_an_alias_runs_the_one_viewer(self, module, source, monkeypatch, capsys):
-        alias = importlib.import_module(module)
-        seen = {}
-        monkeypatch.setattr(V, 'apply_render_env', lambda _options: None)
-        monkeypatch.setattr(V.TestContext, 'ContextMainLoop',
-                            classmethod(lambda _cls, **_window: seen.setdefault('ran', True)))
-        alias.main([source])
-        assert seen.get('ran'), 'the alias must actually open the viewer'
-        assert 'oglc-view' in capsys.readouterr().err, 'and say what replaced it'

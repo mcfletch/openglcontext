@@ -1623,46 +1623,6 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         self._toRender_cache = toRender
         return self._casterWorldGeometry(toRender)[0]
 
-    @classmethod
-    def _casterGeometry(cls, tmatrix: Any, bvolume: Any
-                        ) -> Optional[tuple[np.ndarray, np.ndarray]]:
-        """One caster's world points and the eight corners of their AABB.
-
-        Returns ``None`` for a caster that has no bounding volume, or whose
-        volume yields no points -- it contributes nothing to a shadow fit. The
-        answer is :meth:`_casterGeometryBatch`'s, so the one-caster form and the
-        scene-at-once form can never drift apart.
-        """
-        return cls._casterGeometryBatch(
-            [(None, None, tmatrix, bvolume, None, None)])[0]
-
-    @classmethod
-    def _worldPointsFromRecords(cls, records: list) -> Optional[np.ndarray]:
-        """World-space bounding points of a set of render/caster records.
-
-        Each record is a ``(sortKey, mvmatrix, tmatrix, bvolume, path, node)`` tuple;
-        only ``tmatrix`` and ``bvolume`` are read here.
-        """
-        chunks = [found[0] for found in cls._casterGeometryBatch(records)
-                  if found is not None]
-        if not chunks:
-            return None
-        return np.concatenate(chunks, axis=0)
-
-    @classmethod
-    def _casterWorldAABBCorners(cls, records: list) -> Optional[np.ndarray]:
-        """Per-caster world-space AABB corners as a (K,8,3) array.
-
-        One axis-aligned box per caster (not a merged point cloud) so
-        :func:`shadowmath._extend_near_for_casters` can test each caster's box
-        against a cascade footprint independently.
-        """
-        boxes = [found[1] for found in cls._casterGeometryBatch(records)
-                 if found is not None]
-        if not boxes:
-            return None
-        return np.asarray(boxes, dtype='d')
-
     def _casterWorldGeometry(self, records: list
                              ) -> tuple[Optional[np.ndarray], Optional[np.ndarray]]:
         """``(world points, per-caster AABB corners)``, computed once per caster.
@@ -1771,17 +1731,6 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         """
         self._caster_geometry_previous = self._caster_geometry_cache
         self._caster_geometry_cache = {}
-
-    @staticmethod
-    def _lightSpaceModelviews(members: list, light_view: np.ndarray) -> np.ndarray:
-        """Per-instance light-space modelviews (tmatrix * light_view), (N,4,4) f32.
-
-        One batched matmul instead of a Python loop of per-member dots, which
-        dominated the instanced depth pass on large groups. A member standing for
-        a whole placement set contributes one matrix per placement.
-        """
-        from OpenGLContext.passes.instancing import instance_matrices
-        return instance_matrices(members, index=2, after=light_view)
 
     def _renderDepthGroups(self, groups: list, shader: Any, depth_prog: Any, light_view: np.ndarray,
                            layers: Optional[tuple[np.ndarray, int]] = None) -> None:

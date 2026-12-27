@@ -40,6 +40,11 @@ entry on every run.
 (every ``.py`` under them) or dotted names. Put it in a key and an edit to the
 generator, or to a module it calls, names a new entry.
 
+In a zip archive or a frozen application a module has no file of its own. Its
+digest is then of the source its loader gives, or of its distribution's version
+where the loader has none, so a new release of the application names new
+entries. ``fingerprint`` raises ``ValueError`` for code with neither.
+
 Caching a function's array
 --------------------------
 
@@ -56,6 +61,9 @@ the fingerprint of the function's module and of the modules named after the
 namespace (``noise`` here). ``worth=`` takes a function of the bound arguments
 that returns whether this call is worth keeping; ``dusk_panorama`` keeps only
 panoramas 1024 texels wide or more.
+
+The function is called and nothing is kept where the cache is disabled, or where
+the code cannot be fingerprinted. No key is made in either case.
 
 Caching several arrays
 ----------------------

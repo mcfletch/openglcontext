@@ -113,14 +113,6 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _ibl_requested: str = ''
     _ibl_probe: Optional["IBLProbe"] = None
 
-    # Cluster-cull the per-object frustum test when there are at least this many
-    # records and OPENGLCONTEXT_INSTANCE_CLUSTER_CULL is set. The per-object test
-    # below is pure Python (no frustcullaccel here), so its O(N) cost dominates
-    # huge static fields; cluster culling replaces most per-instance tests with a
-    # handful of per-cluster ones (see passes/instancing.cluster_cull).
-    CLUSTER_CULL_MIN = 256
-    CLUSTER_CULL_SIZE = 64
-
     _bloom_pass: Optional["BloomPass"] = None
     _bloom_active = False
     #: Whether the frame in the HDR target gets its bloom, as against only its tone curve.
@@ -672,10 +664,6 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             shader.bind_scatter_buffer(None)
             shader.unuse()
 
-    # -- visibility culling ------------------------------------------------
-    def _cluster_cull_enabled(self) -> bool:
-        return renderoptions.env_flag_once('OPENGLCONTEXT_INSTANCE_CLUSTER_CULL', False)
-
     def frustumVisibilityFilter(self, records: list) -> list:
         """Filter records for visibility using frustum planes
 
@@ -684,12 +672,6 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         *if* the frustcullaccel module is available, if not
         it will be dog-slow.
         """
-        if self._cluster_cull_enabled() and len(records) >= self.CLUSTER_CULL_MIN:
-            try:
-                return self._clusterFrustumFilter(records)
-            except Exception as err:
-                log.error("Cluster cull failed, falling back to per-object: %s",
-                          getTraceback(err))
         result = []
         for record in records:
             (key,mv,tm,bv,path,node) = record
@@ -704,51 +686,6 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             else:
                 result.append( record )
         return result
-
-    def _clusterFrustumFilter(self, records: list) -> list:
-        """Cluster-accelerated equivalent of frustumVisibilityFilter.
-
-        Spatially clusters the records by world translation and tests each
-        cluster's (padded) AABB against the frustum once; only records in a
-        possibly-visible cluster pay the exact per-instance test, so a cluster
-        wholly outside the frustum is skipped with no per-instance work. The
-        cluster AABB is padded by the largest member world bounding radius, so it
-        can never reject a cluster that has a visible member -- the result is
-        identical to the per-object filter, just cheaper.
-        """
-        from OpenGLContext.passes.instancing import cluster_cull
-        from OpenGLContext.scenegraph import boundingvolume
-
-        cullable = [r for r in records if r[3] is not None]
-        forced = [r for r in records if r[3] is None]
-        if not cullable:
-            return records
-
-        positions = np.empty((len(cullable), 3), 'f')
-        max_radius = 0.0
-        for i, (_key, _mv, tm, bv, _path) in enumerate(cullable):
-            tm = np.asarray(tm, 'f')
-            positions[i] = tm[3][:3]
-            scale = max(float(np.linalg.norm(tm[j][:3])) for j in range(3))
-            size = np.asarray(getattr(bv, 'size', (1.0, 1.0, 1.0)), 'f')
-            max_radius = max(max_radius, 0.5 * float(np.linalg.norm(size)) * scale)
-
-        ident = np.eye(4, dtype='f')
-        R = max_radius
-
-        def cluster_visible(mn: np.ndarray, mx: np.ndarray) -> bool:
-            center = ((mn + mx) * 0.5).tolist()
-            size = (mx - mn + 2.0 * R).tolist()
-            aabb = boundingvolume.AABoundingBox(center=center, size=size)
-            return bool(aabb.visible(self.frustum, ident, occlusion=False, mode=self))
-
-        def instance_visible(rec: Any) -> bool:
-            return bool(rec[3].visible(self.frustum, np.asarray(rec[2], 'f'),
-                                       occlusion=False, mode=self))
-
-        kept = cluster_cull(cullable, positions, cluster_visible, instance_visible,
-                            cluster_size=self.CLUSTER_CULL_SIZE)
-        return forced + kept
 
     # -- HDR bloom wrap ----------------------------------------------------
     def _bloomGuard(self) -> LayerGuard:

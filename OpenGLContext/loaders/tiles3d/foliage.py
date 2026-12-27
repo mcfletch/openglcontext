@@ -217,79 +217,6 @@ def grass_card_glb(width: float = 0.9, height: float = 0.6, seed: int = 3,
     return _textured_glb(V, UV, IDX, grass_texture(seed=seed), alpha_mode="MASK")
 
 
-def _pbr_glb(positions: np.ndarray, uvs: np.ndarray, indices: np.ndarray,
-            maps: dict[str, str], tile: float = 1.0, alpha_mode: str = "OPAQUE",
-            double_sided: bool = True) -> bytes:
-    """Build a glTF mesh textured with a CC0 PBR map set (color + normal[+rough]).
-
-    `maps` is the dict from `cc0.material(...)` (local jpg paths). UVs are scaled by
-    `tile`. Falls back cleanly if some maps are missing.
-    """
-    from pygltflib import (
-        GLTF2, Scene, Node, Mesh, Primitive, Attributes, Accessor, BufferView,
-        Buffer, Material, PbrMetallicRoughness, Texture, Image as GImage, Sampler,
-        TextureInfo, NormalMaterialTexture,
-    )
-    V = np.asarray(positions, "<f4")
-    UV = (np.asarray(uvs, "<f4") * tile).astype("<f4")
-    IDX = np.asarray(indices, "<u4")
-    order = ["color", "normal", "roughness"]
-    present = [k for k in order if maps.get(k)]
-    blob, spans = b"", []
-    for arr in (V, UV, IDX):
-        raw = np.ascontiguousarray(arr).tobytes()
-        blob += b"\x00" * ((-len(blob)) % 4)
-        spans.append((len(blob), len(raw)))
-        blob += raw
-    img_spans = {}
-    for k in present:
-        data = read_contained(contained_source(maps[k]))
-        img_spans[k] = (len(blob), len(data))
-        blob += data
-
-    g = GLTF2()
-    g.scene = 0
-    g.scenes = [Scene(nodes=[0])]
-    g.nodes = [Node(mesh=0)]
-    g.meshes = [Mesh(primitives=[Primitive(
-        attributes=Attributes(POSITION=0, TEXCOORD_0=1), indices=2, material=0)])]
-    pbr = PbrMetallicRoughness(metallicFactor=0.0, roughnessFactor=1.0)
-    mat = Material(pbrMetallicRoughness=pbr, alphaMode=alpha_mode,
-                   doubleSided=double_sided)
-    g.samplers = [Sampler(wrapS=10497, wrapT=10497)]
-    g.textures, g.images, g.bufferViews = [], [], [
-        BufferView(buffer=0, byteOffset=o, byteLength=l) for o, l in spans]
-    for k in present:
-        idx = len(g.textures)
-        o, l = img_spans[k]
-        mime = "image/png" if maps[k].lower().endswith(".png") else "image/jpeg"
-        g.bufferViews.append(BufferView(buffer=0, byteOffset=o, byteLength=l))
-        g.images.append(GImage(bufferView=len(g.bufferViews) - 1, mimeType=mime))
-        g.textures.append(Texture(source=idx, sampler=0))
-        if k == "color":
-            pbr.baseColorTexture = TextureInfo(index=idx)
-        elif k == "normal":
-            mat.normalTexture = NormalMaterialTexture(index=idx)
-        elif k == "roughness":
-            pbr.metallicRoughnessTexture = TextureInfo(index=idx)
-    g.materials = [mat]
-    g.accessors = [
-        Accessor(bufferView=0, componentType=5126, count=len(V), type="VEC3",
-                 min=V.min(0).tolist(), max=V.max(0).tolist()),
-        Accessor(bufferView=1, componentType=5126, count=len(UV), type="VEC2"),
-        Accessor(bufferView=2, componentType=5125, count=len(IDX), type="SCALAR")]
-    g.buffers = [Buffer(byteLength=len(blob))]
-    g.set_binary_blob(blob)
-    return b"".join(g.save_to_bytes())
-
-
-def textured_ground(positions: np.ndarray, uvs: np.ndarray, indices: np.ndarray,
-                    maps: dict[str, str], tile: float = 1.0) -> Any:
-    """A loaded ground node textured with a CC0 material set."""
-    return gltf.load_gltf(_pbr_glb(positions, uvs, indices, maps, tile=tile,
-                                   alpha_mode="OPAQUE", double_sided=False)).group
-
-
 def _scene_glb(positions: np.ndarray, uvs: np.ndarray,
                primitives: list[dict[str, Any]]) -> bytes:
     """Build a glTF from shared POSITION/TEXCOORD and a list of primitives.
@@ -391,41 +318,6 @@ def slope01(height_fn: HeightFn, x: np.ndarray, z: np.ndarray,
     return np.asarray(np.sqrt(hx * hx + hz * hz) / (2 * eps))
 
 
-def ground_patch_split(center: Sequence[float], radius: float, height_fn: HeightFn,
-                       dirt_maps: dict[str, str],
-                       rock_maps: Optional[dict[str, str]], res: int = 64,
-                       uv_scale: float = 6.0, water_level: float = 0.0,
-                       rock_slope: float = 0.55) -> Any:
-    """Textured ground where flat areas are dirt and steep areas are rock.
-
-    Triangles are classified by their face slope, so slopes read as exposed stone.
-    Returns one glTF node with two textured primitives (dirt + rock)."""
-    cx, _, cz = center
-    xs = np.linspace(cx - radius, cx + radius, res)
-    zs = np.linspace(cz - radius, cz + radius, res)
-    gx, gz = np.meshgrid(xs, zs, indexing="ij")
-    gy = np.maximum(np.asarray(height_fn(gx, gz), "d"), water_level) + 0.03
-    V = np.stack([gx, gy, gz], -1).reshape(-1, 3)
-    UV = np.stack([(gx - cx) / uv_scale, (gz - cz) / uv_scale], -1).reshape(-1, 2)
-    dirt: list[int] = []
-    rock: list[int] = []
-    for i in range(res - 1):
-        for j in range(res - 1):
-            a = i * res + j
-            b, c, d = a + 1, a + res, a + res + 1
-            for tri in ((a, b, c), (b, d, c)):
-                p0, p1, p2 = V[tri[0]], V[tri[1]], V[tri[2]]
-                n = np.cross(p1 - p0, p2 - p0)
-                ny = abs(n[1]) / (np.linalg.norm(n) + 1e-9)
-                (rock if (1.0 - ny) > rock_slope else dirt).extend(tri)
-    prims = [{"indices": np.array(dirt or [0, 0, 0], "u4"), "maps": dirt_maps,
-              "double_sided": False}]
-    if rock_maps and rock:
-        prims.append({"indices": np.array(rock, "u4"), "maps": rock_maps,
-                      "double_sided": False})
-    return gltf.load_gltf(_scene_glb(V, UV, prims)).group
-
-
 def _load_rgb(path: str, size: int) -> np.ndarray:
     from PIL import Image
     return np.asarray(Image.open(contained_source(path)).convert("RGB").resize((size, size)),
@@ -494,30 +386,6 @@ def ground_patch_blended(center: Sequence[float], radius: float,
                                         np.array(idx, "u4"), tex,
                                         alpha_mode="OPAQUE",
                                         double_sided=False)).group
-
-
-def ground_patch_node(center: Sequence[float], radius: float, height_fn: HeightFn,
-                      maps: dict[str, str], res: int = 48, uv_scale: float = 8.0,
-                      water_level: float = 0.0) -> Any:
-    """A CC0-textured ground mesh over a disc-ish square around `center`.
-
-    Meshes `height_fn` at `res`x`res`, UV-tiled every `uv_scale` metres, textured with
-    the given CC0 map set (colour + normal + roughness). Sits over the streamed terrain
-    as the close-up, detailed ground the coarse tiles can't provide."""
-    cx, _, cz = center
-    xs = np.linspace(cx - radius, cx + radius, res)
-    zs = np.linspace(cz - radius, cz + radius, res)
-    gx, gz = np.meshgrid(xs, zs, indexing="ij")
-    gy = np.maximum(np.asarray(height_fn(gx, gz), "d"), water_level) + 0.03
-    V = np.stack([gx, gy, gz], -1).reshape(-1, 3)
-    UV = np.stack([(gx - cx) / uv_scale, (gz - cz) / uv_scale], -1).reshape(-1, 2)
-    idx = []
-    for i in range(res - 1):
-        for j in range(res - 1):
-            a = i * res + j
-            b, c, d = a + 1, a + res, a + res + 1
-            idx += [a, b, c, b, d, c]
-    return textured_ground(V, UV, np.array(idx, "u4"), maps, tile=1.0)
 
 
 def _uv_sphere(rings: int = 5, sectors: int = 7

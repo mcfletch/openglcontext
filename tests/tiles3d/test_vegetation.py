@@ -7,12 +7,9 @@ import numpy as np
 
 from OpenGLContext.loaders.tiles3d.scatter import scatter_on_mesh
 from OpenGLContext.loaders.tiles3d.vegetation import (
-    build_forest_patch,
     build_grass_patch,
     build_vegetation_group,
     build_vegetation_lod,
-    bush,
-    grass_tuft,
     partition_by_distance,
     scatter_disc,
 )
@@ -118,19 +115,3 @@ def test_scatter_disc_keep_filter():
     s = scatter_disc((0.0, 0.0, 0.0), 50.0, 0.05, seed=2, height_fn=hf,
                      keep=lambda p: p[:, 0] > 0)
     assert len(s) > 0 and (s.positions[:, 0] > 0).all()
-
-
-def test_grass_and_bush_prototypes():
-    assert len(grass_tuft().children) == 3       # crossed blades
-    assert len(bush().children) >= 2             # foliage blobs
-
-
-def test_build_forest_patch_has_all_layers():
-    def hf(x, _z):
-        return np.full(np.shape(x), 30.0)
-    tree = Shape(geometry=Box(size=(1.0, 8.0, 1.0)))
-    forest = build_forest_patch((0.0, 0.0, 0.0), hf, tree, seed=5)
-    assert len(forest.children) == 3             # grass, shrubs, trees
-    grass, shrubs, trees = forest.children
-    assert len(grass.children) > 20              # dense grass
-    assert len(trees.children) == 2              # near + far LOD

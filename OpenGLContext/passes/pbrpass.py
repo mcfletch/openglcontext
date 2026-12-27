@@ -46,6 +46,9 @@ from OpenGLContext.passes.shaderpass import (
     SceneShaderProgram, link_program, load_fragment_source, resolve_shadow_config,
     preprocess_shader, shadow_defines, _NOT_SET,
 )
+from OpenGLContext.render.materialflags import (
+    BAKED_LIGHT_BIT, DISPLAYED_BIT, DRY_BIT, FLAT_FILL_BIT, PHONG_BIT, SPECULAR_GLOSSINESS_BIT, VOLUME_SCATTER_BIT,
+)
 from OpenGLContext.scenegraph import vertexsemantics
 from OpenGLContext.scenegraph.lightmap import lightmap_strength
 from OpenGLContext.scenegraph.materialextensions import extension_of
@@ -486,33 +489,6 @@ def pbr_feature_defines(enabled: Optional[Any] = None) -> list:
     keep = set(PBR_OPTIONAL_FEATURES if enabled is None else enabled)
     return ['#define USE_%s %d' % (f.replace('-', '_'), 1 if f in keep else 0)
             for f in PBR_OPTIONAL_FEATURES]
-
-
-#: The bit of the block's flags word saying the vertex colours are baked light
-#: rather than a tint; the fragment shader reads it as ``bakedLightMode``.
-BAKED_LIGHT_BIT = 64
-#: The bit saying the block is an X3D Material drawn by X3D's Phong equation
-#: (:func:`phong_factors`); the fragment shader reads it as ``phongMode``.
-PHONG_BIT = 128
-#: The bit saying the material scatters light beneath its surface
-#: (:mod:`~OpenGLContext.passes.scatter`); the shader reads ``volumeScatterMode``.
-VOLUME_SCATTER_BIT = 256
-#: The bit saying the block is a SpecularGlossinessMaterial: its roughness word
-#: is the glossiness, its specular colour the dielectric reflectance, and the
-#: specular-colour map's alpha scales the glossiness; the shader reads
-#: ``specGlossMode``.
-SPECULAR_GLOSSINESS_BIT = 512
-#: The bit saying an unlit block's colours are display values, as an X3D
-#: document gives them, rather than linear light; the fragment shader reads
-#: it as ``displayedMode``.
-DISPLAYED_BIT = 1024
-#: The bit saying the scene's ``Weather`` does not wet the material (``PhysicalMaterial.wettable`` false);
-#: ``_lit_weather.slang`` reads it.
-DRY_BIT = 2048
-#: The bit of a device pass's block saying a Phong draw adds a flat fill of
-#: a fifth of its ambient term (``_lit_shade.slang``).
-FLAT_FILL_BIT = 4096
-
 
 
 #: The key a material's packed block is kept under in vrml's cache, with the
@@ -2252,24 +2228,6 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
     def set_transmission(self, transmission_factor: float, material: Any = None) -> None:
         """Set the frame-gated transmission factor (volume params are in the UBO)."""
         self._set_uniform1f('transmissionFactor', float(transmission_factor), self.program)
-
-    def set_diffuse_transmission(self, factor: float,
-                                 color: Sequence[float] = (1.0, 1.0, 1.0)) -> None:
-        """Set KHR_materials_diffuse_transmission factor + colour (0 = opaque)."""
-        self._set_uniform1f('diffuseTransmissionFactor', float(factor), self.program)
-        self._set_uniform3f('diffuseTransmissionColor',
-                            (color[0], color[1], color[2]), self.program)
-
-    def set_anisotropy(self, strength: float, rotation: float = 0.0) -> None:
-        """Set KHR_materials_anisotropy strength + rotation direction (0 = isotropic).
-
-        The shader wants the rotation as a (cos, sin) tangent-plane direction so it
-        needs no trig; the per-fragment anisotropyTexture (if any) rotates it further.
-        """
-        import math
-        self._set_uniform1f('anisotropyStrength', float(strength), self.program)
-        self._set_uniform2f('anisotropyDirection',
-                            (math.cos(rotation), math.sin(rotation)), self.program)
 
     def set_hdr_output(self, enabled: bool) -> None:
         """Emit linear HDR (bloom pass) rather than tone-mapping in the shader."""

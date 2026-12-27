@@ -378,6 +378,15 @@ class MapRecipe:
         return diskcache.key_of('surface-images', self.function.__module__, self.function.__qualname__, self.args, self.kwargs, float(relief), self.extra,
                                 diskcache.fingerprint(own, sys.modules[__name__], *self.depends))
 
+    def _kept_key(self, cache: Any, relief: float) -> str | None:
+        """:meth:`key`, or None where nothing is kept: ``cache`` is disabled, or the code cannot be fingerprinted"""
+        if not cache.enabled:
+            return None
+        try:
+            return self.key(relief)
+        except ValueError:
+            return None
+
     def images(self, relief: float = 2.0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """``(base colour, metallic-roughness, normal)`` as :func:`images` gives them, read from the cache where they are there."""
         from OpenGLContext import diskcache
@@ -386,7 +395,9 @@ class MapRecipe:
             made = images(self.maps(), relief)
             return diskcache.Entry(dict(zip(_IMAGE_NAMES, made, strict=True)))
 
-        found = diskcache.default('surfaces').fetch(self.key(relief), make).arrays
+        cache = diskcache.default('surfaces')
+        key = self._kept_key(cache, relief)
+        found = (make() if key is None else cache.fetch(key, make)).arrays
         return found['base'], found['packed'], found['normal']
 
     def store(self, relief: float = 2.0) -> None:
@@ -394,8 +405,8 @@ class MapRecipe:
         from OpenGLContext import diskcache
 
         cache = diskcache.default('surfaces')
-        key = self.key(relief)
-        if key not in cache:
+        key = self._kept_key(cache, relief)
+        if key is not None and key not in cache:
             cache.store(key, diskcache.Entry(dict(zip(_IMAGE_NAMES, images(self.maps(), relief), strict=True))))
 
 

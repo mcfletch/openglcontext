@@ -55,17 +55,17 @@ def test_a_context_waits_for_the_pools_loads():
 def test_a_bounded_run_draws_on_until_it_has_counted_its_frames():
     from OpenGLContext.context import Context  # noqa: PLC0415 kept with its use
     context = Context.__new__(Context)
-    context._autoExitFrames = 8
-    context._autoExitFrameCount = 7
+    context.captureRun.frames = 8
+    context.captureRun.count = 7
     assert context.wantsMoreFrames()
-    context._autoExitFrameCount = 8
+    context.captureRun.count = 8
     assert not context.wantsMoreFrames()
 
 
 def test_a_run_that_is_not_bounded_does_not_ask_for_frames():
     from OpenGLContext.context import Context  # noqa: PLC0415 kept with its use
     context = Context.__new__(Context)
-    context._autoExitFrames = None
+    context.captureRun.frames = None
     assert not context.wantsMoreFrames()
 
 

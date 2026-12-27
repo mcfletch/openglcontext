@@ -34,6 +34,25 @@ CANDIDATES: tuple[str, ...] = (
 )
 
 
+def _registered(name: str) -> Path | None:
+    """The file of the face the font registry knows by ``name``, else None
+
+    ``name`` is a face's own name (``DejaVu Serif Bold``) or a family's, which gives its upright regular face.
+    """
+    from OpenGLContext.contextconfig import ContextConfigMixin
+
+    try:
+        registry = ContextConfigMixin.getTTFFiles()
+        if name in registry.specificFonts:
+            return Path(registry.fontFile(name))
+        matched = registry.matchName(name)
+        family = next((each for each in matched if each.lower() == name.lower()), sorted(matched)[0])
+        faces = registry.fontMembers(family, 'normal', 0) or registry.fontMembers(family)
+        return Path(registry.fontFile(faces[0]))
+    except (KeyError, OSError):         # no face of that name, or the registry's cache cannot be read or written
+        return None
+
+
 def find_font(name: str | Path | None = None) -> Path:
     """The path of a TrueType face: ``name`` where that is a file, a face named ``name`` the font registry knows, or a bold sans face.
 
@@ -44,14 +63,9 @@ def find_font(name: str | Path | None = None) -> Path:
         return Path(name)
     if name is not None:
         tried.append(str(name))
-        try:
-            from OpenGLContext.scenegraph.text import ttfregistry
-
-            found = ttfregistry.TTFRegistry().matchName(str(name)) if hasattr(ttfregistry.TTFRegistry, 'matchName') else None
-            if found and Path(found).is_file():
-                return Path(found)
-        except Exception:  # noqa: BLE001 the registry scans the system's fonts; any failure there means "not found by name"
-            pass
+        found = _registered(str(name))
+        if found is not None and found.is_file():
+            return found
     for candidate in CANDIDATES:
         tried.append(candidate)
         if Path(candidate).is_file():

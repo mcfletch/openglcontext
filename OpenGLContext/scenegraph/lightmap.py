@@ -217,10 +217,4 @@ def lightmap_strength(material: Any) -> float:
     return strength if found is None else strength * found.strength
 
 
-def watch_all(holder: Any, nodes: Iterable[Any]) -> None:
-    """Make ``holder`` clear when any of the lightmap ``nodes`` changes."""
-    for item in nodes:
-        item.watch(holder)
-
-
 register(Lightmap)

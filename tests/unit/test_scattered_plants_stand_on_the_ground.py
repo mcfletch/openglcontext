@@ -20,7 +20,7 @@ import pytest
 from OpenGLContext.loaders import assets
 from OpenGLContext.loaders.tiles3d.scatter import Scatter
 from OpenGLContext.loaders.tiles3d.vegetation import (
-    bush, grass_tuft, group_from_scatter,
+    group_from_scatter,
 )
 from OpenGLContext.scenegraph.basenodes import (
     Appearance, Box, Cone, Cylinder, Material, Shape, Sphere,
@@ -51,6 +51,11 @@ def _tree(height=9.0):
         Transform(translation=[0.0, height * 0.65, 0.0],
                   children=[Shape(geometry=Cone(bottomRadius=2.0, height=height * 0.7))]),
     ])
+
+
+def _based(geometry, centre):
+    """One shape lifted by ``centre``, its half height, so that its underside is at the origin."""
+    return Group(children=[Transform(translation=[0.0, centre, 0.0], children=[Shape(geometry=geometry)])])
 
 
 def _foot(group, index=0):
@@ -110,8 +115,8 @@ class TestSeating:
         assert float(high[1]) == pytest.approx(20.0)
 
     def test_a_prototype_already_on_the_ground_is_left_alone(self) -> None:
-        """The library's own prototypes are built foot-at-origin and must not move."""
-        for prototype in (_tree(), bush(size=1.3), grass_tuft(height=0.55)):
+        """A prototype built foot-at-origin must not move."""
+        for prototype in (_tree(), _based(Sphere(radius=1.3), 1.3), _based(Box(size=(0.2, 0.55, 0.2)), 0.275)):
             group = group_from_scatter(_placements(), prototype)
             assert _foot(group) == pytest.approx(12.0, abs=1e-6)
 

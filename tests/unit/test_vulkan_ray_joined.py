@@ -47,7 +47,7 @@ def drawn(monkeypatch, children, join, **definition):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
         # Meshes are joined with those that arrive in the same frame. A captured run prepares every shape in its first frame, where
         # a frame otherwise has a slice of time to prepare them in and a busy machine spreads them over several.
-        context._capturing = True
+        context.captureRun.capturing = True
         parts: list[int] = []
         for frame in range(MOST_FRAMES):
             picture = drawn_image(context)

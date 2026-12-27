@@ -31,6 +31,7 @@ import time
 from typing import Any, Optional, TYPE_CHECKING, cast
 import numpy as np
 from OpenGLContext import renderoptions
+from OpenGLContext.events import systemtime
 from OpenGLContext.capture import ensure_pillow, read_back_buffer, save_png
 from OpenGLContext.processexit import flush_and_exit
 
@@ -306,6 +307,9 @@ if TYPE_CHECKING:
         frameCounter: Any
 
         def OnQuit(self, event: Any = None) -> Any: ...
+        def presentFrame(self) -> Any: ...
+        def redrawAt(self, when: float) -> None: ...
+        def wantsMoreFrames(self) -> bool: ...
 else:
     _ContextHost = object
 
@@ -401,26 +405,39 @@ class AutomatedRegressionContext(_ContextHost):
         # This prevents false positives from FPS variations
         self.frameCounter = None
 
-        # We'll check for capture in OnPostRender which we hook
+    def _regression_pending(self) -> bool:
+        """Whether a record or test run has its frame still to capture"""
+        args = self._regression_args
+        return args is not None and bool(args.record or args.test) and not self._regression_captured
 
-    def _check_regression_capture(self) -> None:
-        """Check if it's time to capture and run regression test.
+    def presentFrame(self) -> Any:
+        """Capture the finished frame when it is due, present it, and end the run where ``--exit-after`` says to"""
+        captured = self._check_regression_capture()
+        presented = super().presentFrame()
+        if captured and self._regression_args is not None and self._regression_args.exit_after:
+            self.OnQuit()
+        elif self._regression_pending():
+            # a window that draws only on change is asked for the frames the capture waits for
+            self.redrawAt(systemtime.systemTime() + 0.05)
+        return presented
 
-        Call this from Render() after rendering is complete.
-        """
+    def wantsMoreFrames(self) -> bool:
+        """Frames are wanted until the capture is made"""
+        return self._regression_pending() or super().wantsMoreFrames()
+
+    def _check_regression_capture(self) -> bool:
+        """Record or test the frame about to be presented, once it is due; whether this one was"""
         args = self._regression_args
         capture = self._regression_capture
-        if self._regression_captured or args is None or capture is None:
-            return
-        if not (args.record or args.test):
-            return
+        if args is None or capture is None or not self._regression_pending():
+            return False
 
         self._regression_frame_count += 1
         elapsed = time.time() - self._regression_start_time
 
         # Wait for both frame count and time delay
         if elapsed < args.capture_delay or self._regression_frame_count < 3:
-            return
+            return False
 
         self._regression_captured = True
 
@@ -431,10 +448,7 @@ class AutomatedRegressionContext(_ContextHost):
             self._do_record(args, capture)
         elif args.test:
             self._do_test(args, capture)
-
-        if args.exit_after:
-            # Schedule exit
-            self.OnQuit()
+        return True
 
     def _do_record(
         self, args: argparse.Namespace, capture: FramebufferCapture

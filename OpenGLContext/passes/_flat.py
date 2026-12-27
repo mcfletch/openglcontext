@@ -1698,11 +1698,12 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         # overlapping translucent layers accumulate in the correct order. The
         # original toRender index is preserved as the picking object id.
         transparent = [(i, rec) for i, rec in enumerate(toRender) if rec[0][0]]
-        if not transparent:
-            return
         if id_map is None:
+            # asked for a frame with nothing blended as well, which is how a swarm that is gone ages out
             transparent = swarms_of(self, ADDITIVE_SWARM_MINIMUM).gather(
                 transparent, self.clipPlanes.reaching if self.clipPlanes else None)
+        if not transparent:
+            return
         self.forgetOpaqueDepth()
         self.stats.transparent += len(transparent)
         self.stats.draws += len(transparent)

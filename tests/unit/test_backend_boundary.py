@@ -256,3 +256,31 @@ class TestTheLayering:
     def test_the_desktop_backend_may_import_the_desktop_binding(self, surface, tmp_path):
         write(tmp_path, 'backends/gl/x.py', 'from OpenGL import GL\nfrom OpenGL.GL import shaders\n')
         assert surface.boundary_violations(tmp_path) == []
+
+
+class TestRenderPassImports:
+    """A node draws through what a pass registers in ``render/``; the modules that still import a pass are listed."""
+
+    def test_the_modules_that_import_a_render_pass_are_the_modules_listed(self, surface):
+        found = surface.pass_importers()
+        listed = surface.PASS_IMPORTERS
+        assert [name for name in found if name not in listed] == []
+        assert [name for name in listed if name not in found] == []
+
+    @pytest.mark.parametrize('relative', [
+        'scenegraph/hdrbackground.py', 'scenegraph/nurbs.py', 'character/webgpuskeleton.py'])
+    def test_these_nodes_import_no_render_pass(self, surface, relative):
+        assert relative not in surface.PASS_IMPORTERS
+
+    @pytest.mark.parametrize('source', [
+        'from OpenGLContext.passes import webgpuibl\n',
+        'def f():\n    from OpenGLContext.passes.pbrpass import PHONG_BIT\n',
+        'import OpenGLContext.passes.renderpass\n',
+    ])
+    def test_a_new_import_of_a_pass_is_refused(self, surface, tmp_path, source):
+        write(tmp_path, 'scenegraph/thing.py', source)
+        assert any('render pass' in problem for problem in surface.boundary_violations(tmp_path))
+
+    def test_a_helper_of_the_passes_is_not_a_pass(self, surface, tmp_path):
+        write(tmp_path, 'scenegraph/thing.py', 'from OpenGLContext.passes import tonemapping, shadersource\n')
+        assert surface.boundary_violations(tmp_path) == []

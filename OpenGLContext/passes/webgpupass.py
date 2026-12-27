@@ -108,7 +108,7 @@ from OpenGLContext.passes import webgpuparticles, webgputext
 from OpenGLContext.passes import fogvolume, quality
 from OpenGLContext.passes import (priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpuprobecapture, webgpuprobegrid, webgpustore,
                                   webgpuwatch, webgpuwater)
-from OpenGLContext.scenegraph.particleswarm import swarms_of
+from OpenGLContext.scenegraph.particleswarm import Swarms, swarms_of
 from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.passes.webgpupassstate import PassReads, PassState
 from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, rayproxy, rendermodes, texturemapping
@@ -1250,12 +1250,6 @@ class _CastFigures:
         self.skin_slots = SKIN_STATE.slots([each.skin for each in self.figures])
 
 
-def _split_figures(casters: list[_Draw]) -> tuple[list[_Draw], list[_Draw]]:
-    """The casters of the static store's posed figures among ``casters``, and the others, each in their order."""
-    split = _CastFigures(casters)
-    return split.figures, split.others
-
-
 def _rays_meet(draw: _Draw) -> bool:
     """Whether rays meet the caster ``draw``: triangles where its arrays put them, not posed or waved by their vertex stage, of a shape that is in the ray scene."""
     return draw.kind == 'mesh' and draw.skin is None and not draw.waved and draw.rays
@@ -2134,7 +2128,6 @@ class WebGPUPass:
         self._mirror_cache: Optional[tuple[int, 'weakref.WeakKeyDictionary[Any, bool]']] = None
         self._stack_mirrors: list[_Planned] = []
         self._no_atlas: Optional[Texture] = None
-        self._cull: Optional[np.ndarray] = None
         #: The counts of the signals of the nodes on the paths of the LOD nodes and of the zones, which say whether any of them moved or was set.
         self._level_stamp = self._changes.stamp()
         self._zone_stamp = self._changes.stamp()
@@ -3616,6 +3609,7 @@ class WebGPUPass:
         opaque.sort(key=_has_modes)
         if not self._node_shapes:
             self._swarm_hold.clear()
+            self._node_swarms().form([])            # with no layer node the swarms still age
         node_frame = None if not self._node_shapes else webgpunodes.NodeFrame(
             device, np.asarray(model_view, dtype=np.float64), np.asarray(projection, dtype=np.float64),
             webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(clip_projection),
@@ -3915,7 +3909,7 @@ class WebGPUPass:
         self._layered = True
         clips = frame.clips
         scope = clips.reaching if clips else None
-        for _shape, path, node in self._swarm_hold.gather(swarms_of(self, changes=self._changes), self._node_shapes, scope):
+        for _shape, path, node in self._swarm_hold.gather(self._node_swarms(), self._node_shapes, scope):
             drawer = self.drawer_of(device, node)
             if drawer is None:
                 continue
@@ -3928,6 +3922,10 @@ class WebGPUPass:
             except Exception:  # noqa: BLE001 one layer's failure must not take the frame with it
                 self.broken_node(node)
         return made
+
+    def _node_swarms(self) -> Swarms:
+        """The swarms of the layer nodes; the renderer of a swarm that is dropped is dropped with it."""
+        return swarms_of(self, changes=self._changes, release=lambda swarm: self._drawers.pop(swarm, None))
 
     def node_shadow_draws(self, drawer: webgpunodes.NodeDrawer, path: Any, frame: webgpunodes.NodeFrame,
                           view: np.ndarray, clip: np.ndarray, size: int) -> list[_Draw]:
@@ -6303,12 +6301,8 @@ class WebGPUPass:
         part.clip = 'flipped'
         part.shape_mask = [id(path) not in own and not any(path is gone for gone in left) for _shape, path in walked.shapes]  # noqa: OGC131 the planner names a view's own mirrors by the id of their live paths
         visible = self._part_state.restrict(walked, part)
-        self._cull = np.asarray(mirror.modelproj, dtype=np.float64)
-        try:
-            made = self.prepare_part(context, scene, visible, part, self.navigation_of(walked), (atlas.size[0], atlas.size[1]),
-                                     shadows=False, reads_shadows=False)
-        finally:
-            self._cull = None
+        made = self.prepare_part(context, scene, visible, part, self.navigation_of(walked), (atlas.size[0], atlas.size[1]),
+                                 shadows=False, reads_shadows=False)
         made.steps = [_Step('colour', webgpumirrors.view_draws(made.draws, self._zones.own_probes))]
         made.hdr = True
         made.tile = tuple(int(v) for v in draw.tile.rect)  # type: ignore[assignment]  # four ints

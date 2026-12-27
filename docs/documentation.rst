@@ -271,11 +271,6 @@ Installing the package puts these commands on your path:
    Draws a Lorentz attractor as a line set of ten thousand points, as a small
    example of animated line geometry.
 
-.. rst-class:: technical
-
-``oglc-vrml`` is a deprecated alias for ``oglc-view``. Use ``oglc-view``
-in new scripts.
-
 The documentation pages
 -----------------------
 

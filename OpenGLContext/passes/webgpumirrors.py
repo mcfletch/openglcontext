@@ -61,17 +61,6 @@ def pack_mirror(lookup: Any, levels: float) -> bytes:
     return matrix.tobytes() + rows.tobytes()
 
 
-class MirrorRecord(NamedTuple):
-    """A mirror as the planner reads a draw: ``(sort key, model-view, world matrix, bounds, path, node)``."""
-
-    sort: Any
-    model_view: Any
-    world: Any
-    bounds: Any
-    path: Any
-    node: Any
-
-
 def mirror_record(shape: Any, path: Any, world: Any, bounds: Any, camera: Any) -> tuple:
     """The draw record of the mirror ``shape`` as the planner reads one, placed by ``world`` and seen through ``camera`` (row-vector model-view)."""
     placed = np.asarray(world, dtype=np.float64)

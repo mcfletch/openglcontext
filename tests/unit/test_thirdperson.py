@@ -206,7 +206,6 @@ class _Context(context_module.Context):
         self.redrawRequest = threading.Event()
         self.renderQueue = RenderQueue(wake=self.redrawRequest.set)
         self.contextDefinition = ContextDefinition(physics=PhysicsDefinition(mode='inline', maxCatchUp=2.0))
-        self._captureClock = None
         self.windowsystem = SimpleNamespace(release=lambda: None)
         self.sceneLoader = None
         self.initializeEventManagers()

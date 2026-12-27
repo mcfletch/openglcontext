@@ -12,10 +12,10 @@ memory rather than by the interpreter's recursion limit.
     lights = [node for node in reachable(scene) if isinstance(node, Light)]
     meshes = reachable(model, fields=('children', 'geometry'))
 """
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
-__all__ = ['reachable']
+__all__ = ['reachable', 'copy_above']
 
 
 def reachable(root: Any, fields: Sequence[str] = ('children',)) -> Iterator[Any]:
@@ -43,3 +43,42 @@ def reachable(root: Any, fields: Sequence[str] = ('children',)) -> Iterator[Any]
             elif value is not None:
                 below.append(value)
         stack.extend(reversed(below))
+
+
+#: Attributes of a node that belong to the node itself and not to a copy of it.
+_OWN = (' root', ' sensitive', 'children')
+
+
+def copy_above(root: Any, chosen: Callable[[Any], bool]) -> Any:
+    """``root`` with copies of the ``chosen`` nodes below it and of every node above them
+
+    A caller changes a field of a chosen copy and leaves the scene it was given
+    as it was. Nodes with nothing chosen under them are shared with the
+    original, and ``root`` itself is returned where nothing is chosen. A copy
+    holds the original's field values, with a ``children`` list of its own.
+    Only ``children`` is followed.
+    """
+    found = list(reachable(root))
+    # by address: ``found`` holds every node for as long as the tables do
+    copies: dict[int, Any] = {id(node): _copy(node) for node in found if chosen(node)}
+    changed = bool(copies)
+    while changed:                      # up from the chosen nodes, a level a pass
+        changed = False
+        for node in reversed(found):
+            if id(node) not in copies and any(
+                    id(child) in copies for child in getattr(node, 'children', None) or ()):
+                copies[id(node)] = _copy(node)
+                changed = True
+    for node in found:
+        children = getattr(node, 'children', None)
+        if id(node) in copies and children is not None:
+            copies[id(node)].children = [copies.get(id(child), child) for child in children]
+    return copies.get(id(root), root)
+
+
+def _copy(node: Any) -> Any:
+    """A new node of ``node``'s class holding its field values"""
+    clone = type(node)()
+    clone.__dict__.update(
+        (name, value) for name, value in node.__dict__.items() if name not in _OWN)
+    return clone

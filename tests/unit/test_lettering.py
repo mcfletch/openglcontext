@@ -1,8 +1,12 @@
 """Channel letters: outlines read from a TrueType face, filled and extruded."""
+from pathlib import Path
+
 import numpy as np
 import pytest
 
+from OpenGLContext.contextconfig import ContextConfigMixin
 from OpenGLContext.scenegraph import lettering
+from OpenGLContext.scenegraph.text.ttfregistry import TTFRegistry
 
 
 @pytest.fixture(scope='module')
@@ -120,3 +124,32 @@ class TestOneFaceForAWord:
     def test_a_glyph_asked_alone_still_opens_its_font(self):
         contours, advance, units = lettering.glyph_contours(lettering.find_font(), 'O')
         assert contours and advance > 0 and units > 0
+
+
+class TestAFaceFoundByName:
+    """A name is looked for in the registry of the system's fonts."""
+
+    @pytest.fixture
+    def faces(self, tmp_path, monkeypatch):
+        """A registry of one family in two weights, each a file of its own"""
+        registry = TTFRegistry()
+        files = {}
+        for specific, weight in (('Plain Serif Bold', 700), ('Plain Serif', 400)):
+            path = tmp_path / (specific.replace(' ', '') + '.ttf')
+            path.write_bytes(b'')
+            registry.register(str(path), (weight, 0), specific, 'Plain Serif', ('SERIF', 'TRANSITIONAL'))
+            files[specific] = path
+        monkeypatch.setattr(ContextConfigMixin, 'ttfFileRegistry', registry)
+        return files
+
+    @pytest.mark.parametrize('name', ['Plain Serif', 'plain serif'])
+    def test_a_family_name_finds_its_upright_regular_face(self, faces, name):
+        assert lettering.find_font(name) == faces['Plain Serif']
+
+    def test_a_faces_own_name_finds_that_face(self, faces):
+        assert lettering.find_font('Plain Serif Bold') == faces['Plain Serif Bold']
+
+    def test_a_name_the_registry_does_not_know_falls_back(self, faces, monkeypatch):
+        fallback = str(faces['Plain Serif Bold'])
+        monkeypatch.setattr(lettering, 'CANDIDATES', (fallback,))
+        assert lettering.find_font('No Such Face') == Path(fallback)

@@ -27,6 +27,7 @@ class SettleCaptureMixin(object):
 
     if TYPE_CHECKING:
         frameCounter: Any
+        captureRun: Any
 
         def OnQuit(self, event: Any = None) -> Any: ...
 
@@ -46,7 +47,7 @@ class SettleCaptureMixin(object):
         self.settleCapture = SettleCapture(path, delay=delay, min_frames=frames, context=self)
         # Tell the renderer to stop adapting, as a bounded run does: a settle
         # capture draws until the scene converges and then reads one frame.
-        self._capturing = True
+        self.captureRun.capturing = True
 
     @property
     def capturing(self) -> bool:
