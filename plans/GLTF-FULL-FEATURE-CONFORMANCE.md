@@ -202,6 +202,25 @@ when approving the OpenGL picture.
   occlusion, whether they receive the lamps' shadows, and what
   `ambientOcclusion`, `screenSpaceGI` and the ray traced view change.
 
+## Open: reflections that follow the rounding of the depth buffer
+
+The ray traced Crown differs between a Radeon 8060S and an RTX 3060 Ti by 1.98%
+of its pixels, and House by 2.04%. The other 23 ray traced views differ by less than 1%.
+
+- A reflection ray starts from a position rebuilt from the depth buffer. In the
+  Crown the whole subject is between depths 0.9991 and 0.9998, where one step of
+  a 32-bit float is about 0.03% of the distance from the eye.
+- The cards' depths differ by up to 20 steps (1.2e-6). Moving the depth the rays
+  read by 5 steps on the Radeon alone changes 3.8% of its picture (pixels more
+  than 5 levels off).
+- A reversed depth buffer (1 at the near plane, 0 at the far one) keeps the
+  precision even over the distance. It touches every pass that reads depth.
+- The sampled shadows of the Crown's lamps change from frame to frame, since the
+  view is drawn without `quality.temporalAA`. With `taa` the cards differ by 0.75%,
+  and the relief of the gold is softer.
+- To find out for House: whether the depth is its cause too, and what makes the
+  dark specks on its white walls.
+
 ## Verification
 Every phase re-renders the affected models **and** the 23 blessed baselines via
 `oglc-gltf-regression`; a phase is not done until the baselines still pass and the
