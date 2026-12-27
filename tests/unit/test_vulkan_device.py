@@ -664,6 +664,77 @@ class TestADeviceThatFailsPartWayThroughItsMaking:
         assert not hooks
 
 
+def refused(name, code):
+    """A stand-in for the Vulkan call ``name`` that reports the result ``code``."""
+    def call(*arguments):
+        raise vulkan_device.vk.error_class(code)(code, name)
+
+    return call
+
+
+class TestErrorPaths:
+    @pytest.mark.parametrize('kind, destroyer', [('buffer', 'vkDestroyBuffer'), ('texture', 'vkDestroyImage')])
+    @pytest.mark.parametrize('failing', ['reserve', 'bind'])
+    def test_a_resource_with_no_memory_leaves_no_handle(self, monkeypatch, kind, destroyer, failing):
+        required_software()
+        made = VulkanDevice.create('software', ray_tracing=False)
+        try:
+            # A block of each kind is allocated before the calls are counted.
+            made.create_buffer(BufferUsage.UNIFORM, 16)
+            made.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED)
+            destroyed, released = [], []
+            real = getattr(vulkan_device.vk, destroyer)
+            monkeypatch.setattr(vulkan_device.vk, destroyer, lambda *args: destroyed.append(args) or real(*args))
+            release = made.memory.release
+            monkeypatch.setattr(made.memory, 'release', lambda place: released.append(place) or release(place))
+            code = vulkan_device.vk.VK_ERROR_OUT_OF_DEVICE_MEMORY
+            if failing == 'reserve':
+                monkeypatch.setattr(made, 'reserve', refused('vkAllocateMemory', code))
+            else:
+                name = 'vkBindBufferMemory' if kind == 'buffer' else 'vkBindImageMemory'
+                monkeypatch.setattr(vulkan_device.vk, name, refused(name, code))
+            with pytest.raises(vulkan_device.vk.VkErrorOutOfDeviceMemory):
+                if kind == 'buffer':
+                    made.create_buffer(BufferUsage.UNIFORM, 16)
+                else:
+                    made.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED)
+            assert len(destroyed) == 1
+            assert len(released) == (failing == 'bind')
+        finally:
+            monkeypatch.undo()
+            made.close()
+
+    @pytest.mark.parametrize('name', ['vkEnumeratePhysicalDevices', 'vkEnumerateDeviceExtensionProperties', 'vkCreateDevice'])
+    def test_a_driver_that_refuses_a_device_says_it_is_unavailable(self, monkeypatch, name):
+        required_software()
+        monkeypatch.setattr(vulkan_device.vk, name, refused(name, vulkan_device.vk.VK_ERROR_INITIALIZATION_FAILED))
+        with pytest.raises(DeviceUnavailable, match=name):
+            VulkanDevice.create('software')
+
+    def test_adapters_that_cannot_be_listed_say_the_api_is_unavailable(self, monkeypatch):
+        required_software()
+        monkeypatch.setattr(vulkan_device.vk, 'vkEnumeratePhysicalDevices',
+                            refused('vkEnumeratePhysicalDevices', vulkan_device.vk.VK_ERROR_INITIALIZATION_FAILED))
+        with pytest.raises(DeviceUnavailable, match='vkEnumeratePhysicalDevices'):
+            vulkan_device.available_adapters()
+
+    def test_commands_whose_recording_raises_are_freed(self, monkeypatch):
+        required_software()
+        made = VulkanDevice.create('software', ray_tracing=False, audit='on')
+        try:
+            freed = []
+            real = vulkan_device.vk.vkFreeCommandBuffers
+            monkeypatch.setattr(vulkan_device.vk, 'vkFreeCommandBuffers', lambda *args: freed.append(args[3]) or real(*args))
+            with pytest.raises(KeyError):
+                with made.immediate() as commands:
+                    raise KeyError('the body of the block')
+            assert [int(each) for [each] in freed] == [int(commands)]
+            assert int(commands) not in made.audit._recording
+        finally:
+            monkeypatch.undo()
+            made.close()
+
+
 class TestClosingADeviceNotedLost:
     """A wait that ran out notes the device lost though its queue may only be slow, and the driver faults on the destruction of what a running submission uses."""
 

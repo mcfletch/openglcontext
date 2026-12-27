@@ -142,3 +142,35 @@ class TestALossIsNoted:
         surface_on(device).close()
         assert device.lost
         assert calls[-1] == 'vkDestroySurfaceKHR'
+
+
+class Limits:
+    """What ``vkGetPhysicalDeviceSurfaceCapabilitiesKHR`` says of a surface's size and turn."""
+
+    def __init__(self, width, height, transform=1):
+        self.currentExtent = vk.VkExtent2D(width, height)
+        self.currentTransform = transform
+
+
+class TestASuboptimalSwapchain:
+    """A platform can report a swapchain suboptimal for as long as it presents; it is made again only where the surface has changed."""
+
+    @staticmethod
+    def presented(monkeypatch, now):
+        device = Device()
+        device.physical = 'physical'
+        device.timeline.submit = lambda commands, signal=(): 1
+        surface = surface_on(device)
+        surface._acquired, surface._chain, surface._present_semaphores = 0, 1, [2]
+        surface._made_for = (64, 32, 1)
+        monkeypatch.setattr(vk, 'vkQueuePresentKHR', lambda *arguments: vk.VK_SUBOPTIMAL_KHR)
+        monkeypatch.setattr(vk, 'vkGetPhysicalDeviceSurfaceCapabilitiesKHR', lambda *arguments: now)
+        surface.present()
+        return surface._stale
+
+    def test_is_kept_where_the_surface_is_as_it_was_made_for(self, monkeypatch):
+        assert not self.presented(monkeypatch, Limits(64, 32))
+
+    @pytest.mark.parametrize('now', [Limits(128, 32), Limits(64, 64), Limits(64, 32, 2)], ids=['width', 'height', 'transform'])
+    def test_is_made_again_where_the_surface_has_changed(self, monkeypatch, now):
+        assert self.presented(monkeypatch, now)

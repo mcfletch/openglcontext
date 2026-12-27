@@ -95,6 +95,8 @@ class VulkanSurface(Surface):
         self._free: list[Any] = []
         self._acquired: Optional[int] = None
         self._stale = False
+        #: The surface's width, height and turn as the swapchain was made.
+        self._made_for = (0, 0, 0)
         self._closed = False
 
     def capabilities(self) -> SurfaceCapabilities:
@@ -142,6 +144,7 @@ class VulkanSurface(Surface):
             self._present_semaphores = [self._semaphore() for _ in self._images]
             self._acquired, self._stale = None, False
             self.extent = (width, height)
+            self._made_for = _shape(limits)
 
     def _semaphore(self) -> Any:
         return vk.vkCreateSemaphore(self.device.handle, vk.VkSemaphoreCreateInfo())
@@ -187,7 +190,16 @@ class VulkanSurface(Surface):
         except vk.VkErrorOutOfDateKHR:
             self._stale = True
             return
-        self._stale = result == vk.VK_SUBOPTIMAL_KHR
+        self._stale = result == vk.VK_SUBOPTIMAL_KHR and self._changed()
+
+    def _changed(self) -> bool:
+        """Whether the surface's size or turn differs from what the swapchain was made for.
+
+        A platform may report a swapchain suboptimal for as long as it presents, and one made again for the same surface
+        would be reported so again.
+        """
+        device = self.device
+        return _shape(vk.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device.physical, self.handle)) != self._made_for
 
     def _release_images(self) -> None:
         """Destroy the views and semaphores of the swapchain's images; the device is idle."""
@@ -236,6 +248,11 @@ class VulkanSurface(Surface):
             vk.vkDestroySwapchainKHR(device.handle, self._chain)
             self._chain = 0
         vk.vkDestroySurfaceKHR(device.instance, self.handle)
+
+
+def _shape(limits: Any) -> tuple[int, int, int]:
+    """The width, height and turn a surface's capabilities report."""
+    return int(limits.currentExtent.width), int(limits.currentExtent.height), int(limits.currentTransform)
 
 
 def _alpha(supported: int) -> int:

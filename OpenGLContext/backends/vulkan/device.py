@@ -205,6 +205,8 @@ def available_adapters() -> list[tuple[str, bool]]:
             properties = vk.vkGetPhysicalDeviceProperties(physical)
             if properties.apiVersion >= vk.VK_API_VERSION_1_3:
                 found.append((properties.deviceName.decode('utf-8', 'replace'), _is_software(properties)))
+    except vk.VkError as err:
+        raise DeviceUnavailable('the Vulkan devices cannot be listed: %s' % (err,)) from err
     finally:
         vk.vkDestroyInstance(instance)
     if not found:
@@ -419,10 +421,13 @@ class VulkanDevice(Device):
             if platforms and 'VK_KHR_swapchain' not in offered:
                 raise DeviceUnavailable('%s has no swapchain' % (properties.deviceName.decode('utf-8', 'replace'),))
             return cls(instance, messenger, physical, properties, platforms, queries, audit, placement, memory)
-        except BaseException:
+        except BaseException as err:
             if messenger is not None:
                 messenger.close()
             vk.vkDestroyInstance(instance)
+            if isinstance(err, vk.VkError):
+                # Raised as the API being unavailable, which is what a context's apiFallback answers.
+                raise DeviceUnavailable('no Vulkan device: %s' % (err,)) from err
             raise
 
     def _driver_quirks(self, physical: Any, properties: Any) -> frozenset[str]:
@@ -553,9 +558,7 @@ class VulkanDevice(Device):
             readback.release()
         if self._closed or self._lost is not None:
             return
-        if self.audit is not None:
-            self.audit.abandon(commands)
-        vk.vkFreeCommandBuffers(self.handle, self.command_pool, 1, [commands])
+        self._free_commands(commands)
 
     def reap_abandoned(self) -> None:
         """Give up the frames that were collected without being submitted; called on the thread that records."""
@@ -734,8 +737,18 @@ class VulkanDevice(Device):
     def immediate(self) -> Iterator[Any]:
         """A command buffer recorded in the ``with`` block and run to completion at its end."""
         commands = self.begin_commands()
-        yield commands
+        try:
+            yield commands
+        except BaseException:
+            self._free_commands(commands)
+            raise
         self.execute(commands)
+
+    def _free_commands(self, commands: Any) -> None:
+        """Free a command buffer that was recorded and is not to be submitted."""
+        if self.audit is not None:
+            self.audit.abandon(commands)
+        vk.vkFreeCommandBuffers(self.handle, self.command_pool, 1, [commands])
 
     @staticmethod
     def barrier(commands: Any) -> None:
@@ -1359,6 +1372,26 @@ def _destroyer(destroy: Callable[..., Any], device: Any, handle: Any) -> Callabl
     return run
 
 
+@contextmanager
+def _unmade_on_error(destroy: Callable[..., Any], device: Any, handle: Any) -> Iterator[None]:
+    """Destroy ``handle`` where the block, which makes it usable, raises."""
+    try:
+        yield
+    except BaseException:
+        destroy(device, handle)
+        raise
+
+
+@contextmanager
+def _released_on_error(pool: MemoryPool, place: Allocation) -> Iterator[None]:
+    """Give ``place`` back to ``pool`` where the block raises."""
+    try:
+        yield
+    except BaseException:
+        pool.release(place)
+        raise
+
+
 def _bytes_of(data: Any) -> memoryview:
     if isinstance(data, np.ndarray):
         data = np.ascontiguousarray(data)
@@ -1399,9 +1432,11 @@ class VulkanBuffer(Buffer):
             flags |= vk.VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
         handle = device.handle
         self.handle = vk.vkCreateBuffer(handle, vk.VkBufferCreateInfo(size=size, usage=flags))
-        requirements = vk.vkGetBufferMemoryRequirements(handle, self.handle)
-        place = device.reserve(requirements, 0, 'buffer', device_address, self.kind)
-        vk.vkBindBufferMemory(handle, self.handle, place.handle.memory, place.offset)
+        with _unmade_on_error(vk.vkDestroyBuffer, handle, self.handle):
+            requirements = vk.vkGetBufferMemoryRequirements(handle, self.handle)
+            place = device.reserve(requirements, 0, 'buffer', device_address, self.kind)
+            with _released_on_error(device.memory, place):
+                vk.vkBindBufferMemory(handle, self.handle, place.handle.memory, place.offset)
         #: The buffer's bytes where the host reads and writes them in place, None for a buffer reached by copies.
         self._view: Optional[memoryview] = (
             memoryview(place.handle.view)[place.offset:place.offset + size].cast('B')
@@ -1564,9 +1599,11 @@ class VulkanTexture(Texture):
         except vk.VkError as err:
             raise DeviceUnavailable('this Vulkan device makes no %s texture of that usage: %s'
                                     % (format.value, err)) from err
-        place = device.reserve(vk.vkGetImageMemoryRequirements(handle, self.image),
-                               vk.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 'image')
-        vk.vkBindImageMemory(handle, self.image, place.handle.memory, place.offset)
+        with _unmade_on_error(vk.vkDestroyImage, handle, self.image):
+            place = device.reserve(vk.vkGetImageMemoryRequirements(handle, self.image),
+                                   vk.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 'image')
+            with _released_on_error(device.memory, place):
+                vk.vkBindImageMemory(handle, self.image, place.handle.memory, place.offset)
         self._views: dict[tuple[int, int, int, int, int], Any] = {}
         image, views, pool = self.image, self._views, device.memory
 
