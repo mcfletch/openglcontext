@@ -22,7 +22,7 @@ from typing import Any, Optional, cast
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import frameblocks, tonemapping
+from OpenGLContext.passes import frameblocks, frameplan, tonemapping
 from OpenGLContext.passes.volumemath import (
     CUBE as _CUBE, MAX_LIGHTS, MAX_STEPS, STEP, block_fields, box_corners, box_size)
 from OpenGLContext.passes.disposal import PassResources, let_go
@@ -412,7 +412,7 @@ def draw(mode: Any, plan: Any, voxels: Any, dimensions: Sequence[float],
         block.set('uHasSceneDepth', int(bool(depth)))
         block.set('uStep', STEP)
         block.set('uMaxSteps', MAX_STEPS)
-        block.set('hdrOutput', int(bool(getattr(mode, '_bloom_active', False))))
+        block.set('hdrOutput', int(frameplan.plan_of(mode).hdr))
         block.set('uPickPass', 0)
         tonemapping.commit_display(tonemapping.frame_display(mode))
         shader = getattr(mode, 'shader_program', None)

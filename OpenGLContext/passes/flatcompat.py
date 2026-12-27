@@ -78,8 +78,7 @@ class FlatPass( FixedProjectorsMixin, _flat.FlatPass ):
 
         # do we need to do a selection-render pass?
         events = context.getPickEvents()
-        debugSelection = (mode.context.contextDefinition.debugSelection
-                          and mode.context.contextDefinition.pickEnabled)
+        debugSelection = self.frameOptions().debug_selection
 
         # The generated cube maps and rendered textures the last frame's
         # shapes wore, before anything reads them.

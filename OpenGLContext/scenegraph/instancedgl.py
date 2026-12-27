@@ -26,7 +26,7 @@ from OpenGLContext.render.device import (
 )
 
 from OpenGLContext import contextresources
-from OpenGLContext.passes import frameblocks
+from OpenGLContext.passes import frameblocks, frameplan
 from OpenGLContext.scenegraph.fog import FOG_DENSITY
 from OpenGLContext.scenegraph.walk import reachable
 
@@ -121,7 +121,7 @@ class ViewPrograms:
         While the pass writes the G-buffer the program is the one compiled with ``LAYER_GBUFFER``
         (``_layer_gbuffer_inc.glsl``).
         """
-        key = (*self.shared(mode), bool(getattr(mode, '_gbuffer_active', False)))
+        key = (*self.shared(mode), frameplan.plan_of(mode).gbuffer)
         if key not in self._forms:
             self._forms[key] = self._build(*key)
         return self._forms[key]

@@ -28,6 +28,7 @@ from typing import Any, NamedTuple, Optional, cast
 
 import numpy as np
 
+from OpenGLContext.passes import frameplan
 from OpenGLContext.render import resources, targets
 from OpenGLContext.render.device import (
     ColorOps, DepthOps, FilterMode, MipmapMode, SamplerDescription, Swizzle, TextureFormat, TextureKind, TextureTarget,
@@ -419,7 +420,7 @@ class GeneratedTexturesMixin:
         shader = owner.shader_program
         active = owner.activeFrame
         lookups = getattr(owner, '_reflection_lookups', None)
-        hdr = bool(getattr(owner, '_bloom_active', False))
+        hdr = frameplan.plan_of(owner).hdr
         self._generating = rendered if rendered is not None else True
         try:
             with self._scenePaths(rendered, walk):

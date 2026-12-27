@@ -36,7 +36,7 @@ from OpenGLContext.passes.temporaldriver import TemporalDriver
 from OpenGLContext.render import lodbias
 from OpenGLContext.passes.reflectionpass import ReflectionsMixin
 from OpenGLContext.debug.logs import getTraceback
-from OpenGLContext.passes import localfog, shading, shapestate, tonemapping
+from OpenGLContext.passes import frameplan, localfog, shading, shapestate, tonemapping
 from OpenGLContext.passes.variantdraw import VariantSelection
 from OpenGLContext.scenegraph import fog as fognode
 
@@ -114,15 +114,15 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _ibl_probe: Optional["IBLProbe"] = None
 
     _bloom_pass: Optional["BloomPass"] = None
-    _bloom_active = False
-    #: Whether the frame in the HDR target gets its bloom, as against only its tone curve.
-    _bloom_glow = True
+    #: The stages of the frame being drawn (:mod:`OpenGLContext.passes.frameplan`):
+    #: whether it draws into the HDR target, writes the G-buffer, is resolved over time.
+    framePlan: frameplan.FramePlan = frameplan.DIRECT
+    #: The options of the frame being drawn, None between frames.
+    _frame_options: Optional[frameplan.FrameOptions] = None
+    #: Makes :attr:`framePlan`, on the first frame.
+    _frame_planner: Optional[frameplan.FramePlanner] = None
     #: Temporal anti-aliasing (``temporalAA``), made on the first frame that asks about it.
     _temporal: Optional[TemporalDriver] = None
-    #: Whether the frame being drawn writes the G-buffer (:mod:`OpenGLContext.passes.gbuffer`).
-    _gbuffer_active = False
-    #: Whether this frame applies ambient occlusion, reflections or bounce light, which write the G-buffer to read it.
-    _screen_space_frame = False
     #: Whether the corrections are in the scene's colour already, made before what is seen through was drawn over it.
     _screen_space_corrected = False
     #: Whether the opaque draws of this frame write the G-buffer's attachments, or leave them as they were cleared.
@@ -156,10 +156,6 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _timer_open = False
     #: The size the frame's views are drawn at while a temporal resolve upscales them, else None.
     _drawing_size: Optional[tuple[int, int]] = None
-    #: Whether the frame being drawn is jittered and resolved, which the pick of the frame reads.
-    _temporal_frame = False
-    #: What :meth:`_startBloom` was given, so the scene pass can be begun again.
-    _bloom_request: Optional[tuple[int, int, bool, bool, Optional[tuple[int, int]]]] = None
     #: The views' rectangles in the window's pixels, while ``_drawing_size`` has them in the scene's.
     _window_rects: Optional[list[Any]] = None
     #: Whether this pass's colour can be composited through the HDR bloom
@@ -180,8 +176,22 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         let_go(self, '_temporal_timer')
         let_go(self, '_transmission_backdrops')
         let_go(self, '_scatter_buffer')
-        self._bloom_active = False
+        self.framePlan = frameplan.DIRECT
         super().disposeResources()
+
+    def frameOptions(self) -> frameplan.FrameOptions:
+        """The options of the frame being drawn, read once for it; read now between frames."""
+        if self._frame_options is not None:
+            return self._frame_options
+        return self._readOptions()
+
+    def _readOptions(self) -> frameplan.FrameOptions:
+        from OpenGLContext.passes import bloom  # noqa: PLC0415 kept with its use
+        return frameplan.read_options(self, bloom.bloom_enabled(self))
+
+    def endFrameOptions(self) -> None:
+        """Forget the frame's options: the next to ask reads them."""
+        self._frame_options = None
 
     # -- image-based lighting ----------------------------------------------
     def iblPrepare(self) -> Lighting:
@@ -281,17 +291,12 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         # ContextDefinition.iblIntensity scales the (un-shadowed) ambient /
         # environment term. Below 1.0 a shadow-casting key light reads clearly
         # instead of being lifted by full-strength ambient. 1.0 = unchanged.
-        ibl_scale = float(renderoptions.number(
-            self, 'iblIntensity',
-            renderoptions.env_number('OPENGLCONTEXT_IBL_INTENSITY', 1.0)))
+        options = self.frameOptions()
         # The bound lights are the scene's own; with none the default headlight
         # is all the light there is besides the environment.
-        studio_fill = float(renderoptions.number(
-            self, 'iblStudioFill',
-            renderoptions.env_number('OPENGLCONTEXT_IBL_STUDIO_FILL', ibl.STUDIO_FILL)))
-        shader.set_ibl_mode(ibl.MODE_CODE[mode], ibl_scale,
+        shader.set_ibl_mode(ibl.MODE_CODE[mode], options.ibl_intensity,
                             ibl.fill_scale(mode, probe, bool(self.boundLights),
-                                           studio_fill))
+                                           options.studio_fill))
         # The tone curve, colour space and exposure (tonemapping.display); the
         # metered exposure is 1.0 unless a glTF scene with absolute-unit punctual
         # lights set a light-meter value on the context.
@@ -302,11 +307,11 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         if hasattr(shader, 'set_shading'):
             shader.set_shading(shading.frame_shading(self))
         if hasattr(shader, 'set_debug_view'):
-            shader.set_debug_view(renderoptions.option_choice(self, 'debugView'))
+            shader.set_debug_view(options.debug_view)
         # Bloom: the scene renders into a linear HDR target, so the PBR shader emits
         # linear HDR (tone-mapping moves to the bloom composite). Off by default.
         if hasattr(shader, 'set_hdr_output'):
-            shader.set_hdr_output(bool(getattr(self, '_bloom_active', False)))
+            shader.set_hdr_output(self.framePlan.hdr)
         return mode
 
     def prepareDebugViews(self, shader: Any) -> None:
@@ -316,7 +321,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         """
         ask = getattr(shader, 'set_debug_views', None)
         if ask is not None:
-            ask(renderoptions.option_choice(self, 'debugView') != 'off')
+            ask(self.frameOptions().debug_view != 'off')
 
     def prepareToneCurve(self, shader: Any) -> None:
         """Have the lit programs hold the tone curve of the frame's display and no other
@@ -455,7 +460,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             buffer = self._transmission_backdrops.for_view(
                 width, height,
                 [(frame.rect[2], frame.rect[3]) for frame in self.viewFrames],
-                hdr=bool(self._bloom_active))
+                hdr=self.framePlan.hdr)
             buffer.capture(x, y)             # copies the just-drawn opaque scene
             self.renderTransmissionBackFaces([record for _i, record in records], buffer)
 
@@ -696,8 +701,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
 
     def _bloomOff(self) -> None:
         """Draw to the window again: a frame that failed in bloom may be bound to its target."""
-        self._bloom_active = False
-        self._gbuffer_active = False
+        self.framePlan = self.framePlan.abandoned()
         self.endTemporalDraw()
         self._endTemporalTimer()
         self._leaveDrawingSize()
@@ -760,7 +764,6 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         """The views' rectangles in the window's pixels again, once the world is drawn."""
         rects, self._window_rects = self._window_rects, None
         self._drawing_size = None
-        self._temporal_frame = False
         if rects is None:
             return
         for frame, rect in zip(getattr(self, 'viewFrames', None) or (), rects):
@@ -781,8 +784,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         scene pass is set down for the block and begun again after it, so a frame drawn at ``renderScale``
         and a pick at a pixel of the window do not meet in two coordinate systems.
         """
-        pass_, request = self._bloom_pass, self._bloom_request
-        if not self._bloom_active or pass_ is None or request is None:
+        pass_, plan = self._bloom_pass, self.framePlan
+        if not plan.hdr or pass_ is None:
             yield
             return
         frames = getattr(self, 'viewFrames', None) or ()
@@ -797,58 +800,67 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             for frame, rect in zip(frames, scene_rects):
                 frame.rect = rect
             self._applyActiveView()
-            pass_.begin(request[0], request[1], request[2] or request[3], request[3], scene_size=request[4])
+            pass_.begin(plan.window[0], plan.window[1], plan.temporal or plan.gbuffer, plan.gbuffer,
+                        scene_size=plan.scene_size)
 
     def _begin_bloom(self) -> bool:
-        """Start rendering into the HDR bloom target, if bloom is enabled. The scene
-        renders to a linear HDR FBO; _end_bloom composites the glow back to screen.
+        """Plan the frame, and start rendering into the HDR target where it has one.
 
-        A failure to start is logged once, and bloom stays off from then on.
+        The scene then renders to a linear HDR FBO; :meth:`_end_bloom` composites
+        it back to the screen. A failure to start is logged once, and bloom stays
+        off from then on. Returns whether the frame draws into the target.
         """
-        from OpenGLContext.passes import bloom
-        self._bloom_active = False
-        self._gbuffer_active = False
+        self.framePlan = frameplan.DIRECT
         self._leaveDrawingSize()
-        if self.supports_bloom and not self.hdrTargetsSupported():
-            self.applyMipBias(0.0)
-            self._askForConvergence()
+        self._screen_space_corrected = False
+        options = self._frame_options = self._readOptions()
+        if self._frame_planner is None:
+            self._frame_planner = frameplan.FramePlanner()
+        conditions = self._frameConditions(options)
+        self.framePlan = plan = self._frame_planner.plan(options, conditions)
+        self.applyMipBias(self._temporal.mip_bias if plan.resolved and self._temporal is not None else 0.0)
+        if not plan.hdr:
+            # A window with no size, or a target that has failed, is not waited for
+            if not (conditions.glow or conditions.temporal or conditions.screen_space):
+                self._askForConvergence()
             return False
-        glow = self.supports_bloom and bloom.bloom_enabled(self)
-        temporal = False
-        screen_space = False
+        started = self._bloomGuard().run(
+            self._startBloom, plan.window[0], plan.window[1], plan.temporal, plan.gbuffer, plan.scene_size)
+        if not started:
+            self.framePlan = plan.direct(conditions.id_buffer)
+            return False
+        if plan.scene_size is not None:
+            self._scaleViews(plan.window, plan.scene_size)
+        return True
+
+    def _frameConditions(self, options: frameplan.FrameOptions) -> frameplan.FrameConditions:
+        """What this pass and its context allow a frame of ``options``."""
+        id_buffer = bool(getattr(self, 'use_shaders', False) and getattr(self, 'use_mrt_selection', False))
+        if self.supports_bloom and not self.hdrTargetsSupported():
+            return frameplan.FrameConditions(id_buffer=id_buffer)
+        glow = self.supports_bloom and options.bloom
+        temporal = screen_space = False
         if self.supports_bloom:
             driver = self.temporalDriver()
             driver.configure(self, bool(getattr(self.context, 'renderingForCapture', False) or getattr(self.context, 'recording', False)))
             temporal = driver.wanted
             screen_space = self.screenSpaceWanted()
         if not (glow or temporal or screen_space):
-            self.applyMipBias(0.0)
-            self._askForConvergence()
-            return False
+            return frameplan.FrameConditions(id_buffer=id_buffer)
         # The window, not the pass's viewport: with several views the viewport
         # is one view's tile, and the target holds all of them.
-        w, h = self.windowSize()
-        if not w or not h or self._bloomGuard().failed:
-            return False
-        self._bloom_glow = glow
+        window = self.windowSize()
+        one_view = motion = False
         scene = None
         if temporal:
             frames = getattr(self, 'viewFrames', None) or ()
-            self._temporal_frame = driver.resolvable(frames)
-            found = driver.scene_size(frames, (w, h))
-            scene = found if found != (w, h) else None
-        self.applyMipBias(driver.mip_bias if temporal and self._temporal_frame else 0.0)
-        # A resolved frame carries the motion of the shapes that move on their own in the G-buffer.
-        gbuffer = screen_space or (temporal and self._temporal_frame and self.motionWanted())
-        self._screen_space_frame = screen_space
-        self._screen_space_corrected = False
-        self._bloom_request = (w, h, temporal, gbuffer, scene)
-        self._bloom_active = bool(self._bloomGuard().run(self._startBloom, *self._bloom_request))
-        if not self._bloom_active:
-            self._temporal_frame = False
-        elif scene is not None:
-            self._scaleViews((w, h), scene)
-        return self._bloom_active
+            one_view = driver.resolvable(frames)
+            found = driver.scene_size(frames, window)
+            scene = found if found != window else None
+            motion = one_view and not screen_space and self.motionWanted()
+        return frameplan.FrameConditions(
+            window=window, glow=glow, temporal=temporal, screen_space=screen_space, one_view=one_view,
+            scene_size=scene, motion=motion, id_buffer=id_buffer, failed=self._bloomGuard().failed)
 
     def hdrTargetsSupported(self) -> bool:
         """False where an option is on that draws into RGBA16F targets and the context cannot render to them.
@@ -858,12 +870,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         on ES 3.0 and 3.1). Where the context cannot, the frame is drawn straight to the window as it is with the options off,
         and the log says so once.
         """
-        wanted = (renderoptions.flag(self, 'bloom', renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False))
-                  or renderoptions.option_choice(self, 'temporalAA') != 'off'
-                  or renderoptions.option_choice(self, 'ambientOcclusion') != 'off'
-                  or renderoptions.option_flag(self, 'screenSpaceReflections')
-                  or renderoptions.option_flag(self, 'screenSpaceGI'))
-        if not wanted:
+        if not self.frameOptions().hdr_wanted:
             return True
         from OpenGLContext.render.capabilities import RenderCapabilities
         if RenderCapabilities.detect().has('float_render_target'):
@@ -892,10 +899,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
 
     def screenSpaceWanted(self) -> bool:
         """Whether ambient occlusion or screen-space reflections are on and this pass's program can feed them."""
-        wanted = (renderoptions.option_choice(self, 'ambientOcclusion') != 'off'
-                  or renderoptions.option_flag(self, 'screenSpaceReflections')
-                  or renderoptions.option_flag(self, 'screenSpaceGI'))
-        if not (wanted and hasattr(self._litProgram(), 'set_gbuffer')):
+        if not (self.frameOptions().screen_space and hasattr(self._litProgram(), 'set_gbuffer')):
             return False
         buffers = self._gbufferBuffers()
         if buffers < GBUFFER_DRAW_BUFFERS:
@@ -915,7 +919,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         reads as the camera's motion alone.
         """
         history = self._motion
-        return self._screen_space_frame or history is None or history.moved_before
+        return self.framePlan.screen_space or history is None or history.moved_before
 
     def motionWanted(self) -> bool:
         """Whether a temporally resolved frame writes the G-buffer, for the motion of the shapes that move on their own."""
@@ -939,7 +943,6 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             program.set_gbuffer(gbuffer)
         self._bloom_pass.begin(width, height, sample_depth or gbuffer, gbuffer, scene_size)
         if gbuffer:
-            self._gbuffer_active = True
             gbuffer_module.set_writing(self.pipeline, False)
         return True
 
@@ -967,19 +970,20 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         projection = drawn if drawn is not None else frames[0].projection
         number = self._screen_space_frames
         self._screen_space_frames += 1
+        options = self.frameOptions()
         probe_specular = None
         probe_diffuse = None
         corrected = None
         if self._frame_history is None:
             self._frame_history = FrameHistory()
-        if renderoptions.option_flag(self, 'screenSpaceReflections'):
+        if options.reflections:
             if self._reflections is None:
                 self._reflections = ScreenSpaceReflections(self._frame_history)
             corrected, probe_specular = self._reflections.apply(
                 scene, depth, buffers, projection, frames[0].modelView, frames[0].modelproj,
-                float(renderoptions.option_number(self, 'ssrMaxRoughness')), frame=number)
+                options.ssr_max_roughness, frame=number)
             scene = corrected
-        if renderoptions.option_flag(self, 'screenSpaceGI'):
+        if options.bounce:
             if self._bounce is None:
                 self._bounce = ScreenSpaceGI(self._frame_history)
             corrected, probe_diffuse = self._bounce.apply(
@@ -987,12 +991,11 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                 gi_radius, number)
             self._bounce.settle(frames[0].modelproj)
             scene = corrected
-        if renderoptions.option_choice(self, 'ambientOcclusion') != 'off':
+        if options.ambient_occlusion != 'off':
             if self._ambient_occlusion is None:
                 self._ambient_occlusion = AmbientOcclusion()
-            radius = float(renderoptions.option_number(self, 'ambientOcclusionRadius'))
             corrected = self._ambient_occlusion.apply(
-                scene, depth, buffers, projection, radius, 1.0, number, ambient_specular=probe_specular,
+                scene, depth, buffers, projection, options.occlusion_radius, 1.0, number, ambient_specular=probe_specular,
                 ambient_diffuse=probe_diffuse)
         return corrected
 
@@ -1004,7 +1007,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         corrected: a frame with nothing seen through is corrected at its end, with no copy.
         """
         pass_ = self._bloom_pass
-        if pass_ is None or not (self._bloom_active and self._gbuffer_active and self._screen_space_frame):
+        plan = self.framePlan
+        if pass_ is None or not (plan.hdr and plan.gbuffer and plan.screen_space):
             return False
         if not transmissive and not shapestate.derived(
                 toRender, 'blended', lambda: any(record[0][0] for record in toRender)):
@@ -1043,7 +1047,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         driver = self._temporal
         self.projectionJitter = None
         self.ditherShift = 0.0
-        if driver is None or not self._bloom_active:
+        if driver is None or not self.framePlan.hdr:
             return
         if driver.begin_draw(frames, self.windowSize(), getattr(self, 'scene', None)):
             self.stats.renderScale = float(driver.plan.effective_scale)
@@ -1068,9 +1072,9 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         # A screen-space pass that failed runs no more, and what it last counted is not waited for
         guard = self._screen_space_guard
         if guard is None or not guard.failed:
-            if self._reflections is not None and renderoptions.option_flag(self, 'screenSpaceReflections'):
+            if self._reflections is not None and self.frameOptions().reflections:
                 wanted = max(wanted, self._reflections.converging)
-            if self._bounce is not None and renderoptions.option_flag(self, 'screenSpaceGI'):
+            if self._bounce is not None and self.frameOptions().bounce:
                 wanted = max(wanted, self._bounce.converging)
         context = getattr(self, 'context', None)
         note = getattr(context, 'noteConvergence', None)
@@ -1107,7 +1111,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
 
     def beginMotion(self, frames: Sequence[Any]) -> None:
         """Start the frame's motion: this frame's projection and the one before, which the lit programs draw it between."""
-        if not self._gbuffer_active or len(frames) != 1:
+        if not self.framePlan.gbuffer or len(frames) != 1:
             return
         if self._motion is None:
             self._motion = MotionHistory()
@@ -1138,7 +1142,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     def previousMatrices(self, records: Sequence[Any], matrices: "Sequence[Any] | np.ndarray") -> Optional[np.ndarray]:
         """The modelview each of ``records`` had a frame ago, for the matrices it has now; None where no motion is drawn."""
         history = self._motion
-        if history is None or not self._gbuffer_active:
+        if history is None or not self.framePlan.gbuffer:
             return None
         return history.previous([self._motionKey(record) for record in records], np.asarray(matrices, dtype=np.float32))
 
@@ -1148,7 +1152,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         The whole result is None where no motion is drawn. Each set is kept for the next frame as it is now.
         """
         history = self._motion
-        if history is None or not self._gbuffer_active:
+        if history is None or not self.framePlan.gbuffer:
             return None
         found: list[Optional[np.ndarray]] = []
         for record in records:
@@ -1178,12 +1182,13 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         rects = [frame.rect for frame in frames] if len(frames) > 1 else None
         width, height = self.windowSize()
         pass_ = self._bloom_pass
-        self._bloom_active = False
+        plan, options = self.framePlan, self.frameOptions()
+        self.framePlan = plan.composited()
         try:
             if pass_ is not None:
                 source = None
                 corrected = (self._screenSpaceGuard().run(self.applyScreenSpace, pass_)
-                             if self._gbuffer_active and self._screen_space_frame and not self._screen_space_corrected
+                             if plan.gbuffer and plan.screen_space and not self._screen_space_corrected
                              else None)
                 if self._temporal is not None and self._temporal.active:
                     buffers = pass_.gbuffer_textures
@@ -1193,15 +1198,14 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                         buffers.surface if buffers is not None else None)
                 if source is None:
                     source = corrected
-                if self._gbuffer_active and (renderoptions.option_flag(self, 'screenSpaceReflections')
-                                             or renderoptions.option_flag(self, 'screenSpaceGI')):
+                if plan.gbuffer and (options.reflections or options.bounce):
                     self._screenSpaceGuard().run(
                         self.rememberFrame, source if source is not None else pass_.scene_texture)
                 self._bloomGuard().run(
                     pass_.composite, rects,
                     clear=rects is not None and not covers(rects, width, height),
                     display=tonemapping.frame_display(self),
-                    source=source, glow=self._bloom_glow)
+                    source=source, glow=plan.glow)
         finally:
             self._endTemporalTimer()
             self._askForConvergence()

@@ -65,7 +65,6 @@ class _Mode:
     passCount = 0
     shader_mode = True
     context = None
-    _bloom_active = False
 
     def __init__(self):
         self.matrix = np.identity(4, dtype='f')          # camera at origin, -Z fwd

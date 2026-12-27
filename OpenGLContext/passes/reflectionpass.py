@@ -25,6 +25,7 @@ from OpenGLContext.render import resources as render_resources
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import FrontFace
 from OpenGLContext import renderoptions
+from OpenGLContext.passes import frameplan
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.passes.layerguard import LayerGuard
 
@@ -66,7 +67,6 @@ class ReflectionsMixin(PassResources):
         activeFrame: Optional["ViewFrame"]
         view: Any
         _scissorViews: bool
-        _bloom_active: bool
 
         @property
         def stats(self) -> "RenderStats": ...
@@ -629,7 +629,7 @@ class ReflectionsMixin(PassResources):
             if not self._scissorViews:
                 render_state.set_scissor(None)
             shader.use(lit=True)
-            shader.set_hdr_output(bool(getattr(self, '_bloom_active', False)))
+            shader.set_hdr_output(frameplan.plan_of(self).hdr)
             if bounce:
                 self.clearPlanarReflection()
                 self._reflection_lookups = plan.lookups

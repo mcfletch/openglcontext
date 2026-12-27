@@ -1279,7 +1279,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             matrix: Base matrix
         """
         # A clear or a draw of the background is no surface: it leaves the G-buffer's attachments as they were cleared.
-        if self._gbuffer_active:
+        if self.framePlan.gbuffer:
             gbuffer.set_writing(self.pipeline, False)
         bPath = self.currentBackground()
         ibl.follow_background(None if bPath is None else bPath[-1],
@@ -1351,7 +1351,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         """
         stretch = self.beginPrepassTrial()
         try:
-            if not self._gbuffer_active:
+            if not self.framePlan.gbuffer:
                 self._shaderRenderOpaque(toRender, id_map, skip)
                 return
             self._gbuffer_writing = self.gbufferWriting()
@@ -1636,7 +1636,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                 # What draws with a program of its own writes no G-buffer unless its geometry says it does
                 # (``writesGBuffer``: the layer's program is then compiled to).
                 writes = getattr(getattr(node, 'geometry', None), 'writesGBuffer', False)
-                unwritten = own and not writes and self._gbuffer_active
+                unwritten = own and not writes and self.framePlan.gbuffer
                 if unwritten:
                     gbuffer.set_writing(self.pipeline, False)
                 try:
@@ -2012,7 +2012,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         """
         from OpenGLContext.passes import tonemapping  # noqa: PLC0415 contextdefinition imports it first
         # A capture of light (ZonesMixin.capturingLight) holds linear radiance, as a bloomed frame does.
-        hdr = bool( getattr( self, '_bloom_active', False ) or getattr( self, 'capturingLight', False ) )
+        hdr = bool( self.framePlan.hdr or getattr( self, 'capturingLight', False ) )
         if not self.toneMapped:
             return self._displayedAs( tonemapping.ENGINE, hdr )
         state = self.frameState
@@ -2685,6 +2685,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             yield self.frameState
         finally:
             self.frameState = previous
+            self.endFrameOptions()
 
     def gatherPaths( self ) -> GatheredPaths:
         """Walk the scene, and keep the walk for the rest of the frame being drawn.
@@ -3079,8 +3080,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         events = context.getPickEvents()
         # pickEnabled=False suppresses the whole selection subsystem; events are
         # already empty (gated in addPickEvent), so only debugSelection remains.
-        debugSelection = (mode.context.contextDefinition.debugSelection
-                          and mode.context.contextDefinition.pickEnabled)
+        options = self.frameOptions()
+        debugSelection = options.debug_selection
 
         # Optimize events: filter mouse-move if no handlers, de-duplicate by pixel
         if events:
@@ -3094,14 +3095,11 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         if events:
             log.debug("Render: processing %d pick events", len(events))
 
-        # MRT selection path: resolve picks from the object-id buffer.
-        # An id buffer drawn into a jittered frame names the neighbouring object at a silhouette, so a
-        # frame that is resolved over time picks by the region render, with the camera's own projection.
-        # A frame writing the G-buffer has no id buffer to draw into, and picks by the region render too.
-        use_mrt = (self.use_shaders and self.use_mrt_selection and not debugSelection
-                   and not self._temporal_frame and not self._gbuffer_active)
-        self.use_async_pick = (use_mrt and
-                               getattr(context.contextDefinition, 'pickAsync', True))
+        # MRT selection path: resolve picks from the object-id buffer, where
+        # the frame's plan says it has one (frameplan.FramePlan.picking).
+        picking = self.framePlan.picking
+        use_mrt = picking != 'region'
+        self.use_async_pick = picking == 'async'
         # Deferred events submitted on earlier frames are dispatched here as soon
         # as their fence signals; this frame's events are submitted after the
         # selection buffer is rendered (see below), so they resolve next frame.
@@ -3231,7 +3229,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             self.applyViewFrame(active, gl=False)
             # The glow goes on before anything is drawn over the views, and
             # before the frame is presented, so what is on screen is finished.
-            if self._bloom_active:
+            if self.framePlan.hdr:
                 self._end_bloom()
 
             # The HUD, the developer overlay and any screen that is open, drawn
@@ -3667,7 +3665,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             finally:
                 # A frame that stopped short of compositing still has to give
                 # the framebuffer back.
-                if self._bloom_active:
+                if self.framePlan.hdr:
                     self._end_bloom()
         else:
             self.Render( context, self )

@@ -91,7 +91,7 @@ def test_switching_the_option_off_and_on_again_keeps_drawing():
         first = drawn_image(context).astype(int)
         context.contextDefinition.ambientOcclusion = 'off'
         off = drawn_image(context).astype(int)
-        assert renderpass.current_pass()._gbuffer_active is False  # noqa: SLF001 whether the frame wrote the G-buffer
+        assert renderpass.current_pass().framePlan.gbuffer is False  # noqa: SLF001 whether the frame wrote the G-buffer
         context.contextDefinition.ambientOcclusion = 'gtao'
         again = drawn_image(context).astype(int)
     # the search turns from frame to frame, which moves the few pixels at the silhouette
@@ -108,6 +108,6 @@ def test_a_context_with_too_few_draw_buffers_draws_without_the_option(monkeypatc
     with caplog.at_level('INFO'):
         with scene_context(sphere(), size=(SIZE, SIZE), ambientOcclusion='gtao') as context:
             image = drawn_image(context)
-            assert renderpass.current_pass()._gbuffer_active is False  # noqa: SLF001 whether the frame wrote the G-buffer
+            assert renderpass.current_pass().framePlan.gbuffer is False  # noqa: SLF001 whether the frame wrote the G-buffer
     assert image[SIZE // 2, SIZE // 2].min() > 150
     assert 'draw buffers' in caplog.text

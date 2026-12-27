@@ -1,6 +1,6 @@
 # One structure for the GL pass and the device pass
 
-Status: started 2026-12-27; step 1 is done. Answers R-22 and R-25 of [the review of 2026-12-26](2026-12-26-review-since-3.0.0a9.md).
+Status: started 2026-12-27; step 1 is done, and step 3 is done in the GL pass. Answers R-22 and R-25 of [the review of 2026-12-26](2026-12-26-review-since-3.0.0a9.md).
 
 `PBRPass` draws on OpenGL and OpenGL ES. `WebGPUPass` draws on Vulkan and WebGPU. The two can share how a frame is described and how its parts are named. The recording of draws stays separate: OpenGL changes state in a context, and a device records pipelines and bind groups into a list of passes.
 
@@ -54,7 +54,7 @@ Each step is a commit with no change of picture on either side, checked by the p
 
 1. GL `ScreenPass`, and occlusion, reflections, bounce light and the temporal resolve moved onto it, with the GL cases of R-23. The smallest step, and it shows whether the common form holds.
 2. `ViewRequest` in both passes. The device pass loses its planning flags.
-3. `FramePlan` in both. The GL pass loses the G-buffer, bloom and temporal flags, which fixes R-04 if it is still open.
+3. `FramePlan` in both. The GL pass loses the G-buffer, bloom and temporal flags, which fixes R-04 if it is still open. GL done 2026-12-27: `passes/frameplan.py` (`FrameOptions`, `FrameConditions`, `FramePlan`, `FramePlanner`), no API. The device pass can read `FrameOptions` with `read_options` and has not taken it yet. Shadows, zones and mirrors enter the plan with their stage objects.
 4. Mirrors, whose planner is already shared.
 5. Shadows, then zones, each planner first. These are the largest: 1,563 and 1,216 lines of mixin on the GL side.
 6. The scene walk of `_flat.py`, and the device pass's `shape_draws`, over one `ViewRequest`.

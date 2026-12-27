@@ -25,6 +25,9 @@ number of views; the steps after them run once for each view.
   work out each view's camera. A context that sets no layout has one view: its
   own view platform, filling the window.
 
+- Plan - read the frame's options and settle its stages (:ref:`frame-plan`),
+  and bind the HDR target where the frame draws into one.
+
 - Zones and audio - place the scene's :doc:`zones <zones>` and bring the
   scene's sounds up to date with the camera.
 
@@ -1147,6 +1150,31 @@ GL without a copy, and a program that sets PyOpenGL's ``ERROR_ON_COPY`` runs.
 
 .. _passes:
 
+.. _frame-plan:
+
+The Frame Plan
+~~~~~~~~~~~~~~
+
+``passes/frameplan.py`` settles what a frame is before it is drawn. The pass
+reads the lighting options of the context definition once, into a
+``FrameOptions``, and combines them with what the pass and its context can do
+(``FrameConditions``: the window's size, the draw buffers, whether the window is
+one view) into a ``FramePlan``:
+
+- ``hdr`` - the scene is drawn into the linear HDR target;
+- ``glow`` - the target gets bloom, as against only its tone curve;
+- ``gbuffer``, ``screen_space`` - the G-buffer is written, and the picture is
+  corrected from it;
+- ``temporal``, ``resolved``, ``scene_size`` - the temporal resolve is on, this
+  frame is jittered, and the size its views are drawn at;
+- ``picking`` - ``async`` or ``sync`` from the object-id buffer, or ``region``.
+
+``pass_.framePlan`` is the plan of the frame being drawn, and
+``pass_.frameOptions()`` its options. A node or a layer drawn by the pass asks
+``frameplan.plan_of(mode)``. An option changed while a frame is drawn takes
+effect in the next one. The plan made before is kept while neither the options
+nor the conditions change.
+
 The passes package
 ------------------
 
@@ -1171,6 +1199,8 @@ divide the work:
   (by profile and renderer) and caches the choice across frames.
 - ``framestate.py`` -- the state one frame shares among its stages, dropped
   when the frame ends (see above).
+- ``frameplan.py`` -- the options a frame is drawn with and the stages it has.
+  See :ref:`frame-plan`.
 - ``glstate.py`` - context managers for the framebuffer binding, the program and
   the scissor box, put back after a block (see :ref:`gl-state`).
 - ``disposal.py`` -- the chain that deletes a pass's GL objects (see

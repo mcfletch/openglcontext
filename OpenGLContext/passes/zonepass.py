@@ -29,7 +29,7 @@ import numpy as np
 from vrml.x3d import nodes as x3dnodes
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import zonelayers
+from OpenGLContext.passes import frameplan, zonelayers
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.passes.lightchoice import GROUP_SHIFT
 from OpenGLContext.passes import lightscope
@@ -1204,7 +1204,7 @@ class ZonesMixin(PassResources):
             target.end(whole=whole and completed)
             PBRMesh.reset_draw_state(self)
             shader.use(lit=True)
-            shader.set_hdr_output(bool(getattr(self, '_bloom_active', False)))
+            shader.set_hdr_output(frameplan.plan_of(self).hdr)
             self.applyCaptureGlow(shader, False)
             self._zoneCapturing = None
             self._probeVersion += 1
@@ -1308,7 +1308,7 @@ class ZonesMixin(PassResources):
         finally:
             PBRMesh.reset_draw_state(self)
             shader.use(lit=True)
-            shader.set_hdr_output(bool(getattr(self, '_bloom_active', False)))
+            shader.set_hdr_output(frameplan.plan_of(self).hdr)
             self.applyCaptureGlow(shader, False)
             self._probeVersion += 1
             self._reflection_lookups = lookups if lookups is not None else {}
