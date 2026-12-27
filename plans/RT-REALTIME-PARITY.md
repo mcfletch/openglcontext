@@ -1,6 +1,10 @@
 # Ray tracing at interactive rates on large worlds
 
-**Status:** in progress on branch `vk-spike`, started 2026-12-06.
+**Status:** 🟡 Landed, goal not closed. The work of `vk-spike` and its feature
+branches is in `develop`. Skinned characters are in the ray scene
+(`rayTracedFigures`, `docs/vulkan.rst#vulkan-ray-figures`). Open: the "Open"
+points under "Integration of the feature branches", soft traced shadows, and the
+quality phase.
 
 ## Goal
 
@@ -81,7 +85,7 @@ author's estimates unless he names a source.
 | Ambient occlusion | part of the GI | one ray a pixel at half resolution, accumulated | done; folds into GI |
 | Volumetric fog and light shafts | a 160x88x64 camera grid to 160 m, half-resolution march beyond, local lights in it | `volumetricFog`: that grid, up to 16 lights with traced or shadow-map visibility, temporal reprojection with jitter; aerial perspective past the grid: the medium integrated in closed form with the haze read from the sky and the sun's glow, blended over the last half of the range; unshadowed point and spot lights integrated per view ray for glow and cones | done 2026-12-06; aerial perspective and halo lights 2026-12-07, cost in [docs/vulkan.rst](../docs/vulkan.rst#vulkan-fog-cost) |
 | Coloured shadows through glass | all consoles but Series S | rays treat glass as opaque or absent | open |
-| Skinned characters in the ray scene, refitted | in the BVH, refit as they move | shadow maps only | open |
+| Skinned characters in the ray scene, refitted | in the BVH, refit as they move | `rayTracedFigures`, for the figures the static store holds | done |
 | Wet surfaces, puddles and rain | rain on surfaces, wet roughness and darkening, puddle reflections, falling rain lit by the scene, wind | `Weather` node and the `weather` option; wet hits in traced reflections | done 2026-12-06, cost in [docs/weather.rst](../docs/weather.rst) |
 | Clustered local lights | lights assigned to tiles or clusters | a light buffer of any length, 32 by 32 pixel tile lists above 8 lights, sampled traced shadows | done 2026-12-06 on branch `vk-features` |
 

@@ -1,9 +1,10 @@
 # A native Vulkan backend
 
-**Status:** spike on branch `vk-spike`, 2026-12-05. Not merged. It needs the
-PyOpenGL branch of the same name, which adds `OpenGL.vk`
-(`pyopengl/plans/VULKAN.md`). User documentation is
-`docs/vulkan.rst`.
+**Status:** ✅ Landed. In `develop`; `api='vulkan'` is the default on Windows and
+Linux. What is left is under "Open". User documentation is `docs/vulkan.rst`.
+The sections up to "Open" record the spike as it was built (2026-12-05 to
+2026-12-18). The stand-alone tracer they mention was removed on 2026-12-27; the
+ray options of the raster pass cover its effects.
 
 **Goal:** the engine uses what Vulkan has and the other APIs lack, ray tracing
 first, through a binding generated from the Khronos registry.
@@ -227,9 +228,5 @@ pipeline, both under `scene_context` exit while an exception propagated.
 - The WebGPU suite run against Vulkan in the repository, not by a scratch
   plugin.
 - The chapel difference between desktop GL and the device pass.
-- Textures, vertex colours, transparency, fog and environment light in the
-  tracer; skinned and deforming meshes (acceleration structure refits).
-- Per-frame cost of the tracer on large scenes: it walks the scenegraph and
-  asks each geometry for its arrays every frame.
 - The `pyproject.toml` floor on PyOpenGL waits for a PyOpenGL release with
   `OpenGL.vk`.
