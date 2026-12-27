@@ -165,9 +165,6 @@ oglc-x3d-movie = "OpenGLContext.bin.x3d_movie:main"
 # Ship an application built on the engine as a Debian package: a relocatable
 # CPython and the application on top of it, under /opt.
 oglc-deb = "OpenGLContext.packaging.deb:main"
-# Deprecated alias for oglc-view, which reads all four formats; a thin wrapper
-# around it. Removed after one release cycle.
-oglc-vrml = "OpenGLContext.bin.vrml_view:main"
 
 # PyInstaller reads this to find the hooks in OpenGLContext/__pyinstaller, which
 # tell it about the plug-in registries, the generated resource modules and the
