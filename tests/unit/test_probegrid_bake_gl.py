@@ -184,12 +184,12 @@ def test_frames_capturing_a_grids_probes_leave_the_frames_own_shadow_maps_as_the
         assert node.filled
         flat = renderpass.current_pass()
         drawn = []
-        real = flat._renderDepth
-        flat._renderDepth = lambda *args, **named: drawn.append(flat._shadow_fit is None) or real(*args, **named)
+        real = flat.shadows._renderDepth
+        flat.shadows._renderDepth = lambda *args, **named: drawn.append(flat._shadow_fit is None) or real(*args, **named)
         version = node.version
         for _ in range(3):
             context.OnDraw(force=1)
-        del flat._renderDepth
+        del flat.shadows._renderDepth
     assert node.version > version
     assert drawn.count(False) >= 3
     assert drawn.count(True) == 0
