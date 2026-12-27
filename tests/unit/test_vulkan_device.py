@@ -673,6 +673,44 @@ class TestClosingADeviceNotedLost:
         made.close()
         assert destroyed == [True]
 
+    def test_a_loss_the_close_finds_is_noted_and_the_device_destroyed(self, monkeypatch):
+        made = self.made_with_a_submission_pending()
+        vulkan_device.vk.vkDeviceWaitIdle(made.handle)
+
+        def gone(*arguments):
+            raise vulkan_device.vk.error_class(vulkan_device.vk.VK_ERROR_DEVICE_LOST)(
+                vulkan_device.vk.VK_ERROR_DEVICE_LOST, 'vkDeviceWaitIdle')
+
+        with monkeypatch.context() as patch:
+            patch.setattr(vulkan_device.vk, 'vkDeviceWaitIdle', gone)
+            made.close()
+        assert made.lost
+        assert not made.leaked
+
+    @pytest.mark.parametrize('kind', ['timer', 'occlusion'])
+    def test_a_loss_a_query_read_finds_is_noted(self, monkeypatch, kind):
+        required_software()
+        made = VulkanDevice.create('software', ray_tracing=False)
+        try:
+            def gone(*arguments):
+                raise vulkan_device.vk.error_class(vulkan_device.vk.VK_ERROR_DEVICE_LOST)(
+                    vulkan_device.vk.VK_ERROR_DEVICE_LOST, 'vkGetQueryPoolResults')
+
+            if kind == 'timer':
+                queries = made.create_timer()
+                if queries is None:
+                    pytest.skip('no timestamp queries')
+            else:
+                queries = made.create_occlusion_queries(2)
+                queries._used = 1
+            monkeypatch.setattr(vulkan_device.vk, 'vkGetQueryPoolResults', gone)
+            with pytest.raises(vulkan_device.vk.VkErrorDeviceLost):
+                queries._collect()
+            assert made.lost
+        finally:
+            monkeypatch.undo()
+            made.close()
+
     def test_a_submission_that_was_only_slow_is_waited_for_and_the_device_destroyed(self):
         made = self.made_with_a_submission_pending()
         made.note_lost('submission 1 did not finish in 30 s')

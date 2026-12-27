@@ -7,6 +7,7 @@ pytest.importorskip('OpenGL.vk')
 from OpenGL import vk  # noqa: E402 after the skip
 
 from OpenGLContext.backends.vulkan.surface import VulkanSurface  # noqa: E402 after the skip
+from OpenGLContext.render.device import TextureFormat  # noqa: E402 after the skip
 
 DESTROYERS = ('vkDestroySemaphore', 'vkDestroySwapchainKHR', 'vkDestroySurfaceKHR')
 
@@ -34,6 +35,16 @@ class Device:
 
     def after_settling(self, destroy):
         self.left.append(destroy)
+
+    def alive(self):
+        pass
+
+    def note_lost(self, reason):
+        self.lost = reason
+
+
+def gone(*arguments):
+    raise vk.error_class(vk.VK_ERROR_DEVICE_LOST)(vk.VK_ERROR_DEVICE_LOST, 'a stand-in call')
 
 
 @pytest.fixture
@@ -94,3 +105,40 @@ class TestClosing:
         surface_on(device).close()
         assert device.timeline.settled == 1
         assert not calls and len(device.left) == 1
+
+
+class TestALossIsNoted:
+    def test_by_an_acquire(self, monkeypatch):
+        device = Device()
+        surface = surface_on(device)
+        surface._stale = False
+        monkeypatch.setattr(vk, 'vkAcquireNextImageKHR', gone)
+        with pytest.raises(vk.VkErrorDeviceLost):
+            surface.acquire()
+        assert device.lost
+
+    def test_by_a_present(self, monkeypatch):
+        device = Device()
+        device.timeline.submit = lambda commands, signal=(): 1
+        surface = surface_on(device)
+        surface._acquired = 0
+        # The present info takes handles, which are numbers.
+        surface._chain, surface._present_semaphores = 1, [2]
+        monkeypatch.setattr(vk, 'vkQueuePresentKHR', gone)
+        with pytest.raises(vk.VkErrorDeviceLost):
+            surface.present()
+        assert device.lost
+
+    def test_by_the_wait_for_the_queue_of_a_configuration(self, monkeypatch):
+        device = Device()
+        monkeypatch.setattr(vk, 'vkQueueWaitIdle', gone)
+        with pytest.raises(vk.VkErrorDeviceLost):
+            surface_on(device).configure(TextureFormat.BGRA8_UNORM, (8, 8), 'fifo')
+        assert device.lost
+
+    def test_by_the_wait_for_the_queue_of_a_close_which_then_completes(self, calls, monkeypatch):
+        device = Device()
+        monkeypatch.setattr(vk, 'vkQueueWaitIdle', gone)
+        surface_on(device).close()
+        assert device.lost
+        assert calls[-1] == 'vkDestroySurfaceKHR'

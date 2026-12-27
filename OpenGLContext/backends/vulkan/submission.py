@@ -13,14 +13,15 @@ from __future__ import annotations
 
 import collections
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from typing import Any, Optional
 
 from OpenGL import vk
 
 from OpenGLContext.render.device import BufferUsage
 
-__all__ = ['MOST_WAITING', 'STAGING_SIZE', 'Timeline']
+__all__ = ['MOST_WAITING', 'STAGING_SIZE', 'Timeline', 'noting_loss']
 
 #: The size of a staging buffer; a larger upload has one of its size.
 STAGING_SIZE = 4 * 1024 * 1024
@@ -33,6 +34,19 @@ _WAIT = 30 * 10 ** 9
 #: The same on a CPU rasteriser, which compiles a pipeline's shader variants in the submission that first draws with it: the ray
 #: traced lit shader takes over 30 seconds on two loaded cores.
 _SOFTWARE_WAIT = 120 * 10 ** 9
+
+
+@contextmanager
+def noting_loss(device: Any) -> Iterator[None]:
+    """Note ``device`` lost where a call in the block reports ``VK_ERROR_DEVICE_LOST``, which is raised on.
+
+    Every call on a fence or a queue, every acquire, present and wait for idle, and every read of a query is made in one.
+    """
+    try:
+        yield
+    except vk.VkErrorDeviceLost as err:
+        device.note_lost(str(err))
+        raise
 
 
 class _Submission:
@@ -189,11 +203,8 @@ class Timeline:
             info.pWaitDstStageMask = [vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT] * len(waits)
         if signal:
             info.pSignalSemaphores = list(signal)
-        try:
+        with noting_loss(device):
             vk.vkQueueSubmit(device.queue, 1, [info], fence)
-        except vk.VkErrorDeviceLost as err:
-            device.note_lost(str(err))
-            raise
         self.submitted += 1
         self._pending.append(_Submission(
             self.submitted, fence, batch, held,
@@ -208,7 +219,9 @@ class Timeline:
         """Whether submission ``number`` has run, without waiting."""
         while self.completed < number and self._pending:
             oldest = self._pending[0]
-            if vk.vkGetFenceStatus(self.device.handle, oldest.fence) != vk.VK_SUCCESS:
+            with noting_loss(self.device):
+                status = vk.vkGetFenceStatus(self.device.handle, oldest.fence)
+            if status != vk.VK_SUCCESS:
                 break
             self._retire()
         return self.completed >= number
@@ -218,16 +231,13 @@ class Timeline:
         if number > self.submitted:
             self.submit([])
         while self.completed < number and self._pending:
-            try:
+            with noting_loss(self.device):
                 found = vk.vkWaitForFences(self.device.handle, 1, [self._pending[0].fence], True, self.limit)
                 if found == vk.VK_TIMEOUT:
                     # A submission that has not finished in this long is a hung device, which cannot be told from a lost one.
                     self.device.note_lost('submission %d did not finish in %d s' % (self._pending[0].number, self.limit // 10 ** 9))
                 if found != vk.VK_SUCCESS:
                     raise vk.VkError(found, 'vkWaitForFences')
-            except vk.VkErrorDeviceLost as err:
-                self.device.note_lost(str(err))
-                raise
             self._retire()
 
     def settle(self, timeout: Optional[int] = None) -> bool:
@@ -240,7 +250,8 @@ class Timeline:
         for each in self._pending:
             try:
                 found = vk.vkWaitForFences(self.device.handle, 1, [each.fence], True, max(0, deadline - time.monotonic_ns()))
-            except vk.VkErrorDeviceLost:
+            except vk.VkErrorDeviceLost as err:
+                self.device.note_lost(str(err))
                 return True
             except vk.VkError:
                 return False

@@ -27,6 +27,7 @@ staged behind them (:mod:`~OpenGLContext.backends.vulkan.submission`).
 from __future__ import annotations
 
 import collections
+import contextlib
 import dataclasses
 import itertools
 import logging
@@ -51,7 +52,7 @@ from OpenGLContext.backends.vulkan.acceleration import VulkanRayScene, scratch_a
 from OpenGLContext.backends.vulkan.memory import Allocation, MemoryPool
 from OpenGLContext.backends.vulkan.placement import (
     HOST_VISIBLE, LAYOUTS, PLACEMENTS, Backing, Kind, MemoryLayout, choose, kind_of)
-from OpenGLContext.backends.vulkan.submission import Timeline
+from OpenGLContext.backends.vulkan.submission import Timeline, noting_loss
 from OpenGLContext.render.device import (
     AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferHint, BufferUsage, CompareFunction,
     ComputePassEncoder, ComputePipelineDescription, Device, DeviceClosed, DeviceUnavailable, FilterMode, Frame,
@@ -612,7 +613,8 @@ class VulkanDevice(Device):
         if self._closed:
             return
         if self._lost is None:
-            vk.vkDeviceWaitIdle(self.handle)
+            with contextlib.suppress(vk.VkErrorDeviceLost), noting_loss(self):
+                vk.vkDeviceWaitIdle(self.handle)
             self.save_pipeline_cache()
         processexit.forget(self.save_pipeline_cache)
         if self._lost is not None and not self.timeline.settle():
@@ -2231,9 +2233,10 @@ class _VulkanTimer(GpuTimer):
 
     def _collect(self) -> None:
         stamps = np.zeros(2, np.uint64)
-        found = vk.vkGetQueryPoolResults(
-            self.device.handle, self.queries, 0, 2, stamps.nbytes, stamps, 8,
-            vk.VK_QUERY_RESULT_64_BIT | vk.VK_QUERY_RESULT_WAIT_BIT)
+        with noting_loss(self.device):
+            found = vk.vkGetQueryPoolResults(
+                self.device.handle, self.queries, 0, 2, stamps.nbytes, stamps, 8,
+                vk.VK_QUERY_RESULT_64_BIT | vk.VK_QUERY_RESULT_WAIT_BIT)
         if found != vk.VK_SUCCESS:
             return
         self._outstanding, self._number = False, None
@@ -2289,8 +2292,9 @@ class _VulkanOcclusion(OcclusionQueries):
         counts = np.zeros(max(self._used, 1), np.uint64)
         if self._used:
             # The submission has run, so every query it began is available.  One it did not begin never is, and is left at the zero it was given.
-            found = vk.vkGetQueryPoolResults(
-                self.device.handle, self.queries, 0, self._used, counts.nbytes, counts, 8, vk.VK_QUERY_RESULT_64_BIT)
+            with noting_loss(self.device):
+                found = vk.vkGetQueryPoolResults(
+                    self.device.handle, self.queries, 0, self._used, counts.nbytes, counts, 8, vk.VK_QUERY_RESULT_64_BIT)
             if found not in (vk.VK_SUCCESS, vk.VK_NOT_READY):
                 return
         self._outstanding, self._number = False, None

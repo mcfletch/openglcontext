@@ -17,6 +17,7 @@ from typing import Any, Optional
 from OpenGL import vk
 
 from OpenGLContext.backends.vulkan.device import VulkanDevice, VulkanSwapImage
+from OpenGLContext.backends.vulkan.submission import noting_loss
 from OpenGLContext.render.device import (
     DeviceUnavailable, Surface, SurfaceCapabilities, SurfaceLost, SurfaceOccluded, Texture, TextureFormat,
 )
@@ -110,36 +111,37 @@ class VulkanSurface(Surface):
         wanted = next(code for code, name in _FORMATS.items() if name is format)
         if present_mode not in _MODES:
             raise ValueError('a surface presents in %s, not %r' % (', '.join(_MODES), present_mode))
-        device.wait_idle()
-        # A present waits on a semaphore the fences do not report: the queue is idle once it has consumed them.
-        vk.vkQueueWaitIdle(device.queue)
-        limits = vk.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device.physical, self.handle)
-        extent = limits.currentExtent
-        if extent.width == _ANY_EXTENT:
-            width = min(max(size[0], limits.minImageExtent.width), limits.maxImageExtent.width)
-            height = min(max(size[1], limits.minImageExtent.height), limits.maxImageExtent.height)
-        else:
-            width, height = extent.width, extent.height
-        count = limits.minImageCount + 1
-        if limits.maxImageCount:
-            count = min(count, limits.maxImageCount)
-        copies = limits.supportedUsageFlags & vk.VK_IMAGE_USAGE_TRANSFER_SRC_BIT
-        old = self._chain
-        self._chain = vk.vkCreateSwapchainKHR(device.handle, vk.VkSwapchainCreateInfoKHR(
-            surface=self.handle, minImageCount=count, imageFormat=wanted,
-            imageColorSpace=vk.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, imageExtent=vk.VkExtent2D(width, height),
-            imageArrayLayers=1, imageUsage=vk.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | copies,
-            imageSharingMode=vk.VK_SHARING_MODE_EXCLUSIVE, preTransform=limits.currentTransform,
-            compositeAlpha=_alpha(limits.supportedCompositeAlpha), presentMode=_MODES[present_mode],
-            clipped=True, oldSwapchain=old))
-        self._release_images()
-        if old:
-            vk.vkDestroySwapchainKHR(device.handle, old)
-        self._images = [VulkanSwapImage(device, image, width, height, format, wanted)
-                        for image in vk.vkGetSwapchainImagesKHR(device.handle, self._chain)]
-        self._present_semaphores = [self._semaphore() for _ in self._images]
-        self._acquired, self._stale = None, False
-        self.extent = (width, height)
+        with noting_loss(device):
+            device.wait_idle()
+            # A present waits on a semaphore the fences do not report: the queue is idle once it has consumed them.
+            vk.vkQueueWaitIdle(device.queue)
+            limits = vk.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device.physical, self.handle)
+            extent = limits.currentExtent
+            if extent.width == _ANY_EXTENT:
+                width = min(max(size[0], limits.minImageExtent.width), limits.maxImageExtent.width)
+                height = min(max(size[1], limits.minImageExtent.height), limits.maxImageExtent.height)
+            else:
+                width, height = extent.width, extent.height
+            count = limits.minImageCount + 1
+            if limits.maxImageCount:
+                count = min(count, limits.maxImageCount)
+            copies = limits.supportedUsageFlags & vk.VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+            old = self._chain
+            self._chain = vk.vkCreateSwapchainKHR(device.handle, vk.VkSwapchainCreateInfoKHR(
+                surface=self.handle, minImageCount=count, imageFormat=wanted,
+                imageColorSpace=vk.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, imageExtent=vk.VkExtent2D(width, height),
+                imageArrayLayers=1, imageUsage=vk.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | copies,
+                imageSharingMode=vk.VK_SHARING_MODE_EXCLUSIVE, preTransform=limits.currentTransform,
+                compositeAlpha=_alpha(limits.supportedCompositeAlpha), presentMode=_MODES[present_mode],
+                clipped=True, oldSwapchain=old))
+            self._release_images()
+            if old:
+                vk.vkDestroySwapchainKHR(device.handle, old)
+            self._images = [VulkanSwapImage(device, image, width, height, format, wanted)
+                            for image in vk.vkGetSwapchainImagesKHR(device.handle, self._chain)]
+            self._present_semaphores = [self._semaphore() for _ in self._images]
+            self._acquired, self._stale = None, False
+            self.extent = (width, height)
 
     def _semaphore(self) -> Any:
         return vk.vkCreateSemaphore(self.device.handle, vk.VkSemaphoreCreateInfo())
@@ -153,10 +155,13 @@ class VulkanSurface(Surface):
             raise SurfaceLost('the surface changed since it was configured')
         ready = self._free.pop() if self._free else self._semaphore()
         try:
-            result, index = vk.vkAcquireNextImageKHR(device.handle, self._chain, _TIMEOUT, ready, 0)
-        except vk.VkErrorOutOfDateKHR as err:
+            with noting_loss(device):
+                result, index = vk.vkAcquireNextImageKHR(device.handle, self._chain, _TIMEOUT, ready, 0)
+        except vk.VkError as err:
             self._free.append(ready)
-            raise SurfaceLost(str(err)) from err
+            if isinstance(err, vk.VkErrorOutOfDateKHR):
+                raise SurfaceLost(str(err)) from err
+            raise
         if result in (vk.VK_NOT_READY, vk.VK_TIMEOUT):
             self._free.append(ready)
             raise SurfaceOccluded('the surface had no image free')
@@ -176,8 +181,9 @@ class VulkanSurface(Surface):
         drawn = self._present_semaphores[index]
         device.timeline.submit([], signal=[drawn])
         try:
-            result = vk.vkQueuePresentKHR(device.queue, vk.VkPresentInfoKHR(
-                pWaitSemaphores=[drawn], pSwapchains=[self._chain], pImageIndices=[index]))
+            with noting_loss(device):
+                result = vk.vkQueuePresentKHR(device.queue, vk.VkPresentInfoKHR(
+                    pWaitSemaphores=[drawn], pSwapchains=[self._chain], pImageIndices=[index]))
         except vk.VkErrorOutOfDateKHR:
             self._stale = True
             return
@@ -205,7 +211,8 @@ class VulkanSurface(Surface):
         try:
             if device.lost is None:
                 device.wait_idle()
-                vk.vkQueueWaitIdle(device.queue)
+                with noting_loss(device):
+                    vk.vkQueueWaitIdle(device.queue)
         except vk.VkError:
             if device.lost is None:
                 raise

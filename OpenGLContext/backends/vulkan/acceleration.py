@@ -19,6 +19,7 @@ from typing import Any, Optional, cast
 import numpy as np
 from OpenGL import vk
 
+from OpenGLContext.backends.vulkan.submission import noting_loss
 from OpenGLContext.render.device import (
     Buffer, BufferUsage, DeviceUnavailable, JoinedRayGeometry, PosedRayGeometry, RayBlock, RayColumns, RayGeometry, RayPlacement, RayScene,
 )
@@ -200,7 +201,8 @@ class Compaction:
         if not self.device.timeline.finished(self.number):
             return None
         sizes = np.zeros(len(self.built), np.uint64)
-        found = vk.vkGetQueryPoolResults(self.device.handle, self.queries, 0, len(sizes), sizes.nbytes, sizes, 8, vk.VK_QUERY_RESULT_64_BIT)
+        with noting_loss(self.device):
+            found = vk.vkGetQueryPoolResults(self.device.handle, self.queries, 0, len(sizes), sizes.nbytes, sizes, 8, vk.VK_QUERY_RESULT_64_BIT)
         return sizes if found == vk.VK_SUCCESS else None
 
 
