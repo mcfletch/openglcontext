@@ -470,16 +470,19 @@ on a developer's machine.
 The workflow (``.github/workflows/test.yml``) divides the suite among jobs that
 run beside each other: the Vulkan tests (``tests/unit/test_vulkan_*.py``), the
 WebGPU tests (``tests/unit/test_webgpu_*.py``), the OpenGL ES files, and the
-rest. A new test file is run by the job its name puts it in. All of the suite
-in one run is:
+rest. A new test file is run by the job its name puts it in. A ``gates`` job
+runs ``ruff check``, ``oglc-check`` and ``mypy OpenGLContext``, and a
+``native`` job builds ``native/render_core`` and compares it with the NumPy
+paths. All of the suite in one run is:
 
 .. code-block:: bash
 
    xvfb-run -a python -m pytest -m "not serial and not visual and not performance"
 
-The ``serial`` tests compare wall-clock margins and want the machine to
-themselves, which a shared runner rasterising on the CPU is not; they run from
-``tools/preflight.py`` on a developer's machine.
+The ``serial`` tests compare wall-clock margins and have a job of their own,
+which runs them in one process. The ``visual`` job draws every demo script and
+glTF view, so one that raises or draws no frame fails; the comparisons with the
+reference images are skipped on llvmpipe.
 
 To reproduce a CI failure on a machine with a GPU, set
 ``LIBGL_ALWAYS_SOFTWARE=1`` to use the software renderer.
