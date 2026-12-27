@@ -176,6 +176,19 @@ plane so no vertex clips, at any scene scale. Baselines unaffected.
 applied; SpecularSilkPouf's sheen is a subtle authored blue (`[0.025,0.03,0.075]`)
 and reads acceptably. Left as a minor tuning item, not a functional gap.
 
+## Open: thin clear glass (2026-12-27)
+
+ResearchModernHall's glass panel by the stairs is hard to see on OpenGL and on
+Vulkan, and fainter on OpenGL. The maintainer asked for it to be looked at when
+approving the picture.
+
+- The reference shows a dark green edge along the panel. Neither picture has it.
+- The material is `Glass_green_to_air` in `modern_hall_extended.glb`:
+  transmission 1.0, roughness 0, ior 1.5, thickness 8.84, attenuation colour
+  (0.37, 0.67, 0.45) at 2.0.
+- To find out: whether the edge faces are drawn, what thickness each face is
+  tinted with, what the panel reflects, and why the two APIs differ.
+
 ## Verification
 Every phase re-renders the affected models **and** the 23 blessed baselines via
 `oglc-gltf-regression`; a phase is not done until the baselines still pass and the
