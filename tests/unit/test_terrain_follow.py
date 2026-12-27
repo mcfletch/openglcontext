@@ -112,9 +112,12 @@ def _document(navigation, ground="<Box size='10 1 10'/>", wrap=None):
 
 
 def _eye_height(scene):
+    """The viewer's height after two frames a tenth of a second apart, however long they took to draw."""
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(scene, size=(32, 32)) as context:
+    from OpenGLContext.video.clock import FixedStepClock  # noqa: PLC0415 kept with its use
+    with FixedStepClock(fps=10) as clock, scene_context(scene, size=(32, 32)) as context:
         drawn_image(context)
+        clock.advance()
         drawn_image(context)
         return float(context.platform.position[1])
 
@@ -130,7 +133,7 @@ def test_an_examine_document_leaves_its_viewer_where_the_viewpoint_puts_it():
 def test_a_disabled_collision_group_is_not_ground():
     """With nothing below, the viewer falls"""
     height = _eye_height(_document('"WALK"', wrap="<Collision enabled='false'>%s</Collision>"))
-    assert 1.7 < height < 5.0
+    assert height == pytest.approx(5.0 - terrainfollow.GRAVITY * 0.1 ** 2, abs=0.01)
 
 
 def test_a_collision_proxy_is_ground_in_place_of_its_children():
