@@ -117,9 +117,9 @@ void zone_shares(float3 world, bool probes) {
     zone_all = zone_scene + own;
 }
 
-// The probe layer of zone layer `i`.
+// The probe layer of zone layer `i`: a whole number the table holds exactly, with no half added (_shadows_block.slang, slot_layer).
 float zone_probe(uint i) {
-    return float(int(zone_states[zone_slot].light[i].z + 0.5));
+    return zone_states[zone_slot].light[i].z;
 }
 
 // The diffuse light arriving from `d`: the probe as the zones this fragment is in make it, the analytic sky, or the flat ambient fill.

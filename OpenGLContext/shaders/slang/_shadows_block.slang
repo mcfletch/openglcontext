@@ -27,6 +27,12 @@ struct Shadows {
     float4 cube_sources[8];
 };
 
+// The first layer of a slot's maps, or its cube.  The block holds a whole number exactly, so no half is added before it is truncated:
+// NVIDIA's compiler (580.196) takes float(int(x + 0.5)) for x + 0.5, and a sampler given that as an array layer rounds 1.5 to 2.
+int slot_layer(Shadows held, uint slot) {
+    return int(held.fades[slot].z);
+}
+
 // The depth the faces of a point light's cube hold along `direction`, from the light: a 90 degree projection over the planes of `centre` and
 // `range` (Shadows.cube_centres and cube_ranges) at the distance along the major axis.  A `direction` of no length has none.
 float cube_depth(float3 direction, float4 centre, float4 range) {

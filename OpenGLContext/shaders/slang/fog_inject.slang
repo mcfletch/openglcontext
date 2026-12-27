@@ -71,12 +71,12 @@ float light_visibility(uint index, Light light, float3 eye, float3 toward, float
         if (uint(shadows.info[s].x + 0.5) != index) continue;
         float lit = 1.0;
         if (shadows.info[s].y < 0.5) {
-            int layer = int(shadows.fades[s].z + 0.5);
+            int layer = slot_layer(shadows, s);
             float3 p = light_clip(layer, eye);
             if (in_map(p)) lit = shadow_maps.SampleCmpLevelZero(shadow_sampler, float3(p.x, 1.0 - p.y, float(layer)), p.z - depth_bias(layer, p.z));
         } else if (shadows.info[s].y < 1.5) {
             int cascades = int(shadows.info[s].w + 0.5);
-            int first = int(shadows.fades[s].z + 0.5);
+            int first = slot_layer(shadows, s);
             int cascade = cascades - 1;
             float depth = -eye.z;
             for (int i = 0; i < cascades; i++) {
@@ -93,7 +93,7 @@ float light_visibility(uint index, Light light, float3 eye, float3 toward, float
                 if (fade.y > 0.0) lit = lerp(lit, 1.0, smoothstep(fade.x, fade.y, depth));
             }
         } else {
-            uint cube = uint(shadows.fades[s].z + 0.5);
+            uint cube = uint(slot_layer(shadows, s));
             float4 centre = shadows.cube_centres[cube];
             float4 range = shadows.cube_ranges[cube];
             float3 world = mul(fog.eye_to_world, float4(eye, 1.0)).xyz;
