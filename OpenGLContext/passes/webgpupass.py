@@ -2402,11 +2402,7 @@ class WebGPUPass:
         """The shapes under the walk's ``RayProxy`` nodes that are triangle meshes, each with what it is drawn with and its place in the world."""
         found = []
         for shape, shape_path in self._proxy_shapes.of(walked.ray_proxies):
-            try:
-                static = self.static_for(device, shape)
-            except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
-                log.exception('the shape %r could not be prepared for WebGPU', shape)
-                continue
+            static = self.static_for(device, shape)
             if static is not None and static.kind == 'mesh' and static.skin is None and static.wave is None:
                 # The path's cached matrix, the same array until a transform above the shape is set.
                 found.append((static, shape_path.transformMatrix()))
@@ -5290,11 +5286,7 @@ class WebGPUPass:
                         continue
             if recording:
                 rest.append((shape, path))
-            try:
-                static = self.static_for(device, shape, budget)
-            except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
-                log.exception('the shape %r could not be prepared for WebGPU', shape)
-                continue
+            static = self.static_for(device, shape, budget)
             if static is None:
                 continue
             if static.placed:
@@ -6743,6 +6735,7 @@ class WebGPUPass:
     def static_for(self, device: Device, shape: Any, budget: Optional['_BuildBudget'] = None) -> Optional[_Static]:
         """What ``shape`` draws with: the one made for an earlier frame while no field it was made from has been set.
 
+        A shape that cannot be built is logged once and answers a static that draws nothing, which a field set on the shape clears.
         With a ``budget`` that is spent, the static the shape had before a field of it was set, and None for a shape that has had none:
         the frame draws the shape as it was, or without it, and the next makes it.
         """
@@ -6759,6 +6752,21 @@ class WebGPUPass:
         if budget is not None and self._ahead is not None and not self._ahead.ready(shape, budget.patience(last is not None)):
             budget.waited(time.perf_counter() - began, last is not None)
             return last
+        try:
+            made = self.complete_static(device, shape)
+        except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
+            log.exception('the shape %r could not be prepared for WebGPU and is left out until a field of it is set', shape)
+            made = _Static(device, 'none')
+        self.note_remade(shape)
+        self._last_statics[shape] = made
+        holder = webgpuwatch.StaticHolder(shape, made, _STATIC_KEY, self._changes, cache)
+        shapestate.watch(holder, shape)
+        if budget is not None:
+            budget.spend(time.perf_counter() - began, last is not None)
+        return made
+
+    def complete_static(self, device: Device, shape: Any) -> _Static:
+        """:meth:`build_static`'s static with what the shape itself says of it: its bounds, its shadows and its place in the ray scene."""
         made = self.build_static(device, shape)
         made.volume = self.volume_of(shape)
         made.bounded = made.volume is not None
@@ -6770,12 +6778,6 @@ class WebGPUPass:
         # The ray scene holds triangles where their arrays put them, and a skinned mesh's are where its pose puts them.
         made.posed_rays = made.rays and made.skin is not None
         made.rays = made.rays and made.skin is None
-        self.note_remade(shape)
-        self._last_statics[shape] = made
-        holder = webgpuwatch.StaticHolder(shape, made, _STATIC_KEY, self._changes, cache)
-        shapestate.watch(holder, shape)
-        if budget is not None:
-            budget.spend(time.perf_counter() - began, last is not None)
         return made
 
     def note_remade(self, shape: Any) -> None:
