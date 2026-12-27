@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import devicedraw, webgpupass, webgpustore  # noqa: E402 after the skip
+from OpenGLContext.passes import devicedraw, devicerayscene, webgpupass, webgpustore  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.instancedshape import InstancedShape, placement_matrices  # noqa: E402 after the skip
@@ -169,11 +169,11 @@ def test_rays_meet_each_placement(available):
         entry = held_in_store(context, held)
         store = webgpu_pass(context)._store
         expected = lattice().astype('d') @ np.asarray(entry.matrix, 'd')
-        for found in (webgpupass._stored_casts(entry), list(webgpupass._stored_seen(_Plan([entry])))):
+        for found in (devicerayscene._stored_casts(entry), list(devicerayscene._stored_seen(_Plan([entry])))):
             np.testing.assert_allclose(np.array([each[1] for each in found]), expected, atol=1e-9)
         np.testing.assert_allclose(store.worlds_at(webgpustore.columns_of([entry])), expected, atol=1e-9)
         entry.dynamic = False
-        parts = webgpupass._ray_parts([entry], (), (), True, webgpupass._OthersKey())
+        parts = devicerayscene._ray_parts([entry], (), (), True, devicerayscene._OthersKey())
         assert len(parts.casters(parts.keys[0])) == len(parts.seen(parts.keys[0])) == 15
 
 

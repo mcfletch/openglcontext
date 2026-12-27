@@ -413,7 +413,7 @@ Where the placements come from
 
 Four sources feed ``update``:
 
-* Loose casters. Each draw of the frame that is a triangle mesh, not skinned, not waved by its vertex stage and visible to rays (``_rays_meet``), once for each instance it stands for.
+* Loose casters. Each draw of the frame that is a triangle mesh, not skinned, not waved by its vertex stage and visible to rays (``rays_meet``), once for each instance it stands for.
 * The static store (:ref:`vulkan-static-store`). Shapes the pass holds as columns are placed from their entries. The shapes that stand still come as a ``Fixed`` object whose
   ``token`` changes when the store's generation or its set of shapes does. A frame that gives the same token places nothing again. The shapes that moved lately are placed by the
   frame, so a move changes no token.
@@ -424,11 +424,11 @@ What the reflections of the view show is ``_reflected``: each draw that is a tri
 its material, then the stored shapes by ``_stored_seen``, then the crowds. ``_stored_seen`` yields the shapes that stand still and the ones that moved lately apart, so that
 the fixed block does not hold a shape that moves.
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/devicerayscene.py
    :language: python
    :pyobject: _stored_seen
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, _stored_seen
+   :caption: OpenGLContext/passes/devicerayscene.py, _stored_seen
 
 What is in the scene, and what is not
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -489,8 +489,8 @@ first, so a mesh that is placed again, as a tile's level of detail is when the c
 (``webgpurayshadows``, ``webgpurayreflections``, ``webgpuwater``, ``webgpufog``, ``webgpurayocclusion``). ``version`` counts every change of what the scene holds, in place or not. The filters of the
 traced passes start their history again when it moves.
 
-Source files: ``passes/webgpurays.py`` (``FrameRays``, ``HitMaterial``, ``Fixed``), ``passes/webgpupass.py`` (``upload_rays``, ``_reflected``, ``_stored_seen``, ``_rays_meet``,
-``ray_proxy_statics``, ``scene_rays``), ``backends/vulkan/acceleration.py``, ``render/device.py``. Tests: ``tests/unit/test_webgpu_rays.py`` (the placement logic with no device),
+Source files: ``passes/webgpurays.py`` (``FrameRays``, ``HitMaterial``, ``Fixed``), ``passes/devicerayscene.py`` (``RayScene``, ``_reflected``, ``_stored_seen``, ``rays_meet``),
+``passes/webgpupass.py`` (``upload_rays``, ``scene_rays``), ``backends/vulkan/acceleration.py``, ``render/device.py``. Tests: ``tests/unit/test_webgpu_rays.py`` (the placement logic with no device),
 ``tests/unit/test_vulkan_ray_queries.py`` (a scene built, moved and outgrown on a device), ``tests/unit/test_guide_rays.py``.
 
 .. _guide-ray-scene-proxies:

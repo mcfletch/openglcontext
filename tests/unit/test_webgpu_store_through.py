@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import devicedraw, webgpupass  # noqa: E402 after the skip
+from OpenGLContext.passes import devicedraw, devicerayscene, webgpupass  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
@@ -121,7 +121,7 @@ def test_a_see_through_shape_that_glows_makes_no_light_and_one_in_a_mirror_is_no
         device_pass = webgpu_pass(context)
         planned = device_pass.prepare(context)
         assert len(planned.stored) == PANES
-        assert not list(webgpupass._stored_seen(planned))
+        assert not list(devicerayscene._stored_seen(planned))
         assert device_pass._store.emitters(0.5) is None
 
 
@@ -199,7 +199,7 @@ def test_glass_that_glows_gives_no_light_and_is_not_seen_by_reflections():
         planned = device_pass.prepare(context)
         assert len(planned.stored) == PANES
         # The ray scene marks what is glass: only the rays that follow light through glass meet it.
-        materials = [material for _mesh, _world, material in webgpupass._stored_seen(planned)]
+        materials = [material for _mesh, _world, material in devicerayscene._stored_seen(planned)]
         assert [material.glass for material in materials] == [True] * PANES
         assert device_pass._store.emitters(0.5) is None
 

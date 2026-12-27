@@ -1045,3 +1045,29 @@ class CasterRun(Draw):
             draw.offset = self.offset + at
             made.append(draw)
         return made
+
+
+def placed_worlds(draw: Draw) -> Iterable[np.ndarray]:
+    """The world matrix of each instance a draw stands for: its own, or one for each placement."""
+    world = world_of(draw)
+    if draw.placements is None:
+        return (world,)
+    return list(np.matmul(np.asarray(draw.placements, dtype=np.float64).reshape(-1, 4, 4), world))
+
+
+def world_of(draw: Draw) -> np.ndarray:
+    """The world matrix a draw was placed with this frame."""
+    world = draw.world
+    assert world is not None
+    return world
+
+
+def tail_glows(tail: bytes, threshold: float) -> bool:
+    """Whether the material block ``tail`` glows at ``threshold`` (:func:`~OpenGLContext.passes.webgpuemitters.glowing`): its emissive colour, the
+    second vector of the block."""
+    return len(tail) >= 28 and bool(webgpuemitters.glowing(np.frombuffer(tail, np.float32, 3, 16), threshold)[0])
+
+
+def emits(draw: 'Draw') -> bool:
+    """Whether ``draw`` is one ``emissiveLights`` makes lights of where its material glows: an opaque triangle mesh, drawn, not posed or waved."""
+    return draw.kind == 'mesh' and not (draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None or draw.shadow_only)

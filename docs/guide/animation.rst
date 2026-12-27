@@ -356,16 +356,16 @@ and the processor. A frame with picking, a LocalFog, ClipPlanes, zones, a captur
 The box is that of the posed mesh, the joints' reach carried by the pose (``posed_corners_stack``), found for the figures whose pose moved in one product. For figures a compute pass poses, the CPU's copy of
 the joint matrices is refreshed every ``Crowd.BOUNDS_INTERVAL`` = 6 updates, which bounds the boxes and the shadow maps' keys, so the maps of such figures follow the pose at that interval.
 
-**The ray scene.** Skinned figures are not in the ray scene. The functions that gather its meshes leave out a draw that has a skin (``_rays_meet``), since the vertex stage poses a vertex inside the draw and keeps no buffer of posed positions that a
+**The ray scene.** Skinned figures are not in the ray scene. The functions that gather its meshes leave out a draw that has a skin (``rays_meet``), since the vertex stage poses a vertex inside the draw and keeps no buffer of posed positions that a
 ray structure could be built from. Traced shadows, reflections and bounce light therefore pass through them: they cast shadow maps instead, and
 an emissive skinned shape makes no lights, a skinned shape is not reflected by traced rays, and it occludes nothing in the traced occlusion. The screen-space passes see what is on screen. ``plans/RT-REALTIME-PARITY.md`` lists skinned characters in
 the ray scene, refitted as they move, as open.
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/devicerayscene.py
    :language: python
-   :pyobject: _rays_meet
+   :pyobject: rays_meet
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, _rays_meet
+   :caption: OpenGLContext/passes/devicerayscene.py, rays_meet
 
 **What a figure's motion is.** ``CrowdGroup.movers`` gives the motion pass each figure's token, world and pose stamp, so a crowd is drawn into the motion texture as one instanced draw.
 
