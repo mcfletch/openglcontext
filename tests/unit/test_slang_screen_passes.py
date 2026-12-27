@@ -24,7 +24,7 @@ from OpenGLContext.passes.webgputemporal import WebGPUResolve  # noqa: E402 afte
 from OpenGLContext.render import backend  # noqa: E402 after the skip
 from OpenGLContext.render.api import for_api  # noqa: E402 after the skip
 from OpenGLContext.render.device import TextureFormat, TextureUsage  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import api_unavailable  # noqa: E402 after the skip
+from OpenGLContext.testing.glcontext import api_unavailable, software_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from OpenGLContext.windowsystem import webgpupresent  # noqa: E402 after the skip
 from tests.unit import test_ambient_occlusion as ao_buffers  # noqa: E402 after the skip
@@ -165,11 +165,13 @@ IDENTITY = np.identity(4)
 
 
 @pytest.fixture
-def vulkan(gl_window):
-    """A Vulkan device, with a GL context current beside it for the pass it is compared with."""
+def vulkan():
+    """A Vulkan device, with a GL context current beside it for the pass it is compared with, both on the CPU rasteriser."""
+    reason = software_unavailable('gl')
+    if reason:
+        pytest.skip(reason)
     device = device_of('vulkan')
-    gl_window('screen passes on each API', size=(SIZE, SIZE))
-    with backend.use(for_api('gl')):
+    with scene_context([], size=(SIZE, SIZE), api='gl', software=True), backend.use(for_api('gl')):
         yield device
     messages = list(getattr(device, 'messages', []))
     device.close()
