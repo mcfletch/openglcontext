@@ -77,7 +77,7 @@ def _shapes(nodes):
     ('Skin/BoxMan1.x3d', 17),
     ('Skin/JoeKick.x3d', 94),
     ('Skin/JoeSkeletonSkinSite.x3d', 89),
-    ('WinterAndSpring/Lily.x3d', 54),
+    ('WinterAndSpring/originals/Lily.x3d', 54),
 ])
 def test_a_skinned_humanoid_follows_its_joints(name, joints):
     humanoid = humanoids(load(name))[0]
