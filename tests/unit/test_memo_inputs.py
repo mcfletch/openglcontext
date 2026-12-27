@@ -320,3 +320,32 @@ def _same_shape(a, b):
         elif x != y:
             return False
     return True
+
+
+# --- the device pass's answer for light let through ------------------------
+
+def test_the_translucency_answer_follows_the_surfaces_of_the_frame():
+    """Whether the shadow mask traces the light's side follows each material drawn, a level of detail swapped for another among them."""
+    from types import MethodType, SimpleNamespace  # noqa: PLC0415 kept with its use
+
+    from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: PLC0415 kept with its use
+
+    store = SimpleNamespace(generation=1)
+    passing = SimpleNamespace(_store=store, _through={b'clear': True, b'solid': False})
+    for name in ('_translucent', '_lets_light_through', 'stored_token'):
+        setattr(passing, name, MethodType(getattr(WebGPUPass, name), passing))
+
+    def entry(mapping):
+        return SimpleNamespace(static=SimpleNamespace(mapping=mapping))
+
+    solid, clear = entry(b'solid'), entry(b'clear')
+    main = SimpleNamespace(stored=[solid], draws_of_shapes=[], kept_walk=lambda: None)
+
+    def swap(held):
+        main.stored = [held]
+
+    check_memo_inputs(lambda: passing._translucent(main), [  # noqa: SLF001 the memo this test holds to its inputs
+        ('a held level swapped for one that lets light through', lambda: swap(clear)),
+        ('and swapped back', lambda: swap(solid)),
+        ('a draw outside the store that lets light through', lambda: main.draws_of_shapes.append(SimpleNamespace(mapping=b'clear'))),
+    ])

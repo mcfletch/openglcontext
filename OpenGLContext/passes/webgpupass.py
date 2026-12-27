@@ -2210,8 +2210,6 @@ class WebGPUPass:
         self._figure_rays: Optional[webgpurayfigures.FigureRays] = None
         #: Whether the material of each ``Mapping`` block seen lets light through, kept for the frames after.
         self._through: dict[bytes, bool] = {}
-        #: The static store's generation and size the last answer for it was made at, and the answer.
-        self._through_stored: tuple[tuple[int, int], bool] = ((-1, -1), False)
         self._rays: Optional[webgpurayshadows.RayShadows] = None
         self._ray_mask = 0
         #: Whether the context has the ``weather`` option on, which compiles the wet surface into the lit pipelines.
@@ -2384,10 +2382,8 @@ class WebGPUPass:
 
         What the static store holds is looked at when its shapes change, the other draws each frame.
         """
-        stored_key = (self._store.generation, len(main.stored))
-        if self._through_stored[0] != stored_key:
-            self._through_stored = (stored_key, any(self._lets_light_through(entry.static.mapping) for entry in main.stored))
-        return self._through_stored[1] or any(self._lets_light_through(draw.mapping) for draw in main.draws_of_shapes)
+        stored = self.stored_token(main, 'through', lambda entry: self._lets_light_through(entry.static.mapping))
+        return bool(stored) or any(self._lets_light_through(draw.mapping) for draw in main.draws_of_shapes)
 
     def _lets_light_through(self, mapping: Optional[bytes]) -> bool:
         """Whether the material of the ``Mapping`` block ``mapping`` has diffuse transmission, kept for the next time it is asked."""
