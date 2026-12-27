@@ -303,7 +303,7 @@ without them (``--trees DIR`` names the folder, ``--allow-missing-inputs`` bakes
 
 A correct bake is 208 files and 615,539,904 bytes, and ``tileset.json`` is 7,517 bytes with SHA-256 ``ed9769594ca3e462f87152b19ba99da6a02c77f5806fca4df52931b0e55afebf``. ``--check`` names each
 file whose bytes differ, are missing or are extra. The manifests are text files with a line ``sha256  size  path`` for each file. The Pillow, NumPy and engine versions go into the bytes of
-a PNG, a JPEG and a glTF writer's output, so a difference that ``--check`` names is the first thing to read with ``pip list``. Before engine commit ``7db2041f``, Windows wrote ``tileset.json`` and
+a PNG, a JPEG and a glTF writer's output, so a difference that ``--check`` names is the first thing to read with ``pip list``. Before engine commit ``b7a71745``, Windows wrote ``tileset.json`` and
 ``cameras.json`` with CRLF line ends (7,994 and 1,533 bytes where the files are 7,517 and 1,376); ``atomicfiles.write_text`` now writes the text's own line ends on every platform.
 
 Then ``python scripts/frame_bench.py town --town town``.

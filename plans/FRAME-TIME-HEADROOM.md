@@ -897,7 +897,7 @@ same state, one after the other.
 
 ### Numbers
 
-Median frame time in ms, GL (`OnDraw`) and Vulkan (frame interval), `vk-spike` 9ed7ec12 against `vk-spike-perf`:
+Median frame time in ms, GL (`OnDraw`) and Vulkan (frame interval), `vk-spike` 99e272c4 against `vk-spike-perf`:
 
 | camera | GL before | GL after | Vulkan before | Vulkan after |
 | --- | --- | --- | --- | --- |
@@ -941,7 +941,7 @@ stepped), `tests/unit/test_particles.py` (the throttle, the radius on screen, th
 
 The target for the hero town is 60 fps on both APIs at the lane, the ring street and the hearth at 4K with the `slice-view` settings,
 with room left for animated characters, simulation and combat. This pass takes the particle emitters, the Vulkan main-thread frame and
-the frames that stutter while a camera walks through streaming tiles. It builds on the section above (`vk-spike-perf` 7466c8db).
+the frames that stutter while a camera walks through streaming tiles. It builds on the section above (`vk-spike-perf` 42a60fb6).
 
 ### What changed
 
@@ -967,7 +967,7 @@ the frames that stutter while a camera walks through streaming tiles. It builds 
 ### Numbers
 
 Median frame time in ms, a pair of runs back to back on the 8060S offscreen (EGL for GL, `OPENGLCONTEXT_BACKEND=offscreen` for
-Vulkan), 4K, `slice-view` settings. `vk-spike` 9ed7ec12 against `vk-spike-perf` 7459f8f4. Other agents were running on the machine
+Vulkan), 4K, `slice-view` settings. `vk-spike` 99e272c4 against `vk-spike-perf` eb9c2841. Other agents were running on the machine
 (load 1.8 to 6, `gpu_busy_percent` 48 to 81 at the start of the runs after the first), so the figures carry that noise; the pairs
 were taken one after the other for each camera.
 
@@ -1016,7 +1016,7 @@ stall for 100 to 976 ms each.
 - `tests/unit/test_webgpu_ambient_occlusion_frame.py` draws its frames settled (`settled_image`): the first frame of a context holds
   the shapes made so far, so a single drawn frame was a picture of how far the pass had got.
 
-The unit suite on 7459f8f4 plus that change: 29,757 passed in the parallel pass, 25 in the serial pass (8 skipped under llvmpipe, which the
+The unit suite on eb9c2841 plus that change: 29,757 passed in the parallel pass, 25 in the serial pass (8 skipped under llvmpipe, which the
 timing tests do not accept). The five failures and two errors of the parallel pass were the host's Wayland compositor going away during the run
 (the socket refuses connections; two workers died with it) and the worktree's script subprocess importing the main checkout's engine
 for `water_demo`; the tests that need a desktop GL context pass under Xvfb with llvmpipe, and `water_demo` with `PYTHONPATH` set to the worktree.
@@ -1032,7 +1032,7 @@ for `water_demo`; the tests that need a desktop GL context pass under Xvfb with 
 
 ## A population of animated people in the lamp-lit street, on GL and Vulkan (2026-12-18)
 
-Branch `vk-spike-perf-crowd` from `vk-spike-perf` 5bb7b047. The measure is `tests/helpers/_crowd_street_harness.py`: 120 m of street, 60
+Branch `vk-spike-perf-crowd` from `vk-spike-perf` a9475066. The measure is `tests/helpers/_crowd_street_harness.py`: 120 m of street, 60
 point lamps (two cast shadows), a moon with three cascades, the hero town's slice settings with the quality ladder off, 3840 x 2160 drawn from
 half that, offscreen on a Radeon 8060S (GL through EGL, Vulkan offscreen), figures from the roster's twelve builds (10,000 triangles, 53
 joints, 5 skinned meshes each), 60 percent walking, the pose rate of `AnimationLOD`. Each build also has a 1,000-triangle level past 12 m.
@@ -1105,7 +1105,7 @@ pixels, which is what two runs of one build differ by (the edges of walking figu
 
 ## 2026-12-18: the stored figures as columns, and boxes in the native core
 
-Branch `vk-spike-perf2-native`, from `vk-spike-perf2` at 15545c9d.  Every figure's pose count and GPU-computed flag are rows of two
+Branch `vk-spike-perf2-native`, from `vk-spike-perf2` at 44f6b761.  Every figure's pose count and GPU-computed flag are rows of two
 arrays (`scenegraph/skinstate.py`, `SKIN_STATE`), the store lists its stored figures with their slots (`StaticStore.figures()`), and the
 questions the pass asked of each mesh in turn are one index into those arrays.
 
@@ -1196,7 +1196,7 @@ profiled frame).  Nothing was cut.
 
 ### Numbers
 
-Offscreen at 3840x2160 on the Radeon 8060S, under `flock /tmp/gpu.lock`, the base (`vk-spike` 15545c9d) and the branch alternating, two
+Offscreen at 3840x2160 on the Radeon 8060S, under `flock /tmp/gpu.lock`, the base (`vk-spike` 44f6b761) and the branch alternating, two
 runs each, median of the two.  The machine was shared: load 10 to 17, `gpu_busy_percent` 0 to 87 before a run, so the town figures are
 about 40 to 60 percent above those of an idle machine and are comparable with each other.
 
@@ -1231,7 +1231,7 @@ not exercise: the town has no stored figures.
 ## GL lights and shadows: rows, not rebuilds (2026-12-18)
 
 The GL frame of the hero town at 3840 x 2160 from half that, on the quiet RTX machine under EGL (`gpu_busy_percent` 0 to 37 at the start of each
-run, load average 1.1 to 3.7). Medians of the stage timers over a settled run, ms, two runs each, `vk-spike` 15545c9d against this branch.
+run, load average 1.1 to 3.7). Medians of the stage timers over a settled run, ms, two runs each, `vk-spike` 44f6b761 against this branch.
 
 ### What changed
 
@@ -1304,7 +1304,7 @@ the capture is not repeatable; the tests that pin the light rows, the listing, t
 
 ## GL shadow volumes and per-view draws, 2026-12-18
 
-Branch `vk-spike-perf-gl-shadow`, from `vk-spike-perf-gl` bdeec49b. Two changes to the shadow pass and the measurements that say what each moved.
+Branch `vk-spike-perf-gl-shadow`, from `vk-spike-perf-gl` 6e2a44a3. Two changes to the shadow pass and the measurements that say what each moved.
 
 ### Spot lights and cascades key their maps on the casters in their volume
 
@@ -1402,7 +1402,7 @@ quarter of it (`VOLUME_SHRINK`), so the walk, which no longer asks a kept entry,
 `tests/unit/test_frame_cost_particles.py` holds that a walk of burning emitters is the walk it made and asks no entry again.
 
 Measured with `stage.py` (the GL stage timings of the slice at 3840x2160 offscreen on EGL, under `flock /tmp/gpu.lock`), `vk-spike`
-d4b7cf9e against the branch, alternating, two runs each, the mean of the two, in milliseconds.  Load was 2 to 5 and `gpu_busy_percent` 3
+458e826f against the branch, alternating, two runs each, the mean of the two, in milliseconds.  Load was 2 to 5 and `gpu_busy_percent` 3
 to 54 before each run:
 
 | Camera | gatherPaths, base | gatherPaths, branch | OnDraw, base | OnDraw, branch |
@@ -1417,7 +1417,7 @@ Hearth's two branch runs read 12.8 and 17.4 ms of OnDraw; the others agree withi
 
 ## 2026-12-18: shared shapes in the store, and lamp facts kept
 
-Branch `vk-spike-perf3`, from `vk-spike` b2e77ac4.  The Vulkan town cameras were CPU bound at 21 to 25 ms (`OnDraw` median 20 to 25 ms).
+Branch `vk-spike-perf3`, from `vk-spike` 9276d8d9.  The Vulkan town cameras were CPU bound at 21 to 25 ms (`OnDraw` median 20 to 25 ms).
 
 ### What the frame was doing
 
@@ -1501,7 +1501,7 @@ drawn one draw at a time to within one level, a mirrored placement, a zone's edg
 ### Numbers
 
 Real GPU (Radeon 8060S), 3840x2160 offscreen EGL with the town's `SLICE_SETTINGS`, `stage6.py` under `flock /tmp/gpu.lock`.  Base is `vk-spike`
-b2e77ac4 with the pools off (their default); branch is this tree with `OPENGLCONTEXT_MESH_POOL=1 OPENGLCONTEXT_MATERIAL_POOL=1`.  Alternating,
+9276d8d9 with the pools off (their default); branch is this tree with `OPENGLCONTEXT_MESH_POOL=1 OPENGLCONTEXT_MATERIAL_POOL=1`.  Alternating,
 two runs each, mean of the two, milliseconds; load 1.8 to 5.6; `gpu_busy_percent` read 3 to 52 before each run, the higher ones being the previous
 run's own tail.
 
@@ -1546,7 +1546,7 @@ Within an instanced group `configure_appearance` is 64 microseconds and `_instan
 
 ## 2026-12-18: pass 4, frames where shapes arrive and a walk that does not ask its LOD nodes
 
-Branch `vk-spike-perf4` from `vk-spike` e05bddf9.  Timed on the Radeon 8060S offscreen under `flock /tmp/gpu.lock`, two alternating rounds of base
+Branch `vk-spike-perf4` from `vk-spike` 9bcb2bcb.  Timed on the Radeon 8060S offscreen under `flock /tmp/gpu.lock`, two alternating rounds of base
 (`vk-spike`) and branch, 3840x2160 with the town's `SLICE_SETTINGS`.  Other users shared the machine: `gpu_busy_percent` was 3 to 85 and the load
 average 2 to 15 across the runs, so differences under about 1 ms are inside the spread.
 
@@ -1614,9 +1614,9 @@ was 9 on the branch's runs.
 
 ## 2026-12-19: shadow depth runs, held plans, and the shadow stage at large caster counts
 
-Branch `vk-spike-perf-gl2`, from vk-spike 630e7ad8.  The slice is the hero town at 3840 by 2160 with the town's `SLICE_SETTINGS` on a
+Branch `vk-spike-perf-gl2`, from vk-spike c8f7c964.  The slice is the hero town at 3840 by 2160 with the town's `SLICE_SETTINGS` on a
 Radeon 8060S, offscreen through EGL, under `flock /tmp/gpu.lock`.  Before and after are paired, alternating runs of the same worktree
-state: base is 630e7ad8 with the pools off, branch is this branch with `meshPool` and `materialPool` on.  `gpu_busy_percent` read before
+state: base is c8f7c964 with the pools off, branch is this branch with `meshPool` and `materialPool` on.  `gpu_busy_percent` read before
 each run was 3 to 53 (the higher values are the tail of the previous run draining) and the load average was 1.2 to 4.4, except the
 first pair of hearth runs (load 11) which was repeated.
 
@@ -1699,9 +1699,9 @@ single cause in the engine.
 
 ## 2026-12-19: pass three, the opaque pass's order and runs, group motion and additive swarms
 
-Branch `vk-spike-perf-gl2`, from vk-spike 575c9f14.  The slice is the hero town at 3840 by 2160 with the town's `SLICE_SETTINGS` on a Radeon 8060S,
+Branch `vk-spike-perf-gl2`, from vk-spike c75c0f97.  The slice is the hero town at 3840 by 2160 with the town's `SLICE_SETTINGS` on a Radeon 8060S,
 offscreen through EGL, under `flock /tmp/gpu.lock`.  Before and after are paired, alternating runs, both with `meshPool` and `materialPool` on:
-base is 575c9f14, branch is this branch.  `gpu_busy_percent` read before each run was 3 to 58 (other users of the card; the GPU frame is unchanged by
+base is c75c0f97, branch is this branch.  `gpu_busy_percent` read before each run was 3 to 58 (other users of the card; the GPU frame is unchanged by
 the work below and reads the same in both) and the load average was 2.4 to 6.2.
 
 ### What changed
@@ -1772,7 +1772,7 @@ would need the instances culled on the GPU.  The change was reverted.
 
 ## 2026-12-19: pass 5, the native particle step, the ladder's target and the fog and occlusion passes
 
-Branch `vk-spike-perf5` from `vk-spike` c5e3f054.  The target machine is an RTX 3060 Ti; the 8060S used here is an integrated GPU, so its GPU
+Branch `vk-spike-perf5` from `vk-spike` 96c259d6.  The target machine is an RTX 3060 Ti; the 8060S used here is an integrated GPU, so its GPU
 milliseconds overstate that machine's and its CPU milliseconds transfer.
 
 ### Measuring: the ladder is pinned
@@ -1783,26 +1783,26 @@ rung is `full` in every row and a saving shows as milliseconds.  CPU and GPU mil
 
 ### What changed
 
-- Particles (`0be57dee`).  `ParticlePool.step` runs in the Rust core (`particles.rs`: `pool_drift`, `pool_move`, `pool_age`), with the physics
+- Particles (`a3f917d0`).  `ParticlePool.step` runs in the Rust core (`particles.rs`: `pool_drift`, `pool_move`, `pool_age`), with the physics
   models' `accelerate` and `confine` called between the kernels, and the extent corners carried out of the aging loop and kept until the pool changes.  The NumPy step stays
   as the fallback (`OPENGLCONTEXT_NATIVE=off`), and `tests/unit/test_render_core_particles.py` holds the two to the same bits over drag, gravity, the models, deaths and extents.  The
   profiled cost of the swarms' `draws` fell about 11 % (0.296 to 0.263 s a 60 frames): the rest of a draw is emission, the pose, `screen_radius`, the ring upload and the block
   building, which the kernel does not touch.  The step rate of far swarms is already throttled on Vulkan (`FAR_PIXELS` 150, `FAR_INTERVAL` 3 through `nearestSphere`):
   three of the lane's eight swarms step every third frame, and the other five have a member near enough to step every frame.
-- The ladder's target (`725386a1`).  `ContextDefinition.qualityTarget` and `OPENGLCONTEXT_QUALITY_TARGET_MS` (default 15, 1 to 1000), below the pass's own
+- The ladder's target (`13d6f6a6`).  `ContextDefinition.qualityTarget` and `OPENGLCONTEXT_QUALITY_TARGET_MS` (default 15, 1 to 1000), below the pass's own
   `target_milliseconds` and above the driver's.  `docs/vulkan.rst` says how to pin a rung for a measurement.
-- Fog (`1c83d17f`, `5c973de7`).  The halo of a lamp is sampled only inside the lamp's reach, and drawn at one pixel of each 2 x 2 block with the apply pass filling the
+- Fog (`41cb32db`, `330a83e2`).  The halo of a lamp is sampled only inside the lamp's reach, and drawn at one pixel of each 2 x 2 block with the apply pass filling the
   rest.  The lane's fog apply fell from 1.2 to 0.4 ms in GPU time (halo pass 0.13 and apply 0.26), the hearth's from 1.4 to 0.5.  The settled captures differ by a mean of 0.14 to 0.23
   levels, inside the 0.21 to 0.24 two captures of one build differ by.
-- Ray occlusion (`6c76ce68`).  `rayTracedOcclusionShare` (`OPENGLCONTEXT_RAY_OCCLUSION_SHARE`, default 1, 2 on the ladder's `shared` rung) traces every second pixel and the
+- Ray occlusion (`688fce70`).  `rayTracedOcclusionShare` (`OPENGLCONTEXT_RAY_OCCLUSION_SHARE`, default 1, 2 on the ladder's `shared` rung) traces every second pixel and the
   history filter reads 5 x 5 where pixels were left out; the share-1 picture is unchanged.  The lane saves 0.2 to 0.4 ms and the hearth 0.2 on that rung.
 - The compiled shader modules were stale after the fog change, so every shader compiled at runtime on the render thread (3 to 4 s stalls); they are rebuilt (`6025ca6b`).
-- The alpha count of a picture (`f34dc4b1`) is made on the prepare worker beside its digest, since the strided read of a large picture out of cold memory was 28 % of a
-  1.4 s startup stall.  `particlesim.unit` takes its length from `math` (`db82a198`).
+- The alpha count of a picture (`cd23a469`) is made on the prepare worker beside its digest, since the strided read of a large picture out of cold memory was 28 % of a
+  1.4 s startup stall.  `particlesim.unit` takes its length from `math` (`e94afc76`).
 
 ### Paired numbers
 
-Base `vk-spike` c5e3f054, branch `vk-spike-perf5` f5b7c1df, alternating base then branch, full rung, offscreen on the RDNA 3.5 8060S at 3840 x 2160 internal, `flock /tmp/gpu.lock`.  Frame ms is the
+Base `vk-spike` 96c259d6, branch `vk-spike-perf5` ec66ff33, alternating base then branch, full rung, offscreen on the RDNA 3.5 8060S at 3840 x 2160 internal, `flock /tmp/gpu.lock`.  Frame ms is the
 median; CPU is the mean ms a frame the CPU spends; GPU is the median of the timestamp readings.
 
 | Camera | Base round 1 | Branch round 1 | Base round 2 | Branch round 2 (loaded) |
@@ -1871,7 +1871,7 @@ NumPy reductions in the particle prewarm.  The build budget (`_BuildBudget`) alr
   (`ClipPlanes.reaching`), and the WebGPU node draws the same.  Emitters in different scopes are swarms of their own and count toward the minimum
   separately.  The alpha swarms (four emitters) had the same fault; the additive pair of `test_webgpu_layers_parity` ("sprites beside a clipped group")
   found it.
-- `vk-spike` d2e6a8be is merged.  The native library is rebuilt from `native/render_core` in this worktree, and the particle, draw-run, order and
+- `vk-spike` 3897fb41 is merged.  The native library is rebuilt from `native/render_core` in this worktree, and the particle, draw-run, order and
   motion tests pass on the merge.  The full `tests/unit` bulk pass is 30404 passed, 629 skipped, 15 xfailed; the serial pass 27 passed, 8 skipped.
 - `test_a_point_or_line_set_costs_a_bounded_number_of_python_calls_a_frame` read 55.5 calls a shape (limit 55) in one bulk run before the merge and
   passed in the next; a fresh process counts 53.5 on this branch and on the base for each of 200 frames, and the cause of the one high reading is not
@@ -1881,7 +1881,7 @@ NumPy reductions in the particle prewarm.  The build budget (`_BuildBudget`) alr
 ## 2026-12-19: pass 6, work held while nothing moved, the particle drawer, material factors and the collector at load
 
 Measured as in pass 5: the ladder pinned (`OPENGLCONTEXT_QUALITY_TARGET_MS=100`, `LADDER_TARGET=100` on the base), real GPU offscreen under `flock /tmp/gpu.lock`, CPU and GPU ms
-apart, base `vk-spike` d2e6a8be against `vk-spike-perf6`, two alternating rounds.  The machine is shared: `gpu_busy_percent` read 3 to 80 and the load 1.9 to 8.3 before
+apart, base `vk-spike` 3897fb41 against `vk-spike-perf6`, two alternating rounds.  The machine is shared: `gpu_busy_percent` read 3 to 80 and the load 1.9 to 8.3 before
 the runs, except the second branch round, whose fields, wood and hearth runs and street read a load of 22 to 38 and are not used.
 
 ### What changed
@@ -1987,7 +1987,7 @@ differ in mesh, so a whole run of neighbouring groups is one `glMultiDrawElement
   the base on their own.  The motion test (`test_the_instances_of_a_run_have_the_motion_they_have_drawn_a_group_at_a_time`) reads wrong without it.
 - Materials of the run's groups are one array in order, built from the per-group packed arrays that are already memoised and kept while each is.
 
-Measured (offscreen EGL, 3840x2160, the slice's settings, `OPENGLCONTEXT_MESH_POOL=1` and `MATERIAL_POOL=1`, interleaved twice under the GPU lock; base is the commit before the change, `6c586279`;
+Measured (offscreen EGL, 3840x2160, the slice's settings, `OPENGLCONTEXT_MESH_POOL=1` and `MATERIAL_POOL=1`, interleaved twice under the GPU lock; base is the commit before the change, `13523c91`;
 two readings each, base then branch; `gpu_busy_percent` before each run and the one-minute load in the last two columns):
 
 | camera | OnDraw ms base | OnDraw ms branch | opaque CPU base | opaque CPU branch | draws | GPU FRAME base | GPU FRAME branch | busy % b / n | load b / n |
@@ -2026,7 +2026,7 @@ its scale, and the swarm's reach is its largest member's.  The hearth's four fla
 ## 2026-12-19: pass 7, particle scales, the swarm roster, announcers, shadow candidates and one apply draw
 
 Measured as in pass 6: the ladder pinned (`OPENGLCONTEXT_QUALITY_TARGET_MS=100`, `LADDER_TARGET=100`), real GPU offscreen under `flock /tmp/gpu.lock`, CPU and GPU ms apart,
-base `vk-spike` b64d28bd against `vk-spike-perf6`, two alternating rounds.  The machine is shared: `gpu_busy_percent` read 3 to 75 and the load 1.0 to 2.5 before the runs (the
+base `vk-spike` d62cbf75 against `vk-spike-perf6`, two alternating rounds.  The machine is shared: `gpu_busy_percent` read 3 to 75 and the load 1.0 to 2.5 before the runs (the
 `pre` lines of `vk2-G*.txt`); the base and the branch were read under the same spread, alternating.
 
 ### What changed
@@ -2102,7 +2102,7 @@ The research-pack conformance views and the ray-traced ones skip before renderin
 
 ## 2026-12-19: pass 8, what the quality merge costs
 
-Baseline is `3d34956b` (`vk-spike-perf6`), the other side is `3583f0b7` (the merge) and then the commits below.  Timings are 3840 by 2160 at half-scale rendering on the 8060S, offscreen, under
+Baseline is `0f87a53e` (`vk-spike-perf6`), the other side is `c4768523` (the merge) and then the commits below.  Timings are 3840 by 2160 at half-scale rendering on the 8060S, offscreen, under
 `flock /tmp/gpu.lock`, one run at a time, the ladder pinned (`OPENGLCONTEXT_QUALITY_TARGET_MS=100`, `slice=0` in the crowd harness).  Noise is 0.1 to 0.3 ms on the town and 0.15 ms on the crowd street.
 CPU and GPU are listed apart, A then B, two rounds where two are shown.
 
@@ -2214,15 +2214,15 @@ On the Vulkan ray path the Kitchen's CPU rose from 12.0 to 13.7 to 14.1 ms and t
 ### Test not green
 
 `test_vulkan_ray_gi_sponza.py::test_the_bounce_light_of_sponza_is_the_light_the_reference_trace_finds[arcade]` fails on a Vulkan device with hardware ray tracing: the arcade floor reads 1.67 of 255 against
-a reference of 2.59 and a lower bound of 1.70.  It fails the same way at `95c2bbec` (the head of `vk-spike-quality`), at the merge and with the cache stride at 1, so the fixes above do not cause it.
-Bisected on the quality branch, the arcade read 14.3 up to `40dd59b7` and 1.66 from `e467bf79`, which stops the sky's specular light reaching surfaces the bounce light does not see: the arcade is now
+a reference of 2.59 and a lower bound of 1.70.  It fails the same way at `0212a762` (the head of `vk-spike-quality`), at the merge and with the cache stride at 1, so the fixes above do not cause it.
+Bisected on the quality branch, the arcade read 14.3 up to `3a286ea4` and 1.66 from `86d66a67`, which stops the sky's specular light reaching surfaces the bounce light does not see: the arcade is now
 lit by bounce light alone, at a level where the test's slack is a third of the value.  The default draw (one ray for a quarter of the pixels) reads 1.68, four rays or more 1.92, 16 rays 1.90 and the reference's six hits
 2.19 to 2.45, so the default loses 13% to the ray count and a further 22% to light the cache does not carry.  The test skips without a hardware ray-tracing device, which is why a software run does not meet it.
 
 
 ## 2026-12-20: pass 9, the bench command and the work list
 
-Branch `vk-spike-perf9` from `vk-spike-testmerge` 7002e348 (`vk-spike` with the quality branch and its test machinery).  The goal is 60 fps (16.6 ms of CPU and of GPU a frame) in the hero town on
+Branch `vk-spike-perf9` from `vk-spike-testmerge` d13ca5cb (`vk-spike` with the quality branch and its test machinery).  The goal is 60 fps (16.6 ms of CPU and of GPU a frame) in the hero town on
 Vulkan and on GL, on this machine (Radeon 8060S, "flint"), the RTX 3060 Ti (Caramon) and the GTX 1650 Max-Q (Windows worker).
 
 ### The bench command
@@ -2328,7 +2328,7 @@ lit pass's 4.9 ms, and the three largest (one 198k-triangle `oak_dark` mesh, `pl
 The Windows worker's bake of 6b63a0a had 204 files and 602,216,269 bytes.  Three causes, found by baking on flint with each input taken away (one bake is 82 s):
 
 - The four grass cards of the meadow come from `$OPENGLCONTEXT_TOWNS_TREES`, or the forest demo's assets; with neither the bake has no grass and says nothing.  A flint bake with an empty trees folder is 204 files, 602,220,741 bytes, with the same seven tiles smaller (`deep-road` 17.7 MB against 25.1, `road`, `land`, `fields-*`) as on Windows.  A trees folder of just the four cards gives the 208-file town.  `towns-grass-cards.tar` carries them.  openglcontext-towns 4b26768 makes `slice` refuse to run without them.
-- `atomicfiles.write_text` wrote text mode, so Windows had CRLF in `tileset.json` (477 lines: 7,517 + 477 = 7,994) and `cameras.json` (157 lines: 1,376 + 157 = 1,533).  Engine 7db2041f writes the bytes.
+- `atomicfiles.write_text` wrote text mode, so Windows had CRLF in `tileset.json` (477 lines: 7,517 + 477 = 7,994) and `cameras.json` (157 lines: 1,376 + 157 = 1,533).  Engine b7a71745 writes the bytes.
 - The plants folder and the component cache are not inputs of the slice (bakes without them are byte-identical).
 
 Not yet explained: `flame_sheet.png` and a few small files that differed on Windows beyond these.
@@ -2468,7 +2468,7 @@ Field set path (pyvrml97 `fieldset-perf`, d93855b): a flat tuple or list of numb
 
 ## 2026-12-20: pass 10, the lit shader's parts, per-light shadow reads, the prepass choice
 
-Branch `vk-spike-perf10` from `vk-spike-perf9` ebf4e200. The goal is the GL path under 16.6 ms on the GTX 1650 Max-Q, then the RTX 3060 Ti and the Radeon 8060S. Worker runs (messages 79 and after
+Branch `vk-spike-perf10` from `vk-spike-perf9` c61d4769. The goal is the GL path under 16.6 ms on the GTX 1650 Max-Q, then the RTX 3060 Ti and the Radeon 8060S. Worker runs (messages 79 and after
 on `frame-perf`) were not back when this was written; the numbers below are flint's, taken with the GPU quiet and used as relative checks.
 
 ### What landed
@@ -2508,7 +2508,7 @@ on `frame-perf`) were not back when this was written; the numbers below are flin
 
 ## 2026-12-20: pass 11, the vertex-lit class, light lists by draw, the plan of a run
 
-Branch `vk-spike-perf11` from `vk-spike-perf10` 4b1ccf3c (which holds `vk-spike-herolod`). Numbers are flint's (Radeon 8060S, GL, 1920x1080, GPU quiet, `flock /tmp/gpu.lock`); the 1650 and 3060 Ti rows are requested
+Branch `vk-spike-perf11` from `vk-spike-perf10` 642c6d98 (which holds `vk-spike-herolod`). Numbers are flint's (Radeon 8060S, GL, 1920x1080, GPU quiet, `flock /tmp/gpu.lock`); the 1650 and 3060 Ti rows are requested
 on `frame-perf` and not back when this was written.
 
 ### What landed
@@ -2559,7 +2559,7 @@ on `frame-perf` and not back when this was written.
 
 ### Follow-up: the 1650 lane, shadow reads, the stamps
 
-Pass 10 rows from the 1650 (GL 1080p pinned, b7f6874f): fields GPU 23.7 ms, lane 37.6. `eager-shadows` 20.8 on fields and 36.9 on the lane; `no-shadow-reads` 16.0 and 33.8; `shadow-1tap` 21.2 and 36.7;
+Pass 10 rows from the 1650 (GL 1080p pinned, 4a01a0e2): fields GPU 23.7 ms, lane 37.6. `eager-shadows` 20.8 on fields and 36.9 on the lane; `no-shadow-reads` 16.0 and 33.8; `shadow-1tap` 21.2 and 36.7;
 `end-normal` 11.6 and 32.1. The flint rows for the same edits: fields baseline 2.6, `eager-shadows` 2.6, `lazy-shadows` 2.7, `shadow-1tap` 2.5, `no-shadow-reads` 2.4; lane 4.5, 4.4, 4.4, 4.4, 4.3.
 
 - Shadow read order: `ContextDefinition.shadowReads` (`OPENGLCONTEXT_SHADOW_READS`: `auto`, `lazy`, `eager`). `auto` is `eager` on an NVIDIA driver (`GL_VENDOR`) and `lazy` elsewhere, from the 1650 fields row (-2.9 ms) and
@@ -2584,12 +2584,12 @@ Pass 10 rows from the 1650 (GL 1080p pinned, b7f6874f): fields GPU 23.7 ms, lane
 
 ## 2026-12-20: pass 12, the shapes pass 8 to 11 slowed, and static meshes on Vulkan
 
-Branch `vk-spike-perf12` from `vk-spike-perf11` 9a85929f with `audit-driver` merged. The audit that started it drew the scenes of `scripts/scene_sweep.py` with BASE `632eb1d4` and HEAD `4b1ccf3c`
+Branch `vk-spike-perf12` from `vk-spike-perf11` e83d97f2 with `audit-driver` merged. The audit that started it drew the scenes of `scripts/scene_sweep.py` with BASE `632eb1d4` and HEAD `642c6d98`
 (flint, Radeon 8060S, GL, 1920x1080, ladder pinned, alternating repeats) and found six shapes slower than BASE. Medians of 5 repeats, frame ms, `--settle 3 --seconds 3`.
 
 ### Numbers (flint, GL)
 
-| Scene | BASE | HEAD 4b1ccf3c | pass 12 |
+| Scene | BASE | HEAD 642c6d98 | pass 12 |
 |---|---|---|---|
 | `tiny/cube` | 0.597 | 0.623 | 0.602 |
 | `shadows/spot4` | 1.422 | 2.179 | 1.204 |
@@ -2655,7 +2655,7 @@ BASE has no Vulkan renderer, so the Vulkan rows have no BASE.
 
 ## 2026-12-20: pass 13, Intel RPL-P under Mesa
 
-Branch `vk-spike-perf13` from `vk-spike-perf12` 2752ee80. The Intel RPL-P (Mesa 25.2.8, 1080p, pinned ladder, TAAU render scale 0.5, bake-a, engine 8d1bae52) measured GL lane 107.9 ms frame, 34.3 CPU, 81.9 GPU; fields 96.1, 20.6, 80.5;
+Branch `vk-spike-perf13` from `vk-spike-perf12` 40cfb9c7. The Intel RPL-P (Mesa 25.2.8, 1080p, pinned ladder, TAAU render scale 0.5, bake-a, engine 076981c2) measured GL lane 107.9 ms frame, 34.3 CPU, 81.9 GPU; fields 96.1, 20.6, 80.5;
 Vulkan (ANV) lane 42.3 and fields 23.2.
 
 - Frame time on GL. The GL worker ends every frame in `glFinish`, so its `frame` is `OnDraw` plus the wait for the GPU (107.9 against 20.6 + 81.9 on the lane). `FRAME_BENCH_GL_PIPELINE=N` (ablations `pipeline-2`,
@@ -2672,7 +2672,7 @@ Vulkan (ANV) lane 42.3 and fields 23.2.
   `end-` edits for the cost of each stage of the lit shader.
 - The per-fragment cost of 25 to 40 ns on the opaque lit draws, and the draws of the vegetation, are measured with the lazy form of the walk; the eager rows replace them.
 
-### The size of the lit program (Intel INTEL_DEBUG=fs, lane, f8fc0211)
+### The size of the lit program (Intel INTEL_DEBUG=fs, lane, d81c1d36)
 
 - The driver compiles the lit programs of the lane as SIMD8 only: SIMD16 and SIMD32 fail to allocate registers ("Reduce number of live scalar values"). Four programs are 52 000 to 56 000 instructions with
   27 or 28 loops and 1 300 to 1 550 spills and about 5 000 fills; the next programs that compile at SIMD16 and SIMD32 have 900 to 1 600 instructions and none. `shadow-unrolled` is 87 000
@@ -2691,7 +2691,7 @@ Vulkan (ANV) lane 42.3 and fields 23.2.
 - `finished()` works out the fog share once (`fogShare()`, from `x3dFogShare`) and lays it over the colour at the early or the late point; plain 1 893 to 1 809 values, every part 12 602 to 12 437. Frames are equal on software GL for exponential and linear fog, with and without bloom.
 - Candidates left, by measured values of the plain program: the tone curve and the inverse for a bloom frame (`hdrOutput` as a constant removes about 215), the lightmap and light grid (about 180), the shadow part for draws that receive no shadows (about 320), `uvFor` sites (about 190).
 
-### Intel run of the size cuts (pass 13d, f8fc0211 plus d8a8156c and the ablations) and what the driver's listing holds
+### Intel run of the size cuts (pass 13d, d81c1d36 plus ace0f74d and the ablations) and what the driver's listing holds
 
 - The lane's lit programs after the cuts: four of 34 000 to 39 000 instructions (25 loops, 780 to 1 180 spills, 2 400 to 2 950 fills; before: 52 000 to 56 000, 28 loops, 1 300 to 1 550 spills,
   5 089 fills at most) and two of about 3 900 (6 loops, 83 and 88 spills). All six compile at SIMD8 only; SIMD16 and SIMD32 fail with "Failure to register allocate". GL gpu ms, baseline: fields 27.7 to 23.0, lane 49.1 to 43.1.
@@ -2718,23 +2718,23 @@ Vulkan (ANV) lane 42.3 and fields 23.2.
   for its uniforms and never draws: with `depthPrepassAuto` and the variant selection every draw has its own variant, so the base program is start-up compile time only.
 - GPU ms on the Intel, 13d / 13e / 13i: fields 23.0 / 19.9 / 19.0; lane 43.1 / 37.9 / 58.0 in one run, and 76.0 and 65.2 (13e), 45.5 and 63.2 (13i) in alternating repeats. The host rewrites `gt_min_freq`, so the mean
   clock of a run is 650 to 1 140 MHz and lane ms of runs a few minutes apart do not rank two builds. Builds are ranked by instructions, spills and SIMD widths, and timed in alternating rounds with the clock sampled.
-- `depthPrepassAuto` on by default (de8e9060, its own commit). Intel lane: +18 ms (13d) and +29 ms (13e, 13i); fields -1.2 ms. RTX 3060 Ti: neutral automatic, forced +2 ms on fields and +7 ms on the lane. The change
+- `depthPrepassAuto` on by default (7cd5c425, its own commit). Intel lane: +18 ms (13d) and +29 ms (13e, 13i); fields -1.2 ms. RTX 3060 Ti: neutral automatic, forced +2 ms on fields and +7 ms on the lane. The change
   alters coplanar pixels. The default stays the coordinator's decision; the commit reverts alone.
 - Parts that left the program: soft-shadow code (`SHADOW_SOFT_CODE`, on while `shadowsSoft` is on; about 85 values and 4 loops), the lightmap (`lightmap` part, about 142 values), every tone curve but the display's
-  (`TONE_CURVE`; 1 658 values to about 1 400 in the plain clustered program). The shadow slots were resolved before the material was worked out for a stretch of the pass (0a73dc09, reverted in 6d9e4775): the SPIR-V proxy is equal for both positions, and the Intel lane's gpu
+  (`TONE_CURVE`; 1 658 values to about 1 400 in the plain clustered program). The shadow slots were resolved before the material was worked out for a stretch of the pass (a35f3501, reverted in 10a7bfd8): the SPIR-V proxy is equal for both positions, and the Intel lane's gpu
   ms medians favour the resolve just before the walk (13i 59.5 against 13e 38.9 and 13i with it moved 35.4; 13k 49.9 against 36.3; the resolve before the walk is lower in 6 of 7 pairs, lane ms bimodal, n small). Frames are equal to the earlier shaders' on software GL for each (hard and soft shadows, point, debug views, `all` features, every tone operator with and
   without bloom).
 - Live scalars, by the SPIR-V of the plain program with the shadow reads before the walk, the G-buffer and clustered lights (`scripts/shader_cost.py --source`, then glslang, `spirv-opt -O`, a liveness count that
   ignores uniform loads and treats vector extracts and constructs as aliases): peak 86 at the fetch of a cluster light record inside the light loop; the program holds 15 to 30 values through the material. The loop
   header carried 26 scalars: the light's members, because `walkLight` left `light` unwritten when it answered false and the value of the iteration before reached the next. `walkLight` now writes `noLight()` first
-  (e18c3f4f): carried values 20 to 9 (`shader_cost.py` column `carried`), peak 72. The plain program with lights in uniforms peaks at 58. At 72 the program is a texel-fetch light record (14 values), the walk (7) and
+  (2dff4af4): carried values 20 to 9 (`shader_cost.py` column `carried`), peak 72. The plain program with lights in uniforms peaks at 58. At 72 the program is a texel-fetch light record (14 values), the walk (7) and
   the loop's counter and sums (7) over the 25 to 30 of the surface.
-- Open: SIMD16 on the Intel is not reached by any lane variant before e18c3f4f; a run of the lights-in-uniforms form (58) and the clustered form (72) is requested. The base program compiles three times at start-up and is
+- Open: SIMD16 on the Intel is not reached by any lane variant before 2dff4af4; a run of the lights-in-uniforms form (58) and the clustered form (72) is requested. The base program compiles three times at start-up and is
   never drawn; a lazy compile removes about 100 000 driver instructions of start-up work. The fog part (-425 instructions and -18 spills on the Intel) needs the frame to say whether any draw has fog.
 - The programs of every part (31 000 to 38 000 instructions on the Intel, 760 to 1 000 spills) are the base program, the one the frame's uniforms are set on and the pass binds at the end of each frame. In an
   automatic pass no draw is made with it on the lane (software GL: bound about 4 500 times, no draw). It was compiled up to three times in the first frame: the listing of lights compiled it to check it, then the shadow
-  read order and the tone curve released and compiled it again (bf69dd36: the settings are applied first, the listing last). Open: the base program as a lean state holder with the every-part program compiled only for
+  read order and the tone curve released and compiled it again (adbc29d5: the settings are applied first, the listing last). Open: the base program as a lean state holder with the every-part program compiled only for
   a refused variant, a multi-view draw or a draw needing every part. The multi-view programs and the capabilities `_apply_variant` copies (ext_channels, planar reflection, zone probes, layer samplers, volume scatter, probe grid)
   are read from the base, so that change reaches `select_program_set`, `variant_key` (which caps the parts by `base.features`) and `_refused`.
-- Sizes on the Intel after e18c3f4f: plain 2 089 instructions, 0 spills, SIMD8 only; with lights in uniforms and the shadow reads before the walk 4 055 and 46 spills; lazy reads and no G-buffer 1 955 and 16 spills.
+- Sizes on the Intel after 2dff4af4: plain 2 089 instructions, 0 spills, SIMD8 only; with lights in uniforms and the shadow reads before the walk 4 055 and 46 spills; lazy reads and no G-buffer 1 955 and 16 spills.
   No variant compiles at SIMD16, also with the walk's shadow reads removed (1 727, 1 loop).

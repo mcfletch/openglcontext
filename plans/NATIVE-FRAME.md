@@ -1,6 +1,6 @@
 # A native frame loop for the Vulkan pass
 
-**Status:** in progress on branch `native-frame`, from `develop` at 72b56c23 (2026-12-25).
+**Status:** in progress on branch `native-frame`, from `develop` at 888fa1de (2026-12-25).
 
 ## Goal
 
@@ -9,7 +9,7 @@ the showcase hero path at 3840x2160 from 1920x1080 under 16.7 ms on a Radeon 806
 
 ## Where the time is
 
-Measured 2026-12-24 at d88476e0: `oglc-showcase` hero path, ray-traced shadows, reflections and occlusion on, bounce light off, ladder held at
+Measured 2026-12-24 at 46330fec: `oglc-showcase` hero path, ray-traced shadows, reflections and occlusion on, bounce light off, ladder held at
 full quality.
 
 | | ms a frame |
@@ -75,7 +75,7 @@ pass holds for the mesh's shapes, and goes into copies of the arrays, since mesh
 - Open: the GL pass pools by `static` alone. Its pooled arrays need a route back to buffers of their own before it can use `is_static`.
 - Open: geometry that is not a `PBRMesh` (a `Box`, an `IndexedFaceSet`) is not pooled. That is part of step 8.
 
-Measured 2026-12-25 on the Radeon 8060S, 72b56c23 against fb73a17a (steps 1 and 7 together), two runs of each in turn:
+Measured 2026-12-25 on the Radeon 8060S, 888fa1de against dc69371f (steps 1 and 7 together), two runs of each in turn:
 
 | Scene | Before | After |
 |---|---|---|
@@ -126,7 +126,7 @@ Barrier calls of one frame of a small scene on llvmpipe, 2026-12-25; the picture
 
 Hero path on the Radeon 8060S, 4K from 1080p, ladder held, 2026-12-25. Each figure is a run; versions are measured in turn, in two sittings:
 
-| | Before (b06393da) | Joined barriers (9c6b3f6c) | List |
+| | Before (07a866d5) | Joined barriers (c1e15dbc) | List |
 |---|---|---|---|
 | Barrier calls a frame | 156 | 82 | 82 |
 | Median interval, ms, first sitting | 23.8, 23.9 | 23.9, 24.2 | 24.5, 24.5 |
@@ -140,7 +140,7 @@ difference that these runs show. Step 2 takes the replay out of Python.
 
 The same on an RTX 3060 Ti (driver 580.196.07), two runs of each in turn:
 
-| | Before | Joined barriers | List (8a4f128c) |
+| | Before | Joined barriers | List (31ff3e6b) |
 |---|---|---|---|
 | Barrier calls a frame | 113, 114 | 62, 63 | 63, 62 |
 | Median interval, ms | 18.5, 18.5 | 18.7, 18.8 | 18.8, 18.5 |
@@ -150,9 +150,9 @@ The same on an RTX 3060 Ti (driver 580.196.07), two runs of each in turn:
 The GPU sets the interval there and the main thread is idle for half of it. On that card steps 10 to 14 shorten a frame and steps 2 to 5 do not,
 where on the Radeon 8060S it is the other way about.
 
-The ray-traced test picture on the 3060 Ti differed once between b06393da and 8a4f128c, by up to 52 of 255 at frame 4. Measured after:
+The ray-traced test picture on the 3060 Ti differed once between 07a866d5 and 31ff3e6b, by up to 52 of 255 at frame 4. Measured after:
 
-- With no loading budget, 40 frames of b06393da, 9c6b3f6c, 8a4f128c and d1b11304 are identical, and so is a repeat of the base.
+- With no loading budget, 40 frames of 07a866d5, c1e15dbc, 31ff3e6b and 257472a6 are identical, and so is a repeat of the base.
 - With the normal budgets, 9 runs of 10 frames (base, head, lean, three each) are identical. The difference did not recur.
 - The base with one shape loaded a frame differs from the base with no limit by 108 of 255 at frame 0 and 15 at frame 39.
 
@@ -163,7 +163,7 @@ the first frame. Fixed: the histories and the noise start again after the first 
 captures and recordings build ray structures with no time limit. `tests/unit/test_vulkan_ray_loading.py` holds both.
 
 Also measured on the Radeon 8060S (showcase hero, 640x360, 40 frames of a bounded run): a few runs in 30 draw some windows of the distant
-skyline otherwise, by up to 104 of 255 on 25 to 130 pixels from frame 2 on. b06393da does it, the frame list's base does it, and it happens
+skyline otherwise, by up to 104 of 255 on 25 to 130 pixels from frame 2 on. 07a866d5 does it, the frame list's base does it, and it happens
 with the ray options off. Its cause is not known. With the same budgets, the showcase, bridge and garden frames are identical between the
 native core and `OPENGLCONTEXT_NATIVE=off`.
 

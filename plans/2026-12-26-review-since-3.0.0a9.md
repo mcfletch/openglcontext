@@ -1,6 +1,6 @@
 # Review of the changes since 3.0.0a9, 2026-12-26
 
-Status: work started 2026-12-27; the resolution lines say what is done. Range: `v3.0.0a9` (`04ef26886`, 2026-11-04) to `develop` (`8209b23c`, 2026-12-26). Line numbers are at `8209b23c`.
+Status: work started 2026-12-27; the resolution lines say what is done. Range: `v3.0.0a9` (`04ef26886`, 2026-11-04) to `develop` (`4fa7ca91`, 2026-12-26). Line numbers are at `4fa7ca91`.
 
 The range holds 21 findings on defects and 21 on maintenance. Six defects come first: three Vulkan failure paths that can crash or strand a window (R-01 to R-03), OpenGL picks dropped with ambient occlusion on (R-04), rendering changed by opening the settings screen (R-05), and tilesets that share a mutable scene (R-06). Three structural problems cost the most to work with:
 
@@ -14,14 +14,14 @@ Each finding carries a `- Resolution:` line. `python scripts/review_status.py pl
 | status | findings |
 |---|---|
 | open | 39 |
-| in-progress | 2 |
-| fixed | 1 |
+| in-progress | 1 |
+| fixed | 2 |
 | deferred | 0 |
 | not-reproduced | 0 |
 | declined | 0 |
 | total | 42 |
 
-Not yet fixed or settled: R-01, R-02, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-10, R-11, R-12, R-13, R-14, R-15, R-16, R-17, R-19, R-20, R-21, R-22, R-23, R-24, R-25, R-26, R-27, R-28, R-29, R-30, R-31, R-32, R-33, R-34, R-35, R-36, R-37, R-38, R-39, R-40, R-41, R-42.
+Not yet fixed or settled: R-01, R-02, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-10, R-11, R-12, R-13, R-14, R-15, R-16, R-17, R-19, R-20, R-21, R-22, R-23, R-24, R-25, R-26, R-27, R-28, R-29, R-30, R-31, R-32, R-34, R-35, R-36, R-37, R-38, R-39, R-40, R-41, R-42.
 <!-- status-board:end -->
 
 ## The diff in numbers
@@ -160,7 +160,7 @@ R-17. Disk cache. Making a key raises in a frozen application.
 - Fix: fall back to the loader's source or the distribution version, and skip the key when the cache is disabled. About 20 lines.
 
 R-18. Ray tracing pass. A mesh written in place stays frozen.
-- Resolution: fixed 7b921cdf by removing the pass, 2026-12-27
+- Resolution: fixed 98d17196 by removing the pass, 2026-12-27
 - Evidence: verified by reading; an area reader reproduced it on the CPU. `mesh_of` (`passes/vulkanraytracepass.py:81`) compares cached positions with the mesh's own buffer, which `PBRMesh.set_vertices` writes in place. The arrays are the same memory, so they always match.
 - Scope: contexts with `rayTracing=True` only. In the engine that is `oglc-raytrace`.
 - Fix: key on `deform_version` and copy the arrays, or remove the pass (R-38).
@@ -248,7 +248,7 @@ R-26. The native core is a second implementation nothing checks.
 - Resolution: in-progress; the CI job and the skip reasons are done 2026-12-27, the module-level loads and the `hasattr` probes are open
 - Overlaps: V-94, A-6.
 - Evidence: verified. `native/render_core` is 2,443 lines of Rust. No workflow builds it and the wheel does not carry it. The build in the workspace virtualenv, dated 2026-12-10, declares no interface, so the engine refuses it and uses NumPy. `test_render_core.py` then skips with the reason "OPENGLCONTEXT_NATIVE is off", which is wrong. The other native tests skip, or call the refused build directly. Nothing in this container compares interface 2 with Python.
-- Correction, 2026-12-27. The refusal came from a stale build in this workspace's virtualenv, not from the core. A build of the current source loads, and since `90294d80` the tests take the build the engine takes. The refusal began on 2026-12-20 with the interface check (`b99f8a0a`), so a run from the virtualenv between then and 2026-12-26 23:56 used NumPy unless a rebuilt library was on its path. The figures of [RUST-SCENE-CORE.md](RUST-SCENE-CORE.md) and [NATIVE-FRAME.md](NATIVE-FRAME.md) report native recorder calls, so they had the core. The glisteel and twig-bb runs of 2026-12-26 put a rebuilt core on their path in most of the recorded commands.
+- Correction, 2026-12-27. The refusal came from a stale build in this workspace's virtualenv, not from the core. A build of the current source loads, and since `3b1ce85c` the tests take the build the engine takes. The refusal began on 2026-12-20 with the interface check (`257ce233`), so a run from the virtualenv between then and 2026-12-26 23:56 used NumPy unless a rebuilt library was on its path. The figures of [RUST-SCENE-CORE.md](RUST-SCENE-CORE.md) and [NATIVE-FRAME.md](NATIVE-FRAME.md) report native recorder calls, so they had the core. The glisteel and twig-bb runs of 2026-12-26 put a rebuilt core on their path in most of the recorded commands.
 - Measured 2026-12-27 on the Radeon 8060S at 1920x1080, Vulkan, core on against off, two runs each: glisteel (Ashdown, autopilot) 11.4 ms a frame against 13.3; the showcase (hero path, full quality) 23.0 against 24.1.
 - Ten module-level `NATIVE = nativecore.load()` assignments fix the answer at import, so `renderoptions.set_env` cannot change it (V-91, partly fixed).
 - About ten computations have both forms, and the 18 tape opcodes are written in `backends/vulkan/commands.py:32` and in `tape.rs`.
@@ -296,13 +296,13 @@ R-32. Showcase scenery ships in the engine wheel.
 - `scenegraph/facade.py` and `interiors.py` are generic and documented. Keep them in the engine.
 
 R-33. Built shaders are in version control.
-- Resolution: in-progress; the files are out of version control and built by the workflows 2026-12-27, the history is not yet rewritten
+- Resolution: fixed 2026-12-27; the workflows build the files, and the history was rewritten without them
 - Evidence: verified. `shaders/compiled` holds 107 built files and is 11 MB. Its 54,560 added lines are 15% of the diff. The range stored 2,880 versions of these files, 145 MB of git objects, so each edit to a shared include adds several megabytes to every clone. Two branches that edit the same shader conflict there as well as in the source.
 - The files are needed at run time where `slangc` is absent.
 - Fix: build them in the release workflow and in a CI job that also checks the manifest, and fetch or build them for a checkout. If they stay in the repository, commit them once at each release or merge to `develop`, and mark them `linguist-generated` and `-diff` in `.gitattributes`.
 - Decided 2026-12-27: build them in CI, in the release and in the dev container, and rewrite the history without them.
-- The rewrite, tried on a mirror clone 2026-12-27: `git filter-repo --invert-paths --path OpenGLContext/shaders/compiled`. A clone of `develop` goes from 216 MB to 102 MB. The tree of `develop` without that directory is unchanged. The release tags keep their hashes, since the first built shader is in `2a6b6bda4`, after `v3.0.0a9`. 1,560 commits get new hashes.
-- What a rewrite touches: `develop` and the `vk-*` branches on GitHub need a force push; each machine with a clone needs a new clone or a hard reset, and one merge of an old branch brings the files back; the root repository's older submodule pointers name commits that are gone; about 540 commit hashes written in `plans/`, `docs/` and `AGENTS.md` need the new hash, from `filter-repo/commit-map`.
+- The rewrite, 2026-12-27: `git filter-repo --invert-paths --path OpenGLContext/shaders/compiled`, pushed to `develop`, `gltf-scenes-test` and the 24 `vk-*` branches. A clone of `develop` went from 216 MB to 102 MB. `main`, `master` and the release tags kept their hashes. The hashes written in `plans/` and `docs/` are the new ones, except `6025ca6b`, whose commit held only built files and is gone.
+- A clone made before the rewrite must be cloned again, or reset to `origin/develop` with its own commits rebased. A merge from an old clone brings the files back.
 
 ## Part C: tests
 

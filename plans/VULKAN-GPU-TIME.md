@@ -324,23 +324,23 @@ Measured on the Radeon 8060S with `scripts/gpu_pass_profile.py` at 3840 by 2160 
 alternated over three rounds, the benchmark lock held for each run alone, and other agents' runs held it for up to 45 minutes at a time with the machine at a
 load of 8 to 20; a run's passes moved by 10 to 25% with the clock of the card.  A changed pass is read after scaling the run's other passes to the clock of
 the run it is paired with (the passes the change does not touch, summed), and a figure is the median of the rounds.  The tree before each change is the
-branch's commit before it (`4abb46a2` for the ones measured beside each other).
+branch's commit before it (`b87bafbe` for the ones measured beside each other).
 
 ### What changed
 
 | change | path | passes it changes | before | after | the picture |
 |---|---|---|---|---|---|
-| bounce light's checkerboard drawn compact (`9b4cec7f`) | garden | bounce trace, compact and expand | 6.98 | 5.56 (-1.41; rounds -1.57, -1.32, -1.54) | none: the samples are the same, texel for texel |
-| the fog's slices dispatched in turn (`98c568d5`) | garden | fog inject and integrate | 1.54 | 1.23 (-0.30; rounds -0.30, -0.41, -0.28) | none: each cell's arithmetic is the same |
-| a traced hit built only where it is shaded (`4abb46a2`) | quay | water, reflections' trace | 14.97 | 15.04 (+0.07; rounds -0.41, +0.07, +0.02) | none; no time measured |
+| bounce light's checkerboard drawn compact (`c6fa388a`) | garden | bounce trace, compact and expand | 6.98 | 5.56 (-1.41; rounds -1.57, -1.32, -1.54) | none: the samples are the same, texel for texel |
+| the fog's slices dispatched in turn (`ad1c5f58`) | garden | fog inject and integrate | 1.54 | 1.23 (-0.30; rounds -0.30, -0.41, -0.28) | none: each cell's arithmetic is the same |
+| a traced hit built only where it is shaded (`b87bafbe`) | quay | water, reflections' trace | 14.97 | 15.04 (+0.07; rounds -0.41, +0.07, +0.02) | none; no time measured |
 | | garden | reflections' trace | 3.30 | 3.27 (-0.03; rounds +0.07, -0.29, -0.03) | |
-| no fragment stage for draws that cannot discard (`8ba8df1f`) | garden | prepass, motion | 1.11 | 0.99 (-0.12; rounds +0.16 at a clock 49% apart, -0.12, -0.09) | none: the depth is the vertex stage's either way |
-| a mask of eight lights (`48a142d4`, then `rayTracedMaskLights` 8, `49f32a63`) | hero | lit pass, shadow mask | 6.91 | 6.58 (-0.33; rounds -0.33, -0.51, -0.39) | past the noise: an option, not the default |
-| lights behind a tile's farthest surface left out of its list (`ce759a54`) | hero | light select, tile lists, blended, water, rain | 1.68 | 1.72 (+0.04; rounds -0.05, +0.04, -0.06) | within the noise |
+| no fragment stage for draws that cannot discard (`94b7434d`) | garden | prepass, motion | 1.11 | 0.99 (-0.12; rounds +0.16 at a clock 49% apart, -0.12, -0.09) | none: the depth is the vertex stage's either way |
+| a mask of eight lights (`e793f3aa`, then `rayTracedMaskLights` 8, `b8ddff2f`) | hero | lit pass, shadow mask | 6.91 | 6.58 (-0.33; rounds -0.33, -0.51, -0.39) | past the noise: an option, not the default |
+| lights behind a tile's farthest surface left out of its list (`79bcb3bd`) | hero | light select, tile lists, blended, water, rain | 1.68 | 1.72 (+0.04; rounds -0.05, +0.04, -0.06) | within the noise |
 | | quay | the same | 13.03 | 12.90 (-0.13; rounds -0.13, -0.17, -0.18) | within the noise |
-| `rayTracedReflectionShare` 2 (`9c149b74`), against 1 | hero | reflections' trace and filter | 4.03 | 2.54 (-1.49; rounds -1.63, -1.40, -1.50) | past the noise: an option |
+| `rayTracedReflectionShare` 2 (`81666c42`), against 1 | hero | reflections' trace and filter | 4.03 | 2.54 (-1.49; rounds -1.63, -1.40, -1.50) | past the noise: an option |
 | | garden | the same | 3.64 | 2.29 (-1.35; rounds -1.35, -1.35, -1.38) | |
-| the bounce light's pyramid at its first level (`b1526150`) | hero GI | depth pyramid | 0.07 | 0.03 | none; 8 passes, about 0.36 ms of CPU, fewer |
+| the bounce light's pyramid at its first level (`bd9d59a2`) | hero GI | depth pyramid | 0.07 | 0.03 | none; 8 passes, about 0.36 ms of CPU, fewer |
 
 - The bounce light's checkerboard drew the half-size target with half its pixels tracing, so half the lanes of each wave waited while the others traced.
   `compact_trace_fragment` draws the traced pixels of a row side by side into a target half as wide, and `expand_fragment` puts them in their places and gives
@@ -378,7 +378,7 @@ The other exact changes were not given stills: their arithmetic is unchanged (th
 
 ### The passes before and after
 
-The base (`ed44d106`) against the branch's commit `b1526150`, every path, ms of GPU time a frame, the median of three alternated rounds (the clocks of the two
+The base (`83cf0bca`) against the branch's commit `bd9d59a2`, every path, ms of GPU time a frame, the median of three alternated rounds (the clocks of the two
 trees' runs are not scaled here).
 
 hero:
@@ -487,7 +487,7 @@ quay:
 | every pass | 32.94 | 31.03 |
 | frame, GPU median | 33.49 | 31.81 |
 
-The branch's commit measured has the mask of eight on by default (`48a142d4`); with `rayTracedMaskLights` 4, the default from `49f32a63`, the hero's lit
+The branch's commit measured has the mask of eight on by default (`e793f3aa`); with `rayTracedMaskLights` 4, the default from `b8ddff2f`, the hero's lit
 pass and mask are those of the base (the pair above: 0.33 ms more than the table's branch column).
 
 ### Tried and left out
@@ -523,7 +523,7 @@ pass and mask are those of the base (the pair above: 0.33 ms more than the table
 ## The water pass, second round (branch vk-water2)
 
 Measured as the rounds before: `scripts/gpu_pass_profile.py` at 3840 by 2160 drawn from 1920 by 1080, the ray options on, the trees and settings of a set
-alternated within one hold of the benchmark lock per round, three rounds, the median of the rounds.  The tree before is `vk-combined` at 98b18beb
+alternated within one hold of the benchmark lock per round, three rounds, the median of the rounds.  The tree before is `vk-combined` at 0db13c37
 (`vk-cpu6` and `vk-gpu4` merged); the tree after is the branch with it merged.  A third round on the quay and the underpass had another process's work
 on the card partway through (frames of 52 to 82 ms in some of its runs); the medians stand on the first two rounds there.
 
@@ -623,7 +623,7 @@ under it; it reads the four texels there.  A miss reads the environment along th
 
 | variant | quay mean | over 8 | worst 160 window | detail ratio | breeze probe | choppy probe | stripes probe |
 |---|---|---|---|---|---|---|---|
-| old half size (a23bbc3c) | 5.61 | 29.9% | 13.3 | 0.62 | 1.36 | 0.52 | 4.15 |
+| old half size (d900a64b) | 5.61 | 29.9% | 13.3 | 0.62 | 1.36 | 0.52 | 4.15 |
 | n1: rays with waves of 8 or more, read at the mirror-plane projection | 5.59 | 29.6% | 10.5 | 0.80 | 0.82 | 0.48 | 5.79 |
 | n3: rays along the swell, projection read | 5.31 | 28.2% | 10.5 | 0.85 | 0.95 | 3.36 | 2.40 |
 | n4: rays along the swell, derivative solve | 6.00 | 31.6% | 11.6 | 0.82 | 0.87 | 1.86 | 2.48 |
@@ -671,10 +671,10 @@ The default stays 1: the half-size picture is 4 to 6 levels from the default aga
 
 On the Radeon 8060S a ray query runs faster in a compute shader than in a fragment shader.  The full-screen passes that trace (the shadow mask, the sampled
 shadows, the reflections, the occlusion, the bounce light, its links and its cache) are compute dispatches that write their targets as storage images
-(`4c7c204d`, `ComputeScreenPass`), and the water's reflection rays are drawn by the sheets into two textures, traced by a compute pass and read by the
-sheet's draw (`cd652458`).  The arithmetic of each is unchanged.
+(`09656388`, `ComputeScreenPass`), and the water's reflection rays are drawn by the sheets into two textures, traced by a compute pass and read by the
+sheet's draw (`ef17d7b5`).  The arithmetic of each is unchanged.
 
-Measured at 3840 by 2160 drawn from 1920 by 1080 with every ray option, the base `656a6c60`.
+Measured at 3840 by 2160 drawn from 1920 by 1080 with every ray option, the base `09737642`.
 
 ### Frames
 
@@ -763,7 +763,7 @@ The shadow mask traces all eight lights that have a ray of their own, so the lit
 off the vertex normal, which the depth prepass writes into an `RG16F` attachment in a frame with more than four such lights.  `rayTracedMaskLights`
 is the number of lights the mask traces from the depth alone, 4 by default.
 
-Radeon 8060S, hero path, 3840 by 2160 from 1080p with every ray option, the tree before (`bfc1bb11`) and this one alternated, three rounds, medians in ms:
+Radeon 8060S, hero path, 3840 by 2160 from 1080p with every ray option, the tree before (`e1898866`) and this one alternated, three rounds, medians in ms:
 
 | pass | before | after |
 |---|---|---|
@@ -946,7 +946,7 @@ The RTX 3060 Ti's hero takes 18.5 ms of GPU time: lit 6.9, `light_select` 2.2, r
 
 ## Walks before and after the branch
 
-Radeon 8060S, 3840 by 2160 from 1080p with the ray options on, 30 second walks, `bfc1bb11` against `8a754226` with no new option set.  Each is the
+Radeon 8060S, 3840 by 2160 from 1080p with the ray options on, 30 second walks, `e1898866` against `7e45d216` with no new option set.  Each is the
 mean of two alternated runs, the underpass of four.  Frame mean / p99 / CPU median / GPU median, ms.
 
 | path | before | after |
@@ -991,7 +991,7 @@ geometry index.  It is on by default; `OPENGLCONTEXT_RAY_JOIN=0` turns it off.
 
 ### Walks
 
-Radeon 8060S, 3840 by 2160 from 1080p with the ray options on, 30 second walks, `8cd5fcd3` against the branch, one run each, alternated.
+Radeon 8060S, 3840 by 2160 from 1080p with the ray options on, 30 second walks, `f5911e9f` against the branch, one run each, alternated.
 Frame mean / p99 / GPU mean, ms.
 
 | path | before | after |
@@ -1016,7 +1016,7 @@ The options on the garden, one run each:
 
 ### Passes
 
-Radeon 8060S, the same size and options, `scripts/gpu_pass_profile.py`, `8cd5fcd3` against `be261bbe`, ms.
+Radeon 8060S, the same size and options, `scripts/gpu_pass_profile.py`, `f5911e9f` against `6b4c613d`, ms.
 
 | pass | garden | quay | underpass | hero |
 |---|---|---|---|---|
@@ -1033,7 +1033,7 @@ Radeon 8060S, the same size and options, `scripts/gpu_pass_profile.py`, `8cd5fcd
 
 ### The picture
 
-Settled 1920 by 1080 stills, mean difference in 8-bit levels, with the difference between two runs of `8cd5fcd3` beside it.
+Settled 1920 by 1080 stills, mean difference in 8-bit levels, with the difference between two runs of `f5911e9f` beside it.
 
 | view | joined against not | two runs of the same code | pixels over 8 levels, joined |
 |---|---|---|---|
@@ -1072,7 +1072,7 @@ frames of 10 to 14 ms in 30 seconds, and the walk's p99 was 32.9 ms against 31.7
 
 ## The temporal resolve as a compute pass, and compacted structures (branch vk-gpu8)
 
-Starting point: `b801a9a1` (vk-round12).  Radeon 8060S, 3840 by 2160 from 1080p, every ray option on, `OPENGLCONTEXT_QUALITY_LADDER=0`.
+Starting point: `6f2881af` (vk-round12).  Radeon 8060S, 3840 by 2160 from 1080p, every ray option on, `OPENGLCONTEXT_QUALITY_LADDER=0`.
 The target was 15 ms of GPU time: garden 2 ms, hero with GI 3 ms and quay 1.5 ms to find.  This branch finds 0.3 to 0.4 ms in each and takes 30%
 off the bottom level structures' memory.  The rest of the way is not found yet.
 
@@ -1090,7 +1090,7 @@ off the bottom level structures' memory.  The rest of the way is not found yet.
 
 ### Passes
 
-`scripts/gpu_pass_profile.py`, ms, `b801a9a1` against the branch.
+`scripts/gpu_pass_profile.py`, ms, `6f2881af` against the branch.
 
 | pass | garden | hero GI | quay |
 |---|---|---|---|
@@ -1111,7 +1111,7 @@ ray passes are 2 to 3 per cent faster over the compacted structures.
 
 ### Walks
 
-30 second walks after 20 seconds of settling, `b801a9a1` twice (the second run is the noise) and the branch.  Frame mean / p99 / GPU mean, ms.
+30 second walks after 20 seconds of settling, `6f2881af` twice (the second run is the noise) and the branch.  Frame mean / p99 / GPU mean, ms.
 
 | path | before | before again | after |
 |---|---|---|---|
@@ -1126,7 +1126,7 @@ normal; they are the same before and after.
 
 ### The picture
 
-Settled 1920 by 1080 stills, mean difference in 8-bit levels and pixels over 8 levels, with two runs of `b801a9a1` against each other beside the
+Settled 1920 by 1080 stills, mean difference in 8-bit levels and pixels over 8 levels, with two runs of `6f2881af` against each other beside the
 branch against the first.
 
 | view | two runs of the base | branch against base |
@@ -1161,9 +1161,9 @@ renamed to the copies before the next frame records.  `TestCompaction` in `tests
 until the copying submission has run, and a source released earlier raises `LifetimeError`.
 
 Stress, 20:57 to 22:26 UTC (service idle, no job from 20:44 to the end, the job list unchanged at 107), with the GPU lock held
-throughout, on the branch and on b801a9a1:
+throughout, on the branch and on 6f2881af:
 
-| Runs | Branch | b801a9a1 |
+| Runs | Branch | 6f2881af |
 |---|---|---|
 | Settled stills, garden and quay | 43 | 42 |
 | Stills with synchronization validation | 10 | 10 |
@@ -1205,7 +1205,7 @@ which is the previous run of the same sequence and whatever else was on the card
 ## The water pass, second round (branch vk-water2)
 
 Measured as the rounds before: `scripts/gpu_pass_profile.py` at 3840 by 2160 drawn from 1920 by 1080, the ray options on, the trees and settings of a set
-alternated within one hold of the benchmark lock per round, three rounds, the median of the rounds.  The tree before is `vk-combined` at 98b18beb
+alternated within one hold of the benchmark lock per round, three rounds, the median of the rounds.  The tree before is `vk-combined` at 0db13c37
 (`vk-cpu6` and `vk-gpu4` merged); the tree after is the branch with it merged.  A third round on the quay and the underpass had another process's work
 on the card partway through (frames of 52 to 82 ms in some of its runs); the medians stand on the first two rounds there.
 
@@ -1305,7 +1305,7 @@ under it; it reads the four texels there.  A miss reads the environment along th
 
 | variant | quay mean | over 8 | worst 160 window | detail ratio | breeze probe | choppy probe | stripes probe |
 |---|---|---|---|---|---|---|---|
-| old half size (a23bbc3c) | 5.61 | 29.9% | 13.3 | 0.62 | 1.36 | 0.52 | 4.15 |
+| old half size (d900a64b) | 5.61 | 29.9% | 13.3 | 0.62 | 1.36 | 0.52 | 4.15 |
 | n1: rays with waves of 8 or more, read at the mirror-plane projection | 5.59 | 29.6% | 10.5 | 0.80 | 0.82 | 0.48 | 5.79 |
 | n3: rays along the swell, projection read | 5.31 | 28.2% | 10.5 | 0.85 | 0.95 | 3.36 | 2.40 |
 | n4: rays along the swell, derivative solve | 6.00 | 31.6% | 11.6 | 0.82 | 0.87 | 1.86 | 2.48 |
@@ -1353,10 +1353,10 @@ The default stays 1: the half-size picture is 4 to 6 levels from the default aga
 
 On the Radeon 8060S a ray query runs faster in a compute shader than in a fragment shader.  The full-screen passes that trace (the shadow mask, the sampled
 shadows, the reflections, the occlusion, the bounce light, its links and its cache) are compute dispatches that write their targets as storage images
-(`4c7c204d`, `ComputeScreenPass`), and the water's reflection rays are drawn by the sheets into two textures, traced by a compute pass and read by the
-sheet's draw (`cd652458`).  The arithmetic of each is unchanged.
+(`09656388`, `ComputeScreenPass`), and the water's reflection rays are drawn by the sheets into two textures, traced by a compute pass and read by the
+sheet's draw (`ef17d7b5`).  The arithmetic of each is unchanged.
 
-Measured at 3840 by 2160 drawn from 1920 by 1080 with every ray option, the base `656a6c60`.
+Measured at 3840 by 2160 drawn from 1920 by 1080 with every ray option, the base `09737642`.
 
 ### Frames
 
@@ -1445,7 +1445,7 @@ The shadow mask traces all eight lights that have a ray of their own, so the lit
 off the vertex normal, which the depth prepass writes into an `RG16F` attachment in a frame with more than four such lights.  `rayTracedMaskLights`
 is the number of lights the mask traces from the depth alone, 4 by default.
 
-Radeon 8060S, hero path, 3840 by 2160 from 1080p with every ray option, the tree before (`bfc1bb11`) and this one alternated, three rounds, medians in ms:
+Radeon 8060S, hero path, 3840 by 2160 from 1080p with every ray option, the tree before (`e1898866`) and this one alternated, three rounds, medians in ms:
 
 | pass | before | after |
 |---|---|---|
@@ -1628,7 +1628,7 @@ The RTX 3060 Ti's hero takes 18.5 ms of GPU time: lit 6.9, `light_select` 2.2, r
 
 ## Walks before and after the branch
 
-Radeon 8060S, 3840 by 2160 from 1080p with the ray options on, 30 second walks, `bfc1bb11` against `8a754226` with no new option set.  Each is the
+Radeon 8060S, 3840 by 2160 from 1080p with the ray options on, 30 second walks, `e1898866` against `7e45d216` with no new option set.  Each is the
 mean of two alternated runs, the underpass of four.  Frame mean / p99 / CPU median / GPU median, ms.
 
 | path | before | after |
@@ -1673,7 +1673,7 @@ geometry index.  It is on by default; `OPENGLCONTEXT_RAY_JOIN=0` turns it off.
 
 ### Walks
 
-Radeon 8060S, 3840 by 2160 from 1080p with the ray options on, 30 second walks, `8cd5fcd3` against the branch, one run each, alternated.
+Radeon 8060S, 3840 by 2160 from 1080p with the ray options on, 30 second walks, `f5911e9f` against the branch, one run each, alternated.
 Frame mean / p99 / GPU mean, ms.
 
 | path | before | after |
@@ -1698,7 +1698,7 @@ The options on the garden, one run each:
 
 ### Passes
 
-Radeon 8060S, the same size and options, `scripts/gpu_pass_profile.py`, `8cd5fcd3` against `be261bbe`, ms.
+Radeon 8060S, the same size and options, `scripts/gpu_pass_profile.py`, `f5911e9f` against `6b4c613d`, ms.
 
 | pass | garden | quay | underpass | hero |
 |---|---|---|---|---|
@@ -1715,7 +1715,7 @@ Radeon 8060S, the same size and options, `scripts/gpu_pass_profile.py`, `8cd5fcd
 
 ### The picture
 
-Settled 1920 by 1080 stills, mean difference in 8-bit levels, with the difference between two runs of `8cd5fcd3` beside it.
+Settled 1920 by 1080 stills, mean difference in 8-bit levels, with the difference between two runs of `f5911e9f` beside it.
 
 | view | joined against not | two runs of the same code | pixels over 8 levels, joined |
 |---|---|---|---|
@@ -1754,7 +1754,7 @@ frames of 10 to 14 ms in 30 seconds, and the walk's p99 was 32.9 ms against 31.7
 
 ## The temporal resolve as a compute pass, and compacted structures (branch vk-gpu8)
 
-Starting point: `b801a9a1` (vk-round12).  Radeon 8060S, 3840 by 2160 from 1080p, every ray option on, `OPENGLCONTEXT_QUALITY_LADDER=0`.
+Starting point: `6f2881af` (vk-round12).  Radeon 8060S, 3840 by 2160 from 1080p, every ray option on, `OPENGLCONTEXT_QUALITY_LADDER=0`.
 The target was 15 ms of GPU time: garden 2 ms, hero with GI 3 ms and quay 1.5 ms to find.  This branch finds 0.3 to 0.4 ms in each and takes 30%
 off the bottom level structures' memory.  The rest of the way is not found yet.
 
@@ -1772,7 +1772,7 @@ off the bottom level structures' memory.  The rest of the way is not found yet.
 
 ### Passes
 
-`scripts/gpu_pass_profile.py`, ms, `b801a9a1` against the branch.
+`scripts/gpu_pass_profile.py`, ms, `6f2881af` against the branch.
 
 | pass | garden | hero GI | quay |
 |---|---|---|---|
@@ -1793,7 +1793,7 @@ ray passes are 2 to 3 per cent faster over the compacted structures.
 
 ### Walks
 
-30 second walks after 20 seconds of settling, `b801a9a1` twice (the second run is the noise) and the branch.  Frame mean / p99 / GPU mean, ms.
+30 second walks after 20 seconds of settling, `6f2881af` twice (the second run is the noise) and the branch.  Frame mean / p99 / GPU mean, ms.
 
 | path | before | before again | after |
 |---|---|---|---|
@@ -1808,7 +1808,7 @@ normal; they are the same before and after.
 
 ### The picture
 
-Settled 1920 by 1080 stills, mean difference in 8-bit levels and pixels over 8 levels, with two runs of `b801a9a1` against each other beside the
+Settled 1920 by 1080 stills, mean difference in 8-bit levels and pixels over 8 levels, with two runs of `6f2881af` against each other beside the
 branch against the first.
 
 | view | two runs of the base | branch against base |

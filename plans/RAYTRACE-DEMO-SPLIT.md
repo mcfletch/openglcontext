@@ -73,7 +73,7 @@ user (a content pack from `release-assets.py`, `docs/contentpacks.rst`).
 
 The project is the checkout `openglcontext-raytrace-demo`, a submodule of the
 workspace with no remote repository yet. Its history is the 170 commits of the
-moved paths, taken from `vk-round13` at `a73e1a76` by a rewrite that keeps the
+moved paths, taken from `vk-round13` at `3a89025e` by a rewrite that keeps the
 scenes, assets, camera paths, the 15 test files, `docs/showcase.rst`,
 `plans/RT-SHOWCASE-SCENE.md`, the four showcase pictures, the bridge and garden
 pictures and the two profiling scripts, and renames them into

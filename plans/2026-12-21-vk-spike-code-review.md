@@ -1,6 +1,6 @@
 # Vulkan spike code review: simplicity, cleanliness and performance, 2026-12-21
 
-Status: review only, no code changed. Reviewed commit: `openglcontext` `4699d104e` on branch `vk-spike` ("frame_bench docs: the grass cards and line ends of the hero town bake"). Line numbers are at that commit.
+Status: review only, no code changed. Reviewed commit: `openglcontext` `53040ae8c` on branch `vk-spike` ("frame_bench docs: the grass cards and line ends of the hero town bake"). Line numbers are at that commit.
 
 Correctness and picture quality at an earlier commit were reviewed in [2026-12-09-vulkan-raytracing-review.md](2026-12-09-vulkan-raytracing-review.md), and backend structure in [2026-11-24-rendering-backends-review.md](2026-11-24-rendering-backends-review.md). Whole passes that may be removable are listed in [FRAME-SIMPLIFICATION.md](FRAME-SIMPLIFICATION.md). This review does not repeat those items. It covers the shape of the code on the current `vk-spike` head, the Python and host-side frame path, and the boundaries between the render interface, the passes and the Vulkan backend.
 

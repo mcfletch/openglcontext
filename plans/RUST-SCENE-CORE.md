@@ -19,7 +19,7 @@ holds no interpreter lock.
 
 ## Measurements
 
-Engine at 815042ca with the native recorder, Vulkan, offscreen. "Shown" sizes are drawn at half and upscaled, with traced shadows, reflections and
+Engine at 28078198 with the native recorder, Vulkan, offscreen. "Shown" sizes are drawn at half and upscaled, with traced shadows, reflections and
 occlusion. Runs with another busy process beside them were repeated.
 
 ### The showcase hero path by picture size
@@ -81,7 +81,7 @@ Vulkan, 2026-12-26, each game playing itself: the hill runner (`--demo`, 1920x10
 "Renderer free" is the same run with `WebGPUPass.draw_frame` doing nothing after 9 seconds. It is the most any change to the renderer can gain on the main thread, and a real core
 does not reach it. The picture stops there, so the overlay's time is gone too. Mean frame intervals in ms:
 
-| Game, machine | At the start (72b56c23) | Now (815042ca) | Renderer free | GPU |
+| Game, machine | At the start (888fa1de) | Now (28078198) | Renderer free | GPU |
 |---|---|---|---|---|
 | Hill runner, Radeon | 9.3, 9.4 | 9.5, 9.5 | 1.2 | 5.2 |
 | twig-bb, Radeon | 20.7, 21.3 | 19.8, 18.6 | 4.4 | 0.3 |
