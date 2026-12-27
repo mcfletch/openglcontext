@@ -556,7 +556,7 @@ The engine is ``OpenGLContext/passes/instancing.py``: grouping keys,
 ``draw_instanced_mesh`` draw path. Each pass connects to it through
 ``instancing_enabled``, ``_instanceable``, ``_instanceKey`` and
 ``_drawInstanceGroup``: the PBR pass in ``passes/pbrpass.py`` (with the
-per-instance material array), and the shadow depth pass in ``passes/shadowmixin.py``, so an instanced scene
+per-instance material array), and the shadow depth pass in ``passes/glshadows.py``, so an instanced scene
 also casts its shadows with one draw per light. Geometry nodes opt in with
 ``instanceGPU(mode)`` and ``instanceContentKey()``; see
 ``scenegraph/box.py``, ``quadrics.py``, ``pbrmesh.py`` and

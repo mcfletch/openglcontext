@@ -32,25 +32,25 @@ def test_a_hidden_node_is_left_out_of_the_casters():
     kept, hidden, gathered = two_shapes()
     found = Pass(gathered)
     found._zoneHidden = frozenset([hidden])
-    assert [record[5] for record in found._shadowCasterRecords()] == [kept]
+    assert [record[5] for record in found.shadows.planner.casterRecords()] == [kept]
 
 
 def test_every_node_casts_where_a_zone_hides_none():
     kept, hidden, gathered = two_shapes()
     found = Pass(gathered)
-    assert [record[5] for record in found._shadowCasterRecords()] == [kept, hidden]
+    assert [record[5] for record in found.shadows.planner.casterRecords()] == [kept, hidden]
 
 
 def test_the_casters_are_kept_while_the_zones_hide_the_same_nodes():
     kept, hidden, gathered = two_shapes()
     found = Pass(gathered)
     found._zoneHidden = frozenset([hidden])
-    first = found._shadowCasterRecords()
-    assert found._shadowCasterRecords() is first
+    first = found.shadows.planner.casterRecords()
+    assert found.shadows.planner.casterRecords() is first
     found._zoneHidden = frozenset([kept])
-    assert [record[5] for record in found._shadowCasterRecords()] == [hidden]
+    assert [record[5] for record in found.shadows.planner.casterRecords()] == [hidden]
     found._zoneHidden = frozenset()
-    assert [record[5] for record in found._shadowCasterRecords()] == [kept, hidden]
+    assert [record[5] for record in found.shadows.planner.casterRecords()] == [kept, hidden]
 
 
 class Walk(SimpleNamespace):
@@ -71,9 +71,9 @@ def test_a_walk_that_holds_its_answers_has_the_casters_found_from_them():
     plain.nodes[1].castShadow = False
     walk = Walk(**vars(plain))
     found = Pass(walk)
-    assert [record[5] for record in found._shadowCasterRecords()] == [kept]
+    assert [record[5] for record in found.shadows.planner.casterRecords()] == [kept]
     found._zoneHidden = frozenset([kept])
-    assert found._shadowCasterRecords() == []
+    assert found.shadows.planner.casterRecords() == []
 
 
 def test_the_casters_of_a_walk_are_those_of_the_nodes_asked_one_at_a_time(check_memo_inputs):
@@ -84,8 +84,8 @@ def test_the_casters_of_a_walk_are_those_of_the_nodes_asked_one_at_a_time(check_
 
     def both(hiding):
         found._zoneHidden = asked._zoneHidden = frozenset(hiding)
-    check_memo_inputs(lambda: [r[5] is kept for r in found._shadowCasterRecords()], {
+    check_memo_inputs(lambda: [r[5] is kept for r in found.shadows.planner.casterRecords()], {
         'a shape zones hide': lambda: both([hidden]),
         'every shape zones hide': lambda: both([kept, hidden]),
         'no shape zones hide': lambda: both([]),
-    }, fresh=lambda: [r[5] is kept for r in asked._shadowCasterRecords()])
+    }, fresh=lambda: [r[5] is kept for r in asked.shadows.planner.casterRecords()])

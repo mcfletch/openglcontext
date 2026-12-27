@@ -3126,7 +3126,7 @@ Shadow casters and the lights that cast
 The four shadow slots go to the lights that can light something in view.  A spot or point light
 whose ``effectiveRange`` (the distance at which its attenuated intensity falls under 1/255; a light with
 no attenuation has none) does not reach into the camera's frustum is passed over, and the slot goes to
-the next light, as ``shadowmixin`` settles it for GL (``shadowmath.sphere_reaches_frustum``).  A directional
+the next light, as ``shadowplan`` settles it for GL (``shadowmath.sphere_reaches_frustum``).  A directional
 light always casts.
 
 A ``IndexedLineSet`` and a ``PointSet`` cast shadows as the GL pass draws them into its depth maps: the

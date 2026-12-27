@@ -26,7 +26,7 @@ class Pass(ClusteredLightsMixin):
         self.every = paths
         self.limit = 1024
         self.headlight = False
-        self._shadow_bindings = []
+        self.shadowBindings = []
         self._controlledLights = {}
         self.table = LightTable(lightclusterpass.read_light)
 
@@ -58,7 +58,7 @@ def test_the_listing_follows_everything_it_is_made_from(check_memo_inputs):
     def fresh():
         other = Pass(host.every)
         other.limit, other.headlight = host.limit, host.headlight
-        other._shadow_bindings = host._shadow_bindings
+        other.shadowBindings = host.shadowBindings
         other._controlledLights = host._controlledLights
         return described(other.listing())
 
@@ -69,7 +69,7 @@ def test_the_listing_follows_everything_it_is_made_from(check_memo_inputs):
         'a light moved by its transform': setting(paths[7][0], 'translation', (0.0, 5.0, 0.0)),
         'a light switched off': setting(paths[1][-1], 'on', False),
         'a light added': lambda: host.every.extend(lamps(1)),
-        'a shadow map': setting(host, '_shadow_bindings', [{'path': paths[3]}]),
+        'a shadow map': setting(host, 'shadowBindings', [{'path': paths[3]}]),
         'a zone naming a light': setting(host, '_controlledLights', {first: ['zone']}),
         'a light scoped to its group': setting(paths[4][-1], 'global', False),
         'the headlight': setting(host, 'headlight', True),

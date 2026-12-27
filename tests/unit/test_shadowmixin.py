@@ -8,7 +8,7 @@ from vrml.vrml97 import nodepath, nodetypes
 
 from OpenGLContext.passes.shadowmixin import ShadowMapMixin
 from OpenGLContext.passes.shadowcaps import ShadowCapabilities
-from OpenGLContext.passes import _flat, flatcore, shadowmath, shadowmixin
+from OpenGLContext.passes import _flat, flatcore, shadowmath, shadowmixin, shadowplan
 from OpenGLContext.scenegraph.light import SpotLight, PointLight, DirectionalLight
 from OpenGLContext import frustum as frustum_module
 from OpenGLContext.scenegraph.appearance import Appearance
@@ -42,22 +42,22 @@ class TestCastsShadow:
 
     def test_spotlight_casts(self):
         s = SpotLight(location=(0, 5, 0), direction=(0, -1, 0), cutOffAngle=0.5)
-        assert self.mixin._castsShadow(s, CAPS) is True
+        assert self.mixin.shadows.planner.castsShadow(s, CAPS) is True
 
     def test_directional_casts(self):
         d = DirectionalLight(direction=(0, -1, 0))
-        assert self.mixin._castsShadow(d, CAPS) is True
+        assert self.mixin.shadows.planner.castsShadow(d, CAPS) is True
 
     def test_point_casts_when_cube_supported(self):
-        assert self.mixin._castsShadow(PointLight(), CAPS) is True
+        assert self.mixin.shadows.planner.castsShadow(PointLight(), CAPS) is True
 
     def test_point_skipped_without_cube(self):
-        assert self.mixin._castsShadow(PointLight(), CAPS_NO_CUBE) is False
+        assert self.mixin.shadows.planner.castsShadow(PointLight(), CAPS_NO_CUBE) is False
 
     def test_castshadows_false_disables(self):
         s = SpotLight(location=(0, 5, 0), direction=(0, -1, 0), cutOffAngle=0.5)
         s.shadows = False
-        assert self.mixin._castsShadow(s, CAPS) is False
+        assert self.mixin.shadows.planner.castsShadow(s, CAPS) is False
 
 
 class TestADocumentsLights:
@@ -75,23 +75,23 @@ class TestADocumentsLights:
         return scene.children[0]
 
     def test_one_without_shadows_casts_none(self):
-        assert self.mixin._castsShadow(self.light(), CAPS) is False
+        assert self.mixin.shadows.planner.castsShadow(self.light(), CAPS) is False
 
     @pytest.mark.parametrize('version', [b'3.3', b'3.0'])
     def test_a_version_without_the_field_casts_none(self, version):
         """X3D 3 has no shadows field, and no shadows"""
-        assert self.mixin._castsShadow(self.light(version=version), CAPS) is False
+        assert self.mixin.shadows.planner.castsShadow(self.light(version=version), CAPS) is False
 
     def test_a_vrml97_worlds_light_casts_none(self):
         from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
         scene = Loader.loads(b'#VRML V2.0 utf8\nDirectionalLight { }\n', 'world.wrl')
-        assert self.mixin._castsShadow(scene.children[0], CAPS) is False
+        assert self.mixin.shadows.planner.castsShadow(scene.children[0], CAPS) is False
 
     def test_one_with_shadows_casts_them(self):
-        assert self.mixin._castsShadow(self.light(b'shadows="true"'), CAPS) is True
+        assert self.mixin.shadows.planner.castsShadow(self.light(b'shadows="true"'), CAPS) is True
 
     def test_one_built_in_code_casts_them(self):
-        assert self.mixin._castsShadow(DirectionalLight(), CAPS) is True
+        assert self.mixin.shadows.planner.castsShadow(DirectionalLight(), CAPS) is True
 
 
 class TestWideSpotLights:
@@ -120,12 +120,12 @@ class TestOccluderPoints:
         local = [(x, y, z, 1) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
         tmat = np.eye(4)
         tmat[3, 0] = 10.0
-        pts = self.mixin._occluderPoints([_record(tmat, FakeVolume(local))])
+        pts = self.mixin.shadows.planner._occluderPoints([_record(tmat, FakeVolume(local))])
         assert pts.shape == (8, 3)
         assert np.isclose(pts[:, 0].min(), 9.0) and np.isclose(pts[:, 0].max(), 11.0)
 
     def test_no_volumes_returns_none(self):
-        assert self.mixin._occluderPoints([_record(np.eye(4), None)]) is None
+        assert self.mixin.shadows.planner._occluderPoints([_record(np.eye(4), None)]) is None
 
 
 class TestWorldHelpers:
@@ -135,16 +135,16 @@ class TestWorldHelpers:
     def test_world_point_translation(self):
         tmat = np.eye(4)
         tmat[3, 1] = 5.0
-        out = self.mixin._world_point((0, 0, 0), tmat)
+        out = shadowmath.world_point((0, 0, 0), tmat)
         assert np.allclose(out, [0, 5, 0])
 
     def test_world_dir_rotation(self):
         tmat = np.eye(4)
-        out = self.mixin._world_dir((0, -1, 0), tmat)
+        out = shadowmath.world_dir((0, -1, 0), tmat)
         assert np.allclose(out, [0, -1, 0])
 
     def test_world_dir_zero_returns_none(self):
-        assert self.mixin._world_dir((0, 0, 0), np.zeros((4, 4))) is None
+        assert shadowmath.world_dir((0, 0, 0), np.zeros((4, 4))) is None
 
 
 class TestDepthHelpers:
@@ -153,15 +153,15 @@ class TestDepthHelpers:
 
     def test_depth01_monotonic(self):
         proj = shadowmath.perspective_matrix(np.pi / 3, 1.0, 1.0, 100.0)
-        near = self.mixin._depth01(proj, 2.0)
-        far = self.mixin._depth01(proj, 50.0)
+        near = shadowmath.depth01(proj, 2.0)
+        far = shadowmath.depth01(proj, 50.0)
         assert 0.0 <= near < far <= 1.0
 
     def test_scene_depth_range(self):
         view = shadowmath.look_at_matrix((0, 0, 10), (0, 0, -1))
         # points 6..10 units in front of the camera
         occ = np.array([[0, 0, 0], [0, 0, 4], [0, 0, 2]], dtype='d')
-        near, far = self.mixin._scene_depth_range(view, occ)
+        near, far = self.mixin.shadows.planner._scene_depth_range(view, occ)
         assert near >= 0.1 and far > near
         assert near <= 6.0 and far >= 10.0
 
@@ -182,33 +182,33 @@ class TestLightInView:
 
     def test_point_inside_frustum_kept(self):
         light = PointLight(attenuation=(0, 0, 1), intensity=1.0)  # finite range
-        assert self.mixin._lightInView((0, 0, 0), light) is True
+        assert self.mixin.shadows.planner.lightInView((0, 0, 0), light) is True
 
     def test_point_far_outside_culled(self):
         light = PointLight(attenuation=(0, 0, 1), intensity=1.0)
-        assert self.mixin._lightInView((100, 0, 0), light) is False
+        assert self.mixin.shadows.planner.lightInView((100, 0, 0), light) is False
 
     def test_directional_always_in_view(self):
         light = DirectionalLight(direction=(0, -1, 0))
         # directional has unbounded range -> never culled, even far away
-        assert self.mixin._lightInView((100, 100, 100), light) is True
+        assert self.mixin.shadows.planner.lightInView((100, 100, 100), light) is True
 
     def test_unbounded_point_range_not_culled(self):
         light = PointLight(attenuation=(1, 0, 0), intensity=1.0)  # constant -> unbounded
-        assert self.mixin._lightInView((100, 0, 0), light) is True
+        assert self.mixin.shadows.planner.lightInView((100, 0, 0), light) is True
 
     def test_no_frustum_keeps_light(self):
         m = ShadowMapMixin()
         light = PointLight(attenuation=(0, 0, 1))
-        assert m._lightInView((100, 0, 0), light) is True
+        assert m.shadows.planner.lightInView((100, 0, 0), light) is True
 
     def test_a_light_out_of_view_is_kept_where_a_mirror_may_show_it(self):
         """A mirror view is planned after the shadows, and may see any light."""
         light = PointLight(attenuation=(0, 0, 1), intensity=1.0)
         self.mixin.reflectsScene = lambda: True
-        assert self.mixin._lightInView((100, 0, 0), light) is True
+        assert self.mixin.shadows.planner.lightInView((100, 0, 0), light) is True
         self.mixin.reflectsScene = lambda: False
-        assert self.mixin._lightInView((100, 0, 0), light) is False
+        assert self.mixin.shadows.planner.lightInView((100, 0, 0), light) is False
 
 
 class TestCullOccluders:
@@ -219,12 +219,12 @@ class TestCullOccluders:
         view = shadowmath.look_at_matrix((0, 5, 0), (0, -1, 0))
         proj = shadowmath.perspective_matrix(1.0, 1.0, 0.5, 20.0)
         recs = [_record(np.eye(4), None)]
-        assert self.mixin._cullOccluders(recs, view, proj) == recs
+        assert self.mixin.shadows.planner.cullOccluders(recs, view, proj) == recs
 
     def test_empty_input_returns_input(self):
         view = shadowmath.look_at_matrix((0, 5, 0), (0, -1, 0))
         proj = shadowmath.perspective_matrix(1.0, 1.0, 0.5, 20.0)
-        assert self.mixin._cullOccluders([], view, proj) == []
+        assert self.mixin.shadows.planner.cullOccluders([], view, proj) == []
 
 
 class TestSpotViewProjection:
@@ -239,7 +239,7 @@ class TestSpotViewProjection:
         direction = (0.0, -1.0, 0.0)
         cutoff = 0.5
         occ = np.array([[1, 0, 1], [-1, 0, -1], [0, 0, 0]], dtype='d')
-        view, proj = self.mixin._spotViewProjection(pos, direction, cutoff, occ)
+        view, proj = self.mixin.shadows.planner._spotViewProjection(pos, direction, cutoff, occ)
         # near/far derived from the same occluder set through the shared math
         v0 = shadowmath.look_at_matrix(pos, direction)
         near, far = shadowmath.near_far_from_points(v0, occ)
@@ -258,29 +258,29 @@ class TestSpotUsesCasterPool:
         m = ShadowMapMixin()
         m.shader_program = types.SimpleNamespace(MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
         m.shadow_resolution = 512
-        m._toRender_cache = []
-        m._lightInView = lambda _pos, _node: True
-        m._array_layers = lambda: 4
-        m._cullOccluders = lambda _tr, _v, _p: []
-        m._renderDepth = lambda _occ, _v, _p: None
-        m._shared_map = lambda: types.SimpleNamespace(
+        m.shadows.planner.casters = []
+        m.shadows.planner.lightInView = lambda _pos, _node: True
+        m.shadows.maps.layers = lambda: 4
+        m.shadows.planner.cullOccluders = lambda _tr, _v, _p: []
+        m.shadows._renderDepth = lambda _occ, _v, _p: None
+        m.shadows.maps.shared = lambda: types.SimpleNamespace(
             texture=1, bind_layer=lambda *_a: True, unbind=lambda: None)
         return m
 
     def test_spot_near_far_derived_from_caster_points(self):
         m = self._mixin()
         pool = np.array([[3, 0, 3], [-3, 0, -3], [0, -8, 0]], dtype='d')
-        m._caster_points = pool
+        m.shadows.planner.points = pool
         captured = {}
-        real = m._spotViewProjection
+        real = m.shadows.planner._spotViewProjection
 
         def spy(pos, direction, cutoff, points):
             captured['points'] = points
             return real(pos, direction, cutoff, points)
 
-        m._spotViewProjection = spy
+        m.shadows.planner._spotViewProjection = spy
         light = SpotLight(location=(0, 5, 0), direction=(0, -1, 0), cutOffAngle=0.5)
-        binding = m._renderSpot(_FakePath(np.eye(4)), light, 0, 0)
+        binding = m.shadows._renderSpot(_FakePath(np.eye(4)), light, 0, 0)
         assert binding is not None
         # The near/far fit saw the whole caster pool, not a camera-culled subset.
         assert captured['points'] is pool
@@ -291,9 +291,7 @@ class TestBiasConstants:
     and front-face culling is no longer stacked on top of the offsets (3.14)."""
 
     def test_bias_uses_named_constant(self):
-        m = ShadowMapMixin()
         assert shadowmixin.light_depth_bias(object()) == shadowmixin.SHADOW_DEPTH_BIAS
-        assert m._normalOffset() == shadowmixin.SHADOW_NORMAL_OFFSET
 
     def test_polygon_offset_constants_present(self):
         assert hasattr(shadowmixin, 'SHADOW_POLYGON_OFFSET_FACTOR')
@@ -315,7 +313,7 @@ class TestLightDirectionConsistency:
         mv = scale @ rot                       # row-vector modelview
         local_dir = (1.0, 0.0, 0.0)
 
-        shadow_dir = ShadowMapMixin._world_dir(local_dir, mv)
+        shadow_dir = shadowmath.world_dir(local_dir, mv)
         shadow_dir = shadow_dir / np.linalg.norm(shadow_dir)
 
         # reproduce the lighting path's transform_direction (upper-3x3 + normalize)
@@ -367,24 +365,25 @@ class TestCubeFaceClearing:
 
     def _mixin(self, cull_result):
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m.frustum = None
         m.shader_program = types.SimpleNamespace(
             shadow_cube_array=False, MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
         m.shadow_cube_resolution = 512
-        m._toRender_cache = []
+        m.shadows.planner.casters = []
         self.smap = _FakeCubeMap()
-        m._map_cube = lambda _slot: self.smap
+        m.shadows.maps.cube = lambda _slot: self.smap
         self.draws = []
-        m._renderDepth = lambda occ, _v, _p: self.draws.append(occ)
-        m._castersWithin = lambda _tr, _v, _p, reach=None: cull_result
+        m.shadows._renderDepth = lambda occ, _v, _p: self.draws.append(occ)
+        m.shadows.planner.castersWithin = lambda _tr, _v, _p, reach=None: cull_result
         return m
 
     def _render(self, m):
         light = PointLight(location=(0, 5, 0), attenuation=(1, 0, 0), intensity=1.0)
         # near/far now come from the full caster pool cached on the mixin
         #, not a per-call occluder argument.
-        m._caster_points = np.array([[0, 0, 0], [1, 1, 1]], dtype='d')
-        return m._renderPoint(_FakePath(np.eye(4)), light, 0, 0, CAPS)
+        m.shadows.planner.points = np.array([[0, 0, 0], [1, 1, 1]], dtype='d')
+        return m.shadows._renderPoint(_FakePath(np.eye(4)), light, 0, 0)
 
     def test_all_six_faces_bound_without_occluders(self):
         m = self._mixin(cull_result=[])           # no caster in any face
@@ -396,11 +395,11 @@ class TestCubeFaceClearing:
     def test_a_light_with_a_radius_culls_by_its_reach(self):
         reaches = []
         m = self._mixin(cull_result=['occ'])
-        m._toRender_cache = None   # no pool to take the casters in reach from: every face is cut by the reach itself
-        m._castersWithin = lambda _tr, _v, _p, reach=None: reaches.append(reach) or ['occ']
+        m.shadows.planner.casters = None   # no pool to take the casters in reach from: every face is cut by the reach itself
+        m.shadows.planner.castersWithin = lambda _tr, _v, _p, reach=None: reaches.append(reach) or ['occ']
         light = PointLight(location=(0, 5, 0), attenuation=(1, 0, 0), intensity=1.0, radius=12.0)
-        m._caster_points = np.array([[0, 0, 0], [1, 1, 1]], dtype='d')
-        m._renderPoint(_FakePath(np.eye(4)), light, 0, 0, CAPS)
+        m.shadows.planner.points = np.array([[0, 0, 0], [1, 1, 1]], dtype='d')
+        m.shadows._renderPoint(_FakePath(np.eye(4)), light, 0, 0)
         assert len(reaches) == 6
         assert all(np.allclose(reach[0], (0.0, 5.0, 0.0)) and reach[1] == pytest.approx(12.0) for reach in reaches)
 
@@ -422,15 +421,15 @@ class TestEffectiveCascadesEnvOverride:
 
     def test_env_pins_exact_count(self, monkeypatch):
         monkeypatch.setenv('OPENGLCONTEXT_SHADOW_CASCADES', '2')
-        assert self._mixin()._effectiveCascades() == 2
+        assert self._mixin().shadows.planner.effectiveCascades(4) == 2
 
     def test_env_clamped_to_max_cascades(self, monkeypatch):
         monkeypatch.setenv('OPENGLCONTEXT_SHADOW_CASCADES', '99')
-        assert self._mixin()._effectiveCascades() == 4
+        assert self._mixin().shadows.planner.effectiveCascades(4) == 4
 
     def test_invalid_env_ignored_falls_back(self, monkeypatch):
         monkeypatch.setenv('OPENGLCONTEXT_SHADOW_CASCADES', 'nope')
-        n = self._mixin()._effectiveCascades()      # falls through to adaptive path
+        n = self._mixin().shadows.planner.effectiveCascades(4)      # falls through to adaptive path
         assert isinstance(n, int) and n >= 1
 
 
@@ -448,34 +447,34 @@ class TestDisposeShadowMaps:
     def test_all_pools_cleaned_and_nulled(self):
         m = ShadowMapMixin()
         arr, cube_arr, cube = self._Pool(), self._Pool(), self._Pool()
-        m._shared_array = arr
-        m._shared_cube_array = cube_arr
-        m._maps_cube = {0: cube}
-        m._shadow_bindings = [{'kind': 'spot'}]
-        m._depth_map_cache = {123: ('key',)}
-        m._depth_grouping_cache = {('sig', ()): ([], [])}
+        m.shadows.maps.array = arr
+        m.shadows.maps.cube_array = cube_arr
+        m.shadows.maps.cubes = {0: cube}
+        m.shadows.bindings = [{'kind': 'spot'}]
+        m.shadows.planner._depth_map_cache = {123: ('key',)}
+        m.shadows._depth_grouping_cache = {('sig', ()): ([], [])}
         m.disposeShadowMaps()
         assert arr.cleaned == cube_arr.cleaned == cube.cleaned == 1
-        assert m._shared_array is None
-        assert m._shared_cube_array is None
-        assert m._maps_cube is None
-        assert m._shadow_bindings is None
-        assert m._depth_map_cache is None
-        assert m._depth_grouping_cache is None
+        assert m.shadows.maps.array is None
+        assert m.shadows.maps.cube_array is None
+        assert m.shadows.maps.cubes is None
+        assert m.shadows.bindings is None
+        assert m.shadows.planner._depth_map_cache is None
+        assert m.shadows._depth_grouping_cache is None
 
     def test_idempotent(self):
         """A second dispose frees nothing twice and leaves everything empty."""
         m = ShadowMapMixin()
         arr, cube = self._Pool(), self._Pool()
-        m._shared_array = arr
-        m._maps_cube = {0: cube}
+        m.shadows.maps.array = arr
+        m.shadows.maps.cubes = {0: cube}
         m.disposeShadowMaps()
         m.disposeShadowMaps()
         assert arr.cleaned == cube.cleaned == 1
-        assert m._shared_array is None
-        assert m._shared_cube_array is None
-        assert m._maps_cube is None
-        assert m._depth_map_cache is None
+        assert m.shadows.maps.array is None
+        assert m.shadows.maps.cube_array is None
+        assert m.shadows.maps.cubes is None
+        assert m.shadows.planner._depth_map_cache is None
 
 
 class TestRenderShadowMapsGuards:
@@ -491,7 +490,7 @@ class TestRenderShadowMapsGuards:
         m = ShadowMapMixin()
         m.use_shadows = False
         m.renderShadowMaps([self._record(self._node())])
-        assert m._shadow_bindings == []
+        assert m.shadows.bindings == []
 
     def _ready(self, fitted):
         """A mixin with a program, whose caster pool offers nothing to cast from.
@@ -503,18 +502,18 @@ class TestRenderShadowMapsGuards:
         m.shader_program = types.SimpleNamespace(
             program=1, use=lambda **_named: None,
             init_shadow_samplers=lambda: None, set_shadow_count=lambda _count: None)
-        m._ensureShadowCaps = lambda: None
-        m._applyPerLightShadowSettings = lambda _caps: None
+        m.shadows.maps.capabilities = lambda: None
+        m.shadows._applyPerLightShadowSettings = lambda: None
         m.getModelView = lambda: np.identity(4)
         m.projection = np.identity(4)
         m.pool = 0
 
         def refresh():
             m.pool += 1
-            m._caster_points_raw = None
+            m.shadows.planner._caster_points_raw = None
             return []
-        m._refreshCasterData = refresh
-        m._occluderPoints = lambda records: fitted.append(records)
+        m.shadows.planner.refresh = refresh
+        m.shadows.planner._occluderPoints = lambda records: fitted.append(records)
         return m
 
     def test_an_empty_view_still_asks_the_scene_for_casters(self):
@@ -524,7 +523,7 @@ class TestRenderShadowMapsGuards:
         m.renderShadowMaps([])
         assert m.pool == 1
         assert fitted == []
-        assert m._shadow_bindings == []
+        assert m.shadows.bindings == []
 
     def test_a_view_of_opted_out_shapes_still_asks_the_scene_for_casters(self):
         fitted = []
@@ -538,14 +537,14 @@ class TestRenderShadowMapsGuards:
         m.use_shadows = True
         m.shader_program = None
         m.renderShadowMaps([self._record(self._node(casts=True))])
-        assert m._shadow_bindings == []
+        assert m.shadows.bindings == []
 
     def test_no_compiled_program_returns(self):
         m = ShadowMapMixin()
         m.use_shadows = True
         m.shader_program = types.SimpleNamespace(program=None)
         m.renderShadowMaps([self._record(self._node(casts=True))])
-        assert m._shadow_bindings == []
+        assert m.shadows.bindings == []
 
 
 if __name__ == '__main__':
@@ -585,7 +584,7 @@ class TestWhereACallerSetsTheOptOut:
             nodepath.NodePath([Transform(children=[node]), node])
             for node in (casting, opted_out)]}
 
-        found = [record[4][-1] for record in mixin._shadowCasterRecords()]
+        found = [record[4][-1] for record in mixin.shadows.planner.casterRecords()]
         assert casting in found
         assert opted_out not in found
 
@@ -600,7 +599,7 @@ class TestWhereACallerSetsTheOptOut:
             nodepath.NodePath([Transform(children=[node]), node])
             for node in (solid, card)]}
 
-        found = [record[4][-1] for record in mixin._shadowCasterRecords()]
+        found = [record[4][-1] for record in mixin.shadows.planner.casterRecords()]
         assert found == [solid]
 
     def test_the_cascade_fit_leaves_out_a_shape_that_opted_out(self):
@@ -636,7 +635,7 @@ class TestCullOccludersTogether:
         frust = frustum_module.Frustum.fromViewingMatrix(
             np.dot(np.asarray(view, 'd'), np.asarray(proj, 'd')).astype('f'), normalize=1)
         expected = [r for r in records if r[3].visible(frust, r[2].astype('f'))]
-        kept = ShadowMapMixin()._cullOccluders(records, view, proj)
+        kept = ShadowMapMixin().shadows.planner.cullOccluders(records, view, proj)
         assert 0 < len(expected) < len(records)
         assert kept == expected
 
@@ -647,7 +646,7 @@ class TestCullOccludersTogether:
         empty, everywhere, gone = (_record(np.eye(4), BoundingVolume()),
                                    _record(np.eye(4), UnboundedVolume()),
                                    _record(far, self._box()))
-        kept = ShadowMapMixin()._cullOccluders([empty, everywhere, gone], view, proj)
+        kept = ShadowMapMixin().shadows.planner.cullOccluders([empty, everywhere, gone], view, proj)
         assert kept == [everywhere]
 
 
@@ -666,29 +665,29 @@ class TestCullOccludersByReach:
 
     def test_a_box_wholly_beyond_the_radius_is_dropped(self):
         near, edge, beyond = self._at(-5.0), self._at(-9.8), self._at(-30.0)
-        kept = ShadowMapMixin()._cullOccluders([near, edge, beyond], *self._light(), reach=((0.0, 0.0, 0.0), 10.0))
+        kept = ShadowMapMixin().shadows.planner.cullOccluders([near, edge, beyond], *self._light(), reach=((0.0, 0.0, 0.0), 10.0))
         assert kept == [near, edge]
 
     def test_the_box_is_measured_by_its_nearest_point_not_its_centre(self):
         straddling = self._at(-12.0, size=6.0)
-        kept = ShadowMapMixin()._cullOccluders([straddling, self._at(-60.0)], *self._light(), reach=((0.0, 0.0, 0.0), 10.0))
+        kept = ShadowMapMixin().shadows.planner.cullOccluders([straddling, self._at(-60.0)], *self._light(), reach=((0.0, 0.0, 0.0), 10.0))
         assert kept == [straddling]
 
     def test_a_scaled_box_reaches_by_its_scaled_extent(self):
         moved = np.diag([8.0, 8.0, 8.0, 1.0])
         moved[3, :3] = (0.0, 0.0, -12.0)
         big = _record(moved, AABoundingBox(center=(0, 0, 0), size=(1.0, 1.0, 1.0)))
-        kept = ShadowMapMixin()._cullOccluders([big, self._at(-60.0)], *self._light(), reach=((0.0, 0.0, 0.0), 10.0))
+        kept = ShadowMapMixin().shadows.planner.cullOccluders([big, self._at(-60.0)], *self._light(), reach=((0.0, 0.0, 0.0), 10.0))
         assert kept == [big]
 
     def test_a_volume_of_another_kind_is_kept(self):
         everywhere = _record(np.eye(4), UnboundedVolume())
-        kept = ShadowMapMixin()._cullOccluders([everywhere, self._at(-60.0)], *self._light(), reach=((0.0, 0.0, 0.0), 10.0))
+        kept = ShadowMapMixin().shadows.planner.cullOccluders([everywhere, self._at(-60.0)], *self._light(), reach=((0.0, 0.0, 0.0), 10.0))
         assert kept == [everywhere]
 
     def test_no_reach_keeps_what_the_frustum_keeps(self):
         records = [self._at(-5.0), self._at(-60.0)]
-        assert ShadowMapMixin()._cullOccluders(records, *self._light()) == records
+        assert ShadowMapMixin().shadows.planner.cullOccluders(records, *self._light()) == records
 
 
 class TestTheLocalBoxMemo:
@@ -701,24 +700,24 @@ class TestTheLocalBoxMemo:
 
     def test_a_volume_is_measured_once(self, monkeypatch):
         measured = []
-        real = shadowmixin._local_box
-        monkeypatch.setattr(shadowmixin, '_local_box',
+        real = shadowplan._local_box
+        monkeypatch.setattr(shadowplan, '_local_box',
                             lambda volume, visible: measured.append(volume)
                             or real(volume, visible))
         mixin = ShadowMapMixin()
         records = [_record(np.eye(4), AABoundingBox(center=(0, 0, 0), size=(1, 1, 1)))]
         for _frame in range(3):
-            mixin._cullOccluders(records, *self._light())
+            mixin.shadows.planner.cullOccluders(records, *self._light())
         assert len(measured) == 1
 
     def test_a_new_volume_is_measured_again(self):
         mixin = ShadowMapMixin()
         near = _record(np.eye(4), AABoundingBox(center=(0, 0, 0), size=(1, 1, 1)))
-        assert mixin._cullOccluders([near], *self._light()) == [near]
+        assert mixin.shadows.planner.cullOccluders([near], *self._light()) == [near]
         # The shape grew and moved out of the light: a fresh volume object.
         far = _record(np.eye(4), AABoundingBox(center=(500, 0, 0), size=(1, 1, 1)))
         both = [far, near]
-        assert mixin._cullOccluders(both, *self._light()) == [near]
+        assert mixin.shadows.planner.cullOccluders(both, *self._light()) == [near]
 
 
 class TestLightsAcrossFrames:
@@ -733,8 +732,8 @@ class TestLightsAcrossFrames:
 
         far = types.SimpleNamespace(frustum=_Far())
         mixin.viewFrames = [far]
-        assert mixin._lightInView((0, 0, 0), light) is False
+        assert mixin.shadows.planner.lightInView((0, 0, 0), light) is False
         mixin.viewFrames = [far, near]
-        assert mixin._lightInView((0, 0, 0), light) is True
+        assert mixin.shadows.planner.lightInView((0, 0, 0), light) is True
         mixin.viewFrames = [far]
-        assert mixin._lightInView((0, 0, 0), light) is False
+        assert mixin.shadows.planner.lightInView((0, 0, 0), light) is False

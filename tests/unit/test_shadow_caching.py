@@ -20,6 +20,8 @@ from OpenGLContext import frustum
 from OpenGLContext.arrays import dot
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.boundingvolume import AABoundingBox, UnboundedVolume
+from OpenGLContext.passes.shadowplan import ShadowPlanner
+from OpenGLContext.passes import shadowplan
 
 
 CAPS = ShadowCapabilities.from_features(set(), (3, 3))
@@ -27,12 +29,12 @@ CAPS = ShadowCapabilities.from_features(set(), (3, 3))
 
 def _world_points(records):
     """The world points of every caster among ``records``, worked out afresh"""
-    return np.concatenate([found[0] for found in ShadowMapMixin._casterGeometryBatch(records) if found is not None])
+    return np.concatenate([found[0] for found in ShadowPlanner._casterGeometryBatch(records) if found is not None])
 
 
 def _world_boxes(records):
     """The world box of every caster among ``records``, worked out afresh"""
-    return np.asarray([found[1] for found in ShadowMapMixin._casterGeometryBatch(records) if found is not None], dtype='d')
+    return np.asarray([found[1] for found in ShadowPlanner._casterGeometryBatch(records) if found is not None], dtype='d')
 
 
 class FakeVolume:
@@ -78,43 +80,42 @@ class TestCasterDataCache:
         """
         self.calls = calls = []
 
-        class Counting(ShadowMapMixin):
-            @classmethod
-            def _casterGeometryBatch(cls, batch):
-                calls.extend(id(record[3]) for record in batch)
-                return ShadowMapMixin._casterGeometryBatch(batch)
+        def counting(batch):
+            calls.extend(id(record[3]) for record in batch)
+            return ShadowPlanner._casterGeometryBatch(batch)
 
-        m = Counting()
-        m._shadowCasterRecords = lambda: list(records)
+        m = ShadowMapMixin()
+        m.shadows.planner._casterGeometryBatch = counting
+        m.shadows.planner.casterRecords = lambda: list(records)
         return m
 
     def test_static_scene_computes_world_geometry_once(self):
         recs = [_record(np.eye(4), FakeVolume(_unit_box()))]
         m = self._mixin(recs)
-        m._refreshCasterData()
-        m._refreshCasterData()
-        m._refreshCasterData()
+        m.shadows.planner.refresh()
+        m.shadows.planner.refresh()
+        m.shadows.planner.refresh()
         assert len(self.calls) == 1
 
     def test_cached_values_are_exposed(self):
         recs = [_record(np.eye(4), FakeVolume(_unit_box()))]
         m = self._mixin(recs)
-        m._refreshCasterData()
-        assert m._caster_points is not None and m._caster_points.shape[1] == 3
-        assert m._caster_aabb is not None and m._caster_aabb.shape[1:] == (8, 3)
+        m.shadows.planner.refresh()
+        assert m.shadows.planner.points is not None and m.shadows.planner.points.shape[1] == 3
+        assert m.shadows.planner._caster_aabb is not None and m.shadows.planner._caster_aabb.shape[1:] == (8, 3)
 
     def test_moving_a_caster_recomputes(self):
         vol = FakeVolume(_unit_box())
         rec = _record(np.eye(4), vol)
         records = [rec]
         m = self._mixin(records)
-        m._refreshCasterData()
+        m.shadows.planner.refresh()
         # Simulate a transform change: a fresh matrix object (as the dependency
         # cache would hand back after a rotation field changed).
         moved = np.eye(4)
         moved[3, 0] = 5.0
         records[0] = _record(moved, vol)
-        m._refreshCasterData()
+        m.shadows.planner.refresh()
         assert len(self.calls) == 2
 
     def test_only_the_caster_that_moved_is_recomputed(self):
@@ -123,13 +124,13 @@ class TestCasterDataCache:
         moving_volume = FakeVolume(_unit_box())
         records = still + [_record(np.eye(4), moving_volume)]
         m = self._mixin(records)
-        m._refreshCasterData()
+        m.shadows.planner.refresh()
         assert len(self.calls) == 4
         for step in range(1, 4):
             moved = np.eye(4)
             moved[3, 0] = float(step)
             records[-1] = _record(moved, moving_volume)
-            m._refreshCasterData()
+            m.shadows.planner.refresh()
         assert len(self.calls) == 7
         assert all(call == id(moving_volume) for call in self.calls[4:])
 
@@ -141,28 +142,28 @@ class TestCasterDataCache:
         other = _record(np.eye(4), FakeVolume(_unit_box(2.0)))
         records = [rec, other]
         m = self._mixin(records)
-        m._refreshCasterData()
+        m.shadows.planner.refresh()
         records[:] = [other]
-        m._refreshCasterData()
+        m.shadows.planner.refresh()
         records[:] = [rec, other]
-        m._refreshCasterData()
+        m.shadows.planner.refresh()
         assert len(self.calls) == 3
 
     def test_adding_a_caster_costs_only_the_new_one(self):
         vol = FakeVolume(_unit_box())
         records = [_record(np.eye(4), vol)]
         m = self._mixin(records)
-        m._refreshCasterData()
+        m.shadows.planner.refresh()
         records.append(_record(np.eye(4), FakeVolume(_unit_box(2.0))))
-        m._refreshCasterData()
+        m.shadows.planner.refresh()
         assert len(self.calls) == 2
 
     def test_cached_points_match_fresh_computation(self):
         recs = [_record(np.eye(4), FakeVolume(_unit_box())),
                 _record(np.eye(4), FakeVolume(_unit_box(3.0)))]
         m = self._mixin(recs)
-        m._refreshCasterData()
-        cached = m._caster_points
+        m.shadows.planner.refresh()
+        cached = m.shadows.planner.points
         fresh = _world_points(recs)
         assert np.allclose(np.sort(cached, axis=0), np.sort(fresh, axis=0))
 
@@ -170,21 +171,21 @@ class TestCasterDataCache:
         recs = [_record(np.eye(4), FakeVolume(_unit_box())),
                 _record(_moved(7.0, -3.0), FakeVolume(_unit_box(3.0)))]
         m = self._mixin(recs)
-        m._refreshCasterData()
+        m.shadows.planner.refresh()
         fresh = _world_boxes(recs)
-        assert np.allclose(m._caster_aabb, fresh)
+        assert np.allclose(m.shadows.planner._caster_aabb, fresh)
 
     def test_a_caster_with_no_volume_contributes_nothing(self):
         recs = [_record(np.eye(4), None),
                 _record(np.eye(4), FakeVolume(_unit_box()))]
         m = self._mixin(recs)
-        m._refreshCasterData()
-        assert m._caster_aabb.shape == (1, 8, 3)
+        m.shadows.planner.refresh()
+        assert m.shadows.planner._caster_aabb.shape == (1, 8, 3)
 
     def test_no_casters_at_all_leaves_nothing_to_fit(self):
         m = self._mixin([])
-        m._refreshCasterData()
-        assert m._caster_points is None and m._caster_aabb is None
+        m.shadows.planner.refresh()
+        assert m.shadows.planner.points is None and m.shadows.planner._caster_aabb is None
 
     def test_the_camera_visible_fit_shares_the_same_work(self):
         """The cascades are fitted to what the camera can see, and the caster
@@ -192,8 +193,8 @@ class TestCasterDataCache:
         deriving it twice in one frame derives most of the scene twice."""
         recs = [_record(np.eye(4), FakeVolume(_unit_box(s))) for s in (1, 2, 3)]
         m = self._mixin(recs)
-        m._occluderPoints(recs[:2])          # what the camera sees
-        m._refreshCasterData()               # the whole caster pool
+        m.shadows.planner._occluderPoints(recs[:2])          # what the camera sees
+        m.shadows.planner.refresh()               # the whole caster pool
         assert len(self.calls) == 3
 
     def test_the_camera_visible_fit_is_still_right(self):
@@ -201,7 +202,7 @@ class TestCasterDataCache:
                 _record(np.eye(4), FakeVolume(_unit_box(2.0)))]
         m = self._mixin(recs)
         fresh = _world_points(recs)
-        assert np.allclose(m._occluderPoints(recs), fresh)
+        assert np.allclose(m.shadows.planner._occluderPoints(recs), fresh)
 
 
 class _FakeDirPath(list):
@@ -219,12 +220,13 @@ class TestDirectionalCullsOncePerLight:
 
     def _mixin(self, cascades=3):
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m.shader_program = types.SimpleNamespace(MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
         m.shadow_resolution = 512
-        m._effectiveCascades = lambda: cascades
-        m._array_layers = lambda: 4
-        m._toRender_cache = [_record(np.eye(4), FakeVolume(_unit_box()))]
-        m._caster_aabb = _world_boxes(m._toRender_cache)
+        m.shadows.planner.effectiveCascades = lambda _most: cascades
+        m.shadows.maps.layers = lambda: 4
+        m.shadows.planner.casters = [_record(np.eye(4), FakeVolume(_unit_box()))]
+        m.shadows.planner._caster_aabb = _world_boxes(m.shadows.planner.casters)
         self.cull_calls = 0
         self.depth_calls = 0
         self.cull_frusta = []
@@ -237,16 +239,16 @@ class TestDirectionalCullsOncePerLight:
         def depth(_occ, _view, _proj, grouping=None):  # noqa: ARG001 _renderDepth is called with grouping=
             self.depth_calls += 1
 
-        m._cullOccluders = cull
-        m._renderDepth = depth
-        m._shared_map = lambda: types.SimpleNamespace(
+        m.shadows.planner.cullOccluders = cull
+        m.shadows._renderDepth = depth
+        m.shadows.maps.shared = lambda: types.SimpleNamespace(
             bind_layer=lambda *_a: True, unbind=lambda: None, texture=object())
         return m
 
     def _render(self, m):
         camera_view = shadowmath.look_at_matrix((0, 3, 12), (0, -0.2, -1))
         camera_proj = shadowmath.perspective_matrix(np.pi / 3, 4 / 3, 0.5, 60.0)
-        return m._renderDirectional(
+        return m.shadows._renderDirectional(
             _FakeDirPath(np.eye(4)), DirectionalLight(direction=(0, -1, 0)),
             0, 0, camera_view, camera_proj,
             occluder_points=np.array([[0, 0, 0], [2, 0, 2], [-2, 0, -2]], dtype='d'))
@@ -272,17 +274,18 @@ class TestDirectionalGroupsOncePerLight:
 
     def _mixin(self, cascades=3):
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m.shader_program = types.SimpleNamespace(MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
         m.shadow_resolution = 512
-        m._effectiveCascades = lambda: cascades
-        m._array_layers = lambda: 4
-        m._toRender_cache = [_record(np.eye(4), FakeVolume(_unit_box()))]
-        m._caster_aabb = _world_boxes(m._toRender_cache)
-        m._cullOccluders = lambda tr, _v, _p: list(tr)
+        m.shadows.planner.effectiveCascades = lambda _most: cascades
+        m.shadows.maps.layers = lambda: 4
+        m.shadows.planner.casters = [_record(np.eye(4), FakeVolume(_unit_box()))]
+        m.shadows.planner._caster_aabb = _world_boxes(m.shadows.planner.casters)
+        m.shadows.planner.cullOccluders = lambda tr, _v, _p: list(tr)
         self.group_calls = 0
         self.groupings_seen = []
 
-        sentinel = ([], list(m._toRender_cache))
+        sentinel = ([], list(m.shadows.planner.casters))
 
         def grouping(_records):
             self.group_calls += 1
@@ -291,9 +294,9 @@ class TestDirectionalGroupsOncePerLight:
         def depth(_occ, _view, _proj, grouping=None):
             self.groupings_seen.append(grouping)
 
-        m._depthGrouping = grouping
-        m._renderDepth = depth
-        m._shared_map = lambda: types.SimpleNamespace(
+        m.shadows._depthGrouping = grouping
+        m.shadows._renderDepth = depth
+        m.shadows.maps.shared = lambda: types.SimpleNamespace(
             bind_layer=lambda *_a: True, unbind=lambda: None, texture=object())
         self.sentinel = sentinel
         return m
@@ -301,7 +304,7 @@ class TestDirectionalGroupsOncePerLight:
     def _render(self, m):
         camera_view = shadowmath.look_at_matrix((0, 3, 12), (0, -0.2, -1))
         camera_proj = shadowmath.perspective_matrix(np.pi / 3, 4 / 3, 0.5, 60.0)
-        return m._renderDirectional(
+        return m.shadows._renderDirectional(
             _FakeDirPath(np.eye(4)), DirectionalLight(direction=(0, -1, 0)),
             0, 0, camera_view, camera_proj,
             occluder_points=np.array([[0, 0, 0], [2, 0, 2], [-2, 0, -2]], dtype='d'))
@@ -322,10 +325,11 @@ class TestDepthGroupingCache:
 
     def _mixin(self):
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m.instancing_enabled = True
         m.instanceMinimum = lambda: 2
         m.batchingFunctions = lambda: (lambda _path: 'geo', lambda _path: True)
-        m._caster_sig = ('sceneA',)
+        m.shadows.planner._caster_sig = ('sceneA',)
         return m
 
     def _records(self, n=3):
@@ -349,38 +353,38 @@ class TestDepthGroupingCache:
     def test_repeated_same_set_builds_once(self):
         m = self._mixin()
         recs = self._records()
-        a = m._depthGrouping(recs)
-        b = m._depthGrouping(recs)
+        a = m.shadows._depthGrouping(recs)
+        b = m.shadows._depthGrouping(recs)
         assert self.calls == 1
         assert a is b
 
     def test_changed_caster_signature_rebuilds(self):
         m = self._mixin()
         recs = self._records()
-        m._depthGrouping(recs)
-        m._caster_sig = ('sceneB',)     # a caster moved
-        m._depthGrouping(recs)
+        m.shadows._depthGrouping(recs)
+        m.shadows.planner._caster_sig = ('sceneB',)     # a caster moved
+        m.shadows._depthGrouping(recs)
         assert self.calls == 2
 
     def test_changed_visible_set_rebuilds(self):
         m = self._mixin()
-        m._depthGrouping(self._records(3))
-        m._depthGrouping(self._records(2))   # a caster left the light frustum
+        m.shadows._depthGrouping(self._records(3))
+        m.shadows._depthGrouping(self._records(2))   # a caster left the light frustum
         assert self.calls == 2
 
     def test_two_lights_same_set_share_one_build(self):
         m = self._mixin()
         recs = self._records()
         # both directional lights cull to the same occluder set this frame
-        m._depthGrouping(recs)
-        m._depthGrouping(recs)
+        m.shadows._depthGrouping(recs)
+        m.shadows._depthGrouping(recs)
         assert self.calls == 1
 
     def test_instancing_disabled_returns_singles(self):
         m = self._mixin()
         m.instancing_enabled = False
         recs = self._records()
-        groups, singles = m._depthGrouping(recs)
+        groups, singles = m.shadows._depthGrouping(recs)
         assert groups == [] and singles == recs
         assert self.calls == 0
 
@@ -390,12 +394,13 @@ class TestDepthGroupingOfASubset:
 
     def _mixin(self, recs):
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m.instancing_enabled = True
         m.instanceMinimum = lambda: 2
         loner = recs[0][5]
         m.batchingFunctions = lambda: (lambda _shape: 'geo', lambda shape: shape is not loner)
-        m._caster_sig = ('scene',)
-        m._toRender_cache = recs
+        m.shadows.planner._caster_sig = ('scene',)
+        m.shadows.planner.casters = recs
         return m
 
     def setup_method(self):
@@ -418,8 +423,8 @@ class TestDepthGroupingOfASubset:
         recs = self._records()
         m = self._mixin(recs)
 
-        m._depthGrouping([recs[1], recs[2], recs[3]])
-        m._depthGrouping([recs[2], recs[5], recs[6], recs[7]])
+        m.shadows._depthGrouping([recs[1], recs[2], recs[3]])
+        m.shadows._depthGrouping([recs[2], recs[5], recs[6], recs[7]])
 
         assert self.sets == [len(recs)]
 
@@ -427,7 +432,7 @@ class TestDepthGroupingOfASubset:
         recs = self._records()
         m = self._mixin(recs)
 
-        groups, singles = m._depthGrouping([recs[0], recs[1], recs[3], recs[6]])
+        groups, singles = m.shadows._depthGrouping([recs[0], recs[1], recs[3], recs[6]])
 
         (group,) = groups
         assert [id(each) for each in group.members] == [id(recs[1]), id(recs[3]), id(recs[6])]
@@ -441,7 +446,7 @@ class TestDepthGroupingOfASubset:
             recs.append((None, np.eye(4), world, None, rec[4], rec[5]))
         m = self._mixin(recs)
 
-        (group,), _ = m._depthGrouping([recs[2], recs[3], recs[5]])
+        (group,), _ = m.shadows._depthGrouping([recs[2], recs[3], recs[5]])
 
         assert inst.group_world(group)[:, 3, 0].tolist() == [2.0, 3.0, 5.0]
 
@@ -450,17 +455,17 @@ class TestDepthGroupingOfASubset:
         m = self._mixin(recs)
         stranger = self._records(12)[8:]
 
-        m._depthGrouping(recs[:3] + stranger)
+        m.shadows._depthGrouping(recs[:3] + stranger)
 
         assert self.sets == [len(recs), 7]
 
     def test_a_subset_of_a_moved_scene_is_cut_from_the_regrouped_frame(self):
         recs = self._records()
         m = self._mixin(recs)
-        m._depthGrouping(recs[1:4])
+        m.shadows._depthGrouping(recs[1:4])
 
-        m._caster_sig = ('scene', 'moved')
-        m._depthGrouping(recs[1:4])
+        m.shadows.planner._caster_sig = ('scene', 'moved')
+        m.shadows._depthGrouping(recs[1:4])
 
         assert self.sets == [len(recs), len(recs)]
 
@@ -469,13 +474,13 @@ class TestDepthGroupingOfASubset:
         shapes = [basenodes.Shape(geometry=box, appearance=basenodes.Appearance()) for _ in range(6)]
         recs = [(None, None, np.eye(4), None, [shape], shape) for shape in shapes]
         m = self._mixin(recs)
-        (before, *_), _ = m._depthGrouping(recs)
+        (before, *_), _ = m.shadows._depthGrouping(recs)
         before.world = np.zeros((1, 4, 4))
         moved = [(None, None, np.eye(4) * 2, None, rec[4], rec[5]) for rec in recs]
 
-        m._toRender_cache = moved
-        m._caster_sig = ('scene', 'moved')
-        (after, *_), _ = m._depthGrouping(moved)
+        m.shadows.planner.casters = moved
+        m.shadows.planner._caster_sig = ('scene', 'moved')
+        (after, *_), _ = m.shadows._depthGrouping(moved)
 
         assert after is before
         assert after.members[0] is moved[1]
@@ -532,9 +537,10 @@ class TestJointBasesAreClaimedOncePerFrame:
         figures = [_Figure(10 * number) for number in range(6)]
         master = self._crowd(figures)
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m._beginDepthFrame()
 
-        views = [m._jointBases(master.subset(rows)) for rows in ([0, 1, 2], [2, 3], [1, 5], [0, 1, 2, 3, 4, 5])]
+        views = [m.shadows._jointBases(master.subset(rows)) for rows in ([0, 1, 2], [2, 3], [1, 5], [0, 1, 2, 3, 4, 5])]
 
         assert [figure.claims for figure in figures] == [1] * 6
         assert views[1][figures[2]] == 20 and views[1][figures[3]] == 30
@@ -544,10 +550,11 @@ class TestJointBasesAreClaimedOncePerFrame:
         figures = [_Figure(10 * number) for number in range(4)]
         master = self._crowd(figures)
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m._beginDepthFrame()
 
-        m._jointBases(master.subset([0, 1]))
-        m._jointBases(master.subset([2, 3]))
+        m.shadows._jointBases(master.subset([0, 1]))
+        m.shadows._jointBases(master.subset([2, 3]))
 
         assert len(palette.written) == 1
         assert sorted(base for base, _ in palette.written[0]) == [0, 10, 20, 30]
@@ -556,10 +563,11 @@ class TestJointBasesAreClaimedOncePerFrame:
         figures = [_Figure(0), _Figure(10, posed=False), _Figure(20)]
         master = self._crowd(figures)
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m._beginDepthFrame()
 
-        posed = m._jointBases(master.subset([0, 2]))
-        with_unposed = m._jointBases(master.subset([0, 1]))
+        posed = m.shadows._jointBases(master.subset([0, 2]))
+        with_unposed = m.shadows._jointBases(master.subset([0, 1]))
 
         assert posed[figures[0]] == 0 and posed[figures[2]] == 20
         assert with_unposed is None
@@ -571,11 +579,12 @@ class TestJointBasesAreClaimedOncePerFrame:
         figures = [_Figure(0), _Figure(10)]
         master = self._crowd(figures)
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m._beginDepthFrame()
-        m._jointBases(master)
+        m.shadows._jointBases(master)
 
         m._beginDepthFrame()
-        m._jointBases(master)
+        m.shadows._jointBases(master)
 
         assert [figure.claims for figure in figures] == [2, 2]
 
@@ -583,8 +592,9 @@ class TestJointBasesAreClaimedOncePerFrame:
         figures = [_Figure(10 * number) for number in range(4)]
         master = self._crowd(figures)
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m._beginDepthFrame()
-        m._jointBases(master.subset([0, 1, 2]))
+        m.shadows._jointBases(master.subset([0, 1, 2]))
 
         seen = inst.instance_joint_bases(m, self._crowd(figures))
 
@@ -604,9 +614,10 @@ class TestJointBasesAreClaimedOncePerFrame:
         group = self._crowd([_Figure(0)])
         group.geometry = types.SimpleNamespace()
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m._beginDepthFrame()
 
-        assert m._jointBases(group) is None
+        assert m.shadows._jointBases(group) is None
 
 
 class _RecordingShader:
@@ -654,8 +665,9 @@ class TestDepthGroupsSetTheProgramOnce:
 
     def _mixin(self, bases):
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m.projection = np.eye(4, dtype='f')
-        m._jointBases = lambda group: bases.get(group)
+        m.shadows._jointBases = lambda group: bases.get(group)
         m.instancing_enabled = True
         return m
 
@@ -663,7 +675,7 @@ class TestDepthGroupsSetTheProgramOnce:
         shader = _RecordingShader()
         groups = [self._group(False) for _ in range(5)]
 
-        self._mixin({})._renderDepthGroups(groups, shader, 7, np.eye(4))
+        self._mixin({}).shadows._renderDepthGroups(groups, shader, 7, np.eye(4))
 
         assert len(drawn) == 5
         assert shader.calls.count('matrices') == 1
@@ -680,7 +692,7 @@ class TestDepthGroupsSetTheProgramOnce:
         real = inst.member_joint_bases
         inst.member_joint_bases = lambda bases, members, counts: [0]
         try:
-            m._renderDepthGroups(groups, shader, 7, np.eye(4))
+            m.shadows._renderDepthGroups(groups, shader, 7, np.eye(4))
         finally:
             inst.member_joint_bases = real
 
@@ -695,7 +707,7 @@ class TestDepthGroupsSetTheProgramOnce:
         real = inst.member_joint_bases
         inst.member_joint_bases = lambda bases, members, counts: [0]
         try:
-            m._renderDepthGroups(groups, shader, 7, np.eye(4))
+            m.shadows._renderDepthGroups(groups, shader, 7, np.eye(4))
         finally:
             inst.member_joint_bases = real
 
@@ -710,7 +722,7 @@ class TestDepthGroupsSetTheProgramOnce:
         failed = []
         m.renderFailed = lambda what, node, err: failed.append(what)
 
-        m._renderDepthGroups(groups, shader, 7, np.eye(4))
+        m.shadows._renderDepthGroups(groups, shader, 7, np.eye(4))
 
         assert failed == ['instanced shadow depth']
         assert len(drawn) == 2
@@ -758,14 +770,15 @@ class TestSpotMapReuse:
 
     def _mixin(self):
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m.shader_program = types.SimpleNamespace(MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
         m.shadow_resolution = 512
-        m._toRender_cache = [_record(np.eye(4), FakeVolume(_unit_box()))]
-        m._caster_points = np.array([[0, 0, 0], [2, 2, 2], [-2, -2, -2]], dtype='d')
-        m._caster_sig = ('sceneA',)
-        m._lightInView = lambda _pos, _node: True
-        m._array_layers = lambda: 4
-        m._cullOccluders = lambda tr, _v, _p: list(tr)
+        m.shadows.planner.casters = [_record(np.eye(4), FakeVolume(_unit_box()))]
+        m.shadows.planner.points = np.array([[0, 0, 0], [2, 2, 2], [-2, -2, -2]], dtype='d')
+        m.shadows.planner._caster_sig = ('sceneA',)
+        m.shadows.planner.lightInView = lambda _pos, _node: True
+        m.shadows.maps.layers = lambda: 4
+        m.shadows.planner.cullOccluders = lambda tr, _v, _p: list(tr)
         self.binds = 0
         self.depths = 0
 
@@ -776,32 +789,32 @@ class TestSpotMapReuse:
         def render_depth(_occ, _v, _p):
             self.depths += 1
 
-        m._renderDepth = render_depth
-        m._shared_map = lambda: types.SimpleNamespace(
+        m.shadows._renderDepth = render_depth
+        m.shadows.maps.shared = lambda: types.SimpleNamespace(
             texture=7, bind_layer=bind_layer, unbind=lambda: None)
         return m
 
     def test_first_frame_renders(self):
         m = self._mixin()
         path = _StableSpotPath(np.eye(4))
-        b = m._renderSpot(path, path[0], 0, 0)
+        b = m.shadows._renderSpot(path, path[0], 0, 0)
         assert b is not None
         assert self.depths == 1 and self.binds == 1
 
     def test_a_spot_with_a_radius_culls_by_its_reach(self):
         m = self._mixin()
         reaches = []
-        m._castersWithin = lambda tr, _v, _p, reach=None: reaches.append(reach) or list(tr)
+        m.shadows.planner.castersWithin = lambda tr, _v, _p, reach=None: reaches.append(reach) or list(tr)
         path = _StableSpotPath(np.eye(4))
         path[0].radius = 9.0
-        m._renderSpot(path, path[0], 0, 0)
+        m.shadows._renderSpot(path, path[0], 0, 0)
         assert len(reaches) == 1 and reaches[0][1] == pytest.approx(9.0)
 
     def test_static_scene_reuses_map(self):
         m = self._mixin()
         path = _StableSpotPath(np.eye(4))
         for _ in range(5):
-            b = m._renderSpot(path, path[0], 0, 0)
+            b = m.shadows._renderSpot(path, path[0], 0, 0)
             assert b is not None            # binding returned every frame
         assert self.depths == 1             # depth pass ran only once
         assert self.binds == 1
@@ -809,42 +822,42 @@ class TestSpotMapReuse:
     def test_moving_light_rerenders(self):
         m = self._mixin()
         path = _StableSpotPath(np.eye(4))
-        m._renderSpot(path, path[0], 0, 0)
+        m.shadows._renderSpot(path, path[0], 0, 0)
         moved = np.eye(4)
         moved[3, 0] = 3.0
         path.move(moved)
-        m._renderSpot(path, path[0], 0, 0)
+        m.shadows._renderSpot(path, path[0], 0, 0)
         assert self.depths == 2
 
     def test_moving_a_caster_rerenders(self):
         m = self._mixin()
         path = _StableSpotPath(np.eye(4))
-        m._renderSpot(path, path[0], 0, 0)
-        m._toRender_cache = [_record(np.eye(4), m._toRender_cache[0][3])]    # a caster moved this frame
-        m._renderSpot(path, path[0], 0, 0)
+        m.shadows._renderSpot(path, path[0], 0, 0)
+        m.shadows.planner.casters = [_record(np.eye(4), m.shadows.planner.casters[0][3])]    # a caster moved this frame
+        m.shadows._renderSpot(path, path[0], 0, 0)
         assert self.depths == 2
 
     def test_a_caster_set_that_equals_an_earlier_one_in_value_is_not_the_same_set(self):
         """The map is of the caster objects it was drawn from, so objects that stand where those stood and are others draw it again"""
         m = self._mixin()
         path = _StableSpotPath(np.eye(4))
-        m._renderSpot(path, path[0], 0, 0)
-        first = m._toRender_cache
-        m._toRender_cache = [_record(np.eye(4), first[0][3])]
-        m._renderSpot(path, path[0], 0, 0)
-        m._toRender_cache = first
-        m._renderSpot(path, path[0], 0, 0)
+        m.shadows._renderSpot(path, path[0], 0, 0)
+        first = m.shadows.planner.casters
+        m.shadows.planner.casters = [_record(np.eye(4), first[0][3])]
+        m.shadows._renderSpot(path, path[0], 0, 0)
+        m.shadows.planner.casters = first
+        m.shadows._renderSpot(path, path[0], 0, 0)
         assert self.depths == 3
 
     def test_reallocated_texture_rerenders(self):
         m = self._mixin()
         path = _StableSpotPath(np.eye(4))
-        m._renderSpot(path, path[0], 0, 0)
+        m.shadows._renderSpot(path, path[0], 0, 0)
         # Simulate the depth array being reallocated (new GL texture id).
-        m._shared_map = lambda: types.SimpleNamespace(
+        m.shadows.maps.shared = lambda: types.SimpleNamespace(
             texture=99, bind_layer=lambda *_a: (setattr(self, 'binds', self.binds+1) or True),
             unbind=lambda: None)
-        m._renderSpot(path, path[0], 0, 0)
+        m.shadows._renderSpot(path, path[0], 0, 0)
         assert self.depths == 2
 
 
@@ -857,16 +870,17 @@ class TestSpotMapFollowsTheLight:
 
     def _mixin(self, drawn):
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m.shader_program = types.SimpleNamespace(MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
         m.shadow_resolution = 512
-        m._toRender_cache = [_record(np.eye(4), FakeVolume(_unit_box()))]
-        m._caster_points = np.array([[0, 0, 0], [2, 2, 2], [-2, -2, -2]], dtype='d')
-        m._caster_sig = ('sceneA',)
-        m._lightInView = lambda _pos, _node: True
-        m._array_layers = lambda: 4
-        m._cullOccluders = lambda tr, _v, _p: list(tr)
-        m._renderDepth = lambda _occ, view, proj: drawn.append((view.tobytes(), proj.tobytes()))
-        m._shared_map = lambda: types.SimpleNamespace(
+        m.shadows.planner.casters = [_record(np.eye(4), FakeVolume(_unit_box()))]
+        m.shadows.planner.points = np.array([[0, 0, 0], [2, 2, 2], [-2, -2, -2]], dtype='d')
+        m.shadows.planner._caster_sig = ('sceneA',)
+        m.shadows.planner.lightInView = lambda _pos, _node: True
+        m.shadows.maps.layers = lambda: 4
+        m.shadows.planner.cullOccluders = lambda tr, _v, _p: list(tr)
+        m.shadows._renderDepth = lambda _occ, view, proj: drawn.append((view.tobytes(), proj.tobytes()))
+        m.shadows.maps.shared = lambda: types.SimpleNamespace(
             texture=7, bind_layer=lambda *_a: True, unbind=lambda: None)
         return m
 
@@ -878,12 +892,12 @@ class TestSpotMapFollowsTheLight:
         held = self._mixin(drawn)
 
         def ask():
-            held._renderSpot(path, light, 0, 0)
+            held.shadows._renderSpot(path, light, 0, 0)
             return drawn[-1]
 
         def fresh():
             again = []
-            self._mixin(again)._renderSpot(path, light, 0, 0)
+            self._mixin(again).shadows._renderSpot(path, light, 0, 0)
             return again[-1]
 
         check_memo_inputs(ask, [
@@ -897,10 +911,10 @@ class TestSpotMapFollowsTheLight:
         path = _StableSpotPath(np.eye(4))
         light = path[0]
         held = self._mixin(drawn)
-        first = held._renderSpot(path, light, 0, 0)
+        first = held.shadows._renderSpot(path, light, 0, 0)
         light.shadowBias = 4 * light.shadowBias
         light.radius = 3.0
-        second = held._renderSpot(path, light, 0, 0)
+        second = held.shadows._renderSpot(path, light, 0, 0)
         assert len(drawn) == 1
         assert not np.array_equal(first['bias'], second['bias'])
 
@@ -909,12 +923,12 @@ class TestSpotMapFollowsTheLight:
         path = _StableSpotPath(np.eye(4))
         light = path[0]
         held = self._mixin(drawn)
-        held._renderSpot(path, light, 0, 0)
+        held.shadows._renderSpot(path, light, 0, 0)
         for n in range(6):
             light.intensity = 0.5 + 0.1 * n
             light.color = (1.0, 0.5 + 0.05 * n, 0.2)
             light.ambientIntensity = 0.01 * n
-            assert held._renderSpot(path, light, 0, 0) is not None
+            assert held.shadows._renderSpot(path, light, 0, 0) is not None
         assert len(drawn) == 1
 
     def test_a_map_is_the_light_s_to_whom_it_was_drawn(self):
@@ -922,9 +936,9 @@ class TestSpotMapFollowsTheLight:
         drawn = []
         first, second = _StableSpotPath(np.eye(4)), _StableSpotPath(np.eye(4))
         held = self._mixin(drawn)
-        held._renderSpot(first, first[0], 0, 0)
-        held._renderSpot(second, second[0], 0, 0)
-        held._renderSpot(first, first[0], 0, 0)
+        held.shadows._renderSpot(first, first[0], 0, 0)
+        held.shadows._renderSpot(second, second[0], 0, 0)
+        held.shadows._renderSpot(first, first[0], 0, 0)
         assert len(drawn) == 3
 
 
@@ -939,19 +953,19 @@ class TestPointMapFollowsTheLight:
 
         def make(drawn):
             m = mixin._mixin()
-            m._renderDepth = lambda _occ, view, _p: drawn.append(view.tobytes())
+            m.shadows._renderDepth = lambda _occ, view, _p: drawn.append(view.tobytes())
             return m
 
         held_faces = []
         held = make(held_faces)
 
         def ask():
-            held._renderPoint(path, light, 0, 0, CAPS)
+            held.shadows._renderPoint(path, light, 0, 0)
             return tuple(held_faces[-6:])
 
         def fresh():
             faces = []
-            make(faces)._renderPoint(path, light, 0, 0, CAPS)
+            make(faces).shadows._renderPoint(path, light, 0, 0)
             return tuple(faces)
 
         check_memo_inputs(ask, [
@@ -976,15 +990,16 @@ class TestPointMapReuse:
 
     def _mixin(self):
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m.frustum = None
         m.shader_program = types.SimpleNamespace(
             shadow_cube_array=False, MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
         m.shadow_cube_resolution = 256
-        m._toRender_cache = [_record(np.eye(4), FakeVolume(_unit_box()))]
-        m._caster_points = np.array([[0, 0, 0], [1, 1, 1]], dtype='d')
-        m._caster_sig = ('sceneA',)
-        m._lightInView = lambda _pos, _node: True
-        m._cullOccluders = lambda tr, _v, _p: list(tr)
+        m.shadows.planner.casters = [_record(np.eye(4), FakeVolume(_unit_box()))]
+        m.shadows.planner.points = np.array([[0, 0, 0], [1, 1, 1]], dtype='d')
+        m.shadows.planner._caster_sig = ('sceneA',)
+        m.shadows.planner.lightInView = lambda _pos, _node: True
+        m.shadows.planner.cullOccluders = lambda tr, _v, _p: list(tr)
         self.faces = 0
         self.depths = 0
 
@@ -992,8 +1007,8 @@ class TestPointMapReuse:
             self.faces += 1
             return True
 
-        m._renderDepth = lambda _occ, _v, _p: setattr(self, 'depths', self.depths + 1)
-        m._map_cube = lambda _slot: types.SimpleNamespace(
+        m.shadows._renderDepth = lambda _occ, _v, _p: setattr(self, 'depths', self.depths + 1)
+        m.shadows.maps.cube = lambda _slot: types.SimpleNamespace(
             texture=5, bind_face=bind_face, unbind=lambda: None)
         return m
 
@@ -1001,7 +1016,7 @@ class TestPointMapReuse:
         m = self._mixin()
         path = _StablePointPath(np.eye(4))
         for _ in range(4):
-            b = m._renderPoint(path, path[0], 0, 0, CAPS)
+            b = m.shadows._renderPoint(path, path[0], 0, 0)
             assert b is not None
         assert self.faces == 6      # bound once, on the first frame only
         assert self.depths == 6
@@ -1010,11 +1025,11 @@ class TestPointMapReuse:
         m = self._mixin()
         path = _StablePointPath(np.eye(4))
         light = path[0]
-        m._renderPoint(path, light, 0, 0, CAPS)
+        m.shadows._renderPoint(path, light, 0, 0)
         for n in range(6):
             light.intensity = 0.5 + 0.1 * n
             light.color = (1.0, 0.5 + 0.05 * n, 0.2)
-            assert m._renderPoint(path, light, 0, 0, CAPS) is not None
+            assert m.shadows._renderPoint(path, light, 0, 0) is not None
         assert self.faces == 6
         assert self.depths == 6
 
@@ -1028,14 +1043,15 @@ class _PointReachRig:
         self.near = self._at(-3.0)
         self.far = self._at(-60.0)
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m.frustum = None
         m.shader_program = types.SimpleNamespace(shadow_cube_array=False, MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
         m.shadow_cube_resolution = 256
-        m._lightInView = lambda _pos, _node: True
-        m._castersWithin = lambda tr, _v, _p, reach=None: list(tr)
+        m.shadows.planner.lightInView = lambda _pos, _node: True
+        m.shadows.planner.castersWithin = lambda tr, _v, _p, reach=None: list(tr)
         self.depths = 0
-        m._renderDepth = lambda _occ, _v, _p: setattr(self, 'depths', self.depths + 1)
-        m._map_cube = lambda _slot: types.SimpleNamespace(texture=5, bind_face=lambda _face, _size=None: True, unbind=lambda: None)
+        m.shadows._renderDepth = lambda _occ, _v, _p: setattr(self, 'depths', self.depths + 1)
+        m.shadows.maps.cube = lambda _slot: types.SimpleNamespace(texture=5, bind_face=lambda _face, _size=None: True, unbind=lambda: None)
         self._place(m)
         return m
 
@@ -1046,15 +1062,15 @@ class _PointReachRig:
         return _record(moved, AABoundingBox(center=(0, 0, 0), size=(1.0, 1.0, 1.0)), node)
 
     def _place(self, m):
-        m._toRender_cache = [self.near, self.far]
-        m._caster_points = np.array([[0, 0, -60.0], [0, 0, -3.0]], dtype='d')
-        m._caster_sig = (id(self.near[2]), id(self.far[2]))  # noqa: OGC131 the pass's own signature, of nodes the test holds
+        m.shadows.planner.casters = [self.near, self.far]
+        m.shadows.planner.points = np.array([[0, 0, -60.0], [0, 0, -3.0]], dtype='d')
+        m.shadows.planner._caster_sig = (id(self.near[2]), id(self.far[2]))  # noqa: OGC131 the pass's own signature, of nodes the test holds
 
     def _draw(self, m):
         path = self.path = getattr(self, 'path', None) or _StablePointPath(np.eye(4))
         path[0].radius = self.radius
-        m._caster_poses = m._casterPoses(m._toRender_cache)   # what _refreshCasterData does at the start of a frame
-        return m._renderPoint(path, path[0], 0, 0, CAPS)
+        m.shadows.planner._caster_poses = m.shadows.planner._casterPoses(m.shadows.planner.casters)   # what _refreshCasterData does at the start of a frame
+        return m.shadows._renderPoint(path, path[0], 0, 0)
 
 class TestPointMapOfCastersInReach(_PointReachRig):
     """A point light with a radius lights nothing past it, so its cube follows the casters inside the radius and not the rest of the scene."""
@@ -1116,8 +1132,8 @@ class TestPointMapOfCastersInReach(_PointReachRig):
     def test_the_casters_inside_the_radius_are_found_once_while_nothing_moves(self, monkeypatch):
         m = self._mixin()
         asked = []
-        real = ShadowMapMixin._beyondReach
-        monkeypatch.setattr(ShadowMapMixin, '_beyondReach', staticmethod(lambda boxes, reach: asked.append(1) or real(boxes, reach)))
+        real = ShadowPlanner._beyondReach
+        monkeypatch.setattr(shadowplan.ShadowPlanner, '_beyondReach', staticmethod(lambda boxes, reach: asked.append(1) or real(boxes, reach)))
 
         for _ in range(4):
             self._draw(m)
@@ -1127,8 +1143,8 @@ class TestPointMapOfCastersInReach(_PointReachRig):
     def test_the_casters_inside_the_radius_are_found_again_for_a_light_that_moves(self, monkeypatch):
         m = self._mixin()
         asked = []
-        real = ShadowMapMixin._beyondReach
-        monkeypatch.setattr(ShadowMapMixin, '_beyondReach', staticmethod(lambda boxes, reach: asked.append(1) or real(boxes, reach)))
+        real = ShadowPlanner._beyondReach
+        monkeypatch.setattr(shadowplan.ShadowPlanner, '_beyondReach', staticmethod(lambda boxes, reach: asked.append(1) or real(boxes, reach)))
         self._draw(m)
         self.radius = 20.0
 
@@ -1139,8 +1155,8 @@ class TestPointMapOfCastersInReach(_PointReachRig):
     def test_the_casters_inside_the_radius_are_found_again_when_a_caster_moves(self, monkeypatch):
         m = self._mixin()
         asked = []
-        real = ShadowMapMixin._beyondReach
-        monkeypatch.setattr(ShadowMapMixin, '_beyondReach', staticmethod(lambda boxes, reach: asked.append(1) or real(boxes, reach)))
+        real = ShadowPlanner._beyondReach
+        monkeypatch.setattr(shadowplan.ShadowPlanner, '_beyondReach', staticmethod(lambda boxes, reach: asked.append(1) or real(boxes, reach)))
         self._draw(m)
         self.near = self._at(-4.0)
         self._place(m)
@@ -1172,9 +1188,9 @@ class TestPointFacesCutFromTheCastersInReach(_PointReachRig):
 
     def _mixin(self, radius=10.0):
         m = super()._mixin(radius)
-        del m._castersWithin   # the real cull
+        del m.shadows.planner.castersWithin   # the real cull
         self.faces = []
-        m._renderDepth = lambda occ, _v, _p: self.faces.append(list(occ))
+        m.shadows._renderDepth = lambda occ, _v, _p: self.faces.append(list(occ))
         return m
 
     def test_a_caster_is_drawn_into_the_faces_that_see_it_only(self):
@@ -1221,14 +1237,15 @@ class TestLayeredCube:
 
     def _mixin(self, pool, groups=('group',), singles=(), layered=True):
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m.frustum = None
         m.shadow_cube_resolution = 256
-        m._shadow_caps = types.SimpleNamespace(has_vertex_layer=layered)
+        m.shadows.planner.caps = types.SimpleNamespace(has_vertex_layer=layered)
         m.shader_program = types.SimpleNamespace(use_layered_depth=lambda: 9)
-        m._toRender_cache = pool
-        m._depthGrouping = lambda _casters: (list(groups), list(singles))
+        m.shadows.planner.casters = pool
+        m.shadows._depthGrouping = lambda _casters: (list(groups), list(singles))
         self.draws = []
-        m._renderDepth = lambda occ, view, _proj, grouping=None, layers=None: self.draws.append((list(occ), grouping, layers, view))
+        m.shadows._renderDepth = lambda occ, view, _proj, grouping=None, layers=None: self.draws.append((list(occ), grouping, layers, view))
         return m
 
     @staticmethod
@@ -1238,7 +1255,7 @@ class TestLayeredCube:
         return _record(moved, AABoundingBox(center=(0, 0, 0), size=(1.0, 1.0, 1.0)), None)
 
     def _render(self, m, smap, pool, slot=0, cube_array=False, reach=None):
-        return m._renderCubeFaces(smap, np.zeros(3), shadowmath.cube_projection(0.1, 50.0), slot, cube_array, reach, pool)
+        return m.shadows._renderCubeFaces(smap, np.zeros(3), shadowmath.cube_projection(0.1, 50.0), slot, cube_array, reach, pool)
 
     def test_the_groups_are_drawn_once_into_every_face_after_the_faces_are_cleared(self):
         pool = [self._at(-3.0)]
@@ -1273,7 +1290,7 @@ class TestLayeredCube:
     def test_without_a_vertex_layer_every_face_is_drawn_on_its_own(self):
         pool = [self._at(-3.0)]
         m = self._mixin(pool, layered=False)
-        m._castersWithin = lambda casters, _view, _proj, reach=None: list(casters)
+        m.shadows.planner.castersWithin = lambda casters, _view, _proj, reach=None: list(casters)
         smap = _FakeCubeMap()
 
         self._render(m, smap, pool)
@@ -1284,7 +1301,7 @@ class TestLayeredCube:
     def test_the_option_turns_it_off(self):
         pool = [self._at(-3.0)]
         m = self._mixin(pool)
-        m._castersWithin = lambda casters, _view, _proj, reach=None: list(casters)
+        m.shadows.planner.castersWithin = lambda casters, _view, _proj, reach=None: list(casters)
         m.contextDefinition = ContextDefinition(layeredCubeShadows=False)
         smap = _FakeCubeMap()
 
@@ -1295,7 +1312,7 @@ class TestLayeredCube:
     def test_a_pass_the_driver_will_not_make_is_drawn_face_by_face_from_then_on(self):
         pool = [self._at(-3.0)]
         m = self._mixin(pool)
-        m._castersWithin = lambda casters, _view, _proj, reach=None: list(casters)
+        m.shadows.planner.castersWithin = lambda casters, _view, _proj, reach=None: list(casters)
         smap = _FakeCubeMap(layers_ok=False)
 
         assert self._render(m, smap, pool) is True
@@ -1303,11 +1320,11 @@ class TestLayeredCube:
         self._render(m, _FakeCubeMap(), pool)
 
         assert first == 6 and len(self.draws) == 12
-        assert m._layered_cubes is False
+        assert m.shadows._layered_cubes is False
 
     def test_a_light_with_no_pool_is_drawn_face_by_face(self):
         m = self._mixin([self._at(-3.0)])
-        m._castersWithin = lambda casters, _view, _proj, reach=None: list(casters)
+        m.shadows.planner.castersWithin = lambda casters, _view, _proj, reach=None: list(casters)
         smap = _FakeCubeMap()
 
         self._render(m, smap, None, reach=(np.zeros(3), 10.0))
@@ -1333,8 +1350,8 @@ class TestCasterBoxesOfASubset:
         records = self._records()
         chosen = np.array([0, 2, 3, 5])
 
-        derived = mixin._casterBoxes(records).subset(chosen, len(records))
-        rebuilt = ShadowMapMixin()._casterBoxes([records[i] for i in chosen.tolist()])
+        derived = mixin.shadows.planner.casterBoxes(records).subset(chosen, len(records))
+        rebuilt = ShadowMapMixin().shadows.planner.casterBoxes([records[i] for i in chosen.tolist()])
 
         assert derived.boxed == rebuilt.boxed
         assert derived.others == rebuilt.others
@@ -1351,17 +1368,18 @@ class TestSpotSlotOwnership:
 
     def _mixin(self):
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m.shader_program = types.SimpleNamespace(MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
         m.shadow_resolution = 512
-        m._toRender_cache = [_record(np.eye(4), FakeVolume(_unit_box()))]
-        m._caster_points = np.array([[0, 0, 0], [2, 2, 2], [-2, -2, -2]], dtype='d')
-        m._caster_sig = ('sceneA',)
-        m._lightInView = lambda _pos, _node: True
-        m._array_layers = lambda: 4
-        m._cullOccluders = lambda tr, _v, _p: list(tr)
+        m.shadows.planner.casters = [_record(np.eye(4), FakeVolume(_unit_box()))]
+        m.shadows.planner.points = np.array([[0, 0, 0], [2, 2, 2], [-2, -2, -2]], dtype='d')
+        m.shadows.planner._caster_sig = ('sceneA',)
+        m.shadows.planner.lightInView = lambda _pos, _node: True
+        m.shadows.maps.layers = lambda: 4
+        m.shadows.planner.cullOccluders = lambda tr, _v, _p: list(tr)
         self.depths = 0
-        m._renderDepth = lambda _occ, _v, _p: setattr(self, 'depths', self.depths + 1)
-        m._shared_map = lambda: types.SimpleNamespace(
+        m.shadows._renderDepth = lambda _occ, _v, _p: setattr(self, 'depths', self.depths + 1)
+        m.shadows.maps.shared = lambda: types.SimpleNamespace(
             texture=7, bind_layer=lambda *_a: True, unbind=lambda: None)
         return m
 
@@ -1369,11 +1387,11 @@ class TestSpotSlotOwnership:
         m = self._mixin()
         a = _StableSpotPath(np.eye(4))
         b = _StableSpotPath(np.eye(4))
-        m._renderSpot(a, a[0], 0, 0)    # A -> slot0/layer0
+        m.shadows._renderSpot(a, a[0], 0, 0)    # A -> slot0/layer0
         assert self.depths == 1
-        m._renderSpot(b, b[0], 0, 1)    # B reclaims slot0/layer0 (A left view)
+        m.shadows._renderSpot(b, b[0], 0, 1)    # B reclaims slot0/layer0 (A left view)
         assert self.depths == 2
-        m._renderSpot(a, a[0], 0, 0)    # A returns to slot0/layer0
+        m.shadows._renderSpot(a, a[0], 0, 0)    # A returns to slot0/layer0
         assert self.depths == 3                    # must re-render, not reuse B's depth
 
 
@@ -1384,17 +1402,18 @@ class TestDepthCacheCommit:
 
     def _mixin(self, bind_ok):
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m.shader_program = types.SimpleNamespace(MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
         m.shadow_resolution = 512
-        m._toRender_cache = [_record(np.eye(4), FakeVolume(_unit_box()))]
-        m._caster_points = np.array([[0, 0, 0], [2, 2, 2]], dtype='d')
-        m._caster_sig = ('sceneA',)
-        m._lightInView = lambda _pos, _node: True
-        m._array_layers = lambda: 4
-        m._cullOccluders = lambda tr, _v, _p: list(tr)
+        m.shadows.planner.casters = [_record(np.eye(4), FakeVolume(_unit_box()))]
+        m.shadows.planner.points = np.array([[0, 0, 0], [2, 2, 2]], dtype='d')
+        m.shadows.planner._caster_sig = ('sceneA',)
+        m.shadows.planner.lightInView = lambda _pos, _node: True
+        m.shadows.maps.layers = lambda: 4
+        m.shadows.planner.cullOccluders = lambda tr, _v, _p: list(tr)
         self.depths = 0
-        m._renderDepth = lambda _occ, _v, _p: setattr(self, 'depths', self.depths + 1)
-        m._shared_map = lambda: types.SimpleNamespace(
+        m.shadows._renderDepth = lambda _occ, _v, _p: setattr(self, 'depths', self.depths + 1)
+        m.shadows.maps.shared = lambda: types.SimpleNamespace(
             texture=7, bind_layer=lambda *_a: bind_ok[0], unbind=lambda: None)
         return m
 
@@ -1402,11 +1421,11 @@ class TestDepthCacheCommit:
         bind_ok = [False]
         m = self._mixin(bind_ok)
         path = _StableSpotPath(np.eye(4))
-        b = m._renderSpot(path, path[0], 0, 0)
+        b = m.shadows._renderSpot(path, path[0], 0, 0)
         assert b is None                    # bind failed, light skipped this frame
         assert self.depths == 0
         bind_ok[0] = True                   # allocation succeeds next frame
-        b = m._renderSpot(path, path[0], 0, 0)
+        b = m.shadows._renderSpot(path, path[0], 0, 0)
         assert b is not None
         assert self.depths == 1             # re-attempted, not wrongly skipped
 
@@ -1447,8 +1466,8 @@ class TestCasterSignatureIdentityContract:
     def test_real_node_signature_is_stable_while_unmoved(self):
         transform, path = _real_transform_shape_path()
         m = self._mixin_with_path(path)
-        sig1 = ShadowMapMixin._casterSignature(m._shadowCasterRecords())
-        sig2 = ShadowMapMixin._casterSignature(m._shadowCasterRecords())
+        sig1 = ShadowPlanner._casterSignature(m.shadows.planner.casterRecords())
+        sig2 = ShadowPlanner._casterSignature(m.shadows.planner.casterRecords())
         assert sig1 == sig2                 # same cached objects -> same ids
         assert len(sig1) == 1               # one caster in the pool
 
@@ -1458,20 +1477,20 @@ class TestCasterSignatureIdentityContract:
         # Hold the pre-move records: the signature keys on id() of their cached
         # matrix/volume objects, so those objects must stay alive or a freed
         # address could be reused by the post-move matrix and alias the old id.
-        before_recs = m._shadowCasterRecords()
-        before = ShadowMapMixin._casterSignature(before_recs)
+        before_recs = m.shadows.planner.casterRecords()
+        before = ShadowPlanner._casterSignature(before_recs)
         transform.translation = (5.0, 0.0, 0.0)
-        after = ShadowMapMixin._casterSignature(m._shadowCasterRecords())
+        after = ShadowPlanner._casterSignature(m.shadows.planner.casterRecords())
         assert after != before              # fresh transformMatrix object -> new id
         assert before_recs                  # keep alive until after the compare
 
     def test_real_node_rotation_change_moves_signature(self):
         transform, path = _real_transform_shape_path()
         m = self._mixin_with_path(path)
-        before_recs = m._shadowCasterRecords()
-        before = ShadowMapMixin._casterSignature(before_recs)
+        before_recs = m.shadows.planner.casterRecords()
+        before = ShadowPlanner._casterSignature(before_recs)
         transform.rotation = (0.0, 1.0, 0.0, 1.0)
-        after = ShadowMapMixin._casterSignature(m._shadowCasterRecords())
+        after = ShadowPlanner._casterSignature(m.shadows.planner.casterRecords())
         assert after != before
         assert before_recs                  # keep alive until after the compare
 
@@ -1481,18 +1500,18 @@ class TestCasterSignatureIdentityContract:
         transform, path = _real_transform_shape_path()
         m = self._mixin_with_path(path)
         calls = {'n': 0}
-        real = ShadowMapMixin._casterGeometryBatch
+        real = ShadowPlanner._casterGeometryBatch
 
         def counting(batch):
             calls['n'] += len(batch)
             return real(batch)
 
-        m._casterGeometryBatch = staticmethod(counting)
-        m._refreshCasterData()
-        m._refreshCasterData()
+        m.shadows.planner._casterGeometryBatch = staticmethod(counting)
+        m.shadows.planner.refresh()
+        m.shadows.planner.refresh()
         assert calls['n'] == 1              # unmoved -> world geometry cached
         transform.translation = (3.0, 0.0, 0.0)
-        m._refreshCasterData()
+        m.shadows.planner.refresh()
         assert calls['n'] == 2              # moved -> recomputed
 
 
@@ -1514,27 +1533,27 @@ class TestCasterGeometryInBatches:
 
     def test_a_batch_matches_one_at_a_time(self):
         records = self._pairs()
-        found = ShadowMapMixin._casterGeometryBatch(records)
+        found = ShadowPlanner._casterGeometryBatch(records)
         assert len(found) == len(records)
         for record, batched in zip(records, found):
-            single = ShadowMapMixin._casterGeometryBatch([record])[0]
+            single = ShadowPlanner._casterGeometryBatch([record])[0]
             assert np.allclose(batched[0], single[0])
             assert np.allclose(batched[1], single[1])
 
     def test_a_caster_with_no_volume_answers_nothing(self):
         records = [_record(np.eye(4), None),
                    _record(np.eye(4), FakeVolume(_unit_box()))]
-        found = ShadowMapMixin._casterGeometryBatch(records)
+        found = ShadowPlanner._casterGeometryBatch(records)
         assert found[0] is None and found[1] is not None
 
     def test_a_caster_whose_volume_yields_no_points_answers_nothing(self):
         records = [_record(np.eye(4), FakeVolume(np.zeros((0, 4)))),
                    _record(np.eye(4), FakeVolume(_unit_box()))]
-        found = ShadowMapMixin._casterGeometryBatch(records)
+        found = ShadowPlanner._casterGeometryBatch(records)
         assert found[0] is None and found[1] is not None
 
     def test_an_unbounded_volume_answers_nothing(self):
-        found = ShadowMapMixin._casterGeometryBatch(
+        found = ShadowPlanner._casterGeometryBatch(
             [_record(np.eye(4), UnboundedVolume())])
         assert found == [None]
 
@@ -1544,21 +1563,21 @@ class TestCasterGeometryInBatches:
         records = [_record(_moved(2.0), FakeVolume(_unit_box())),
                    _record(np.eye(4), FakeVolume(cloud)),
                    _record(_moved(-5.0), FakeVolume(_unit_box(2.0)))]
-        found = ShadowMapMixin._casterGeometryBatch(records)
+        found = ShadowPlanner._casterGeometryBatch(records)
         assert [f[0].shape for f in found] == [(8, 3), (17, 3), (8, 3)]
         for record, batched in zip(records, found):
-            single = ShadowMapMixin._casterGeometryBatch([record])[0]
+            single = ShadowPlanner._casterGeometryBatch([record])[0]
             assert np.allclose(batched[1], single[1])
 
     def test_three_component_points_are_placed_like_four(self):
         flat = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1)
                          for z in (-1, 1)], dtype='d')
         records = [_record(_moved(6.0), FakeVolume(flat))]
-        found = ShadowMapMixin._casterGeometryBatch(records)
+        found = ShadowPlanner._casterGeometryBatch(records)
         assert np.allclose(found[0][0].mean(axis=0), [6, 0, 0])
 
     def test_an_empty_batch_is_an_empty_answer(self):
-        assert ShadowMapMixin._casterGeometryBatch([]) == []
+        assert ShadowPlanner._casterGeometryBatch([]) == []
 
 
 class TestTheMemoHitsAcrossFrames:
@@ -1584,20 +1603,20 @@ class TestTheMemoHitsAcrossFrames:
         _flat.SGObserver.__init__(passing, scene, [])
         passing.frustum = frustum.Frustum(planes=np.zeros((0, 4), 'f'))
         self.derived = derived = []
-        real = type(passing)._casterGeometryBatch
+        real = ShadowPlanner._casterGeometryBatch
 
         def counting(records):
             derived.extend(id(r[3]) for r in records)
             return real(records)
 
-        passing._casterGeometryBatch = staticmethod(counting)
+        passing.shadows.planner._casterGeometryBatch = counting
         return passing, moves
 
     def _frame(self, passing):
         """What renderShadowMaps asks for, in the order it asks."""
         toRender = passing.renderSet(np.eye(4, dtype='f'))
-        passing._occluderPoints(toRender)
-        passing._refreshCasterData()
+        passing.shadows.planner._occluderPoints(toRender)
+        passing.shadows.planner.refresh()
         return toRender
 
     def test_a_still_scene_derives_each_caster_once(self):
@@ -1619,7 +1638,7 @@ class TestTheMemoHitsAcrossFrames:
         passing, _moves = self._pass_over(3)
         toRender = self._frame(passing)
         fresh = _world_points(toRender)
-        assert np.allclose(np.sort(passing._occluderPoints(toRender), axis=0),
+        assert np.allclose(np.sort(passing.shadows.planner._occluderPoints(toRender), axis=0),
                            np.sort(fresh, axis=0))
 
 
@@ -1675,12 +1694,13 @@ class TestFarCascadeCullCompleteness:
         far_caster = self._ground_caster(far_corners, 'far_only')
         records = [control, far_caster]
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
 
         # Per-cascade near cull: the far caster is genuinely outside it (the
         # control survives, so this is a real cull, not the empty-set fallback).
         near_view, near_proj = shadowmath.directional_cascade(
             self.LIGHT_DIR, near_corners, texel_snap=0)
-        near_survivors = self._labels(m._cullOccluders(records, near_view, near_proj))
+        near_survivors = self._labels(m.shadows.planner.cullOccluders(records, near_view, near_proj))
         assert 'near_control' in near_survivors
         assert 'far_only' not in near_survivors     # only shadows the far cascade
 
@@ -1689,7 +1709,7 @@ class TestFarCascadeCullCompleteness:
             self.LIGHT_DIR, np.concatenate([near_corners, far_corners], axis=0),
             texel_snap=0)
         union_survivors = self._labels(
-            m._cullOccluders(records, union_view, union_proj))
+            m.shadows.planner.cullOccluders(records, union_view, union_proj))
         # The far-only caster survives the union cull -> it is drawn into the
         # depth pass and can still shadow the far cascade.
         assert 'far_only' in union_survivors
@@ -1702,19 +1722,20 @@ class TestDirectionalCascadesDrawOnlyWhatReachesThem:
 
     def _render(self, records):
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m.shader_program = types.SimpleNamespace(MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
         m.shadow_resolution = 512
-        m._effectiveCascades = lambda: 3
-        m._array_layers = lambda: 4
-        m._toRender_cache = records
-        m._caster_aabb = _world_boxes(records)
-        m._cullOccluders = lambda tr, _v, _p: list(tr)
+        m.shadows.planner.effectiveCascades = lambda _most: 3
+        m.shadows.maps.layers = lambda: 4
+        m.shadows.planner.casters = records
+        m.shadows.planner._caster_aabb = _world_boxes(records)
+        m.shadows.planner.cullOccluders = lambda tr, _v, _p: list(tr)
         self.drawn: list[list] = []
-        m._renderDepth = lambda occ, _v, _p, grouping=None: self.drawn.append(list(occ))
-        m._shared_map = lambda: types.SimpleNamespace(bind_layer=lambda *_a: True, unbind=lambda: None, texture=object())
+        m.shadows._renderDepth = lambda occ, _v, _p, grouping=None: self.drawn.append(list(occ))
+        m.shadows.maps.shared = lambda: types.SimpleNamespace(bind_layer=lambda *_a: True, unbind=lambda: None, texture=object())
         camera_view = shadowmath.look_at_matrix((0, 3, 12), (0, 3, -40))
         camera_proj = shadowmath.perspective_matrix(np.pi / 3, 4 / 3, 0.5, 80.0)
-        m._renderDirectional(_FakeDirPath(np.eye(4)), DirectionalLight(direction=(0, -1, 0)), 0, 0, camera_view, camera_proj,
+        m.shadows._renderDirectional(_FakeDirPath(np.eye(4)), DirectionalLight(direction=(0, -1, 0)), 0, 0, camera_view, camera_proj,
                              occluder_points=np.array([[0, 0, 10], [0, 0, -60]], dtype='d'))
 
     @staticmethod
@@ -1741,10 +1762,11 @@ class TestSpotMapOfCastersInItsCone:
 
     def _mixin(self):
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m.shader_program = types.SimpleNamespace(MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
         m.shadow_resolution = 512
-        m._lightInView = lambda _pos, _node: True
-        m._array_layers = lambda: 4
+        m.shadows.planner.lightInView = lambda _pos, _node: True
+        m.shadows.maps.layers = lambda: 4
         self.depths = 0
         self.binds = 0
         self.drawn = []
@@ -1757,8 +1779,8 @@ class TestSpotMapOfCastersInItsCone:
             self.binds += 1
             return True
 
-        m._renderDepth = render_depth
-        m._shared_map = lambda: types.SimpleNamespace(texture=7, bind_layer=bind_layer, unbind=lambda: None)
+        m.shadows._renderDepth = render_depth
+        m.shadows.maps.shared = lambda: types.SimpleNamespace(texture=7, bind_layer=bind_layer, unbind=lambda: None)
         self.under = self._at(0.0, 0.0)
         self.aside = self._at(30.0, 0.0)
         self._place(m)
@@ -1770,16 +1792,16 @@ class TestSpotMapOfCastersInItsCone:
 
     def _place(self, m):
         records = [self.under, self.aside]
-        m._toRender_cache = records
-        m._caster_points = _world_points(records)
-        m._caster_sig = tuple((id(r[2]), id(r[3])) for r in records)
-        m._caster_poses = m._casterPoses(records)
+        m.shadows.planner.casters = records
+        m.shadows.planner.points = _world_points(records)
+        m.shadows.planner._caster_sig = tuple((id(r[2]), id(r[3])) for r in records)
+        m.shadows.planner._caster_poses = m.shadows.planner._casterPoses(records)
 
     def _draw(self, m, radius=None):
         path = self.path = getattr(self, 'path', None) or _StableSpotPath(np.eye(4))
         if radius is not None:
             path[0].radius = radius
-        return m._renderSpot(path, path[0], 0, 0)
+        return m.shadows._renderSpot(path, path[0], 0, 0)
 
     def test_a_caster_outside_the_cone_moving_leaves_the_map(self):
         m = self._mixin()
@@ -1895,15 +1917,16 @@ class TestCascadeLayersFollowTheirCasters:
 
     def _mixin(self):
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         m.shader_program = types.SimpleNamespace(MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
         m.shadow_resolution = 512
-        m._effectiveCascades = lambda: 3
-        m._array_layers = lambda: 4
-        m._cullOccluders = lambda tr, _v, _p: list(tr)
+        m.shadows.planner.effectiveCascades = lambda _most: 3
+        m.shadows.maps.layers = lambda: 4
+        m.shadows.planner.cullOccluders = lambda tr, _v, _p: list(tr)
         self.drawn = []
-        m._renderDepth = lambda occ, _v, proj, grouping=None: self.drawn.append((list(occ), np.asarray(proj).tobytes()))
+        m.shadows._renderDepth = lambda occ, _v, proj, grouping=None: self.drawn.append((list(occ), np.asarray(proj).tobytes()))
         self.binds = []
-        m._shared_map = lambda: types.SimpleNamespace(bind_layer=lambda layer, *_a: self.binds.append(layer) or True,
+        m.shadows.maps.shared = lambda: types.SimpleNamespace(bind_layer=lambda layer, *_a: self.binds.append(layer) or True,
                                                       unbind=lambda: None, texture=7)
         self.near = self._at(0.0, 8.0)
         self.far = self._at(0.0, -55.0)
@@ -1918,8 +1941,8 @@ class TestCascadeLayersFollowTheirCasters:
 
     def _render(self, m):
         records = [self.near, self.far]
-        m._toRender_cache = records
-        m._caster_aabb = _world_boxes(records)
+        m.shadows.planner.casters = records
+        m.shadows.planner._caster_aabb = _world_boxes(records)
         camera_view = shadowmath.look_at_matrix((0, 3, 12), (0, 3, -40))
         camera_proj = shadowmath.perspective_matrix(np.pi / 3, 4 / 3, 0.5, 80.0)
         self.frames += 1
@@ -1927,7 +1950,7 @@ class TestCascadeLayersFollowTheirCasters:
         points = np.array([[0, 0, 10], [0, 0, -60]] + [[0.1 * self.frames, 0, 0]], dtype='d')
         self.drawn.clear()
         self.binds.clear()
-        return m._renderDirectional(self.path, self.light, 0, 0, camera_view, camera_proj, occluder_points=points)
+        return m.shadows._renderDirectional(self.path, self.light, 0, 0, camera_view, camera_proj, occluder_points=points)
 
     def test_the_first_frame_draws_every_cascade(self):
         m = self._mixin()
@@ -2005,10 +2028,11 @@ class TestCastersWithinAView:
         records = self._scene()
         view, projection = self._view()
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
         planes = frustum.Frustum.fromViewingMatrix(dot(view, projection).astype('f'), normalize=1).planes
         outside = [bool(frustum.boxes_outside(*self._box_of(record), planes)[0]) for record in records]
 
-        kept = m._castersWithin(records, view, projection)
+        kept = m.shadows.planner.castersWithin(records, view, projection)
 
         assert 0 < len(kept) < len(records)
         assert kept == [record for record, gone in zip(records, outside) if not gone]
@@ -2023,19 +2047,21 @@ class TestCastersWithinAView:
         pool, half = records, records[::2]
         view, projection = self._view()
         m = ShadowMapMixin()
+        m.shadows.planner.caps = CAPS
 
-        first = m._casterBoxes(pool)
-        other = m._casterBoxes(half)
+        first = m.shadows.planner.casterBoxes(pool)
+        other = m.shadows.planner.casterBoxes(half)
 
-        assert m._casterBoxes(pool) is first
-        assert m._casterBoxes(half) is other
+        assert m.shadows.planner.casterBoxes(pool) is first
+        assert m.shadows.planner.casterBoxes(half) is other
         assert first is not other
 
     def test_the_casters_past_a_light_are_found_once_for_all_the_views_of_it(self):
         records = self._scene()
         view, projection = self._view()
         m = ShadowMapMixin()
-        boxes = m._casterBoxes(records)
+        m.shadows.planner.caps = CAPS
+        boxes = m.shadows.planner.casterBoxes(records)
         reach = (np.zeros(3), 10.0)
 
         beyond = boxes.beyond(reach)
@@ -2050,32 +2076,35 @@ class TestHeldCasterListsAreLetGo:
     def test_a_list_read_in_the_last_frame_is_kept_for_this_one(self):
         records = TestCastersWithinAView._scene(8)
         m = ShadowMapMixin()
-        m._ageCasterMemos()
-        boxes = m._casterBoxes(records)
+        m.shadows.planner.caps = CAPS
+        m.shadows.planner.ageMemos()
+        boxes = m.shadows.planner.casterBoxes(records)
 
-        m._ageCasterMemos()
+        m.shadows.planner.ageMemos()
 
-        assert m._casterBoxes(records) is boxes
+        assert m.shadows.planner.casterBoxes(records) is boxes
 
     def test_a_list_not_read_for_a_frame_is_dropped(self):
         records = TestCastersWithinAView._scene(8)
         m = ShadowMapMixin()
-        m._ageCasterMemos()
-        m._casterBoxes(records)
+        m.shadows.planner.caps = CAPS
+        m.shadows.planner.ageMemos()
+        m.shadows.planner.casterBoxes(records)
 
-        m._ageCasterMemos()
-        m._ageCasterMemos()
+        m.shadows.planner.ageMemos()
+        m.shadows.planner.ageMemos()
 
-        assert not any(held[0] is records for held in m._caster_boxes)
+        assert not any(held[0] is records for held in m.shadows.planner._caster_boxes)
 
     def test_the_answer_for_the_lights_of_a_list_not_read_for_a_frame_is_dropped(self):
         records = TestCastersWithinAView._scene(8)
         m = ShadowMapMixin()
-        m._toRender_cache = records
-        m._ageCasterMemos()
-        m._castersInReach((np.zeros(3), 10.0))
+        m.shadows.planner.caps = CAPS
+        m.shadows.planner.casters = records
+        m.shadows.planner.ageMemos()
+        m.shadows.planner.castersInReach((np.zeros(3), 10.0))
 
-        m._ageCasterMemos()
-        m._ageCasterMemos()
+        m.shadows.planner.ageMemos()
+        m.shadows.planner.ageMemos()
 
-        assert m._reach_held is None
+        assert m.shadows.planner._reach_held is None

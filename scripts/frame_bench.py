@@ -1041,7 +1041,7 @@ def prepass_report(flat: Any) -> dict[str, Any]:
 
 def shadow_report(flat: Any) -> dict[str, Any]:
     """The shadow maps a frame reads, as ``shadows``: each slot's kind and cascades, the map's side in texels, whether the filter is soft and the order the programs read the maps in; empty where the frame has no shadow slot"""
-    bindings = getattr(flat, '_shadow_bindings', None) or []
+    bindings = getattr(flat, 'shadowBindings', None) or []
     if not bindings:
         return {}
     program = getattr(flat, '_shader_program_instance', None)

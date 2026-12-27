@@ -722,7 +722,7 @@ The cascade is the first whose split is at or beyond the fragment's eye depth. T
 Limits: the maps hold one depth for each texel, so an edge is blocky where a texel covers many pixels. The depth bias leaves thin gaps (peter-panning) and the normal offset leaves a small step, which ``docs/shadows.rst`` describes with the
 remedies. A cascade reaches as far as the farthest caster unless ``shadowDistance`` limits it. Skinned casters and layer nodes cast into maps only.
 
-Source files: ``passes/webgpushadow.py``, ``passes/shadowmath.py``, ``passes/shadowcascades.py``, ``shaders/slang/_lit_shadows.slang``, and for the GL pass ``passes/shadowpool.py``, ``passes/shadowmap.py``, ``shaders/_shadow_inc.glsl``.
+Source files: ``passes/webgpushadow.py``, ``passes/shadowmath.py``, ``passes/shadowcascades.py``, ``shaders/slang/_lit_shadows.slang``, and for the GL pass ``passes/shadowplan.py``, ``passes/glshadows.py``, ``passes/shadowpool.py``, ``passes/shadowmap.py``, ``shaders/_shadow_inc.glsl``.
 Tests: ``tests/unit/test_webgpu_shadow.py``, ``test_webgpu_shadow_arrays.py``, ``test_webgpu_shadow_reuse.py``, ``test_webgpu_shadow_only.py``, ``test_shadowcascades.py``.
 
 Alternatives to shadow maps, and what the engine has

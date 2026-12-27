@@ -34,7 +34,7 @@ def _drawn(context):
 
 
 def _layers(context):
-    return context.drawingPass()._shared_array.layers  # noqa: SLF001 what the pass allocated
+    return context.drawingPass().shadows.maps.array.layers  # noqa: SLF001 what the pass allocated
 
 
 def test_one_directional_light_holds_the_layers_of_its_cascades(scene_context):
@@ -59,7 +59,7 @@ def test_the_picture_is_the_one_a_full_array_draws(scene_context, monkeypatch):
         kept = _drawn(context)
     sun = basenodes.DirectionalLight(direction=(-1, -1, -1))
     lamp = basenodes.SpotLight(location=(0, 4, 0), direction=(0, -1, 0), cutOffAngle=0.8)
-    monkeypatch.setattr(shadowpool._ShadowMapPoolMixin, '_array_layers', lambda self: 16)  # noqa: SLF001 the array of every slot
+    monkeypatch.setattr(shadowpool.ShadowMaps, 'layers', lambda self: 16)  # noqa: SLF001 the array of every slot
     with scene_context(_scene(sun, lamp), size=(96, 96), ibl='off', shadows=True, shadowCascades=2) as context:
         full = _drawn(context)
     assert np.array_equal(kept, full)

@@ -110,7 +110,7 @@ def _names(pass_):
     if shader is not None:
         for attribute in shader._PROGRAM_ATTRS:
             add('program', getattr(shader, attribute, None))
-    array = pass_._shared_array
+    array = pass_.shadows.maps.array
     if array is not None:
         add('texture', array.depth_texture)
     motion = pass_._instance_motion    # noqa: SLF001 the instance motion buffer's own GL names are what a release must give back

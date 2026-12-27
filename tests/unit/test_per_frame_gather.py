@@ -178,7 +178,7 @@ class TestTheShadowPoolReadsTheGather:
 
         with passing.drawingFrame():
             toRender = passing.renderSet(np.eye(4, dtype='f'))
-            passing._shadowCasterRecords()
+            passing.shadows.planner.casterRecords()
 
         assert len(toRender) == 4
         assert len(seen) == 4
@@ -192,14 +192,14 @@ class TestTheShadowPoolReadsTheGather:
         passing.frustum = frustum.Frustum(planes=behind)
 
         assert passing.renderSet(np.eye(4, dtype='f')) == []
-        assert len(passing._shadowCasterRecords()) == 4
+        assert len(passing.shadows.planner.casterRecords()) == 4
 
     def test_a_node_that_opts_out_of_casting_is_left_out(self):
         passing, _moves = self._pass(3)
         passing.renderSet(np.eye(4, dtype='f'))
         passing.gatherPaths().nodes[1].castShadow = False
 
-        records = passing._shadowCasterRecords()
+        records = passing.shadows.planner.casterRecords()
 
         assert len(records) == 2
 
@@ -214,14 +214,14 @@ class TestTheShadowPoolReadsTheGather:
         moves[0].children.append(particles.ParticleEmitter(rate=10.0, lifetime=100.0))
         passing.renderSet(np.eye(4, dtype='f'))
 
-        casters = [record[5] for record in passing._shadowCasterRecords()]
+        casters = [record[5] for record in passing.shadows.planner.casterRecords()]
 
         assert len(casters) == 2
         assert not any(isinstance(node, particles.ParticleEmitter) for node in casters)
 
     def test_a_pool_asked_before_any_gather_works_the_scene_out_itself(self):
         passing, _moves = self._pass(3)
-        records = passing._shadowCasterRecords()
+        records = passing.shadows.planner.casterRecords()
         assert len(records) == 3
         for record in records:
             assert record[2] is record[4].transformMatrix()
@@ -230,7 +230,7 @@ class TestTheShadowPoolReadsTheGather:
         """Which is what lets the caster memo tell a still scene from a moved one."""
         passing, _moves = self._pass(3)
         passing.renderSet(np.eye(4, dtype='f'))
-        for record in passing._shadowCasterRecords():
+        for record in passing.shadows.planner.casterRecords():
             assert record[2] is record[4].transformMatrix()
 
 
@@ -258,7 +258,7 @@ class TestTheRecordCarriesItsNode:
         _flat.SGObserver.__init__(passing, scene, [])
         passing.frustum = frustum.Frustum(planes=np.zeros((0, 4), 'f'))
 
-        for record in passing._shadowCasterRecords():
+        for record in passing.shadows.planner.casterRecords():
             assert record[5] is record[4][-1]
 
     def test_grouping_a_frame_walks_no_paths(self, gather, monkeypatch):

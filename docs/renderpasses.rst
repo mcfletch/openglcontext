@@ -1226,9 +1226,10 @@ divide the work:
   the :doc:`shader walkthrough <ubershader>`.
 - ``ibl.py`` -- image-based (environment) lighting: the precomputed
   irradiance, prefilter and BRDF lookup-table probe.
-- ``shadowmap.py``, ``shadowmixin.py``, ``shadowpool.py``, ``shadowcaps.py``,
-  ``shadowmath.py`` -- the shadow subsystem shared by the VRML97 and PBR lit
-  shaders. See :doc:`Shadows <shadows>`.
+- ``shadowplan.py``, ``glshadows.py``, ``shadowpool.py``, ``shadowmap.py``, ``shadowcaps.py``,
+  ``shadowmath.py``, ``shadowmixin.py`` -- the shadow subsystem shared by the VRML97 and PBR lit
+  shaders: the plan of a frame's maps (no GL calls), the drawing of them, their textures, the driver's
+  capabilities, the fitting math and the pass's options. See :doc:`Shadows <shadows>`.
 - ``reflection.py``, ``reflectionplanner.py``, ``reflectiontiles.py``,
   ``reflectionatlas.py`` -- planar reflections: which shapes are mirrors, which
   mirror views a frame draws, how they are packed, and the texture they are

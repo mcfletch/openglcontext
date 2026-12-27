@@ -394,7 +394,7 @@ def test_every_light_of_two_glowing_strips_has_a_shadow_map():
         context.OnDraw(force=1)
         flat = renderpass.current_pass()
         lamps = list(flat._glowLights.group.children)
-        assert len(flat._shadow_bindings) == len(lamps), (len(flat._shadow_bindings), len(lamps))
+        assert len(flat.shadows.bindings) == len(lamps), (len(flat.shadows.bindings), len(lamps))
 
 
 @pytest.mark.parametrize('api', APIS)

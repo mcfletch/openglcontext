@@ -849,7 +849,7 @@ class TestShadowReport:
     def test_a_frame_names_each_slot_with_its_cascades_the_filter_and_the_read_order(self, bench):
         import types
         flat = types.SimpleNamespace(
-            _shadow_bindings=[{'kind': 'directional', 'lights': [1, 2, 3]}, {'kind': 'spot', 'light': 1}, {'kind': 'point'}],
+            shadowBindings=[{'kind': 'directional', 'lights': [1, 2, 3]}, {'kind': 'spot', 'light': 1}, {'kind': 'point'}],
             shadow_resolution=2048, shadow_soft=False, _shader_program_instance=types.SimpleNamespace(shadow_reads='eager'))
         assert bench.shadow_report(flat) == {'shadows': {
             'slots': [{'kind': 'directional', 'cascades': 3}, {'kind': 'spot', 'cascades': 1}, {'kind': 'point', 'cascades': 1}],
@@ -857,7 +857,7 @@ class TestShadowReport:
 
     def test_a_frame_with_no_slot_reports_nothing(self, bench):
         import types
-        assert bench.shadow_report(types.SimpleNamespace(_shadow_bindings=[])) == {}
+        assert bench.shadow_report(types.SimpleNamespace(shadowBindings=[])) == {}
         assert bench.shadow_report(types.SimpleNamespace()) == {}
 
 
