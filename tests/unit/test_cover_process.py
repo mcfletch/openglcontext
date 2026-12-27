@@ -97,6 +97,7 @@ class TestWhenTheCoverUsesIt:
         remote.use_process(process)
         remote.update((0.0, 0.0, 0.0))
         assert process.requests == 0
+        remote.update((0.0, 0.0, 0.0))        # takes what the worker made
         assert len(remote.rungs[0].cards.pos) > 0
 
     def test_ground_prepared_ahead_is_made_by_the_child(self, child) -> None:
@@ -178,6 +179,7 @@ class TestWhenTheCoverUsesIt:
         cover.prepare([(0.0, -10.0 * step) for step in range(1, 13)])
         time.sleep(0.5)                       # the worker is part-way through
         cover.shutdown()                      # a shutdown that waits for the child runs into the test's timeout
+        assert process.closed
 
     def test_ground_to_make_ahead_goes_to_the_child_in_batches(self, child) -> None:
         cover = local_cover()
@@ -198,6 +200,8 @@ class TestWhenTheCoverUsesIt:
         remote.update((0.0, 0.0, 0.0))        # an update that waits for the child runs into the test's timeout
         gate.touch()
         remote.wait(60.0)
+        remote.update((0.0, 0.0, 0.0))        # takes what the worker made
+        assert len(remote.rungs[0].cards.pos) > 0
         remote.shutdown()
 
 
