@@ -6,16 +6,14 @@ blank frame. This exercises the whole Phase-1 path end to end: tileset parse, SS
 traversal, background glTF load, GL mount, and draw.
 """
 import os
-import subprocess
 import sys
 
 import pytest
 
 pytest.importorskip("glfw")
-import numpy as np
-from PIL import Image
 
 from OpenGLContext.testing.paths import tests_root
+from tests.unit.viewcapture import run_to_frame
 TESTS_DIR = str(tests_root(__file__))
 
 
@@ -29,14 +27,8 @@ def _render(tmp_path):
         OPENGLCONTEXT_AUTO_EXIT_CAPTURE_NAME="terrain",
         OPENGLCONTEXT_DISABLE_FPS_DISPLAY="1",
     )
-    subprocess.run(
-        [sys.executable, os.path.join(TESTS_DIR, "tiles_terrain.py")],
-        cwd=os.path.dirname(TESTS_DIR), env=env, timeout=180,
-    )
-    out = tmp_path / "terrain.png"
-    if not out.exists():
-        pytest.skip("no GL capture produced (no usable offscreen GL target)")
-    return np.asarray(Image.open(str(out)).convert("RGB")).astype(int)
+    return run_to_frame([sys.executable, os.path.join(TESTS_DIR, "tiles_terrain.py")],
+                        str(tmp_path / "terrain.png"), env=env)
 
 
 def test_terrain_demo_renders_non_blank(tmp_path):

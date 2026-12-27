@@ -17,7 +17,6 @@ Skips (not fails) when GL is unavailable.
 """
 import json
 import os
-import subprocess
 import sys
 
 import pytest
@@ -28,6 +27,7 @@ from OpenGLContext.scenegraph import basenodes, octahedral
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.unlitmaterial import UnlitMaterial
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+from tests.unit.viewcapture import PROJECT_ROOT, run_child
 
 # desktop GL is what this module reads and counts
 pytestmark = pytest.mark.usefixtures('desktop_gl')
@@ -178,17 +178,14 @@ def seen(tmp_path_factory):
         'grid': GRID, 'atlas': ATLAS,
         'angles': json.dumps([[list(axis), angle] for axis, angle in ANGLES]),
     })
-    done = subprocess.run([sys.executable, str(script)], capture_output=True,
-                          text=True, timeout=300,
-                          env=dict(os.environ, OPENGLCONTEXT_API='gl', PYTHONPATH=os.pathsep.join(
-                              filter(None, (os.getcwd(), os.environ.get('PYTHONPATH'))))))
-    if 'RESULT ' not in done.stdout:
-        pytest.skip('the GL driver said nothing: %s' % (done.stderr[-600:],))
+    done = run_child([sys.executable, str(script)], timeout=300,
+                     env=dict(os.environ, OPENGLCONTEXT_API='gl',
+                              PYTHONPATH=os.pathsep.join(filter(None, (
+                                  PROJECT_ROOT, os.environ.get('PYTHONPATH'))))))
+    assert 'RESULT ' in done.stdout, done.stderr[-2000:]
     state = json.loads(done.stdout.split('RESULT ', 1)[1].splitlines()[0])
-    if state.get('error'):
-        pytest.skip('GL unavailable: %s' % (state['error'],))
-    if not state.get('gl_ok'):
-        pytest.skip('no GL')
+    assert not state.get('error'), state['error']
+    assert state.get('gl_ok'), done.stderr[-2000:]
     return state['seen']
 
 

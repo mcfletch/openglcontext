@@ -9,6 +9,7 @@ opened appears when the pointer next moves, seconds later.
 
 import pytest
 
+from OpenGLContext.testing import glcontext
 from OpenGLContext.testing.display import display_available
 from OpenGLContext.testing.paths import tests_root
 
@@ -21,6 +22,9 @@ CLICK_MARKER = "PICKED_CLICK_DISPATCHED"
 @pytest.mark.skipif(not display_available(), reason="no GL render target available")
 def test_picked_click_reaches_an_on_demand_application(interactive_runner):
     """One click, through the selection pass, with nothing else asking to draw."""
+    refusal = glcontext.profile_unavailable('core')
+    if refusal:
+        pytest.skip(refusal)
     events = [
         # The first frame compiles the programs, which takes several seconds with no shader cache.
         {'type': 'wait', 'duration': 8.0},
@@ -37,9 +41,6 @@ def test_picked_click_reaches_an_on_demand_application(interactive_runner):
         env={'OPENGLCONTEXT_PROFILE': 'core', 'OPENGLCONTEXT_BACKEND': 'glfw'},
         timeout=90,
     )
-
-    if 'Failed to connect to event socket' in result.stderr:
-        pytest.skip(f"GL app could not start in this environment: {result.stderr}")
 
     assert CLICK_MARKER in result.stdout, (
         "a picked click never reached the handler of an application that "

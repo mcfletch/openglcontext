@@ -3,26 +3,24 @@
 Renders tests/shadow_spot.py twice in core-profile subprocesses -- once with
 shadow mapping enabled and once without -- and verifies that enabling shadows
 darkens a substantial region of the lit wall (the cast shadow) while leaving the
-occluder itself unchanged. Requires a working OpenGL context; skips if one is
-unavailable.
+occluder itself unchanged. Skips where there is no OpenGL context.
 """
 import os
-import subprocess
 import sys
 
 import pytest
 
 import numpy as np
-from PIL import Image
 
 from OpenGLContext import renderoptions
 from OpenGLContext.testing.paths import tests_root
+from tests.unit.viewcapture import run_to_frame
 TESTS_DIR = str(tests_root(__file__))
 CAPTURE = os.path.join(TESTS_DIR, "helpers", "_shadow_capture.py")
 
 
-def _capture(mode: str, out_path: str, light: str = "spot", soft: bool = False) -> bool:
-    """Run the capture subprocess; return True if an image was produced.
+def _capture(mode: str, out_path: str, light: str = "spot", soft: bool = False) -> np.ndarray:
+    """The frame the capture subprocess draws.
 
     From a **clean** rendering environment: this compares two rendered images
     and asserts the difference between them, so anything the parent process is
@@ -37,27 +35,15 @@ def _capture(mode: str, out_path: str, light: str = "spot", soft: bool = False) 
         OPENGLCONTEXT_BACKEND=os.environ.get("OPENGLCONTEXT_BACKEND", "glfw"),
         OPENGLCONTEXT_AUTO_EXIT_FRAMES="8",
         OPENGLCONTEXT_SHADOWS_SOFT="1" if soft else "0")
-    try:
-        subprocess.run(
-            [sys.executable, CAPTURE, mode, out_path, light],
-            env=env, timeout=120,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
-    except subprocess.TimeoutExpired:
-        return False
-    return os.path.exists(out_path)
+    return run_to_frame([sys.executable, CAPTURE, mode, out_path, light],
+                        out_path, env=env, timeout=120)
 
 
 def _load_pair(tmp_path_factory, light):
     d = tmp_path_factory.mktemp(f"shadow_{light}")
-    on_path = str(d / "on.png")
-    off_path = str(d / "off.png")
-    if not _capture("on", on_path, light) or not _capture("off", off_path, light):
-        pytest.skip("OpenGL context unavailable for shadow rendering test")
-    on = np.asarray(Image.open(on_path).convert("RGB")).astype(int)
-    off = np.asarray(Image.open(off_path).convert("RGB")).astype(int)
-    if on.shape != off.shape:
-        pytest.skip("captured images differ in size (windowing instability)")
+    on = _capture("on", str(d / "on.png"), light)
+    off = _capture("off", str(d / "off.png"), light)
+    assert on.shape == off.shape
     return on, off
 
 
@@ -133,11 +119,8 @@ def test_soft_shadows_widen_the_penumbra(tmp_path_factory, shadow_images):
     on_hard, _ = shadow_images
     d = tmp_path_factory.mktemp("shadow_soft")
     soft_path = str(d / "soft.png")
-    if not _capture("on", soft_path, "spot", soft=True):
-        pytest.skip("OpenGL context unavailable")
-    on_soft = np.asarray(Image.open(soft_path).convert("RGB")).astype(int)
-    if on_soft.shape != off.shape:
-        pytest.skip("captured images differ in size")
+    on_soft = _capture("on", soft_path, "spot", soft=True)
+    assert on_soft.shape == off.shape
     soft_pen = _penumbra_count(on_soft, off)
     hard_pen = _penumbra_count(on_hard, off)
     assert soft_pen > hard_pen * 1.5, (

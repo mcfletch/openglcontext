@@ -9,16 +9,14 @@ metres rather than in pixels, by
 ``tests/unit/test_scattered_plants_stand_on_the_ground.py``.
 """
 import os
-import subprocess
 import sys
 
 import pytest
 
 pytest.importorskip("glfw")
-import numpy as np
-from PIL import Image
 
 from OpenGLContext.testing.paths import tests_root
+from tests.unit.viewcapture import run_to_frame
 TESTS_DIR = str(tests_root(__file__))
 
 
@@ -33,14 +31,8 @@ def test_vegetation_renders_green_foliage(tmp_path):
         OPENGLCONTEXT_AUTO_EXIT_CAPTURE_NAME="veg",
         OPENGLCONTEXT_DISABLE_FPS_DISPLAY="1",
     )
-    subprocess.run(
-        [sys.executable, os.path.join(TESTS_DIR, "tiles_vegetation.py")],
-        cwd=os.path.dirname(TESTS_DIR), env=env, timeout=180,
-    )
-    out = tmp_path / "veg.png"
-    if not out.exists():
-        pytest.skip("no GL capture produced (no usable offscreen GL target)")
-    rgb = np.asarray(Image.open(str(out)).convert("RGB")).astype(int)
+    rgb = run_to_frame([sys.executable, os.path.join(TESTS_DIR, "tiles_vegetation.py")],
+                       str(tmp_path / "veg.png"), env=env)
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     # Foliage: clearly green pixels (green channel dominant over red and blue).
     green = (g > 60) & (g > r + 25) & (g > b + 25)
