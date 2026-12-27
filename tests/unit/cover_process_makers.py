@@ -1,4 +1,5 @@
 """The scatter a ground cover's child process is built from, for ``test_cover_process``."""
+import os
 import time
 
 import numpy as np
@@ -42,17 +43,20 @@ def faulty():
     return Faulty()
 
 
-class Slow:
-    """Takes its time over ground to make ahead, as a long road does."""
+class Gated:
+    """Makes no ground until the file ``gate`` exists."""
 
-    def __init__(self):
+    def __init__(self, gate, held):
+        self.gate = gate
+        self.held = held
         self.inner = CoverScatterMaker(cover())
 
     def make(self, key):
-        if key[0] == 'warm':
-            time.sleep(0.15 * (len(key[1]) if isinstance(key[1], list) else 1))
+        if key[0] in self.held:
+            while not os.path.exists(self.gate):
+                time.sleep(0.01)
         return self.inner.make(key)
 
 
-def slow():
-    return Slow()
+def gated(gate, *held):
+    return Gated(gate, held)

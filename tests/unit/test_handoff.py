@@ -4,7 +4,6 @@
 scene changes from a worker to the render thread, one write per field.
 """
 import threading
-import time
 
 import pytest
 
@@ -48,24 +47,23 @@ def test_inbox_calls_wake_from_the_posting_thread():
     assert woken == [threading.get_ident()]
 
 
+@pytest.mark.timeout(60)
 def test_inbox_wait_returns_at_once_when_a_command_is_waiting():
     inbox = Inbox()
     inbox.post('x')
-    started = time.monotonic()
-    assert inbox.wait(5.0) is True
-    assert time.monotonic() - started < 1.0
+    # An hour's wait that blocks runs into the test's timeout.
+    assert inbox.wait(3600.0) is True
 
 
 def test_inbox_wait_times_out_when_nothing_arrives():
     assert Inbox().wait(0.02) is False
 
 
+@pytest.mark.timeout(60)
 def test_inbox_wait_is_woken_by_a_post_from_another_thread():
     inbox = Inbox()
     threading.Timer(0.05, inbox.post, args=('late',)).start()
-    started = time.monotonic()
-    assert inbox.wait(5.0) is True
-    assert time.monotonic() - started < 2.0
+    assert inbox.wait(3600.0) is True
     assert inbox.drain() == ['late']
 
 

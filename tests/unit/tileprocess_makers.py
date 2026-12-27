@@ -24,5 +24,23 @@ class Maker:
         return os.getpid(), np.full((200, 300), float(key), dtype='f')
 
 
+class Meeting:
+    """A maker whose answer to a key of 2 or more waits for ``count`` processes to be answering one."""
+
+    def __init__(self, directory: str, count: int) -> None:
+        self.directory = directory
+        self.count = count
+
+    def make(self, key):
+        if key >= 2:
+            open(os.path.join(self.directory, str(os.getpid())), 'w').close()
+            deadline = time.monotonic() + 60.0
+            while len(os.listdir(self.directory)) < self.count:
+                if time.monotonic() > deadline:
+                    raise TimeoutError('no other process is making a tile')
+                time.sleep(0.01)
+        return os.getpid(), np.full((200, 300), float(key), dtype='f')
+
+
 def broken_factory():
     raise RuntimeError('cannot build the maker')
