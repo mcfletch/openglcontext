@@ -362,6 +362,24 @@ def test_a_frame_drawn_while_the_ray_scene_is_incomplete_is_lit_by_the_light_gat
     assert min(held) > 0.8 * lit, (lit, held)
 
 
+def neighbours_in_sight(shift):
+    """Which probes of the cache see their neighbours (``rt_gi_links.slang``) in a room whose walls' surfaces are at 2.5 m, moved by ``shift``."""
+    room = Transform(translation=(shift, 0.0, shift), children=[
+        block((0.0, -0.1, 0.0), (5.4, 0.2, 5.4)), block((-2.6, 2.0, 0.0), (0.2, 4.0, 5.4)), block((2.6, 2.0, 0.0), (0.2, 4.0, 5.4)),
+        block((0.0, 2.0, -2.6), (5.4, 4.0, 0.2)),
+    ])
+    with opened([Viewpoint(position=(0.0, 1.5, 2.0), fieldOfView=1.4), NavigationInfo(headlight=False), room]) as context:
+        settled(context)
+        return np.asarray(context.windowsystem.device.read_texture(webgpu_pass(context)._traced_bounce._links)) > 0.5
+
+
+def test_no_probe_of_the_cache_is_in_the_plane_of_a_wall_at_a_half_metre():
+    """Whether a ray from a probe in a wall's own plane meets the wall is rounding, which gives each device its own picture of the room."""
+    at_half, inside, outside = (neighbours_in_sight(shift) for shift in (0.0, 0.002, -0.002))
+    assert not at_half.all()
+    assert (at_half == inside).all() and (at_half == outside).all()
+
+
 def atlas_changes(context, nudge):
     """How often each probe of the cache changed over eight frames in which ``nudge`` moves, and which are in use: ``(16, 32, 32)`` arrays."""
     device, light = context.windowsystem.device, webgpu_pass(context)._traced_bounce

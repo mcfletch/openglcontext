@@ -478,7 +478,7 @@ float4 cache_at(float2 clip) {
     }
 
     float3 axis = face_axis(face);
-    float3 centre = (cell_at + 0.5) * gi_view.params.z;
+    float3 centre = probe_centre(cell_at);
     float2 spread = float2(gradient_noise(float2(texel)), gradient_noise(float2(texel).yx * 1.7 + 11.0));
     lookup_first = gi_view.before.xyz;
     lookup_usable = gi_view.window.w > 0.5;

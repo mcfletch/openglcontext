@@ -42,6 +42,17 @@ float3 cell_of_texel(int2 texel, out int face) {
     return first + positive_modulo(wrapped - first, dims);
 }
 
+// Where in its cell a probe is, as a share of the cell on each axis: a centimetre or two off the middle of a cell of 1 m.  The middle of such a
+// cell is at a half metre, where walls often are, and whether a ray from a probe in the plane of a wall meets that wall is rounding, which
+// differs between devices.  A room with walls at whole metres is lit most evenly from the middle of its cells, so the probes stay near it.
+// The three shares differ, so that a plane at 45 degrees through a cell's corners has no probe in it either.
+static const float3 PROBE_PLACE = float3(0.5137, 0.5173, 0.5111);
+
+// The place in the world of the probe of `cell`.
+float3 probe_centre(float3 cell) {
+    return (cell + PROBE_PLACE) * gi_view.params.z;
+}
+
 // The axis the face `face` of a probe faces along: +x, -x, +y, -y, +z, -z.
 float3 face_axis(int face) {
     float3 axis = float3(0.0);

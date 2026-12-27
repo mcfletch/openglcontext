@@ -1408,7 +1408,8 @@ How it is drawn, each frame of one view:
   which left carry, each weighted by the radiance of its direction. A pixel whose rays all leave has exactly that term and no
   grain; one whose rays all meet a surface has none of it.
 * The cache is a grid of 32 x 16 x 32 probes of ``gi.cell`` metres (1 m) that follows the camera, its centre 0.3 of its extent
-  ahead of the eye along the way the camera looks, so that most of it is in front of the camera. Each probe holds the
+  ahead of the eye along the way the camera looks, so that most of it is in front of the camera. A probe is a centimetre or two off the
+  middle of its cell, so that none is in the plane of a wall at a half metre, where whether its rays meet the wall would differ between devices. Each probe holds the
   light that arrives along each of its six axes, as the mean radiance over the cosine-weighted hemisphere of that axis, from four rays a frame
   per axis blended into what it held, and whether it is outside geometry (its ray met the back of a surface first). A hit
   reads the eight probes about it, weighted by distance, by how far each is in front of the hit's surface and by the share of each

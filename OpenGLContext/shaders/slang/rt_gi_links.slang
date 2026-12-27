@@ -22,7 +22,7 @@ void links_compute(uint3 id : SV_DispatchThreadID) {
     if (id.x >= width || id.y >= height) return;
     int face;
     float3 cell = cell_of_texel(int2(id.xy), face);
-    float3 from = (cell + 0.5) * gi_view.params.z;
+    float3 from = probe_centre(cell);
     float3 across = face_axis(face) * gi_view.params.z;
     RayDesc ray;
     ray.Origin = from;

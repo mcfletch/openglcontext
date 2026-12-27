@@ -48,7 +48,7 @@ float4 cache_irradiance(float3 position, float3 normal, bool seeing, float3 view
     if (!lookup_usable) return float4(0.0);
     float3 dims = gi_view.dims.xyz;
     float cell = gi_view.params.z;
-    float3 found = position / cell - 0.5;
+    float3 found = position / cell - PROBE_PLACE;
     float3 base = floor(found);
     float3 across = found - base;
     float3 squared = normal * normal;
@@ -68,7 +68,7 @@ float4 cache_irradiance(float3 position, float3 normal, bool seeing, float3 view
         float4 x = cache.Load(int3(probe_texel(at, faces.x), 0));
         float4 y = cache.Load(int3(probe_texel(at, faces.y), 0));
         float4 z = cache.Load(int3(probe_texel(at, faces.z), 0));
-        float3 centre = (at + 0.5) * cell;
+        float3 centre = probe_centre(at);
         float3 toward = normalize(centre - position);
         // The surface is on the cell's first 0.3 toward it, the lift at which a hit reads the cache.
         float front = dot(centre - position, normal) + 0.3 * cell;
@@ -97,7 +97,7 @@ float4 cache_irradiance(float3 position, float3 normal, bool seeing, float3 view
             }
             if (next < 0) break;
             tried[next] = true;
-            float3 centre = (base + float3(float(next & 1), float((next >> 1) & 1), float((next >> 2) & 1)) + 0.5) * cell;
+            float3 centre = probe_centre(base + float3(float(next & 1), float((next >> 1) & 1), float((next >> 2) & 1)));
             float3 toward = centre - viewpoint;
             float distance = length(toward);
             if (distance < 1e-4 || lit_from(viewpoint, toward / distance, distance, CASTS)) reference = next;
