@@ -2172,13 +2172,13 @@ pass makes the draw records they read (``webgpumirrors.mirror_record``) and draw
 * The budget is the definition's (:doc:`reflections`): ``reflectionViews`` mirror views a frame, 2 where it is 0 (each view is a pass, as under GL's ``sequential`` strategy),
   ``reflectionBounces``, ``reflectionSeparateViews``, ``reflectionAtlas``.  A frame that cannot draw every reflection draws the rest in the frames after, in the planner's
   order.  ``planarReflections`` switches every mirror to the probe.  ``reflectionMilliseconds`` adjusts the planner's time scale by the GPU time of the frame's mirror views, as on GL
-  (``measure_mirror_views``): the views are bracketed by two timestamps (``render.device.GpuTimer``, ``Frame.stamp``, ``Frame.resolve``; wgpu's ``timestamp-query`` feature, which the device asks the
+  (``DeviceMirrors``, ``passes/devicemirrors.py``): the views are bracketed by two timestamps (``render.device.GpuTimer``, ``Frame.stamp``, ``Frame.resolve``; wgpu's ``timestamp-query`` feature, which the device asks the
   adapter for), the measurement is read a frame or two later with no wait, and a frame is not timed while a measurement is outstanding.  An adapter with no timestamp queries measures
   nothing and the scale stays at 1.  An exception drawing a mirror view is logged once and switches planar reflections off for the session
   (``LayerGuard``), as on GL.  ``ZoneMirrors`` is the planner's ``allowed`` (``FrameZones.mirror_allowed``).
 
 A mirror's probe (:ref:`mirror-probes`) is not read by the WebGPU pass: the planner's ``probes`` flag stays off, so a probed mirror is planned a view like any other, and
-``WebGPUPass.note_mirror_probes`` logs one warning the first frame such a mirror is in the scene.
+``DeviceMirrors`` logs one warning the first frame such a mirror is in the scene.
 
 Water is a mirror whose plane is the sheet's mean level (:ref:`webgpu-water`).  A mirror seen in a drawing a capture makes (a generated texture, a zone probe) reflects the probe, as on GL, where the drawing is made with no planar reflection lookups
 (``generatedtextures``).

@@ -567,6 +567,8 @@ OpenGLContext/
 │   │                 # then blended draws through a render device -- docs/backends.rst#webgpu-window-system
 │   ├── devicedraw.py # What the webgpu pass makes before it records a frame: meshes, statics, draws, kept
 │   │                 # walks, build budgets and plans -- docs/vulkan.rst
+│   ├── devicemirrors.py # The webgpu pass's planar reflections: the mirror views of a frame, their atlas,
+│   │                 # what each mirror reads and which mirrors showed (DeviceMirrors) -- docs/renderapi.rst#webgpu-mirrors
 │   ├── devicerayscene.py # What the webgpu pass's rays meet: the ray scene of a frame made from its plan,
 │   │                 # kept from frame to frame (RayScene) -- docs/guide/ray-scene.rst
 │   ├── webgpupassstate.py  # PassReads: the textures one render pass reads, and PassState: what it is, as a value its pipelines,

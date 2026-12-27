@@ -236,7 +236,7 @@ leaves the other entries as they were.
 Mirror views
 ~~~~~~~~~~~~
 
-A mirror is drawn by planning the scene again through the mirror's camera into a tile of an atlas (``plan_mirror_views``,
+A mirror is drawn by planning the scene again through the mirror's camera into a tile of an atlas (``DeviceMirrors.plan_views``,
 ``encode_mirror_view``). The shapes of the first view are asked of the store once and their entries serve the mirror views of the frame.
 Where rays are traced, a mirror view writes the depth of its store runs first and shades them in a pass that holds the depth read-only,
 the same shape as the main view's prepass below. :doc:`reflections` describes the atlas and the planner.

@@ -108,8 +108,8 @@ def drawn(children, count=3, **definition):
         for _ in range(count):
             image = drawn_image(context)
         pass_ = webgpu_pass(context)
-        atlas = None if pass_._atlas is None else pass_._device.read_texture(pass_._atlas.color)
-        return pass_, image.astype(int), atlas, len(pass_._mirror_lookups)
+        atlas = None if pass_._mirrors.atlas is None else pass_._device.read_texture(pass_._mirrors.atlas.color)
+        return pass_, image.astype(int), atlas, len(pass_._mirrors.lookups)
 
 
 @pytest.mark.usefixtures('webgpu_is_available')
@@ -140,18 +140,18 @@ class TestWhatAMirrorViewDraws:
 class TestOnTheDevice:
     def test_a_scene_with_no_mirror_has_no_atlas_and_no_state_of_a_mirror(self):
         pass_, _image, atlas, found = drawn(scenes.room())
-        assert atlas is None and pass_._atlas is None and found == 0
+        assert atlas is None and pass_._mirrors.atlas is None and found == 0
         assert len(pass_._mirror_states) == 1
 
     def test_a_mirror_is_given_an_atlas_the_size_the_definition_asks_for(self):
         pass_, _image, atlas, found = drawn(scenes.a_mirror_on_the_wall())
         assert found == 1
-        assert pass_._atlas.size == (80, 80) and atlas.shape == (80, 80, 4)
+        assert pass_._mirrors.atlas.size == (80, 80) and atlas.shape == (80, 80, 4)
         assert len(pass_._mirror_states) >= 2
 
     def test_the_atlas_share_is_the_definition_s(self):
         pass_, *_ = drawn(scenes.a_mirror_on_the_wall(), reflectionAtlas=0.25)
-        assert pass_._atlas.size[0] < 80
+        assert pass_._mirrors.atlas.size[0] < 80
 
     def test_what_the_mirror_view_drew_is_opaque_in_the_atlas_and_the_rest_is_nothing(self):
         _pass, _image, atlas, _found = drawn(scenes.a_mirror_on_the_wall())
@@ -207,7 +207,7 @@ class TestOnTheDevice:
 
     def test_two_mirrors_in_one_plane_share_one_view(self):
         pass_, *_ = drawn(scenes.two_mirrors_in_one_plane())
-        assert len({lookup_.bounds for lookup_ in pass_._mirror_lookups.values()}) == 1
+        assert len({lookup_.bounds for lookup_ in pass_._mirrors.lookups.values()}) == 1
 
     def test_each_mirror_in_the_view_of_another_has_a_view_for_the_bounce(self):
         _pass, _image, _atlas, found = drawn(scenes.two_mirrors_in_a_corner())
@@ -224,7 +224,7 @@ class TestOnTheDevice:
     def test_a_rough_mirror_has_blurred_levels_and_a_smooth_one_has_none(self):
         rough, *_ = drawn(scenes.a_rough_mirror())
         smooth, *_ = drawn(scenes.a_mirror_on_the_wall())
-        assert rough._atlas.levels > 0 and smooth._atlas.levels == 0
+        assert rough._mirrors.atlas.levels > 0 and smooth._mirrors.atlas.levels == 0
 
     def test_a_mirror_view_reads_the_shadow_maps_the_frame_drew(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
@@ -307,26 +307,26 @@ class TestTheMillisecondBudget:
             pass_ = webgpu_pass(context)
             if pass_._device.create_timer() is None:
                 pytest.skip('this adapter has no timestamp queries')
-            if pass_._mirror_timer is not None:
-                pass_._mirror_timer.wait()
+            if pass_._mirrors.timer is not None:
+                pass_._mirrors.timer.wait()
                 drawn_image(context)
             return pass_
 
     def test_no_target_measures_nothing_and_leaves_the_scale_alone(self):
         pass_ = self.run()
-        assert pass_._mirror_timer is None
-        assert pass_._mirror_planner.schedule.time_scale == 1.0
+        assert pass_._mirrors.timer is None
+        assert pass_._mirrors.planner.schedule.time_scale == 1.0
 
     def test_a_target_the_views_cannot_meet_lowers_the_scale(self):
         pass_ = self.run(reflectionMilliseconds=0.0001)
-        assert pass_._mirror_timer.reading >= 1
-        assert pass_._mirror_planner.schedule.time_scale < 1.0
+        assert pass_._mirrors.timer.reading >= 1
+        assert pass_._mirrors.planner.schedule.time_scale < 1.0
         assert pass_.stats.mirrorMilliseconds is not None
 
     def test_a_target_the_views_meet_leaves_it_at_one(self):
         pass_ = self.run(reflectionMilliseconds=10000.0)
-        assert pass_._mirror_timer.reading >= 1
-        assert pass_._mirror_planner.schedule.time_scale == 1.0
+        assert pass_._mirrors.timer.reading >= 1
+        assert pass_._mirrors.planner.schedule.time_scale == 1.0
 
 
 def test_the_mirrors_of_an_upscaled_frame_are_drawn_at_the_size_it_is_rendered_at():
@@ -335,5 +335,5 @@ def test_the_mirrors_of_an_upscaled_frame_are_drawn_at_the_size_it_is_rendered_a
     with scene_context(scenes.a_mirror_on_the_wall(), size=(256, 256), api='webgpu', temporalAA='taau', renderScale=0.5) as context:
         for _ in range(3):
             drawn_image(context)
-        atlas = context._webgpuPass._atlas
+        atlas = context._webgpuPass._mirrors.atlas
         assert atlas is not None and atlas.size == atlas_size(128, 128, 0.5)
