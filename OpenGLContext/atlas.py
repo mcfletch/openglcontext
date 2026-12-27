@@ -167,17 +167,7 @@ class Atlas( object ):
         for the texture object
         """
         return self.render()
-    def debugImageTexture( self, mode: Any ) -> Any:
-        """Create a debugging image texture for this texture atlas 
-        """
-        from OpenGLContext.scenegraph.imagetexture import ImageTexture,Image
-        from OpenGLContext.texture import NumpyAdapter
-        format = NumpyAdapter.shapeToMode( self.components )
-        instance = ImageTexture(
-            image = Image.new(format, (1,1)),
-        )
-        mode.cache.holder(instance, self.texture)
-        return instance
+
 
 class Map( object ):
     """Object representing a sub-texture within a texture atlas

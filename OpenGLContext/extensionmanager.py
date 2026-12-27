@@ -44,13 +44,6 @@ class ExtensionManager(object):
         names: list[bytes] = method() if method is not None else []
         return names
 
-    def hasExtension(self, moduleName: str) -> bool:
-        """Query whether an extension is currently loaded
-
-        moduleName -- the "cleaned" module name being queried
-        """
-        return moduleName in self.modules and (not not self.modules.get(moduleName))
-
     def initExtension(self, moduleName: str) -> Any:
         """Initialise an extension module for the context
 

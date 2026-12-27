@@ -976,9 +976,3 @@ class X3DShaderDraw(ShaderAppearanceProgram):
             self._restore.append((unit, kind, previous))
             resources.bind_texture(kind, texture)
         resources.select_texture_unit(0)
-
-
-def appearance_shaders(appearance: Any) -> bool:
-    """Whether `appearance` lists any X3D shader"""
-    return any(isinstance(shader, X3DShader) for shader in getattr(appearance, 'shaders', None) or ())
-

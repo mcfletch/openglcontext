@@ -381,40 +381,6 @@ class IndexedLineSet(
         colour = tuple(float(each) for each in solid)
         return ArrayDraw(attribute, own_state([('solidColor', colour, 'vec4'), ('fogSolid', 1, 'int')]), vao, draw)
 
-    def yeildVertices( self ) -> Iterator[Any]:
-        """Yield set of vertices to be rendered..."""
-        # this is an unfinished start to getting OpenGL 3.1 operation
-        if self.coord and len(coordinates.points(self.coord)) and len(self.coordIndex):
-            points = coordinates.points(self.coord)
-            indices = expandIndices( self.coordIndex )
-            currentColor = None
-            #XXX should do sanity checks here...
-            if self.color and len(self.color.color):
-                colors = self.color.color
-                colorIndices: Any = polyline_color_indices(
-                    indices, self.colorIndex, bool(self.colorPerVertex), len(colors))
-                # compile the color-friendly ILS
-                for index in range(len(indices)):
-                    polyline = indices[index]
-                    color: Any = colorIndices[index]
-                    try:
-                        color = int(color)
-                    except (TypeError,ValueError):
-                        for i,c in zip_longest(polyline, color):
-                            if c is not None:
-                                # numpy treats None as retrieve all??? why?
-                                currentColor = colors[c]
-                            yield currentColor, points[i]
-                    else:
-                        for i in polyline:
-                            yield colors[color], points[i]
-                        yield None
-            else:
-                for index in range(len(indices)):
-                    polyline = indices[index]
-                    for i in polyline:
-                        yield None, points[i]
-                    yield None
 
 class _LineInstanceGPU(object):
     """GL_LINES vertex buffers for the shared instanced-draw path.

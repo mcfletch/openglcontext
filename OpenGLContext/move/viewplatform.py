@@ -322,21 +322,6 @@ class ViewPlatform(object):
         else:
             return model
 
-    def getNearFar(self) -> tuple[float, float]:
-        """Return the near and far frustum depths
-
-        This method isn't actually used in OpenGLContext,
-        as I use gluUnProject, which uses the information as
-        encoded in the perspective matrix.  There are, however,
-        instances where knowing the near and far clipping planes
-        is useful.
-
-        Returns the near and far values as set by the
-        setFrustum method, the last two components of the
-        self.frustum attribute.
-        """
-        return self.frustum[-2:]
-
     def forward(self) -> Any:
         """The unit direction the camera looks along, in world coordinates.
 

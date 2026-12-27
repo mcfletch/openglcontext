@@ -200,24 +200,6 @@ class ShaderTextRenderer:
                 (col + 1) * self._char_width / self._atlas_width,
                 row * self._char_height / self._atlas_height)
 
-    def measure_text(self, text: str) -> tuple[int, int]:
-        """Measure the dimensions of rendered text.
-
-        Args:
-            text: String to measure
-
-        Returns:
-            Tuple of (width, height) in pixels
-        """
-        if not text:
-            return (0, 0)
-
-        lines = text.split('\n')
-        max_width = max(len(line) for line in lines)
-        num_lines = len(lines)
-
-        return (max_width * self._char_width, num_lines * self._char_height)
-
     def render_text(self, text: str, x: float, y: float, shader_program: Any,
                     viewport_width: float, viewport_height: float,
                     color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),

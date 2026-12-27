@@ -605,11 +605,6 @@ class ShaderInput(node.Node):
     name = field.newField('name', 'SFString', 1, '')
 
 
-class _GLSLObjectCache(object):
-    shader = None
-    locationMap = None
-
-
 class GLSLObject(shaders.GLSLObject):
     """GLSL-based shader object (compiled set of shaders)"""
 
