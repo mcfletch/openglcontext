@@ -30,8 +30,9 @@ Requirements
   translates them to SPIR-V (``cargo install naga-cli``), found on ``PATH`` or
   named by ``OPENGLCONTEXT_NAGA``. Without it a volume node is logged as an error
   once and left out, and the rest of the scene is drawn.
-* ``slangc``, where a Slang source in ``OpenGLContext/shaders/slang`` is newer
-  than its translation in ``shaders/compiled`` (:ref:`Slang modules <webgpu-slang>`). It is
+* In a source checkout, ``slangc``, which translates the Slang sources of ``OpenGLContext/shaders/slang`` into
+  ``shaders/compiled`` (``python -m OpenGLContext.render.slang``; :ref:`Slang modules <webgpu-slang>`). An
+  installed wheel carries the translations and needs no ``slangc``. It is
   found on ``PATH``, or named by ``OPENGLCONTEXT_SLANGC``, and must be the release
   ``OpenGLContext.render.slang.COMPILER_VERSION`` names.
 * For the traced options, a driver with ``VK_KHR_ray_query``.
@@ -2485,10 +2486,6 @@ does) fills a texture's chain from what has been written to its first level:
 
 Each level is the one above through a linear filter, in every array layer. A 3D
 or depth texture is refused with ``ValueError``.
-
-A mesh's acceleration structure is built once and kept while the ``RayMesh``
-object is; the top level structure is rebuilt when an instance, its place or
-its material changes.
 
 .. _vulkan-compaction:
 

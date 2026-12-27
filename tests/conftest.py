@@ -376,6 +376,19 @@ def interactive_runner(event_sender):
 
 
 @pytest.hookimpl(tryfirst=True)
+def _build_slang_modules():
+    """Build the engine's Slang modules where a source is newer than they are and there is a ``slangc``.
+
+    They are not in version control.  Each test has an empty cache directory of its own, so a module that was not
+    built would be compiled again by every test that draws with it.  Without a ``slangc`` nothing is built, and a
+    test that draws on Vulkan or WebGPU raises with the command to run.
+    """
+    from OpenGLContext.render import slang
+
+    if not slang.current() and slang.compiler_found():
+        slang.build()
+
+
 def pytest_configure(config):
     """Settle how the session's windows are drawn, and register custom markers.
 
@@ -389,6 +402,10 @@ def pytest_configure(config):
     # flaky/killed GL test cannot stall the rest of the suite. Respected by
     # glfwcontext; harmless on other backends.
     os.environ.setdefault('OPENGLCONTEXT_NO_VSYNC', '1')
+
+    # The controller alone: its workers start after this and find the modules built.
+    if not hasattr(config, 'workerinput'):
+        _build_slang_modules()
 
     # Render offscreen for the whole run (inherited by GL subprocess tests via the
     # environment). A suite with hundreds of GL tests in it otherwise opens, maps

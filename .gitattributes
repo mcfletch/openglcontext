@@ -1,3 +1,0 @@
-# Built from shaders/slang by `python -m OpenGLContext.render.slang`.
-*.spv binary
-OpenGLContext/shaders/compiled/* linguist-generated

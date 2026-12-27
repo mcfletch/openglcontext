@@ -28,11 +28,12 @@ passes put their uniform block in group 0 and the textures they read in group 1,
 instead of repeating it; the compiler looks for an include beside the module, so the example carries a copy.
 
 The engine's modules are translated by ``slangc`` into SPIR-V for Vulkan and WGSL for WebGPU and built into ``OpenGLContext/shaders/compiled``,
-with each module's constants recorded in ``manifest.json``. The files are committed, so drawing needs no compiler:
+with each module's constants recorded in ``manifest.json``. A wheel carries the built files. They are not in version control, so a source checkout
+builds them once and again after a change:
 
 .. code-block:: bash
 
-   python -m OpenGLContext.render.slang        # builds every module whose sources changed; OPENGLCONTEXT_SLANGC names slangc
+   python -m OpenGLContext.render.slang        # compiles the modules whose sources changed; OPENGLCONTEXT_SLANGC names slangc
 
 A module whose sources are newer than its built files is compiled when it is asked for, where ``slangc`` is found. The conventions of the
 modules (column-major matrices, ``SV_VulkanVertexID``, a constant set by name with ``[[vk::constant_id(n)]]``, ``// variants:`` lines for

@@ -117,6 +117,9 @@ jobs:
             -e .[dev]
           python -m pip install 'setuptools>=77' wheel
 
+      - name: Build the Slang modules
+        uses: ./.github/actions/shaders
+
       - name: Report the renderer under test
         # A suite with no GL target skips its way to green without having
         # rendered anything, so say what is about to render before anything runs.
@@ -278,6 +281,9 @@ jobs:
             -e ".[dev,webgpu]"
           python -m pip install 'setuptools>=77' wheel
 
+      - name: Build the Slang modules
+        uses: ./.github/actions/shaders
+
       - name: Report the WebGPU adapter and the desktop OpenGL under test
         # With no adapter every WebGPU test skips, and with no desktop OpenGL on
         # EGL every parity case skips, so refuse to go on without both.
@@ -319,3 +325,66 @@ jobs:
           if not ran:
               sys.exit('every WebGPU parity case was skipped')
           PY
+
+  # The native core (native/render_core) and the tests that compare each of its
+  # functions with the NumPy form. The other jobs have no core installed, so
+  # they run the NumPy paths. The runner's image has a Rust toolchain.
+  native:
+    name: Linux / native core
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OPENGLCONTEXT_BACKEND: ''
+      OPENGLCONTEXT_TEST_WINDOWING: offscreen
+      EGL_PLATFORM: surfaceless
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      OPENGLCONTEXT_VULKAN_ADAPTER: software
+      PYOPENGL_PLATFORM: egl
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Mesa and its Vulkan drivers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 libgbm1 libdrm2 \
+            libvulkan1 mesa-vulkan-drivers glslang-tools
+
+      - name: Install OpenGLContext, its test dependencies and the native core
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --pre \
+            "PyOpenGL @ git+https://github.com/mcfletch/pyopengl.git@develop" \
+            "PyOpenGL-accelerate @ git+https://github.com/mcfletch/pyopengl.git@develop#subdirectory=accelerate" \
+            "pyjoltphysics @ git+https://github.com/mcfletch/pyjoltphysics.git@develop" \
+            -e .[dev]
+          python -m pip install ./native/render_core
+
+      - name: Build the Slang modules
+        uses: ./.github/actions/shaders
+
+      - name: Refuse to go on without the core or a Vulkan device
+        # Each comparison skips where either is missing.
+        run: |
+          python -c "
+          from OpenGLContext import nativecore
+          if nativecore.load() is None:
+              raise SystemExit('the engine does not take the core built from native/render_core')
+          from OpenGLContext.testing.glcontext import vulkan_unavailable
+          reason = vulkan_unavailable(ray_tracing=True, prefer='software')
+          if reason:
+              raise SystemExit(reason)
+          "
+
+      - name: Compare the native core with the NumPy paths
+        run: >
+          python -m pytest -v -rs -n logical --dist loadgroup
+          -m "not serial and not visual and not performance"
+          tests/unit/test_nativecore.py tests/unit/test_render_core*.py
+          tests/unit/test_levelchoice.py tests/unit/test_webgpu_emitters.py
+          tests/unit/test_webgpu_lights.py tests/unit/test_vulkan_light_grid.py
+          tests/unit/test_vulkan_taped_frames.py tests/unit/test_vulkan_run_rows.py

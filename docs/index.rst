@@ -459,6 +459,10 @@ Source and support
 
    $ git clone https://github.com/mcfletch/openglcontext.git
 
+A checkout does not hold the built shaders of the Vulkan and WebGPU renderers. Build them
+with ``python -m OpenGLContext.render.slang``, which needs ``slangc``
+(:ref:`Slang modules <webgpu-slang>`). A wheel carries them.
+
 Report bugs and request features on the `issue tracker
 <https://github.com/mcfletch/openglcontext/issues>`__. OpenGLContext is
 BSD-licensed. It is built on `PyOpenGL <https://github.com/mcfletch/pyopengl>`__,

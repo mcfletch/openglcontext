@@ -1,8 +1,8 @@
 """Slang shader modules: translated to WGSL and SPIR-V, and drawing the same on WebGPU and Vulkan.
 
-The WGSL and SPIR-V of the engine's modules are built into ``shaders/compiled``
-and committed, so drawing needs no compiler.  The tests that compile skip where
-there is no ``slangc``.
+The WGSL and SPIR-V of the engine's modules are built into ``shaders/compiled``,
+which ``tests/conftest.py`` does where there is a ``slangc``.  The tests that
+compile, and those of the built modules, skip where there is none.
 """
 import json
 import re
@@ -95,6 +95,14 @@ def probe(tmp_path):
         pytest.skip('no slangc')
     (tmp_path / 'probe.slang').write_text(PROBE, encoding='utf-8')
     return tmp_path
+
+
+@pytest.fixture
+def compiled():
+    """The directory of the engine's built modules."""
+    if not slang.current():
+        pytest.skip('the Slang modules are not built: python -m OpenGLContext.render.slang')
+    return slang.COMPILED_DIR
 
 
 def drawn(device, directory, constants=None):
@@ -242,7 +250,7 @@ def _gradients_in_loops(wgsl):
                          for loop in re.finditer(r'\b(?:loop|for|while)\b', body)))
 
 
-def test_no_built_wgsl_module_takes_an_implicit_derivative_in_a_loop():
+def test_no_built_wgsl_module_takes_an_implicit_derivative_in_a_loop(compiled):
     """D3D12's FXC unrolls a loop that takes one, and refuses the pipeline where it cannot (error X3511).
 
     A sample in a loop says its gradients (``SampleGrad``), taken before the loop, or its level (``SampleLevel``).
@@ -258,7 +266,7 @@ def _cubes_read_with_gradients(wgsl):
     return sorted(name for name in cubes if re.search(r'textureSampleGrad\(\s*\(?\s*%s\b' % name, wgsl))
 
 
-def test_no_built_wgsl_module_samples_a_cube_with_gradients():
+def test_no_built_wgsl_module_samples_a_cube_with_gradients(compiled):
     """NVIDIA's Vulkan driver reads noise from a cube sampled with gradients computed per pixel in the lit shader.
 
     A cube read whose level matters says the level (``SampleLevel``), found from the neighbouring directions by
@@ -269,26 +277,25 @@ def test_no_built_wgsl_module_samples_a_cube_with_gradients():
     assert not found
 
 
-def test_the_built_modules_are_those_of_the_sources():
-    """``python -m OpenGLContext.render.slang`` after a source changes."""
-    manifest = json.loads((slang.COMPILED_DIR / 'manifest.json').read_text(encoding='utf-8'))
-    assert manifest['digest'] == slang.digest(slang.SLANG_DIR)
+def test_every_variant_is_built_in_each_of_its_languages(compiled):
+    manifest = json.loads((compiled / 'manifest.json').read_text(encoding='utf-8'))
     for module, asked in slang.variants(slang.SLANG_DIR).items():
         for defines in asked:
             name = slang.variant_name(module, defines)
             assert name in manifest['modules']
             for language in slang.languages_of(slang.SLANG_DIR / (module + '.slang'), defines):
-                suffix = slang.LANGUAGES[language]
-                assert (slang.COMPILED_DIR / ('%s.%s' % (name, suffix))).is_file(), name
+                file = '%s.%s' % (name, slang.LANGUAGES[language])
+                assert file in manifest['modules'][name]['files']
+                assert (compiled / file).is_file()
 
 
-def test_the_built_modules_were_compiled_by_the_one_compiler():
-    """Every committed module is the output of the ``slangc`` release :data:`slang.COMPILER_VERSION` names."""
+def test_the_built_modules_were_compiled_by_the_one_compiler(compiled):
+    """Every built module is the output of the ``slangc`` release :data:`slang.COMPILER_VERSION` names."""
     manifest = json.loads((slang.COMPILED_DIR / 'manifest.json').read_text(encoding='utf-8'))
     assert manifest['compiler'] == slang.COMPILER_VERSION
 
 
-def test_every_built_wgsl_module_is_one_webgpu_accepts(monkeypatch):
+def test_every_built_wgsl_module_is_one_webgpu_accepts(compiled, monkeypatch):
     """WebGPU validates the WGSL of each module as it makes it: a uniform block passed to a function by pointer is refused."""
     monkeypatch.setenv('OPENGLCONTEXT_WEBGPU_ADAPTER', 'software')
     made = device_of('webgpu')
@@ -302,6 +309,66 @@ def test_every_built_wgsl_module_is_one_webgpu_accepts(monkeypatch):
     finally:
         made.close()
     assert not refused
+
+
+class TestTranslationsKept:
+    """A module is compiled when its text, or that of a file it includes, is new; else it is read from the user's cache."""
+
+    @pytest.fixture
+    def sources(self, probe, monkeypatch):
+        """Two modules, one of which includes a file, and the names of what is compiled, in order."""
+        (probe / '_shared.slang').write_text('static const float HALF = 0.5;\n', encoding='utf-8')
+        entry = '[shader("fragment")] float4 paint() : SV_Target { return %s; }\n'
+        (probe / 'first.slang').write_text('#include "_shared.slang"\n' + entry % 'HALF', encoding='utf-8')
+        (probe / 'second.slang').write_text(entry % '1.0', encoding='utf-8')
+        ran, compile_ = [], slang._compile
+        monkeypatch.setattr(slang, '_compile', lambda path, *rest: (ran.append(path.stem), compile_(path, *rest))[1])
+        return probe, ran
+
+    def build(self, directory):
+        slang.build(directory, directory / 'compiled', {'first': ({},), 'second': ({},)})
+
+    def test_a_build_with_nothing_changed_compiles_nothing(self, sources):
+        directory, ran = sources
+        self.build(directory)
+        assert sorted(ran) == ['first', 'first', 'second', 'second']
+        before = {path.name: path.read_bytes() for path in (directory / 'compiled').iterdir()}
+        ran.clear()
+        self.build(directory)
+        assert not ran
+        assert {path.name: path.read_bytes() for path in (directory / 'compiled').iterdir()} == before
+
+    def test_a_change_to_an_included_file_compiles_what_includes_it(self, sources):
+        directory, ran = sources
+        self.build(directory)
+        ran.clear()
+        (directory / '_shared.slang').write_text('static const float HALF = 0.25;\n', encoding='utf-8')
+        self.build(directory)
+        assert ran == ['first', 'first']
+        assert '0.25' in slang.load('first', 'wgsl', directory=directory, compiled=directory / 'compiled').code
+
+    @pytest.mark.parametrize('language', ['wgsl', 'spirv'])
+    def test_a_module_compiled_on_demand_is_compiled_once(self, sources, language):
+        directory, ran = sources
+        first = slang.load('second', language, directory=directory, compiled=directory / 'none').code
+        slang.forget()
+        assert slang.load('second', language, directory=directory, compiled=directory / 'none').code == first
+        assert ran == ['second']
+
+    def test_a_definition_is_part_of_what_was_compiled(self, sources):
+        directory, ran = sources
+        for defines in ({'SIDE': 1}, {'SIDE': 2}):
+            slang.load('second', 'wgsl', defines, directory=directory, compiled=directory / 'none')
+        assert ran == ['second', 'second']
+
+
+def test_a_built_set_is_current_until_a_source_changes(probe):
+    assert not slang.current(probe, probe / 'compiled')
+    slang.build(probe, probe / 'compiled', {'probe': ({},)})
+    assert slang.current(probe, probe / 'compiled')
+    (probe / '_new.slang').write_text('// a file\n', encoding='utf-8')
+    slang.forget()
+    assert not slang.current(probe, probe / 'compiled')
 
 
 class TestAnotherCompiler:

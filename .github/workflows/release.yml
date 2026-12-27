@@ -76,6 +76,19 @@ jobs:
         with:
           python-version: "3.12"
 
+      # The Slang modules are not in version control, and an installed engine has
+      # no compiler for them. Building them imports OpenGLContext.render.slang, so
+      # the engine is installed first; --no-deps because that module needs only
+      # what is named here.
+      - name: Install what builds the Slang modules
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --pre numpy PyVRML97 pydispatcher
+          python -m pip install --no-deps -e .
+
+      - name: Build the Slang modules
+        uses: ./.github/actions/shaders
+
       # Pure Python: one sdist and one `py3-none-any` wheel is the whole release.
       # The shaders and environment cube-map faces travel inside them as package
       # data, and there is nothing compiled to build per platform.
@@ -92,7 +105,10 @@ jobs:
       # anyway and no import-level test can see it. A fresh checkout has no
       # staging directory to go stale, which makes this cheap here and the last
       # place it can be caught before an immutable upload.
-      - name: Refuse an artifact carrying files the tree no longer has
+      #
+      # The same script refuses an artifact that lacks a built Slang module: such
+      # a wheel imports and installs, and draws nothing on Vulkan or WebGPU.
+      - name: Refuse an artifact with stale files or without the built shaders
         run: python scripts/check_release_artifact.py --source-root . dist/*.whl dist/*.tar.gz
 
       # The version the check job read and the version actually built have to be

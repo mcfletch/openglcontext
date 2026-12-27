@@ -805,9 +805,9 @@ OpenGLContext/
 │   │                 # GL-family backend, and create_buffer, create_texture ... on
 │   │                 # the current backend
 │   ├── slang.py      # The engine's Slang modules (shaders/slang) as WGSL for WebGPU
-│   │                 # and SPIR-V for Vulkan: built into shaders/compiled and
-│   │                 # committed (python -m OpenGLContext.render.slang), or compiled
-│   │                 # by slangc where a source is newer -- docs/vulkan.rst
+│   │                 # and SPIR-V for Vulkan: built into shaders/compiled
+│   │                 # (python -m OpenGLContext.render.slang; not in version control),
+│   │                 # or compiled by slangc where a source is newer -- docs/vulkan.rst
 │   ├── shading.py    # compileShader, compileProgram and translate, on the
 │   │                 # current backend; ShaderDialectError
 │   ├── targets.py    # RenderTarget and RenderPass (attachments, load and store
@@ -1949,6 +1949,28 @@ conventions are in [docs/testing.rst](docs/testing.rst#conventions)):
 - Logic in a window-bound class - hoisted into a plain object and tested
   there.
 - A user-visible change - its page in `docs/` updated in the same commit.
+
+### Built and binary files
+
+Do not commit a file that a tool builds from a source in the repository:
+compiled shaders (`OpenGLContext/shaders/compiled`), native libraries, wheels,
+rendered pictures of a test run. Every version of a binary stays in every clone
+for good: 107 built shaders made 145 MB of history. Ignore the
+file in `.gitignore`, build it in the release workflow, and make the tests build
+it.
+
+Do not commit a binary asset over 1 MB either. Art and worlds go in a content
+pack (`release-assets.py`, [docs/contentpacks.rst](docs/contentpacks.rst)) and
+reference images in the `tests/reference_images` submodule, which uses Git LFS.
+Ask the maintainer before adding a larger file.
+
+After a clone, or after a change to a `.slang` file, build the Slang modules:
+
+```bash
+/workspaces/OpenGL-dev/.venv/bin/python -m OpenGLContext.render.slang
+```
+
+The test suite does so itself where `slangc` is found.
 
 ### Imports
 

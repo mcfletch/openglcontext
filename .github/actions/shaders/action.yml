@@ -1,0 +1,23 @@
+# Installs the slangc release OpenGLContext.render.slang names and builds the
+# engine's Slang modules into OpenGLContext/shaders/compiled, which is not in
+# version control. OpenGLContext has to be installed first.
+name: Build the Slang modules
+description: slangc of the release the engine is built with, and the WGSL and SPIR-V of every module
+runs:
+  using: composite
+  steps:
+    - name: Install slangc and build the modules
+      shell: bash
+      env:
+        # The checksum of the release below; the devcontainer's Dockerfile has the same pair.
+        SLANG_VERSION: '2026.24'
+        SLANG_SHA256: 3fca796a0b71bee278f1cde48fd8fb4e3d18033dd62cd3e556a2661377dc5b47
+      run: |
+        archive="$RUNNER_TEMP/slang.tar.gz"
+        curl -sSfL --retry 3 -o "$archive" \
+          "https://github.com/shader-slang/slang/releases/download/v${SLANG_VERSION}/slang-${SLANG_VERSION}-linux-x86_64.tar.gz"
+        echo "$SLANG_SHA256  $archive" | sha256sum --check
+        mkdir -p "$RUNNER_TEMP/slang"
+        tar -xzf "$archive" -C "$RUNNER_TEMP/slang"
+        echo "$RUNNER_TEMP/slang/bin" >> "$GITHUB_PATH"
+        PATH="$RUNNER_TEMP/slang/bin:$PATH" python -m OpenGLContext.render.slang

@@ -21,6 +21,8 @@ test-results
 tests/test.jpg
 *.egg-info
 build
+# Built from shaders/slang by `python -m OpenGLContext.render.slang`; the release workflow builds them into the wheel.
+OpenGLContext/shaders/compiled/
 tests/callcontext.txt
 # OpenGLContext.debug.logcontext appends the frames that reached it to this
 # name in whatever directory the program was started from.

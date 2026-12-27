@@ -129,6 +129,12 @@ version is already published the run stops there, and if it is new the sdist and
 wheel are built, checked and uploaded. **Bumping the version is what cuts a
 release**; a push that leaves it alone does nothing.
 
+The run installs `slangc` and builds the Slang modules first
+(`.github/actions/shaders`), since the built shaders are not in version control.
+To build a wheel by hand, run `python -m OpenGLContext.render.slang` before
+`python -m build`; `scripts/check_release_artifact.py` refuses an artifact
+without them.
+
 Three checks stand between the build and the upload — `twine check --strict` on
 the metadata, `scripts/check_release_artifact.py` on both artifacts, and a
 comparison of the built filenames against the version that was looked up.
@@ -187,12 +193,6 @@ carries no environment, and a publisher that names one will not match.
     [docs/rendering-apis.rst](docs/rendering-apis.rst).
   - Debian packages made by `oglc-deb` depend on `libvulkan1` and recommend a
     Vulkan driver.
-- OpenGL ES 3 - `ContextDefinition(api='gles')`, `OPENGLCONTEXT_API=gles` or
-  `--api gles` draws a scene through OpenGL ES 3.0, 3.1 or 3.2 on the shader
-  path, on a window-less EGL context (`egl`) or a GLFW window that asks EGL for
-  one (`glfw`). The shader text is the desktop source rewritten for GLSL ES. 21
-  parity scenes are pixel-identical to desktop OpenGL on llvmpipe. There is no
-  compatibility profile, wireframe and point shading draw filled, and movie
 - The `rayTracing` field, `OPENGLCONTEXT_RAY_TRACING` and the `oglc-raytrace`
   command are removed. `rayTracedShadows`, `rayTracedReflections`,
   `rayTracedOcclusion`, `rayTracedGI` and `rayTracedWater` trace rays in the
@@ -200,6 +200,12 @@ carries no environment, and a publisher that names one will not match.
 - The built Slang modules are not in version control. A source checkout builds
   them with `python -m OpenGLContext.render.slang`, which needs `slangc`; a wheel
   carries them.
+- OpenGL ES 3 - `ContextDefinition(api='gles')`, `OPENGLCONTEXT_API=gles` or
+  `--api gles` draws a scene through OpenGL ES 3.0, 3.1 or 3.2 on the shader
+  path, on a window-less EGL context (`egl`) or a GLFW window that asks EGL for
+  one (`glfw`). The shader text is the desktop source rewritten for GLSL ES. 21
+  parity scenes are pixel-identical to desktop OpenGL on llvmpipe. There is no
+  compatibility profile, wireframe and point shading draw filled, and movie
   textures and hardware video recording are not offered. Run on Linux with Mesa;
   ES-only platforms such as ANGLE are not yet run. `docs/rendering-apis.rst`,
   `docs/renderapi.rst`.
