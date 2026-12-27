@@ -14,19 +14,17 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 
 from OpenGLContext.passes import temporalaa
-from OpenGLContext.passes.shadersource import preprocess_shader
-from OpenGLContext.render import blocks, draws, programs, resources, targets, uniforms
-from OpenGLContext.render import state as render_state
+from OpenGLContext.passes.glscreenpass import ScreenPass
+from OpenGLContext.render import blocks, resources, targets, uniforms
 from OpenGLContext.render.device import (
-    ColorOps, DepthState, FilterMode, MipmapMode, PrimitiveTopology, SamplerDescription, TextureDescription,
-    TextureFormat, TextureTarget, TextureUsage, WrapMode,
+    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureTarget, TextureUsage, WrapMode,
 )
-from OpenGLContext.render.resources import TextureObject, VertexArrayObject
+from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderTarget
 
 log = logging.getLogger(__name__)
@@ -84,8 +82,7 @@ class TemporalResolve:
     """The resolve of one view: its history, and the program that blends a frame into it."""
 
     def __init__(self) -> None:
-        self._program: Optional[int] = None
-        self._vao: Optional[VertexArrayObject] = None
+        self._pass: Optional[ScreenPass] = None
         self._block = uniforms.BlockState(blocks.TAA, records=1)
         self._history: list[tuple[TextureObject, RenderTarget]] = []
         self._size: Optional[tuple[int, int]] = None
@@ -100,13 +97,9 @@ class TemporalResolve:
 
     def _ensure(self, size: tuple[int, int]) -> bool:
         """The program and the history for ``size``; True where the history was made new."""
-        if self._program is None:
-            self._program = programs.build_program(
-                vertex=preprocess_shader('taa_resolve.vert'), fragment=preprocess_shader('taa_resolve.frag'),
-                label='temporal resolve').id
-            uniforms.set_sampler_units(self._program, {
-                'scene': 0, 'sceneDepth': 1, 'history': 2, 'gMotion': 3, 'gSurface': 4})
-            self._vao = resources.create_vertex_array()
+        if self._pass is None:
+            self._pass = ScreenPass('taa_resolve.frag', ('scene', 'sceneDepth', 'history', 'gMotion', 'gSurface'),
+                                    self._block, 'temporal resolve', vertex='taa_resolve.vert')
         if self._size == size:
             return False
         self._release_history()
@@ -144,40 +137,23 @@ class TemporalResolve:
         weight = 1.0 / min(max(frame.accumulated, 0) + 1, max(1, history_length))
 
         inside_width, inside_height = frame.internal_size
-        block = self._block
-        block.set('reproject', reproject)
-        block.set('jitter', (2.0 * frame.jitter[0] / inside_width, 2.0 * frame.jitter[1] / inside_height,
-                             1.0 if usable else 0.0, weight))
-        block.set('texel', (1.0 / width, 1.0 / height, 1.0 / inside_width, 1.0 / inside_height))
         sigma = kernel_sigma(inside_width / width)
+        # with no motion of its own the shader reads neither of the G-buffer's textures, and the scene stands in
         own_motion = motion is not None and surface is not None
-        block.set('clip', (colour_box_sigmas(speed), 1.0 / (2.0 * sigma * sigma),
-                           max(1, history_length) * 2.0 * math.pi * sigma * sigma, 1.0 if own_motion else 0.0))
+        values: dict[str, Any] = {
+            'reproject': reproject,
+            'jitter': (2.0 * frame.jitter[0] / inside_width, 2.0 * frame.jitter[1] / inside_height,
+                       1.0 if usable else 0.0, weight),
+            'texel': (1.0 / width, 1.0 / height, 1.0 / inside_width, 1.0 / inside_height),
+            'clip': (colour_box_sigmas(speed), 1.0 / (2.0 * sigma * sigma),
+                     max(1, history_length) * 2.0 * math.pi * sigma * sigma, 1.0 if own_motion else 0.0),
+        }
 
         read_texture = self._history[1 - self._write][0]
         write_texture, write_target = self._history[self._write]
-        pipeline = render_state.cache()
-        before = pipeline.snapshot()
-        pipeline.apply(before.but(depth=None, blend=None))
-        assert self._vao is not None and self._program is not None
-        self._vao.bind()
-        with write_target.begin([ColorOps(clear=(0.0, 0.0, 0.0, 1.0))], viewport=(0, 0, width, height)):
-            programs.use_program(self._program)
-            scene.bind(0)
-            depth.bind(1)
-            read_texture.bind(2)
-            if motion is not None and surface is not None:
-                motion.bind(3)
-                surface.bind(4)
-            else:
-                scene.bind(3)
-                scene.bind(4)
-            block.commit()
-            draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
-        resources.unbind_vertex_array()
-        programs.use_program(0)
-        resources.select_texture_unit(0)
-        pipeline.apply(before.but(depth=before.depth or DepthState()))
+        assert self._pass is not None
+        own = (motion, surface) if motion is not None and surface is not None else (scene, scene)
+        self._pass.run(write_target, values, (scene, depth, read_texture, *own))
 
         self._previous = current
         self._write = 1 - self._write
@@ -187,18 +163,9 @@ class TemporalResolve:
         """Give back every GL object; the next :meth:`resolve` makes them again."""
         self._release_history()
         self._block.release()
-        program, self._program = self._program, None
-        if program is not None:
-            try:
-                programs.delete_program(program)
-            except Exception:
-                log.debug('deleting the temporal resolve program failed', exc_info=True)
-        vao, self._vao = self._vao, None
-        if vao is not None:
-            try:
-                vao.delete()
-            except Exception:
-                log.debug('deleting the temporal resolve vertex array failed', exc_info=True)
+        held, self._pass = self._pass, None
+        if held is not None:
+            held.release()
 
     def _release_history(self) -> None:
         held, self._history = self._history, []

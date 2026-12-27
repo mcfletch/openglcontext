@@ -532,6 +532,8 @@ OpenGLContext/
 │   ├── ambientocclusion.py # Ground-truth ambient occlusion over the G-buffer and its
 │   │                 # correction of the lit colour -- docs/lighting-pipeline.rst#ambient-occlusion
 │   ├── optionsupport.py # Which lighting options an API and a context can run, with the reason, for the settings page -- no GL
+│   ├── glscreenpass.py # ScreenPass on OpenGL and OpenGL ES: the full-screen draw the screen-space passes
+│   │                 # and the temporal resolve are built from, shaped as webgpuscreenpass's
 │   ├── framehistory.py # The finished colour and camera of the frame before, for the passes that shade hits with it
 │   ├── screenconstants.py # The numbers the GLSL and Slang screen passes share, written into an
 │   │                 # include for each -- no GL
