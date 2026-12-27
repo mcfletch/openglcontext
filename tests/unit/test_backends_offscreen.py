@@ -10,7 +10,8 @@ What each platform *can* do differs, so this checks the arrangement rather than
 the pixels: that the flag is read, that it reaches the platform call, and that
 turning it off still opens a window.
 """
-import inspect
+
+from unittest import mock
 
 import pytest
 
@@ -47,12 +48,21 @@ class TestPygame:
 class TestGLUT:
     """GLUT has no creation hint, so the window is hidden immediately after."""
 
-    def test_it_hides_the_window_it_just_made(self):
+    @pytest.mark.parametrize('hidden', [True, False])
+    def test_it_hides_the_window_it_just_made(self, monkeypatch, hidden):
         pytest.importorskip('OpenGL.GLUT')
         from OpenGLContext.windowsystem import glut as glutsystem  # noqa: PLC0415 follows the GLUT importorskip
-        source = inspect.getsource(glutsystem.GLUTWindowSystem.open)
-        assert 'glutHideWindow' in source
-        assert 'hidden_window' in source
+        monkeypatch.setenv('OPENGLCONTEXT_HIDDEN', '1' if hidden else '0')
+        made = {}
+        for name in [name for name in vars(glutsystem) if name.startswith('glut')]:
+            monkeypatch.setattr(glutsystem, name, lambda *args, name=name: made.setdefault(name, []).append(args) or 1)
+        monkeypatch.setattr(glutsystem, 'ensureGlutInitialised', lambda: False)
+        monkeypatch.setattr(glutsystem, 'available', lambda function: True)
+        system = glutsystem.GLUTWindowSystem.__new__(glutsystem.GLUTWindowSystem)
+        system.context = mock.MagicMock()
+        system.applyVSync = lambda definition: None
+        system.open(ContextDefinition())
+        assert ('glutHideWindow' in made) is hidden
 
 
 class TestWX:

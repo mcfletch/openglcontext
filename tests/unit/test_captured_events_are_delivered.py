@@ -13,7 +13,8 @@ for ``mousemove``, the check says nobody is listening, and every move the drag
 exists to consume is filtered away before it arrives. Examine mode started and
 then never saw a single movement.
 """
-import inspect
+
+from types import SimpleNamespace
 
 import pytest
 
@@ -21,7 +22,6 @@ from OpenGLContext.events import eventmanager
 from OpenGLContext.events.eventhandlermixin import EventHandlerMixin
 from OpenGLContext.context import Context
 from OpenGLContext.interactivecontext import InteractiveContext
-from OpenGLContext.move import examinemanager
 from OpenGLContext.move.examinemanager import ExamineManager
 
 
@@ -102,9 +102,11 @@ class TestTheExamineDragItself:
     """``ExamineManager`` is what captures, and what was being starved."""
 
     def test_it_captures_the_moves_it_needs(self):
-        source = inspect.getsource(examinemanager.ExamineManager.OnBind)
-        assert "captureEvents" in source
-        assert "mousemove" in source
+        captured = []
+        client = SimpleNamespace(captureEvents=lambda kind, manager: captured.append((kind, manager)))
+        drag = SimpleNamespace(client=client)
+        ExamineManager.OnBind(drag)
+        assert ('mousemove', drag) in captured
 
     def test_its_own_type_is_not_the_type_it_captures(self):
         """Which is exactly why asking it for receivers answered nothing."""

@@ -8,48 +8,36 @@ seen.
 
 The overlay renderer builds its own program and does not care which path drew
 the world below it, so the hook belongs to the *frame* rather than to one way of
-filling one.  Both passes have their own ``Render``, so both are checked.
+filling one.  Both passes have their own ``Render``, so a frame is drawn in each profile.
 """
-import inspect
-
 import pytest
 
-from OpenGLContext.passes import _flat, flatcompat
+from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.testing.scenes import scene_context
+
+PROFILES = pytest.mark.parametrize('profile', ['core', 'compatibility'])
 
 
-def _render_of(module):
-    return inspect.getsource(module.FlatPass.Render)
-
-
-PASSES = pytest.mark.parametrize('module, name', [
-    (_flat, 'the core/shader pass'),
-    (flatcompat, 'the compatibility pass'),
-])
+def frame_calls(profile, overlay=True):
+    """What one frame asks its context to do, of the overlay, the presentation and the swap, in order."""
+    calls = []
+    scene = [basenodes.Shape(geometry=basenodes.Box())]
+    with scene_context(scene, size=(32, 32), environment={'OPENGLCONTEXT_PROFILE': profile}) as context:
+        context.OnDraw(force=1)
+        context.renderShaderOverlay = (lambda mode: calls.append('overlay')) if overlay else None
+        context.presentFrame = lambda: calls.append('present')
+        context.SwapBuffers = lambda: calls.append('swap')
+        context.OnDraw(force=1)
+    return calls
 
 
 class TestTheOverlayHook:
-    @PASSES
-    def test_the_frame_asks_for_it(self, module, name):
-        assert 'renderShaderOverlay' in _render_of(module), name
+    @PROFILES
+    def test_a_frame_draws_the_overlay_once_and_then_presents(self, profile):
+        """The pass presents through the context and does not swap the buffers itself."""
+        assert frame_calls(profile) == ['overlay', 'present']
 
-    @PASSES
-    def test_it_is_asked_for_once_per_frame(self, module, name):
-        """Once per frame, not once per rendering path."""
-        assert _render_of(module).count('renderShaderOverlay') == 1, name
-
-    @PASSES
-    def test_it_happens_before_the_frame_is_presented(self, module, name):
-        """Drawn after the swap is drawn into the frame nobody sees."""
-        source = _render_of(module)
-        assert source.index('renderShaderOverlay') < source.index('presentFrame'), name
-
-    def test_the_core_pass_asks_outside_its_shader_branch(self):
-        """Inside it, the legacy path silently draws no screen at all."""
-        source = _render_of(_flat)
-        assert (source.index('renderShaderOverlay')
-                > source.index('Legacy fixed-function rendering path'))
-
-    @PASSES
-    def test_a_context_with_no_screen_is_not_an_error(self, module, name):
-        """A plain Context has no ScreenMixin; it simply draws no overlay."""
-        assert 'getattr(context, \'renderShaderOverlay\', None)' in _render_of(module), name
+    @PROFILES
+    def test_a_context_with_no_screen_is_not_an_error(self, profile):
+        """A plain Context has no ScreenMixin; it draws no overlay."""
+        assert frame_calls(profile, overlay=False) == ['present']
