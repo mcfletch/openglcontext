@@ -77,7 +77,9 @@ class TestTheList:
         """A per-file-ignore of TID251 also switches off os.environ and the rest, so none is needed."""
         config = tomllib.loads(PYPROJECT.read_text(encoding='utf-8'))
         banned = config['tool']['ruff']['lint']['flake8-tidy-imports']['banned-api']
-        assert not [name for name in banned if name.split('.')[0] in ('OpenGL', 'wgpu')]
+        # The two adapter calls of wgpu are banned for every module, the backend's own included.
+        assert [name for name in banned if name.split('.')[0] in ('OpenGL', 'wgpu')] == [
+            'wgpu.gpu.enumerate_adapters_sync', 'wgpu.gpu.request_adapter_sync']
         ignored = config['tool']['ruff']['lint']['per-file-ignores']
         assert [name for name in ignored if name.startswith('OpenGLContext/') and name in listed_modules()] == []
         assert 'OpenGLContext/backends/**' not in ignored
