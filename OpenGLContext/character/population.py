@@ -277,10 +277,15 @@ class Population:
     def add_walker(self, model: Any, node: Any, route: int, *, walk: str, idle: str, stride: float, pace: float = 1.3,
                    lane: Optional[float] = 0.0, offset: float = 0.0, rate: float = 1.0, near: Optional[Sequence[float]] = None,
                    heading: Optional[float] = None, station: float = 0.0, direction: int = 1) -> int:
-        """Put a figure on ``route`` walking at ``pace`` metres a second, its feet the clip ``walk`` carries at ``stride`` metres a second; its row.
+        """Put a figure on ``route``, walking at ``pace`` metres a second; its row.
 
-        With ``near``, an x and z, the figure starts at the point of the route nearest it, going the way ``heading`` faces; otherwise at ``station`` going ``direction``.  Standing, it plays ``idle`` from ``offset`` seconds at
-        ``rate`` times its speed.
+        ``walk`` names the clip it walks with and ``stride`` is the speed, in metres a second, at which that clip carries a body.
+
+        With ``near``, an x and z, the figure starts at the point of the route nearest it, going the way ``heading`` faces; otherwise at
+        ``station`` going ``direction``.  It keeps ``lane`` metres to the right of its way.  ``lane=None`` keeps the side of the route
+        ``near`` is on, and is the middle of the route without ``near``.
+
+        Standing, it plays ``idle`` from ``offset`` seconds at ``rate`` times its speed.
         """
         if stride <= 0.0:
             raise ValueError('a walker\'s stride is the speed its clip carries a body at, above zero; got %r' % (stride,))

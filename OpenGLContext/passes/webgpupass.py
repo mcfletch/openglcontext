@@ -50,7 +50,9 @@ A ``GeneratedCubeMapTexture`` or ``RenderedTexture`` is drawn before the frame, 
 Materials with a ``VolumeScatterMaterialExtension`` have their light scattered beneath the surface, from a buffer their opaque draws fill
 first (:mod:`~OpenGLContext.passes.webgpuscatter`).
 
-What it does not draw: the pieces of ``docs/renderapi.rst#webgpu-gaps`` and the overlay UI.  A shape that needs one of these is drawn without it.
+What it does not draw: the pieces of ``docs/renderapi.rst#webgpu-gaps``.  A shape that needs one of these is drawn without it.
+
+The HUD and the open screens are drawn over the finished frame (:mod:`~OpenGLContext.passes.webgpuoverlay`).
 
 See ``docs/backends.rst#webgpu-window-system``.
 """
