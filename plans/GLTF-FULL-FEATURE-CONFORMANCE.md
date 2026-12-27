@@ -189,6 +189,19 @@ approving the picture.
 - To find out: whether the edge faces are drawn, what thickness each face is
   tinted with, what the panel reflects, and why the two APIs differ.
 
+## Open: the shelves of ResearchBathroom2 have no definition (2026-12-27)
+
+The recessed shelves in the end wall are drawn in nearly the same colour as the
+wall, on OpenGL and on Vulkan. The maintainer reported it as an error to fix
+when approving the OpenGL picture.
+
+- The reference shows each recess darker than the wall, with its sides and
+  shelf edges distinct. Our pictures show thin outlines, and the objects on
+  the shelves seem to stand against a flat wall.
+- To find out: whether the recess faces are lit by the environment with no
+  occlusion, whether they receive the lamps' shadows, and what
+  `ambientOcclusion`, `screenSpaceGI` and the ray traced view change.
+
 ## Verification
 Every phase re-renders the affected models **and** the 23 blessed baselines via
 `oglc-gltf-regression`; a phase is not done until the baselines still pass and the
