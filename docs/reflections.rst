@@ -445,7 +445,7 @@ The budget is for a whole frame, across every view.
      - ``OPENGLCONTEXT_REFLECTION_ATLAS``
      - 0.5
      - The atlas's size as a share of the window's pixels (on WebGPU and
-       Vulkan, of the pixels the frame is drawn at where ``temporalAA`` is
+       Vulkan, of the pixels the frame is drawn at where ``quality.temporalAA`` is
        ``taau``). A frame's drawn
        tiles are budgeted to half the atlas, and its shelves pack that half.
        0.25 where ``api='vulkan'`` traces shadows, whose mirror views trace
@@ -587,7 +587,7 @@ Limits
 
 - Flat surfaces only. A curved mirror, a chrome sphere or a car body reflects
   the probe.
-- On Vulkan with ``rayTracedReflections`` on, a mirror is reflected by the
+- On Vulkan with ``reflections.method='rays'`` on, a mirror is reflected by the
   trace and draws no view (:ref:`vulkan-ray-reflections`).
 - A mirror seen in a mirror shows its reflection a frame late. Chains of
   mirrors are followed ``reflectionBounces`` deep; past that a mirror

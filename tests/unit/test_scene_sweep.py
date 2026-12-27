@@ -119,8 +119,8 @@ class TestScenes:
         assert not any(sweep.share_of(i, 0.0) for i in range(1000))
 
     def test_the_screen_axis_sets_each_pass_in_the_environment(self, sweep):
-        assert sweep.environment_for(sweep.params_for('screen', 'ssr'))['OPENGLCONTEXT_SSR'] == '1'
-        assert sweep.environment_for(sweep.params_for('screen', 'none'))['OPENGLCONTEXT_SSR'] == '0'
+        assert sweep.environment_for(sweep.params_for('screen', 'ssr'))['OPENGLCONTEXT_REFLECTIONS'] == 'screen'
+        assert sweep.environment_for(sweep.params_for('screen', 'none'))['OPENGLCONTEXT_REFLECTIONS'] == 'off'
         assert sweep.environment_for(sweep.params_for('screen', 'taau'))['OPENGLCONTEXT_TAA'] == 'taau'
 
     def test_shadows_are_on_in_the_environment_only_for_a_scene_with_shadow_casters(self, sweep):

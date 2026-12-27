@@ -163,7 +163,8 @@ def page_for(node: Any, hints: Optional[dict[str, dict[str, Any]]] = None,
              unavailable: Optional[Mapping[str, str]] = None) -> Grid:
     """A label/control grid for a node's fields.
 
-    ``include`` names and orders the fields to show; without it every field
+    ``include`` names and orders the fields to show, ``name.field`` for a field
+    of the node the node's ``name`` field holds; without it every field
     that has an editor appears, in declaration order, which is what makes a
     newly added setting turn up on its own.
 
@@ -183,11 +184,16 @@ def page_for(node: Any, hints: Optional[dict[str, dict[str, Any]]] = None,
     for name in names:
         if name in skipped:
             continue
-        editor = editor_for(node, name, hints.get(name))
+        held, leaf = node, name
+        outer, dot, inner = name.partition('.')
+        if dot:
+            held, leaf = getattr(node, outer), inner
+        editor = editor_for(held, leaf, hints.get(name) or {})
         if editor is None:
             continue
+        editor.name = name  # two groups may hold a field of one name
         hint = hints.get(name) or {}
-        text = label_for(name, hint)
+        text = label_for(leaf, hint)
         if name in unavailable:
             editor.enabled = False
             text = '%s (%s)' % (text, unavailable[name])

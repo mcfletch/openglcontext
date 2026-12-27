@@ -147,7 +147,7 @@ def _frame(monkeypatch, forced_slow):
         patched.setattr(PBRShaderProgram, 'configure_appearance', counting)
         if forced_slow:
             patched.setattr(PBRMesh, 'drawSignature', lambda self: None)
-        with scene_context(_scene(), size=(96, 96), shapeRecords=False,
+        with scene_context(_scene(), size=(96, 96), drawing={'shapeRecords': False},
                            environment={'OPENGLCONTEXT_RENDERER': 'pbr',
                                         'OPENGLCONTEXT_DEPTH_PREPASS': '0',
                                         'OPENGLCONTEXT_INSTANCING': '0'}) as context:

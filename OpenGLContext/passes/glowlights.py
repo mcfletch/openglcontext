@@ -1,6 +1,6 @@
 """The lights of a scene's glowing shapes as light nodes a desktop GL pass owns -- no GL
 
-``emissiveLights`` lights the surroundings of a shape whose material glows. The device pass writes those lights into its light buffer
+``lights.emissive`` lights the surroundings of a shape whose material glows. The device pass writes those lights into its light buffer
 (:mod:`~OpenGLContext.passes.webgpuemitters`); the GL pass shades the light nodes its walk of the scene finds, so here the same lights
 are made into nodes, under a :class:`GlowLights` group that the pass walks beside the scene and that is not part of it. They are then
 listed, put in slots or clustered, shadowed and masked by zones as the scene's own lights are. A light sits inside its own shape, so
@@ -44,10 +44,10 @@ SHADOW_STANDOFF = 0.35
 
 
 def lamp_threshold(context: Any) -> float:
-    """The emissive channel from which a shape gives lights (``emissiveLights``), 0 where the option is off."""
-    if not renderoptions.option_flag(context, 'emissiveLights'):
+    """The emissive channel from which a shape gives lights (``lights.emissive``), 0 where the option is off."""
+    if not renderoptions.option_flag(context, 'lights.emissive'):
         return 0.0
-    return renderoptions.option_number(context, 'emissiveLightThreshold')
+    return renderoptions.option_number(context, 'lights.emissiveThreshold')
 
 
 def emission_of(shape: Any) -> Optional[np.ndarray]:

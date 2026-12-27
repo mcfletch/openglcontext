@@ -54,7 +54,7 @@ def test_an_animated_figure_is_drawn_differently_two_frames_on_and_a_frozen_one_
     children, nodes, models = _two_figures()
     population = _population(nodes, models, bands=((8.0, 0.0),))
     view = ViewCone.from_camera(EYE, (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), 0.9, SIZE[0] / SIZE[1])
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off') as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}) as context:
         for _ in range(3):
             population.update(0.0, EYE, view, mode=context)
             drawn_image(context)
@@ -72,7 +72,7 @@ def test_a_frozen_figure_is_posed_again_when_the_eye_comes_near(available):
     children, nodes, models = _two_figures()
     population = _population(nodes, models, bands=((8.0, 0.0),))
     view = ViewCone.from_camera(EYE, (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), 0.9, SIZE[0] / SIZE[1])
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off') as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}) as context:
         for _ in range(3):
             population.update(0.0, EYE, view, mode=context)
             drawn_image(context)

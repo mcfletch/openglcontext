@@ -12,7 +12,7 @@
 // room the environment does not reach is mirrored as dark as it is drawn.  A hit outside the cache's window, or a frame with no cache
 // (its block all zero), takes the environment's light.
 //
-// With `ssr.traced.z` 1 (the definition's rayTracedReflectionShare 2) half the pixels trace a frame, in a checkerboard that swaps each frame: the
+// With `ssr.traced.z` 1 (the definition's reflections.rayShare 2) half the pixels trace a frame, in a checkerboard that swaps each frame: the
 // traced pixels of a row are written side by side into a target half as wide (compact_trace_compute) and put in their places (expand_compute), and a
 // pixel the frame does not trace holds -1 in alpha, which ssr_resolve.slang fills from the pixels about it and the frames before.
 //

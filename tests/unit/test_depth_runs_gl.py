@@ -60,7 +60,7 @@ def _frame(monkeypatch, runs, count=24):
 
     with monkeypatch.context() as patched:
         patched.setattr(depthruns, 'draw_depth_runs', counting)
-        with scene_context(_scene(count), size=(96, 96), meshPool=True, materialPool=True, drawRuns=runs,
+        with scene_context(_scene(count), size=(96, 96), drawing={'meshPool': True, 'materialPool': True, 'drawRuns': runs},
                            environment=ENVIRONMENT) as context:
             for _ in range(3):
                 context.OnDraw(force=1)

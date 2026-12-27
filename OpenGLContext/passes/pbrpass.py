@@ -956,7 +956,7 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
         self.variants_version += 1
         return True
 
-    #: Whether the lit programs hold the code of the debug views (``debugView`` of the context). A program is
+    #: Whether the lit programs hold the code of the debug views (``drawing.debugView`` of the context). A program is
     #: compiled one way or the other; a frame drawn as the scene is uses the one without.
     debug_views: bool = False
 
@@ -2237,7 +2237,7 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
     def set_glow_cutoff(self, cutoff: float) -> None:
         """Leave out the glow of a material whose emissive colour times its strength reaches `cutoff` in a channel; 0 draws every glow.
 
-        A probe grid's capture with ``emissiveLights`` on is drawn with the option's threshold: the lights of those shapes
+        A probe grid's capture with ``lights.emissive`` on is drawn with the option's threshold: the lights of those shapes
         (:mod:`~OpenGLContext.passes.glowlights`) light their surroundings directly, and the grid would light them a second time.
         """
         value = float(cutoff)
@@ -2308,10 +2308,10 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         super().disposeResources()
 
     def drawRunsOn(self, shader: Any, id_map: Optional[dict]) -> bool:
-        """Whether the opaque loop draws neighbouring meshes of a pool with one call each: ``drawRuns`` and ``meshPool``, a driver that can, and a lit program that has the records' part"""
-        if id_map is not None or not renderoptions.option_flag(self, 'drawRuns'):
+        """Whether the opaque loop draws neighbouring meshes of a pool with one call each: ``drawing.drawRuns`` and ``drawing.meshPool``, a driver that can, and a lit program that has the records' part"""
+        if id_map is not None or not renderoptions.option_flag(self, 'drawing.drawRuns'):
             return False
-        if not renderoptions.option_flag(self, 'meshPool'):
+        if not renderoptions.option_flag(self, 'drawing.meshPool'):
             return False
         return bool(drawruns.draw_runs_supported() and shader.program and shader._get_location('drawRecords', shader.program) != -1)
 
@@ -2350,8 +2350,8 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         return buffer.append(self._draw_run_frame, packed)
 
     def depthRunsOn(self, shader: Any, depth_program: Optional[int]) -> bool:
-        """Whether a shadow depth pass draws the casters in a pool with one call each: ``drawRuns``, a driver that can, a depth program that has the records' part, and nothing that is told of each caster"""
-        if (not depth_program or not renderoptions.option_flag(self, 'drawRuns')
+        """Whether a shadow depth pass draws the casters in a pool with one call each: ``drawing.drawRuns``, a driver that can, a depth program that has the records' part, and nothing that is told of each caster"""
+        if (not depth_program or not renderoptions.option_flag(self, 'drawing.drawRuns')
                 or self.clipPlanes or self.viewCopies or self.viewerEyes is not None):
             return False
         return bool(drawruns.draw_runs_supported() and shader._get_location('drawRecords', depth_program) != -1)

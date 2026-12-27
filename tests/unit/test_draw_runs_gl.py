@@ -12,6 +12,7 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit.test_depth_prepass import _quad
+from OpenGLContext.rendersettings import merged
 
 #: What every frame of the scene is drawn with: the lit pass alone, and no pre-pass or batching of repeats.
 ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '0', 'OPENGLCONTEXT_INSTANCING': '0',
@@ -68,8 +69,8 @@ def _frame(monkeypatch, runs, count=24, definition=None, zoned=False):
 
     with monkeypatch.context() as patched:
         patched.setattr(drawruns, 'run_arguments', counting)
-        with scene_context(_scene(count, zoned=zoned), size=(96, 96), meshPool=True, materialPool=True, drawRuns=runs,
-                           environment=ENVIRONMENT, **(definition or {})) as context:
+        with scene_context(_scene(count, zoned=zoned), size=(96, 96),
+                           environment=ENVIRONMENT, **merged({'drawing': {'meshPool': True, 'materialPool': True, 'drawRuns': runs}}, definition or {})) as context:
             for _ in range(3):
                 context.OnDraw(force=1)
             formed.clear()
@@ -124,7 +125,7 @@ def test_a_frame_that_changes_nothing_plans_its_shapes_from_what_it_planned_befo
         states.append(args)
         return real(*args)
 
-    with scene_context(_scene(), size=(96, 96), meshPool=True, materialPool=True, drawRuns=True,
+    with scene_context(_scene(), size=(96, 96), drawing={'meshPool': True, 'materialPool': True, 'drawRuns': True},
                        environment=ENVIRONMENT) as context:
         for _ in range(3):
             context.OnDraw(force=1)
@@ -137,7 +138,7 @@ def test_a_frame_that_changes_nothing_plans_its_shapes_from_what_it_planned_befo
 def test_a_frame_that_changes_nothing_forms_its_runs_from_the_keys_it_held(core, monkeypatch):
     keyed = []
     real = drawruns.make_run_key
-    with scene_context(_scene(), size=(96, 96), meshPool=True, materialPool=True, drawRuns=True,
+    with scene_context(_scene(), size=(96, 96), drawing={'meshPool': True, 'materialPool': True, 'drawRuns': True},
                        environment=ENVIRONMENT) as context:
         for _ in range(3):
             context.OnDraw(force=1)
@@ -150,7 +151,7 @@ def test_a_frame_with_the_keys_of_the_frame_before_forms_the_runs_it_formed_then
     formed = []
     real = drawruns.runs_of
     scene = _scene()
-    with scene_context(scene, size=(96, 96), meshPool=True, materialPool=True, drawRuns=True,
+    with scene_context(scene, size=(96, 96), drawing={'meshPool': True, 'materialPool': True, 'drawRuns': True},
                        environment=ENVIRONMENT) as context:
         for _ in range(3):
             context.OnDraw(force=1)
@@ -164,7 +165,7 @@ def test_a_frame_with_the_keys_of_the_frame_before_forms_the_runs_it_formed_then
 
 def test_a_material_changed_between_frames_is_drawn_changed_from_the_plan_held(core):
     scene = _scene()
-    with scene_context(scene, size=(96, 96), meshPool=True, materialPool=True, drawRuns=True, environment=ENVIRONMENT) as context:
+    with scene_context(scene, size=(96, 96), drawing={'meshPool': True, 'materialPool': True, 'drawRuns': True}, environment=ENVIRONMENT) as context:
         for _ in range(3):
             context.OnDraw(force=1)
         before = drawn_image(context)

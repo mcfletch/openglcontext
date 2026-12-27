@@ -1,7 +1,7 @@
 """The lit program with its diffuse light worked out at the vertices: which draws are given it, and what it draws.
 
 The class is chosen for a material by its own ``lighting`` field or, where that says ``auto``, by the context's
-``vertexLighting``. The pure rules are tested without GL; the frames are drawn on the software rasteriser.
+``drawing.vertexLighting``. The pure rules are tested without GL; the frames are drawn on the software rasteriser.
 """
 import numpy as np
 import pytest
@@ -174,39 +174,39 @@ def _held(variants):
 
 class TestTheContextsRuleReachesTheProgramsDrawn:
     def test_off_draws_with_no_vertex_lit_program(self):
-        _image, variants = _frame(_foliage(), vertexLighting='off')
+        _image, variants = _frame(_foliage(), drawing={'vertexLighting': 'off'})
         assert not _held(variants)
 
     def test_cutouts_draws_the_cards_with_one(self):
-        _image, variants = _frame(_foliage(), vertexLighting='cutouts')
+        _image, variants = _frame(_foliage(), drawing={'vertexLighting': 'cutouts'})
         assert any({'alpha-test', 'vertex-lit'} <= key for key in variants)
 
     def test_cutouts_leaves_the_opaque_floor_to_the_pixel(self):
-        _image, variants = _frame(_foliage(), vertexLighting='cutouts')
+        _image, variants = _frame(_foliage(), drawing={'vertexLighting': 'cutouts'})
         assert () in {tuple(key - {'zone-probes'}) for key in variants}
 
     def test_all_gives_the_floor_one_as_well(self):
-        _image, variants = _frame(_foliage(), vertexLighting='all')
+        _image, variants = _frame(_foliage(), drawing={'vertexLighting': 'all'})
         assert sum('vertex-lit' in key for key in variants) >= 2 or any(key == {'vertex-lit', 'zone-probes'} for key in variants)
 
     def test_a_material_that_says_pixel_is_not_given_one(self):
         pixel = PhysicalMaterial(baseColor=(0.25, 0.6, 0.15), metallic=0.0, roughness=0.9, baseTexture=_disc(), lighting='pixel')
         cards = [_card(0, 0, 0, material=pixel)]
-        _image, variants = _frame(_foliage(cards=cards), vertexLighting='cutouts')
+        _image, variants = _frame(_foliage(cards=cards), drawing={'vertexLighting': 'cutouts'})
         assert not _held(variants)
 
     def test_a_material_that_says_vertex_is_given_one_with_the_rule_off(self):
         vertex = PhysicalMaterial(baseColor=(0.25, 0.6, 0.15), metallic=0.0, roughness=0.9, baseTexture=_disc(), lighting='vertex')
         cards = [_card(0, 0, 0, material=vertex)]
-        _image, variants = _frame(_foliage(cards=cards), vertexLighting='off')
+        _image, variants = _frame(_foliage(cards=cards), drawing={'vertexLighting': 'off'})
         assert _held(variants)
 
 
 @pytest.mark.parametrize('lights', ['sun', 'lamp', 'both'])
 class TestTheCardsAreLitAsTheyAreAtThePixel:
     def test_the_frame_is_near_the_one_lit_at_the_pixel(self, lights):
-        pixel, _ = _frame(_foliage(lights), vertexLighting='off')
-        vertex, held = _frame(_foliage(lights), vertexLighting='cutouts')
+        pixel, _ = _frame(_foliage(lights), drawing={'vertexLighting': 'off'})
+        vertex, held = _frame(_foliage(lights), drawing={'vertexLighting': 'cutouts'})
         assert _held(held)
         difference = np.abs(pixel - vertex)
         assert difference.mean() < 2.0, 'mean difference %.2f' % difference.mean()
@@ -214,8 +214,8 @@ class TestTheCardsAreLitAsTheyAreAtThePixel:
         assert (difference.max(axis=2) > 48).mean() < 0.02
 
     def test_the_option_changes_the_frame(self, lights):
-        pixel, _ = _frame(_foliage(lights), vertexLighting='off')
-        vertex, _held_ = _frame(_foliage(lights), vertexLighting='cutouts')
+        pixel, _ = _frame(_foliage(lights), drawing={'vertexLighting': 'off'})
+        vertex, _held_ = _frame(_foliage(lights), drawing={'vertexLighting': 'cutouts'})
         assert np.abs(pixel - vertex).max() > 0
 
 
@@ -225,8 +225,8 @@ class TestWhatTheVerticesCarry:
             geometry=basenodes.Box(size=(0.2, 4.0, 4.0)),
             appearance=Appearance(material=PhysicalMaterial(baseColor=(0.5, 0.5, 0.5), metallic=0.0, roughness=0.9)))])
         children = _foliage('sun', cards=[_card(-0.2, 0.0, 0.5, 0.0), wall])
-        pixel, _ = _frame(children, vertexLighting='off')
-        vertex, _held_ = _frame(children, vertexLighting='cutouts')
+        pixel, _ = _frame(children, drawing={'vertexLighting': 'off'})
+        vertex, _held_ = _frame(children, drawing={'vertexLighting': 'cutouts'})
         assert abs(pixel.mean() - vertex.mean()) < 3.0
         assert np.abs(pixel - vertex).mean() < 2.5
 
@@ -236,8 +236,8 @@ class TestWhatTheVerticesCarry:
         sun = basenodes.DirectionalLight(direction=(0.0, -0.3, -1.0), intensity=8.0)
         eye = basenodes.Viewpoint(position=(0, 0.5, 4.0))
         children = [eye, basenodes.NavigationInfo(headlight=False), sun, _card(0, 0, 0, material=leaf)]
-        pixel, _ = _frame(children, vertexLighting='off')
-        vertex, _held_ = _frame(children, vertexLighting='cutouts')
+        pixel, _ = _frame(children, drawing={'vertexLighting': 'off'})
+        vertex, _held_ = _frame(children, drawing={'vertexLighting': 'cutouts'})
         assert vertex[40:80, 60:100].mean() > 20, 'the card is dark'
         assert abs(pixel.mean() - vertex.mean()) < 3.0
 
@@ -258,8 +258,8 @@ class TestWithTheLightsOfAGrid:
         return [eye, basenodes.NavigationInfo(headlight=False), *self._lamps(), floor, *cards]
 
     def test_the_cards_are_lit_by_the_lamps_listed_for_their_cells(self):
-        pixel, _ = _frame(self._children(), vertexLighting='off', ibl='off')
-        vertex, variants = _frame(self._children(), vertexLighting='cutouts', ibl='off')
+        pixel, _ = _frame(self._children(), drawing={'vertexLighting': 'off'}, ibl='off')
+        vertex, variants = _frame(self._children(), drawing={'vertexLighting': 'cutouts'}, ibl='off')
         assert _held(variants)
         assert vertex.mean() > 20
         assert np.abs(pixel - vertex).mean() < 3.0

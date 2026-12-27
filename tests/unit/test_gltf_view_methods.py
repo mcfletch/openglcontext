@@ -1038,8 +1038,8 @@ class TestBackgroundNoneIblOff:
 
 
 class TestRaysOption:
-    _KEYS = ('OPENGLCONTEXT_API', 'OPENGLCONTEXT_RAY_SHADOWS', 'OPENGLCONTEXT_RAY_REFLECTIONS',
-             'OPENGLCONTEXT_RAY_GI', 'OPENGLCONTEXT_EMISSIVE_LIGHTS')
+    _KEYS = ('OPENGLCONTEXT_API', 'OPENGLCONTEXT_SHADOW_METHOD', 'OPENGLCONTEXT_REFLECTIONS',
+             'OPENGLCONTEXT_GI', 'OPENGLCONTEXT_EMISSIVE_LIGHTS')
 
     @pytest.fixture(autouse=True)
     def _isolate(self, monkeypatch):
@@ -1059,8 +1059,8 @@ class TestRaysOption:
         args = self._args()
         V.apply_render_env(args)
         assert args.api == 'vulkan'
-        for key in self._KEYS[1:]:
-            assert os.environ[key] == '1', key
+        for key, value in zip(self._KEYS[1:], ('rays', 'rays', 'rays', '1')):
+            assert os.environ[key] == value, key
 
     def test_a_named_api_is_kept(self):
         args = self._args(api='webgpu')
@@ -1068,14 +1068,14 @@ class TestRaysOption:
         assert args.api == 'webgpu'
 
     def test_a_variable_the_user_set_is_kept(self, monkeypatch):
-        monkeypatch.setenv('OPENGLCONTEXT_RAY_GI', '0')
+        monkeypatch.setenv('OPENGLCONTEXT_GI', 'off')
         V.apply_render_env(self._args())
-        assert os.environ['OPENGLCONTEXT_RAY_GI'] == '0'
+        assert os.environ['OPENGLCONTEXT_GI'] == 'off'
 
     def test_without_the_option_nothing_is_set(self):
         args = self._args(rays=False)
         V.apply_render_env(args)
-        assert args.api is None and 'OPENGLCONTEXT_RAY_GI' not in os.environ
+        assert args.api is None and 'OPENGLCONTEXT_GI' not in os.environ
 
 
 class TestMakeBackgroundHdr:

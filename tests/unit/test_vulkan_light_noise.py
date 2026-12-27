@@ -2,7 +2,7 @@
 
 A column beside a neon strip over a rough floor under 40 coloured bulbs (``webgpu_light_scenes.lit_column``) is drawn with the temporal
 resolve off.  Each frame is compared with the mean of many frames of the same view, over the column and the floor: the root mean square
-of the difference, in levels of 255, is the noise of one frame.  Every light is shaded (``sampleLightsFrom`` 0), so that the noise is that of the
+of the difference, in levels of 255, is the noise of one frame.  Every light is shaded (``lights.sampleFrom`` 0), so that the noise is that of the
 shadows and the reflections alone; ``test_webgpu_lightselect.py`` measures the choice among the lights.
 """
 import numpy as np
@@ -14,6 +14,7 @@ from OpenGLContext.passes import webgpurayshadows  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_light_scenes as scenes  # noqa: E402 after the skip
+from OpenGLContext.rendersettings import merged
 
 SIZE = (128, 96)
 WARM, MEAN, SINGLE = 8, 24, 4
@@ -37,9 +38,9 @@ def regions(shape):
 def frames(bulbs=40, **definition):
     """The pictures of ``MEAN`` frames of the column scene, the temporal resolve off, after ``WARM`` frames."""
     pictures = []
-    fields = dict(temporalAA='off', rayTracedShadows=True, rayTracedReflections=True, emissiveLights=True, emissiveLightThreshold=3.0,
-                  bloom=False, sampleLightsFrom=0)
-    fields.update(definition)
+    fields = dict(reflections={'method': 'rays'}, shadowing={'method': 'rays'}, quality={'temporalAA': 'off'}, lights={'emissive': True, 'emissiveThreshold': 3.0, 'sampleFrom': 0},
+                  bloom=False)
+    fields = merged(fields, definition)
     with scene_context(scenes.lit_column(bulbs), size=SIZE, api='vulkan', software=True, ibl='off', **fields) as context:
         for number in range(WARM + MEAN):
             picture = drawn_image(context).astype(float)
@@ -80,5 +81,5 @@ def test_the_filtered_frames_have_the_mean_of_a_ray_for_each_light(monkeypatch):
 
 
 def test_a_frame_of_filtered_reflections_is_within_a_third_of_a_level_of_the_mean_of_many():
-    (column, floor), _mean = noise(frames(rayTracedShadows=False))
+    (column, floor), _mean = noise(frames(shadowing={'method': 'maps'}))
     assert floor < 0.3, (column, floor)

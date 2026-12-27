@@ -41,7 +41,7 @@ def test_the_pass_that_writes_the_g_buffer_as_it_shades_holds_the_prepass_depth_
         return made(self, color, depth, *args, **named)
 
     monkeypatch.setattr(vulkan_frame._VulkanFrame, 'render_pass', recording)
-    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}) as context:
         for _ in range(3):
             drawn_image(context)
         if not context.windowsystem.device.ray_queries:
@@ -79,8 +79,7 @@ def test_the_prepass_and_the_motion_pass_shade_only_the_draws_that_may_discard(m
     monkeypatch.setattr(DevicePipelines, 'lit_program', recording)
     sun, box, quad = scenes.alpha_mask()
     children = [sun, box, Transform(children=[quad])]
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True, instancing=False,
-                       temporalAA='taa') as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}, quality={'temporalAA': 'taa'}, instancing=False) as context:
         if not context.windowsystem.device.ray_queries:
             pytest.skip('%s offers no ray queries' % (context.windowsystem.device.description,))
         for number in range(4):

@@ -2,14 +2,15 @@
 import warnings
 from typing import Any, ClassVar
 
-from vrml import node, field, fieldtypes
+from vrml import node, field
 
-from OpenGLContext import renderoptions
+from OpenGLContext import renderoptions, rendersettings
 from OpenGLContext.audio import settings as audiosettings
 from OpenGLContext.render import api as render_api
 from OpenGLContext.physics import settings as physicssettings
-from OpenGLContext.passes import quality, shading as shadingmodes, tonemapping
+from OpenGLContext.passes import quality as qualitymodes, shading as shadingmodes, tonemapping
 from OpenGLContext.passes.lightchoice import MAX_SHADED_LIGHTS
+from OpenGLContext.rendersettings import UnstoredString, option_field
 
 
 # The three helpers below are passed to ``newField`` **uncalled**, so each is
@@ -69,52 +70,6 @@ def _get_default_navigation() -> Any:
     return defaultNavigation()
 
 
-class _UnstoredDefault( field.Field ):
-    """A field whose default a read answers without storing it on the node.
-
-    The node then has a value of its own only where one was assigned, to any value, the default included, so reading a setting
-    changes nothing :mod:`~OpenGLContext.renderoptions` reports of it.  Every rendering option is declared this way.  A read
-    makes the default anew, so a change made to the value read in place (an item of ``volumetricFogGrid``) is not kept:
-    assign the field.
-    """
-
-    def getDefault( self, client: Any = None ) -> Any:
-        return self.coerce( super().getDefault() )
-
-
-class _UnstoredInt32( _UnstoredDefault, fieldtypes.SFInt32 ):
-    fieldType = 'SFInt32'
-
-
-class _UnstoredBool( _UnstoredDefault, fieldtypes.SFBool ):
-    fieldType = 'SFBool'
-
-
-class _UnstoredFloat( _UnstoredDefault, fieldtypes.SFFloat ):
-    fieldType = 'SFFloat'
-
-
-class _UnstoredString( _UnstoredDefault, fieldtypes.SFString ):
-    fieldType = 'SFString'
-
-
-class _UnstoredInt32List( _UnstoredDefault, fieldtypes.MFInt32 ):
-    fieldType = 'MFInt32'
-
-
-#: The unstored field type of each kind of rendering option.
-_OPTION_FIELDS = {
-    'flag': _UnstoredBool, 'unless': _UnstoredBool, 'number': _UnstoredFloat, 'integer': _UnstoredInt32,
-    'integers': _UnstoredInt32List, 'choice': _UnstoredString, 'text': _UnstoredString,
-}
-
-
-def _option( name: str ) -> Any:
-    """The field of the rendering option ``name``: its type and default are those of :data:`~OpenGLContext.renderoptions.OPTIONS`."""
-    return field.newField( name, _OPTION_FIELDS[renderoptions.OPTIONS[name].kind], 1,
-                           lambda: renderoptions.option_default( name ) )
-
-
 def _deprecated(name: str) -> None:
     warnings.warn(
         'ContextDefinition.%s is ContextDefinition.navigation: use '
@@ -124,7 +79,7 @@ def _deprecated(name: str) -> None:
 
 #: The fields of a definition that hold a settings node, which the
 #: constructor also takes as a mapping of that node's fields.
-SETTINGS_NODES = ('physics', 'audio', 'navigation')
+SETTINGS_NODES = ('physics', 'audio', 'navigation', *rendersettings.GROUPS)
 
 
 def settings_node(name: str, value: Any) -> Any:
@@ -133,7 +88,8 @@ def settings_node(name: str, value: Any) -> Any:
     A mapping is the fields of a new node: ``physics={'tickHz': 240.0}``.
     ``True`` or ``False`` is the ``enabled`` field of a new
     :class:`~OpenGLContext.physics.settings.PhysicsDefinition` or
-    :class:`~OpenGLContext.audio.settings.AudioSettings`. A
+    :class:`~OpenGLContext.audio.settings.AudioSettings`. A rendering group
+    (:data:`~OpenGLContext.rendersettings.GROUPS`) and a
     :class:`~OpenGLContext.move.navigationdefinition.Navigation` has no
     ``enabled`` field, so ``navigation`` refuses a bool with ValueError;
     ``navigation=None`` is the definition with no navigation. Anything else
@@ -141,6 +97,7 @@ def settings_node(name: str, value: Any) -> Any:
     """
     from OpenGLContext.move import navigationdefinition
     cls = {
+        **rendersettings.GROUPS,
         'physics': physicssettings.PhysicsDefinition,
         'audio': audiosettings.AudioSettings,
         'navigation': navigationdefinition.Navigation,
@@ -153,6 +110,8 @@ def settings_node(name: str, value: Any) -> Any:
                 'navigation=%r: navigation takes a Navigation or a mapping of '
                 'its fields; navigation=None is the one with no navigation'
                 % (value,))
+        if name in rendersettings.GROUPS:
+            raise ValueError('%s=%r: %s takes a settings node or a mapping of its fields' % (name, value, name))
         return cls(enabled=value)
     return value
 
@@ -161,7 +120,9 @@ class ContextDefinition( node.Node ):
     """Node which defines required parameters for creating a visual context
 
     The rendering options are the fields :data:`~OpenGLContext.renderoptions.OPTIONS`
-    lists: their variables, types and defaults are stated there.
+    lists, on the definition and on the settings nodes it holds
+    (:mod:`OpenGLContext.rendersettings`): their variables, types and defaults are
+    stated there.
 
     Values of -1 generally indicate "choose the default", while
     values > -1 will explicitly request the value be set.
@@ -200,7 +161,7 @@ class ContextDefinition( node.Node ):
     #: not meant to appear cannot fill the screen, and a capture subprocess
     #: that tried would take the display from whoever started it.
     #: See :meth:`OpenGLContext.context.Context.setFullscreen`.
-    fullscreen = _option( 'fullscreen' )
+    fullscreen = option_field('fullscreen')
 
     #: ``size`` counts framebuffer pixels rather than the toolkit's units.  On a display scaled by 2 a window of
     #: 1920x1080 units draws 3840x2160 pixels; with this set the window is made the size whose framebuffer is
@@ -233,7 +194,7 @@ class ContextDefinition( node.Node ):
     #: Samples a pixel for antialiasing, X_ITE's Antialiased and Multisampling
     #: (env: OPENGLCONTEXT_MULTISAMPLING); 0 or less is none. A window-creation
     #: setting: it takes effect on the next window.
-    multisampleSamples = _option( 'multisampleSamples' )
+    multisampleSamples = option_field('multisampleSamples')
     stereo = field.newField( "stereo", "SFInt32", 1, -1)
 
     debugBBox = field.newField( "debugBBox", "SFBool", 1, False )
@@ -242,16 +203,16 @@ class ContextDefinition( node.Node ):
 
     # Colour-based scenegraph picking. When false the selection render, MRT
     # object-id buffer and its readback are all skipped (env: OPENGLCONTEXT_PICKING).
-    pickEnabled = _option( 'pickEnabled' )
+    pickEnabled = option_field('pickEnabled')
 
     # 'pbr', the core-profile renderer; 'vrml97' is accepted and draws with it
     # (env: OPENGLCONTEXT_RENDERER).
-    renderer = _option( 'renderer' )
+    renderer = option_field('renderer')
 
     # Which rules light a scene: X3D's, the engine's, or 'auto' -- a scene read
     # from a VRML97 or X3D document by X3D's (env: OPENGLCONTEXT_LIGHTING).
     # See OpenGLContext.lighting.
-    lighting = _option( 'lighting' )
+    lighting = option_field('lighting')
 
     # Non-blocking pick readback: read the MRT object-id/depth under each pick
     # sample into a PBO with a fence instead of a synchronous glReadPixels, and
@@ -268,7 +229,7 @@ class ContextDefinition( node.Node ):
     # Unset, it reads as the platform's default, and a context may replace that
     # with 'gl'; a read stores nothing, so an assigned value is told apart. See
     # OpenGLContext.render.api and OpenGLContext.renderapi.contexts.
-    api = field.newField( "api", _UnstoredString, 1, _get_default_api )
+    api = field.newField( "api", UnstoredString, 1, _get_default_api )
     # The APIs to try, in order, where `api` cannot run on this machine: a
     # context prefers `api` and accepts these. Empty requires `api`. See
     # OpenGLContext.render.device.APIUnavailable.
@@ -288,223 +249,101 @@ class ContextDefinition( node.Node ):
     # can offer them; the environment variable is still the field's *default*,
     # so a script or a CI run pins one exactly as before. Read through
     # :mod:`OpenGLContext.renderoptions`, which is where the passes ask.
-
-    #: Trace each light's shadow in place of its map, in the raster pass, on a
-    #: device with ray queries (api='vulkan'); elsewhere the maps are drawn.
-    #: What rays do not meet (casters posed or waved in their vertex stage,
-    #: lines, layer nodes) casts into shadow maps read beside the rays.
-    #: env: OPENGLCONTEXT_RAY_SHADOWS
-    rayTracedShadows = _option( 'rayTracedShadows' )
-    #: Trace reflections by ray query, in the raster pass, on a device with ray
-    #: queries (api='vulkan'): a surface reflects what is out of view as well as
-    #: what is on screen, up to ssrMaxRoughness. Elsewhere screenSpaceReflections
-    #: decides. Meshes posed or waved in their vertex stage are not reflected.
-    #: env: OPENGLCONTEXT_RAY_REFLECTIONS
-    rayTracedReflections = _option( 'rayTracedReflections' )
-    #: How many pixels of the traced reflections share a frame's rays (``rayTracedReflections``): 1 traces each pixel of the half-size target
-    #: every frame, 2 half of them, in a checkerboard that swaps each frame, which the filter fills in. See docs/vulkan.rst#vulkan-ray-reflections
-    #: env: OPENGLCONTEXT_RAY_REFLECTION_SHARE
-    rayTracedReflectionShare = _option( 'rayTracedReflectionShare' )
-    #: The lights with a ray of their own (rayTracedShadows) whose shadows the shadow pass traces from the depth alone, 4 or 8.  It traces
-    #: the others from the vertex normals the depth prepass writes into an attachment of their own.  8 leaves that attachment out, and shadows
-    #: the lights five to eight a little differently, since their surface's normal is then found from the depth about it.
-    #: See docs/vulkan.rst#vulkan-ray-shadows
-    #: env: OPENGLCONTEXT_RAY_MASK_LIGHTS
-    rayTracedMaskLights = _option( 'rayTracedMaskLights' )
-    #: Where shadows are traced (rayTracedShadows), put the skinned figures the static store holds in the ray scene, posed each frame by a
-    #: compute pass, so that rays meet them as they stand and no shadow map draws them. See docs/vulkan.rst#vulkan-ray-figures
-    #: env: OPENGLCONTEXT_RAY_FIGURES
-    rayTracedFigures = _option( 'rayTracedFigures' )
-    #: Trace ambient occlusion by ray query, in the raster pass, on a device
-    #: with ray queries (api='vulkan'): what is out of view occludes as what is
-    #: on screen does, out to ambientOcclusionRadius. Elsewhere ambientOcclusion
-    #: decides. Meshes posed or waved in their vertex stage occlude nothing.
-    #: env: OPENGLCONTEXT_RAY_OCCLUSION
-    rayTracedOcclusion = _option( 'rayTracedOcclusion' )
-    #: How many pixels of the traced occlusion share a frame's rays (``rayTracedOcclusion``): 1 traces each pixel of the half-size target
-    #: every frame, 2 half of them, in a checkerboard that swaps each frame, which the filter fills in. See docs/vulkan.rst#vulkan-ray-occlusion
-    #: env: OPENGLCONTEXT_RAY_OCCLUSION_SHARE
-    rayTracedOcclusionShare = _option( 'rayTracedOcclusionShare' )
-    #: Light the surroundings of the shapes whose material glows: a shape with
-    #: an emissive colour (the factor times its strength, in linear radiance)
-    #: of at least emissiveLightThreshold in a channel is given lights over its
-    #: bounding box. On api='vulkan' and api='webgpu' they cast soft traced
-    #: shadows where rayTracedShadows is on and none otherwise; on desktop GL
-    #: they are light nodes (passes/glowlights.py) with shadow maps. The shape is
-    #: drawn as it is without the option.
-    #: env: OPENGLCONTEXT_EMISSIVE_LIGHTS
-    emissiveLights = _option( 'emissiveLights' )
-    #: The emissive colour, in linear radiance, at which a shape lights its
-    #: surroundings (emissiveLights).
-    #: env: OPENGLCONTEXT_EMISSIVE_THRESHOLD
-    emissiveLightThreshold = _option( 'emissiveLightThreshold' )
-    #: The distance from the camera, in metres, beyond which the lights of glowing shapes (emissiveLights) that are close together are shaded
-    #: as one light, which reaches no farther than they did. 0 shades each one. The last rung of qualityLadder sets it in a frame whose shadows
-    #: are not traced. See docs/vulkan.rst#vulkan-distant-lights.
-    #: env: OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE
-    emissiveMergeDistance = _option( 'emissiveMergeDistance' )
-    #: Past this many lights reaching a pixel, on api='vulkan' and api='webgpu', the pixel is shaded by the lights that have a shadow
-    #: of their own, the strongest few of the others and a few chosen among the rest by their strength, each chosen light standing for
-    #: its share of the rest; the temporal resolve averages the choice from frame to frame. 0 shades every light that reaches a pixel.
-    #: See docs/vulkan.rst
-    #: env: OPENGLCONTEXT_SAMPLE_LIGHTS_FROM
-    sampleLightsFrom = _option( 'sampleLightsFrom' )
-    #: How many frames the lights of a block of 2 by 2 pixels are chosen once in: 1 chooses for every block every frame, 2 for half of
-    #: them, in a checkerboard that swaps each frame, the others keeping the choice of the frame before.
-    #: See docs/vulkan.rst#vulkan-light-selection
-    #: env: OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE
-    sampleLightsShare = _option( 'sampleLightsShare' )
-    #: With sampleLightsFrom, the pixels that no block of the selection shows: a pixel is shaded from the records of the four blocks nearest it, weighed by how
-    #: near their surface is to its own, and one whose four blocks all lie on surfaces a quarter of its distance or more nearer or farther (the line of a wire,
-    #: the edge of a leaf, a lattice against the sky) has no block that shows its surface. True shades such a pixel by the lights of the nearest block in place
-    #: of every light of its tile, which costs the pixel a full evaluation of the material for each light, so a scene with thin structure in front of
-    #: lights is drawn faster; the pixel is then lit by lights chosen for another surface. See docs/vulkan.rst#vulkan-light-selection
-    #: env: OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST
-    sampleLightsNearest = _option( 'sampleLightsNearest' )
-    #: Volumetric fog and light shafts, on a device with compute (api='vulkan'): the scene's bound Fog is a medium
-    #: in a camera-aligned grid that the sun and the local lights are scattered in, with the visibility the shadow
-    #: maps or the traced shadows give. It replaces the Fog's fade by distance. See docs/vulkan.rst
-    #: (env: OPENGLCONTEXT_VOLUMETRIC_FOG).
-    volumetricFog = _option( 'volumetricFog' )
-    #: How far from the eye, in metres, the volumetric fog's grid reaches; the medium beyond it is the grid's last
-    #: slice, continued to the surface or to eight times the range for the sky.
-    volumetricFogRange = _option( 'volumetricFogRange' )
-    #: The volumetric fog's grid in cells across the view, up it and in depth. Each cell is a light and an
-    #: extinction kept between frames, so the cost is that of the cells (901,120 by default).
-    volumetricFogGrid = _option( 'volumetricFogGrid' )
-    #: A scale on the extinction of the Fog node's medium, 1 for the node as authored.
-    volumetricFogDensity = _option( 'volumetricFogDensity' )
-    #: The most lights of the volumetric fog whose glow is integrated along each view ray at the pixel's own resolution, 0 to 8. The others
-    #: scatter in the grid, whose cells make a softer, blockier halo and cost less. See docs/vulkan.rst#vulkan-fog-halos
-    #: env: OPENGLCONTEXT_FOG_HALO_LIGHTS
-    volumetricFogHaloLights = _option( 'volumetricFogHaloLights' )
     #: Draw the scene's ``Weather`` node (api='vulkan' and api='webgpu'): wet
     #: surfaces and puddles, which the traced reflections share, and falling
     #: rain lit by the scene's lights.  A scene with no Weather draws as
     #: without the option.
     #: env: OPENGLCONTEXT_WEATHER
-    weather = _option( 'weather' )
-    #: Draw water by tracing its reflection and refraction, after the opaque
-    #: surfaces are lit, on a device with ray queries over a table of textures
-    #: (api='vulkan'): the sheet is shaded from the lit picture behind it and the
-    #: ray scene in front of it, and needs no planar reflection. Elsewhere water
-    #: is the blended, planar-mirrored surface. env: OPENGLCONTEXT_RAY_WATER
-    rayTracedWater = _option( 'rayTracedWater' )
-    #: How many pixels of a sheet of traced water share one reflection ray (``rayTracedWater``): 1 traces a ray for each pixel, 4 one for each 2 by 2
-    #: pixels, the pixel the frame's number names, which the other three take the colour of. See docs/water.rst#water-traced
-    #: env: OPENGLCONTEXT_WATER_REFLECTION_SHARE
-    waterReflectionShare = _option( 'waterReflectionShare' )
-    #: How far a reflection ray of a sheet of traced water reaches, in metres; what lies further is not met, and the ray reads the
-    #: environment.  0 is the reach of the frame's other rays, 10 km.  See docs/water.rst#water-traced
-    #: env: OPENGLCONTEXT_WATER_REFLECTION_REACH
-    waterReflectionReach = _option( 'waterReflectionReach' )
-    #: The normal a reflection ray of a sheet of traced water follows: "traced", the normal the ripple gives each pixel, or "shaded", the swell's,
-    #: which neighbouring pixels share, with the ripple applied where the hit is read from the frame before and where the ray meets nothing.
-    #: See docs/water.rst#water-traced. env: OPENGLCONTEXT_WATER_REFLECTION_RIPPLE
-    waterReflectionRipple = _option( 'waterReflectionRipple' )
-    #: The size a sheet of traced water's reflection is traced at, as a share of the water pass's width and height: 1, a ray for each pixel, or
-    #: 0.5, a ray for each 2 by 2 pixels in a pass of its own, read by each pixel from the four nearest it covers. See docs/water.rst#water-traced
-    #: env: OPENGLCONTEXT_WATER_REFLECTION_SCALE
-    waterReflectionScale = _option( 'waterReflectionScale' )
+    weather = option_field('weather')
     #: Shadow maps (env: OPENGLCONTEXT_SHADOWS). The single most expensive
     #: feature, and the first thing to turn off on a weak GPU.
-    shadows = _option( 'shadows' )
+    shadows = option_field('shadows')
     #: PCSS contact-hardening shadows: softer and dearer than the default
     #: filter (env: OPENGLCONTEXT_SHADOWS_SOFT).
-    shadowsSoft = _option( 'shadowsSoft' )
+    shadowsSoft = option_field('shadowsSoft')
     #: Cascades rendered for a directional light: more is crisper at distance.
     #: 0 lets the pass choose from VRAM and frame rate; a fixed value makes
     #: shadow output reproducible (env: OPENGLCONTEXT_SHADOW_CASCADES).
-    shadowCascades = _option( 'shadowCascades' )
+    shadowCascades = option_field('shadowCascades')
     #: How far from the camera, in scene units, a directional light's shadows are made.
     #: The cascades are fitted to that distance and the shadows fade out over its last
     #: fifth, so a caster entering the set drawn that far away arrives without a
     #: shadow popping in. 0 fits them to the farthest caster
     #: (env: OPENGLCONTEXT_SHADOW_DISTANCE).
-    shadowDistance = _option( 'shadowDistance' )
+    shadowDistance = option_field('shadowDistance')
     #: Frames between draws of each cascade beyond the nearest. 1 draws every cascade every
     #: frame. Above 1, those cascades are fitted with room to spare, drawn in turn, and used
     #: again while the slice of the view each serves stays inside it, which saves their depth
     #: draws at the cost of a shadow that lags the camera by a frame or two at distance
     #: (env: OPENGLCONTEXT_SHADOW_FAR_INTERVAL).
-    shadowFarInterval = _option( 'shadowFarInterval' )
-    #: Draw the instanced casters of a point light with a radius into all six faces of its cube map by one instanced draw
-    #: that writes each copy's layer from the vertex stage, instead of one draw of them per face
-    #: (env: OPENGLCONTEXT_LAYERED_CUBE_SHADOWS). Takes effect for a driver with ``GL_ARB_shader_viewport_layer_array``
-    #: or OpenGL 4.6. See docs/shadows.rst.
-    layeredCubeShadows = _option( 'layeredCubeShadows' )
-    #: How many times a point light's shadow map is read, per surface point, across the
-    #: source of a light that has a size (the lights made from glowing surfaces,
-    #: ``emissiveLights``): 4 to 32, in fours. Fewer is faster and grainier
-    #: (env: OPENGLCONTEXT_SHADOW_SOURCE_READS).
-    shadowSourceReads = _option( 'shadowSourceReads' )
+    shadowFarInterval = option_field('shadowFarInterval')
     #: The headlight, a white directional light along the view, where the scene
     #: binds no NavigationInfo: ``auto`` gives a VRML97 or X3D document one (X3D's
     #: default NavigationInfo) and a scene built in code one where it has no
     #: lights; ``on`` and ``off`` decide for every scene. A bound
     #: NavigationInfo's ``headlight`` decides for its own scene.
-    headlight = _option( 'headlight' )
+    headlight = option_field('headlight')
     #: The most lights a frame is shaded by, the headlight among them. The PBR
     #: pass lists the point and spot lights of a scene with more than 8 by cell,
     #: so each surface is shaded by the lights that reach it; at 8 or fewer, and
     #: in a pass that cannot list them, the lights nearest the camera are bound.
     #: Lower is faster in a scene with many lights.
     #: (env: OPENGLCONTEXT_MAXIMUM_LIGHTS)
-    maximumLights = _option( 'maximumLights' )
+    maximumLights = option_field('maximumLights')
 
     #: HDR bloom post-process (env: OPENGLCONTEXT_BLOOM).
-    bloom = _option( 'bloom' )
+    bloom = option_field('bloom')
     #: The tone curve: "auto", "none", "aces_narkowicz", "aces_hill",
     #: "aces_hill_exposure_boost" or "khr_pbr_neutral"
     #: (env: OPENGLCONTEXT_TONE_MAPPING). "auto" draws a VRML97 or X3D
     #: document with none, as X_ITE does, and other scenes with
     #: aces_narkowicz. See OpenGLContext.passes.tonemapping.
-    toneMapping = _option( 'toneMapping' )
+    toneMapping = option_field('toneMapping')
     #: Multiplier on a lit colour before the tone curve; it multiplies a glTF
     #: scene's metered exposure (env: OPENGLCONTEXT_EXPOSURE).
-    exposure = _option( 'exposure' )
+    exposure = option_field('exposure')
     #: Which materials are lit in linear light: "auto", "srgb",
     #: "linear_when_physical_material" or "linear"
     #: (env: OPENGLCONTEXT_COLOR_SPACE). "auto" is
     #: linear_when_physical_material.
-    colorSpace = _option( 'colorSpace' )
+    colorSpace = option_field('colorSpace')
     #: How surfaces are shaded: "auto", "point", "wireframe", "flat",
     #: "gouraud" or "phong" (env: OPENGLCONTEXT_SHADING). "auto" is gouraud
     #: for a VRML97 or X3D document, as X_ITE draws one, and phong elsewhere.
     #: See OpenGLContext.passes.shading.
-    shading = _option( 'shading' )
+    shading = option_field('shading')
     #: Transparent surfaces drawn by weighted blending, in no order, as X_ITE's
     #: OrderIndependentTransparency (env:
     #: OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY). See OpenGLContext.passes.oit.
-    orderIndependentTransparency = _option( 'orderIndependentTransparency' )
+    orderIndependentTransparency = option_field('orderIndependentTransparency')
     #: Sides and rings of a Sphere, Cone and Cylinder: "auto", "low", "medium"
     #: or "high", X_ITE's counts (env: OPENGLCONTEXT_PRIMITIVE_QUALITY). "auto"
     #: is medium for a document and the engine's own elsewhere.
     #: See OpenGLContext.passes.quality.
-    primitiveQuality = _option( 'primitiveQuality' )
+    primitiveQuality = option_field('primitiveQuality')
     #: The filters of a texture that names none: "auto", "low", "medium" or
     #: "high" (env: OPENGLCONTEXT_TEXTURE_QUALITY). "auto" is medium for a
     #: document's texture and high elsewhere.
-    textureQuality = _option( 'textureQuality' )
+    textureQuality = option_field('textureQuality')
     #: Image-based lighting: "auto", "full", "analytic" or "off"
     #: (env: OPENGLCONTEXT_IBL). "auto" degrades itself on a software
     #: rasteriser, where the prefilter precompute is too slow.
-    ibl = _option( 'ibl' )
+    ibl = option_field('ibl')
     #: Scales the un-shadowed ambient/environment term; below 1.0 lets a
     #: shadow-casting key light read clearly (env: OPENGLCONTEXT_IBL_INTENSITY).
-    iblIntensity = _option( 'iblIntensity' )
+    iblIntensity = option_field('iblIntensity')
     #: What the built-in studio environment gives a non-metal in a scene that has
     #: lights of its own, as a fraction of the studio's strength; 1.0 lights it at
     #: the studio's own brightness (env: OPENGLCONTEXT_IBL_STUDIO_FILL).
-    iblStudioFill = _option( 'iblStudioFill' )
+    iblStudioFill = option_field('iblStudioFill')
     #: Refraction through glass: "auto", "full", "blend" or "off"
     #: (env: OPENGLCONTEXT_TRANSMISSION).
-    transmission = _option( 'transmission' )
+    transmission = option_field('transmission')
     #: Mirrors and water reflect the scene around them, each through a view
     #: of its own drawn into the reflection atlas (env:
     #: OPENGLCONTEXT_PLANAR_REFLECTIONS). Off, every reflector reflects the
     #: environment probe. See OpenGLContext.passes.reflection.
-    planarReflections = _option( 'planarReflections' )
+    planarReflections = option_field('planarReflections')
     #: The optional parts the PBR program is compiled with: "auto" (the default), "all",
     #: "none", or a comma-separated list of clearcoat, sheen, transmission,
     #: extension-textures, texture-layers, planar-reflection, zone-probes,
@@ -515,193 +354,50 @@ class ContextDefinition( node.Node ):
     #: with those parts, and a scene that draws one it left out draws without it.
     #: A window-creation setting: it takes effect when the program is compiled,
     #: at the first frame. See OpenGLContext.passes.shaderfeatures.
-    shaderFeatures = _option( 'shaderFeatures' )
+    shaderFeatures = option_field('shaderFeatures')
     #: The most mirror views drawn in one frame. 0 takes the strategy's own:
     #: 16 where one submission reaches several views, 2 where each costs a
     #: draw of the scene (env: OPENGLCONTEXT_REFLECTION_VIEWS).
-    reflectionViews = _option( 'reflectionViews' )
+    reflectionViews = option_field('reflectionViews')
     #: How many reflections deep a chain of mirrors is followed: 1 is a mirror
     #: in view, 2 a mirror seen in it, each drawn from its own camera
     #: (env: OPENGLCONTEXT_REFLECTION_BOUNCES).
-    reflectionBounces = _option( 'reflectionBounces' )
+    reflectionBounces = option_field('reflectionBounces')
     #: Of those, the most that also draw the shapes a shared draw refuses --
     #: particles, text -- each of which costs a draw per mirror view
     #: (env: OPENGLCONTEXT_REFLECTION_SEPARATE_VIEWS).
-    reflectionSeparateViews = _option( 'reflectionSeparateViews' )
+    reflectionSeparateViews = option_field('reflectionSeparateViews')
     #: The reflection atlas's size as a share of the window's pixels, which
     #: bounds the texels reflections draw in a frame
     #: (env: OPENGLCONTEXT_REFLECTION_ATLAS).
-    reflectionAtlas = _option( 'reflectionAtlas' )
+    reflectionAtlas = option_field('reflectionAtlas')
     #: A GPU time in milliseconds the reflections aim to stay under, measured
     #: on the GPU; 0 sets no target (env: OPENGLCONTEXT_REFLECTION_MS). Off by
     #: default: what it draws depends on the machine.
-    reflectionMilliseconds = _option( 'reflectionMilliseconds' )
+    reflectionMilliseconds = option_field('reflectionMilliseconds')
     #: How many faces of a zone's environment probe are drawn in one frame, of
     #: the one zone being captured: 6 captures a zone in a frame, fewer spreads
     #: a capture over frames (env: OPENGLCONTEXT_ZONE_CAPTURE_FACES). See
     #: docs/zones.rst.
-    zoneCaptureFaces = _option( 'zoneCaptureFaces' )
+    zoneCaptureFaces = option_field('zoneCaptureFaces')
     #: Collapse shapes sharing one geometry into a single instanced draw
     #: (env: OPENGLCONTEXT_INSTANCING).
-    instancing = _option( 'instancing' )
-    #: Draw each shape that is one mesh from the record of what it sets and draws, which holds while
-    #: nothing it was made from changes (env: OPENGLCONTEXT_SHAPE_RECORDS). See docs/renderpasses.rst.
-    shapeRecords = _option( 'shapeRecords' )
-    #: Keep the factors of every material in the pages of one uniform buffer, which a draw binds and indexes, in place of a
-    #: buffer for each material (env: OPENGLCONTEXT_MATERIAL_POOL). See docs/renderpasses.rst.
-    materialPool = _option( 'materialPool' )
-    #: Keep a streamed world's static meshes in shared buffers and draw runs of them in one call (env:
-    #: OPENGLCONTEXT_MESH_POOL). See docs/renderpasses.rst.
-    meshPool = _option( 'meshPool' )
-    #: Draw neighbouring meshes of a pool that the lit program is set up for alike with one multi-draw call, each reading its
-    #: matrices from a record (env: OPENGLCONTEXT_DRAW_RUNS). Takes effect with ``meshPool``, for a driver that has
-    #: ``gl_DrawID``. See docs/renderpasses.rst.
-    drawRuns = _option( 'drawRuns' )
-    #: Leave undrawn the static shapes that put no pixel on screen in the frames before, drawing each again every
-    #: ``temporalVisibilityFrames`` frames to see whether it is now seen (env: OPENGLCONTEXT_TEMPORAL_VISIBILITY).
-    #: Applies to the graphics APIs that have occlusion queries (desktop OpenGL and OpenGL ES); WebGPU draws every
-    #: shape. See docs/renderpasses.rst.
-    temporalVisibility = _option( 'temporalVisibility' )
-    #: How many frames a shape that was seen nowhere is left undrawn between the frames it is drawn in again
-    #: (env: OPENGLCONTEXT_TEMPORAL_FRAMES).
-    temporalVisibilityFrames = _option( 'temporalVisibilityFrames' )
-    #: Milliseconds of each frame that may go to making GL buffers and textures for what has just arrived; the
-    #: shapes left over are drawn in a later frame (env: OPENGLCONTEXT_UPLOAD_MS). 0 has no limit. See
-    #: docs/renderpasses.rst.
-    uploadMilliseconds = _option( 'uploadMilliseconds' )
-    #: Make a streamed world's GL buffers on a thread of its own, through a context that shares the
-    #: window's, so the frame a tile arrives in does not wait for the driver (env:
-    #: OPENGLCONTEXT_BACKGROUND_UPLOADS). See docs/loading.rst.
-    backgroundUploads = _option( 'backgroundUploads' )
-    #: Write the opaque surfaces' depth before lighting them, so a covered
-    #: fragment never reaches the lit fragment shader (env:
-    #: OPENGLCONTEXT_DEPTH_PREPASS). Off by default on the OpenGL APIs; api='vulkan'
-    #: on a device with no ray queries draws it, unless this is set, for a frame
-    #: whose screen-space options want the G-buffer. See docs/renderpasses.rst#depth-prepass
-    depthPrepass = _option( 'depthPrepass' )
-    #: With ``depthPrepass``, write the depth of the alpha-masked surfaces too, by a
-    #: program that ends after the alpha test, so a covered leaf or card never runs
-    #: the lit fragment shader (env: OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS). On by default
-    #: where ``depthPrepass`` is on. See docs/renderpasses.rst#depth-prepass
-    depthPrepassCutouts = _option( 'depthPrepassCutouts' )
-    #: Choose among no pre-pass, the opaque pre-pass and the opaque and cutout pre-pass by drawing the frame
-    #: with each in turn and keeping the one that costs least on this machine, trying them again every
-    #: few hundred frames (env: OPENGLCONTEXT_DEPTH_PREPASS_AUTO). Where on, it takes the place of
-    #: ``depthPrepass`` and ``depthPrepassCutouts``. Off by default. See docs/renderpasses.rst#depth-prepass-auto
-    depthPrepassAuto = _option( 'depthPrepassAuto' )
-    #: Copy the opaque depth the volumes and the order-independent transparency read by a depth blit
-    #: into a texture of the depth's own format, in place of ``glCopyTexSubImage2D``
-    #: (env: OPENGLCONTEXT_OPAQUE_DEPTH_BLIT). A depth whose format no texture has is copied.
-    opaqueDepthBlit = _option( 'opaqueDepthBlit' )
+    instancing = option_field('instancing')
     #: Skin a rigged figure in the vertex shader rather than on the CPU
     #: (env: OPENGLCONTEXT_GPU_SKINNING). Off puts the deform back on the CPU,
     #: which is the reference the shader path is measured against.
-    gpuSkinning = _option( 'gpuSkinning' )
+    gpuSkinning = option_field('gpuSkinning')
     #: Distance level-of-detail for procedurally tessellated geometry --
     #: teapots, quadrics, NURBS (env: OPENGLCONTEXT_LOD).
-    tessellationLOD = _option( 'tessellationLOD' )
+    tessellationLOD = option_field('tessellationLOD')
     #: How several views on one window are drawn: "auto", "vertex",
     #: "geometry" or "sequential" (env: OPENGLCONTEXT_MULTIVIEW). "auto" takes
     #: the fastest the driver offers; naming one pins it, for comparing them.
     #: See OpenGLContext.multiview.strategy.
-    multiview = _option( 'multiview' )
-    #: Temporal anti-aliasing: "off", "taa" (a resolve at the rendered size) or "taau" (a resolve
-    #: that also upsamples from ``renderScale``) (env: OPENGLCONTEXT_TAA). See
-    #: docs/lighting-pipeline.rst.
-    temporalAA = _option( 'temporalAA' )
-    #: The fraction of the window's width and height the scene is rendered at before a "taau" resolve
-    #: brings it to the window's size, from 0.25 to 1.0 (env: OPENGLCONTEXT_RENDER_SCALE). 0.667,
-    #: 0.588 and 0.5 are the quality, balanced and performance presets; 0.35 and 0.25 are the steps below them that
-    #: a frame time that cannot be held at 0.5 moves to.
-    renderScale = _option( 'renderScale' )
-    #: Move ``renderScale`` among its presets by the GPU's frame time, so a ``taau`` frame is drawn as large
-    #: as the frame budget allows; ``renderScale`` is then the largest scale it uses (env:
-    #: OPENGLCONTEXT_DYNAMIC_RESOLUTION). Where it is not assigned and ``qualityLadder`` runs, the scale is the ladder's last step.
-    #: See docs/lighting-pipeline.rst.
-    dynamicResolution = _option( 'dynamicResolution' )
-    #: Draw at full quality while the GPU holds the frame time, and give way a step at a time while it does not: first
-    #: sampleLightsShare 2, sampleLightsNearest, rayTracedReflectionShare 2, rayTracedOcclusionShare 2 and volumetricFogHaloLights 4, then litShadingRate 2x1 as well, then
-    #: emissiveMergeDistance in a frame with glowing shapes' lights and no traced shadows, on
-    #: api='vulkan' (env: OPENGLCONTEXT_QUALITY_LADDER). A setting the application assigns or the shell names is left as
-    #: it is, and a run whose frames are read back is drawn at full quality. See docs/vulkan.rst#vulkan-quality-ladder.
-    qualityLadder = _option( 'qualityLadder' )
-    #: The milliseconds of GPU time a frame is to take while ``qualityLadder`` runs: the ladder gives way a step at a time while a frame takes
-    #: longer, and ``dynamicResolution`` aims at the same time (env: OPENGLCONTEXT_QUALITY_TARGET_MS). Where it is not assigned and the
-    #: shell names none, the target is 15. See docs/vulkan.rst#vulkan-quality-ladder.
-    qualityTarget = _option( 'qualityTarget' )
-    #: The share of the detail a level of detail node is drawn with: 1 chooses each level of a ``ScreenCoverageLOD`` by the screen coverage
-    #: the frame gives it, and a smaller share chooses by that share of the coverage, so a node switches to its coarser levels sooner
-    #: (0.5 at twice the distance). The nodes chosen by distance (``LOD``) are not affected (env: OPENGLCONTEXT_LEVEL_DETAIL, 0.05 to 1).
-    #: See docs/lod.rst.
-    levelDetail = _option( 'levelDetail' )
-    #: The pixels one run of the lit surfaces' fragment shader covers: "1x1" every pixel, "2x1" a pair side by side or
-    #: "2x2" four, with depth and edges still at every pixel. It acts on the opaque surfaces of a frame that traces its
-    #: shadows, on a Vulkan device with pipeline fragment shading rates (env: OPENGLCONTEXT_LIT_SHADING_RATE).
-    #: See docs/vulkan.rst#vulkan-shading-rate.
-    litShadingRate = _option( 'litShadingRate' )
-    #: Where the diffuse light of the lit surfaces is worked out (env: OPENGLCONTEXT_VERTEX_LIGHTING): ``off`` at each pixel,
-    #: ``cutouts`` at the vertices for the alpha-masked surfaces whose material says ``auto`` (foliage cards, fences), ``all``
-    #: for every surface the class can light, and the interpolation of the vertices' light is what the surface has. Off by default.
-    #: A material's ``lighting`` outranks it. See docs/renderpasses.rst#vertex-lit
-    vertexLighting = _option( 'vertexLighting' )
-    #: When the lit programs read a light's shadow map (env: OPENGLCONTEXT_SHADOW_READS): ``lazy`` where the light reaches the fragment,
-    #: ``eager`` for every slot before the light walk, ``auto`` by the driver (eager on NVIDIA and Intel). The frame is the same.
-    #: See docs/renderpasses.rst#shadow-reads
-    shadowReads = _option( 'shadowReads' )
-    #: Added to the mip bias a resolve from a lower resolution applies to material textures,
-    #: log2(renderScale); negative sharpens (env: OPENGLCONTEXT_TEXTURE_LOD_BIAS).
-    textureLodBias = _option( 'textureLodBias' )
-    #: Ambient occlusion computed from the frame's depth and normals: "off" or "gtao" (env:
-    #: OPENGLCONTEXT_AO). It darkens indirect light only.
-    ambientOcclusion = _option( 'ambientOcclusion' )
-    #: The distance in metres within which a surface occludes another for ambient occlusion
-    #: (env: OPENGLCONTEXT_AO_RADIUS).
-    ambientOcclusionRadius = _option( 'ambientOcclusionRadius' )
-    #: Diffuse bounce light gathered from what is on screen, in place of part of the environment's (env:
-    #: OPENGLCONTEXT_SSGI). See docs/lighting-pipeline.rst.
-    screenSpaceGI = _option( 'screenSpaceGI' )
-    #: Diffuse global illumination traced by ray query, in the raster pass, on a device with ray queries
-    #: (api='vulkan'): rays from each surface gather the light of what is on screen and of what is out of
-    #: view, in place of the environment's diffuse light, screenSpaceGI and the diffuse part of ambient
-    #: occlusion (env: OPENGLCONTEXT_RAY_GI). See docs/lighting-pipeline.rst.
-    rayTracedGI = _option( 'rayTracedGI' )
-    #: How far in metres a ray of rayTracedGI looks for a surface; one that finds none brings the
-    #: environment's light (env: OPENGLCONTEXT_RAY_GI_RANGE).
-    rayTracedGIRange = _option( 'rayTracedGIRange' )
-    #: Rays a traced pixel sends each frame, from 1 to 16. A traced pixel stands for 2 x 2 pixels of the frame, so 1 is
-    #: a ray for a quarter of them (env: OPENGLCONTEXT_RAY_GI_RAYS).
-    rayTracedGIRays = _option( 'rayTracedGIRays' )
-    #: Multiplies the light rayTracedGI gathers, 1 being the light as it arrives (env: OPENGLCONTEXT_RAY_GI_INTENSITY).
-    rayTracedGIIntensity = _option( 'rayTracedGIIntensity' )
-    #: The side in metres of a cell of the irradiance cache of rayTracedGI, a grid of 32 x 16 x 32 cells about the camera
-    #: (env: OPENGLCONTEXT_RAY_GI_CELL).
-    rayTracedGICell = _option( 'rayTracedGICell' )
-    #: The distance in metres from the eye beyond which a pixel takes the light of rayTracedGI's irradiance cache where it is and sends no
-    #: ray, 0 for rays at every distance (env: OPENGLCONTEXT_RAY_GI_FAR).
-    rayTracedGIFar = _option( 'rayTracedGIFar' )
-    #: Path length of rayTracedGI's reference trace, 0 for the traced bounce light as it is drawn: from 1 to 16 each ray of a pixel
-    #: follows that many surface hits, lit by the frame's lights and the surfaces' emission, with no cache and no frame before,
-    #: which is what the bounce light is measured against (env: OPENGLCONTEXT_RAY_GI_REFERENCE).
-    rayTracedGIReference = _option( 'rayTracedGIReference' )
-    #: Reflections traced in the depth buffer, falling back to probes where the trace finds nothing
-    #: (env: OPENGLCONTEXT_SSR).
-    screenSpaceReflections = _option( 'screenSpaceReflections' )
-    #: Surfaces rougher than this take no screen-space reflection, from 0 to 1 (env:
-    #: OPENGLCONTEXT_SSR_MAX_ROUGHNESS).
-    ssrMaxRoughness = _option( 'ssrMaxRoughness' )
-    #: Light what moves from the scene's LightProbeGrid, where it has one (env:
-    #: OPENGLCONTEXT_PROBE_GRID). Off draws the environment's own diffuse light. See docs/probegrid.rst.
-    probeGrid = _option( 'probeGrid' )
-    #: Light a scene that has no LightProbeGrid of its own from one the pass lays over the scene's box and
-    #: captures a few probes a frame, so glowing surfaces and the bounces between surfaces light it (env:
-    #: OPENGLCONTEXT_SCENE_PROBE_GRID). Read where ``probeGrid`` is on. See docs/probegrid.rst.
-    sceneProbeGrid = _option( 'sceneProbeGrid' )
-    #: Draws one input or term of the PBR lighting in place of the lit colour, to see what shades a surface:
-    #: "off", or one of ``renderoptions.DEBUG_VIEWS`` (env: OPENGLCONTEXT_DEBUG_VIEW). See docs/lighting-pipeline.rst.
-    debugView = _option( 'debugView' )
+    multiview = option_field('multiview')
     #: Wait for the display's refresh before presenting a frame. Off uncaps the
     #: frame rate and lets a benchmark measure it (env: OPENGLCONTEXT_NO_VSYNC).
-    vsync = _option( 'vsync' )
+    vsync = option_field('vsync')
     #: Sound, as the player controls it: whether it plays, how loud, and how
     #: many voices.  A sub-node rather than loose fields because sound has more
     #: than one knob and they belong together -- the same reasoning as
@@ -712,12 +408,24 @@ class ContextDefinition( node.Node ):
     #: same reason as ``audio``. See :mod:`OpenGLContext.physics.settings`.
     physics = field.newField( "physics", "SFNode", 1, physicssettings.PhysicsDefinition )
 
+    #: How shadows, lights, reflections, occlusion, bounce light, water, fog, the resolution and the draws are done, one settings
+    #: node each (:mod:`OpenGLContext.rendersettings`).
+    shadowing = field.newField( "shadowing", "SFNode", 1, rendersettings.ShadowSettings )
+    lights = field.newField( "lights", "SFNode", 1, rendersettings.LightSettings )
+    reflections = field.newField( "reflections", "SFNode", 1, rendersettings.ReflectionSettings )
+    occlusion = field.newField( "occlusion", "SFNode", 1, rendersettings.OcclusionSettings )
+    gi = field.newField( "gi", "SFNode", 1, rendersettings.GlobalIlluminationSettings )
+    water = field.newField( "water", "SFNode", 1, rendersettings.WaterSettings )
+    fog = field.newField( "fog", "SFNode", 1, rendersettings.FogSettings )
+    quality = field.newField( "quality", "SFNode", 1, rendersettings.QualitySettings )
+    drawing = field.newField( "drawing", "SFNode", 1, rendersettings.DrawingSettings )
+
     #: How large the overlay interface is drawn, on top of the size the window's
     #: height already asks for: 1 leaves it alone, 2 doubles it.  A player with
     #: a 4K display already gets a larger interface without touching this; this
     #: is for eyesight and viewing distance rather than for resolution
     #: (env: OPENGLCONTEXT_UI_SCALE).  See :mod:`OpenGLContext.ui.metrics`.
-    uiScale = _option( 'uiScale' )
+    uiScale = option_field('uiScale')
 
     #: Fields that are *published* rather than chosen, and so are never carried
     #: in a settings dialog's draft; the navigation's own ``current`` is one,
@@ -778,8 +486,11 @@ class ContextDefinition( node.Node ):
                            'maximum': 1000.0, 'step': 10.0},
         'shadowFarInterval': {'label': 'Far shadow interval', 'minimum': 1,
                               'maximum': 4, 'step': 1},
-        'layeredCubeShadows': {'label': 'Point shadows in one pass'},
-        'shadowSourceReads': {'label': 'Area light shadow reads', 'minimum': 4,
+        'shadowing.method': {'label': 'Shadow method',
+            'options': renderoptions.CHOICES['shadowing.method'],
+            'optionLabels': renderoptions.LABELS['shadowing.method']},
+        'shadowing.layeredCubes': {'label': 'Point shadows in one pass'},
+        'shadowing.sourceReads': {'label': 'Area light shadow reads', 'minimum': 4,
                               'maximum': 32, 'step': 4},
         'maximumLights': {'label': 'Lights', 'minimum': 0, 'maximum': MAX_SHADED_LIGHTS,
                           'step': 4},
@@ -797,11 +508,11 @@ class ContextDefinition( node.Node ):
                     'optionLabels': shadingmodes.LABELS},
         'orderIndependentTransparency': {'label': 'Order-independent transparency'},
         'primitiveQuality': {'label': 'Primitive detail',
-                             'options': quality.CHOICES,
-                             'optionLabels': quality.LABELS},
+                             'options': qualitymodes.CHOICES,
+                             'optionLabels': qualitymodes.LABELS},
         'textureQuality': {'label': 'Texture filtering',
-                           'options': quality.CHOICES,
-                           'optionLabels': quality.LABELS},
+                           'options': qualitymodes.CHOICES,
+                           'optionLabels': qualitymodes.LABELS},
         'ibl': {'label': 'Environment lighting',
                 'options': renderoptions.CHOICES['ibl'],
                 'optionLabels': renderoptions.LABELS['ibl']},
@@ -823,58 +534,62 @@ class ContextDefinition( node.Node ):
         'reflectionBounces': {'label': 'Mirrors seen in mirrors', 'minimum': 1,
                               'maximum': 3, 'step': 1},
         'instancing': {'label': 'Instanced batching'},
-        'depthPrepass': {'label': 'Depth pre-pass'},
-        'depthPrepassCutouts': {'label': 'Depth pre-pass of cutouts'},
-        'depthPrepassAuto': {'label': 'Choose the depth pre-pass by timing'},
-        'opaqueDepthBlit': {'label': 'Blit the opaque depth'},
-        'temporalAA': {'label': 'Temporal anti-aliasing',
-                       'options': renderoptions.CHOICES['temporalAA'],
-                       'optionLabels': renderoptions.LABELS['temporalAA']},
-        'renderScale': {'label': 'Render scale', 'minimum': 0.25, 'maximum': 1.0, 'step': 0.05},
-        'dynamicResolution': {'label': 'Render scale follows the frame time'},
-        'qualityLadder': {'label': 'Quality follows the frame time'},
-        'shadowReads': {'label': 'Shadow map reads',
-                        'options': renderoptions.CHOICES['shadowReads'],
-                        'optionLabels': renderoptions.LABELS['shadowReads']},
-        'vertexLighting': {'label': 'Diffuse light at the vertices',
-                           'options': renderoptions.CHOICES['vertexLighting'],
-                           'optionLabels': renderoptions.LABELS['vertexLighting']},
-        'litShadingRate': {'label': 'Shading rate',
-                           'options': renderoptions.CHOICES['litShadingRate'],
-                           'optionLabels': renderoptions.LABELS['litShadingRate']},
-        'textureLodBias': {'label': 'Texture sharpening', 'minimum': -2.0, 'maximum': 1.0, 'step': 0.25},
-        'ambientOcclusion': {'label': 'Ambient occlusion',
-                             'options': renderoptions.CHOICES['ambientOcclusion'],
-                             'optionLabels': renderoptions.LABELS['ambientOcclusion']},
-        'ambientOcclusionRadius': {'label': 'Occlusion radius', 'minimum': 0.05, 'maximum': 5.0, 'step': 0.05},
-        'screenSpaceGI': {'label': 'Screen-space bounce light'},
-        'rayTracedGI': {'label': 'Traced global illumination'},
-        'rayTracedGIRange': {'label': 'Traced bounce light range', 'minimum': 1.0, 'maximum': 200.0, 'step': 1.0, 'suffix': ' m'},
-        'rayTracedGIRays': {'label': 'Traced bounce rays', 'minimum': 1, 'maximum': 16, 'step': 1},
-        'rayTracedGIIntensity': {'label': 'Traced bounce intensity', 'minimum': 0.0, 'maximum': 4.0, 'step': 0.05},
-        'rayTracedGICell': {'label': 'Traced bounce cache cell', 'minimum': 0.25, 'maximum': 16.0, 'step': 0.25, 'suffix': ' m'},
-        'rayTracedGIFar': {'label': 'Traced bounce cache distance', 'minimum': 0.0, 'maximum': 100.0, 'step': 1.0, 'suffix': ' m'},
-        'screenSpaceReflections': {'label': 'Screen-space reflections'},
-        'qualityTarget': {'label': 'Quality target (ms of GPU time)', 'minimum': 1.0, 'maximum': 100.0, 'step': 0.5},
-        'levelDetail': {'label': 'Level of detail', 'minimum': 0.05, 'maximum': 1.0, 'step': 0.05},
-        'ssrMaxRoughness': {'label': 'Reflection roughness limit', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.05},
-        'probeGrid': {'label': 'Light-probe grid'},
-        'sceneProbeGrid': {'label': 'Probe grid over the scene'},
-        'volumetricFog': {'label': 'Volumetric fog'},
-        'volumetricFogRange': {'label': 'Fog grid range (m)', 'minimum': 10.0, 'maximum': 1000.0, 'step': 10.0},
-        'volumetricFogDensity': {'label': 'Fog density scale', 'minimum': 0.0, 'maximum': 10.0, 'step': 0.1},
-        'volumetricFogHaloLights': {'label': 'Sharp fog halos', 'minimum': 0, 'maximum': 8, 'step': 1},
-        'debugView': {'label': 'Debug view',
-                      'options': renderoptions.CHOICES['debugView'],
-                      'optionLabels': renderoptions.LABELS['debugView']},
-        'meshPool': {'label': 'Pooled static meshes'},
-        'temporalVisibility': {'label': 'Skip shapes seen nowhere'},
-        'temporalVisibilityFrames': {'label': 'Frames a hidden shape is skipped', 'minimum': 2, 'maximum': 16, 'step': 1},
-        'shapeRecords': {'label': 'Draw shapes from records'},
-        'drawRuns': {'label': 'Draw neighbouring pooled meshes in one call'},
-        'materialPool': {'label': 'Pool material blocks'},
-        'uploadMilliseconds': {'label': 'Upload time per frame', 'minimum': 0.0, 'maximum': 33.0, 'step': 1.0, 'suffix': ' ms'},
-        'backgroundUploads': {'label': 'Uploads on a thread of their own'},
+        'drawing.depthPrepass': {'label': 'Depth pre-pass',
+            'options': renderoptions.CHOICES['drawing.depthPrepass'],
+            'optionLabels': renderoptions.LABELS['drawing.depthPrepass']},
+        'drawing.opaqueDepthBlit': {'label': 'Blit the opaque depth'},
+        'quality.temporalAA': {'label': 'Temporal anti-aliasing',
+                       'options': renderoptions.CHOICES['quality.temporalAA'],
+                       'optionLabels': renderoptions.LABELS['quality.temporalAA']},
+        'quality.renderScale': {'label': 'Render scale', 'minimum': 0.25, 'maximum': 1.0, 'step': 0.05},
+        'quality.adapt': {'label': 'Follow the frame time',
+            'options': renderoptions.CHOICES['quality.adapt'],
+            'optionLabels': renderoptions.LABELS['quality.adapt']},
+        'shadowing.mapReads': {'label': 'Shadow map reads',
+                        'options': renderoptions.CHOICES['shadowing.mapReads'],
+                        'optionLabels': renderoptions.LABELS['shadowing.mapReads']},
+        'drawing.vertexLighting': {'label': 'Diffuse light at the vertices',
+                           'options': renderoptions.CHOICES['drawing.vertexLighting'],
+                           'optionLabels': renderoptions.LABELS['drawing.vertexLighting']},
+        'quality.shadingRate': {'label': 'Shading rate',
+                           'options': renderoptions.CHOICES['quality.shadingRate'],
+                           'optionLabels': renderoptions.LABELS['quality.shadingRate']},
+        'quality.textureLodBias': {'label': 'Texture sharpening', 'minimum': -2.0, 'maximum': 1.0, 'step': 0.25},
+        'occlusion.method': {'label': 'Ambient occlusion',
+            'options': renderoptions.CHOICES['occlusion.method'],
+            'optionLabels': renderoptions.LABELS['occlusion.method']},
+        'occlusion.radius': {'label': 'Occlusion radius', 'minimum': 0.05, 'maximum': 5.0, 'step': 0.05},
+        'gi.method': {'label': 'Bounce light',
+            'options': renderoptions.CHOICES['gi.method'],
+            'optionLabels': renderoptions.LABELS['gi.method']},
+        'gi.range': {'label': 'Traced bounce light range', 'minimum': 1.0, 'maximum': 200.0, 'step': 1.0, 'suffix': ' m'},
+        'gi.rays': {'label': 'Traced bounce rays', 'minimum': 1, 'maximum': 16, 'step': 1},
+        'gi.intensity': {'label': 'Traced bounce intensity', 'minimum': 0.0, 'maximum': 4.0, 'step': 0.05},
+        'gi.cell': {'label': 'Traced bounce cache cell', 'minimum': 0.25, 'maximum': 16.0, 'step': 0.25, 'suffix': ' m'},
+        'gi.far': {'label': 'Traced bounce cache distance', 'minimum': 0.0, 'maximum': 100.0, 'step': 1.0, 'suffix': ' m'},
+        'reflections.method': {'label': 'Reflections of the scene',
+            'options': renderoptions.CHOICES['reflections.method'],
+            'optionLabels': renderoptions.LABELS['reflections.method']},
+        'quality.target': {'label': 'Quality target (ms of GPU time)', 'minimum': 1.0, 'maximum': 100.0, 'step': 0.5},
+        'quality.levelDetail': {'label': 'Level of detail', 'minimum': 0.05, 'maximum': 1.0, 'step': 0.05},
+        'reflections.maxRoughness': {'label': 'Reflection roughness limit', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.05},
+        'gi.probeGrid': {'label': 'Light-probe grid'},
+        'gi.sceneProbeGrid': {'label': 'Probe grid over the scene'},
+        'fog.enabled': {'label': 'Volumetric fog'},
+        'fog.range': {'label': 'Fog grid range (m)', 'minimum': 10.0, 'maximum': 1000.0, 'step': 10.0},
+        'fog.density': {'label': 'Fog density scale', 'minimum': 0.0, 'maximum': 10.0, 'step': 0.1},
+        'fog.haloLights': {'label': 'Sharp fog halos', 'minimum': 0, 'maximum': 8, 'step': 1},
+        'drawing.debugView': {'label': 'Debug view',
+                      'options': renderoptions.CHOICES['drawing.debugView'],
+                      'optionLabels': renderoptions.LABELS['drawing.debugView']},
+        'drawing.meshPool': {'label': 'Pooled static meshes'},
+        'drawing.temporalVisibility': {'label': 'Skip shapes seen nowhere'},
+        'drawing.temporalVisibilityFrames': {'label': 'Frames a hidden shape is skipped', 'minimum': 2, 'maximum': 16, 'step': 1},
+        'drawing.shapeRecords': {'label': 'Draw shapes from records'},
+        'drawing.drawRuns': {'label': 'Draw neighbouring pooled meshes in one call'},
+        'drawing.materialPool': {'label': 'Pool material blocks'},
+        'drawing.uploadMilliseconds': {'label': 'Upload time per frame', 'minimum': 0.0, 'maximum': 33.0, 'step': 1.0, 'suffix': ' ms'},
+        'drawing.backgroundUploads': {'label': 'Uploads on a thread of their own'},
         'gpuSkinning': {'label': 'Skinning on the GPU'},
         'tessellationLOD': {'label': 'Distance detail'},
         'vsync': {'label': 'Wait for refresh (vsync)'},
@@ -896,13 +611,18 @@ class ContextDefinition( node.Node ):
     #: Fields a settings screen shows under "Rendering", in the order they
     #: should read: the expensive things first, the diagnostics last.
     RENDERING_FIELDS = (
-        'shadows', 'shadowsSoft', 'shadowCascades', 'shadowDistance', 'shadowFarInterval', 'layeredCubeShadows',
-        'shadowSourceReads', 'maximumLights',
-        'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
-        'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
-        'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'depthPrepassCutouts', 'depthPrepassAuto', 'opaqueDepthBlit', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'qualityTarget', 'levelDetail', 'litShadingRate', 'vertexLighting', 'shadowReads', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'sceneProbeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'drawRuns', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
-        'lighting',
+        'shadows', 'shadowsSoft', 'shadowCascades', 'shadowDistance', 'shadowFarInterval', 'shadowing.method',
+        'shadowing.layeredCubes', 'shadowing.sourceReads', 'maximumLights', 'bloom', 'toneMapping', 'exposure', 'colorSpace',
+        'shading', 'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity',
+        'iblStudioFill', 'transmission', 'planarReflections', 'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces',
+        'instancing', 'drawing.depthPrepass', 'drawing.opaqueDepthBlit', 'quality.temporalAA', 'quality.renderScale',
+        'quality.adapt', 'quality.target', 'quality.levelDetail', 'quality.shadingRate', 'drawing.vertexLighting',
+        'shadowing.mapReads', 'quality.textureLodBias', 'occlusion.method', 'occlusion.radius', 'gi.method', 'gi.range',
+        'gi.rays', 'gi.intensity', 'gi.cell', 'gi.far', 'gi.reference', 'reflections.method', 'reflections.maxRoughness',
+        'gi.probeGrid', 'gi.sceneProbeGrid', 'fog.enabled', 'fog.range', 'fog.density', 'fog.haloLights', 'drawing.debugView',
+        'drawing.meshPool', 'drawing.shapeRecords', 'drawing.drawRuns', 'drawing.materialPool', 'drawing.temporalVisibility',
+        'drawing.temporalVisibilityFrames', 'drawing.uploadMilliseconds', 'drawing.backgroundUploads', 'gpuSkinning',
+        'tessellationLOD', 'multisampleSamples', 'vsync', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself
     #: is drawn and how much of the display the window takes, as opposed to what
@@ -944,7 +664,10 @@ class ContextDefinition( node.Node ):
 
     @classmethod
     def fromConfig( cls, cfg: Any, section: str = 'contextdefinition' ) -> 'ContextDefinition':
-        """Generate a ContextDefinition from a ConfigParser instance"""
+        """Generate a ContextDefinition from a ConfigParser instance
+
+        The fields of a rendering group are read from a section of its own, ``[contextdefinition.fog]`` for ``fog``.
+        """
         from vrml import protofunctions
         from OpenGLContext.move.navigationdefinition import navigationFromNames
         instance = cls()
@@ -956,5 +679,13 @@ class ContextDefinition( node.Node ):
                     instance.navigation = navigationFromNames( value )
                     continue
                 setattr( instance, definition.name, value )
+        for group in rendersettings.GROUPS:
+            held = '%s.%s' % ( section, group )
+            if not cfg.has_section( held ):
+                continue
+            settings = getattr( instance, group )
+            for definition in protofunctions.getFields( settings ):
+                if cfg.has_option( held, definition.name ):
+                    setattr( settings, definition.name, cfg.get( held, definition.name ) )
         return instance
 

@@ -103,8 +103,8 @@ PINNED_TARGET = '100'
 LADDERS = ('pinned', 'free')
 #: The settings of the hero town's slice view that the engine reads; a GL context takes the ones it has.
 SLICE = {
-    'OPENGLCONTEXT_VOLUMETRIC_FOG': '1', 'OPENGLCONTEXT_WEATHER': '1', 'OPENGLCONTEXT_BLOOM': '1', 'OPENGLCONTEXT_RAY_OCCLUSION': '1',
-    'OPENGLCONTEXT_TAA': 'taau', 'OPENGLCONTEXT_RENDER_SCALE': '0.5', 'OPENGLCONTEXT_SSR': '1', 'OPENGLCONTEXT_QUALITY_LADDER': '1',
+    'OPENGLCONTEXT_VOLUMETRIC_FOG': '1', 'OPENGLCONTEXT_WEATHER': '1', 'OPENGLCONTEXT_BLOOM': '1', 'OPENGLCONTEXT_AO': 'rays',
+    'OPENGLCONTEXT_TAA': 'taau', 'OPENGLCONTEXT_RENDER_SCALE': '0.5', 'OPENGLCONTEXT_REFLECTIONS': 'screen', 'OPENGLCONTEXT_QUALITY_ADAPT': 'settings',
 }
 #: The names, as patterns, of the hero town's ground and vegetation shapes: the lit draws of a shape whose name matches are not made.
 GROUND = r'^joined:(ground_|headland|crop_|forest_floor|yard_mud|dirt|mud|meadow|hero_flank|grass$)'
@@ -121,17 +121,17 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'no-bloom': {'OPENGLCONTEXT_BLOOM': '0'},
     'no-fog': {'OPENGLCONTEXT_VOLUMETRIC_FOG': '0'},
     'no-weather': {'OPENGLCONTEXT_WEATHER': '0'},
-    'no-ssr': {'OPENGLCONTEXT_SSR': '0'},
+    'no-ssr': {'OPENGLCONTEXT_REFLECTIONS': 'off'},
     'no-taau': {'OPENGLCONTEXT_TAA': 'off', 'OPENGLCONTEXT_RENDER_SCALE': '1'},
     'no-probe-grid': {'OPENGLCONTEXT_PROBE_GRID': '0', 'OPENGLCONTEXT_SCENE_PROBE_GRID': '0'},
     'no-oit': {'OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY': '0'},
     'no-transmission': {'OPENGLCONTEXT_TRANSMISSION': 'off'},
     'no-multisample': {'OPENGLCONTEXT_MULTISAMPLING': '0'},
     'prepass': {'OPENGLCONTEXT_DEPTH_PREPASS': '1'},
-    'prepass-auto': {'OPENGLCONTEXT_DEPTH_PREPASS_AUTO': '1'},
+    'prepass-auto': {'OPENGLCONTEXT_DEPTH_PREPASS': 'auto'},
     'vertex-lit-cutouts': {'OPENGLCONTEXT_VERTEX_LIGHTING': 'cutouts'},
     'vertex-lit-all': {'OPENGLCONTEXT_VERTEX_LIGHTING': 'all'},
-    'prepass-no-cutouts': {'OPENGLCONTEXT_DEPTH_PREPASS': '1', 'OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS': '0'},
+    'prepass-no-cutouts': {'OPENGLCONTEXT_DEPTH_PREPASS': 'opaque'},
     'opaque-depth-copy': {'OPENGLCONTEXT_OPAQUE_DEPTH_BLIT': '0'},
     'lod-bias+2': {'OPENGLCONTEXT_TEXTURE_LOD_BIAS': '2'},
     'white-textures': {'FRAME_BENCH_WHITE_TEXTURES': '1'},
@@ -176,7 +176,7 @@ ABLATIONS: dict[str, dict[str, str]] = {
     'stamps-finish': {'FRAME_BENCH_STAMP_SYNC': 'finish'},
     'rasterizer-discard': {'FRAME_BENCH_RASTERIZER_DISCARD': '1'},
     'bare': {'OPENGLCONTEXT_MAXIMUM_LIGHTS': '1', 'OPENGLCONTEXT_SHADOWS': '0', 'OPENGLCONTEXT_IBL': 'off', 'OPENGLCONTEXT_BLOOM': '0',
-             'OPENGLCONTEXT_VOLUMETRIC_FOG': '0', 'OPENGLCONTEXT_WEATHER': '0', 'OPENGLCONTEXT_SSR': '0', 'OPENGLCONTEXT_TAA': 'off',
+             'OPENGLCONTEXT_VOLUMETRIC_FOG': '0', 'OPENGLCONTEXT_WEATHER': '0', 'OPENGLCONTEXT_REFLECTIONS': 'off', 'OPENGLCONTEXT_TAA': 'off',
              'OPENGLCONTEXT_RENDER_SCALE': '1', 'OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY': '0'},
 }
 #: The methods of the GL pass whose inclusive main-thread time a frame reports.
@@ -1031,7 +1031,7 @@ def worker(spec: Mapping[str, Any]) -> int:
 
 
 def prepass_report(flat: Any) -> dict[str, Any]:
-    """The form of the depth pre-pass ``depthPrepassAuto`` chose and what each form cost it in its last trial, as ``prepass_arm`` and ``prepass_costs``; empty where it chose nothing."""
+    """The form of the depth pre-pass ``drawing.depthPrepass='auto'`` chose and what each form cost it in its last trial, as ``prepass_arm`` and ``prepass_costs``; empty where it chose nothing."""
     choice = getattr(flat, '_prepass_choice', None)
     if choice is None:
         return {}

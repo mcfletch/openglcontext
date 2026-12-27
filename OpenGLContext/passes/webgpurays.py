@@ -56,7 +56,7 @@ TESTED = 4
 #: placed beside a thinned copy of itself (:func:`thinned`), whose copy alone has them.
 THINNED_SEEN = 8
 THINNED_CASTS = 16
-#: The bits of a caster that does not glow, which the shadow rays toward the lights made from glowing shapes (``emissiveLights``) are traced with in place of
+#: The bits of a caster that does not glow, which the shadow rays toward the lights made from glowing shapes (``lights.emissive``) are traced with in place of
 #: :data:`CASTS` and :data:`THINNED_CASTS` (``light_casts`` of ``shaders/slang/_frame.slang``): a glowing shape does not shadow its own light, and every other
 #: caster shadows it however near the light it is.  A caster is given to :meth:`FrameRays.update` as glowing by a fourth item, True.
 DARK_CASTS = 32
@@ -614,7 +614,7 @@ def alpha_layout(first: int, stage: ShaderStages = ShaderStages.FRAGMENT) -> tup
 
 
 #: A caster as :meth:`FrameRays.update` takes it: ``(mesh, world)``, ``(mesh, world, material)`` or ``(mesh, world, material, glows)``, where
-#: ``glows`` says that the shape is made into lights (``emissiveLights``) and leaves :data:`DARK_CASTS` off it.
+#: ``glows`` says that the shape is made into lights (``lights.emissive``) and leaves :data:`DARK_CASTS` off it.
 Caster = tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]] | tuple[Any, np.ndarray, Optional[HitMaterial], bool]
 #: A placement reflections show, ``(mesh, world, material)``.
 Shown = tuple[Any, np.ndarray, Optional[HitMaterial]]

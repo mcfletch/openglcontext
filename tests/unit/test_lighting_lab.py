@@ -24,26 +24,26 @@ def test_the_scene_holds_the_hall_a_polished_floor_and_the_spheres():
 def test_t_steps_through_the_temporal_modes_and_back_to_off():
     definition, lab = ContextDefinition(), LightingLab()
     seen = [lab.press('t', definition) for _ in MODES]
-    assert [definition.temporalAA, seen[-1]] == ['off', 'temporal anti-aliasing: off']
+    assert [definition.quality.temporalAA, seen[-1]] == ['off', 'temporal anti-aliasing: off']
     assert seen[0] == 'temporal anti-aliasing: taa'
 
 
 def test_o_and_r_switch_occlusion_and_reflections():
     definition, lab = ContextDefinition(), LightingLab()
-    assert lab.press('o', definition) == 'ambient occlusion: gtao'
+    assert lab.press('o', definition) == 'ambient occlusion: screen'
     assert lab.press('o', definition) == 'ambient occlusion: off'
     assert lab.press('r', definition) == 'screen-space reflections on'
-    assert definition.screenSpaceReflections is True
+    assert definition.reflections.method == 'screen'
 
 
 def test_the_radius_keys_halve_and_double_within_the_range():
     definition, lab = ContextDefinition(), LightingLab()
     for _ in range(8):
         lab.press('[', definition)
-    assert definition.ambientOcclusionRadius == RADII[0]
+    assert definition.occlusion.radius == RADII[0]
     for _ in range(8):
         lab.press(']', definition)
-    assert definition.ambientOcclusionRadius == RADII[1]
+    assert definition.occlusion.radius == RADII[1]
 
 
 def test_m_steps_through_the_render_scales():
@@ -51,7 +51,7 @@ def test_m_steps_through_the_render_scales():
     seen = []
     for _ in SCALES:
         lab.press('m', definition)
-        seen.append(definition.renderScale)
+        seen.append(definition.quality.renderScale)
     assert seen == [SCALES[1], SCALES[2], SCALES[0]]
 
 
@@ -82,8 +82,7 @@ def test_help_prints_usage_and_opens_no_window(capsys):
 
 def test_the_lab_draws_with_every_option_on():
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(LightingLab().children, size=(160, 90), temporalAA='taa', ambientOcclusion='gtao',
-                       screenSpaceReflections=True) as context:
+    with scene_context(LightingLab().children, size=(160, 90), reflections={'method': 'screen'}, occlusion={'method': 'screen'}, quality={'temporalAA': 'taa'}) as context:
         for _ in range(4):
             image = drawn_image(context)
     assert image.max() > 60

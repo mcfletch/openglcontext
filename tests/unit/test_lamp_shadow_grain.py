@@ -38,7 +38,7 @@ def mirrored_room():
 @pytest.mark.parametrize('api', ['webgpu', 'vulkan'])
 def test_a_lamps_shadow_is_grained_as_desktop_gl_grains_it(api, scene, scene_context):
     def picture(name):
-        with scene_context(scene(), size=SIZE, api=name, emissiveLights=True,
+        with scene_context(scene(), size=SIZE, api=name, lights={'emissive': True},
                            environment={'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_IBL': 'off'}) as context:
             for _ in range(3):
                 drawn = drawn_image(context)

@@ -54,14 +54,14 @@ def picture(**definition):
     return image
 
 
-@pytest.mark.parametrize('definition', [{}, {'rayTracedShadows': True, 'rayTracedOcclusion': True}], ids=['plain', 'traced'])
+@pytest.mark.parametrize('definition', [{}, {'occlusion': {'method': 'rays'}, 'shadowing': {'method': 'rays'}}], ids=['plain', 'traced'])
 def test_the_scene_pictured_here_is_whole_after_its_first_frame(definition):
     with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
         drawn_image(context)
         assert context.shapesPreparing() == 0
 
 
-@pytest.mark.parametrize('definition', [{}, {'shadows': True}, {'rayTracedShadows': True, 'rayTracedOcclusion': True}, {'temporalAA': 'taa'}],
+@pytest.mark.parametrize('definition', [{}, {'shadows': True}, {'occlusion': {'method': 'rays'}, 'shadowing': {'method': 'rays'}}, {'quality': {'temporalAA': 'taa'}}],
                          ids=['plain', 'shadows', 'traced', 'taa'])
 def test_meshes_recorded_together_are_the_picture_of_meshes_recorded_one_at_a_time(monkeypatch, definition):
     together = picture(**definition)
@@ -179,7 +179,7 @@ def moving_scene():
 def moved_picture():
     """The picture of a frame after the sphere moved."""
     mover, children = moving_scene()
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='taa') as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'taa'}) as context:
         for _ in range(3):
             drawn_image(context)
         mover.translation = (0.4, 0.0, 0.0)
@@ -260,7 +260,7 @@ def moving_picture():
     """Figures that walk across the picture while temporal anti-aliasing resolves it: the motion pass draws them each frame."""
     nodes = scene()
     walkers = [node for node in nodes if isinstance(node, basenodes.Transform)][:2]
-    with scene_context(nodes, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='taa') as context:
+    with scene_context(nodes, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'taa'}) as context:
         for _ in range(8):
             for number, node in enumerate(walkers):
                 node.translation = (node.translation[0] + 0.05 * (number + 1), node.translation[1], node.translation[2])

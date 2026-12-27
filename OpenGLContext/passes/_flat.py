@@ -367,11 +367,11 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             found = self._recordSets = RecordSets()
         return found
 
-    #: The lights of the scene's glowing shapes (``emissiveLights``), under a group walked beside the scene; None until the option is on.
+    #: The lights of the scene's glowing shapes (``lights.emissive``), under a group walked beside the scene; None until the option is on.
     _glowLights: Optional[glowlights.GlowLights] = None
 
     def placeGlowLights( self, context: Any ) -> None:
-        """Have the lights of the scene's glowing shapes walked with its own lights, where ``emissiveLights`` is on; once a frame
+        """Have the lights of the scene's glowing shapes walked with its own lights, where ``lights.emissive`` is on; once a frame
 
         The lights are made again where a path was added or removed, or a shape's state or volume was cleared, since the frame
         before; the walk of their own group counts as neither.
@@ -1999,7 +1999,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
 
     def Render( self, context: Any, mode: Any ) -> None:
         """Render the geometry attached to this flat-renderer's scenegraph"""
-        self.uploads.begin_frame(renderoptions.option_number(self, 'uploadMilliseconds'))
+        self.uploads.begin_frame(renderoptions.option_number(self, 'drawing.uploadMilliseconds'))
         # Log render mode once on first frame
         if not self._render_mode_logged:
             self._render_mode_logged = True

@@ -8,7 +8,7 @@
 // 1 for the pipelines of the surfaces the shadow mask was traced for.
 [[vk::constant_id(2)]] const uint SHADOW_MASK = 0u;
 
-// 1 for the pipelines of a view whose pixels are shaded by a selection of the lights that reach them (light_select.slang, which sampleLightsFrom limits).
+// 1 for the pipelines of a view whose pixels are shaded by a selection of the lights that reach them (light_select.slang, which lights.sampleFrom limits).
 [[vk::constant_id(5)]] const uint SELECTION = 0u;
 
 // 1 for the pipelines of a frame with more lights of a ray of their own than its shadow mask holds (MASKED_LIGHTS), whose surfaces trace the

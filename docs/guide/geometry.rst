@@ -328,8 +328,8 @@ How the engine does it
 
 The prepass runs where all four conditions hold:
 
-- the frame traces its shadows (``rayTracedShadows`` on, default off, on a device with ray queries, with ``shadows`` on), or a screen-space
-  option wants the G-buffer and ``depthPrepass`` is on (on for ``api='vulkan'`` unless the definition or ``OPENGLCONTEXT_DEPTH_PREPASS`` says
+- the frame traces its shadows (``shadowing.method='rays'`` on, default off, on a device with ray queries, with ``shadows`` on), or a screen-space
+  option wants the G-buffer and ``drawing.depthPrepass`` is on (on for ``api='vulkan'`` unless the definition or ``OPENGLCONTEXT_DEPTH_PREPASS`` says
   otherwise);
 - the frame has one view that is not a part of a layer stack or a split window;
 - at least one opaque lit mesh is in ``gbuffer_draws``;
@@ -437,10 +437,10 @@ Source, tests, debugging
      - ``tests/unit/test_vulkan_lit_depth.py`` (the lit pass holds the depth read-only), ``tests/unit/test_vulkan_mirror_depth.py`` (the same in mirror views),
        ``tests/unit/test_frame_debug_targets.py`` (the targets and the pass log), ``tests/unit/test_guide_geometry.py`` (the pass order of the example).
    * - Debug
-     - ``OPENGLCONTEXT_DEBUG_TARGETS=1`` with ``temporalAA`` on keeps ``scene-depth``. ``PassLog.attach(device)`` lists the passes: the
+     - ``OPENGLCONTEXT_DEBUG_TARGETS=1`` with ``quality.temporalAA`` on keeps ``scene-depth``. ``PassLog.attach(device)`` lists the passes: the
        prepass is the first pass with a depth attachment and no colour.
    * - Switches
-     - ``rayTracedShadows`` (``OPENGLCONTEXT_RAY_SHADOWS``, off) and ``shadows`` (on).
+     - ``shadowing.method='rays'`` (``OPENGLCONTEXT_SHADOW_METHOD``, off) and ``shadows`` (on).
 
 The depth is a hyperbola in distance
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -568,7 +568,7 @@ The layout
      - RGBA8
      - What the specular lobe multiplies the radiance arriving along the reflection by: the BRDF's split-sum weight.
 
-The attachments are the render size of the frame (the scene target's size, half the output at ``renderScale=0.5``). At 1920 by 1080 the six
+The attachments are the render size of the frame (the scene target's size, half the output at ``quality.renderScale=0.5``). At 1920 by 1080 the six
 attachments take 66 MB a frame (2,073,600 samples of 32 bytes), beside 16.6 MB for the frame's RGBA16F colour. A pixel no opaque lit draw
 owns keeps surface class 0, because the attachments are cleared to zero as the pass begins.
 
@@ -707,8 +707,8 @@ reflected without one.
 The separate G-buffer pass
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-A frame without a prepass has a G-buffer where an option needs one: ``ambientOcclusion``, ``screenSpaceReflections`` or
-``screenSpaceGI``, or a traced version of the three. The colour passes of such a frame cannot write it, because the layer nodes, text, lines
+A frame without a prepass has a G-buffer where an option needs one: ``occlusion.method``, ``reflections.method='screen'`` or
+``gi.method='screen'``, or a traced version of the three. The colour passes of such a frame cannot write it, because the layer nodes, text, lines
 and particles share the colour pass and their pipelines have one colour attachment. ``encode_gbuffer`` draws the opaque lit draws again
 after the colour passes into the attachments alone:
 
@@ -762,7 +762,7 @@ Source, tests, debugging
    * - Debug
      - ``webgpudebug.read(context, 'gbuffer.normal')`` and ``webgpudebug.picture``; the pass log shows the lit pass's six extra colours.
    * - Switches
-     - ``ambientOcclusion``, ``screenSpaceReflections``, ``screenSpaceGI``, ``rayTracedReflections``, ``rayTracedOcclusion``, ``rayTracedGI``.
+     - ``occlusion.method``, ``reflections.method='screen'``, ``gi.method='screen'``, ``reflections.method='rays'``, ``occlusion.method='rays'``, ``gi.method='rays'``.
 
 .. _guide-geometry-motion:
 
@@ -872,7 +872,7 @@ Source, tests, debugging
    * - Debug
      - ``webgpudebug.read(context, 'motion')``; the pass log shows ``webgpupass.encode_motion``, which draws plans of its own and so names no program.
    * - Switches
-     - ``temporalAA`` (``taa`` or ``taau``); the device must render to RGBA16F (``webgpumotion.unsupported_reason``).
+     - ``quality.temporalAA`` (``taa`` or ``taau``); the device must render to RGBA16F (``webgpumotion.unsupported_reason``).
 
 .. _guide-geometry-alternatives:
 
@@ -889,7 +889,7 @@ the view in depth as well, so a tile that holds both a near wall and a far wall 
 
 The engine's lit pass is forward with tile lists: the screen is cut in 32 by 32 pixel tiles (``webgpulights.TILE``), a compute pass
 (``light_bin.slang``) lists the lights that reach each, and the fragment shader walks the list of its tile. A pixel whose tile lists more
-than ``sampleLightsFrom`` (24) lights shades a selection of them. The lists have no depth division. ``plans/VULKAN-GPU-TIME.md`` estimates that binning by the depth range of each tile as well would shorten the
+than ``lights.sampleFrom`` (24) lights shades a selection of them. The lists have no depth division. ``plans/VULKAN-GPU-TIME.md`` estimates that binning by the depth range of each tile as well would shorten the
 lists to about a third, which would help the passes that walk a whole list (the blended surfaces, the water, the rain: 0.5 and 1.0 ms
 in the hero and the bridge). A pixel in the hero view shades the 8 strongest lights that have no ray of their own, 4 chosen among the rest, and the lights with a ray, so the
 cost of the lit pass does not follow the length of a list (``plans/VULKAN-GPU-TIME.md``).
@@ -980,7 +980,7 @@ Try it
    colour pass.
 3. Run it with ``--counts``. One draw for 64 boxes becomes 64 where ``instancing`` is off. Set ``OPENGLCONTEXT_INSTANCE_MIN=100`` and
    rerun: a group smaller than the minimum stays 64 single draws.
-4. In a context of your own, set ``OPENGLCONTEXT_DEBUG_TARGETS=1`` and ``temporalAA='taau'``, draw a few frames, and read
+4. In a context of your own, set ``OPENGLCONTEXT_DEBUG_TARGETS=1`` and ``quality.temporalAA='taau'``, draw a few frames, and read
    ``webgpudebug.read(context, 'scene-depth')``. Apply :math:`d(z)` from ``geometry_depth.distance_of_depth`` to a pixel and compare with where the
    shape stands.
 5. Call ``geometry_gbuffer.draw(step=0.0)``. The box stands still, ``Capture.motion`` is None and the pass log has no ``webgpupass.encode_motion``.

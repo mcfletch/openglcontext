@@ -42,7 +42,7 @@ def test_the_surfaces_a_mirror_views_prepass_drew_are_drawn_over_its_depth_witho
 
     monkeypatch.setattr(FrameList, 'render_pass', render_pass)
     monkeypatch.setattr(DevicePipelines, 'encode', encode)
-    with scene_context([*scenes.a_mirror_on_the_wall(), *stored_triangles()], size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+    with scene_context([*scenes.a_mirror_on_the_wall(), *stored_triangles()], size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}) as context:
         for _ in range(10):
             drawn_image(context)
         if not context.windowsystem.device.ray_queries:

@@ -39,7 +39,7 @@ TILED_FROM = 8
 #: The radiance, in the light's own units, below which a light is taken to reach nothing: under half a level of an 8-bit
 #: channel after the surface's colour and the 1/pi of Lambert's law.
 CUTOFF = 1.0 / 512.0
-#: A pixel whose tile lists more lights than this is shaded by a selection of them (``shaders/slang/_light_select.slang``); the definition's ``sampleLightsFrom``.
+#: A pixel whose tile lists more lights than this is shaded by a selection of them (``shaders/slang/_light_select.slang``); the definition's ``lights.sampleFrom``.
 SELECT_FROM = 24
 
 #: The lights a draw's light scope (X3D's ``global`` field) can leave off it: a bit each of the draw's scope word, below the texture projectors'.

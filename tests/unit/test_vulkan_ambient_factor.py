@@ -36,7 +36,7 @@ def attachments(**material):
                 Shape(geometry=Sphere(radius=1.0), appearance=Appearance(material=PhysicalMaterial(
                     baseColor=ALBEDO, metallic=0.0, roughness=0.5, **material)))]
     with scene_context(children, size=(64, 64), api='vulkan', software=True, toneMapping='none', ibl='analytic',
-                       rayTracedGI=True, rayTracedShadows=True) as context:
+                       gi={'method': 'rays'}, shadowing={'method': 'rays'}) as context:
         for _ in range(4):
             drawn_image(context)
         gbuffer = webgpu_pass(context)._gbuffer    # noqa: SLF001 the pass's own G-buffer

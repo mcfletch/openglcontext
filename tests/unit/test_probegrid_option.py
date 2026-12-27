@@ -11,7 +11,7 @@ def definition():
 
 
 def test_the_grid_is_on_by_default(definition):
-    assert definition.probeGrid is True
+    assert definition.gi.probeGrid is True
 
 
 def test_the_variable_is_in_the_environment_a_clean_capture_drops():
@@ -21,9 +21,9 @@ def test_the_variable_is_in_the_environment_a_clean_capture_drops():
 def test_the_environment_turns_it_off(monkeypatch):
     monkeypatch.setenv('OPENGLCONTEXT_PROBE_GRID', 'no')
     renderoptions.reset_env_cache()
-    assert contextdefinition.ContextDefinition().probeGrid is False
+    assert contextdefinition.ContextDefinition().gi.probeGrid is False
 
 
 def test_a_settings_screen_offers_it():
-    assert 'probeGrid' in contextdefinition.ContextDefinition.RENDERING_FIELDS
-    assert 'probeGrid' in contextdefinition.ContextDefinition.UI_HINTS
+    assert 'gi.probeGrid' in contextdefinition.ContextDefinition.RENDERING_FIELDS
+    assert 'gi.probeGrid' in contextdefinition.ContextDefinition.UI_HINTS

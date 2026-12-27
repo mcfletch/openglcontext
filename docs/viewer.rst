@@ -342,15 +342,15 @@ desktop OpenGL, OpenGL ES 3, WebGPU or Vulkan. Without it the API is
 ``--rays`` draws with traced shadows, traced reflections, traced bounce light
 (global illumination) and the lights of glowing surfaces, on Vulkan unless
 ``--api`` names another API. It needs a device with ray queries. An
-environment variable the shell already sets (``OPENGLCONTEXT_RAY_SHADOWS``,
-``OPENGLCONTEXT_RAY_REFLECTIONS``, ``OPENGLCONTEXT_RAY_GI``,
+environment variable the shell already sets (``OPENGLCONTEXT_SHADOW_METHOD``,
+``OPENGLCONTEXT_REFLECTIONS``, ``OPENGLCONTEXT_GI``,
 ``OPENGLCONTEXT_EMISSIVE_LIGHTS``) keeps its value, so one of them can be
 turned off for a run:
 
 .. code-block:: bash
 
    oglc-view scene.glb --rays
-   OPENGLCONTEXT_RAY_GI=0 oglc-view scene.glb --rays
+   OPENGLCONTEXT_GI=0 oglc-view scene.glb --rays
 
 ``--screen-reflections`` turns on screen-space reflections and
 ``--ambient-occlusion gtao`` shades where surfaces meet (:doc:`Temporal

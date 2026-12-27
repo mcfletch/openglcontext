@@ -19,9 +19,9 @@ Temporal anti-aliasing
    from OpenGLContext.contextdefinition import ContextDefinition
 
    class Game(Context):
-       contextDefinition = ContextDefinition(temporalAA='taa')
+       contextDefinition = ContextDefinition(quality={'temporalAA': 'taa'})
 
-``temporalAA`` (environment ``OPENGLCONTEXT_TAA``) is ``off``, ``taa`` or ``taau``. ``taa`` draws
+``quality.temporalAA`` (environment ``OPENGLCONTEXT_TAA``) is ``off``, ``taa`` or ``taau``. ``taa`` draws
 each frame at the window's size with a jitter that cycles through 8 offsets, and the resolve blends
 the frame into the history. ``taau`` draws at a smaller size (:ref:`below <temporal-upscaling>`) and
 resolves with the same history rules:
@@ -62,10 +62,10 @@ Temporal upscaling
 
 .. code-block:: python
 
-   ContextDefinition(temporalAA='taau', renderScale=0.667)
+   ContextDefinition(quality={'temporalAA': 'taau', 'renderScale': 0.667})
 
-``taau`` draws the scene at ``renderScale`` of the window's width and height, rounded to whole pixels
-and never less than one, and the resolve brings the picture to the window's size. ``renderScale`` runs
+``taau`` draws the scene at ``quality.renderScale`` of the window's width and height, rounded to whole pixels
+and never less than one, and the resolve brings the picture to the window's size. ``quality.renderScale`` runs
 from 0.25 to 1.0. 0.667, 0.588 and 0.5 are the quality, balanced and performance presets, which draw
 44, 35 and 25 per cent of the window's pixels. The jitter cycle grows with the square of the ratio, from 8 offsets
 at 1.0 to 32 at 0.5 and below, and each offset is in pixels of the scene.
@@ -85,8 +85,8 @@ The vegetation's dithered fades (a clump fading with distance, a tree's near mes
 move their pattern by the golden ratio each jittered frame, so the resolve integrates the fade into a smooth one.
 
 Material textures are sampled with a level-of-detail bias of ``log2(renderScale)`` plus
-``textureLodBias``: -1 at 0.5, so a texture reads as sharp as it would in a frame the size of the
-window. A negative ``textureLodBias`` sharpens further. The bias is each mipmapped texture's own
+``quality.textureLodBias``: -1 at 0.5, so a texture reads as sharp as it would in a frame the size of the
+window. A negative ``quality.textureLodBias`` sharpens further. The bias is each mipmapped texture's own
 ``GL_TEXTURE_LOD_BIAS``, written when the scale changes and to a texture when it is made, so the lit
 program, the terrain's splat materials and the vegetation's textures take it with no cost in the frame.
 Textures sampled at a level the shader names, the environment probe and the mirror atlas among
@@ -94,7 +94,7 @@ them, are not changed. The bias is set for a window that is resolved; a window o
 size, with none. OpenGL ES has no texture bias and keeps the textures as they are.
 
 Measured against the scene drawn at twice the window's size and averaged over each 2 by 2 block, after 32
-frames at ``renderScale`` 0.5 with a camera that has stopped: a slanted edge has a mean error of 0.85 levels of 255,
+frames at ``quality.renderScale`` 0.5 with a camera that has stopped: a slanted edge has a mean error of 0.85 levels of 255,
 against 1.93 for one sample a pixel at the window's size and 4.42 for a bilinear upscale of one half-size frame
 (32.5 dB against 24.3 dB); a black and white texture of two-texel squares at a slant has 7.2, against 7.9 and 21.5,
 and 15.2 when the bias is cancelled. The tests are in ``tests/unit/test_taau_quality.py``.
@@ -158,17 +158,17 @@ An object-id buffer written by the lit pass would be drawn with the jitter, and 
 would name the neighbouring object. While a frame is resolved over time, a pick uses the selection render
 (``pickAsync`` and ``use_mrt_selection`` have no effect then): the scene pass is set down, the views are
 drawn through the camera's own projection into the window at its size, the pixel under the pointer is read
-and the scene pass begins again. The pointer's coordinates are the window's at any ``renderScale``.
+and the scene pass begins again. The pointer's coordinates are the window's at any ``quality.renderScale``.
 
 Dynamic resolution
 ~~~~~~~~~~~~~~~~~~
 
 .. code-block:: python
 
-   ContextDefinition(temporalAA='taau', renderScale=1.0, dynamicResolution=True)
+   ContextDefinition(quality={'temporalAA': 'taau', 'renderScale': 1.0, 'adapt': 'resolution'})
 
-``dynamicResolution`` (environment ``OPENGLCONTEXT_DYNAMIC_RESOLUTION``) moves the scale among 0.25, 0.35, 0.5, 0.588,
-0.667, 0.8 and 1.0 by the GPU's frame time, and ``renderScale`` is the largest it uses. The two steps
+``quality.adapt='resolution'`` (environment ``OPENGLCONTEXT_QUALITY_ADAPT``) moves the scale among 0.25, 0.35, 0.5, 0.588,
+0.667, 0.8 and 1.0 by the GPU's frame time, and ``quality.renderScale`` is the largest it uses. The two steps
 below 0.5 are for a GPU that cannot hold the target at half size; a frame at 0.25 is drawn on a sixteenth of the window's pixels. It acts on ``taau``
 frames. The pass times the world's draw and the resolve with a ``GpuTimer``, which reads each answer a frame or
 two late, and gives the controller (``OpenGLContext.passes.dynamicresolution.DynamicResolution``) the milliseconds
@@ -185,14 +185,14 @@ with the scale they were drawn at:
 
 The target is 15 milliseconds, ``driver.target_milliseconds`` on ``pass.temporalDriver()``. The
 milliseconds are the world's draw and the resolve, which leaves out the shadow maps, the mirror views and the overlay.
-A driver or context with no timer queries reads nothing, and the scale stays at ``renderScale``.
+A driver or context with no timer queries reads nothing, and the scale stays at ``quality.renderScale``.
 
-On an ``api='vulkan'`` context with ``qualityLadder`` on, the ladder's controller moves the scale from the whole frame's GPU time, and
-lowers other settings before the scale (:ref:`vulkan-quality-ladder`). The scale follows the frame time there without
-``dynamicResolution`` being on, unless it is assigned or named in the environment.
+On an ``api='vulkan'`` context with ``quality.adapt='ladder'``, the ladder's controller moves the scale from the whole frame's GPU time,
+and lowers other settings before the scale (:ref:`vulkan-quality-ladder`). ``settings`` lowers the settings and holds the scale.
 
-An OpenGL context with ``qualityLadder`` on moves the scale the same way, from the world's GPU time, aimed at ``qualityTarget`` where
-that is set and at 15 milliseconds otherwise. A frame read back for a capture or a recording is drawn at ``renderScale``.
+An OpenGL context with ``quality.adapt='ladder'`` moves the scale the same way, from the world's GPU time, aimed at ``quality.target``
+where that is set and at 15 milliseconds otherwise. Under ``ladder``, a frame read back for a capture or a recording is drawn at
+``quality.renderScale``.
 
 Drawing on demand
 ~~~~~~~~~~~~~~~~~
@@ -201,7 +201,7 @@ A window that draws only when something changes still has to draw the frames a h
 When a resolved frame ends, the pass tells the context how many more frames a still camera wants
 (``context.framesToConverge()``) and requests the next one, so a camera that stops is drawn that many more
 times and then no more. The count starts again at a frame whose camera matrices differ from the frame before, and at
-any reset of the history; a context with ``rayTracedGI`` also wants the 400 frames its bounce light takes to gather
+any reset of the history; a context with ``gi.method='rays'`` also wants the 400 frames its bounce light takes to gather
 after the ray scene last changed (:ref:`vulkan-ray-gi`). ``context.wantsMoreFrames()`` answers True while any are wanted, which keeps an offscreen loop
 drawing, and a :ref:`settled capture <capture-your-own>` waits for 0. A
 window that records video draws a frame every tick and needs nothing added.
@@ -210,7 +210,7 @@ Limits
 ~~~~~~
 
 - A window of one view is resolved. A window of several views or of layers is drawn without the
-  option and without ``renderScale``, and the log says so once. See :doc:`multiview`.
+  option and without ``quality.renderScale``, and the log says so once. See :doc:`multiview`.
 - A resolved frame writes the G-buffer's motion while a shape has moved on its own (apart from the camera) in the frame
   before, and not while the world stands still: the attachments stay cleared, which the resolve reads as the camera's
   motion alone. A shape that starts to move leaves a trail for the two frames it takes to be seen moving. The motion needs
@@ -241,14 +241,14 @@ Limits
   them. A pane crossing a textured wall leaves a red excess of 0.01 levels over the unresolved frame one frame
   after it has left (``tests/unit/test_taa_blended.py``); a pane's own edges are anti-aliased by the resolve.
 - A frame that is drawn at a smaller size and fails to resolve is shown stretched from the scene's size.
-- Where the driver has no timer queries, ``dynamicResolution`` leaves the scale at ``renderScale``.
+- Where the driver has no timer queries, ``quality.adapt='resolution'`` leaves the scale at ``quality.renderScale``.
 
 .. _ambient-occlusion:
 
 Ambient occlusion
 -----------------
 
-``ambientOcclusion='gtao'`` (environment ``OPENGLCONTEXT_AO``) darkens the image-based light in creases,
+``occlusion.method='screen'`` (environment ``OPENGLCONTEXT_AO``) darkens the image-based light in creases,
 under overhangs and at the foot of walls, where the sky and the environment cannot reach. It works from
 the frame's depth and from a G-buffer the lit pass writes beside the colour (normal, roughness,
 metallic, surface class, and the image-based diffuse and specular light each surface reflects before
@@ -267,9 +267,9 @@ surface takes from behind, wherever the environment lights its front.
 - Diffuse light is scaled by the visibility, brightened for light surfaces by the multi-bounce
   approximation. Specular light is scaled by how much of the specular lobe the bent normal's visibility cone
   covers, so a metal surface in a fold stops reflecting the open sky.
-- ``ambientOcclusionRadius`` (``OPENGLCONTEXT_AO_RADIUS``, metres, default 0.6) is how far an occluder
+- ``occlusion.radius`` (``OPENGLCONTEXT_AO_RADIUS``, metres, default 0.6) is how far an occluder
   reaches. Occlusion fades out over the outer 60 per cent of the radius.
-- The slices turn from frame to frame, so a still camera under ``temporalAA`` converges on the full
+- The slices turn from frame to frame, so a still camera under ``quality.temporalAA`` converges on the full
   integral.
 
 Limits:
@@ -292,7 +292,7 @@ Limits:
 Screen-space reflections
 ------------------------
 
-``screenSpaceReflections`` (environment ``OPENGLCONTEXT_SSR``) gives glossy surfaces reflections of what is
+``reflections.method='screen'`` (environment ``OPENGLCONTEXT_REFLECTIONS``) gives glossy surfaces reflections of what is
 on the screen, in place of the blurred environment probe where a ray finds something. It reads the same
 G-buffer as ambient occlusion, and the colour of the frame before.
 
@@ -320,7 +320,7 @@ G-buffer as ambient occlusion, and the colour of the frame before.
   reflects, so a smooth coat over a rough base reflects as the coat does.
 - Glass and blended surfaces are drawn over the corrected picture: glass refracts the reflections of what is behind it, and has
   the environment's reflection itself. A frame that draws neither is corrected at its end, which saves a copy of the picture.
-- ``ssrMaxRoughness`` (``OPENGLCONTEXT_SSR_MAX_ROUGHNESS``, default 0.6): surfaces rougher than this take no
+- ``reflections.maxRoughness`` (``OPENGLCONTEXT_SSR_MAX_ROUGHNESS``, default 0.6): surfaces rougher than this take no
   reflection, fading out over the last fifth. A planar reflector keeps its mirror.
 
 Limits:
@@ -349,38 +349,38 @@ log says once that the option is off and why.
      - ``gl``
      - ``gles``
      - ``webgpu``
-   * - ``temporalAA`` ``taa``
+   * - ``quality.temporalAA`` ``taa``
      - yes
      - yes where the context renders to RGBA16F: ES 3.2, or ES 3.0 and 3.1 with ``GL_EXT_color_buffer_float``
      - yes where the device reads a depth texture texel by texel; wgpu's OpenGL backend cannot
-   * - ``temporalAA`` ``taau``, ``renderScale``
+   * - ``quality.temporalAA`` ``taau``, ``quality.renderScale``
      - yes
      - as ``taa``
      - as ``taa``
-   * - Texture mip bias (``log2(renderScale)``, ``textureLodBias``)
+   * - Texture mip bias (``log2(renderScale)``, ``quality.textureLodBias``)
      - every mipmapped texture
      - none: ES has no texture LOD bias, so the textures keep their levels
      - the material maps of the lit surface (base colour, metallic-roughness, normal, occlusion, emissive, light and the
        extension maps), by ``textureSampleBias``; texture layers and the environment probe keep their levels
-   * - ``dynamicResolution``
+   * - ``quality.adapt='resolution'``
      - yes where the driver has timer queries
      - yes where the driver has timer queries
      - yes where the adapter has timestamp queries: the frame's colour passes, the screen-space passes and the resolve are stamped (:ref:`webgpu-temporal`)
-   * - ``ambientOcclusion``
+   * - ``occlusion.method``
      - yes
      - yes where the context has 8 draw buffers and 8 colour attachments; ES guarantees 4
      - yes where the device reads a depth texture texel by texel and renders to RG16F, RGBA8 and RGBA16F; the opaque lit
        surfaces are drawn again into a G-buffer of 32 bytes a sample (:ref:`webgpu-screen-space`)
-   * - ``screenSpaceReflections``
+   * - ``reflections.method='screen'``
      - yes
-     - as ``ambientOcclusion``
-     - as ``ambientOcclusion``, and where the device renders to R32F
-   * - ``screenSpaceGI``
+     - as ``occlusion.method``
+     - as ``occlusion.method``, and where the device renders to R32F
+   * - ``gi.method='screen'``
      - yes
-     - as ``ambientOcclusion``
-     - as ``ambientOcclusion``
+     - as ``occlusion.method``
+     - as ``occlusion.method``
    * - Own motion of shapes
-     - yes, in the G-buffer, so with ``ambientOcclusion`` or ``screenSpaceReflections`` on
+     - yes, in the G-buffer, so with ``occlusion.method`` or ``reflections.method='screen'`` on
      - as ``gl``
      - yes, in a pass of the shapes that moved (:ref:`webgpu-motion`), in every resolved frame; skinned figures, instanced groups, crowds, and lines and points included
 
@@ -390,7 +390,7 @@ particles, splats, volumes, other layer nodes, glass and blended draws write non
 
 On WebGPU a frame is resolved where the window is one view, no pointer event is waiting for a pick and the frame is the
 window's own frame (a capture's drawing is not). Layer nodes (terrain, vegetation, particles, splats, volumes) are drawn
-into the same target; their measures in pixels are in scene pixels at ``renderScale`` below 1. See
+into the same target; their measures in pixels are in scene pixels at ``quality.renderScale`` below 1. See
 :ref:`webgpu-temporal` for the pass.
 
 .. _screen-space-gi:
@@ -398,7 +398,7 @@ into the same target; their measures in pixels are in scene pixels at ``renderSc
 Screen-space bounce light
 -------------------------
 
-``screenSpaceGI`` (environment ``OPENGLCONTEXT_SSGI``) lets a surface take diffuse light from the coloured surfaces it
+``gi.method='screen'`` (environment ``OPENGLCONTEXT_GI``) lets a surface take diffuse light from the coloured surfaces it
 sees on the screen: a pale floor beside a red wall picks up red. It reads the G-buffer and the colour of the frame
 before, as the reflections do.
 
@@ -427,7 +427,7 @@ moves lends its colour from where it was a frame ago; and the same limits on wha
 ambient occlusion. While the G-buffer is written, its attachment 1 holds the diffuse colour in place of object ids.
 
 Light that comes from off the screen, from a surface that glows or from the far side of a room, is the scene
-probe grid's, on all four APIs (``sceneProbeGrid``, :ref:`probegrid-scene`): a grid over the scene's box captured a few probes a frame,
+probe grid's, on all four APIs (``gi.sceneProbeGrid``, :ref:`probegrid-scene`): a grid over the scene's box captured a few probes a frame,
 which lights the diffuse term where it covers a surface. The screen-space bounce light adds the detail of what is on
 screen to it.
 
@@ -436,21 +436,21 @@ screen to it.
 Traced bounce light
 -------------------
 
-On ``api='vulkan'`` with ray queries, ``rayTracedGI`` (environment ``OPENGLCONTEXT_RAY_GI``) takes the place of
-``screenSpaceGI``: rays from each surface gather the diffuse light of what is on screen and of what is out of view, so an
+On ``api='vulkan'`` with ray queries, ``gi.method='rays'`` (environment ``OPENGLCONTEXT_GI``) takes the place of
+``gi.method='screen'``: rays from each surface gather the diffuse light of what is on screen and of what is out of view, so an
 interior is lit by the light that reaches it and not by an even ambient term. It reads the G-buffer and the colour of the frame
 before, as the screen-space bounce light does, and the frame's ray scene as traced reflections do.
 
 - Rays are traced against the ray scene from half the pixels of a half-size target each frame. A hit the screen showed a frame ago takes the colour it had; any other hit is lit where it is met, and
   the light it receives from the surfaces about it is read from an irradiance cache of probes about the camera. The rays are
   filtered and accumulated over frames.
-- A ray that reaches nothing within ``rayTracedGIRange`` (metres, default 30) brings the environment. A surface that nothing
+- A ray that reaches nothing within ``gi.range`` (metres, default 30) brings the environment. A surface that nothing
   covers is lit exactly as the lit colour's environment term lights it without the option, so that the exposure of what is open to
   the sky does not change; a surface that something covers has less of the environment and more of what stands around it.
 - It replaces the image-based diffuse light of the lit colour. The diffuse light left for ambient occlusion to scale is none
   where a ray was traced, so the occlusion of the diffuse light is part of the bounce light and is not applied twice.
-- ``rayTracedGIIntensity`` multiplies the light gathered (default 1).
-- A scene lit by glowing surfaces wants ``emissiveLights`` on: a small bright emitter is met by few rays, and the surfaces about it
+- ``gi.intensity`` multiplies the light gathered (default 1).
+- A scene lit by glowing surfaces wants ``lights.emissive`` on: a small bright emitter is met by few rays, and the surfaces about it
   show that as grain unless it is a lamp.
 
 Its fields, what it costs and what it leaves out are in :ref:`vulkan-ray-gi`.
@@ -460,7 +460,7 @@ Its fields, what it costs and what it leaves out are in :ref:`vulkan-ray-gi`.
 Debug views
 -----------
 
-``debugView`` (environment ``OPENGLCONTEXT_DEBUG_VIEW``) draws one input or term of the PBR lighting in place of the
+``drawing.debugView`` (environment ``OPENGLCONTEXT_DEBUG_VIEW``) draws one input or term of the PBR lighting in place of the
 lit colour, so the contribution that makes a pixel what it is can be read off the screen. ``off`` draws the scene;
 the others are the names in ``renderoptions.DEBUG_VIEWS``:
 
@@ -520,37 +520,37 @@ The environment variables and their defaults are in :doc:`environment`.
    * - Field
      - Default
      - Meaning
-   * - ``temporalAA``
+   * - ``quality.temporalAA``
      - ``off``
      - ``off``, ``taa`` or ``taau``.
-   * - ``renderScale``
+   * - ``quality.renderScale``
      - 1.0
      - The fraction of the window's width and height a ``taau`` scene is drawn at, 0.25 to 1.0; the largest
-       scale ``dynamicResolution`` uses.
-   * - ``dynamicResolution``
+       scale ``quality.adapt='resolution'`` uses.
+   * - ``quality.adapt='resolution'``
      - off
      - Move the scale among 0.25, 0.35, 0.5, 0.588, 0.667, 0.8 and 1.0 by the GPU's frame time.
-   * - ``textureLodBias``
+   * - ``quality.textureLodBias``
      - 0
      - Added to ``log2(renderScale)``, the bias material textures are sampled with; in ``taa`` it is the
        whole bias.
-   * - ``ambientOcclusion``
+   * - ``occlusion.method``
      - ``off``
      - ``off`` or ``gtao``.
-   * - ``ambientOcclusionRadius``
+   * - ``occlusion.radius``
      - 0.6
      - How far an occluder reaches, in metres.
-   * - ``screenSpaceGI``
+   * - ``gi.method='screen'``
      - off
      - Diffuse bounce light gathered from what is on screen.
-   * - ``rayTracedGI``
+   * - ``gi.method='rays'``
      - off
-     - Diffuse bounce light traced by ray query (``api='vulkan'``), with ``rayTracedGIRange`` (30 m),
-       ``rayTracedGIRays`` (1 to 16 a traced pixel), ``rayTracedGIIntensity`` (1) and ``rayTracedGIReference`` (0). See :ref:`vulkan-ray-gi`.
-   * - ``screenSpaceReflections``
+     - Diffuse bounce light traced by ray query (``api='vulkan'``), with ``gi.range`` (30 m),
+       ``gi.rays`` (1 to 16 a traced pixel), ``gi.intensity`` (1) and ``gi.reference`` (0). See :ref:`vulkan-ray-gi`.
+   * - ``reflections.method='screen'``
      - off
      - Reflections traced in the depth buffer.
-   * - ``ssrMaxRoughness``
+   * - ``reflections.maxRoughness``
      - 0.6
      - Surfaces rougher than this take no screen-space reflection.
 

@@ -272,7 +272,7 @@ def _field(count, text=0, columns=10, step=1.1):
 
 
 def _pooled(context, pooled):
-    context.contextDefinition.materialPool = pooled
+    context.contextDefinition.drawing.materialPool = pooled
     for _ in range(2):
         context.OnDraw(force=1)
     return drawn_image(context)
@@ -332,9 +332,9 @@ def _binds(context, count_of=('glBindBufferBase', 'glUniform1i')):
 def test_shapes_with_materials_of_their_own_bind_a_page_each_not_a_block_each():
     count = 90
     with scene_context(_field(count), size=(96, 96), instancing=False) as context:
-        context.contextDefinition.materialPool = False
+        context.contextDefinition.drawing.materialPool = False
         unpooled = _binds(context)
-        context.contextDefinition.materialPool = True
+        context.contextDefinition.drawing.materialPool = True
         pooled = _binds(context)
     assert unpooled['glBindBufferBase'] - pooled['glBindBufferBase'] >= count - 4
 
@@ -342,9 +342,9 @@ def test_shapes_with_materials_of_their_own_bind_a_page_each_not_a_block_each():
 def test_500_materials_of_their_own_bind_a_page_for_each_73():
     count = 500
     with scene_context(_field(count, columns=25, step=0.4), size=(96, 96), instancing=False) as context:
-        context.contextDefinition.materialPool = False
+        context.contextDefinition.drawing.materialPool = False
         unpooled = _binds(context)
-        context.contextDefinition.materialPool = True
+        context.contextDefinition.drawing.materialPool = True
         pooled = _binds(context)
         pages = len(materialpool.pool_for_context().pages)
     assert pages == 7
@@ -353,7 +353,7 @@ def test_500_materials_of_their_own_bind_a_page_for_each_73():
 
 def test_a_still_frame_of_pooled_materials_uploads_nothing():
     with scene_context(_field(60, 4), size=(96, 96), instancing=False) as context:
-        context.contextDefinition.materialPool = True
+        context.contextDefinition.drawing.materialPool = True
         check_still_frame(lambda: context.OnDraw(force=1), uploads=0, allocations=0, compiles=0)
 
 
@@ -362,7 +362,7 @@ def test_binds_do_not_grow_with_the_shapes_beyond_the_pages():
         manager = scene_context(_field(n, columns=20, step=0.5), size=(96, 96), instancing=False)
         context = manager.__enter__()
         prepare.managers.append(manager)
-        context.contextDefinition.materialPool = True
+        context.contextDefinition.drawing.materialPool = True
         for _ in range(3):
             context.OnDraw(force=1)
 

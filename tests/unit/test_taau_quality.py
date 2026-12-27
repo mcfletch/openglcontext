@@ -15,9 +15,10 @@ from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.rendersettings import merged
 
 SIZE = 96
-SCALED = {'temporalAA': 'taau', 'renderScale': 0.5}
+SCALED = {'quality': {'temporalAA': 'taau', 'renderScale': 0.5}}
 #: Frames of a half-size resolve: its jitter cycle is 32 long.
 CONVERGED = 32
 
@@ -122,7 +123,7 @@ def texture_figures():
         pytest.skip('OpenGL ES has no texture LOD bias, which the resolve of a texture from half the size needs')
     truth = reference(checkered_floor())
     sharpened = drawn(checkered_floor(), SIZE, CONVERGED, **SCALED)
-    unsharpened = drawn(checkered_floor(), SIZE, CONVERGED, textureLodBias=1.0, **SCALED)
+    unsharpened = drawn(checkered_floor(), SIZE, CONVERGED, **merged({'quality': {'textureLodBias': 1.0}}, SCALED))
     native = drawn(checkered_floor(), SIZE, 2)
     small = drawn(checkered_floor(), SIZE // 2, 2)
     return {'resolved': error(sharpened, truth), 'unbiased': error(unsharpened, truth),
@@ -180,7 +181,7 @@ def test_a_still_edge_at_the_quality_preset_is_within_30_db_of_a_4_by_4_referenc
     """The phase 4 exit: against the scene drawn four times over and averaged over 4 x 4 blocks (32.6 dB measured)."""
     big = drawn(slanted_edge(), SIZE * 4, 2)
     truth = to_display(to_linear(big).reshape(SIZE, 4, SIZE, 4).mean(axis=(1, 3)))
-    resolved = drawn(slanted_edge(), SIZE, CONVERGED, temporalAA='taau', renderScale=0.667)
+    resolved = drawn(slanted_edge(), SIZE, CONVERGED, quality={'temporalAA': 'taau', 'renderScale': 0.667})
     native = drawn(slanted_edge(), SIZE, 2)
     assert psnr(resolved, truth) > 30.0
     assert psnr(resolved, truth) > psnr(native, truth) + 6.0

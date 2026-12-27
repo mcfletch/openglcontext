@@ -468,7 +468,7 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
     float3 sampled_specular = float3(0.0);
 #endif
 #if RAY_SHADOWS
-    // A pixel that more lights reach than the frame's limit (`sampleLightsFrom`) is shaded by the lights that have a ray of their own and the
+    // A pixel that more lights reach than the frame's limit (`lights.sampleFrom`) is shaded by the lights that have a ray of their own and the
     // lights its 2 x 2 block's record names (light_select.slang): the strongest of the others and a few chosen among the rest, each of
     // those standing for its share.  The diffuse light of the rest is the sum of their irradiance times the diffuse colour, with the
     // shadow of the sampled ones taken away as it is for the others; the chosen lights give the rest's specular light alone.

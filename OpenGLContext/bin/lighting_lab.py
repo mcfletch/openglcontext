@@ -4,15 +4,15 @@ The hall of :mod:`OpenGLContext.bin.mirrorhall` with its marble floor polished a
 on it. Walk with the arrow keys and switch the options (docs/lighting-pipeline.rst):
 
 ``t``
-    Temporal anti-aliasing: off, ``taa``, ``taau`` (``temporalAA``).
+    Temporal anti-aliasing: off, ``taa``, ``taau`` (``quality.temporalAA``).
 ``o``
-    Ambient occlusion on and off (``ambientOcclusion``): the foot of the walls, the plinths and the spheres.
+    Ambient occlusion on and off (``occlusion.method``): the foot of the walls, the plinths and the spheres.
 ``r``
-    Screen-space reflections on and off (``screenSpaceReflections``): the walls and columns in the floor.
+    Screen-space reflections on and off (``reflections.method``): the walls and columns in the floor.
 ``[`` and ``]``
-    The occlusion radius halved and doubled, from 0.15 m to 2.4 m (``ambientOcclusionRadius``).
+    The occlusion radius halved and doubled, from 0.15 m to 2.4 m (``occlusion.radius``).
 ``m``
-    The render scale a ``taau`` frame is drawn at: 1.0, 0.667, 0.5 (``renderScale``).
+    The render scale a ``taau`` frame is drawn at: 1.0, 0.667, 0.5 (``quality.renderScale``).
 
 The command line sets the starting options.
 """
@@ -28,10 +28,10 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 
 __all__ = ['LightingLab', 'MODES', 'SCALES', 'arguments', 'main']
 
-#: The ``temporalAA`` the ``t`` key steps through.
+#: The ``quality.temporalAA`` the ``t`` key steps through.
 MODES: tuple[str, ...] = ('off', 'taa', 'taau')
 
-#: The ``renderScale`` the ``m`` key steps through.
+#: The ``quality.renderScale`` the ``m`` key steps through.
 SCALES: tuple[float, ...] = (1.0, 0.667, 0.5)
 
 #: The occlusion radius the ``[`` and ``]`` keys move between, in metres.
@@ -77,24 +77,24 @@ class LightingLab(demoshell.Demo):
     def press(self, key: str, definition: Any) -> str:
         """Apply ``key`` to ``definition``; what it now is, or an empty answer for a key the lab does not use."""
         if key == 't':
-            now = str(definition.temporalAA)
-            definition.temporalAA = MODES[(MODES.index(now) + 1) % len(MODES)] if now in MODES else MODES[1]
-            return 'temporal anti-aliasing: %s' % definition.temporalAA
+            now = str(definition.quality.temporalAA)
+            definition.quality.temporalAA = MODES[(MODES.index(now) + 1) % len(MODES)] if now in MODES else MODES[1]
+            return 'temporal anti-aliasing: %s' % definition.quality.temporalAA
         if key == 'o':
-            definition.ambientOcclusion = 'off' if definition.ambientOcclusion != 'off' else 'gtao'
-            return 'ambient occlusion: %s' % definition.ambientOcclusion
+            definition.occlusion.method = 'screen' if definition.occlusion.method == 'off' else 'off'
+            return 'ambient occlusion: %s' % definition.occlusion.method
         if key == 'r':
-            definition.screenSpaceReflections = not bool(definition.screenSpaceReflections)
-            return 'screen-space reflections %s' % ('on' if definition.screenSpaceReflections else 'off')
+            definition.reflections.method = 'screen' if definition.reflections.method == 'off' else 'off'
+            return 'screen-space reflections %s' % ('on' if definition.reflections.method == 'screen' else 'off')
         if key in '[]':
-            radius = float(definition.ambientOcclusionRadius) * (0.5 if key == '[' else 2.0)
-            definition.ambientOcclusionRadius = min(RADII[1], max(RADII[0], radius))
-            return 'occlusion radius %.2f m' % definition.ambientOcclusionRadius
+            radius = float(definition.occlusion.radius) * (0.5 if key == '[' else 2.0)
+            definition.occlusion.radius = min(RADII[1], max(RADII[0], radius))
+            return 'occlusion radius %.2f m' % definition.occlusion.radius
         if key == 'm':
-            scale = float(definition.renderScale)
+            scale = float(definition.quality.renderScale)
             nearest = min(range(len(SCALES)), key=lambda at: abs(SCALES[at] - scale))
-            definition.renderScale = SCALES[(nearest + 1) % len(SCALES)]
-            return 'render scale %.3f' % definition.renderScale
+            definition.quality.renderScale = SCALES[(nearest + 1) % len(SCALES)]
+            return 'render scale %.3f' % definition.quality.renderScale
         return ''
 
 
@@ -118,8 +118,8 @@ def main(argv: list[str] | None = None) -> int:
     """Open the hall in a window; ``--help`` prints the keys and exits."""
     options = arguments(argv)
     return demoshell.main(options, LightingLab, prog='oglc-lighting-lab', title='OpenGLContext lighting lab', fields=dict(
-        temporalAA=options.taa, ambientOcclusion='gtao' if options.ao else 'off',
-        screenSpaceReflections=options.ssr, renderScale=options.render_scale))
+        reflections={'method': 'screen' if options.ssr else 'off'}, occlusion={'method': 'screen' if options.ao else 'off'},
+        quality={'temporalAA': options.taa, 'renderScale': options.render_scale}))
 
 
 if __name__ == '__main__':

@@ -100,8 +100,8 @@ pass (``shaders/slang/_weather.slang``). With ``w`` the larger of ``wetness``, t
   ``puddleScale``) picks the hollows, more of them as ``wetness`` rises, and in them the film's roughness is 0.09 and its normal turns
   toward the water's own. The damp ground reflects in small sharp glints in a field of soft ones, and the puddles proper stay mirrors.
 
-Wet surfaces reflect: the ground's roughness is low enough for ``rayTracedReflections`` and ``screenSpaceReflections`` to trace
-it (``ssrMaxRoughness``), so the lamps, signs and buildings stand in it.
+Wet surfaces reflect: the ground's roughness is low enough for ``reflections.method='rays'`` and ``reflections.method='screen'`` to trace
+it (``reflections.maxRoughness``), so the lamps, signs and buildings stand in it.
 
 .. _weather-puddles:
 
@@ -173,7 +173,7 @@ keeps at least 0.3 of the light of a pixel (``streak_extent``), because a drop t
 and reads where its geometric coverage of the pixel would not. Sizes are in pixels of the frame being drawn, so a frame drawn at 1080p and
 upscaled has the streaks of 1080p.
 
-A streak is lit where it is by the lights of the tile of the frame it is in (:ref:`vulkan-lights`): the scene's lamps and, with ``emissiveLights``, the lights of the glowing shapes, at most 16 of a tile's list (directional lights and the strongest first), by each light's colour, intensity, distance and cone, and
+A streak is lit where it is by the lights of the tile of the frame it is in (:ref:`vulkan-lights`): the scene's lamps and, with ``lights.emissive``, the lights of the glowing shapes, at most 16 of a tile's list (directional lights and the strongest first), by each light's colour, intensity, distance and cone, and
 scatters forward in a lobe that is eight times a lamp's side scatter when the lamp is in front of the streak: it is brightest with the light behind it. The sky's light on it is faint. So a streak shows in a lamp's light and
 is lost against a dark sky. Streaks are added to the frame and tested against the scene's depth, and are never less than a pixel across
 (a thinner streak gives up the light of the width it lacks). They fade in between 0.4 and 2.5 metres from the eye. The
@@ -211,7 +211,7 @@ Limits
 Cost
 ----
 
-On a Radeon 8060S through Mesa, at 3840 by 2160 drawn from 1920 by 1080 (``temporalAA='taau'``, ``renderScale=0.5``) with traced shadows,
+On a Radeon 8060S through Mesa, at 3840 by 2160 drawn from 1920 by 1080 (``quality.temporalAA='taau'``, ``quality.renderScale=0.5``) with traced shadows,
 reflections and occlusion, bloom and ambient occlusion on, walking the street of ``oglc-weather-demo`` at 2 metres a second, the GPU time of a
 frame in milliseconds, in three runs each:
 

@@ -135,19 +135,19 @@ through a slice than the slice is thick, which the integration pass accounts for
    * - Option
      - Default
      - Meaning
-   * - ``volumetricFog``
+   * - ``fog.enabled``
      - off
      - Switches the passes (env ``OPENGLCONTEXT_VOLUMETRIC_FOG``). On a frame with no bound ``Fog`` that has a medium, the option does nothing.
-   * - ``volumetricFogGrid``
+   * - ``fog.grid``
      - 160, 88, 64
      - Cells across, up and in depth, at most 320, 180 and 128. The default is 901,120 cells.
-   * - ``volumetricFogRange``
+   * - ``fog.range``
      - 160
      - Metres from the eye to the last slice.
-   * - ``volumetricFogDensity``
+   * - ``fog.density``
      - 1
      - A scale on the Fog's extinction, 0 and up.
-   * - ``volumetricFogHaloLights``
+   * - ``fog.haloLights``
      - 8
      - The most lights whose glow is drawn at the pixel's resolution (:ref:`vulkan-fog-halos`), 0 to 8.
 
@@ -220,7 +220,7 @@ The 16 lights are the rows of the frame's light buffer that matter most to the e
 metres, with directional lights first and the headlight left out. A frame with more lights scatters those 16. The visibility of a light is read in one of two ways:
 
 ``RAYS`` 1
-   The frame traces its shadows (``rayTracedShadows``). The first four lights that cast, or that are sampled lights, trace a ray from the point toward the light into the frame's ray scene
+   The frame traces its shadows (``shadowing.method='rays'``). The first four lights that cast, or that are sampled lights, trace a ray from the point toward the light into the frame's ray scene
    (``light_visibility``): 1 where it meets nothing, 0 where it does. The ray meets the thinned copies of alpha-masked meshes (:ref:`vulkan-foliage-rays`). The other lights scatter with no
    visibility term. Four rays for each of 901,120 cells are 3.6 million ray queries a frame at the defaults.
 
@@ -432,7 +432,7 @@ Alternatives
      - In the engine
    * - Fade by distance (linear or exponential, a function of the distance alone)
      - One expression in the fragment shader, with no light in the air and no shadow. The X3D ``Fog`` and ``LocalFog`` nodes define it.
-     - Yes: ``shaders/_x3d_fog_inc.glsl`` on the GL passes, ``passes/localfog.py`` for the nodes' scope, and on the device pass when ``volumetricFog`` is off.
+     - Yes: ``shaders/_x3d_fog_inc.glsl`` on the GL passes, ``passes/localfog.py`` for the nodes' scope, and on the device pass when ``fog.enabled`` is off.
    * - Analytic height fog
      - The integral of a density that thins exponentially with height, in closed form, per pixel. Fog follows the ground, and a lamp's light is added by hand or not at all.
      - Part of it: ``heightFalloff`` and ``baseHeight`` of the medium shape the grid's extinction and the closed form past it (``atmosphere.optical_depth``).
@@ -618,7 +618,7 @@ the caustics read). Tests: ``tests/unit/test_vulkan_ray_water.py`` (pictures, ca
 Data flow
 ~~~~~~~~~
 
-With ``rayTracedWater`` on (env ``OPENGLCONTEXT_RAY_WATER``, off by default) on a device that traces reflections (ray queries, a table of 1,024 textures), reads depth texel by texel and renders to ``r32float``, a sheet is not a blended surface. Its draw is not among
+With ``water.traced`` on (env ``OPENGLCONTEXT_RAY_WATER``, off by default) on a device that traces reflections (ray queries, a table of 1,024 textures), reads depth texel by texel and renders to ``r32float``, a sheet is not a blended surface. Its draw is not among
 the blended steps, and the pass shades it once, after the opaque surfaces are lit and before the screen-space passes:
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
@@ -661,13 +661,13 @@ A frame with screen-space passes draws its G-buffer before the water, and the pa
 screen-space pass skips a pixel of class 0: the traces cast no ray for it and the corrections leave its colour as the sheet made it, so the bed's occlusion, bounce light and
 reflection are not applied over the water.
 
-With ``waterReflectionScale`` 0.5 the rays are drawn and traced at half the width and height of the pass, one for each 2 by 2 pixels,
+With ``water.reflectionScale`` 0.5 the rays are drawn and traced at half the width and height of the pass, one for each 2 by 2 pixels,
 along the swell's normal with the ripple's waves of 8 or more pixels on it (``rippled_normal``). Where a sheet covers a texel, alpha holds the distance to what its ray met, or -1
 where it met nothing, and 0 elsewhere. A pixel of the sheet then reads the reflection there through ``half_reflection_at``: the hits' distance at the
 pixel, the point the pixel's own rippled ray reaches at that distance, and the texels the half-size ray of that point lands in, found from how the traced ray and
 the sheet's point change across the screen (``HalfTrace``) and at most ``HALF_REACH_PIXELS`` away.
 
-With ``waterReflectionShare`` 4 the compute shader traces one ray of each 2 by 2 quad of pixels and writes what it met to all four.
+With ``water.reflectionShare`` 4 the compute shader traces one ray of each 2 by 2 quad of pixels and writes what it met to all four.
 
 The vertex stage moves each vertex by the swell of the wave field. The fragment stage adds the ripple per pixel (``wave_ripple``).
 
@@ -950,7 +950,7 @@ spread, and the buffer gives the light that entered nearby. The buffer is drawn 
 .. figure:: ../images/frame/compare-fog.jpg
    :alt: The showcase hero without and with volumetric fog.
 
-   ``compare-fog``: the hero with ``volumetricFog`` off and on. Look at the lit air about the lamps and the lighter, bluer towers in the distance.
+   ``compare-fog``: the hero with ``fog.enabled`` off and on. Look at the lit air about the lamps and the lighter, bluer towers in the distance.
 
 .. figure:: ../images/frame/compare-fog-crop.jpg
    :alt: A crop, enlarged twice, of the fog pictures.
@@ -965,7 +965,7 @@ spread, and the buffer gives the light that entered nearby. The buffer is drawn 
 .. figure:: ../images/frame/compare-water.jpg
    :alt: A canal drawn with blended planar water and with traced water.
 
-   ``compare-water``: a canal with ``rayTracedWater`` off (a blended sheet over a planar mirror) and on. Look at the bed through the water, the refraction of the bridge's pillars and the caustics.
+   ``compare-water``: a canal with ``water.traced`` off (a blended sheet over a planar mirror) and on. Look at the bed through the water, the refraction of the bridge's pillars and the caustics.
 
 .. figure:: ../images/frame/compare-transparency.jpg
    :alt: Overlapping glass panes drawn sorted and with weighted blending.

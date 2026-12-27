@@ -7,7 +7,7 @@ the targets of :class:`GBufferTextures`, through the entries ``fragment_gbuffer`
 ``shaders/slang/pbr_lit.slang``. The pass tests depth for equality against the depth the colour passes left, held read-only,
 so a pixel no opaque lit draw owns keeps surface class 0.
 
-A frame whose shadows are traced (Vulkan, ``rayTracedShadows``) draws no such pass: its depth prepass writes depth alone, and the lit pass writes
+A frame whose shadows are traced (Vulkan, ``shadowing.method='rays'``) draws no such pass: its depth prepass writes depth alone, and the lit pass writes
 these attachments beside the frame's colour, through ``fragment_lit_gbuffer`` and ``fragment_instanced_lit_gbuffer`` (:data:`LIT_ENTRY`), in a
 render pass of :data:`LIT_ATTACHMENTS` colour attachments.
 

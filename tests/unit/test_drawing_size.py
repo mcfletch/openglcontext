@@ -50,7 +50,7 @@ class TestThePass:
 
 class TestTheScaleOfTheLastFrame:
     def test_a_context_with_no_counts_yet_has_the_scale_it_is_set_to(self):
-        context = types.SimpleNamespace(temporalAA='taau', renderScale=0.5)
+        context = types.SimpleNamespace(quality={'temporalAA': 'taau', 'renderScale': 0.5})
         assert drawingsize.current_scale(context) == drawingsize.configured_scale(context)
 
     def test_the_scale_the_last_frame_was_drawn_at_is_the_one_the_counts_hold(self):
@@ -58,7 +58,7 @@ class TestTheScaleOfTheLastFrame:
         stats = RenderStats()
         assert stats.renderScale == 1.0
         stats.renderScale = 0.35
-        context = types.SimpleNamespace(renderStats=stats, temporalAA='taau', renderScale=1.0)
+        context = types.SimpleNamespace(renderStats=stats, quality={'temporalAA': 'taau', 'renderScale': 1.0})
         assert drawingsize.current_scale(context) == 0.35
 
     def test_a_new_frame_starts_at_the_windows_size(self):

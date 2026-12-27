@@ -1,4 +1,4 @@
-"""Ambient occlusion traced by ray query in the raster pass of an ``api='vulkan'`` context (``rayTracedOcclusion``).
+"""Ambient occlusion traced by ray query in the raster pass of an ``api='vulkan'`` context (``occlusion.method='rays'``).
 
 A floor seen from above, lit by its surroundings alone, so what darkens it is
 what stands between it and them.  The floor is dark: the correction gives a
@@ -20,6 +20,7 @@ from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from OpenGLContext.rendersettings import merged
 
 SIZE = (64, 64)
 #: The middle of the floor.
@@ -57,8 +58,7 @@ def opened(children, api='vulkan', **definition):
     reason = vulkan_unavailable(prefer='software') if api == 'vulkan' else webgpu_unavailable('software')
     if reason:
         pytest.skip(reason)
-    definition.setdefault('rayTracedOcclusion', True)
-    definition.setdefault('ambientOcclusionRadius', 12.0)
+    definition = merged({'occlusion': {'method': 'rays', 'radius': 12.0}}, definition)
     return scene_context(children, size=SIZE, api=api, software=True, ibl='analytic', **definition)
 
 
@@ -88,20 +88,20 @@ def test_what_is_out_of_view_occludes():
 
 
 def test_the_screen_space_search_alone_knows_nothing_of_it():
-    open_floor = middle(drawn(scene(), rayTracedOcclusion=False, ambientOcclusion='gtao'))
-    covered = middle(drawn(scene(lid()), rayTracedOcclusion=False, ambientOcclusion='gtao'))
+    open_floor = middle(drawn(scene(), occlusion={'method': 'screen'}))
+    covered = middle(drawn(scene(lid()), occlusion={'method': 'screen'}))
     assert covered > 0.95 * open_floor, (covered, open_floor)
 
 
 def test_an_open_floor_is_not_occluded_by_itself():
-    plain = drawn(scene(), rayTracedOcclusion=False)
+    plain = drawn(scene(), occlusion={'method': 'off'})
     traced = drawn(scene())
     assert np.abs(traced - plain).max() < 3.0, np.abs(traced - plain).max()
 
 
 def test_nothing_past_the_radius_occludes():
-    open_floor = middle(drawn(scene(), ambientOcclusionRadius=2.0))
-    covered = middle(drawn(scene(lid()), ambientOcclusionRadius=2.0))
+    open_floor = middle(drawn(scene(), occlusion={'radius': 2.0}))
+    covered = middle(drawn(scene(lid()), occlusion={'radius': 2.0}))
     assert covered > 0.97 * open_floor, (covered, open_floor)
 
 
@@ -111,7 +111,7 @@ def standing_block():
 
 
 def test_the_floor_darkens_toward_what_stands_on_it():
-    picture = drawn(standing_block(), ambientOcclusionRadius=1.5)
+    picture = drawn(standing_block(), occlusion={'radius': 1.5})
     beside, away = picture[28:36, 40].mean(), picture[28:36, 8].mean()
     assert beside < 0.85 * away, (beside, away)
 
@@ -127,13 +127,13 @@ def test_the_rays_of_a_frame_trace_a_pixel_of_the_half_size_target_by_the_share(
             return super().run(frame, outputs, *arguments, **keywords)
 
     monkeypatch.setattr(webgpurayocclusion, 'ComputeScreenPass', Recording)
-    drawn(standing_block(), frames=3, rayTracedOcclusionShare=share)
+    drawn(standing_block(), frames=3, occlusion={'rayShare': share})
     assert threads == [SIZE[0] // 2 * SIZE[1] // 2 // share] * 3
 
 
 def test_half_the_pixels_traced_a_frame_settle_to_the_picture_of_all_of_them():
-    every = drawn(standing_block(), frames=40, ambientOcclusionRadius=1.5, rayTracedOcclusionShare=1)
-    half = drawn(standing_block(), frames=40, ambientOcclusionRadius=1.5, rayTracedOcclusionShare=2)
+    every = drawn(standing_block(), frames=40, occlusion={'radius': 1.5, 'rayShare': 1})
+    half = drawn(standing_block(), frames=40, occlusion={'radius': 1.5, 'rayShare': 2})
     assert every[28:36, 44].mean() < 0.85 * every[28:36, 8].mean()
     assert np.abs(half - every).mean() < 1.0, np.abs(half - every).mean()
     assert np.percentile(np.abs(half - every), 99) < 8.0, np.percentile(np.abs(half - every), 99)
@@ -141,9 +141,9 @@ def test_half_the_pixels_traced_a_frame_settle_to_the_picture_of_all_of_them():
 
 def test_the_environment_sets_the_share_a_definition_starts_with(monkeypatch):
     monkeypatch.setenv('OPENGLCONTEXT_RAY_OCCLUSION_SHARE', '2')
-    assert ContextDefinition().rayTracedOcclusionShare == 2
+    assert ContextDefinition().occlusion.rayShare == 2
     monkeypatch.delenv('OPENGLCONTEXT_RAY_OCCLUSION_SHARE')
-    assert ContextDefinition().rayTracedOcclusionShare == 1
+    assert ContextDefinition().occlusion.rayShare == 1
 
 
 def test_a_settled_picture_has_little_grain():
@@ -163,14 +163,14 @@ def test_the_occlusion_follows_what_moves():
 def test_switching_it_off_leaves_the_floor_as_the_environment_lights_it():
     with opened(scene(lid())) as context:
         before = middle(settled(context))
-        context.contextDefinition.rayTracedOcclusion = False
+        context.contextDefinition.occlusion.method = 'off'
         after = middle(settled(context))
     assert after > 1.25 * before, (before, after)
 
 
 def test_traced_reflections_and_occlusion_are_drawn_together():
-    covered = middle(drawn(scene(lid()), rayTracedReflections=True, rayTracedShadows=True))
-    open_floor = middle(drawn(scene(), rayTracedReflections=True, rayTracedShadows=True))
+    covered = middle(drawn(scene(lid()), reflections={'method': 'rays'}, shadowing={'method': 'rays'}))
+    open_floor = middle(drawn(scene(), reflections={'method': 'rays'}, shadowing={'method': 'rays'}))
     assert covered < 0.8 * open_floor, (covered, open_floor)
 
 
@@ -179,7 +179,7 @@ def test_a_device_with_no_ray_queries_draws_without_it_and_says_so_once(caplog):
     open_floor = middle(drawn(scene(), api='webgpu'))
     covered = middle(drawn(scene(lid()), api='webgpu'))
     assert covered > 0.95 * open_floor, (covered, open_floor)
-    assert caplog.text.count('rayTracedOcclusion is off') == 2
+    assert caplog.text.count('occlusion.method rays is off') == 2
 
 
 def walled_mirror():
@@ -197,8 +197,8 @@ def walled_mirror():
 
 def test_sky_a_traced_reflection_reaches_is_not_occluded_again():
     place = (slice(38, 46), slice(28, 36))
-    mirrored = drawn(walled_mirror(), rayTracedReflections=True, rayTracedOcclusion=False)[place].mean()
-    both = drawn(walled_mirror(), rayTracedReflections=True)[place].mean()
+    mirrored = drawn(walled_mirror(), reflections={'method': 'rays'}, occlusion={'method': 'off'})[place].mean()
+    both = drawn(walled_mirror(), reflections={'method': 'rays'})[place].mean()
     alone = drawn(walled_mirror())[place].mean()
     assert alone < 0.9 * mirrored, (alone, mirrored)
     assert both > 0.97 * mirrored, (both, mirrored)

@@ -14,7 +14,7 @@ def corner(colour):
     if reason:
         pytest.skip(reason)
     scene = [SimpleBackground(color=colour), Shape(geometry=Box(size=(0.2, 0.2, 0.2)))]
-    with scene_context(scene, size=(64, 64), api='vulkan', software=True, ibl='off', temporalAA='off', bloom=False) as context:
+    with scene_context(scene, size=(64, 64), api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}, bloom=False) as context:
         for _ in range(3):
             picture = drawn_image(context)
     return picture[2, 2].astype(int)

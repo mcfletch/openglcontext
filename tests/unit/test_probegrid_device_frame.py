@@ -36,7 +36,7 @@ def test_a_shape_inside_a_grid_is_lit_by_it(api):
 
 
 def test_the_option_off_leaves_the_environment_light(api):
-    assert drawn(api, grid((4.0, 0.0, 0.0)), probeGrid=False) == pytest.approx(drawn(api), abs=1.0)
+    assert drawn(api, grid((4.0, 0.0, 0.0)), gi={'probeGrid': False}) == pytest.approx(drawn(api), abs=1.0)
 
 
 def test_a_grid_with_no_data_changes_nothing(api):

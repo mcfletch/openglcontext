@@ -60,7 +60,7 @@ class TestAFrameDrawnSmallerThanTheWindow:
     def test_a_coverage_node_draws_the_coarser_level_its_fewer_pixels_ask_for(self):
         def chosen(scale):
             node = basenodes.ScreenCoverageLOD(level=scenes.levels(), screenCoverage=[0.25, 0.15, 0.0], radius=1.0)
-            return frames([scenes.seen_from(5.0), scenes.sun(), node], [None], temporalAA='taau', renderScale=scale)[0]
+            return frames([scenes.seen_from(5.0), scenes.sun(), node], [None], quality={'temporalAA': 'taau', 'renderScale': scale})[0]
         full, half, quarter = chosen(1.0), chosen(0.5), chosen(0.25)
         assert is_red(full) and is_green(half) and is_blue(quarter), (full, half, quarter)
 

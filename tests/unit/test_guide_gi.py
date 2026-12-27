@@ -175,10 +175,10 @@ def test_the_room_takes_red_from_its_lit_wall_through_the_bounce_light_and_the_p
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    traced = room.draw(64, 6, True, rayTracedGI=True, rayTracedGIFar=0.0)
+    traced = room.draw(64, 6, True, gi={'method': 'rays', 'far': 0.0})
     if traced.skipped:
         pytest.skip(traced.skipped)
-    plain = room.draw(64, 6, True, rayTracedGI=False)
+    plain = room.draw(64, 6, True, gi={'method': 'off'})
     assert traced.converging > 300
     assert plain.converging == 0
     wanted = {'ray-gi.' + each for each in ('traced', 'guide', 'filtered', 'corrected', 'diffuse', 'cache', 'cache-links', 'cache-lights')}

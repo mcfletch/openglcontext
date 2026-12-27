@@ -60,15 +60,15 @@ def read_options(source: Any, bloom: bool) -> FrameOptions:
                  and getattr(definition, 'pickEnabled', True))
     return FrameOptions(
         bloom=bloom,
-        temporal_aa=renderoptions.option_choice(source, 'temporalAA'),
-        ambient_occlusion=renderoptions.option_choice(source, 'ambientOcclusion'),
-        reflections=renderoptions.option_flag(source, 'screenSpaceReflections'),
-        bounce=renderoptions.option_flag(source, 'screenSpaceGI'),
-        ssr_max_roughness=renderoptions.option_number(source, 'ssrMaxRoughness'),
-        occlusion_radius=renderoptions.option_number(source, 'ambientOcclusionRadius'),
+        temporal_aa=renderoptions.option_choice(source, 'quality.temporalAA'),
+        ambient_occlusion=('off' if renderoptions.option_choice(source, 'occlusion.method') == 'off' else 'gtao'),
+        reflections=renderoptions.option_choice(source, 'reflections.method') != 'off',
+        bounce=renderoptions.option_choice(source, 'gi.method') != 'off',
+        ssr_max_roughness=renderoptions.option_number(source, 'reflections.maxRoughness'),
+        occlusion_radius=renderoptions.option_number(source, 'occlusion.radius'),
         ibl_intensity=renderoptions.option_number(source, 'iblIntensity'),
         studio_fill=renderoptions.option_number(source, 'iblStudioFill'),
-        debug_view=renderoptions.option_choice(source, 'debugView'),
+        debug_view=renderoptions.option_choice(source, 'drawing.debugView'),
         debug_selection=debug,
         pick_async=bool(getattr(definition, 'pickAsync', True)),
     )

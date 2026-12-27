@@ -8,8 +8,9 @@ from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit.test_screen_space_gi_frame import room as glowing_room
 from tests.unit.test_screen_space_reflections_frame import SIZE, redness, room
+from OpenGLContext.rendersettings import merged
 
-OPTIONS = dict(screenSpaceReflections=True, ambientOcclusion='gtao', ambientOcclusionRadius=1.0)
+OPTIONS = dict(reflections={'method': 'screen'}, occlusion={'method': 'screen', 'radius': 1.0})
 
 
 @pytest.fixture(autouse=True)
@@ -43,8 +44,8 @@ def test_the_picture_of_one_draw_is_the_picture_of_two(monkeypatch):
 
 
 def test_the_bounce_light_is_applied_in_the_one_draw_too(monkeypatch):
-    one, fused = frames(6, True, monkeypatch, glowing_room, screenSpaceGI=True, **OPTIONS)
-    two, separate = frames(6, False, monkeypatch, glowing_room, screenSpaceGI=True, **OPTIONS)
+    one, fused = frames(6, True, monkeypatch, glowing_room, **merged({'gi': {'method': 'screen'}}, OPTIONS))
+    two, separate = frames(6, False, monkeypatch, glowing_room, **merged({'gi': {'method': 'screen'}}, OPTIONS))
     without, _ = frames(6, True, monkeypatch, glowing_room, **OPTIONS)
     assert fused is not None and separate is None
     assert np.abs(one[-1] - without[-1]).max() > 8
@@ -54,16 +55,16 @@ def test_the_bounce_light_is_applied_in_the_one_draw_too(monkeypatch):
 
 def test_a_frame_that_applies_the_bounce_light_in_the_one_draw_has_no_targets_for_a_draw_of_its_own(monkeypatch):
     monkeypatch.setattr(webgpuscreenapply, 'FUSE', True)
-    with scene_context(room(), size=(SIZE, SIZE), api='webgpu', screenSpaceGI=True, **OPTIONS) as context:
+    with scene_context(room(), size=(SIZE, SIZE), api='webgpu', **merged({'gi': {'method': 'screen'}}, OPTIONS)) as context:
         drawn_image(context)
         assert 'corrected' not in webgpu_pass(context)._bounce.debug_textures()
-        context.contextDefinition.ambientOcclusion = 'off'
+        context.contextDefinition.occlusion.method = 'off'
         drawn_image(context)
         assert 'corrected' in webgpu_pass(context)._bounce.debug_textures()
 
 
 def test_occlusion_alone_and_reflections_alone_draw_with_the_passes_of_their_own(monkeypatch):
-    for options in (dict(ambientOcclusion='gtao'), dict(screenSpaceReflections=True)):
+    for options in (dict(occlusion={'method': 'screen'}), dict(reflections={'method': 'screen'})):
         _, held = frames(3, True, monkeypatch, **options)
         assert held is None
 
@@ -73,7 +74,7 @@ def test_the_option_stopping_gives_the_draw_back(monkeypatch):
     with scene_context(room(), size=(SIZE, SIZE), api='webgpu', **OPTIONS) as context:
         drawn_image(context)
         assert 'screen_apply' in webgpu_pass(context).report().stages
-        context.contextDefinition.ambientOcclusion = 'off'
+        context.contextDefinition.occlusion.method = 'off'
         drawn_image(context)
         assert 'screen_apply' not in webgpu_pass(context).report().stages
 

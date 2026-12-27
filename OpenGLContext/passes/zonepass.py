@@ -68,7 +68,7 @@ class ZonesMixin(PassResources):
     #: Whether the frame's own shadow maps are drawn after the captures being drawn now (:meth:`Zones.shadowsAround <OpenGLContext.passes.glzones.Zones.shadowsAround>`).
     _frameShadowsPending: bool = False
     #: The glow cut-off of the captures being drawn (:meth:`~OpenGLContext.passes.pbrpass.PBRShaderProgram.set_glow_cutoff`): a probe
-    #: grid's with ``emissiveLights`` on, 0 for every other.
+    #: grid's with ``lights.emissive`` on, 0 for every other.
     captureGlowCutoff: float = 0.0
 
     def applyCaptureGlow(self, shader: Any, capturing: bool = True) -> None:

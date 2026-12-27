@@ -26,7 +26,7 @@ def validating(monkeypatch):
 
 
 def drawn(children):
-    with scene_context(children, size=(64, 64), api='vulkan', software=True, ibl='off', temporalAA='off') as context:
+    with scene_context(children, size=(64, 64), api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}) as context:
         for _ in range(2):
             picture = drawn_image(context)
         assert not list(getattr(context.windowsystem.device, 'messages', []))

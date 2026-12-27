@@ -37,7 +37,7 @@ def drawn(monkeypatch, computed, bloom=True):
         if not computed:
             patch.setattr(webgputemporal, 'computes', lambda device: False)
         with scene_context(scenes.glowing(), size=SIZE, api='vulkan', software=True, ibl='off', bloom=bloom,
-                           temporalAA='taau', renderScale=0.5) as context:
+                           quality={'temporalAA': 'taau', 'renderScale': 0.5}) as context:
             for _ in range(FRAMES):
                 picture = drawn_image(context)
             assert not list(getattr(context.windowsystem.device, 'messages', []))

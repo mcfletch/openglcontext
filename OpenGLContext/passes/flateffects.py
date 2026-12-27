@@ -125,17 +125,17 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _frame_options: Optional[frameplan.FrameOptions] = None
     #: Makes :attr:`framePlan`, on the first frame.
     _frame_planner: Optional[frameplan.FramePlanner] = None
-    #: Temporal anti-aliasing (``temporalAA``), made on the first frame that asks about it.
+    #: Temporal anti-aliasing (``quality.temporalAA``), made on the first frame that asks about it.
     _temporal: Optional[TemporalDriver] = None
     #: Whether the corrections are in the scene's colour already, made before what is seen through was drawn over it.
     _screen_space_corrected = False
     #: Whether the opaque draws of this frame write the G-buffer's attachments, or leave them as they were cleared.
     _gbuffer_writing = False
-    #: Ambient occlusion over the G-buffer (``ambientOcclusion``), made on the first frame that asks for it.
+    #: Ambient occlusion over the G-buffer (``occlusion.method``), made on the first frame that asks for it.
     _ambient_occlusion: Optional[AmbientOcclusion] = None
-    #: Screen-space reflections (``screenSpaceReflections``), made on the first frame that asks for them.
+    #: Screen-space reflections (``reflections.method``), made on the first frame that asks for them.
     _reflections: Optional[ScreenSpaceReflections] = None
-    #: Bounce light (``screenSpaceGI``), and the frame before, which it and the reflections shade with.
+    #: Bounce light (``gi.method``), and the frame before, which it and the reflections shade with.
     _bounce: Optional[ScreenSpaceGI] = None
     _frame_history: Optional[FrameHistory] = None
     #: Where the shapes and the camera were a frame ago, for the motion the G-buffer holds.
@@ -152,7 +152,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _screen_space_frames = 0
     #: What switches bloom off for good if it raises.
     _bloom_guard: Optional[LayerGuard] = None
-    #: The GPU time of the world's draw and resolve while ``dynamicResolution`` moves the render scale.
+    #: The GPU time of the world's draw and resolve while ``quality.adapt`` moves the render scale.
     _temporal_timer: Optional["GpuTimer"] = None
     #: How many of the timer's readings the driver has been given.
     _timer_readings = 0
@@ -724,7 +724,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     def drawingSize(self) -> tuple[int, int]:
         """The size of the surface the world is drawn into.
 
-        The window's size, except while a ``taau`` frame is drawn: then ``renderScale`` of it, which is
+        The window's size, except while a ``taau`` frame is drawn: then ``quality.renderScale`` of it, which is
         what the views' rectangles, the viewport, the scissor and everything sized from them (text,
         line widths, the transmission and scatter buffers, the OIT targets) are measured in.
         """
@@ -751,7 +751,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
 
         For a measure authored in screen pixels and carried to clip space by the viewport's size, such as
         a line's width: given in the window's pixels it covers the same fraction of the picture at any
-        ``renderScale``. See :mod:`OpenGLContext.passes.drawingsize` for which readers ask.
+        ``quality.renderScale``. See :mod:`OpenGLContext.passes.drawingsize` for which readers ask.
         """
         return self.outputRect(self.viewport)
 
@@ -786,7 +786,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         """Within the block, draw into the window at its size with the views' rectangles in its pixels.
 
         For a draw that reads the window's pixels back, which the pick of a ``taau`` frame is: the
-        scene pass is set down for the block and begun again after it, so a frame drawn at ``renderScale``
+        scene pass is set down for the block and begun again after it, so a frame drawn at ``quality.renderScale``
         and a pick at a pixel of the window do not meet in two coordinate systems.
         """
         pass_, plan = self._bloom_pass, self.framePlan
@@ -882,14 +882,14 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             return True
         if not self._float_refused:
             self._float_refused = True
-            log.info('bloom, temporalAA, ambientOcclusion and screenSpaceReflections draw into RGBA16F targets and this '
+            log.info('bloom, temporalAA, occlusion and reflections draw into RGBA16F targets and this '
                      'context cannot render to them; they are off')
         return False
 
     def applyMipBias(self, bias: float) -> None:
         """Sample the context's mipmapped textures with the LOD ``bias`` from this frame on.
 
-        ``log2(renderScale)`` and the authored ``textureLodBias`` for a frame resolved from a smaller
+        ``log2(renderScale)`` and the authored ``quality.textureLodBias`` for a frame resolved from a smaller
         scene, 0 for any other; see :mod:`OpenGLContext.render.lodbias`.
         """
         try:
@@ -1032,10 +1032,10 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             self._frame_history.remember(shown, frames[0].modelproj)
 
     def levelScale(self) -> float:
-        """The share of the window's coverage the levels of detail are chosen for: the fraction of the window's size the frame is drawn at (1 unless ``taau`` resolves it) times ``levelDetail``."""
+        """The share of the window's coverage the levels of detail are chosen for: the fraction of the window's size the frame is drawn at (1 unless ``taau`` resolves it) times ``quality.levelDetail``."""
         driver = self._temporal
         drawn = 1.0 if driver is None or not driver.wanted else float(driver.plan.effective_scale)
-        return drawn * renderoptions.option_number(self, 'levelDetail')
+        return drawn * renderoptions.option_number(self, 'quality.levelDetail')
 
     def temporalDriver(self) -> TemporalDriver:
         """The pass's temporal anti-aliasing, made on first use."""
@@ -1093,7 +1093,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     def _beginTemporalTimer(self, driver: TemporalDriver) -> None:
         """Time the world's draw and the resolve of this frame, and give the driver the readings that have arrived.
 
-        Only where ``dynamicResolution`` is on. A reading is a frame or two late and is tagged with
+        Only where ``quality.adapt`` moves the render scale. A reading is a frame or two late and is tagged with
         the scale its frame was drawn at, so the controller can tell it from one of the scale since.
         """
         if driver.dynamic is None:

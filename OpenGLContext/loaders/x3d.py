@@ -46,6 +46,9 @@ EXTENSION_NODES = {
     'HDRBackground': ('OpenGLContext.scenegraph.hdrbackground', 'HDRBackground'),
     'Lightmap': ('OpenGLContext.scenegraph.lightmap', 'Lightmap'),
     'Weather': ('OpenGLContext.scenegraph.weather', 'Weather'),
+    **{name: ('OpenGLContext.rendersettings', name) for name in (
+        'ShadowSettings', 'LightSettings', 'ReflectionSettings', 'OcclusionSettings', 'GlobalIlluminationSettings',
+        'WaterSettings', 'FogSettings', 'QualitySettings', 'DrawingSettings')},
 }
 
 #: How each problem's severity is logged.

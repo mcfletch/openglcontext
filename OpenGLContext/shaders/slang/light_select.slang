@@ -50,7 +50,7 @@ struct SelectBlock {
 
 #include "_select_records.slang"
 
-// Which blocks the pass chooses for (``sampleLightsShare`` 2): 0 every block, 1 or 2 one half of a checkerboard, whose dispatch is half
+// Which blocks the pass chooses for (``lights.sampleShare`` 2): 0 every block, 1 or 2 one half of a checkerboard, whose dispatch is half
 // as wide.  A block passed over keeps the record the frame before made.
 [[vk::constant_id(10)]] const uint HALF = 0u;
 

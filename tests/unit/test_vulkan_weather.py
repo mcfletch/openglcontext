@@ -62,7 +62,7 @@ def drawn(children, frames=3, **definition):
     definition.setdefault('ibl', 'off')
     with scene_context(children, size=SIZE, api='vulkan', software=True, **definition) as context:
         device = context.windowsystem.device
-        if definition.get('rayTracedReflections') and not (device.ray_queries and device.texture_table_size):
+        if definition.get('reflections', {}).get('method') == 'rays' and not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
         for _ in range(frames):
             picture = drawn_image(context)
@@ -105,7 +105,7 @@ def edge(picture):
 
 
 def reflecting(weather, floor):
-    return drawn(scene(red_glow(), weather, lit=False, floor=floor), rayTracedReflections=True)
+    return drawn(scene(red_glow(), weather, lit=False, floor=floor), reflections={'method': 'rays'})
 
 
 def test_the_film_on_a_rough_floor_is_rough_and_the_water_of_a_puddle_is_a_mirror():
@@ -134,8 +134,8 @@ def red_in_the_floor(picture):
 
 def test_puddles_mirror_what_is_behind_the_viewer_of_them_in_traced_reflections():
     weather = Weather(wetness=1.0, puddles=1.0, clock=1.0)
-    still = drawn(scene(red_glow(), Weather(wetness=0.0), lit=False), rayTracedReflections=True)
-    mirrored = drawn(scene(red_glow(), weather, lit=False), rayTracedReflections=True)
+    still = drawn(scene(red_glow(), Weather(wetness=0.0), lit=False), reflections={'method': 'rays'})
+    mirrored = drawn(scene(red_glow(), weather, lit=False), reflections={'method': 'rays'})
     assert red_in_the_floor(still) < 20
     assert red_in_the_floor(mirrored) > 100, red_in_the_floor(mirrored)
 
@@ -144,8 +144,8 @@ def test_a_wet_surface_that_a_traced_reflection_meets_is_wet_there():
     def mirror():
         return Appearance(material=PhysicalMaterial(baseColor=(0.9, 0.9, 0.9), metallic=1.0, roughness=0.04, wettable=False))
 
-    dry = (drawn(scene(panel(), Weather(wetness=0.0), floor=mirror()), rayTracedReflections=True))
-    wet = (drawn(scene(panel(), Weather(wetness=1.0), floor=mirror()), rayTracedReflections=True))
+    dry = (drawn(scene(panel(), Weather(wetness=0.0), floor=mirror()), reflections={'method': 'rays'}))
+    wet = (drawn(scene(panel(), Weather(wetness=1.0), floor=mirror()), reflections={'method': 'rays'}))
     reflected = (dry[..., 0] > 40) & (dry[..., 0] > 1.4 * dry[..., 1])
     assert reflected.sum() > 20
     assert wet[reflected].mean() < 0.85 * dry[reflected].mean(), (wet[reflected].mean(), dry[reflected].mean())
@@ -194,9 +194,9 @@ def neon_strip():
 
 
 def test_rain_is_seen_where_a_glowing_shape_shines_on_it():
-    """With ``emissiveLights`` a neon strip is a row of lights, which the streaks near it scatter."""
-    none = drawn(scene(neon_strip(), Weather(rainIntensity=0.0, clock=2.0), lit=False), emissiveLights=True, emissiveLightThreshold=3.0)
-    rain = drawn(scene(neon_strip(), Weather(rainIntensity=1.0, clock=2.0), lit=False), emissiveLights=True, emissiveLightThreshold=3.0)
+    """With ``lights.emissive`` a neon strip is a row of lights, which the streaks near it scatter."""
+    none = drawn(scene(neon_strip(), Weather(rainIntensity=0.0, clock=2.0), lit=False), lights={'emissive': True, 'emissiveThreshold': 3.0})
+    rain = drawn(scene(neon_strip(), Weather(rainIntensity=1.0, clock=2.0), lit=False), lights={'emissive': True, 'emissiveThreshold': 3.0})
     assert changed(rain, none) > 40, changed(rain, none)
 
 

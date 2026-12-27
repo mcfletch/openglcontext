@@ -31,8 +31,8 @@
 // What the frame asks of the sheet's pipelines, set when a pipeline is made (webgpuwater.pipeline_flags) so that the code of what it does not ask
 // for is not in it: bit 0 the sheet reads the shadow mask, bit 1 its rays meet the opaque copies of the masked meshes
 // (OPENGLCONTEXT_RAY_ALPHA=coarse), bit 2 the pixels of a 2 x 2 quad share one reflection ray and bit 3 the reflection ray follows the swell's
-// normal, the ripple applied where its hit is read from the frame before and where it meets nothing (waterReflectionRipple "shaded"), bit 4
-// the reflection is traced at half the size (waterReflectionScale 0.5).
+// normal, the ripple applied where its hit is read from the frame before and where it meets nothing (water.reflectionRipple "shaded"), bit 4
+// the reflection is traced at half the size (water.reflectionScale 0.5).
 [[vk::constant_id(0)]] const uint SHEET_FLAGS = 0u;
 static const bool MASK_READ = (SHEET_FLAGS & 1u) != 0u;
 static const bool THINNED = (SHEET_FLAGS & 2u) != 0u;

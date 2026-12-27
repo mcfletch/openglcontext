@@ -1,4 +1,4 @@
-"""A mirror on a device that traces its reflections (``rayTracedReflections``) is reflected by the trace, and drawn no view of the scene."""
+"""A mirror on a device that traces its reflections (``reflections.method='rays'``) is reflected by the trace, and drawn no view of the scene."""
 import numpy as np
 import pytest
 
@@ -23,7 +23,7 @@ def available(monkeypatch):
 def drawn(frames=8, **definition):
     """The last picture of ``frames`` of the mirror on the wall, and the mirror views each of the frames after it plans."""
     with scene_context(scenes.a_mirror_on_the_wall(), size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
-        if definition.get('rayTracedReflections') and not context.windowsystem.device.ray_queries:
+        if definition.get('reflections', {}).get('method') == 'rays' and not context.windowsystem.device.ray_queries:
             pytest.skip('no ray queries')
         for _ in range(frames):
             image = drawn_image(context)
@@ -33,12 +33,12 @@ def drawn(frames=8, **definition):
 
 
 def test_a_mirror_whose_reflection_is_traced_is_drawn_no_view():
-    _image, views = drawn(rayTracedReflections=True)
+    _image, views = drawn(reflections={'method': 'rays'})
     assert not any(views)
 
 
 def test_a_mirror_whose_reflection_is_traced_shows_the_reflection():
-    traced, _views = drawn(rayTracedReflections=True)
+    traced, _views = drawn(reflections={'method': 'rays'})
     without, _views = drawn(planarReflections=False)
     assert np.abs(traced - without).max() > 40
 
@@ -49,13 +49,13 @@ def test_a_mirror_on_a_device_that_traces_nothing_keeps_its_view():
 
 
 def test_a_mirror_is_given_its_view_again_once_reflections_are_no_longer_traced():
-    with scene_context(scenes.a_mirror_on_the_wall(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedReflections=True) as context:
+    with scene_context(scenes.a_mirror_on_the_wall(), size=SIZE, api='vulkan', software=True, ibl='off', reflections={'method': 'rays'}) as context:
         if not context.windowsystem.device.ray_queries:
             pytest.skip('no ray queries')
         for _ in range(4):
             drawn_image(context)
         assert not any(len(webgpu_pass(context).prepare(context).generated_plans) for _ in range(2))
-        context.contextDefinition.rayTracedReflections = False
+        context.contextDefinition.reflections.method = 'off'
         for _ in range(4):
             drawn_image(context)
         assert any(len(webgpu_pass(context).prepare(context).generated_plans) for _ in range(4))

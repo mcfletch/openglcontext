@@ -184,10 +184,10 @@ AXES: dict[str, tuple[tuple[str, dict[str, Any]], ...]] = {
 #: The scene every axis is read against: the defaults.
 REFERENCE: tuple[str, dict[str, Any]] = ('default', {})
 #: What each screen-space name sets in the environment.
-SCREEN_ENVIRONMENT = {'ssr': {'OPENGLCONTEXT_SSR': '1'}, 'ao': {'OPENGLCONTEXT_AO': 'gtao'}, 'bloom': {'OPENGLCONTEXT_BLOOM': '1'},
+SCREEN_ENVIRONMENT = {'ssr': {'OPENGLCONTEXT_REFLECTIONS': 'screen'}, 'ao': {'OPENGLCONTEXT_AO': 'screen'}, 'bloom': {'OPENGLCONTEXT_BLOOM': '1'},
                       'taa': {'OPENGLCONTEXT_TAA': 'taa'}, 'taau': {'OPENGLCONTEXT_TAA': 'taau', 'OPENGLCONTEXT_RENDER_SCALE': '0.5'}}
 #: The settings every scene is drawn with unless the scene turns them on.
-OFF_ENVIRONMENT = {'OPENGLCONTEXT_SSR': '0', 'OPENGLCONTEXT_AO': 'off', 'OPENGLCONTEXT_BLOOM': '0', 'OPENGLCONTEXT_TAA': 'off'}
+OFF_ENVIRONMENT = {'OPENGLCONTEXT_REFLECTIONS': 'off', 'OPENGLCONTEXT_AO': 'off', 'OPENGLCONTEXT_BLOOM': '0', 'OPENGLCONTEXT_TAA': 'off'}
 
 
 def scene_names() -> list[tuple[str, str]]:

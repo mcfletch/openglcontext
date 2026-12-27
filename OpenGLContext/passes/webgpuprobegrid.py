@@ -81,15 +81,15 @@ class DeviceProbeGrid:
         self.captures = webgpuprobecapture.ProbeCaptures(device)
 
     def paths(self, context: Any, scene: Any, declared: Sequence[Any], generation: Any, *, off: bool) -> Sequence[Any]:
-        """The paths of the grids this frame may be lit from: ``declared``, the scene's own, or the one ``sceneProbeGrid`` lays
+        """The paths of the grids this frame may be lit from: ``declared``, the scene's own, or the one ``gi.sceneProbeGrid`` lays
         over its box, measured again where ``generation`` (what counts the changes to the scene's structure) differs.
 
-        None at all with the ``probeGrid`` option off, or where ``off``: a frame whose bounce light is found another way.
+        None at all with the ``gi.probeGrid`` option off, or where ``off``: a frame whose bounce light is found another way.
         """
-        if off or not renderoptions.option_flag(context, 'probeGrid'):
+        if off or not renderoptions.option_flag(context, 'gi.probeGrid'):
             return ()
         return self.state.paths(
-            declared, not declared and renderoptions.option_flag(context, 'sceneProbeGrid'), generation,
+            declared, not declared and renderoptions.option_flag(context, 'gi.sceneProbeGrid'), generation,
             lambda: None if scene is None else boundingBox(getattr(scene, 'children', None) or ()))
 
     def update(self, context: Any, scene: Any, paths: Sequence[Any], *, generation: Any, shape_states: Any, moved: bool,

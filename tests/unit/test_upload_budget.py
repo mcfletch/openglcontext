@@ -64,7 +64,7 @@ def _textured(index):
 def _frames(milliseconds, count, size=(96, 96)):
     scene = [_textured(index) for index in range(16)]
     shown = []
-    with scene_context(scene, size=size, uploadMilliseconds=milliseconds,
+    with scene_context(scene, size=size, drawing={'uploadMilliseconds': milliseconds},
                        environment={'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '0'}) as context:
         for _ in range(count):
             image = drawn_image(context)

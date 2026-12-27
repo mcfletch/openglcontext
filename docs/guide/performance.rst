@@ -89,7 +89,7 @@ A timer holds one measurement at a time. While one is outstanding (``idle`` is f
 read, and ``tag`` is the tag of the frame that produced the newest. Two passes use it:
 
 * The volumetric fog times its three passes when ``WebGPUFog.measure`` has been called, and reports ``WebGPUFog.milliseconds``.
-* ``dynamicResolution`` times the colour passes, the screen-space passes and the resolve, and passes each reading and the scale it was drawn at to the controller of :ref:`temporal-upscaling`.
+* ``quality.adapt='resolution'`` times the colour passes, the screen-space passes and the resolve, and passes each reading and the scale it was drawn at to the controller of :ref:`temporal-upscaling`.
 
 .. literalinclude:: ../../OpenGLContext/passes/webgputemporal.py
    :language: python
@@ -138,8 +138,8 @@ The command from the script's docstring runs the hero path at 4K from 1080p with
 
 .. code-block:: console
 
-   flock /tmp/gpu.lock env OPENGLCONTEXT_API=vulkan OPENGLCONTEXT_RAY_SHADOWS=1 OPENGLCONTEXT_RAY_REFLECTIONS=1 \
-       OPENGLCONTEXT_RAY_OCCLUSION=1 OPENGLCONTEXT_TAA=taau OPENGLCONTEXT_RENDER_SCALE=0.5 \
+   flock /tmp/gpu.lock env OPENGLCONTEXT_API=vulkan OPENGLCONTEXT_SHADOW_METHOD=rays OPENGLCONTEXT_REFLECTIONS=rays \
+       OPENGLCONTEXT_AO=rays OPENGLCONTEXT_TAA=taau OPENGLCONTEXT_RENDER_SCALE=0.5 \
        python scripts/gpu_pass_profile.py hero.json --size 3840x2160 --render-scale 0.5 --path hero --loop
 
 A run takes the GPU for its length. Every process that benchmarks on a machine takes the same advisory lock (``flock`` on a file all of them name), so that two runs do not measure each other.
@@ -379,11 +379,11 @@ A driver that holds commands until a batch is full executes a stamp when its bat
 Edits of the lit shader name a part of its work. Each ``end-`` edit ends the shader after a stage and writes a colour that depends on what the stage computed
 (``end-normal``: the material and the normal; ``end-lights``: the light loop; ``end-ambient``: the environment light; ``end-compose``: before the exposure), so the difference
 between two of them is the cost of the stage between. ``lights-walk`` leaves the light loop with no reflection lobes, ``no-shadow-reads`` gives every light a shadow factor of 1,
-``eager-shadows`` and ``lazy-shadows`` set ``shadowReads`` (:ref:`shadow-reads`), ``shadow-1tap`` reads one tap of each shadow map, ``shadow-cascade-0`` reads a directional light's finest cascade for every fragment, ``shadow-unrolled`` writes each shadow slot out in the lit program in place of the loop over the slots, ``pcf-loop`` filters a hard shadow's 3x3 kernel with the variable loop in place of the unrolled one, ``early-shadows`` resolves the eager shadow slots before the material's maps and the lobes are worked out, in place of just before the light walk, ``no-ripple`` leaves out the water's ripple, ``const-hdr`` leaves out the inverse tone curves of a frame written for the bloom composite, ``material-direct`` reads the material's block where a factor is used and not into a record of the shader's own when it starts, and
+``eager-shadows`` and ``lazy-shadows`` set ``shadowing.mapReads`` (:ref:`shadow-reads`), ``shadow-1tap`` reads one tap of each shadow map, ``shadow-cascade-0`` reads a directional light's finest cascade for every fragment, ``shadow-unrolled`` writes each shadow slot out in the lit program in place of the loop over the slots, ``pcf-loop`` filters a hard shadow's 3x3 kernel with the variable loop in place of the unrolled one, ``early-shadows`` resolves the eager shadow slots before the material's maps and the lobes are worked out, in place of just before the light walk, ``no-ripple`` leaves out the water's ripple, ``const-hdr`` leaves out the inverse tone curves of a frame written for the bloom composite, ``material-direct`` reads the material's block where a factor is used and not into a record of the shader's own when it starts, and
 ``no-zone-probes`` puts every draw outside every zone. ``const-modes`` and ``const-lightmap`` make the macros of the specular-glossiness, baked-light, volume-scatter, displayed and
 lightmap modes constants, and ``const-all`` makes those and ``no-ripple`` together, which is the work a program with none of them leaves out. ``prepass-auto`` runs
-``depthPrepassAuto`` (:ref:`depth-prepass-auto`), and the report gives the form it chose (``prepass_arm``) and what each form cost in its last trial (``prepass_costs``).
-``vertex-lit-cutouts`` and ``vertex-lit-all`` run ``vertexLighting`` (:ref:`vertex-lit`).
+``drawing.depthPrepass='auto'`` (:ref:`depth-prepass-auto`), and the report gives the form it chose (``prepass_arm``) and what each form cost in its last trial (``prepass_costs``).
+``vertex-lit-cutouts`` and ``vertex-lit-all`` run ``drawing.vertexLighting`` (:ref:`vertex-lit`).
 
 With ``--passes`` on GL, the passes of a report also list the stretches of the frame no stage covers as ``gap A > B`` (the stamp before and the stamp after; ``frame start`` and
 ``frame end`` at the ends) and their sum as ``unstamped``. A stretch is GPU time between two stamped stages: work the stage list does not name, or the GPU waiting for the CPU
@@ -522,7 +522,7 @@ The cost of a frame with nothing in it
 
 A frame of one cube and one light (``tiny/cube``) is about 0.6 ms of CPU time on a GL context, all of it fixed cost that every scene pays. A pass reads each
 ``ContextDefinition`` option once a frame and keeps the answer in the frame's state (``FlatPass.frameAnswer``, ``passes/framestate.py``), which is dropped when the frame ends: ``shadows``,
-``maximumLights``, ``instancing``, ``sceneProbeGrid``, whether the scene has a headlight and the lighting rules of the scene are each worked out once. Code that reads an option in a loop
+``maximumLights``, ``instancing``, ``gi.sceneProbeGrid``, whether the scene has a headlight and the lighting rules of the scene are each worked out once. Code that reads an option in a loop
 or in each of several stages of a frame asks ``frameAnswer(key, work)`` instead. ``tests/unit/test_frame_cost_empty.py`` holds a still frame of a cube and a light to 49 reads of
 ``renderoptions._value`` and one ask for the headlight, and a scene whose lights fit the slots counts none of them for listing.
 
@@ -696,14 +696,14 @@ The method returns nothing before a frame has traced a mask, so the name is abse
 
 Every target is readable without a switch except two. ``scene`` is the HDR colour the frame was drawn into and ``scene-depth`` is the depth it was tested against. They are the targets of the temporal resolve, and a texture
 used as a render target is a copy source only if the pass makes it one. ``OPENGLCONTEXT_DEBUG_TARGETS=1`` does that (``WebGPUPass.keeps_targets``), and the two targets then exist for a frame drawn into the temporal
-scene target, which means ``temporalAA`` is on. The shadow-map array is made a copy source by the same switch, and ``TARGETS`` has no entry for it. The variable is a start-up switch, read once. Set it before the first frame, in the
+scene target, which means ``quality.temporalAA`` is on. The shadow-map array is made a copy source by the same switch, and ``TARGETS`` has no entry for it. The variable is a start-up switch, read once. Set it before the first frame, in the
 environment or through ``renderoptions.set_env``, or through the ``environment`` argument of ``scene_context``, as the examples do.
 
 The catalogue
 ^^^^^^^^^^^^^
 
 The size column is ``render`` (the size the frame is drawn at), ``half`` (half the render size each way, rounded up), ``output`` (the window's size), ``half-output`` (half the window's size) or ``cache`` (its own size). A frame drawn with
-``temporalAA='taau'`` at ``renderScale`` 0.5 has a render size of half the window's width and height, so ``output`` is 4 times the texels of ``render``.
+``quality.temporalAA='taau'`` at ``quality.renderScale`` 0.5 has a render size of half the window's width and height, so ``output`` is 4 times the texels of ``render``.
 
 .. list-table::
    :header-rows: 1
@@ -1040,8 +1040,8 @@ The context counts the frames they still need (``Context.framesToConverge()``), 
    :lineno-match:
    :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.ask_for_convergence
 
-* The temporal resolve needs ``accumulation - 1 - still`` frames. ``accumulation`` is the history length of 16 (``temporalaa.HISTORY_LENGTH``), or the jitter cycle where that is longer. A ``taau`` frame at ``renderScale`` 0.5 has a cycle of 32 phases,
-  because an output pixel takes each of the cycle's offsets once and a shorter history never holds them all (:doc:`temporal <temporal>`). A still with ``temporalAA`` on and fewer frames shows the staircase of one jittered sample for each pixel.
+* The temporal resolve needs ``accumulation - 1 - still`` frames. ``accumulation`` is the history length of 16 (``temporalaa.HISTORY_LENGTH``), or the jitter cycle where that is longer. A ``taau`` frame at ``quality.renderScale`` 0.5 has a cycle of 32 phases,
+  because an output pixel takes each of the cycle's offsets once and a shorter history never holds them all (:doc:`temporal <temporal>`). A still with ``quality.temporalAA`` on and fewer frames shows the staircase of one jittered sample for each pixel.
 * The ray filters (the occlusion's and the bounce light's) need ``SETTLE`` frames, 24 (``webgpurayfilter.SETTLE``), with the camera and the scene where they are, before the grain of the one ray a pixel is gone. A camera that moves restarts the count.
 * The traced bounce light needs ``BOUNCE_FRAMES``, 400 (``webgpuraygi``), frames after the ray scene last changed. Each bounce reads the frame and the irradiance cache of the frame before it, so the light builds up over frames:
 
@@ -1245,7 +1245,7 @@ The engine's own tools answer questions at the level of passes and targets. A ca
    * - Timestamp queries (``GpuTimer``)
      - The time of a stretch of one frame, in the frame, a frame late.
      - Two stamps. One measurement at a time.
-     - A control loop (``dynamicResolution``), or a number for the overlay.
+     - A control loop (``quality.adapt='resolution'``), or a number for the overlay.
    * - Pipeline statistics query
      - Counts of vertices, invocations and primitives of a pass.
      - One query for each detailed pass, 8 a frame.
@@ -1295,7 +1295,7 @@ For a frame of ray queries, the vendor tool is the tool that says whether the co
 Try it
 ------
 
-#. ``python docs/guide/examples/performance_passes.py``. Pass ``--size 128`` and read the sizes. Call ``frame_passes(64, temporalAA='off')`` from Python: the temporal resolve goes away, and the passes that ran at 32 by 32 draw at 64 by 64.
+#. ``python docs/guide/examples/performance_passes.py``. Pass ``--size 128`` and read the sizes. Call ``frame_passes(64, quality={'temporalAA': 'off'})`` from Python: the temporal resolve goes away, and the passes that ran at 32 by 32 draw at 64 by 64.
 #. ``python docs/guide/examples/performance_targets.py /tmp/targets``. Open ``shadow-mask.png`` and ``gbuffer.normal.png``. Move the plate in ``performance_passes.scene()`` and watch the patch move.
    Remove ``OPENGLCONTEXT_DEBUG_TARGETS`` from ``save_targets`` and read which two files are gone.
 #. ``python scripts/gpu_pass_profile.py hero.json --size 3840x2160 --render-scale 0.5 --path hero --loop`` under the lock, with the environment of the docstring, then
@@ -1304,7 +1304,7 @@ Try it
 #. ``OPENGLCONTEXT_VULKAN_ADAPTER=software python docs/guide/examples/performance_passes.py``, then the same on your GPU with ``--gpu``. Compare the two lists of passes.
 #. ``OPENGLCONTEXT_VULKAN_VALIDATION=1 OPENGLCONTEXT_VULKAN_VALIDATION_FEATURES=sync`` on a scene of your own. Print ``context.windowsystem.device.messages`` after ten frames.
 #. ``OPENGLCONTEXT_VULKAN_AUDIT=log`` on the same scene, then read the log for the first ``LifetimeError``.
-#. In a context with ``rayTracedGI`` on, count the frames ``settled_image`` draws before it returns, and compare the number with ``BOUNCE_FRAMES``.
+#. In a context with ``gi.method='rays'`` on, count the frames ``settled_image`` draws before it returns, and compare the number with ``BOUNCE_FRAMES``.
 
 .. _shader-cost:
 

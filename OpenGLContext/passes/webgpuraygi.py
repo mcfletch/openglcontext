@@ -1,6 +1,6 @@
 """Diffuse global illumination traced by ray query for the raster pass, on a device with ray queries and a table of textures.
 
-:class:`WebGPURayGI` is :class:`~OpenGLContext.passes.webgpugi.WebGPUGI` where the bounce light is traced (``rayTracedGI``).  The
+:class:`WebGPURayGI` is :class:`~OpenGLContext.passes.webgpugi.WebGPUGI` where the bounce light is traced (``gi.method='rays'``).  The
 passes, on the G-buffer of :mod:`OpenGLContext.passes.webgpugbuffer` and the colour of the frame before
 (:class:`~OpenGLContext.passes.webgpuframehistory.WebGPUFrameHistory`):
 
@@ -128,7 +128,7 @@ def gi_block(rays: int, intensity: float, cell: float = DEFAULT_CELL, window: Op
 
     ``window`` is the first cell of the cache's window, ``before`` the first cell of the window a frame ago where the cache of that frame
     can be read and None where it cannot, ``blend`` the weight of a new sample of a probe and ``lamps`` the emissive channel, in linear radiance, from which a shape's
-    lamps (``emissiveLights``) give its light, 0 where there are none: the emission of a surface that reaches it is not counted as light
+    lamps (``lights.emissive``) give its light, 0 where there are none: the emission of a surface that reaches it is not counted as light
     for a hit, and the frame's colour is not read for that hit either, since it holds the emission.  ``far`` is the distance in metres beyond
     which a pixel takes the light of the cache in place of rays, 0 for none.  With a ``stride`` above 1 a probe already in the window is
     updated by the frames whose ``phase`` (a frame's number modulo the stride) is that of its group of rows of the atlas, and keeps what it held in the others.

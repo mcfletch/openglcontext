@@ -30,8 +30,7 @@ def available(monkeypatch):
 def noise(roughness=0.3):
     """The root mean square difference of each of the first ``SINGLE`` of ``MEAN`` frames from their mean, over the lower half."""
     pictures = []
-    with scene_context(scenes.rippled_ground(roughness=roughness), size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off',
-                       rayTracedReflections=True, exposure=1.0, bloom=False) as context:
+    with scene_context(scenes.rippled_ground(roughness=roughness), size=SIZE, api='vulkan', software=True, ibl='off', reflections={'method': 'rays'}, quality={'temporalAA': 'off'}, exposure=1.0, bloom=False) as context:
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))

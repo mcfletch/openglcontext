@@ -33,7 +33,7 @@ def _read(texture, channels, width=SIZE, height=SIZE):
 
 @pytest.fixture
 def frame():
-    with scene_context(sphere(), size=(SIZE, SIZE), ambientOcclusion='gtao') as context:
+    with scene_context(sphere(), size=(SIZE, SIZE), occlusion={'method': 'screen'}) as context:
         image = drawn_image(context)
         textures = renderpass.current_pass()._bloom_pass.gbuffer_textures  # noqa: SLF001 the pass's own target
         assert textures is not None
@@ -81,18 +81,18 @@ def test_the_lit_colour_is_the_same_with_the_attachments_as_without(monkeypatch)
     monkeypatch.setattr(AmbientOcclusion, 'apply', lambda self, scene, *args, **named: scene)
     with scene_context(sphere(), size=(SIZE, SIZE)) as context:
         plain = drawn_image(context).astype(int)
-    with scene_context(sphere(), size=(SIZE, SIZE), ambientOcclusion='gtao') as context:
+    with scene_context(sphere(), size=(SIZE, SIZE), occlusion={'method': 'screen'}) as context:
         written = drawn_image(context).astype(int)
     assert np.abs(plain - written).max() <= 2
 
 
 def test_switching_the_option_off_and_on_again_keeps_drawing():
-    with scene_context(sphere(), size=(SIZE, SIZE), ambientOcclusion='gtao') as context:
+    with scene_context(sphere(), size=(SIZE, SIZE), occlusion={'method': 'screen'}) as context:
         first = drawn_image(context).astype(int)
-        context.contextDefinition.ambientOcclusion = 'off'
+        context.contextDefinition.occlusion.method = 'off'
         off = drawn_image(context).astype(int)
         assert renderpass.current_pass().framePlan.gbuffer is False  # noqa: SLF001 whether the frame wrote the G-buffer
-        context.contextDefinition.ambientOcclusion = 'gtao'
+        context.contextDefinition.occlusion.method = 'screen'
         again = drawn_image(context).astype(int)
     # the search turns from frame to frame, which moves the few pixels at the silhouette
     assert np.abs(first - again).mean() < 1.5
@@ -106,7 +106,7 @@ def test_a_context_with_too_few_draw_buffers_draws_without_the_option(monkeypatc
     monkeypatch.setattr(RenderCapabilities, 'limit',
                         lambda self, name, default=0: 4 if name == 'max_draw_buffers' else real(self, name, default))
     with caplog.at_level('INFO'):
-        with scene_context(sphere(), size=(SIZE, SIZE), ambientOcclusion='gtao') as context:
+        with scene_context(sphere(), size=(SIZE, SIZE), occlusion={'method': 'screen'}) as context:
             image = drawn_image(context)
             assert renderpass.current_pass().framePlan.gbuffer is False  # noqa: SLF001 whether the frame wrote the G-buffer
     assert image[SIZE // 2, SIZE // 2].min() > 150

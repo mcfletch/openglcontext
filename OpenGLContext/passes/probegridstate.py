@@ -104,7 +104,7 @@ class ProbeGridState:
 
     @property
     def own_node(self) -> Optional[lightprobegrid.LightProbeGrid]:
-        """The grid laid over the scene (``sceneProbeGrid``), whose captures :data:`~OpenGLContext.passes.probegridbake.CAPTURE_BUDGET` limits; None without one."""
+        """The grid laid over the scene (``gi.sceneProbeGrid``), whose captures :data:`~OpenGLContext.passes.probegridbake.CAPTURE_BUDGET` limits; None without one."""
         held = self._scene_grid
         return None if held is None else held.node
 

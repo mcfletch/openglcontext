@@ -194,9 +194,24 @@ carries no environment, and a publisher that names one will not match.
   - Debian packages made by `oglc-deb` depend on `libvulkan1` and recommend a
     Vulkan driver.
 - The `rayTracing` field, `OPENGLCONTEXT_RAY_TRACING` and the `oglc-raytrace`
-  command are removed. `rayTracedShadows`, `rayTracedReflections`,
-  `rayTracedOcclusion`, `rayTracedGI` and `rayTracedWater` trace rays in the
+  command are removed. `shadowing.method`, `reflections.method`,
+  `occlusion.method`, `gi.method` (each `rays`) and `water.traced` trace rays in the
   ordinary Vulkan frame. [docs/vulkan.rst](docs/vulkan.rst).
+- The rendering options added since 3.0.0a9 are fields of nine settings nodes
+  the `ContextDefinition` holds: `shadowing`, `lights`, `reflections`,
+  `occlusion`, `gi`, `water`, `fog`, `quality` and `drawing`, as
+  `ContextDefinition(fog={'enabled': True})`. X3D and VRML97 worlds name the
+  nodes. [docs/environment.rst](docs/environment.rst).
+- One choice replaces each group of switches: `reflections.method`,
+  `occlusion.method` and `gi.method` (`off`, `screen`, `rays`),
+  `shadowing.method` (`maps`, `rays`), `quality.adapt` (`off`, `resolution`,
+  `settings`, `ladder`) and `drawing.depthPrepass`. `rays` on a device with no
+  ray queries draws the screen-space effect. Their variables are
+  `OPENGLCONTEXT_REFLECTIONS`, `_AO`, `_GI`, `_SHADOW_METHOD`,
+  `_QUALITY_ADAPT` and `_DEPTH_PREPASS`; `OPENGLCONTEXT_SSR`, `_RAY_REFLECTIONS`,
+  `_RAY_OCCLUSION`, `_SSGI`, `_RAY_GI`, `_RAY_SHADOWS`, `_DYNAMIC_RESOLUTION`,
+  `_QUALITY_LADDER`, `_DEPTH_PREPASS_CUTOUTS` and `_DEPTH_PREPASS_AUTO` are
+  removed.
 - Unused names are removed. Cluster culling: `instancing.cluster_cull`,
   `build_clusters`, `Cluster`, `forget_cull_state` and
   `OPENGLCONTEXT_INSTANCE_CLUSTER_CULL`. `set_anisotropy`,

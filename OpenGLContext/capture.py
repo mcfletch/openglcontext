@@ -106,7 +106,7 @@ class SettleCapture:
     it calls :meth:`tick` every frame and, once both the wall-clock delay and the
     minimum frame count are satisfied, ``tick`` captures to ``path`` and returns True
     so the caller can quit. ``delay`` is a floor on time, ``min_frames`` a floor on
-    frames -- whichever is longer wins. A context drawing with ``temporalAA`` is also waited on until
+    frames -- whichever is longer wins. A context drawing with ``quality.temporalAA`` is also waited on until
     :meth:`~OpenGLContext.context.Context.framesToConverge` is 0. Until the frame is taken the context's
     :attr:`~OpenGLContext.context.Context.settlingCapture` is True.
     """
@@ -138,7 +138,7 @@ class SettleCapture:
                 pass
 
     def frames_still_wanted(self) -> int:
-        """The frames the context says its resolve over time (``temporalAA``) still wants, and the shapes its pass has still to prepare, or 0.
+        """The frames the context says its resolve over time (``quality.temporalAA``) still wants, and the shapes its pass has still to prepare, or 0.
 
         A history takes several frames to reach the picture a still camera converges on, so a frame
         read before then differs from the one a viewer settles on.

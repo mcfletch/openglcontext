@@ -398,13 +398,13 @@ The mask says which ray meets which placement. ``webgpurays.py`` names the bits:
      - The same for shadow rays that are samples: the sampled shadows and the shadow rays of a hit and of fog.
    * - ``DARK_CASTS``
      - 32
-     - The mesh casts and does not glow. The shadow rays toward a light made from a glowing shape (``emissiveLights``) carry this bit in place of ``CASTS``, so the glowing shapes do not shadow their own lights.
+     - The mesh casts and does not glow. The shadow rays toward a light made from a glowing shape (``lights.emissive``) carry this bit in place of ``CASTS``, so the glowing shapes do not shadow their own lights.
    * - ``THINNED_DARK_CASTS``
      - 64
      - The same in place of ``THINNED_CASTS``.
 
 A caster is glowing where the pass gives it to ``update`` with a fourth item, True (``MovedEntry.glows`` for one that moves): a shape whose emissive colour reaches
-``emissiveLightThreshold``, which the pass makes into lights. A glowing caster has ``CASTS`` and ``THINNED_CASTS`` and not the two bits above. Placements are joined into one structure only where their masks are equal, so a glowing shape is never joined with one that does not glow.
+``lights.emissiveThreshold``, which the pass makes into lights. A glowing caster has ``CASTS`` and ``THINNED_CASTS`` and not the two bits above. Placements are joined into one structure only where their masks are equal, so a glowing shape is never joined with one that does not glow.
 
 A placement's ``data`` is its hit record's number, the index of the 192-byte ``HitRecord`` that ``shade_hit`` reads (:ref:`below <guide-ray-scene-hits>`).
 
@@ -840,7 +840,7 @@ Try it
 #. ``python docs/guide/examples/rays_scene.py --size 32``. Add ``--hardware`` on a GPU with ray queries.
 #. In ``rays_scene.py`` give ``scene_changes`` a second ``RayGeometry`` and read how many bottom levels the calls build.
 #. ``oglc-garden`` with ``OPENGLCONTEXT_RAY_ALPHA=off``, ``exact`` and ``thinned``, rays on. Compare the shadows under the trees, then the frame time with ``scripts/gpu_pass_profile.py`` of openglcontext-raytrace-demo.
-#. ``oglc-showcase`` with ``OPENGLCONTEXT_RAY_SHADOWS=1``. A shape with ``visibleToRays`` false disappears from the traced shadows and reappears in the shadow maps where it casts.
+#. ``oglc-showcase`` with ``OPENGLCONTEXT_SHADOW_METHOD=rays``. A shape with ``visibleToRays`` false disappears from the traced shadows and reappears in the shadow maps where it casts.
 
 References
 ----------

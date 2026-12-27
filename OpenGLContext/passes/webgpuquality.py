@@ -1,4 +1,4 @@
-"""The quality ladder of a device pass (``qualityLadder``): the settings a frame is drawn with and the measurement that moves them.
+"""The quality ladder of a device pass (``quality.adapt``): the settings a frame is drawn with and the measurement that moves them.
 
 The pass holds one :class:`QualityPacer`.  :meth:`~QualityPacer.begin` is called as a frame starts: it takes the GPU time of an earlier
 frame where one has arrived and moves the ladder (:class:`~OpenGLContext.passes.qualityladder.QualityGovernor`, which also moves
@@ -46,7 +46,7 @@ class Reading(NamedTuple):
 
 
 def fragment_size(name: str) -> tuple[int, int]:
-    """The pixels across and down that one run of the fragment shader covers at the ``litShadingRate`` ``name``, e.g. ``'2x1'``."""
+    """The pixels across and down that one run of the fragment shader covers at the ``quality.shadingRate`` ``name``, e.g. ``'2x1'``."""
     across, down = name.split('x')
     return (int(across), int(down))
 
@@ -63,7 +63,7 @@ class QualityPacer:
     """The quality ladder of one pass."""
 
     def __init__(self) -> None:
-        #: The milliseconds of GPU time a frame is to take; None for the definition's ``qualityTarget`` where that is assigned or named by the
+        #: The milliseconds of GPU time a frame is to take; None for the definition's ``quality.target`` where that is assigned or named by the
         #: shell, else dynamic resolution's target, :data:`~OpenGLContext.passes.temporaldriver.TARGET_MILLISECONDS` unless that was changed.
         self.target_milliseconds: Optional[float] = None
         #: The controller while the ladder runs, else None.
@@ -107,8 +107,8 @@ class QualityPacer:
         return renderoptions.option_flag(context, name, _DEVICE) if found is None else bool(found)
 
     def shading_rate(self, context: Any) -> tuple[int, int]:
-        """The ``litShadingRate`` of the frame, as :func:`fragment_size` has it."""
-        return fragment_size(self.settings.get('litShadingRate') or renderoptions.option_choice(context, 'litShadingRate', _DEVICE))
+        """The ``quality.shadingRate`` of the frame, as :func:`fragment_size` has it."""
+        return fragment_size(self.settings.get('quality.shadingRate') or renderoptions.option_choice(context, 'quality.shadingRate', _DEVICE))
 
     # -- a frame ------------------------------------------------------------
     def begin(self, context: Any, device: Device, driver: Optional[TemporalDriver], loading: bool = False,
@@ -121,12 +121,12 @@ class QualityPacer:
         """
         self._started = time.perf_counter()
         self._timing = False
-        wanted = renderoptions.option_flag(context, 'qualityLadder') and not read_back(context)
+        wanted = renderoptions.option_choice(context, 'quality.adapt') in ('settings', 'ladder') and not read_back(context)
         if wanted and self._timer is None and not self._no_timer:
             self._timer = device.create_timer()
             if self._timer is None:
                 self._no_timer = True
-                log.info('qualityLadder is off: the device has no timestamp queries')
+                log.info('quality.adapt: the ladder is off: the device has no timestamp queries')
         running = wanted and self._timer is not None
         if driver is not None:
             driver.governed = running
@@ -135,12 +135,12 @@ class QualityPacer:
             return
         if self.target_milliseconds:
             target = self.target_milliseconds
-        elif renderoptions.was_set(context, 'qualityTarget', 'OPENGLCONTEXT_QUALITY_TARGET_MS'):
-            target = renderoptions.option_number(context, 'qualityTarget')
+        elif renderoptions.was_set(context, 'quality.target'):
+            target = renderoptions.option_number(context, 'quality.target')
         else:
             target = TARGET_MILLISECONDS if driver is None else driver.target_milliseconds
         allowed = frozenset(name for name in SETTINGS if name not in without and not renderoptions.was_set(context, name, VARIABLES[name])
-                            and (name != 'litShadingRate' or device.coarse_shading))
+                            and (name != 'quality.shadingRate' or device.coarse_shading))
         if self.governor is None or allowed != self._allowed:
             ladder = QualityLadder(target, rungs_for(allowed))
             if self.governor is not None:

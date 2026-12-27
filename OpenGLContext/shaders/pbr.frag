@@ -402,7 +402,7 @@ uniform float alphaCutoff;         // the appearance's, for MASK
 // bloom composite, so >1 emissive survives to bloom. Default false = tone-map here.
 uniform bool hdrOutput;
 // Where above 0, a material whose emissive colour times its strength reaches this in a channel shows no
-// glow: a probe grid's capture with emissiveLights on, whose lights (passes/glowlights.py) light the
+// glow: a probe grid's capture with lights.emissive on, whose lights (passes/glowlights.py) light the
 // surroundings of that shape directly. 0 draws every glow.
 uniform float glowCutoff;
 // A VRML97 or X3D document (OpenGLContext.passes.tonemapping): a Material and

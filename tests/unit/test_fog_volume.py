@@ -51,7 +51,7 @@ class TestTheGrid:
 
     def test_a_grid_the_device_could_not_hold_is_cut_to_the_most_cells(self):
         definition = ContextDefinition()
-        definition.volumetricFogGrid = [4000, 4000, 4000]
+        definition.fog.grid = [4000, 4000, 4000]
         grid = fogvolume.grid_of(definition)
         assert (grid.columns, grid.rows, grid.slices) == fogvolume.MOST_CELLS
         assert grid.cells * 16 < 128 * 1024 * 1024
@@ -59,8 +59,8 @@ class TestTheGrid:
     def test_the_definition_names_the_grid(self):
         definition = ContextDefinition()
         assert fogvolume.grid_of(definition) == FogGrid()
-        definition.volumetricFogGrid = [80, 44, 32]
-        definition.volumetricFogRange = 60.0
+        definition.fog.grid = [80, 44, 32]
+        definition.fog.range = 60.0
         assert fogvolume.grid_of(definition) == FogGrid(80, 44, 32, 60.0)
 
 

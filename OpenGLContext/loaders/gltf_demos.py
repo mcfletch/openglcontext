@@ -68,7 +68,7 @@ class SceneSpec:
     eye: Optional[tuple[float, float, float]] = None      # explicit camera position
     look_at: Optional[tuple[float, float, float]] = None  # + target => interior shot
     screen_reflections: bool = False  # screen-space reflections, in the raster views
-    ambient_occlusion: str = ''     # ambient occlusion in the raster views ('gtao'); '' => the engine's
+    ambient_occlusion: str = ''     # ambient occlusion in the raster views ('screen'); '' => the engine's
     bloom: bool = False             # HDR bloom (emissive glow halo) -- for emissive scenes
     shadows: bool = False           # render with shadow maps: for a scene whose lights'
                                     # shadows are part of what it shows
@@ -199,7 +199,7 @@ def _research(directory: str, document: str = '', **kw: Any) -> SceneSpec:
     kw.setdefault('probe_grid', True)
     # Reflections of what is beside a surface, and the shade where surfaces meet.
     kw.setdefault('screen_reflections', True)
-    kw.setdefault('ambient_occlusion', 'gtao')
+    kw.setdefault('ambient_occlusion', 'screen')
     kw.setdefault('tone_mapping', 'khr_pbr_neutral')
     kw.setdefault('exposure', _RESEARCH_EXPOSURES.get(directory, 1.0))
     picture = _RESEARCH_PICTURES.get(directory, directory + '.png')

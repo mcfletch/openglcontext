@@ -144,7 +144,7 @@ dim. ``atlas.uv(variant, part)`` is the texture-coordinate rectangle ``(u0, v0, 
 which repeats the cell's edge so that a filtered read at its edge does not find the next cell. ``variant`` may be an array.
 
 The picture is what a surface gives off, 0 to 1. The material of the ``room`` role wears it as its emissive texture and scales it with its
-emissive strength, 2.5 to 3 at most: under ``emissiveLightThreshold`` (3 by default) the rooms are seen and light nothing, so a skyline
+emissive strength, 2.5 to 3 at most: under ``lights.emissiveThreshold`` (3 by default) the rooms are seen and light nothing, so a skyline
 of ten thousand lit windows adds no light to the frame.
 
 .. _facades-cost:

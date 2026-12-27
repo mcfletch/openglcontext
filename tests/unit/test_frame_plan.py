@@ -93,15 +93,15 @@ class TestPlanner:
 
 #: A value of each field of the definition the options read, other than its default.
 CHANGES = {
-    'temporal_aa': ('temporalAA', 'taa'),
-    'ambient_occlusion': ('ambientOcclusion', 'ssao'),
-    'reflections': ('screenSpaceReflections', True),
-    'bounce': ('screenSpaceGI', True),
-    'ssr_max_roughness': ('ssrMaxRoughness', 0.125),
-    'occlusion_radius': ('ambientOcclusionRadius', 3.5),
+    'temporal_aa': ('quality.temporalAA', 'taa'),
+    'ambient_occlusion': ('occlusion.method', 'screen'),
+    'reflections': ('reflections.method', 'screen'),
+    'bounce': ('gi.method', 'screen'),
+    'ssr_max_roughness': ('reflections.maxRoughness', 0.125),
+    'occlusion_radius': ('occlusion.radius', 3.5),
     'ibl_intensity': ('iblIntensity', 0.25),
     'studio_fill': ('iblStudioFill', 0.75),
-    'debug_view': ('debugView', 'normal'),
+    'debug_view': ('drawing.debugView', 'normal'),
     'debug_selection': ('debugSelection', True),
     'pick_async': ('pickAsync', False),
 }
@@ -113,9 +113,11 @@ class TestReadingTheDefinition:
         field, value = CHANGES[option]
         definition = contextdefinition.ContextDefinition()
         before = getattr(read_options(definition, False), option)
-        setattr(definition, field, value)
+        group, _, leaf = field.rpartition('.')
+        setattr(getattr(definition, group) if group else definition, leaf, value)
         after = getattr(read_options(definition, False), option)
-        assert after == value and after != before
+        expected = {'ambient_occlusion': 'gtao', 'reflections': True, 'bounce': True}.get(option, value)
+        assert after == expected and after != before
 
     def test_debug_selection_needs_picking(self):
         definition = contextdefinition.ContextDefinition(debugSelection=True, pickEnabled=False)

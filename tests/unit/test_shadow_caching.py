@@ -1302,7 +1302,7 @@ class TestLayeredCube:
         pool = [self._at(-3.0)]
         m = self._mixin(pool)
         m.shadows.planner.castersWithin = lambda casters, _view, _proj, reach=None: list(casters)
-        m.contextDefinition = ContextDefinition(layeredCubeShadows=False)
+        m.contextDefinition = ContextDefinition(shadowing={'layeredCubes': False})
         smap = _FakeCubeMap()
 
         self._render(m, smap, pool)

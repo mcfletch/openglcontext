@@ -182,17 +182,17 @@ The three routes in the engine
      - the lit pass
      - GL, Vulkan, WebGPU
    * - Screen-space bounce light
-     - ``screenSpaceGI`` (``OPENGLCONTEXT_SSGI``, off)
+     - ``gi.method='screen'`` (``OPENGLCONTEXT_GI``, off)
      - what the frame before showed on screen
      - ``ssgi_trace``, ``ssgi_resolve``, ``ssgi_apply``
      - GL, Vulkan, WebGPU
    * - Traced bounce light
-     - ``rayTracedGI`` (``OPENGLCONTEXT_RAY_GI``, off)
+     - ``gi.method='rays'`` (``OPENGLCONTEXT_GI``, off)
      - the ray scene, on screen or not
      - ``rt_gi`` (cache, lights, trace), ``rt_gi_links``, ``rt_gi_guide``, ``rt_gi_resolve``, ``ssgi_apply``
      - Vulkan with ray queries and a texture table of 1,024
 
-Where ``rayTracedGI`` is on and the device cannot trace, ``screenSpaceGI`` decides, and the log says why once. The traced route replaces
+Where ``gi.method='rays'`` is on and the device cannot trace, ``gi.method='screen'`` decides, and the log says why once. The traced route replaces
 the screen-space one where both apply: ``WebGPUPass`` builds ``WebGPURayGI`` when the plan has ``traced_gi`` and ``WebGPUGI`` otherwise.
 Both replace the image-based diffuse light of the lit colour by the terms of ``_bounce_terms.slang``. ``ssgi_apply.slang`` is the draw that does it. In a
 frame with reflections and occlusion on as well, ``screen_apply_bounced.slang`` applies all three in one draw, and ``corrected``, ``diffuse`` and
@@ -219,7 +219,7 @@ The route is exact for a point that has the whole sky above it and nothing else.
 term gives it the same light as the open point. The ambient occlusion pass (:ref:`ambient-occlusion`) scales the term by how much of the
 hemisphere is open, which darkens corners and takes no colour from the neighbours.
 
-Read the term with ``debugView='ambient-diffuse'`` (``OPENGLCONTEXT_DEBUG_VIEW``, :ref:`debug-view`) or the G-buffer target
+Read the term with ``drawing.debugView='ambient-diffuse'`` (``OPENGLCONTEXT_DEBUG_VIEW``, :ref:`debug-view`) or the G-buffer target
 ``gbuffer.ambient-diffuse``. Both routes below start from this term, and each replaces the share it covers.
 
 .. _guide-gi-screen-space:
@@ -227,7 +227,7 @@ Read the term with ``debugView='ambient-diffuse'`` (``OPENGLCONTEXT_DEBUG_VIEW``
 Route 2: screen-space bounce light
 ----------------------------------
 
-``screenSpaceGI`` lets a surface take diffuse light from the coloured surfaces that are on the screen (:ref:`screen-space-gi`). It reads the
+``gi.method='screen'`` lets a surface take diffuse light from the coloured surfaces that are on the screen (:ref:`screen-space-gi`). It reads the
 G-buffer and the colour of the frame before, so it needs no ray scene.
 
 How it works
@@ -299,7 +299,7 @@ Vulkan), and the screen-pass cases of ``tests/unit/test_slang_screen_passes.py``
 .. figure:: ../images/frame/gi.traced.jpg
    :alt: The half-size gather of the screen-space bounce light, noisy where the search found few surfaces
 
-   ``gi.traced`` with ``screenSpaceGI`` on, the bridge underpass: the bounce light gathered from the frame before along one ray for each
+   ``gi.traced`` with ``gi.method='screen'`` on, the bridge underpass: the bounce light gathered from the frame before along one ray for each
    2 by 2 pixels, before the filter.
 
 .. figure:: ../images/frame/gi.filtered.jpg
@@ -330,10 +330,10 @@ record, which names no machine.
 Route 3: traced bounce light
 ----------------------------
 
-With ``rayTracedGI`` on (``Context(api='vulkan', rayTracedGI=True)`` or ``OPENGLCONTEXT_RAY_GI=1``), the lit colour's ambient light is
+With ``gi.method='rays'`` on (``Context(api='vulkan', gi={'method': 'rays'})`` or ``OPENGLCONTEXT_GI=rays``), the lit colour's ambient light is
 replaced by light gathered with rays against the frame's ray scene (:doc:`ray-scene`). The options, their ranges and the limits are in the section "Traced global illumination" of
-:doc:`the Vulkan page <../vulkan>`. This section follows the data. Turn ``rayTracedShadows`` on with it: the lights that reach a hit are tested with the
-shadow casters' rays. Turn ``emissiveLights`` on for a scene lit by glowing surfaces.
+:doc:`the Vulkan page <../vulkan>`. This section follows the data. Turn ``shadowing.method='rays'`` on with it: the lights that reach a hit are tested with the
+shadow casters' rays. Turn ``lights.emissive`` on for a scene lit by glowing surfaces.
 
 .. list-table:: Where the pieces are
    :header-rows: 1
@@ -348,7 +348,7 @@ shadow casters' rays. Turn ``emissiveLights`` on for a scene lit by glowing surf
      - ``tests/unit/test_vulkan_ray_gi.py`` (28 cases, among them radiosity of boxes), ``tests/unit/test_vulkan_ray_gi_sponza.py`` (against the
        reference trace), ``tests/unit/test_bounce_settling.py`` (the settle count without a device)
    * - Debug
-     - the targets below, ``OpenGLContext.debug.passlog.PassLog.attach(device)``, ``rayTracedGIReference``, :ref:`frame-debug-targets`
+     - the targets below, ``OpenGLContext.debug.passlog.PassLog.attach(device)``, ``gi.reference``, :ref:`frame-debug-targets`
 
 Pass order in one frame
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -440,7 +440,7 @@ about the plane. ``reference`` and the ``path_radiance`` branch are described un
 What a ray brings
 ~~~~~~~~~~~~~~~~~
 
-``radiance_along`` traces a ray of up to ``rayTracedGIRange`` metres (30 by default). Its answer depends on what the ray meets.
+``radiance_along`` traces a ray of up to ``gi.range`` metres (30 by default). Its answer depends on what the ray meets.
 
 A ray that leaves the scene has escaped. The pixel's light is then the environment's, in the share the escaped rays carry. A hit that was on
 screen a frame ago takes the colour it had, which holds that surface's own indirect light. ``drawn_before`` checks the depth of the frame
@@ -473,7 +473,7 @@ When every ray escapes, the fraction is 1 and the pixel has exactly the environm
 environment adds nothing. In between, the environment's light is scaled by the share of its radiance that the open directions carry. A bright patch of sky seen
 through a window counts more than the dim sky overhead. A surface under an open sky is as bright with
 the option as without it, within 5 per cent (``test_a_surface_under_an_open_sky_is_as_bright_with_the_bounce_light_as_without``). This is
-the calibration to the environment's light, and ``rayTracedGIIntensity`` multiplies the result when a scene wants more or less.
+the calibration to the environment's light, and ``gi.intensity`` multiplies the result when a scene wants more or less.
 
 The irradiance cache
 ~~~~~~~~~~~~~~~~~~~~
@@ -482,7 +482,7 @@ A ray that meets a surface off screen needs that surface's own indirect light. A
 and each further bounce would double it again. The cache stores the light that arrives at points in space. A hit reads it in place of tracing
 on.
 
-The cache is a window of 32 x 16 x 32 probes of ``rayTracedGICell`` metres (1 m). With the default cell it covers 32 m by 16 m by 32 m. Its
+The cache is a window of 32 x 16 x 32 probes of ``gi.cell`` metres (1 m). With the default cell it covers 32 m by 16 m by 32 m. Its
 centre is ahead of the eye along the way the camera looks, by 0.3 of the window's extent on each axis (``WINDOW_AHEAD``), so the window holds
 more of what is seen than of what is behind the camera, and the eye is inside it: a camera looking along an axis has 25.6 m of the window ahead
 of it and 6.4 m behind. A probe is a cell of the world. Its texels are those its integer coordinates wrap to in the atlas, so a window that follows the camera
@@ -619,7 +619,7 @@ and nothing otherwise (table below).
 Far pixels take the cache
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``rayTracedGIFar`` (6 m by default) is the distance from the eye beyond which a pixel sends no ray. It reads ``cache_irradiance`` at its own
+``gi.far`` (6 m by default) is the distance from the eye beyond which a pixel sends no ray. It reads ``cache_irradiance`` at its own
 position and returns that light. Far pixels are small on the screen, and a cell of 1 m covers many of them. The cache's resolution loses little there, and the rays are saved. In a box of 8 m with cells of 1 m the cache's light is within about 20 per cent of the rays'
 (``docs/vulkan.rst``). Setting the distance to 0 sends rays at every distance. The tests set it to 0 because they measure
 the rays.
@@ -715,7 +715,7 @@ stays above 0 until both are done, so an on-demand window keeps drawing and a se
 Reference trace
 ~~~~~~~~~~~~~~~
 
-``rayTracedGIReference`` (``OPENGLCONTEXT_RAY_GI_REFERENCE``, 0 by default) replaces the cache with a path trace of 1 to 16 surface hits for
+``gi.reference`` (``OPENGLCONTEXT_RAY_GI_REFERENCE``, 0 by default) replaces the cache with a path trace of 1 to 16 surface hits for
 each ray. The hits are lit by the frame's lights and the surfaces' emission. There is no cache and no history. Every pixel is traced in every frame. The path follows cosine-weighted directions and multiplies by the diffuse colour at each hit. It is the estimator of the first section applied
 recursively:
 
@@ -733,7 +733,7 @@ noise that remains (``docs/vulkan.rst``).
 .. figure:: ../images/frame/compare-gi.jpg
    :alt: The bridge underpass with the bounce light off, screen-space and traced
 
-   ``compare-gi``: the bridge underpass with ``rayTracedGI`` and ``screenSpaceGI`` off, with ``screenSpaceGI`` on, and with ``rayTracedGI`` on
+   ``compare-gi``: the bridge underpass with ``gi.method='rays'`` and ``gi.method='screen'`` off, with ``gi.method='screen'`` on, and with ``gi.method='rays'`` on
    (settled). Compare the underside of the deck and the piers across the three pictures: the first holds the environment's even light, and the
    traced one takes light from the sunlit paving and lawn beside the underpass, which the screen-space gather cannot see where they are off screen.
 
@@ -750,19 +750,19 @@ noise that remains (``docs/vulkan.rst``).
 .. figure:: ../images/frame/compare-gi-settling.jpg
    :alt: The traced bounce light after 1, 24 and 400 frames
 
-   ``compare-gi-settling``: the same view with ``rayTracedGI`` after 1, 24 and 400 frames since the scene was complete. The first has the
+   ``compare-gi-settling``: the same view with ``gi.method='rays'`` after 1, 24 and 400 frames since the scene was complete. The first has the
    least bounce light and the most grain, and later frames add bounces and remove grain.
 
 .. figure:: ../images/frame/compare-gi-reference.jpg
    :alt: The settled traced bounce light beside the reference path trace
 
-   ``compare-gi-reference``: the settled bounce light beside ``rayTracedGIReference=16`` for the same view.
+   ``compare-gi-reference``: the settled bounce light beside ``gi.reference=16`` for the same view.
 
 Cost
 ~~~~
 
 The table gives the card's time of each stage in milliseconds, as medians. The machine is a Radeon 8060S through Mesa, drawing 3840 by 2160 from
-1920 by 1080 (``temporalAA='taau'``, ``renderScale=0.5``) with traced shadows and reflections. The source is ``docs/vulkan.rst``, "Traced global
+1920 by 1080 (``quality.temporalAA='taau'``, ``quality.renderScale=0.5``) with traced shadows and reflections. The source is ``docs/vulkan.rst``, "Traced global
 illumination", and ``plans/RT-REALTIME-PARITY.md`` vk-gi2, 2026-12-07.
 
 .. list-table::
@@ -795,7 +795,7 @@ illumination", and ``plans/RT-REALTIME-PARITY.md`` vk-gi2, 2026-12-07.
      - 0.26
      - 0.28
      - 3.9
-   * - ``oglc-showcase --gi``, camera path ``hero`` at 6 s (120 lights, ``emissiveLights``)
+   * - ``oglc-showcase --gi``, camera path ``hero`` at 6 s (120 lights, ``lights.emissive``)
      - 0.05
      - 0.10
      - 0.93
@@ -814,7 +814,7 @@ illumination", and ``plans/RT-REALTIME-PARITY.md`` vk-gi2, 2026-12-07.
      - 0.20
      - 4.9
 
-The rays are most of the cost, the cache 0.4 to 0.9 ms (with one ray a face; four add 0.2 to 0.3 ms on a GeForce RTX 3060 Ti) and the filter 0.3 ms. ``rayTracedGIRays`` multiplies the cost of the rays. ``rayTracedGIFar`` lowers it: 6 m in place of 12 saves a millisecond in the courtyard.
+The rays are most of the cost, the cache 0.4 to 0.9 ms (with one ray a face; four add 0.2 to 0.3 ms on a GeForce RTX 3060 Ti) and the filter 0.3 ms. ``gi.rays`` multiplies the cost of the rays. ``gi.far`` lowers it: 6 m in place of 12 saves a millisecond in the courtyard.
 The cost of a ray grows with the size of the ray scene and with how far the ray goes before it hits something or leaves. In ``oglc-bridge`` at 4K from 1080p with every feature on, the frame runs at 36 to 40 frames a second. The bounce light is 5.0 to 6.0 ms of
 the card's time and 5.6 to 8.5 ms of the frame (vk-bridge). In the garden walk the
 frame is 41.2 ms with every option and 29.7 ms without the bounce light (vk-garden).
@@ -841,14 +841,14 @@ When to prefer each:
 
 - Static world, fixed lights, the lowest frame cost, any hardware: bake lightmaps for the static shapes, and a probe grid for what moves
   through them.
-- Light that changes (a sun that moves, doors that open, a lamp that switches), a ray-query device: ``rayTracedGI``.
-- A device without ray queries and a camera that sees the surfaces it wants lit: ``screenSpaceGI``, which responds to a moving light within
+- Light that changes (a sun that moves, doors that open, a lamp that switches), a ray-query device: ``gi.method='rays'``.
+- A device without ray queries and a camera that sees the surfaces it wants lit: ``gi.method='screen'``, which responds to a moving light within
   frames and cannot show light that is off screen.
 - No indirect option at all: the environment's ambient light, with ambient occlusion for contact darkening.
 
 Where each applies in the engine: the GL pass applies lightmaps (directional and ambient) and ``LightProbeGrid``. The Vulkan and WebGPU pass
 applies an ambient lightmap and a ``LightGrid`` (``docs/renderapi.rst``). It reads no directional lightmap (``webgpupass.py`` decodes only
-non-directional lightmap maps), and its pass modules do not name ``LightProbeGrid``. With ``rayTracedGI`` or ``screenSpaceGI`` on, light baked into the
+non-directional lightmap maps), and its pass modules do not name ``LightProbeGrid``. With ``gi.method='rays'`` or ``gi.method='screen'`` on, light baked into the
 image-based diffuse term is part of the term the bounce light replaces where it covers (``docs/vulkan.rst``, limits of "Traced global illumination"),
 so the two do not stack.
 
@@ -992,7 +992,7 @@ hardware. The leaks and artefacts are the ones the techniques' own papers and ge
      - nothing
      - the picture converges in frames
      - noise only
-     - ``rayTracedGIReference`` as a test instrument
+     - ``gi.reference`` as a test instrument
 
 Where the numbers come from: Crassin et al. report 25 to 70 frames a second for two bounces at the hardware of 2011. Schied et al. report
 about 10 ms at 1920 by 1080 for their denoiser. Ouyang et al. report a mean squared error 9.3 to 166 times lower than plain path tracing at one
@@ -1028,8 +1028,8 @@ colour. Add ``--gpu`` to draw on the graphics card and ``--size`` for a bigger w
 .. code-block:: console
 
    $ python docs/guide/examples/gi_room.py
-   converging: 395 frames still wanted with rayTracedGI, 0 without
-   targets with rayTracedGI: ray-gi.traced ray-gi.guide ray-gi.filtered ray-gi.corrected ray-gi.diffuse ray-gi.cache ray-gi.cache-links ray-gi.cache-lights
+   converging: 395 frames still wanted with traced bounce light, 0 without
+   targets with traced bounce light: ray-gi.traced ray-gi.guide ray-gi.filtered ray-gi.corrected ray-gi.diffuse ray-gi.cache ray-gi.cache-links ray-gi.cache-lights
    back wall, off: R 0.0 G 0.0 B 0.0
    back wall, on:  R 150.4 G 81.2 B 81.2
 
@@ -1041,12 +1041,12 @@ Exercises:
 
 #. In ``gi_room.py`` draw 400 frames instead of 6 and print ``converging`` each 50. It reaches 0 after about 400 frames. Compare
    the back wall's red at 6 and at 400 frames.
-#. Set ``rayTracedGIRays=4`` and compare the grain of ``ray-gi.traced``. The cost of the rays multiplies by 4.
-#. Set ``rayTracedGICell`` to 0.5 and to 2 and read ``ray-gi.cache``. Smaller cells show smaller patches of light and cover a smaller
+#. Set ``gi.rays=4`` and compare the grain of ``ray-gi.traced``. The cost of the rays multiplies by 4.
+#. Set ``gi.cell`` to 0.5 and to 2 and read ``ray-gi.cache``. Smaller cells show smaller patches of light and cover a smaller
    volume (16 m across with 0.5 m).
-#. Set ``rayTracedGIFar=0`` and then ``rayTracedGIFar=100`` in a scene with a long view. The first traces rays everywhere. The second
+#. Set ``gi.far=0`` and then ``gi.far=100`` in a scene with a long view. The first traces rays everywhere. The second
    sends no ray beyond 100 m and takes the cache.
-#. Set ``rayTracedGIReference=16`` with ``rayTracedGIRays=4`` and compare the picture with the production light of the same view. The
+#. Set ``gi.reference=16`` with ``gi.rays=4`` and compare the picture with the production light of the same view. The
    differences are the cache's bias, the filter's blur and the lag.
 #. Run ``oglc-gi-demo`` (from ``openglcontext-raytrace-demo``) and press ``g`` to switch the bounce light and ``e`` to switch the glowing surfaces as lamps. Run ``oglc-bridge``
    (openglcontext-raytrace-demo) and compare the underside of the highway deck with the light off and on.

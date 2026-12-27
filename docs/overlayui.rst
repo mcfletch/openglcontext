@@ -187,7 +187,9 @@ The settings screen
 -------------------
 
 ``settings.open_settings(context)`` shows the rendering settings. Each is a
-field on the ``ContextDefinition``, and the screen shows all of them:
+field on the ``ContextDefinition`` or on one of its settings nodes
+(:ref:`rendering-settings-nodes`). The screen shows a "Rendering" section for
+the definition's own fields and a section for each node:
 
 .. list-table::
    :widths: auto
@@ -222,7 +224,7 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - Frames between draws of each cascade beyond the nearest. 1 draws every cascade
        every frame.
      - ``OPENGLCONTEXT_SHADOW_FAR_INTERVAL``
-   * - ``layeredCubeShadows``
+   * - ``shadowing.layeredCubes``
      - bool
      - Draw the instanced casters of a point light with a radius into all six faces of its cube map with one instanced
        draw, where the driver writes a layer from the vertex stage. On by default.
@@ -311,66 +313,66 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - bool
      - Collapse shapes sharing a geometry into one instanced draw.
      - ``OPENGLCONTEXT_INSTANCING``
-   * - ``depthPrepass``
+   * - ``drawing.depthPrepass``
      - bool
      - Write the opaque surfaces' depth before lighting them, so a covered
        fragment never runs the lit shader. See :ref:`depth-prepass`.
      - ``OPENGLCONTEXT_DEPTH_PREPASS``
-   * - ``depthPrepassCutouts``
+   * - ``drawing.depthPrepass='cutouts'``
      - bool
-     - With ``depthPrepass``, write the depth of the alpha-masked surfaces too, by a program that ends after the alpha test. See :ref:`depth-prepass`.
-     - ``OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS``
-   * - ``depthPrepassAuto``
+     - With ``drawing.depthPrepass``, write the depth of the alpha-masked surfaces too, by a program that ends after the alpha test. See :ref:`depth-prepass`.
+     - ``OPENGLCONTEXT_DEPTH_PREPASS``
+   * - ``drawing.depthPrepass='auto'``
      - bool
      - Choose among no pre-pass, the opaque pre-pass and the opaque and cutout pre-pass by timing each. See :ref:`depth-prepass-auto`.
-     - ``OPENGLCONTEXT_DEPTH_PREPASS_AUTO``
-   * - ``vertexLighting``
+     - ``OPENGLCONTEXT_DEPTH_PREPASS``
+   * - ``drawing.vertexLighting``
      - choice
      - Evaluate the lights and shadow reads of alpha-masked shapes (``cutouts``) or every opaque shape (``all``) at the vertices. See :ref:`vertex-lit`.
      - ``OPENGLCONTEXT_VERTEX_LIGHTING``
-   * - ``shadowReads``
+   * - ``shadowing.mapReads``
      - choice
      - Read a light's shadow map in the light walk (``lazy``) or every slot's before it (``eager``); ``auto`` follows the driver. See :ref:`shadow-reads`.
      - ``OPENGLCONTEXT_SHADOW_READS``
-   * - ``opaqueDepthBlit``
+   * - ``drawing.opaqueDepthBlit``
      - bool
      - Copy the opaque depth that volumes and order-independent transparency read by a depth blit. See :ref:`opaque-depth`.
      - ``OPENGLCONTEXT_OPAQUE_DEPTH_BLIT``
-   * - ``meshPool``
+   * - ``drawing.meshPool``
      - bool
      - Keep a streamed world's static meshes in shared buffers and draw runs of them in one call. See
        :ref:`mesh-pool`.
      - ``OPENGLCONTEXT_MESH_POOL``
-   * - ``drawRuns``
+   * - ``drawing.drawRuns``
      - bool
      - Draw neighbouring pooled meshes of the opaque pass with one multi-draw call, each draw reading its matrices from a
-       table. Acts where ``meshPool`` is on. See :ref:`draw-runs`.
+       table. Acts where ``drawing.meshPool`` is on. See :ref:`draw-runs`.
      - ``OPENGLCONTEXT_DRAW_RUNS``
-   * - ``temporalVisibility``
+   * - ``drawing.temporalVisibility``
      - bool
      - Leave undrawn the static shapes that put no pixel on screen in the frames before, drawing each again at intervals to
        see whether it is now seen. See :ref:`temporal-visibility`.
      - ``OPENGLCONTEXT_TEMPORAL_VISIBILITY``
-   * - ``temporalVisibilityFrames``
+   * - ``drawing.temporalVisibilityFrames``
      - int, 2-16
      - Frames between the draws of a hidden shape.
      - ``OPENGLCONTEXT_TEMPORAL_FRAMES``
-   * - ``shapeRecords``
+   * - ``drawing.shapeRecords``
      - bool
      - Draw each shape that is one mesh from the record of what it sets and draws, kept while nothing it was made from changes.
        See :ref:`shape-records`.
      - ``OPENGLCONTEXT_SHAPE_RECORDS``
-   * - ``materialPool``
+   * - ``drawing.materialPool``
      - bool
      - Keep the factors of every material in the pages of one uniform buffer and index them, in place of a buffer for each
        material. See :ref:`material-pool`.
      - ``OPENGLCONTEXT_MATERIAL_POOL``
-   * - ``uploadMilliseconds``
+   * - ``drawing.uploadMilliseconds``
      - float, 0-33
      - Milliseconds of a frame that may go to making GL buffers and textures for what has arrived; the
        shapes left over are drawn in a later frame. 0 has no limit. See :ref:`upload-budget`.
      - ``OPENGLCONTEXT_UPLOAD_MS``
-   * - ``backgroundUploads``
+   * - ``drawing.backgroundUploads``
      - bool
      - Make a streamed world's GL buffers on a thread of its own, through a context that shares
        the window's. See :ref:`background-uploads`.

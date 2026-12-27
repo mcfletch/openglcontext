@@ -1,4 +1,4 @@
-"""``dynamicResolution`` on WebGPU: the frame's GPU time moves the render scale of ``taau`` as it does on GL (``test_taau_frame.py``).
+"""``quality.adapt='resolution'`` on WebGPU: the frame's GPU time moves the render scale of ``taau`` as it does on GL (``test_taau_frame.py``).
 
 The controller is :class:`~OpenGLContext.passes.dynamicresolution.DynamicResolution`; the pass stamps the start of the colour passes and the end
 of the resolve with a timestamp query where the adapter has them, and gives the controller each reading with the scale its frame was drawn at.
@@ -12,6 +12,7 @@ from OpenGLContext.passes import webgputemporal
 from OpenGLContext.passes.renderpass import webgpu_pass
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.rendersettings import merged
 
 SPHERE = b"""<X3D version='4.0'><Scene><Shape><Appearance><Material emissiveColor='1 1 1'/></Appearance>
 <Sphere radius='1.2'/></Shape></Scene></X3D>"""
@@ -38,7 +39,7 @@ class CostModel:
 
 def context_of(**definition):
     scene = Loader.loads(SPHERE, 'sphere.x3d')
-    return scene_context(scene, size=WINDOW, api='webgpu', ibl='off', temporalAA='taau', **definition)
+    return scene_context(scene, size=WINDOW, api='webgpu', ibl='off', **merged({'quality': {'temporalAA': 'taau'}}, definition))
 
 
 def test_the_render_scale_settles_where_the_frame_fits_the_target(monkeypatch):
@@ -57,7 +58,7 @@ def test_the_render_scale_settles_where_the_frame_fits_the_target(monkeypatch):
 
     monkeypatch.setattr(webgputemporal.WebGPUTemporal, 'targets', targets)
     monkeypatch.setattr(webgputemporal.WebGPUTemporal, 'start_timing', timed)
-    with context_of(dynamicResolution=True) as context:
+    with context_of(quality={'adapt': 'resolution'}) as context:
         for _ in range(120):
             drawn_image(context)
     assert sizes[0] == WINDOW
@@ -68,7 +69,7 @@ def test_the_render_scale_settles_where_the_frame_fits_the_target(monkeypatch):
 
 
 def test_no_timer_is_made_where_the_scale_is_the_definitions():
-    with context_of(renderScale=0.5) as context:
+    with context_of(quality={'renderScale': 0.5}) as context:
         drawn_image(context)
         assert webgpu_pass(context)._temporal._timer is None
 
@@ -84,7 +85,7 @@ def test_the_adapter_s_timestamps_are_read_and_given_to_the_controller(monkeypat
             seen.append((timer.milliseconds, timer.tag))
 
     monkeypatch.setattr(webgputemporal.WebGPUTemporal, 'observe', observe)
-    with context_of(dynamicResolution=True) as context:
+    with context_of(quality={'adapt': 'resolution'}) as context:
         drawn_image(context)
         if webgpu_pass(context)._device.create_timer() is None:
             pytest.skip('this adapter has no timestamp queries')
@@ -98,11 +99,11 @@ def test_the_adapter_s_timestamps_are_read_and_given_to_the_controller(monkeypat
 
 
 def test_a_device_with_no_timestamp_queries_leaves_the_scale_at_render_scale_and_says_so_once(monkeypatch, caplog):
-    with context_of(dynamicResolution=True, renderScale=0.667) as context:
+    with context_of(quality={'adapt': 'resolution', 'renderScale': 0.667}) as context:
         monkeypatch.setattr(context.windowsystem.liveDevice(), 'create_timer', lambda: None)
         with caplog.at_level(logging.INFO, logger=LOGGER):
             for _ in range(6):
                 drawn_image(context)
         assert webgpu_pass(context)._temporal.driver.plan.effective_scale == pytest.approx(0.667)
-    said = [record for record in caplog.records if 'dynamicResolution is off: the device has no timestamp queries' in record.getMessage()]
+    said = [record for record in caplog.records if 'quality.adapt is off: the device has no timestamp queries' in record.getMessage()]
     assert len(said) == 1

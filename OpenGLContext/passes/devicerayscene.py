@@ -34,7 +34,7 @@ class RayInputs:
     device: Device
     store: webgpustore.StaticStore
     states: webgpustate.StateTable
-    #: The emission from which a surface is made into a light (``emissiveLights``); it casts no shadow of those lights.
+    #: The emission from which a surface is made into a light (``lights.emissive``); it casts no shadow of those lights.
     threshold: float
     #: The identities of the plan's entries that a predicate is true of, under a name (:meth:`WebGPUPass.stored_token`).
     stored_token: Callable[[str, Callable[[Any], Any]], tuple[int, ...]]
@@ -232,7 +232,7 @@ def _ray_parts(stored: Sequence[webgpustore.Entry], proxies: Sequence[Any], stan
     """The fixed placements of a frame's ray scene as parts: each shape of the store that stands still, keyed by its entry, the entry's
     :attr:`~OpenGLContext.passes.webgpustore.Entry.serial` and ``threshold``, and the ray proxies of layer nodes (``proxies``) and of ``RayProxy`` nodes
     (``stand_ins``) as one part keyed by ``others``.  Reflections show the stand-ins with their materials where ``materials``.  A shape of the store
-    that glows at ``threshold`` (``emissiveLights``) is a caster that does not shadow the lights of glowing shapes."""
+    that glows at ``threshold`` (``lights.emissive``) is a caster that does not shadow the lights of glowing shapes."""
     keys: list[Hashable] = [(entry, entry.serial, threshold) for entry in stored if entry.static.rays and not entry.dynamic]
     keys.append(others)
 

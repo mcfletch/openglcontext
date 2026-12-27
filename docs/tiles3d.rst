@@ -126,7 +126,7 @@ and cached on disk, so each tile downloads once. The cache is
 Windows. ``--cache-dir`` sets another. The viewer frames the whole tileset
 at startup. Fly with the mouse and ``W A S D`` or the arrow keys. Tiles load
 and unload by screen-space error as you move. The error is measured in the pixels of the picture the scene is drawn into: where
-``temporalAA`` is ``taau`` that is ``renderScale`` of the window's height, so a window of 2160 rows drawn at 0.5 refines as one of 1080 does.
+``quality.temporalAA`` is ``taau`` that is ``quality.renderScale`` of the window's height, so a window of 2160 rows drawn at 0.5 refines as one of 1080 does.
 
 A tileset on the globe is in metres, and the viewer gives a walking avatar a person's size in it. A local tileset has no way to
 say so in the specification's own fields, so one in metres says it in ``asset.extras``:
@@ -594,7 +594,7 @@ Tuning detail and memory
    * - ``hysteresis``
      - On ``TilesetRuntime`` (default 0). Keeps a tile refined until the error falls
        further below the threshold, so the level does not flicker at the threshold.
-   * - ``backgroundUploads`` / ``OPENGLCONTEXT_BACKGROUND_UPLOADS``
+   * - ``drawing.backgroundUploads`` / ``OPENGLCONTEXT_BACKGROUND_UPLOADS``
      - On ``ContextDefinition`` (default off). Makes each tile's GL buffers on a thread of its
        own, through a context that shares the window's, when the tile is about to be drawn; the tile appears
        once they are made, and the frame it appears in makes only its vertex arrays. See

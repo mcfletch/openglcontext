@@ -1,7 +1,7 @@
 """Traces the shadow of one directional light on a plate over a floor and reads it back from the ``shadow-mask`` target.
 
 The camera looks straight down.  A square plate hangs 2 m over a floor and the sun shines along (-1, -1, 0), so the plate's
-shadow falls on the floor to the left of the plate in the picture.  The frame is drawn with ``rayTracedShadows`` on a Vulkan
+shadow falls on the floor to the left of the plate in the picture.  The frame is drawn with ``shadowing.method='rays'`` on a Vulkan
 device with ray queries; the mask holds, for each pixel of the view, the share of the sun's light that reaches the surface the
 pixel shows, in its red channel (the sun is the first light that casts).
 
@@ -51,7 +51,7 @@ def trace_mask(size: int = 64, software: bool = True, frames: int = 3) -> Option
     from OpenGLContext.passes import webgpudebug
     from OpenGLContext.testing.scenes import drawn_image, scene_context
 
-    with scene_context(scene(), size=(size, size), api='vulkan', software=software, ibl='off', rayTracedShadows=True) as context:
+    with scene_context(scene(), size=(size, size), api='vulkan', software=software, ibl='off', shadowing={'method': 'rays'}) as context:
         if not context.windowsystem.device.ray_queries:
             return None
         picture = drawn_image(context)
@@ -78,7 +78,7 @@ def frame_passes(size: int = 64, software: bool = True, lamps: int = 12) -> Opti
     from OpenGLContext.debug.passlog import PassLog
     from OpenGLContext.testing.scenes import drawn_image, scene_context
 
-    with scene_context(scene() + ring_of_lamps(lamps), size=(size, size), api='vulkan', software=software, ibl='off', rayTracedShadows=True) as context:
+    with scene_context(scene() + ring_of_lamps(lamps), size=(size, size), api='vulkan', software=software, ibl='off', shadowing={'method': 'rays'}) as context:
         device = context.windowsystem.device
         if not device.ray_queries:
             return None

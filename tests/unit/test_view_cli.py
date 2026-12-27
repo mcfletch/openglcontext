@@ -42,8 +42,8 @@ class TestTheCommandLineFillsInTheOptions:
         assert options.yaw == pytest.approx(0.5)
 
     def test_reflections_and_occlusion_can_be_asked_for(self):
-        options = V.parse_args([GLTF_MODEL, '--screen-reflections', '--ambient-occlusion', 'gtao'])
-        assert options.screen_reflections is True and options.ambient_occlusion == 'gtao'
+        options = V.parse_args([GLTF_MODEL, '--screen-reflections', '--ambient-occlusion', 'screen'])
+        assert options.screen_reflections is True and options.ambient_occlusion == 'screen'
         unasked = V.parse_args([GLTF_MODEL])
         assert unasked.screen_reflections is None and unasked.ambient_occlusion is None
 

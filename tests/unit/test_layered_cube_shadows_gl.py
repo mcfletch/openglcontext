@@ -1,7 +1,7 @@
 """A point light's cube is the same map whether its instanced casters are drawn into the six faces at once or face by face (GL, PBR core).
 
 A ring of boxes sharing one geometry stands around a point light with a radius, over a floor; the depth of the
-cube map is read back after the light's map is drawn, once with ``layeredCubeShadows`` on and once off, and the
+cube map is read back after the light's map is drawn, once with ``shadowing.layeredCubes`` on and once off, and the
 two are compared. Skips where the driver has no vertex-stage layer output.
 """
 import os

@@ -106,18 +106,37 @@ NO_MODIFIERS = (False, False, False)
 CONTROL = (False, True, False)
 
 
+def _holder(definition: Any, name: str) -> Tuple[Any, str]:
+    """``(node, field)``: the node holding the field ``name``, which is the definition or, for ``group.field``, one of its nodes."""
+    group, dot, leaf = name.rpartition('.')
+    return (getattr(definition, group), leaf) if dot else (definition, name)
+
+
 def _isSet(definition: Any, name: str) -> bool:
     """Whether a definition's field holds a value rather than its default.
 
-    Reading the field would run its default and settle it, so the field is
-    asked instead.
+    ``name`` is ``group.field`` for a field of a settings node.  Reading the field would run its default and settle it, so the field
+    is asked instead.
     """
+    definition, name = _holder(definition, name)
     declared = getField(definition, name)
     return isinstance(declared, Field) and bool(declared.fhas(definition))
 
 
 #: The :class:`ContextDefinition` field each rendering option of the viewer sets.
-RENDER_FIELDS = (('screen_reflections', 'screenSpaceReflections'), ('ambient_occlusion', 'ambientOcclusion'))
+RENDER_FIELDS = (('screen_reflections', 'reflections.method'), ('ambient_occlusion', 'occlusion.method'))
+
+
+def _render_value(option: str, value: Any) -> str:
+    """The method a viewer option's value names: ``screen_reflections`` is a switch, the others a method already."""
+    if option == 'screen_reflections':
+        return 'screen' if value else 'off'
+    return str(value)
+
+
+def _traced(name: str) -> bool:
+    """Whether the run asks for rays for the method ``name``, which a scene's screen-space setting does not replace."""
+    return renderoptions.option_choice(None, name) == 'rays'
 
 
 class KeyBinding(NamedTuple):
@@ -217,8 +236,8 @@ class SceneViewerMixin( CaptionMixin,
             resolved.shadows = options.shadows
         for option, name in RENDER_FIELDS:
             value = getattr(options, option)
-            if value is not None and not _isSet(resolved, name):
-                setattr(resolved, name, value)
+            if value is not None and not _isSet(resolved, name) and not _traced(name):
+                setattr(*_holder(resolved, name), _render_value(option, value))
         if not _isSet(resolved, 'iblIntensity'):
             if options.ibl_intensity is not None:
                 resolved.iblIntensity = options.ibl_intensity
@@ -502,11 +521,14 @@ class SceneViewerMixin( CaptionMixin,
         if definition is None:
             return
         for option, name in RENDER_FIELDS:
+            node, leaf = _holder(definition, name)
             if option in named:
-                self._displacedRendering.setdefault(name, getattr(definition, name))
-                setattr(definition, name, named[option])
+                if name not in self._displacedRendering and _traced(name):
+                    continue
+                self._displacedRendering.setdefault(name, getattr(node, leaf))
+                setattr(node, leaf, _render_value(option, named[option]))
             elif name in self._displacedRendering:
-                setattr(definition, name, self._displacedRendering.pop(name))
+                setattr(node, leaf, self._displacedRendering.pop(name))
 
     @property
     def _displacedRendering(self) -> Dict[str, Any]:

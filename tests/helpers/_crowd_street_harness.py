@@ -17,7 +17,7 @@ figures were drawn and whether strides were measured.  The camera is at eye heig
 ``slice=1`` turns on the settings of the hero town's slice view (volumetric fog, weather, bloom, temporal upscaling from half
 the size, screen-space reflections, the quality ladder), which a GL context takes the ones it has of.  ``ladder=1`` leaves the quality ladder running, at the target ``OPENGLCONTEXT_QUALITY_TARGET_MS`` names (15 ms by default), where the
 slice holds it still.  ``without`` names settings of
-that list to leave out, by the part of the variable's name after ``OPENGLCONTEXT_`` (``without=BLOOM,SSR``), so the cost of each
+that list to leave out, by the part of the variable's name after ``OPENGLCONTEXT_`` (``without=BLOOM,REFLECTIONS``), so the cost of each
 shows as the difference between two runs.  A frame is
 ``Population.update`` (walkers, clips, skeletons, palettes) and ``Context.OnDraw``; ``FRAMES`` of them are timed after the
 warm-up, in blocks that end on a wait for the GPU, so a block's time per frame is what the pair sustains.  The report is one
@@ -47,10 +47,10 @@ import numpy as np
 
 #: The settings of the hero town's slice view that are not the API and the window.
 SLICE = {
-    'OPENGLCONTEXT_VOLUMETRIC_FOG': '1', 'OPENGLCONTEXT_WEATHER': '1', 'OPENGLCONTEXT_BLOOM': '1', 'OPENGLCONTEXT_RAY_OCCLUSION': '1',
-    'OPENGLCONTEXT_TAA': 'taau', 'OPENGLCONTEXT_RENDER_SCALE': '0.5', 'OPENGLCONTEXT_SSR': '1',
+    'OPENGLCONTEXT_VOLUMETRIC_FOG': '1', 'OPENGLCONTEXT_WEATHER': '1', 'OPENGLCONTEXT_BLOOM': '1', 'OPENGLCONTEXT_AO': 'rays',
+    'OPENGLCONTEXT_TAA': 'taau', 'OPENGLCONTEXT_RENDER_SCALE': '0.5', 'OPENGLCONTEXT_REFLECTIONS': 'screen',
     # The slice view runs the quality ladder, which moves the render scale to hold a frame time; a measurement holds it still.
-    'OPENGLCONTEXT_QUALITY_LADDER': '0',
+    'OPENGLCONTEXT_QUALITY_ADAPT': 'off',
 }
 #: The ground speed in metres a second a walking clip is taken to carry a figure at where the figure has no humanoid skeleton to measure it on.
 FIXED_STRIDE = 1.3
@@ -319,7 +319,7 @@ def slice_environment(options: dict[str, str]) -> dict[str, str]:
         return {}
     environment = dict(SLICE)
     if options.get('ladder') == '1':
-        environment['OPENGLCONTEXT_QUALITY_LADDER'] = '1'
+        environment['OPENGLCONTEXT_QUALITY_ADAPT'] = 'settings'
     for name in filter(None, options.get('without', '').split(',')):
         environment.pop('OPENGLCONTEXT_' + name, None)
     return environment

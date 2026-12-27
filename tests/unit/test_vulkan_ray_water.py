@@ -1,4 +1,4 @@
-"""Water shaded by ray query in the raster pass of an ``api='vulkan'`` context (``rayTracedWater``).
+"""Water shaded by ray query in the raster pass of an ``api='vulkan'`` context (``water.traced``).
 
 A flat sheet of water seen from above and in front, over a bed, with a red panel high behind it that is above the top of the view: what
 the sheet shows of the panel, no screen-space trace has to find it with.
@@ -25,6 +25,7 @@ from OpenGLContext.scenegraph.water import BREEZE, CHOPPY, STILL, water_surface 
 from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image  # noqa: E402 after the skip
 from docbuild import framegraph  # noqa: E402 after the skip
+from OpenGLContext.rendersettings import merged
 
 SIZE = (64, 64)
 FLAT = STILL.varied(name='flat', steepness=0.0)
@@ -70,7 +71,7 @@ def opened(children, api='vulkan', size=SIZE, **definition):
     reason = vulkan_unavailable(prefer='software') if api == 'vulkan' else webgpu_unavailable('software')
     if reason:
         pytest.skip(reason)
-    definition.setdefault('rayTracedWater', True)
+    definition = merged({'water': {'traced': True}}, definition)
     definition.setdefault('ibl', 'off')
     definition.setdefault('shadows', False)
     return scene_context(children, size=size, api=api, software=True, **definition)
@@ -126,7 +127,7 @@ def test_an_opaque_surface_in_front_of_the_sheet_is_not_covered_by_it():
 
 def test_a_sheet_that_the_option_turns_off_is_the_blended_planar_surface():
     on = plan_of(scene())
-    off = plan_of(scene(), rayTracedWater=False)
+    off = plan_of(scene(), water={'traced': False})
     assert len(on.water_draws) == 1 and not off.water_draws
     assert not on.generated_plans and off.generated_plans
 
@@ -168,7 +169,7 @@ def test_the_option_is_off_by_default():
     if reason:
         pytest.skip(reason)
     with scene_context(scene(), size=SIZE, api='vulkan', software=True) as context:
-        assert context.contextDefinition.rayTracedWater is False
+        assert context.contextDefinition.water.traced is False
 
 
 def test_a_device_with_no_ray_queries_draws_the_blended_sheet_and_says_so_once(caplog):
@@ -177,7 +178,7 @@ def test_a_device_with_no_ray_queries_draws_the_blended_sheet_and_says_so_once(c
         picture = settled(context)
         assert not webgpu_pass(context).prepare(context).water_draws
     assert picture[50:60, 20:44].mean() > 0
-    assert caplog.text.count('rayTracedWater is off') == 1
+    assert caplog.text.count('water.traced is off') == 1
 
 
 def test_switching_the_option_off_draws_the_sheet_blended_again():
@@ -187,7 +188,7 @@ def test_switching_the_option_off_draws_the_sheet_blended_again():
             pytest.skip('no ray queries')
         settled(context)
         assert webgpu_pass(context).prepare(context).water_draws
-        context.contextDefinition.rayTracedWater = False
+        context.contextDefinition.water.traced = False
         settled(context)
         assert not webgpu_pass(context).prepare(context).water_draws
 
@@ -260,7 +261,7 @@ def covered_bed(caustics):
     """The picture of a bed seen from straight above, lit by a sun that traced shadows keep from its left half by a slab over it."""
     children = overhead(BREEZE.varied(name='lit', caustics=caustics), 0.6)
     children.append(placed(Shape(geometry=Box(size=(1.4, 0.1, 3.0)), appearance=lit((0.5, 0.5, 0.5))), (-0.9, 1.0, 0.0)))
-    return drawn(children, rayTracedShadows=True, shadows=True)[16:48, 8:56].mean(axis=2)
+    return drawn(children, shadowing={'method': 'rays'}, shadows=True)[16:48, 8:56].mean(axis=2)
 
 
 def test_the_caustics_are_on_the_bed_the_suns_shadow_leaves_lit_and_not_on_the_rest():
@@ -271,7 +272,7 @@ def test_the_caustics_are_on_the_bed_the_suns_shadow_leaves_lit_and_not_on_the_r
 
 
 def test_a_frame_with_traced_shadows_gives_the_sheet_the_shadow_mask_to_read():
-    assert flags_of(scene(depth=1.0), rayTracedShadows=True, shadows=True) == {pipeline_flags(True, False, False)}
+    assert flags_of(scene(depth=1.0), shadowing={'method': 'rays'}, shadows=True) == {pipeline_flags(True, False, False)}
     assert flags_of(scene(depth=1.0)) == {pipeline_flags(False, False, False)}
 
 
@@ -285,7 +286,7 @@ def test_a_sheet_traces_against_the_thinned_copies_where_the_ray_alpha_mode_is_c
 def test_pixels_that_share_a_reflection_ray_show_the_reflection_the_rays_of_every_pixel_show():
     """A flat sheet over a panel: the pixels of a quad have the same reflected direction, so what they share is what each would trace."""
     each = drawn(scene(depth=3.0))
-    shared = drawn(scene(depth=3.0), waterReflectionShare=4)
+    shared = drawn(scene(depth=3.0), water={'reflectionShare': 4})
     reflecting = (slice(39, 44), slice(20, 44))
     assert shared[reflecting][..., 0].mean() > 0.9 * each[reflecting][..., 0].mean()
     assert np.abs(shared - each).mean() < 1.0, np.abs(shared - each).mean()
@@ -294,14 +295,14 @@ def test_pixels_that_share_a_reflection_ray_show_the_reflection_the_rays_of_ever
 def test_pixels_that_share_a_reflection_ray_follow_the_ripple_as_closely_as_the_ripple_allows():
     """Over rippled water the pixels of a quad differ in the direction they reflect: sharing takes some of the detail and none of the colour."""
     each = drawn(scene(depth=3.0, style=BREEZE))
-    shared = drawn(scene(depth=3.0, style=BREEZE), waterReflectionShare=4)
+    shared = drawn(scene(depth=3.0, style=BREEZE), water={'reflectionShare': 4})
     assert abs(shared.mean() - each.mean()) < 0.03 * each.mean() + 1.0, (shared.mean(), each.mean())
     assert np.abs(shared - each).mean() < 6.0, np.abs(shared - each).mean()
 
 
 def test_a_sheet_shares_reflection_rays_by_the_definitions_waterReflectionShare():  # noqa: N802 a field's name
     assert flags_of(scene(depth=1.0)) == {pipeline_flags(False, False, False)}
-    assert flags_of(scene(depth=1.0), waterReflectionShare=4) == {pipeline_flags(False, False, True)}
+    assert flags_of(scene(depth=1.0), water={'reflectionShare': 4}) == {pipeline_flags(False, False, True)}
 
 
 def test_the_environment_names_the_reflection_share_where_the_definition_does_not(monkeypatch):
@@ -451,14 +452,14 @@ UNDER_THE_SHEET = (slice(44, 64), slice(0, 64))
 
 def test_the_pixels_of_the_water_are_a_surface_the_screen_space_passes_leave_alone():
     """The G-buffer holds the bed under a sheet; over the sheet's pixels its class is 0, which no screen-space pass corrects."""
-    _picture, classes = occluding_bed(ambientOcclusion='gtao')
+    _picture, classes = occluding_bed(occlusion={'method': 'screen'})
     assert classes is not None and (classes[UNDER_THE_SHEET] == 0).all(), np.unique(classes[UNDER_THE_SHEET], return_counts=True)
 
 
 def test_ambient_occlusion_does_not_darken_the_water_with_the_bed_under_it():
     """Posts under the sheet make a bed that occludes itself; the water over it is the same picture with the occlusion on and off."""
-    occluded, _classes = occluding_bed(ambientOcclusion='gtao')
-    open_, _classes = occluding_bed(ambientOcclusion='off')
+    occluded, _classes = occluding_bed(occlusion={'method': 'screen'})
+    open_, _classes = occluding_bed(occlusion={'method': 'off'})
     difference = np.abs(occluded - open_)[UNDER_THE_SHEET]
     assert difference.mean() < 0.1, (difference.mean(), difference.max())
 
@@ -475,36 +476,36 @@ def test_the_water_reflects_a_wall_120_metres_away_by_default():
 
 
 def test_a_reflection_reach_leaves_what_is_further_to_the_environment():
-    """``waterReflectionReach`` ends the sheet's reflection rays: a wall past it is not met, and the ray reads the environment."""
-    reflected, ended = far_wall(), far_wall(waterReflectionReach=60.0)
+    """``water.reflectionReach`` ends the sheet's reflection rays: a wall past it is not met, and the ray reads the environment."""
+    reflected, ended = far_wall(), far_wall(water={'reflectionReach': 60.0})
     assert ended < 0.2 * reflected, (reflected, ended)
-    assert far_wall(waterReflectionReach=200.0) > 0.9 * reflected
+    assert far_wall(water={'reflectionReach': 200.0}) > 0.9 * reflected
 
 
 def test_the_environment_names_the_reflection_reach_where_the_definition_does_not(monkeypatch):
     monkeypatch.setenv('OPENGLCONTEXT_WATER_REFLECTION_REACH', '60')
     renderoptions.reset_env_cache()
-    assert far_wall() < 0.2 * far_wall(waterReflectionReach=0.0)
+    assert far_wall() < 0.2 * far_wall(water={'reflectionReach': 0.0})
 
 
 def test_a_sheet_traces_along_the_swell_where_the_ripple_is_shaded(monkeypatch):
-    assert flags_of(scene(depth=1.0), waterReflectionRipple='shaded') == {pipeline_flags(False, False, False, True)}
+    assert flags_of(scene(depth=1.0), water={'reflectionRipple': 'shaded'}) == {pipeline_flags(False, False, False, True)}
     monkeypatch.setenv('OPENGLCONTEXT_WATER_REFLECTION_RIPPLE', 'shaded')
     renderoptions.reset_env_cache()
     assert flags_of(scene(depth=1.0)) == {pipeline_flags(False, False, False, True)}
-    assert flags_of(scene(depth=1.0), waterReflectionRipple='traced') == {pipeline_flags(False, False, False, False)}
+    assert flags_of(scene(depth=1.0), water={'reflectionRipple': 'traced'}) == {pipeline_flags(False, False, False, False)}
 
 
 def test_a_flat_sheet_reflects_the_same_with_the_ripple_traced_or_shaded():
     traced = drawn(scene(depth=3.0))
-    shaded = drawn(scene(depth=3.0), waterReflectionRipple='shaded')
+    shaded = drawn(scene(depth=3.0), water={'reflectionRipple': 'shaded'})
     assert np.abs(shaded - traced).mean() < 0.2, np.abs(shaded - traced).mean()
 
 
 def test_a_shaded_ripple_keeps_the_colour_and_the_ripple_of_what_the_water_reflects():
     """Over rippled water the shaded ripple moves what the frame before showed and the environment by the ripple, as the traced rays do."""
     traced = drawn(scene(depth=3.0, style=BREEZE), ibl='analytic')
-    shaded = drawn(scene(depth=3.0, style=BREEZE), ibl='analytic', waterReflectionRipple='shaded')
+    shaded = drawn(scene(depth=3.0, style=BREEZE), ibl='analytic', water={'reflectionRipple': 'shaded'})
     flat = drawn(scene(depth=3.0, style=FLAT), ibl='analytic')
     sheet = (slice(30, 64), slice(0, 64))
     assert abs(shaded[sheet].mean() - traced[sheet].mean()) < 0.03 * traced[sheet].mean() + 1.0, (shaded[sheet].mean(), traced[sheet].mean())
@@ -514,7 +515,7 @@ def test_a_shaded_ripple_keeps_the_colour_and_the_ripple_of_what_the_water_refle
 
 
 def test_a_sheet_reads_its_reflection_from_a_pass_at_half_the_size(monkeypatch):
-    assert flags_of(scene(depth=1.0), waterReflectionScale=0.5) == {pipeline_flags(False, False, False, False, True)}
+    assert flags_of(scene(depth=1.0), water={'reflectionScale': 0.5}) == {pipeline_flags(False, False, False, False, True)}
     monkeypatch.setenv('OPENGLCONTEXT_WATER_REFLECTION_SCALE', '0.5')
     renderoptions.reset_env_cache()
     assert pipeline_flags(False, False, False, False, True) in flags_of(scene(depth=1.0))
@@ -523,7 +524,7 @@ def test_a_sheet_reads_its_reflection_from_a_pass_at_half_the_size(monkeypatch):
 def test_a_reflection_at_half_the_size_shows_what_a_ray_for_each_pixel_shows():
     """A flat sheet over a panel: the reflection of the four nearest texels the sheet covers is the reflection of the pixel."""
     each = drawn(scene(depth=3.0))
-    half = drawn(scene(depth=3.0), waterReflectionScale=0.5)
+    half = drawn(scene(depth=3.0), water={'reflectionScale': 0.5})
     reflecting = (slice(39, 44), slice(20, 44))
     assert half[reflecting][..., 0].mean() > 0.9 * each[reflecting][..., 0].mean()
     assert np.abs(half - each).mean() < 1.0, np.abs(half - each).mean()
@@ -533,7 +534,7 @@ def test_a_reflection_at_half_the_size_takes_nothing_from_beside_the_sheet():
     """A green wall in front of the sheet: the water's pixels beside it read the texels the sheet covers, and the wall stays green."""
     wall = placed(Shape(geometry=Box(size=(12.0, 3.0, 0.2)), appearance=lit((0.0, 0.9, 0.0), roughness=1.0)), (0.0, 1.5, 3.0))
     each = drawn(scene(wall, depth=3.0))
-    half = drawn(scene(wall, depth=3.0), waterReflectionScale=0.5)
+    half = drawn(scene(wall, depth=3.0), water={'reflectionScale': 0.5})
     assert np.abs(half - each).mean() < 1.0, np.abs(half - each).mean()
     greens = each[..., 1] > 100
     assert np.abs(half - each)[greens].max() < 3, np.abs(half - each)[greens].max()
@@ -548,7 +549,7 @@ def low_over(style, **definition):
 
 def test_a_reflection_at_half_the_size_follows_the_ripple_of_the_pixels():
     """The ripple's waves a few of the water pass's pixels across, which the half-size pass leaves out, move what each pixel reads of it."""
-    each, half = low_over(BREEZE), low_over(BREEZE, waterReflectionScale=0.5)
+    each, half = low_over(BREEZE), low_over(BREEZE, water={'reflectionScale': 0.5})
     assert np.abs(half - each).mean() < 1.0, np.abs(half - each).mean()
 
 
@@ -578,13 +579,13 @@ def test_the_guides_frame_catalogue_files_the_waters_passes_under_water():
 
 @pytest.mark.parametrize('share', [1, 4])
 def test_the_reflection_of_a_sheet_is_traced_by_a_compute_pass_from_the_rays_the_sheet_draws(share):
-    assert traced_passes(waterReflectionShare=share) == [
+    assert traced_passes(water={'reflectionShare': share}) == [
         ('water_rays_fragment', SIZE), ('water_trace_compute', SIZE), ('water_fragment', SIZE)]
 
 
 def test_a_reflection_at_half_the_size_has_its_rays_drawn_and_traced_at_half_the_size():
     half = (SIZE[0] // 2, SIZE[1] // 2)
-    assert traced_passes(waterReflectionScale=0.5) == [
+    assert traced_passes(water={'reflectionScale': 0.5}) == [
         ('water_rays_fragment', half), ('water_trace_compute', half), ('water_fragment', SIZE)]
 
 

@@ -71,12 +71,12 @@ control them:
      - frames between draws of each cascade beyond the nearest (default 1: every
        frame the shadows' inputs change); see :ref:`drawing the far cascades less often <shadows-far-interval>`
    * - ``OPENGLCONTEXT_SHADOW_SOURCE_READS=n``
-     - reads of the shadow map across the source of an area light (a glowing surface's, with ``emissiveLights``), 4 to 32 in fours
+     - reads of the shadow map across the source of an area light (a glowing surface's, with ``lights.emissive``), 4 to 32 in fours
        (default 32). On a 1920x1080 frame filled by one such light, an RTX 3060 Ti takes 4.6 ms at 32 and 3.5 ms at 12; fewer
        reads leave more grain where a shadow is soft
 
 Each variable sets the default of a ``ContextDefinition`` field
-(``shadows``, ``shadowsSoft``, ``shadowCascades``, ``shadowDistance``, ``shadowFarInterval``, ``shadowSourceReads``), which a settings screen
+(``shadows``, ``shadowsSoft``, ``shadowCascades``, ``shadowDistance``, ``shadowFarInterval``, ``shadowing.sourceReads``), which a settings screen
 can change while the program runs. See :doc:`environment` and
 :ref:`overlayui-settings`.
 
@@ -241,7 +241,7 @@ climbing for the next 600 frames, and no more than two, since a WebGPU device do
 or waving caster, and a layer node that does not say what its draws are made from (``NodeDrawer.shadow_key``), are drawn
 in every frame. ``WebGPUPass.shadow_passes_drawn`` is the number of depth passes the last frame encoded.
 
-A Vulkan frame whose shadows are traced (``rayTracedShadows``, :ref:`vulkan-ray-shadows`) draws maps for the shapes rays do not meet and for no others,
+A Vulkan frame whose shadows are traced (``shadowing.method='rays'``, :ref:`vulkan-ray-shadows`) draws maps for the shapes rays do not meet and for no others,
 and keeps them by a narrower key: a point or spot light has maps where one of those shapes is within its range, a map whose frustum holds none is a cleared
 depth that is drawn once, and a map that sees none of the shapes that move is kept while the ones that stand still do not change
 (:ref:`vulkan-traced-maps`). The skinned figures the static store holds are in the ray scene in their pose in such a frame, and in no map
@@ -313,7 +313,7 @@ whose frustum its bounds meet, and a face that sees none is cleared and draws no
 group, each instance drawn six times with copy ``i`` written to layer ``i`` by the vertex stage
 (``shadow_depth.vert`` compiled with ``SHADOW_LAYERS``, which needs ``GL_ARB_shader_viewport_layer_array`` or OpenGL 4.6).
 That draw is not cut to a face, so the vertex stage runs on every instance for all six faces. The casters that are not instanced are
-still drawn into each face that sees them. ``ContextDefinition.layeredCubeShadows``
+still drawn into each face that sees them. ``ContextDefinition.shadowing.layeredCubes``
 (``OPENGLCONTEXT_LAYERED_CUBE_SHADOWS``) turns the single draw off. The six faces are read back identical either way.
 
 Shadow Quality
@@ -449,7 +449,7 @@ capped at 8 where the driver has cube-map arrays and at 4 where it has not. It i
 GLSL is in ``shaders/_shadow_inc.glsl``, shared by ``pbr.frag`` and
 ``vertex_color.frag``; its ``resolveShadows()`` reads the slots in a loop with cube-map arrays and is unrolled to the four slots without them.
 The WebGPU and Vulkan passes have 8 maps. If a scene has more shadow-casting lights than the limit, only the first ones
-cast shadows. With ``emissiveLights`` the lights of glowing shapes take the maps the scene's lights leave
+cast shadows. With ``lights.emissive`` the lights of glowing shapes take the maps the scene's lights leave
 (:ref:`device-emissive-shadows`, :ref:`gl-emissive-lights`).
 
 Shadows of Rigged Figures

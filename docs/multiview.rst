@@ -854,7 +854,7 @@ camera. Work that depends only on the scene is done once for all views:
   resolve keeps one history for the whole window, and each view has a
   rectangle and a camera of its own that the history does not describe. The
   same holds for the layers of an X3D layer stack. The log says so once, and
-  ``renderScale`` has no effect on such a window: it is drawn at its own size.
+  ``quality.renderScale`` has no effect on such a window: it is drawn at its own size.
   See :ref:`temporal-aa`.
 - Transparency - transparent shapes are sorted back to front for each view's
   own camera.

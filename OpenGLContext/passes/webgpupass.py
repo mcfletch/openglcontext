@@ -546,7 +546,7 @@ class WebGPUPass:
         self._frames = 0
         #: Moves the environment mode between ``full`` and ``analytic`` by the frame rate, for ``ibl`` ``auto``.
         self._ibl_controller: Optional[Any] = None
-        #: The quality ladder (``qualityLadder``), which the settings it may change are read through.
+        #: The quality ladder (``quality.adapt``), which the settings it may change are read through.
         self._quality = webgpuquality.QualityPacer()
         # A streamed world's shapes are read on its loader thread, ahead of the frame that draws them.
         priming.also_prepare(webgpuprepare.prepare)
@@ -671,16 +671,16 @@ class WebGPUPass:
         self._drawn_into: Optional[tuple[Texture, Texture, bool]] = None
         #: The lights, their projection and the rectangle of the last frame's first view, which :func:`~OpenGLContext.passes.webgpudebug.light_counts` bins again.
         self._view_lights: Optional[tuple[np.ndarray, np.ndarray, tuple[float, float, float, float]]] = None
-        #: Temporal anti-aliasing (``temporalAA``), made when the option is first on, and whether the plan being made is the frame's own.
+        #: Temporal anti-aliasing (``quality.temporalAA``), made when the option is first on, and whether the plan being made is the frame's own.
         self._temporal: Optional[webgputemporal.WebGPUTemporal] = None
         #: The G-buffer the last frame wrote for the screen-space passes, None where it wrote none.
         self._gbuffer: Optional[webgpugbuffer.GBufferTextures] = None
-        #: How many frames a block's record of lights is made once in (``sampleLightsShare``).
+        #: How many frames a block's record of lights is made once in (``lights.sampleShare``).
         self._select_share = 1
         #: Whether any view of the frame being drawn reads a shadow map (:meth:`upload`).
         self._mapped = True
         self._shadow_mask: Optional[webgpurayshadows.ShadowMask] = None
-        #: The lights the frame's shadow mask traces from the depth alone (``rayTracedMaskLights``).
+        #: The lights the frame's shadow mask traces from the depth alone (``shadowing.maskLights``).
         self._depth_lights = webgpurayshadows.MASK_LIGHTS
         self._sampled_prepass: Optional[Texture] = None
         self._sampled_shadows: Optional[webgpurayshadows.SampledShadows] = None
@@ -732,9 +732,9 @@ class WebGPUPass:
         self._shape_motion = webgpumotion.ShapeHistory()
         self._motion: Optional[webgpumotion.MotionTexture] = None
         self._motion_buffers: Optional[webgpumotion.MotionBuffers] = None
-        #: Ambient occlusion (``ambientOcclusion``), made when the option is first on, and the frames it has been run for.
+        #: Ambient occlusion (``occlusion.method``), made when the option is first on, and the frames it has been run for.
         self._occlusion: Optional[webgpuambientocclusion.WebGPUAmbientOcclusion] = None
-        #: Screen-space reflections (``screenSpaceReflections``), made when the option is first on, and why this device cannot trace them.
+        #: Screen-space reflections (``reflections.method``), made when the option is first on, and why this device cannot trace them.
         self._reflections: Optional[webgpureflections.WebGPUReflections] = None
         #: The reflections of the glass, the G-buffer they read, and what puts a corrected picture back under the glass.
         self._glass_reflections: Optional[webgpureflections.WebGPUReflections] = None
@@ -743,14 +743,14 @@ class WebGPUPass:
         self._reflections_reason: Optional[str] = None
         #: The one draw that applies both where the reflections and the occlusion are on and no bounce light is added between them.
         self._screen_apply: Optional[webgpuscreenapply.WebGPUScreenApply] = None
-        #: Bounce light (``screenSpaceGI``), and the frame before, which it and the reflections shade with.
+        #: Bounce light (``gi.method``), and the frame before, which it and the reflections shade with.
         self._bounce: Optional[webgpugi.WebGPUGI] = None
         self._traced_bounce: Optional[webgpuraygi.WebGPURayGI] = None
         self._frame_history: Optional[webgpuframehistory.WebGPUFrameHistory] = None
-        #: Volumetric fog (``volumetricFog``), made when a frame first has it.
+        #: Volumetric fog (``fog.enabled``), made when a frame first has it.
         self._fog: Optional[webgpufog.WebGPUFog] = None
         self._screen_frames = 0
-        #: Water shaded by ray query (``rayTracedWater``), made when a frame first has some, and whether the frame being planned shades its water so.
+        #: Water shaded by ray query (``water.traced``), made when a frame first has some, and whether the frame being planned shades its water so.
         self._water: Optional[webgpuwater.TracedWater] = None
         self._water_traced = False
         #: Whether the frame traces its reflections, so that a mirror is reflected by the trace (whose hits have the frame's bounce light) and is no mirror view.
@@ -862,11 +862,11 @@ class WebGPUPass:
         self._pick_batches: list[_PickBatch] = []
         #: Whether the frame being planned has pointer events, so that its draws carry their paths.
         self._picking = False
-        #: Whether this frame's shadows are traced (``rayTracedShadows`` on a device with ray queries), what the rays of
+        #: Whether this frame's shadows are traced (``shadowing.method`` on a device with ray queries), what the rays of
         #: a frame meet, the block traced shadows are drawn with, and the lights of the main view that cast.
         self._traced = False
         self._ray_scene = devicerayscene.RayScene()
-        #: Whether this frame's traced shadows have the store's figures in the ray scene (``rayTracedFigures``).
+        #: Whether this frame's traced shadows have the store's figures in the ray scene (``shadowing.figures``).
         self._traced_figures = False
         self._rays: Optional[webgpurayshadows.RayShadows] = None
         self._ray_mask = 0
@@ -885,34 +885,34 @@ class WebGPUPass:
     def traced_shadows(context: Any, device: Device) -> bool:
         """Whether the frames of ``context`` on ``device`` trace their shadows."""
         return (device.ray_queries
-                and renderoptions.option_flag(context, 'rayTracedShadows')
+                and renderoptions.option_choice(context, 'shadowing.method', renderoptions.Drawing(device=True)) == 'rays'
                 and renderoptions.option_flag(context, 'shadows'))
 
     def traced_figures(self, context: Any) -> bool:
         """Whether the traced shadows of ``context``'s frames have the static store's figures in the ray scene: none once posing them failed."""
-        return (renderoptions.option_flag(context, 'rayTracedFigures')
+        return (renderoptions.option_flag(context, 'shadowing.figures')
                 and not self._ray_scene.figures_failed)
 
     @staticmethod
     def traced_reflections(context: Any, device: Device) -> bool:
         """Whether the frames of ``context`` on ``device`` trace their reflections."""
         return (webgpurayreflections.supported(device)
-                and renderoptions.option_flag(context, 'rayTracedReflections'))
+                and renderoptions.option_choice(context, 'reflections.method', renderoptions.Drawing(device=True)) == 'rays')
 
     @staticmethod
     def traced_occlusion(context: Any, device: Device) -> bool:
         """Whether the frames of ``context`` on ``device`` trace their ambient occlusion."""
-        return device.ray_queries and renderoptions.option_flag(context, 'rayTracedOcclusion')
+        return device.ray_queries and renderoptions.option_choice(context, 'occlusion.method', renderoptions.Drawing(device=True)) == 'rays'
 
     @staticmethod
     def traced_water(context: Any, device: Device) -> bool:
         """Whether the frames of ``context`` on ``device`` shade their water by ray query."""
-        return webgpuwater.supported(device) and renderoptions.option_flag(context, 'rayTracedWater')
+        return webgpuwater.supported(device) and renderoptions.option_flag(context, 'water.traced')
 
     @staticmethod
     def traced_gi(context: Any, device: Device) -> bool:
         """Whether the frames of ``context`` on ``device`` trace their bounce light."""
-        return webgpurayreflections.supported(device) and renderoptions.option_flag(context, 'rayTracedGI')
+        return webgpurayreflections.supported(device) and renderoptions.option_choice(context, 'gi.method', renderoptions.Drawing(device=True)) == 'rays'
 
     def scene_rays(self, device: Device) -> webgpurays.FrameRays:
         """What the rays of a frame meet, made when a frame first traces any."""
@@ -924,7 +924,7 @@ class WebGPUPass:
         rays = self.scene_rays(device)
         behind = self._ray_scene.update(rays, main, devicerayscene.RayInputs(
             device=device, store=self._store, states=self._states,
-            # The shapes made into lights (emissiveLights) cast no shadow of those lights.
+            # The shapes made into lights (lights.emissive) cast no shadow of those lights.
             threshold=self.lamp_threshold(self.context),
             stored_token=functools.partial(self.stored_token, main), moving=self.moving_entries(main),
             figures=self.ray_figures(main) if self._traced_figures else [], palette=self.skin_palette,
@@ -934,11 +934,11 @@ class WebGPUPass:
         if self._traced:
             if self._rays is None:
                 self._rays = webgpurayshadows.RayShadows(rays)
-            self._depth_lights = min(max(renderoptions.option_integer(self.context, 'rayTracedMaskLights'), 0), webgpurayshadows.MASKED_LIGHTS)
-            self._select_share = self._quality.number(self.context, 'sampleLightsShare')
+            self._depth_lights = min(max(renderoptions.option_integer(self.context, 'shadowing.maskLights'), 0), webgpurayshadows.MASKED_LIGHTS)
+            self._select_share = self._quality.number(self.context, 'lights.sampleShare')
             translucent = self._ray_scene.translucent(functools.partial(self.stored_token, main), main.draws_of_shapes)
             self._rays.update(self._ray_mask, self._frames - self._sample_origin, translucent, renderoptions.ray_alpha_mode() == 'coarse', self._depth_lights,
-                              shared=self._select_share > 1, nearest=self._quality.flag(self.context, 'sampleLightsNearest'))
+                              shared=self._select_share > 1, nearest=self._quality.flag(self.context, 'lights.sampleNearest'))
 
     def traced_frame(self, device: Device, plan: 'Planned') -> webgpurayreflections.TracedFrame:
         """What the reflections of the main view ``plan`` are traced with."""
@@ -982,7 +982,7 @@ class WebGPUPass:
         # Lights are merged where there are lamps and no traced shadows: with them a pixel shades a selection, whose cost does not follow the number.
         unmerged = self._traced or self.lamp_threshold(context) <= 0.0
         self._quality.begin(context, device, None if self._temporal is None else self._temporal.driver, loading=self.unmade() > 0,
-                            without=({'emissiveMergeDistance'} if unmerged else set()) | (set() if self._levelled else {'levelDetail'}))
+                            without=({'lights.mergeDistance'} if unmerged else set()) | (set() if self._levelled else {'quality.levelDetail'}))
         planned = self.prepare(context)
         self._hdr = planned.bloom
         # Read by the developer overlay.
@@ -1278,9 +1278,9 @@ class WebGPUPass:
             self._glass_reflections = webgpureflections.WebGPUReflections(device, self._frame_history)
         corrected, _specular = self._glass_reflections.apply(
             frame, target, depth, gbuffer, plan.clip_projection, plan.model_view,
-            renderoptions.option_number(context, 'ssrMaxRoughness'), number=self._screen_frames - 1,
+            renderoptions.option_number(context, 'reflections.maxRoughness'), number=self._screen_frames - 1,
             traced_frame=self.traced_frame(device, plan) if plan.traced_reflections else None,
-            share=self._quality.number(context, 'rayTracedReflectionShare'), unjittered=plan.projection)
+            share=self._quality.number(context, 'reflections.rayShare'), unjittered=plan.projection)
         return corrected
 
     def unmade(self) -> int:
@@ -1598,7 +1598,7 @@ class WebGPUPass:
 
     @property
     def quality_ladder(self) -> webgpuquality.QualityPacer:
-        """The quality ladder of the pass (``qualityLadder``), whose ``target_milliseconds`` an application may set."""
+        """The quality ladder of the pass (``quality.adapt``), whose ``target_milliseconds`` an application may set."""
         return self._quality
 
     def note(self, key: str, message: str, level: int = logging.INFO) -> None:
@@ -1673,8 +1673,8 @@ class WebGPUPass:
         self._water_traced = parts is None and self.traced_water(context, device)
         self._mirrors_traced = (parts is None and self.traced_reflections(context, device)
                                 and self._screen_space_reason is None and self._reflections_reason is None)
-        if not webgpuwater.supported(device) and renderoptions.option_flag(context, 'rayTracedWater'):
-            self.note('ray-water', 'rayTracedWater is off: %s traces no rays over a table of textures' % (device.description,))
+        if not webgpuwater.supported(device) and renderoptions.option_flag(context, 'water.traced'):
+            self.note('ray-water', 'water.traced is off: %s traces no rays over a table of textures' % (device.description,))
         bound = None
         if parts is None:
             # A frame of one part draws the generated textures before its camera is bound, from the one the last frame left.
@@ -1702,10 +1702,10 @@ class WebGPUPass:
             self.plan_capture_shadows(context, walked, planned, zone_captures, probe_captures)
         else:
             if self.temporal_wanted(context):
-                self.note('temporal-views', 'temporalAA resolves a window of one view: a window of several views or of layers is drawn without it')
-            if (renderoptions.option_choice(context, 'ambientOcclusion') != 'off' or renderoptions.option_flag(context, 'screenSpaceReflections')
-                    or renderoptions.option_flag(context, 'screenSpaceGI')):
-                self.note('screen-space-views', 'ambientOcclusion, screenSpaceReflections and screenSpaceGI correct a window of one view: '
+                self.note('temporal-views', 'quality.temporalAA resolves a window of one view: a window of several views or of layers is drawn without it')
+            if (renderoptions.option_choice(context, 'occlusion.method') != 'off' or renderoptions.option_choice(context, 'reflections.method', renderoptions.Drawing(device=True)) != 'off'
+                    or renderoptions.option_choice(context, 'gi.method', renderoptions.Drawing(device=True)) != 'off'):
+                self.note('screen-space-views', 'occlusion, reflections and gi correct a window of one view: '
                                                 'a window of several views or of layers is drawn without them')
             planned = self.prepare_stack(context, scene, walked, parts, window, bound)
             self._mirrors.shade(planned, self._stack_mirrors)
@@ -1913,7 +1913,7 @@ class WebGPUPass:
                 self._level_stamp.watch_path(path)
         self._levels.warm = self._loading
         scale = 1.0 if self._temporal is None else float(self._temporal.driver.plan.effective_scale)
-        scale *= self._quality.measure(self.context, 'levelDetail')
+        scale *= self._quality.measure(self.context, 'quality.levelDetail')
         viewers = [lod.at_scale(viewer, scale) for viewer in viewers]
         if not self._levels.choose(walked.levelled, viewers, self._level_generation, ready=not self._unbuilt, motion=self._level_stamp.count):
             return walked
@@ -2099,7 +2099,7 @@ class WebGPUPass:
         if emitted is not None:
             if lamp_maps:
                 emitted = emitted.brightest_first()
-            apart = self._quality.measure(context, 'emissiveMergeDistance')
+            apart = self._quality.measure(context, 'lights.mergeDistance')
             if apart > 0.0:
                 emitted = emitted.merged_beyond(np.linalg.inv(np.asarray(model_view, dtype=np.float64))[3, :3], apart)
         emitted_rows = None if emitted is None else emitted.rows(model_view, sampled=self._traced)
@@ -2107,7 +2107,7 @@ class WebGPUPass:
         if main and not request.capturing and webgpufog.supported(device):
             fogged = webgpufog.plan_for(context, device, walked, lights, headlight, self._ray_mask, lit_exposure, model_view, projection, clip_projection,
                                         more=emitted_rows, sky=webgpufog.sky_for(self._lit_by, walked), rays=self._traced,
-                                        halos=self._quality.number(context, 'volumetricFogHaloLights'))
+                                        halos=self._quality.number(context, 'fog.haloLights'))
         if fogged is not None:
             fog = webgpufog.NO_FOG
         shades_water = main and not request.capturing and self._water_traced and any(webgpuwater.eligible(each) for each in draws)
@@ -2129,7 +2129,7 @@ class WebGPUPass:
             environment_turn=self.environment_turn(walked), flipped=part is not None and part.clip == 'flipped')
         view_lights = webgpulights.view_lights(
             lights, frame_clip, webgpuscene.frame_area(frame_view, target_size),
-            more=emitted_rows, select_from=renderoptions.option_integer(context, 'sampleLightsFrom'),
+            more=emitted_rows, select_from=renderoptions.option_integer(context, 'lights.sampleFrom'),
             on_device=webgpulightbin.supported(device))
         opaque: list[Draw] = []
         glass: list[Draw] = []
@@ -2349,35 +2349,35 @@ class WebGPUPass:
         return self._frames if skin.skin_is_computed else skin.skin_version
 
     def screen_space_options(self, context: Any) -> tuple[bool, bool, bool]:
-        """Whether the frame being planned applies ``ambientOcclusion``, ``screenSpaceReflections`` and ``screenSpaceGI``: the option is on and the device can.
+        """Whether the frame being planned applies ``occlusion.method``, ``reflections.method`` and ``gi.method``: the option is on and the device can.
 
         An option the device cannot apply says why once and is drawn as off.
         """
         device = self._device
         assert device is not None
-        wanted = (renderoptions.option_choice(context, 'ambientOcclusion') != 'off' or self.traced_occlusion(context, device),
-                  renderoptions.option_flag(context, 'screenSpaceReflections') or self.traced_reflections(context, device),
-                  renderoptions.option_flag(context, 'screenSpaceGI') or self.traced_gi(context, device))
+        wanted = (renderoptions.option_choice(context, 'occlusion.method') != 'off' or self.traced_occlusion(context, device),
+                  renderoptions.option_choice(context, 'reflections.method', renderoptions.Drawing(device=True)) != 'off' or self.traced_reflections(context, device),
+                  renderoptions.option_choice(context, 'gi.method', renderoptions.Drawing(device=True)) != 'off' or self.traced_gi(context, device))
         reasons = (self._screen_space_reason, self._screen_space_reason or self._reflections_reason,
                    self._screen_space_reason or (self._reflections_reason if self.traced_gi(context, device) else None))
-        names = (('ambient-occlusion', 'ambientOcclusion'), ('screen-space-reflections', 'screenSpaceReflections'),
-                 ('screen-space-gi', 'screenSpaceGI'))
+        names = (('ambient-occlusion', 'occlusion.method'), ('screen-space-reflections', 'reflections.method'),
+                 ('screen-space-gi', 'gi.method'))
         for on, reason, (key, name) in zip(wanted, reasons, names):
             if on and reason is not None:
                 self.note(key, '%s is off: %s' % (name, reason))
-        if not webgpurayreflections.supported(device) and renderoptions.option_flag(context, 'rayTracedReflections'):
-            self.note('ray-reflections', 'rayTracedReflections is off: %s traces no rays over a table of textures' % (device.description,))
-        if renderoptions.option_flag(context, 'rayTracedGI') and not webgpurayreflections.supported(device):
-            self.note('ray-gi', 'rayTracedGI is off: %s traces no rays over a table of textures' % (device.description,))
-        if not device.ray_queries and renderoptions.option_flag(context, 'rayTracedOcclusion'):
-            self.note('ray-occlusion', 'rayTracedOcclusion is off: %s traces no rays' % (device.description,))
+        if not webgpurayreflections.supported(device) and renderoptions.option_choice(context, 'reflections.method', renderoptions.Drawing(device=True)) == 'rays':
+            self.note('ray-reflections', 'reflections.method rays is off: %s traces no rays over a table of textures' % (device.description,))
+        if renderoptions.option_choice(context, 'gi.method', renderoptions.Drawing(device=True)) == 'rays' and not webgpurayreflections.supported(device):
+            self.note('ray-gi', 'gi.method rays is off: %s traces no rays over a table of textures' % (device.description,))
+        if not device.ray_queries and renderoptions.option_choice(context, 'occlusion.method', renderoptions.Drawing(device=True)) == 'rays':
+            self.note('ray-occlusion', 'occlusion.method rays is off: %s traces no rays' % (device.description,))
         occlusion, reflections, bounce = (on and reason is None for on, reason in zip(wanted, reasons))
         return occlusion, reflections, bounce
 
     @staticmethod
     def temporal_wanted(context: Any) -> bool:
-        """Whether the definition asks for ``temporalAA``."""
-        return renderoptions.option_choice(context, 'temporalAA') in ('taa', 'taau')
+        """Whether the definition asks for ``quality.temporalAA``."""
+        return renderoptions.option_choice(context, 'quality.temporalAA') in ('taa', 'taau')
 
     def note_camera_cut(self, context: Any, platform: Any) -> None:
         """Give up what the frames before left the screen-space passes and the water when the camera was cut (``ViewPlatform.cut``).
@@ -2409,14 +2409,14 @@ class WebGPUPass:
             self._temporal.readable = self.keeps_targets
         if self._picking:
             if self.temporal_wanted(context):
-                self.note('temporal-picks', 'a frame with pointer events is drawn without temporalAA')
+                self.note('temporal-picks', 'a frame with pointer events is drawn without quality.temporalAA')
             return None
         if platform is None:
             platform = getattr(context, 'getViewPlatform', lambda: None)()
         return self._temporal.begin(context, scene, platform, projection, model_view, window)
 
     def _temporal_bias(self) -> float:
-        """The level-of-detail bias the frame's material maps are sampled with: log2 of ``renderScale`` and ``textureLodBias``."""
+        """The level-of-detail bias the frame's material maps are sampled with: log2 of ``quality.renderScale`` and ``quality.textureLodBias``."""
         assert self._temporal is not None
         return float(self._temporal.driver.mip_bias)
 
@@ -2959,8 +2959,8 @@ class WebGPUPass:
 
     @staticmethod
     def source_reads(context: Any) -> int:
-        """The reads of a lamp's map across its source (``shadowSourceReads``)."""
-        return renderoptions.option_integer(context, 'shadowSourceReads')
+        """The reads of a lamp's map across its source (``shadowing.sourceReads``)."""
+        return renderoptions.option_integer(context, 'shadowing.sourceReads')
 
     def shadow_cascades(self, context: Any) -> int:
         """The cascades of a directional light this frame: the definition's ``shadowCascades`` where it names a count, else the frame rate's (:class:`~OpenGLContext.passes.shadowcascades.CascadeCount`).
@@ -4531,10 +4531,10 @@ class WebGPUPass:
         return webgpustate.state_scope(tail, index), planes, features
 
     def rendered_size(self, window: tuple[int, int]) -> tuple[int, int]:
-        """The size a frame of a window ``window`` pixels is drawn at: ``renderScale`` of it where ``temporalAA`` upscales."""
-        if renderoptions.option_choice(self.context, 'temporalAA') != 'taau':
+        """The size a frame of a window ``window`` pixels is drawn at: ``quality.renderScale`` of it where ``quality.temporalAA`` upscales."""
+        if renderoptions.option_choice(self.context, 'quality.temporalAA') != 'taau':
             return window
-        scale = (renderoptions.option_number(self.context, 'renderScale') if self._temporal is None
+        scale = (renderoptions.option_number(self.context, 'quality.renderScale') if self._temporal is None
                  else self._temporal.driver.plan.effective_scale)
         return temporalaa.scaled_size(window, min(1.0, max(temporalaa.MIN_SCALE, scale)))
 
@@ -5802,11 +5802,11 @@ class WebGPUPass:
 
     @staticmethod
     def lamp_threshold(context: Any) -> float:
-        """The emissive channel from which a shape gives lamps (``emissiveLights``), 0 where the option is off."""
+        """The emissive channel from which a shape gives lamps (``lights.emissive``), 0 where the option is off."""
         return glowlights.lamp_threshold(context)
 
     def emissive_lights(self, context: Any, shapes: ViewShapes, budget: int = 0) -> Optional[webgpuemitters.Emitters]:
-        """The lights of the shapes that glow (``emissiveLights``): those the static store holds, from its columns, and the frame's other opaque meshes, among them the shapes drawn as instances.
+        """The lights of the shapes that glow (``lights.emissive``): those the static store holds, from its columns, and the frame's other opaque meshes, among them the shapes drawn as instances.
 
         A long shape is lit by several lights along it.  With a ``budget`` of shadow maps it is split only as far as leaves every light a
         map; where even whole shapes are more than the maps, the splitting is as with no budget.
@@ -6112,7 +6112,7 @@ class WebGPUPass:
         """The intermediate targets the last frame left, by the names of :data:`~OpenGLContext.passes.webgpudebug.TARGETS`.
 
         A target is present where its pass ran in the last frame.  ``scene`` and ``scene-depth`` need ``OPENGLCONTEXT_DEBUG_TARGETS=1`` and
-        a frame drawn into the temporal scene target (``temporalAA`` on), where the textures are made copy sources.
+        a frame drawn into the temporal scene target (``quality.temporalAA`` on), where the textures are made copy sources.
         """
         found: dict[str, Texture] = {}
 
@@ -6175,7 +6175,7 @@ class WebGPUPass:
         if not (len(stack) == 1 and stack[0].part is None and any(each.kind == 'mesh' for each in stack[0].gbuffer_draws)
                 and webgpugbuffer.lit_unsupported_reason(device) is None):
             return False
-        return self._traced or (stack[0].screen_space and renderoptions.option_flag(self.context, 'depthPrepass', renderoptions.Drawing(device=True)))
+        return self._traced or (stack[0].screen_space and renderoptions.option_choice(self.context, 'drawing.depthPrepass', renderoptions.Drawing(device=True)) != 'off')
 
     def encode_prepass(self, device: Device, frame: Frame, plan: Planned, depth: Texture, maps: Texture, cubes: Texture) -> Optional[Texture]:
         """Record the depth of the opaque lit surfaces of ``plan`` into ``depth``, and the shadows traced for them; the shadow mask, which a frame with no
@@ -6220,7 +6220,7 @@ class WebGPUPass:
         the prepass left the depth the pass tests against, and a draw that may write depth is shaded for fragments behind the surface that
         shows, where one that may not shades each visible pixel once.
 
-        At a ``litShadingRate`` other than 1x1 the surfaces that discard nothing are shaded once for each block of pixels.  A fragment
+        At a ``quality.shadingRate`` other than 1x1 the surfaces that discard nothing are shaded once for each block of pixels.  A fragment
         that is discarded takes every pixel of its block with it, and the prepass left depth pixel by pixel, so the others are shaded at
         every pixel.
         """
@@ -6238,7 +6238,7 @@ class WebGPUPass:
                 encoder.set_shading_rate(1, 1)
                 draws = [each for each in draws if each.discards]
             elif rate != (1, 1):
-                self.note('shading-rate', 'litShadingRate is not applied: the device has no fragment shading rate')
+                self.note('shading-rate', 'quality.shadingRate is not applied: the device has no fragment shading rate')
             self._pipelines.encode(device, encoder, draws, plan.frame_slot, reads, state, backwards=backwards)
 
     def gbuffer_for(self, device: Device, size: tuple[int, int]) -> webgpugbuffer.GBufferTextures:
@@ -6318,7 +6318,7 @@ class WebGPUPass:
         reflected: Optional[Texture] = None
         reflected_block = b''
         bounced: Optional[Texture] = None
-        max_roughness = renderoptions.option_number(context, 'ssrMaxRoughness') if reflections else 0.0
+        max_roughness = renderoptions.option_number(context, 'reflections.maxRoughness') if reflections else 0.0
         if reflections:
             if self._reflections is None:
                 self._reflections = webgpureflections.WebGPUReflections(device, self._frame_history)
@@ -6328,7 +6328,7 @@ class WebGPUPass:
                 held = self._traced_bounce.held_cache() if bounce and plan.traced_gi and self._traced_bounce is not None else None
                 reflected_by = self.traced_frame(device, plan)._replace(cache=held)
             reflection_arguments: dict[str, Any] = dict(
-                number=number, traced_frame=reflected_by, share=self._quality.number(context, 'rayTracedReflectionShare'),
+                number=number, traced_frame=reflected_by, share=self._quality.number(context, 'reflections.rayShare'),
                 unjittered=plan.projection)
             if fused:
                 reflected, reflected_block = self._reflections.trace(
@@ -6347,12 +6347,12 @@ class WebGPUPass:
             bounced = self._traced_bounce.trace(
                 frame, source, depth, gbuffer, plan.clip_projection, plan.model_view,
                 plan.projection, self.traced_frame(device, plan), not self.rays_settling(),
-                renderoptions.option_integer(context, 'rayTracedGIRays'),
-                renderoptions.option_number(context, 'rayTracedGIRange'),
-                renderoptions.option_number(context, 'rayTracedGIIntensity'), number,
-                cell=renderoptions.option_number(context, 'rayTracedGICell'),
-                lamps=self.lamp_threshold(context), reference=renderoptions.option_integer(context, 'rayTracedGIReference'),
-                far=renderoptions.option_number(context, 'rayTracedGIFar'))
+                renderoptions.option_integer(context, 'gi.rays'),
+                renderoptions.option_number(context, 'gi.range'),
+                renderoptions.option_number(context, 'gi.intensity'), number,
+                cell=renderoptions.option_number(context, 'gi.cell'),
+                lamps=self.lamp_threshold(context), reference=renderoptions.option_integer(context, 'gi.reference'),
+                far=renderoptions.option_number(context, 'gi.far'))
             if not fused:
                 corrected, probe_diffuse, probe_specular = self._traced_bounce.correct(
                     frame, source, depth, gbuffer, plan.clip_projection, bounced, number, ambient_specular=probe_specular)
@@ -6375,10 +6375,10 @@ class WebGPUPass:
         if occlusion:
             if self._occlusion is None:
                 self._occlusion = webgpuambientocclusion.WebGPUAmbientOcclusion(device)
-            radius = renderoptions.option_number(context, 'ambientOcclusionRadius')
+            radius = renderoptions.option_number(context, 'occlusion.radius')
             traced = (webgpurayocclusion.TracedOcclusion(self.scene_rays(device), plan.model_view, plan.projection)
                       if plan.traced_occlusion else None)
-            share = self._quality.number(context, 'rayTracedOcclusionShare')
+            share = self._quality.number(context, 'occlusion.rayShare')
             found: Optional[Texture] = None
             if fused:
                 assert reflected is not None

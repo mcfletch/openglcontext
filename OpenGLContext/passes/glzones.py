@@ -217,7 +217,7 @@ class Zones:
         (:class:`~OpenGLContext.passes.zoneprobes.DepthCapture`). A request with ``depth`` is drawn ``faces_per_serve`` faces
         to a frame, so a capture is spread over the frames the budget of a frame holds. Where ``glow_cutoff`` is above 0, a material
         whose emissive colour times its strength reaches it in a channel is drawn without its glow (a probe grid's capture with
-        ``emissiveLights`` on).
+        ``lights.emissive`` on).
         """
         from OpenGLContext.passes.mirrorprobecapture import ProbeRequest
         request = ProbeRequest((float(centre[0]), float(centre[1]), float(centre[2])), int(size), wants_depth=bool(depth),

@@ -16,6 +16,7 @@ from OpenGLContext.scenegraph.fog import Aerial, Fog  # noqa: E402 after the ski
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from OpenGLContext.rendersettings import merged
 
 SIZE = (64, 64)
 RANGE = 40.0
@@ -35,14 +36,14 @@ def dark(shape_size, at):
     return Transform(translation=at, children=[Shape(geometry=Box(size=shape_size), appearance=Appearance(material=material))])
 
 
-def drawn(children, fog, frames=12, **definition):
+def drawn(children, medium_node, frames=12, **definition):
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    definition.setdefault('volumetricFogRange', RANGE)
+    definition = merged({'fog': {'enabled': True, 'range': RANGE}}, definition)
     definition.setdefault('ibl', 'off')
-    with scene_context([Viewpoint(position=(0.0, 0.0, 0.0), fieldOfView=FOV), NavigationInfo(headlight=False), fog, *children], size=SIZE, api='vulkan', software=True,
-                       toneMapping='none', colorSpace='linear', volumetricFog=True, **definition) as context:
+    with scene_context([Viewpoint(position=(0.0, 0.0, 0.0), fieldOfView=FOV), NavigationInfo(headlight=False), medium_node, *children], size=SIZE, api='vulkan', software=True,
+                       toneMapping='none', colorSpace='linear', **definition) as context:
         if not context.windowsystem.device.ray_queries:
             pytest.skip('no ray queries')
         for _ in range(frames):
@@ -148,7 +149,7 @@ def beam_scene(on, wall_at=10.0, shadows=False):
 @pytest.mark.parametrize('shadows', [False, True], ids=['halo', 'grid'])
 def test_a_headlamp_cone_is_a_wedge_in_the_haze_that_the_light_switches(shadows):
     fog = Fog(color=(1.0, 1.0, 1.0), extinction=0.03, ambientIntensity=0.0, anisotropy=0.3, hazeSource='color')
-    options = dict(rayTracedShadows=True, shadows=True) if shadows else {}
+    options = dict(shadowing={'method': 'rays'}, shadows=True) if shadows else {}
     lit = drawn(beam_scene(1.0, shadows=shadows), fog, frames=16, **options).mean(axis=2)
     off = drawn(beam_scene(0.0, shadows=shadows), fog, frames=16, **options).mean(axis=2)
     axis, outside = lit[31:34, 31:34].mean(), lit[31:34, 6:12].mean()
@@ -176,7 +177,7 @@ def test_the_glow_about_a_lamp_follows_the_integral_where_the_grid_is_far_too_co
 
     lamp = PointLight(location=(0.0, 0.0, -12.0), intensity=80.0, attenuation=(0.0, 0.0, 1.0), radius=60.0, shadows=False)
     fog = Fog(color=(1.0, 1.0, 1.0), extinction=0.03, ambientIntensity=0.0, anisotropy=0.0, hazeSource='color')
-    picture = drawn([lamp, dark((200.0, 100.0, 1.0), (0.0, 0.0, -60.0))], fog, frames=16, volumetricFogGrid=[8, 5, 8]).mean(axis=2)
+    picture = drawn([lamp, dark((200.0, 100.0, 1.0), (0.0, 0.0, -60.0))], fog, frames=16, fog={'grid': ([8, 5, 8])}).mean(axis=2)
     medium = atmosphere.Atmosphere(0.03, 0.0, 0.0, (0.0, 0.0, 0.0), (1.0, 1.0, 1.0), Aerial())
     row = np.zeros(24, np.float32)
     row[:4] = (2.0, 80.0, 60.0, 1.0)

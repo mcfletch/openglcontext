@@ -314,8 +314,7 @@ def _bar_shadows(traced_figures, bend_to=None, frames=4):
     renderoptions.set_env('OPENGLCONTEXT_STORED_FIGURES', '1')
     children, bars = _bars_on_a_floor()
     pictures = []
-    with scene_context(children, size=(160, 120), api='vulkan', software=True, ibl='off', temporalAA='off', rayTracedShadows=True,
-                       rayTracedFigures=traced_figures) as context:
+    with scene_context(children, size=(160, 120), api='vulkan', software=True, ibl='off', shadowing={'method': 'rays', 'figures': traced_figures}, quality={'temporalAA': 'off'}) as context:
         if not context.windowsystem.device.ray_queries:
             pytest.skip('no ray queries')
         for _ in range(frames):

@@ -1,7 +1,7 @@
 """The traced bounce light of the Khronos Sponza under a sun, against the reference trace.
 
 The atrium is lit by a sun and the sky above its courtyard, and the arcades and walls are lit by what the courtyard's floor and walls send
-them.  The reference (``rayTracedGIReference``) follows 16 rays a pixel through 6 surface hits each, with no cache and no frame before, so the
+them.  The reference (``gi.reference``) follows 16 rays a pixel through 6 surface hits each, with no cache and no frame before, so the
 light the cache and the filter of the bounce light as it is drawn lose or add shows as the difference of region means.  The model is the sample
 the viewer's library caches (``OPENGLCONTEXT_SPONZA`` names its directory); a machine without it, or without a Vulkan device with ray
 tracing, skips.
@@ -86,7 +86,7 @@ def drawn(model, view, directory, name, **settings):
     out = directory / ('%s_%s.png' % (view, name))
     environment = renderoptions.clean_environment({key: value for key, value in os.environ.items() if key not in ('DISPLAY', 'WAYLAND_DISPLAY')},
                                                   EGL_PLATFORM='surfaceless', OPENGLCONTEXT_API='vulkan', OPENGLCONTEXT_BACKEND='vulkan',
-                                                  OPENGLCONTEXT_VULKAN_ADAPTER='hardware', OPENGLCONTEXT_RAY_SHADOWS='1', OPENGLCONTEXT_TAA='taau',
+                                                  OPENGLCONTEXT_VULKAN_ADAPTER='hardware', OPENGLCONTEXT_SHADOW_METHOD='rays', OPENGLCONTEXT_TAA='taau',
                                                   OPENGLCONTEXT_RENDER_SCALE='0.667', OPENGLCONTEXT_DISABLE_FPS_DISPLAY='1', **settings)
     command = [sys.executable, '-m', 'OpenGLContext.bin.view', str(model), '--capture', str(out), '--eye=%s' % ','.join(map(str, eye)),
                '--look-at=%s' % ','.join(map(str, look)), '--size', '%dx%d' % SIZE, '--frames', '220']
@@ -104,8 +104,8 @@ def region_means(picture, view):
 @pytest.mark.timeout(2 * DRAWING_SECONDS + 60)
 @pytest.mark.parametrize('view', sorted(VIEWS))
 def test_the_bounce_light_of_sponza_is_the_light_the_reference_trace_finds(sponza_with_a_sun, tmp_path, view):
-    drawn_by_default = region_means(drawn(sponza_with_a_sun, view, tmp_path, 'default', OPENGLCONTEXT_RAY_GI='1'), view)
-    reference = region_means(drawn(sponza_with_a_sun, view, tmp_path, 'reference', OPENGLCONTEXT_RAY_GI='1', OPENGLCONTEXT_RAY_GI_RAYS='16',
+    drawn_by_default = region_means(drawn(sponza_with_a_sun, view, tmp_path, 'default', OPENGLCONTEXT_GI='rays'), view)
+    reference = region_means(drawn(sponza_with_a_sun, view, tmp_path, 'reference', OPENGLCONTEXT_GI='rays', OPENGLCONTEXT_RAY_GI_RAYS='16',
                                    OPENGLCONTEXT_RAY_GI_RANGE='1000', OPENGLCONTEXT_RAY_GI_REFERENCE='6'), view)
     for name, level in reference.items():
         assert 0.85 * level - 0.5 < drawn_by_default[name] < 1.15 * level + 0.5, (view, name, drawn_by_default[name], level)

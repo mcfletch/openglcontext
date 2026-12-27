@@ -748,7 +748,7 @@ class Static:
         self.shadow_only = False
         #: Whether the shape is in the ray scene (``Shape.visibleToRays``).
         self.rays = True
-        #: Whether the shape is a skinned mesh that is in the ray scene where the frame poses figures there (``rayTracedFigures``).
+        #: Whether the shape is a skinned mesh that is in the ray scene where the frame poses figures there (``shadowing.figures``).
         self.posed_rays = False
         #: Whether a ``RayProxy`` casts the shape's shadow where shadows are traced (``Shape.shadowByProxy``): it is then in no map of such a frame.
         self.proxied = False
@@ -843,7 +843,7 @@ class CasterBatch(NamedTuple):
     skin: Any
     #: The ``skin_version`` of each figure's pose, which a shadow map drawn from the poses is kept while it is the same; None for figures that are not posed.
     poses: Optional[tuple[int, ...]] = None
-    #: Each figure's emissive colour, ``(n, 3)``, which says the figures that glow (``emissiveLights``); None for figures none of which glows.
+    #: Each figure's emissive colour, ``(n, 3)``, which says the figures that glow (``lights.emissive``); None for figures none of which glows.
     emissive: Optional[np.ndarray] = None
 
     def glows(self, threshold: float) -> np.ndarray:
@@ -912,7 +912,7 @@ class Planned:
         #: Whether the view's reflections and its ambient occlusion are traced by ray query.
         self.traced_reflections = False
         self.traced_occlusion = False
-        #: The draws of water the view shades by ray query after its opaque surfaces are lit (``rayTracedWater``), which none of its steps draws.
+        #: The draws of water the view shades by ray query after its opaque surfaces are lit (``water.traced``), which none of its steps draws.
         self.water_draws: list[Draw] = []
         #: Whether its diffuse bounce light is traced by ray query too.
         self.traced_gi = False
@@ -973,7 +973,7 @@ class Planned:
         self.reflects = False
         #: Whether the frame writes the G-buffer for the screen-space passes, and the opaque lit draws it writes it with.
         self.screen_space = False
-        #: Which of ``ambientOcclusion``, ``screenSpaceReflections`` and ``screenSpaceGI`` the frame applies.
+        #: Which of ``occlusion.method``, ``reflections.method`` and ``gi.method`` the frame applies.
         self.screen_space_options = (False, False, False)
         self.gbuffer_draws: list[Draw] = []
         #: The opaque lit draws that moved on their own since the frame before, each drawn alone in the motion pass, and the table of the matrices they read.
@@ -1069,5 +1069,5 @@ def tail_glows(tail: bytes, threshold: float) -> bool:
 
 
 def emits(draw: 'Draw') -> bool:
-    """Whether ``draw`` is one ``emissiveLights`` makes lights of where its material glows: an opaque triangle mesh, drawn, not posed or waved."""
+    """Whether ``draw`` is one ``lights.emissive`` makes lights of where its material glows: an opaque triangle mesh, drawn, not posed or waved."""
     return draw.kind == 'mesh' and not (draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None or draw.shadow_only)

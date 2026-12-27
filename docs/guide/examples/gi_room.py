@@ -1,4 +1,4 @@
-"""Draws a small room with the traced bounce light (``rayTracedGI``) on a Vulkan device with ray queries.
+"""Draws a small room with the traced bounce light (``gi.method='rays'``) on a Vulkan device with ray queries.
 
 The room has a white floor, a red wall at the left that a sun lights, and a white wall at the back that the sun only grazes. The script
 draws a few frames, prints how many frames the bounce light still needs (``Context.framesToConverge``), the targets the pass wrote
@@ -23,6 +23,7 @@ from OpenGLContext.scenegraph.basenodes import (
 )
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.rendersettings import merged
 
 __all__ = ['Drawn', 'draw', 'main', 'room']
 
@@ -68,7 +69,7 @@ def draw(size: int = 64, frames: int = 6, software: bool = True, **options: Any)
     Frames are drawn until the context has made its shapes and the ray scene, and ``frames`` more after that.  A device without ray
     queries draws nothing and answers ``skipped`` with the reason.
     """
-    with scene_context(room(), size=(size, size), api='vulkan', software=software, ibl='off', rayTracedShadows=True, **options) as context:
+    with scene_context(room(), size=(size, size), api='vulkan', software=software, ibl='off', **merged({'shadowing': {'method': 'rays'}}, options)) as context:
         device = context.windowsystem.device
         if not webgpurayreflections.supported(device):
             return Drawn(0, [], np.zeros((size, size, 3), np.uint8), '%s has no ray queries and a table of enough textures' % (device.description,))
@@ -95,13 +96,13 @@ def main(argv: Any = None) -> None:
     parser.add_argument('--frames', type=int, default=6, help='frames drawn after the scene is built')
     parser.add_argument('--gpu', action='store_true', help='draw on the graphics card in place of the CPU rasteriser')
     arguments = parser.parse_args(argv)
-    plain = draw(arguments.size, arguments.frames, not arguments.gpu, rayTracedGI=False)
-    traced = draw(arguments.size, arguments.frames, not arguments.gpu, rayTracedGI=True, rayTracedGIFar=0.0)
+    plain = draw(arguments.size, arguments.frames, not arguments.gpu, gi={'method': 'off'})
+    traced = draw(arguments.size, arguments.frames, not arguments.gpu, gi={'method': 'rays', 'far': 0.0})
     if plain.skipped or traced.skipped:
         print('skipped:', plain.skipped or traced.skipped)
         return
-    print('converging: %d frames still wanted with rayTracedGI, %d without' % (traced.converging, plain.converging))
-    print('targets with rayTracedGI:', ' '.join(name for name in traced.targets if name.startswith('ray-gi.')))
+    print('converging: %d frames still wanted with traced bounce light, %d without' % (traced.converging, plain.converging))
+    print('targets with traced bounce light:', ' '.join(name for name in traced.targets if name.startswith('ray-gi.')))
     print('back wall, off: R %.1f G %.1f B %.1f' % tuple(back_wall(plain.picture)))
     print('back wall, on:  R %.1f G %.1f B %.1f' % tuple(back_wall(traced.picture)))
 

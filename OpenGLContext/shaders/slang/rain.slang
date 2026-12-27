@@ -55,7 +55,7 @@ float rain_random(uint drop, uint which) {
 
 // The light a streak at `eye` scatters toward the eye: the sky's, and by their distance and cone those of the lights of the tile the
 // streak is in, forward scattering where the light is behind the streak.  The lights are the lit surfaces': the scene's and the glowing
-// shapes' (emissiveLights).
+// shapes' (lights.emissive).
 float3 rain_light(float3 eye) {
     float3 total = rain.view.yzw;
     float3 seen = normalize(eye);

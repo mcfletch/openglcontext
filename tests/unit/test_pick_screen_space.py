@@ -5,6 +5,7 @@ from OpenGLContext.events.mouseevents import MouseButtonEvent
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.rendersettings import merged
 
 SIZE = 96
 
@@ -14,7 +15,7 @@ def click_hits(**definition):
     sphere = basenodes.Shape(geometry=basenodes.Sphere(radius=2),
                              appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.0, 0.8, 0.8))))
     with scene_context([basenodes.Transform(children=[basenodes.TouchSensor(), sphere])],
-                       size=(SIZE, SIZE), temporalAA='off', **definition) as context:
+                       size=(SIZE, SIZE), **merged({'quality': {'temporalAA': 'off'}}, definition)) as context:
         hits = []
 
         def clicked(event):     # handlers are held weakly: this name keeps it for the click
@@ -34,7 +35,7 @@ def click_hits(**definition):
 
 
 @pytest.mark.parametrize('definition', [
-    {}, {'ambientOcclusion': 'gtao'}, {'screenSpaceReflections': True}, {'screenSpaceGI': True},
+    {}, {'occlusion': {'method': 'screen'}}, {'reflections': {'method': 'screen'}}, {'gi': {'method': 'screen'}},
 ], ids=['none', 'ambient occlusion', 'reflections', 'bounce light'])
 def test_a_click_on_a_shape_runs_its_handler(definition):
     hits = click_hits(**definition)

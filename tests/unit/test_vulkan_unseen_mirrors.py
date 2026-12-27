@@ -70,7 +70,7 @@ def test_a_mirror_view_traces_shadows_unless_the_setting_says_not(monkeypatch, r
         return original(self, device, encoder, draws, slot, reads, state, **named)
 
     monkeypatch.setattr(DevicePipelines, 'encode', encode)
-    with scene_context(scenes.a_mirror_on_the_wall(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+    with scene_context(scenes.a_mirror_on_the_wall(), size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}) as context:
         for _ in range(8):
             drawn_image(context)
         if not context.windowsystem.device.ray_queries:

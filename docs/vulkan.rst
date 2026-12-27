@@ -147,7 +147,7 @@ the reference images' ``vulkan_parity`` folder in place of desktop GL's, under
 the same limits; ``python -m tests.unit.test_vulkan_parity --accept`` draws
 them on lavapipe.
 
-A GPU timer is available (``Device.create_timer``), so ``dynamicResolution``
+A GPU timer is available (``Device.create_timer``), so ``quality.adapt='resolution'``
 works.
 
 .. _vulkan-ray-shadows:
@@ -155,8 +155,8 @@ works.
 Traced shadows
 --------------
 
-With ``rayTracedShadows`` on (``Context(api='vulkan', rayTracedShadows=True)``,
-or ``OPENGLCONTEXT_RAY_SHADOWS=1``), on a device with ray queries, the raster
+With ``shadowing.method='rays'`` on (``Context(api='vulkan', shadowing={'method': 'rays'})``,
+or ``OPENGLCONTEXT_SHADOW_METHOD=rays``), on a device with ray queries, the raster
 pass traces a ray from each surface to each of the first 8 lights that cast; the lights after them have
 :ref:`sampled shadows <vulkan-sampled-shadows>`. Those shadows are
 hard-edged and have no resolution or distance limit. Everything else is drawn as
@@ -170,7 +170,7 @@ none. For the first four lights the pass reads the depth alone: a surface's
 normal is its triangle's, from the depth about the pixel, turned toward the eye.
 For the lights after them it reads the surface's vertex normal, which the depth
 prepass of a frame with more than four such lights writes into an attachment of
-its own. ``rayTracedMaskLights`` 8 (``OPENGLCONTEXT_RAY_MASK_LIGHTS=8``) traces
+its own. ``shadowing.maskLights`` 8 (``OPENGLCONTEXT_RAY_MASK_LIGHTS=8``) traces
 all eight from the depth, with no such attachment; the shadows of the lights five
 to eight then differ a little. The surfaces are then shaded in one pass that writes the frame's colour and the
 G-buffer together, at the depth the first pass left, so a pixel is shaded once.
@@ -236,7 +236,7 @@ to the shapes in them; the rays have neither. A device with no ray queries draws
 Figures in the ray scene
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-With ``rayTracedFigures`` on (the default; ``OPENGLCONTEXT_RAY_FIGURES=0`` turns it off), a traced frame puts the skinned figures the static store holds
+With ``shadowing.figures`` on (the default; ``OPENGLCONTEXT_RAY_FIGURES=0`` turns it off), a traced frame puts the skinned figures the static store holds
 (:ref:`vulkan-static-store`) in the ray scene in their pose, and no shadow map draws them. Each figure has a range of one buffer of positions, which a compute
 pass (``shaders/slang/ray_pose.slang``, ``passes/webgpurayfigures.py``) writes in each frame from the figure's vertices at rest, its joints and weights and the
 joint palette, as the skinned vertex stage poses them. The ray scene builds a structure of each range once, in the figure's own space, and refits it over the
@@ -492,7 +492,7 @@ Limits:
 Selecting among the lights of a pixel
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-A tile whose list holds more lights than the definition's ``sampleLightsFrom`` (default 24, ``OPENGLCONTEXT_SAMPLE_LIGHTS_FROM``; 0 shades every
+A tile whose list holds more lights than the definition's ``lights.sampleFrom`` (default 24, ``OPENGLCONTEXT_SAMPLE_LIGHTS_FROM``; 0 shades every
 light that reaches a pixel) has its pixels shaded by a selection of its lights instead of by each of them. Shading a light costs the pixel a full
 evaluation of the material, so a pixel that a hundred lights reach spends its time on the hundred, most of which add less than a level of
 255 each.
@@ -524,7 +524,7 @@ chosen lights stand for the others badly: a frame of a brushed metal column betw
 levels of 255 with the choice, and by 0.4 with every light shaded (``TestMetal`` in ``tests/unit/test_webgpu_lightselect.py``). Such a pixel pays a full
 evaluation of the material for each light of its tile. The limit is ``SELECT_SPECULAR`` of ``_light_select.slang``.
 
-``sampleLightsShare`` 2 (``OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE``, 1 by default) makes the records of half the blocks each frame, one half of a
+``lights.sampleShare`` 2 (``OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE``, 1 by default) makes the records of half the blocks each frame, one half of a
 checkerboard and then the other; a block passed over keeps the record the frame before made, so the choice of lights lags a moving camera
 or light by a frame there. The pixels weigh the blocks about their own a little more, so that one whose own record is of another surface
 takes a neighbour's. In the first view of ``oglc-showcase`` at 3840 by 2160 from 1080p on a Radeon 8060S the selection takes 0.58 ms in
@@ -535,7 +535,7 @@ A pixel takes the record of its block and of the three blocks next to it by thei
 depth of each block's corner pixel gives. A pixel on a line a pixel or two wide (a wire, a lattice, the edge of a leaf) lies between the corner pixels, and
 its four blocks show the surface behind it. Where all four blocks lie at least a quarter of the pixel's distance nearer or farther, the pixel
 is shaded by every light of its tile in the way of a view that selects nothing, which costs a full evaluation of the material for each light that reaches it,
-and a work group of pixels pays for the dearest of them. ``sampleLightsNearest`` (``OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST``, off by default and on in the ``shared`` rung of :ref:`vulkan-quality-ladder`) shades such a
+and a work group of pixels pays for the dearest of them. ``lights.sampleNearest`` (``OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST``, off by default and on in the ``shared`` rung of :ref:`vulkan-quality-ladder`) shades such a
 pixel by the lights of the nearest block instead; the pixel is then lit by lights chosen for another surface. On the hero path of ``oglc-showcase`` at 3840 by 2160 from 1080p
 on a Radeon 8060S a frame takes 15.0 ms of GPU time in place of 16.2, and a settled still differs from one without the option by 0.06 mean levels of 255
 with 0.13 per cent of its pixels over 8 levels, where two stills without it differ by 0.03 and 0.007 per cent. The garden, the quay and the underpass
@@ -550,14 +550,14 @@ Limits:
 * The lights that are not selected from are the ones with a ray of their own (:ref:`vulkan-sampled-shadows`), at most 8 of them, and directional lights
   that have none are selected from as the others are.
 * A document's Phong materials shade by every light that reaches them.
-* The pass also chooses the lights the sampled shadows trace, so it runs for a view with sampled lights whose tiles list no more lights than ``sampleLightsFrom``, and then makes only that part of the record.
+* The pass also chooses the lights the sampled shadows trace, so it runs for a view with sampled lights whose tiles list no more lights than ``lights.sampleFrom``, and then makes only that part of the record.
 
 .. _vulkan-sampled-shadows:
 
 Shadows of many lights
 ~~~~~~~~~~~~~~~~~~~~~~
 
-With ``rayTracedShadows`` on, the first 8 lights that cast, directional lights first and then in the scene's order, each trace a ray of
+With ``shadowing.method='rays'`` on, the first 8 lights that cast, directional lights first and then in the scene's order, each trace a ray of
 their own from the shadow mask. Every other point or spot light that casts has a sampled shadow, which costs a
 fixed number of rays a pixel however many lights reach it.
 
@@ -598,9 +598,9 @@ Phong materials, are not shadowed by them. The rays of the sampled shadows meet 
 Emissive lights
 ---------------
 
-With ``emissiveLights`` on (``Context(api='vulkan', emissiveLights=True)``, or ``OPENGLCONTEXT_EMISSIVE_LIGHTS=1``) a shape whose material
+With ``lights.emissive`` on (``Context(api='vulkan', lights={'emissive': True})``, or ``OPENGLCONTEXT_EMISSIVE_LIGHTS=1``) a shape whose material
 glows lights its surroundings. A shape whose emissive colour, the material's factor times its strength in linear radiance, has a channel of
-at least ``emissiveLightThreshold`` (default 1, ``OPENGLCONTEXT_EMISSIVE_THRESHOLD``) is given point lights over its bounding box, in the
+at least ``lights.emissiveThreshold`` (default 1, ``OPENGLCONTEXT_EMISSIVE_THRESHOLD``) is given point lights over its bounding box, in the
 light buffer beside the scene's own. The shape is drawn and reflected as it is without the option, and its emissive map is not read.
 
 A shape lights by its mesh's surface: its area ``A`` and the vector ``N``, the sum of its triangles' areas each along the way the
@@ -615,13 +615,13 @@ larger of a part's length and the shape's greatest width. The light's attenuatio
 the light than that is lit as if it were that far off, so the lights of a strip do not show as spots on a surface beside it. A point is
 lit from the distance ``d`` less three quarters of the shape's smallest extent, its attenuation ``1 / (d - r)^2``, since a body is nearer a point
 that faces it than its centre is. A block 0.4 by 1 by 0.4 m over a white floor, a metre from a white wall, lights the wall with its lamps
-directly to 0.8 of what the traced bounce light of the block gives it (``rayTracedGI`` with ``emissiveLights`` off), and to 1.2 of it with
+directly to 0.8 of what the traced bounce light of the block gives it (``gi.method='rays'`` with ``lights.emissive`` off), and to 1.2 of it with
 the bounce light the lamps make, where lit twice it would be 1.8; a thin tube is shifted by a few centimetres at most. The block does not
-shadow its own lamps, so ``rayTracedShadows`` takes none of that light.
+shadow its own lamps, so ``shadowing.method='rays'`` takes none of that light.
 A light's reach for the tile lists is its ``range``: where that is set from the inverse-square distance at which the light falls to a
 cutoff, it needs ``NEAR`` of the smallest extent (``webgpuemitters.Emitters.near``) added, since the attenuation is ``1 / (d - r)^2``.
 
-Where ``rayTracedShadows`` is on, the lights are sampled lights (:ref:`vulkan-sampled-shadows`) with soft traced shadows, each ray aimed at
+Where ``shadowing.method='rays'`` is on, the lights are sampled lights (:ref:`vulkan-sampled-shadows`) with soft traced shadows, each ray aimed at
 a point of its light's source. Without it, and on WebGPU, they cast into shadow maps (:ref:`device-emissive-shadows`). A glowing shape is placed in the ray scene without the instance-mask bits
 of the casters that do not glow (``webgpurays.DARK_CASTS`` and ``THINNED_DARK_CASTS``), and its lights are marked in the light buffer
 (``LightRecord.glowing``, the ``webgpulights.GLOWS`` flag of the fourth float of the position). The shadow rays toward such a light are
@@ -645,7 +645,7 @@ Limits:
 Shadow maps of emissive lights
 """"""""""""""""""""""""""""""
 
-A WebGPU frame, and a Vulkan frame without ``rayTracedShadows``, draws a cube map for each emissive light that a shadow map is left for,
+A WebGPU frame, and a Vulkan frame without ``shadowing.method='rays'``, draws a cube map for each emissive light that a shadow map is left for,
 as desktop GL does (:ref:`gl-emissive-lights`), while ``shadows`` is on:
 
 * A frame has 8 shadow maps. The scene's casting lights have theirs first and the emissive lights take the rest, brightest first. A light
@@ -653,7 +653,7 @@ as desktop GL does (:ref:`gl-emissive-lights`), while ``shadows`` is on:
 * A long shape is split into lights only as far as leaves each a map, where the maps left are at least as many as the shapes.
 * A light's map leaves out the shape it was made from and every blended or transmissive shape. Every other shape casts, other glowing
   shapes among them.
-* The cube is half the side of the frame's shadow maps (1024 texels by default), and is read ``shadowSourceReads`` times (32 by default,
+* The cube is half the side of the frame's shadow maps (1024 texels by default), and is read ``shadowing.sourceReads`` times (32 by default,
   :ref:`shadows`) across a disc of the light's source radius, so a panel casts a soft shadow.
 * A facing light's cube is drawn from 0.35 of its source radius before it, so the frame and glazing bars of a window cast no shadow from it.
 * Light-probe and zone captures draw maps of their own, for the brightest lights whether or not they are in view.
@@ -675,14 +675,14 @@ Lights      Shadows off     On, nothing moving     On, a caster moving
 8, Vulkan   1.4             6.3                    9.7
 =========== =============== ====================== =======================
 
-A light merged with others (``emissiveMergeDistance``, :ref:`vulkan-distant-lights`) has no map.
+A light merged with others (``lights.mergeDistance``, :ref:`vulkan-distant-lights`) has no map.
 
 .. _gl-emissive-lights:
 
 Emissive lights on desktop GL
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The GL renderer takes the same option (``Context(emissiveLights=True)``, ``OPENGLCONTEXT_EMISSIVE_LIGHTS=1``) and the same threshold.
+The GL renderer takes the same option (``Context(lights={'emissive': True})``, ``OPENGLCONTEXT_EMISSIVE_LIGHTS=1``) and the same threshold.
 Its pass makes the lights of the glowing shapes into light nodes (``OpenGLContext.passes.glowlights``), under a group it walks beside the
 scene, so they take light slots or the clustered lights (:ref:`many-lights`) and zones' masks as the scene's own lights do. A light
 placed by ``webgpuemitters.emitters_of`` that faces one way is a ``SpotLight`` along that way with ``cutOffAngle`` of a right angle and
@@ -695,15 +695,15 @@ A floor under a glowing panel, and a wall beside it about 54 degrees off its axi
 Vulkan pass gives them (``tests/unit/test_glow_lights.py``).
 
 The shapes that glow are found again when a path is added or removed or a shape's state changes; between those, only their world
-matrices are read each frame, and the light nodes are made again where one moved. With ``sceneProbeGrid`` on, the grid's captures leave
+matrices are read each frame, and the light nodes are made again where one moved. With ``gi.sceneProbeGrid`` on, the grid's captures leave
 out the glow of the shapes that have lights (:ref:`probegrid-scene`).
 
 The lights cast shadows, with the shape a light is made from left out of its shadow map, since the light sits inside it, and so are
 the shapes whose material has a transmission or a transparency above 0: a window's glass lets its light through, as the rays of the
 Vulkan pass pass through it. Every other shape casts, however near the light it is, as on Vulkan. The rays of a Vulkan frame with
-``rayTracedShadows`` leave every glowing shape out of the shadows of the glowing shapes' lights, where the shadow maps leave out only the
+``shadowing.method='rays'`` leave every glowing shape out of the shadows of the glowing shapes' lights, where the shadow maps leave out only the
 shape a light is made from, so in such a frame one glowing shape does not shadow another's light. A light's
-shadow map is read at ``shadowSourceReads`` points (32 by default, :ref:`shadows`) across a disc of its source's radius about each surface it lights, so a window or a ceiling panel
+shadow map is read at ``shadowing.sourceReads`` points (32 by default, :ref:`shadows`) across a disc of its source's radius about each surface it lights, so a window or a ceiling panel
 casts a soft shadow, as the many rays of the Vulkan pass give it. The disc is turned by a different angle at each pixel, so an
 occluder finer than the gap between the reads, such as a blind's slats, shows as fine grain in the light and not as stripes. They are
 listed after the scene's own lights, the most intense first, so where a frame has more lights that cast than shadow maps (at most 4 on
@@ -727,7 +727,7 @@ Limits on GL:
 Distant lamps as one
 ~~~~~~~~~~~~~~~~~~~~
 
-With ``emissiveMergeDistance`` set (``OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE``, metres, 0 by default) the lights of glowing shapes farther
+With ``lights.mergeDistance`` set (``OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE``, metres, 0 by default) the lights of glowing shapes farther
 from the camera than that are made one light for each cell of a grid fixed to the world, a fifth of the distance on a side.
 
 * The merged light is at the centre of what its members give, has their summed intensity and colour, and a source radius that takes them in.
@@ -768,19 +768,19 @@ Demo: a forecourt at dusk
 
 ``oglc-forecourt``, a command of ``openglcontext-raytrace-demo``, is a petrol forecourt after dusk: a canopy over four pumps with a red neon strip along its front edge and a blue one
 along its back, a brick shop with lit windows, a pole sign with a price board, two cars with their headlights on, and three strings of 40
-coloured festoon bulbs. The ground is wet asphalt. It runs on ``api='vulkan'`` (``--api`` names another) with ``emissiveLights``,
-``rayTracedShadows``, ``rayTracedReflections``, ``rayTracedOcclusion`` and ``bloom`` on:
+coloured festoon bulbs. The ground is wet asphalt. It runs on ``api='vulkan'`` (``--api`` names another) with ``lights.emissive``,
+``shadowing.method='rays'``, ``reflections.method='rays'``, ``occlusion.method='rays'`` and ``bloom`` on:
 
 .. code-block:: console
 
    $ oglc-forecourt
    $ oglc-forecourt --no-rays --render-scale 0.5 --taa taau
 
-The neon strips, the sign and the windows are emissive shapes (:ref:`vulkan-emissive-lights`, ``emissiveLightThreshold`` 3) and light the
+The neon strips, the sign and the windows are emissive shapes (:ref:`vulkan-emissive-lights`, ``lights.emissiveThreshold`` 3) and light the
 ground, the pumps and the canopy. The 120 bulbs are point lights with an emissive sphere each (strength 2, under the threshold, so a bulb is lit by
-its point light alone), and the cars' headlights are spot lights. The frame has 120 point lights, 4 spot lights and a directional light, and with ``emissiveLights``
+its point light alone), and the cars' headlights are spot lights. The frame has 120 point lights, 4 spot lights and a directional light, and with ``lights.emissive``
 50 lights more, from the 2 strips (16 each), the windows, the sign and the headlamps: 175 lights. ``e`` switches the emissive lights, ``s`` the traced shadows, ``b`` the bulbs and ``t``
-steps ``temporalAA`` through ``taa``, ``taau`` and ``off``. ``temporalAA`` averages the noise of the sampled shadows: with it off a still
+steps ``quality.temporalAA`` through ``taa``, ``taau`` and ``off``. ``quality.temporalAA`` averages the noise of the sampled shadows: with it off a still
 frame shows that noise.
 
 .. _vulkan-ray-reflections:
@@ -788,15 +788,15 @@ frame shows that noise.
 Traced reflections
 ------------------
 
-With ``rayTracedReflections`` on (``Context(api='vulkan',
-rayTracedReflections=True)``, or ``OPENGLCONTEXT_RAY_REFLECTIONS=1``), on a
+With ``reflections.method='rays'`` on (``Context(api='vulkan',
+reflections={'method': 'rays'})``, or ``OPENGLCONTEXT_REFLECTIONS=rays``), on a
 device with ray queries and a table of 1,024 textures, the raster pass traces
 its reflections against the scene, in place of :ref:`screen-space reflections
 <screen-space-reflections>`. A surface reflects what is out of view or hidden,
-as well as what is on screen. Elsewhere ``screenSpaceReflections`` decides, and
+as well as what is on screen. Elsewhere ``reflections.method='screen'`` decides, and
 the log says why once.
 
-The rays, the roughness limit (``ssrMaxRoughness``) and the filter are those of
+The rays, the roughness limit (``reflections.maxRoughness``) and the filter are those of
 the screen-space reflections: one ray a pixel at half resolution. What differs
 is what a ray finds, and how a reflection ends at the limit: screen-space
 reflections fade to the environment over its last fifth, and traced ones over its
@@ -808,7 +808,7 @@ A planar mirror (:doc:`reflections`) is reflected by the trace as well, and is
 drawn no mirror view: the trace's hits have the frame's bounce light, which a
 mirror view drawn with the raster pass has not. Water keeps its mirror view
 unless it is traced itself (:ref:`water-traced`). A mirror rougher than
-``ssrMaxRoughness`` shows the environment probe.
+``reflections.maxRoughness`` shows the environment probe.
 
 * A hit that was on the screen a frame ago takes the colour it had there. The
   side of a surface that faces away from the camera, or is seen more than 76
@@ -829,7 +829,7 @@ unless it is traced itself (:ref:`water-traced`). A mirror rougher than
   In a frame of 64 lights or more, a compute pass lists for each cell of a grid about the lights those whose range or radius reaches it
   (``shaders/slang/light_grid.slang``), and a reflection's hit weighs the lights of its cell alone. The picture is the same as weighing
   every light; a light with neither a range nor a radius is in every cell, so give the lamps of a scene with many of them one.
-* With ``rayTracedGI`` on as well, the diffuse colour of such a hit is lit by the light the bounce light's irradiance cache
+* With ``gi.method='rays'`` on as well, the diffuse colour of such a hit is lit by the light the bounce light's irradiance cache
   (:ref:`vulkan-ray-gi`) held a frame before where the hit is, in place of the environment light, as the bounce light's own hits are:
   a wall of a room the sky does not reach is mirrored as dark as it is drawn. A hit outside the cache's window, and every hit of the
   first frame, takes the environment light. Without the traced bounce light a hit takes the environment light as though nothing
@@ -846,7 +846,7 @@ unless it is traced itself (:ref:`water-traced`). A mirror rougher than
 * A clear-coated surface (or one under a film of rain) is traced as one lobe of its two layers: the weight a ray's radiance is
   multiplied by is the base layer's, attenuated by the coat, plus the coat's Fresnel reflectance, and the roughness the ray is
   sampled with is the base's and the coat's by the share each reflects. A mirror coat over a rough base is traced as the mirror it is,
-  so a ray that meets a surface and a ray that leaves the scene give the surface the same reflectance, and ``ssrMaxRoughness`` limits
+  so a ray that meets a surface and a ray that leaves the scene give the surface the same reflectance, and ``reflections.maxRoughness`` limits
   the lobe and not the base alone.
 
 .. _vulkan-ray-glass:
@@ -854,7 +854,7 @@ unless it is traced itself (:ref:`water-traced`). A mirror rougher than
 Glass
 ~~~~~
 
-With ``rayTracedShadows`` on as well, light is followed through glass (a material with ``transmission``, drawn with ``transmission`` ``full``).
+With ``shadowing.method='rays'`` on as well, light is followed through glass (a material with ``transmission``, drawn with ``transmission`` ``full``).
 The ray bends into the glass at the pixel, and at each surface of glass it meets after that it bends out, bends in or is turned back inside, by the
 index of refraction of that surface's material. A solid ball turns what is behind it round, and the four surfaces of a hollow vessel (a teapot, a
 bottle) each show. Where the ray ends, at an opaque surface or in the sky, the light is that of the picture behind the glass there, blurred by the
@@ -879,7 +879,7 @@ Glass casts the shadow of a solid shape unless the ``Shape``'s ``castShadow`` is
 Rays shared among frames
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-``rayTracedReflectionShare`` 2 (``OPENGLCONTEXT_RAY_REFLECTION_SHARE=2``) traces half the pixels of the half-size target a frame, in a
+``reflections.rayShare`` 2 (``OPENGLCONTEXT_RAY_REFLECTION_SHARE=2``) traces half the pixels of the half-size target a frame, in a
 checkerboard that swaps each frame: the traced pixels of a row are drawn side by side into a target half as wide, so that every lane of a wave
 traces, and then put in their places, and a pixel the frame does not trace is filled by the filter from the pixels about it and the frames before.
 A traced pixel takes the ray it takes with the default of 1 (``tests/unit/test_vulkan_reflection_share.py``). The picture has more grain on
@@ -948,7 +948,7 @@ Limits of a hit that is shaded where the ray meets it:
 The lobe of a clear-coated surface, the lobe filter and the low-discrepancy sequence add no rays and no passes: the lit pass writes
 a weight, a roughness and a normal it wrote before, and ``ssr_apply`` reads one more texel of the G-buffer's surface for each of the
 four rays it takes. On a Radeon 8060S at 3840 by 2160 drawn from 1920 by 1080, walks of the ``opengl_towns`` fantasy
-city (``rayTracedShadows``, ``rayTracedReflections`` and ``rayTracedOcclusion`` on, ``taau``) run at 72.2 and 72.2 frames a second
+city (``shadowing.method='rays'``, ``reflections.method='rays'`` and ``occlusion.method='rays'`` on, ``taau``) run at 72.2 and 72.2 frames a second
 before and 72.8 and 71.8 after (99th percentile 42 and 45 ms before, 33 and 34 ms after), and the showcase's crane path at 14.5 and 15.1
 before and 15.4 and 15.5 after, the showcase being limited by the CPU.
 
@@ -988,13 +988,13 @@ camera, with no reflections, screen-space and traced:
 Traced ambient occlusion
 ------------------------
 
-With ``rayTracedOcclusion`` on (``Context(api='vulkan',
-rayTracedOcclusion=True)``, or ``OPENGLCONTEXT_RAY_OCCLUSION=1``), on a device
+With ``occlusion.method='rays'`` on (``Context(api='vulkan',
+occlusion={'method': 'rays'})``, or ``OPENGLCONTEXT_AO=rays``), on a device
 with ray queries, the raster pass traces its ambient occlusion against the
 scene, in place of the search in the depth buffer of :ref:`ambient occlusion
-<ambient-occlusion>`. It turns occlusion on whatever ``ambientOcclusion`` says.
+<ambient-occlusion>`. It turns occlusion on whatever ``occlusion.method`` says.
 What is out of view or hidden occludes as what is on screen does, and nothing
-farther than ``ambientOcclusionRadius`` does. Elsewhere ``ambientOcclusion``
+farther than ``occlusion.radius`` does. Elsewhere ``occlusion.method``
 decides, and the log says why once.
 
 * One ray a pixel at half resolution each frame, over the hemisphere above the
@@ -1003,7 +1003,7 @@ decides, and the log says why once.
 * The rays are filtered over their neighbours and accumulated over frames. A
   view that stays as it is draws 24 more frames, over which the grain goes.
 * The correction is that of the screen-space occlusion, which scales diffuse and
-  specular light by what is open. Turn ``rayTracedReflections`` on with it:
+  specular light by what is open. Turn ``reflections.method='rays'`` on with it:
   without, a metal surface that mirrors what hides the sky from it goes dark,
   where with them it shows what it mirrors.
 * Skinned meshes, water and other shapes moved in their vertex stage, blended
@@ -1012,7 +1012,7 @@ decides, and the log says why once.
   search sees whatever of them is in view.
 * Alpha-masked meshes occlude as their thinned copies do (:ref:`vulkan-foliage-rays`): the share of their cards that the picture's alpha keeps, whole.
 
-``rayTracedOcclusionShare`` 2 (``OPENGLCONTEXT_RAY_OCCLUSION_SHARE=2``) traces half the pixels of the half-size target a frame, in a
+``occlusion.rayShare`` 2 (``OPENGLCONTEXT_RAY_OCCLUSION_SHARE=2``) traces half the pixels of the half-size target a frame, in a
 checkerboard that swaps each frame; a thread traces one pixel of a pair side by side in a row. The filter fills a pixel the frame does not
 trace from the pixels about it and the frames before, and holds the frame before to the rays of the 5 by 5 pixels about a pixel rather than
 the 3 by 3. A pixel's rays follow the sequence they follow at 1, one for each frame the pixel traces, and a still view settles to the
@@ -1029,7 +1029,7 @@ and at the hearth 0.55 ms and 0.30 ms.
 Volumetric fog and light shafts
 -------------------------------
 
-With ``volumetricFog`` on (``Context(api='vulkan', volumetricFog=True)``, or ``OPENGLCONTEXT_VOLUMETRIC_FOG=1``), the scene's
+With ``fog.enabled`` on (``Context(api='vulkan', fog={'enabled': True})``, or ``OPENGLCONTEXT_VOLUMETRIC_FOG=1``), the scene's
 bound ``Fog`` is a medium that the frame's lights scatter in, in place of a fade of the colour by distance. A light that
 casts a shadow lights only the air it reaches, so light that comes through a window or between shapes shows as shafts.
 ``oglc-fog-demo`` (from ``openglcontext-raytrace-demo``) (:ref:`below <vulkan-fog-demo>`) is a hall with this.
@@ -1039,7 +1039,7 @@ casts a shadow lights only the air it reaches, so light that comes through a win
    from OpenGLContext.scenegraph.fog import Fog
 
    haze = Fog(color=(1.0, 0.86, 0.70), extinction=0.04, anisotropy=0.5, ambientIntensity=0.02)
-   context = Context(api='vulkan', windowsystem='vulkan', volumetricFog=True, rayTracedShadows=True)
+   context = Context(api='vulkan', windowsystem='vulkan', fog={'enabled': True}, shadowing={'method': 'rays'})
 
 The medium
 ~~~~~~~~~~
@@ -1103,8 +1103,8 @@ its fade by distance on the draws it covers, and a layer node (terrain, vegetati
 The grid
 ~~~~~~~~
 
-The medium is held in a grid of cells over the camera's view: ``volumetricFogGrid`` cells across the view, up it and in depth,
-out to ``volumetricFogRange`` metres. The slices are spaced exponentially from 0.5 m, so a slice is 9 per cent thick at 10 m and the
+The medium is held in a grid of cells over the camera's view: ``fog.grid`` cells across the view, up it and in depth,
+out to ``fog.range`` metres. The slices are spaced exponentially from 0.5 m, so a slice is 9 per cent thick at 10 m and the
 cells near the eye are small.
 
 .. list-table::
@@ -1114,20 +1114,20 @@ cells near the eye are small.
    * - Option
      - Default
      - Meaning
-   * - ``volumetricFog``
+   * - ``fog.enabled``
      - off
      - The option itself (env: ``OPENGLCONTEXT_VOLUMETRIC_FOG``).
-   * - ``volumetricFogGrid``
+   * - ``fog.grid``
      - 160, 88, 64
      - Cells across, up and in depth, at most 320, 180 and 128. The default is 901,120 cells of four 32-bit floats: 14.4 MB for
        the grid, 43 MB with the history and the integrated copy.
-   * - ``volumetricFogRange``
+   * - ``fog.range``
      - 160
      - Metres from the eye to the last slice.
-   * - ``volumetricFogDensity``
+   * - ``fog.density``
      - 1
      - A scale on the Fog's extinction, 0 and up.
-   * - ``volumetricFogHaloLights``
+   * - ``fog.haloLights``
      - 8
      - The most lights whose glow is integrated at each pixel (:ref:`vulkan-fog-halos`), 0 to 8
        (env: ``OPENGLCONTEXT_FOG_HALO_LIGHTS``).
@@ -1139,7 +1139,7 @@ Each frame is four passes between the lit colour and the temporal resolve
 * Each cell takes the light the medium scatters toward the eye. A light contributes its intensity and attenuation, the
   medium's phase function and the visibility of the light from the cell, for the 16 lights of the frame that matter most to the eye
   (rows of the light buffer of :ref:`vulkan-lights`, the lights of emissive shapes among them, except the headlight). The
-  visibility is a ray from the cell to the light where the frame traces its shadows (``rayTracedShadows``), for the first
+  visibility is a ray from the cell to the light where the frame traces its shadows (``shadowing.method='rays'``), for the first
   four lights that cast or are sampled lights, and a read of the shadow maps of the lamps where it does not. The rays meet the thinned copies of alpha-masked meshes
   (:ref:`vulkan-foliage-rays`). A cell whose point lies behind the nearest surface of its column is sampled just in front of that surface, so
   the light of what is outside a wall or a ceiling is not scattered into the room.
@@ -1155,7 +1155,7 @@ Each frame is four passes between the lit colour and the temporal resolve
   at and with the jitter of the temporal resolve, so that a reflected or bounced surface is fogged once, by the distance of the pixel it
   reaches. A frame with no medium keeps the finished colour of the temporal resolve.
 
-Beyond ``volumetricFogRange`` the medium is integrated in closed form (:ref:`vulkan-aerial-perspective`), to the surface, and to eight
+Beyond ``fog.range`` the medium is integrated in closed form (:ref:`vulkan-aerial-perspective`), to the surface, and to eight
 times the range for a pixel that shows the sky. The point and spot lights that nothing shadows are not in the grid: the apply pass
 integrates their scattering along each view ray (:ref:`vulkan-fog-halos`).
 
@@ -1181,7 +1181,7 @@ off separate into layers: the nearer darker and crisper, the farther lighter and
 * ``aerialPerspective`` mixes ``S`` between the two: 0 is the medium's own ambient radiance and 1 the whole haze.
 * ``sunGlow`` adds the brightest directional light's radiance times its colour and the Henyey-Greenstein lobe of
   ``sunGlowAnisotropy`` toward the sun, beyond the grid, so the haze about the sun is bright.
-* The hand-over is continuous. Over the last half of the grid's range (from 0.5 of ``volumetricFogRange`` to the range) the haze
+* The hand-over is continuous. Over the last half of the grid's range (from 0.5 of ``fog.range`` to the range) the haze
   replaces the grid's even ambient light by the weight of a smooth step, and what the grid has integrated to the range is what the
   medium beyond starts from. The glow starts at the range, where its segment has no length.
 * A pixel that shows the sky is hazed by the optical depth of its whole ray: a medium that thins with height leaves the zenith clear and
@@ -1223,7 +1223,7 @@ of 12 pixels at 1080p gives a blocky halo. A light whose visibility is read stay
 its shadows (the first four lights that cast, and sampled lights), or the shadow map of a lamp that casts where it does not, and a
 directional light, whose shafts through a gap between shapes are the grid's, shadowed.
 
-``volumetricFogHaloLights`` lowers the number of halo lights, 0 for none. The lights past it scatter in the grid, shadowed as the grid's
+``fog.haloLights`` lowers the number of halo lights, 0 for none. The lights past it scatter in the grid, shadowed as the grid's
 lights are: their halos are softer and follow the cells, and the apply pass takes no samples for them. In the first view of
 ``oglc-showcase`` at 3840 by 2160 from 1080p on a Radeon 8060S, the apply pass takes 0.69 ms with 8, 0.40 with 4 and 0.23 with 0. A
 settled frame with 4 differs from the one with 8 by 0.17 levels of 255 on average, and the one with 0 by 0.28.
@@ -1250,8 +1250,8 @@ Limits:
 Cost
 ~~~~
 
-The hall of ``oglc-fog-demo`` on a Radeon 8060S, drawn at 1920 by 1080 and upscaled to 3840 by 2160 (``temporalAA='taau'``,
-``renderScale=0.5``) with bloom, in ms for a frame, the mean of 200 to 300 frames. The passes are timed on the card with
+The hall of ``oglc-fog-demo`` on a Radeon 8060S, drawn at 1920 by 1080 and upscaled to 3840 by 2160 (``quality.temporalAA='taau'``,
+``quality.renderScale=0.5``) with bloom, in ms for a frame, the mean of 200 to 300 frames. The passes are timed on the card with
 timestamp queries.
 
 .. list-table::
@@ -1312,7 +1312,7 @@ fields, what a wet surface is, the puddles and the rain, and what the option cos
 Traced water
 ------------
 
-With ``rayTracedWater`` on (``Context(api='vulkan', rayTracedWater=True)``, or ``OPENGLCONTEXT_RAY_WATER=1``), on a device with
+With ``water.traced`` on (``Context(api='vulkan', water={'traced': True})``, or ``OPENGLCONTEXT_RAY_WATER=1``), on a device with
 ray queries and a table of 1,024 textures, a frame shades each sheet of :doc:`water <water>` once the opaque surfaces are lit, from the lit
 picture under it, a ray along its reflection and the frame's lights (:ref:`water-traced`). The sheet is not blended and is no planar
 mirror, so a frame draws no mirror view for it. Its waves are the spectrum of :ref:`water-wave-field`: the swell in the vertex stage, the ripple per pixel, foam on
@@ -1322,11 +1322,11 @@ foam on the surface (:ref:`water-films`). Elsewhere the sheet is drawn as with t
 At 3840 by 2160 drawn from 1920 by 1080 on a Radeon 8060S, a canal of a sheet 120 m by 12 m adds about 1.2 to 1.8 ms to a frame of 10.9 ms
 (:ref:`water-traced`). The sheet walks the lights of its tile, as the lit surfaces do, so a scene of hundreds of lights costs a sheet the
 lights that reach each of its tiles; this changes no draw's cost where the frame has 8 lights or fewer. The reflection rays share the frame's ray scene with the traced shadows, reflections and occlusion, and the frame's colour of a
-frame before is kept for them whether or not ``rayTracedReflections`` is on. A frame with water is drawn as linear HDR.
-``waterReflectionShare`` 4 (``OPENGLCONTEXT_WATER_REFLECTION_SHARE``) traces one reflection ray for each 2 by 2 pixels of a sheet, and
-``waterReflectionReach`` (``OPENGLCONTEXT_WATER_REFLECTION_REACH``) ends its reflection rays at a distance in metres, and
-``waterReflectionRipple`` ``shaded`` (``OPENGLCONTEXT_WATER_REFLECTION_RIPPLE``) traces them along the swell's normal, and
-``waterReflectionScale`` 0.5 (``OPENGLCONTEXT_WATER_REFLECTION_SCALE``) traces them at half the size (:ref:`water-traced`).
+frame before is kept for them whether or not ``reflections.method='rays'`` is on. A frame with water is drawn as linear HDR.
+``water.reflectionShare`` 4 (``OPENGLCONTEXT_WATER_REFLECTION_SHARE``) traces one reflection ray for each 2 by 2 pixels of a sheet, and
+``water.reflectionReach`` (``OPENGLCONTEXT_WATER_REFLECTION_REACH``) ends its reflection rays at a distance in metres, and
+``water.reflectionRipple`` ``shaded`` (``OPENGLCONTEXT_WATER_REFLECTION_RIPPLE``) traces them along the swell's normal, and
+``water.reflectionScale`` 0.5 (``OPENGLCONTEXT_WATER_REFLECTION_SCALE``) traces them at half the size (:ref:`water-traced`).
 The screen-space passes after the water trace no ray for the pixels a sheet covers and leave their colour as the sheet made it.
 
 .. _vulkan-probe-grid:
@@ -1335,7 +1335,7 @@ Light-probe grids
 -----------------
 
 The raster pass of ``api='vulkan'`` and ``api='webgpu'`` lights surfaces from a ``LightProbeGrid``, and lays one over the
-scene with ``sceneProbeGrid``, as the OpenGL passes do (:doc:`probegrid`). With ``rayTracedGI`` in effect the traced
+scene with ``gi.sceneProbeGrid``, as the OpenGL passes do (:doc:`probegrid`). With ``gi.method='rays'`` in effect the traced
 irradiance cache takes its place (:ref:`vulkan-ray-gi`).
 
 .. _vulkan-ray-gi:
@@ -1343,13 +1343,13 @@ irradiance cache takes its place (:ref:`vulkan-ray-gi`).
 Traced global illumination
 --------------------------
 
-With ``rayTracedGI`` on (``Context(api='vulkan', rayTracedGI=True)``, or ``OPENGLCONTEXT_RAY_GI=1``), on a device with ray
+With ``gi.method='rays'`` on (``Context(api='vulkan', gi={'method': 'rays'})``, or ``OPENGLCONTEXT_GI=rays``), on a device with ray
 queries and a table of 1,024 textures, the raster pass gathers the diffuse light a surface receives from the surfaces around
 it, in place of the environment's diffuse light. A surface the sun does not reach is lit by the surfaces it does reach, and
 takes their colour: a white wall beside a lit red wall turns pink, and a wall beside a neon strip takes the strip's colour.
-Elsewhere ``screenSpaceGI`` decides, and the log says why once. Turn ``rayTracedShadows`` on with it: the lights that
+Elsewhere ``gi.method='screen'`` decides, and the log says why once. Turn ``shadowing.method='rays'`` on with it: the lights that
 reach what a ray hits are tested with the rays of the frame's shadow casters, so without it a hit is lit as if nothing
-stood between it and the light. Turn ``emissiveLights`` on for a scene lit by glowing surfaces (:ref:`vulkan-emissive-lights`).
+stood between it and the light. Turn ``lights.emissive`` on for a scene lit by glowing surfaces (:ref:`vulkan-emissive-lights`).
 The rays, those of the irradiance cache and the shadow rays of what they hit meet the thinned copies of alpha-masked meshes (:ref:`vulkan-foliage-rays`).
 
 .. list-table::
@@ -1359,32 +1359,32 @@ The rays, those of the irradiance cache and the shadow rays of what they hit mee
    * - Field (environment variable)
      - Default
      - Meaning
-   * - ``rayTracedGI`` (``OPENGLCONTEXT_RAY_GI``)
+   * - ``gi.method='rays'`` (``OPENGLCONTEXT_GI``)
      - off
      - Trace the bounce light. A surface nothing covers is lit as the environment's diffuse light lights it without the option; one that
        is covered has less of the environment and more of what stands around it.
-   * - ``rayTracedGIRange`` (``OPENGLCONTEXT_RAY_GI_RANGE``)
+   * - ``gi.range`` (``OPENGLCONTEXT_RAY_GI_RANGE``)
      - 30
      - How far a ray looks for a surface, in metres, from 1 to 1,000. A ray that finds none brings the environment's light
        from its direction.
-   * - ``rayTracedGIRays`` (``OPENGLCONTEXT_RAY_GI_RAYS``)
+   * - ``gi.rays`` (``OPENGLCONTEXT_RAY_GI_RAYS``)
      - 1
      - Rays a traced pixel sends each frame it is traced, from 1 to 16. A traced pixel stands for 2 x 2 pixels of the frame, and
        half of them are traced each frame, so the default is a ray for an eighth of the frame's pixels. Each ray takes the next
        direction of a pixel's low-discrepancy sequence, which comes round after 1,024 frames. Each pixel's sequence is
        offset by a hash of its place, so what error the rays leave is grain.
-   * - ``rayTracedGICell`` (``OPENGLCONTEXT_RAY_GI_CELL``)
+   * - ``gi.cell`` (``OPENGLCONTEXT_RAY_GI_CELL``)
      - 1
      - The side of a cell of the irradiance cache in metres, from 0.25 to 16. The cache is 32 x 16 x 32 cells about the camera.
-   * - ``rayTracedGIIntensity`` (``OPENGLCONTEXT_RAY_GI_INTENSITY``)
+   * - ``gi.intensity`` (``OPENGLCONTEXT_RAY_GI_INTENSITY``)
      - 1
      - Multiplies the light the rays gather, from 0 to 8; 1 is the light as it arrives.
-   * - ``rayTracedGIFar`` (``OPENGLCONTEXT_RAY_GI_FAR``)
+   * - ``gi.far`` (``OPENGLCONTEXT_RAY_GI_FAR``)
      - 6
      - The distance in metres from the eye beyond which a pixel takes the irradiance cache's light where it is and sends no ray, from 0 to 1,000;
        0 sends rays at every distance. A pixel's light from the cache has the cache's resolution, and in a box of 8 m with cells of 1 m it is within about
        20 per cent of the rays' where the rays are within 12.
-   * - ``rayTracedGIReference`` (``OPENGLCONTEXT_RAY_GI_REFERENCE``)
+   * - ``gi.reference`` (``OPENGLCONTEXT_RAY_GI_REFERENCE``)
      - 0
      - From 1 to 16, the bounce light is a path trace of that many surface hits for each ray, lit by the frame's lights and the surfaces'
        emission, with no cache and no frame before it, and every pixel is traced every frame. Each hit traces a shadow ray toward every
@@ -1403,11 +1403,11 @@ How it is drawn, each frame of one view:
   light that reaches it with a traced shadow, on a translucent surface (``diffuseTransmission``) from either side, so that the shaded side of a
   sunlit leaf is lit through. The light such a hit receives from the surfaces about it is read from an irradiance cache and
   multiplied by the hit's diffuse colour.
-* A ray that finds nothing within ``rayTracedGIRange`` brings the environment. A pixel is lit by the environment's diffuse light
+* A ray that finds nothing within ``gi.range`` brings the environment. A pixel is lit by the environment's diffuse light
   on its surface, the term the lit colour has without the option, times the share of the environment's radiance that the rays
   which left carry, each weighted by the radiance of its direction. A pixel whose rays all leave has exactly that term and no
   grain; one whose rays all meet a surface has none of it.
-* The cache is a grid of 32 x 16 x 32 probes of ``rayTracedGICell`` metres (1 m) that follows the camera, its centre 0.3 of its extent
+* The cache is a grid of 32 x 16 x 32 probes of ``gi.cell`` metres (1 m) that follows the camera, its centre 0.3 of its extent
   ahead of the eye along the way the camera looks, so that most of it is in front of the camera. Each probe holds the
   light that arrives along each of its six axes, as the mean radiance over the cosine-weighted hemisphere of that axis, from four rays a frame
   per axis blended into what it held, and whether it is outside geometry (its ray met the back of a surface first). A hit
@@ -1415,7 +1415,7 @@ How it is drawn, each frame of one view:
   one's faces that face along its normal. The probe that weighs most is taken to be in the hit's own room, and a probe counts only where the
   links between the probes along the edges of the cell join it to that one: each probe has a flag for each of its six neighbours,
   set where nothing is between their centres. A wall between two probes cuts them apart, and the light of the room beyond it does not
-  reach the near side. A pixel past ``rayTracedGIFar`` and a traced reflection's hit take as that probe the
+  reach the near side. A pixel past ``gi.far`` and a traced reflection's hit take as that probe the
   heaviest one a ray from the point reaches with nothing in between, and take no light from the cache where none is reached: a probe above
   a ceiling weighs most for the top of a wall below it, and holds the dark of the space above. A cell the window takes in starts afresh. The first frames of a cache are averaged evenly, and later ones weigh 0.1;
   where the window stays where it is and the ray scene and the lights stay as they are (the lights are compared where they are in the world, so a
@@ -1425,7 +1425,7 @@ How it is drawn, each frame of one view:
   that it moves by the blend on average and a still view settles on the mean of its frames (``shaders/slang/_half_rounding.slang``).
   While something in the scene moves, the probes the pixels' rays and the reflections read are updated each frame and the others one frame in 4;
   the later bounces of a light that changes follow it up to 3 frames later.
-* A pixel more than ``rayTracedGIFar`` metres from the eye sends no ray: it takes the cache's light where it is, to the cache's resolution.
+* A pixel more than ``gi.far`` metres from the eye sends no ray: it takes the cache's light where it is, to the cache's resolution.
 * The rays are filtered by three draws over their neighbours: the 5 x 5 pixels about a pixel, the 5 x 5 three pixels apart,
   and, for a pixel that has gathered fewer than 16 frames of its own, the 5 x 5 seven pixels apart, so that a surface that has just
   come into view is smooth from its first frame. Each weighing a neighbour that was traced by its distance and by its depth and normal against the pixel's.
@@ -1446,15 +1446,15 @@ How it is drawn, each frame of one view:
   brightness of the whole over that of the light in front. A leaf in a canopy is then covered from behind as from in front; a leaf
   covered in front and open behind is darker than the light from behind gives it.
 
-Where ``emissiveLights`` is on, the lamps of a glowing shape light what is near it directly, so the traced bounce light does not count
-the emission of a hit on a shape whose emissive colour reaches ``emissiveLightThreshold`` as light: the shape still shows its glow where
+Where ``lights.emissive`` is on, the lamps of a glowing shape light what is near it directly, so the traced bounce light does not count
+the emission of a hit on a shape whose emissive colour reaches ``lights.emissiveThreshold`` as light: the shape still shows its glow where
 it is seen and in reflections, and a ray that hits it brings what it is lit by but not its glow (the colour of the frame before, which
 holds the glow, is not read for those rays). The emission of a shape below the threshold, which has no lamps, is counted, and with
 the option off the rays count all of it. Either way a surface near a glowing shape is lit once.
 
 An emissive material lights what is near it through its hits: a glowing strip, sign or window needs no light node, and a
 surface it cannot be seen from is dark. A small bright emitter is hit by few rays, and the light it casts by them is grain that the filter
-and the frames only partly remove: the filter spreads it into a mottle, which changes from frame to frame. With ``emissiveLights`` on, the emitter is a lamp, sampled by a ray toward it, and the surfaces
+and the frames only partly remove: the filter spreads it into a mottle, which changes from frame to frame. With ``lights.emissive`` on, the emitter is a lamp, sampled by a ray toward it, and the surfaces
 about it are lit without grain; ``oglc-gi-demo`` (from ``openglcontext-raytrace-demo``) turns it on and ``e`` switches it to show the difference.
 
 ``oglc-gi-demo`` is an alley lit by neon alone (:ref:`gi-demo`); ``oglc-bridge`` of openglcontext-raytrace-demo is a street and a canal in full sun under a highway, whose underside is
@@ -1470,16 +1470,16 @@ replace where they are on.
 
 The rays also say how much of the environment reaches a surface, which the environment's specular light does not: the
 walls of a room hide the sky from a cupboard door as they hide it from the floor. Where the traced bounce light covers a
-pixel, the specular light of the environment that the reflections leave (all of it with ``rayTracedReflections`` off,
+pixel, the specular light of the environment that the reflections leave (all of it with ``reflections.method='rays'`` off,
 the share too rough for them with it on) is scaled by the light the rays found over the environment's irradiance on the
 surface, by luminance and held to 1. A surface under the open sky keeps its reflection of it; one in a closed room
-reflects as much of the sky as its rays see. ``rayTracedOcclusion`` traces rays of its own for that; leave it off with ``rayTracedGI``
+reflects as much of the sky as its rays see. ``occlusion.method='rays'`` traces rays of its own for that; leave it off with ``gi.method='rays'``
 unless the specular occlusion of a surface without reflections is wanted.
 
 What the bounce light costs
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-On a Radeon 8060S through Mesa, drawing 3840 by 2160 from 1920 by 1080 (``temporalAA='taau'``, ``renderScale=0.5``) with traced shadows and
+On a Radeon 8060S through Mesa, drawing 3840 by 2160 from 1920 by 1080 (``quality.temporalAA='taau'``, ``quality.renderScale=0.5``) with traced shadows and
 reflections, the graphics card's time (timestamp queries) of each stage of the bounce light, in milliseconds, medians:
 
 .. list-table::
@@ -1512,7 +1512,7 @@ reflections, the graphics card's time (timestamp queries) of each stage of the b
      - 0.26
      - 0.28
      - 3.9
-   * - ``oglc-showcase --gi``, the camera path ``hero`` at 6 s (120 lights, ``emissiveLights``)
+   * - ``oglc-showcase --gi``, the camera path ``hero`` at 6 s (120 lights, ``lights.emissive``)
      - 0.05
      - 0.10
      - 0.93
@@ -1533,9 +1533,9 @@ reflections, the graphics card's time (timestamp queries) of each stage of the b
 
 The cost of the rays grows with the lights of the frame, since each hit is lit: a hit chooses among the few lights its cell of the cache holds
 (the four that count most at the cell's centre, a directional light among them) in place of all of the frame's, and samples one. The traced reflections
-of the two views of the showcase take 13 and 27 ms of their own. ``rayTracedGIRays`` multiplies the cost of the rays, ``rayTracedGIFar`` lowers it
+of the two views of the showcase take 13 and 27 ms of their own. ``gi.rays`` multiplies the cost of the rays, ``gi.far`` lowers it
 (6 m in place of 12 saves a millisecond in the courtyard), and the cost of a ray grows with the size of the ray scene and with how far the ray goes
-before it hits something or leaves. A walk through a street of the ``opengl_towns`` fantasy city at dusk at 15 m/s with ``rayTracedGI`` off takes 72 fps
+before it hits something or leaves. A walk through a street of the ``opengl_towns`` fantasy city at dusk at 15 m/s with ``gi.method='rays'`` off takes 72 fps
 and a 99th percentile of 34 ms, with or without this pass in the build.
 
 Limits:
@@ -1547,7 +1547,7 @@ Limits:
   no ray is traced from the hit. The cache has the resolution of its cells and covers 16 m about the camera each way
   horizontally and 8 m vertically: a patch of light smaller than a cell is spread over it, and a hit outside the window gets no further bounce.
   Where the light that reaches a place differs much from the light that reaches the surfaces it sees out of the
-  screen's sight, the picture differs from a path tracer's, and ``rayTracedGIIntensity`` scales the whole.
+  screen's sight, the picture differs from a path tracer's, and ``gi.intensity`` scales the whole.
 * Skinned meshes, water and other shapes moved in their vertex stage, blended and transmissive surfaces, and terrain,
   the vegetation layers other than instanced tree meshes and the other layer nodes are not in the ray scene, so rays pass through them where they are not on screen.
 * Light baked into a lightmap or the probe grid is part of the surface's image-based diffuse light, and is replaced.
@@ -1563,7 +1563,7 @@ Limits:
   ``framesToConverge()`` asks for the 400. A scene whose surfaces reflect more than that takes longer, and a picture drawn with fewer
   frames is darker than the one it settles to. In a box of 8 m lit through a hole, with the cache's cells of 1 m, the light of the walls
   the sun does not reach settles at 1.21 of the box's radiosity, and the reference trace at 0.96. Read from the cache alone at every
-  pixel, as a pixel past ``rayTracedGIFar`` is, it is 1.41 with cells of 1 m and 1.79 with cells of 2 m: a probe stands at the centre
+  pixel, as a pixel past ``gi.far`` is, it is 1.41 with cells of 1 m and 1.79 with cells of 2 m: a probe stands at the centre
   of its cell, half a cell nearer than a wall beside it to everything the room sends, and in a corner the lookup takes probes a cell
   away, which see more of the room than the corner does. The floor of that box is at about 1.2 of its radiosity in the middle, where it
   is 10 levels of 255 and a level is a tenth of it, and about 2 in the corners.
@@ -1583,7 +1583,7 @@ setts and puddles, wooden doors and crates, a rolled steel shutter, brushed stee
 wearing generated colour, roughness and normal maps (``OpenGLContext.scenegraph.surfaces``). The scene has no light but a faint moon.
 What lights it glows: a magenta strip along the left wall, a cyan one along the right, an orange blade sign, a green cross,
 a shop window and a doorway at the far end. The walls and the stone take the colour of the strip nearest them, and the
-puddles and the wet setts show the strips through ``rayTracedReflections``.
+puddles and the wet setts show the strips through ``reflections.method='rays'``.
 
 .. code-block:: console
 
@@ -1591,11 +1591,11 @@ puddles and the wet setts show the strips through ``rayTracedReflections``.
    $ oglc-gi-demo --no-gi --render-scale 0.5
    $ oglc-gi-demo --no-lamps
 
-It opens with ``rayTracedShadows``, ``rayTracedReflections``, ``rayTracedGI``, ``emissiveLights``, ``bloom`` and ``temporalAA='taau'`` on, drawn at
-two thirds of the window's size. ``g`` switches the bounce light (``rayTracedGI`` and ``screenSpaceGI``, so that a device
-with no ray queries draws the screen-space one), ``r`` the reflections, ``e`` the glowing surfaces as lamps (``emissiveLights``; off, the
+It opens with ``shadowing.method='rays'``, ``reflections.method='rays'``, ``gi.method='rays'``, ``lights.emissive``, ``bloom`` and ``quality.temporalAA='taau'`` on, drawn at
+two thirds of the window's size. ``g`` switches the bounce light (``gi.method='rays'`` and ``gi.method='screen'``, so that a device
+with no ray queries draws the screen-space one), ``r`` the reflections, ``e`` the glowing surfaces as lamps (``lights.emissive``; off, the
 neon's light reaches the walls by the rays alone and shows as grain), ``b`` the bloom, ``[`` and ``]`` halve and double
-``rayTracedGIIntensity`` between 0.25 and 8, and ``m`` steps the render scale among 1.0, 0.667 and 0.5. The scene is
+``gi.intensity`` between 0.25 and 8, and ``m`` steps the render scale among 1.0, 0.667 and 0.5. The scene is
 ``openglcontext_raytrace_demo.gi_alley.Alley``, which holds no GL.
 
 .. _vulkan-ray-tracing:
@@ -1603,7 +1603,7 @@ neon's light reaches the walls by the rays alone and shows as grain), ``b`` the 
 Ray tracing
 -----------
 
-``rayTracedShadows``, ``rayTracedReflections``, ``rayTracedOcclusion``, ``rayTracedGI`` and ``rayTracedWater`` each add rays to the
+``shadowing.method='rays'``, ``reflections.method='rays'``, ``occlusion.method='rays'``, ``gi.method='rays'`` and ``water.traced`` each add rays to the
 frame, and every other part of it is drawn as it is without them. The sections after this one describe each option.
 
 Ray queries
@@ -1976,12 +1976,12 @@ scene is bound to the context when the walk of the scene finds it, so a ``TimeSe
 Quality that follows the frame time
 -----------------------------------
 
-``qualityLadder`` (``OPENGLCONTEXT_QUALITY_LADDER``, off by default) lowers settings while the GPU takes longer than its frame time, and
+``quality.adapt`` (``OPENGLCONTEXT_QUALITY_ADAPT``, off by default) lowers settings while the GPU takes longer than its frame time, and
 puts them back when it has room again. ``oglc-showcase`` has it on.
 
 .. code-block:: python
 
-   ContextDefinition(api='vulkan', qualityLadder=True)
+   ContextDefinition(api='vulkan', quality={'adapt': 'ladder'})
 
 A frame starts on the ``full`` rung. Each rung below it changes what the one above did not:
 
@@ -1996,16 +1996,16 @@ A frame starts on the ``full`` rung. Each rung below it changes what the one abo
      - The definition's own.
      - 1.00
    * - ``shared``
-     - ``sampleLightsShare`` 2 and ``sampleLightsNearest`` (:ref:`vulkan-light-selection`), ``rayTracedReflectionShare`` 2
-       (:ref:`vulkan-ray-reflections`), ``rayTracedOcclusionShare`` 2 (:ref:`vulkan-ray-occlusion`), ``volumetricFogHaloLights`` 4
+     - ``lights.sampleShare`` 2 and ``lights.sampleNearest`` (:ref:`vulkan-light-selection`), ``reflections.rayShare`` 2
+       (:ref:`vulkan-ray-reflections`), ``occlusion.rayShare`` 2 (:ref:`vulkan-ray-occlusion`), ``fog.haloLights`` 4
        (:ref:`vulkan-fog-halos`).
      - 0.82
    * - ``coarse``
-     - The above and ``litShadingRate`` ``'2x1'`` (:ref:`vulkan-shading-rate`).
+     - The above and ``quality.shadingRate`` ``'2x1'`` (:ref:`vulkan-shading-rate`).
      - 0.74
    * - ``distant``
-     - The above, ``emissiveMergeDistance`` 20 (:ref:`vulkan-distant-lights`) in a frame with ``emissiveLights`` on and no traced
-       shadows, and ``levelDetail`` 0.5 (:ref:`lod-level-detail`) in a scene with level-of-detail nodes.
+     - The above, ``lights.mergeDistance`` 20 (:ref:`vulkan-distant-lights`) in a frame with ``lights.emissive`` on and no traced
+       shadows, and ``quality.levelDetail`` 0.5 (:ref:`lod-level-detail`) in a scene with level-of-detail nodes.
      - 0.52
 
 The ladder predicts a climb by the times beside ``full``. They are from ``oglc-showcase``'s ``hero`` view at 3840 by 2160 drawn from
@@ -2014,15 +2014,15 @@ The ladder predicts a climb by the times beside ``full``. They are from ``oglc-s
 at ``full`` differ by 0.9. The ``distant`` rung's time is from the same view at 1920 by 1080 with no ray queries, fog or weather on
 the 8060S, where merging took a frame from 9.8 to 6.9 ms.
 
-The target is 15 ms of GPU time, a 60 Hz frame with 1.7 ms to spare. ``qualityTarget`` (``OPENGLCONTEXT_QUALITY_TARGET_MS``, milliseconds,
-1 to 1000) sets another, and ``dynamicResolution`` follows it:
+The target is 15 ms of GPU time, a 60 Hz frame with 1.7 ms to spare. ``quality.target`` (``OPENGLCONTEXT_QUALITY_TARGET_MS``, milliseconds,
+1 to 1000) sets another, and ``quality.adapt='resolution'`` follows it:
 
 .. code-block:: python
 
-   ContextDefinition(api='vulkan', qualityLadder=True, qualityTarget=10.0)
+   ContextDefinition(api='vulkan', quality={'adapt': 'ladder', 'target': 10.0})
 
 A ladder spends the GPU time a change saves: a frame that takes 12 ms under a 15 ms target climbs a rung until it takes 13 to 15. A measurement
-of a change to the GPU cost of a frame therefore pins the rung, with a ``qualityTarget`` that no frame reaches (100), or reports the GPU time
+of a change to the GPU cost of a frame therefore pins the rung, with a ``quality.target`` that no frame reaches (100), or reports the GPU time
 beside the rung the frame was drawn on. ``webgpu_pass(context).quality_ladder.target_milliseconds`` sets the target on a running pass
 and outranks the field.
 
@@ -2045,10 +2045,10 @@ capture, a recording) is drawn at full quality.
 
 On a ``taau`` frame (:ref:`temporal-upscaling`) the render scale is the last step of the ladder, and one controller moves both. Over the
 target, the ladder goes to its last rung first and the render scale drops after that, to 0.5 at the lowest. Under it, the render scale
-returns to ``renderScale`` first and the ladder climbs after. The rungs save 18% and 26% of the GPU time of a scene whose cost is ray
+returns to ``quality.renderScale`` first and the ladder climbs after. The rungs save 18% and 26% of the GPU time of a scene whose cost is ray
 queries and the lights of each pixel; a scene on a device with no ray queries is mostly lit surfaces, which only the scale reduces, in
-proportion to its square. ``dynamicResolution`` assigned to the definition, to any value, or named in the environment, is left as it is:
-``False`` keeps the scale at ``renderScale`` with the ladder running.
+proportion to its square. ``quality.adapt`` chooses which of the two run: ``ladder`` both, ``settings`` the rungs with the scale held at
+``quality.renderScale``, and ``resolution`` the scale alone.
 
 ``context.renderStats.qualityRung`` is the rung of the last frame, None while the ladder is off, and the developer overlay shows it as
 ``quality``. ``context.renderStats.renderScale`` is the fraction of the window's width and height the frame was drawn at; streamed tiles choose their
@@ -2062,7 +2062,7 @@ holds the ladder where it is, and when readings wait because the scene is still 
 Shading the lit surfaces once for two pixels
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``litShadingRate`` (``OPENGLCONTEXT_LIT_SHADING_RATE``) is the pixels one run of the lit surface's fragment shader covers: ``'1x1'``
+``quality.shadingRate`` (``OPENGLCONTEXT_LIT_SHADING_RATE``) is the pixels one run of the lit surface's fragment shader covers: ``'1x1'``
 (the default), ``'2x1'`` or ``'2x2'``. Which pixels a triangle covers is still decided pixel by pixel, so silhouettes are as sharp; the
 colour and the G-buffer of the pixels of a block are one value. On a Radeon 8060S, ``2x1`` took 0.6 ms off the GPU time of the ``hero``
 view on the ``shared`` rung. ``2x2`` saves more and shows more: on an RTX 3060 Ti, with every lit surface coarse, it saved 2.9 ms to the
@@ -2147,7 +2147,7 @@ the depth gives, so that a surface just outside the light's reach keeps its ray.
 in the crane shot of ``oglc-showcase`` where it took 4.9 ms when every pixel traced each of its four lights.
 
 Measured on a Radeon 8060S through Mesa 25.2 over the camera path of the crane shot of ``oglc-showcase`` played in a loop, at 3840 by 2160 from
-1080p with ``temporalAA='taau'``, every ray option and the global illumination on, the lit pass takes 23.5 ms before and 13.0 ms after. The
+1080p with ``quality.temporalAA='taau'``, every ray option and the global illumination on, the lit pass takes 23.5 ms before and 13.0 ms after. The
 frame's GPU time falls from 50.4 ms to 35.6 ms, and the interval between frames from 50.9 ms to 36.4 ms.
 
 The passes of a frame

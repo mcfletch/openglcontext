@@ -391,13 +391,13 @@ program's vertex stage and a variant of its fragment stage that ends once the al
 offset behind the surface. A covered leaf is then rejected by the depth test before the lit fragment shader runs, and a hole in a
 leaf costs the colour map's read. The step needs ``shaderFeatures`` of ``auto``, where the lit program is made in variants, runs for
 four or more masked shapes, and leaves out shapes that wave, are skinned or bring a program of their own, and the members of an
-instanced group. ``ContextDefinition.depthPrepassCutouts`` (``OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS``, on) switches it, with
-``depthPrepass`` on. ``frame_bench.py ablate --ablations baseline,prepass-no-cutouts,prepass`` measures it
+instanced group. ``drawing.depthPrepass='cutouts'`` (``OPENGLCONTEXT_DEPTH_PREPASS=cutouts``) has the step, and ``opaque`` leaves it out.
+``frame_bench.py ablate --ablations baseline,prepass-no-cutouts,prepass`` measures it
 (:ref:`guide-performance-bench`).
 
-``ContextDefinition.depthPrepass`` switches it (``OPENGLCONTEXT_DEPTH_PREPASS``
-sets the default, which is off), and the settings screen lists it under
-Rendering. :ref:`depth-prepass-auto` below chooses its form by timing. A shape's depth is written by a different program from the one that
+``drawing.depthPrepass`` (``OPENGLCONTEXT_DEPTH_PREPASS``) chooses it: ``default``
+(what the renderer does: none on desktop GL), ``off``, ``opaque``, ``cutouts`` or ``auto``. The settings screen lists it under
+Drawing. :ref:`depth-prepass-auto` below chooses its form by timing. A shape's depth is written by a different program from the one that
 lights it, and where two surfaces share a depth the lit pass with the pre-pass
 on decides differently from the one without; a world with coplanar surfaces
 shows other geometry in places with it on. The debug overlay's frame statistics count the
@@ -409,7 +409,7 @@ GPU time and the frame from 19.7 to 13.6 ms where the GPU is the limit; where
 the CPU's draw submission is, the frame time does not change.
 
 ``api='vulkan'`` on a device with no ray queries draws the pre-pass for a frame of one view whose screen-space options want the G-buffer
-(:ref:`ambient-occlusion`, :ref:`screen-space-reflections` and the other screen-space options), unless ``depthPrepass`` or
+(:ref:`ambient-occlusion`, :ref:`screen-space-reflections` and the other screen-space options), unless ``drawing.depthPrepass`` or
 ``OPENGLCONTEXT_DEPTH_PREPASS`` is set: there the default is on. Each pixel is then lit once, and the lit pass writes the G-buffer as it
 shades, where otherwise a pass of its own draws the G-buffer after it. The lights behind each tile's nearest surface are left out of the
 tile's list (:ref:`vulkan-lights`). On a Radeon 8060S at 1920 by 1080 in ``oglc-showcase``, with no ray queries, fog or weather, the
@@ -422,17 +422,17 @@ Choosing the Pre-pass by Timing
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Whether a pre-pass pays depends on the GPU. A card that shades hidden leaves gains from it; a card limited by the triangles
-of a dense mesh pays for a second pass over every mesh. ``ContextDefinition.depthPrepassAuto``
-(``OPENGLCONTEXT_DEPTH_PREPASS_AUTO``, off) draws the opaque pass in each of three forms in turn (no pre-pass, the opaque
-surfaces, those and the alpha-masked ones) and keeps the one that costs least. It replaces ``depthPrepass`` and
-``depthPrepassCutouts`` while it is on.
+of a dense mesh pays for a second pass over every mesh. ``drawing.depthPrepass='auto'``
+(``OPENGLCONTEXT_DEPTH_PREPASS=auto``) draws the opaque pass in each of three forms in turn (no pre-pass, the opaque
+surfaces, those and the alpha-masked ones) and keeps the one that costs least. It is one of the choices of
+``drawing.depthPrepass``.
 
 The forms are drawn in blocks of 8 frames, two rounds each, and the first two frames of a block are not counted. A form's cost is
 the larger of the median main-thread time and the median GPU time of the opaque pass, the GPU's from a timer query read a frame
 or two later (:class:`~OpenGLContext.passes.gputimer.GpuTimer`). A form replaces the first (none) where it costs 3% less. The
 chosen form is drawn for 900 drawn frames, then the trial runs again, so a scene that changes is followed. A frame drawn
 through clip planes or for several views at once takes no pre-pass and is not timed. Where another GPU timer is running, as
-the one of ``dynamicResolution``, the opaque pass is not timed and the trial waits. An application that brackets frames
+the one of ``quality.adapt='resolution'``, the opaque pass is not timed and the trial waits. An application that brackets frames
 with a ``GL_TIME_ELAPSED`` query of its own calls ``GpuTimer.reserve()`` before ``glBeginQuery`` and ``GpuTimer.unreserve()``
 after ``glEndQuery``, since GL runs one timer query at a time.
 
@@ -484,7 +484,7 @@ shadow slot's map before the walk (``eager``). The frames are identical. The ord
 with ``eager`` the reads of every slot are in flight together, and with ``lazy`` each light's reads wait for that light's attenuation and facing
 test but a fragment that no shadowed light reaches reads none.
 
-``ContextDefinition.shadowReads`` (``OPENGLCONTEXT_SHADOW_READS``) chooses: ``lazy``, ``eager`` or ``auto``, the default. ``auto`` is ``eager``
+``ContextDefinition.shadowing.mapReads`` (``OPENGLCONTEXT_SHADOW_READS``) chooses: ``lazy``, ``eager`` or ``auto``, the default. ``auto`` is ``eager``
 on an NVIDIA or Intel driver and ``lazy`` elsewhere. The choice is compiled into the lit programs (``SHADOW_READS_EAGER``), so a change deletes them and they compile
 again on first use. A uniform that picks the order in one program doubles the GPU time of the lit pass on a Radeon 8060S, which is why the order is compiled in.
 ``frame_bench.py ablate`` has ``eager-shadows`` and ``lazy-shadows`` (:doc:`guide/performance`).
@@ -897,7 +897,7 @@ Draw runs
 ~~~~~~~~~
 
 With ``ContextDefinition.drawRuns`` (``OPENGLCONTEXT_DRAW_RUNS``, on by default) the opaque lit pass draws neighbouring
-meshes of a pool with one ``glMultiDrawElementsBaseVertex`` call. It acts where ``meshPool`` is on, and ``materialPool``
+meshes of a pool with one ``glMultiDrawElementsBaseVertex`` call. It acts where ``drawing.meshPool`` is on, and ``drawing.materialPool``
 lets a run span materials. The driver needs ``GL_ARB_shader_draw_parameters`` (GL 4.6 core), the ``multi_draw`` and
 ``base_vertex`` capabilities and a combined texture unit count above 42; without them the pass draws one shape at a time.
 
@@ -916,19 +916,19 @@ The groups of a frame that has motion in its G-buffer ask the motion history whe
 A frame is drawn one shape at a time where it picks, has scoped lights, local fog, clip planes, a baked light grid,
 culled faces or texture projectors, draws several views together or tessellated patches, has spent its upload budget, or
 runs temporal visibility. The mirrors of a frame with planar reflections are drawn through ``Shape.Render`` as before.
-``drawRuns=False`` draws every frame that way.
+``drawing.drawRuns=False`` draws every frame that way.
 
 A run costs about what one draw costs, so the saving is in the number of groups of draws that share their texture binds and
 program state, not in the number of draws. On a Radeon 8060S at 3840 by 2160, three scenes of 385 to 688 shapes went from 486, 340
 and 362 draws to 177, 129 and 158, and from 14.7, 10.2 and 17.3 ms of ``OnDraw`` to 13.7, 9.6 and 15.2; two scenes of 85 and 41 shapes
-read 0.15 ms slower. ``meshPool`` and ``materialPool`` are off by default, and an application sets both to have runs.
+read 0.15 ms slower. ``drawing.meshPool`` and ``drawing.materialPool`` are off by default, and an application sets both to have runs.
 
 .. _instance-runs:
 
 Instance runs
 ~~~~~~~~~~~~~
 
-Neighbouring instanced groups are drawn with one ``glMultiDrawElementsIndirect`` call when ``drawRuns`` and ``meshPool`` are on
+Neighbouring instanced groups are drawn with one ``glMultiDrawElementsIndirect`` call when ``drawing.drawRuns`` and ``drawing.meshPool`` are on
 and the driver has ``multi_draw_indirect`` (GL 4.3). A group is one mesh drawn once for each of its members, and a scene of many
 props has many groups of a few members each; each group sets its textures, material array, motion and instance buffers however few
 members it has. Groups that set the same state are a run and set it once.
@@ -956,7 +956,7 @@ Shadow depth runs
 
 The depth pass of a shadow map draws the casters that are in a mesh pool the same way: the casters of one pool are one
 ``glMultiDrawElementsBaseVertex`` call, and the position-only depth program reads each draw's light-space modelview from
-the draw records by ``gl_DrawIDARB`` (``shadow_depth.vert``, :mod:`OpenGLContext.passes.depthruns`). The same ``drawRuns``
+the draw records by ``gl_DrawIDARB`` (``shadow_depth.vert``, :mod:`OpenGLContext.passes.depthruns`). The same ``drawing.drawRuns``
 switch and driver requirements apply, and at least four casters are in pools before it is used. A caster that is
 skinned, moved as water, in no pool or an instanced group is drawn as before, as is every caster of a pass with clip
 planes, view copies or a stereo pair.
@@ -1036,16 +1036,16 @@ Each static shape (``PBRMesh.static`` geometry, not shadow-only and with no prog
 inside an occlusion query (``render.targets.create_occlusion_queries``, ``GL_ANY_SAMPLES_PASSED``). The answers are read a
 frame or more later without waiting for the GPU: the ring of queries (:class:`~OpenGLContext.passes.temporalvisibility.QueryRing`)
 is polled oldest first and reading stops at the first that is not ready. A shape whose query passed no sample is *hidden*
-and is left undrawn until its turn, every ``temporalVisibilityFrames`` frames (``OPENGLCONTEXT_TEMPORAL_FRAMES``, 6 by
+and is left undrawn until its turn, every ``drawing.temporalVisibilityFrames`` frames (``OPENGLCONTEXT_TEMPORAL_FRAMES``, 6 by
 default, 2 to 16), when it is drawn inside a query again; each shape's turn falls in a different frame, so the draws that
-look for a reveal are spread over the frames. A shape that was seen is queried every ``temporalVisibilityFrames`` frames
+look for a reveal are spread over the frames. A shape that was seen is queried every ``drawing.temporalVisibilityFrames`` frames
 and drawn in each. A hidden shape that is seen again is drawn in every frame from the answer's arrival.
 
 A shape is drawn in every frame, whatever it last showed, while the camera moves more than 0.25 m or turns more than 0.01
 radians a frame and for six frames after, and while the camera is within 5 m of the shape's bounding sphere. A shape that is
 not static, that is transparent or transmissive, that is drawn in an instanced group, that has no answer yet or whose objects
 are not made yet is drawn in every frame. Shadows are drawn from the shapes the cull keeps, so a hidden shape still casts its
-shadow. The option applies to a frame of one view without layers, picking or shared draws, and not with ``meshPool`` on, whose
+shadow. The option applies to a frame of one view without layers, picking or shared draws, and not with ``drawing.meshPool`` on, whose
 draws are held until the state they share changes and would close their queries first. A driver that refuses a query switches
 the option off for the pass, logged once with its traceback, and the frame is drawn in full.
 

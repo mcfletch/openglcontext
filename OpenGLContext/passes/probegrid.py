@@ -478,7 +478,7 @@ def specular_normalisation(grid_along: np.ndarray, probe_along: np.ndarray, cove
     1, eased in by ``coverage``: a floor in a closed room stops reflecting the sky its probe was captured under,
     and takes the colour of what is there. A channel the probe holds no light in is left as it is. ``direct`` is
     the light the point and spot lights give the point, as E / pi like the grid's: the probes do not see those
-    lights, and a room lit by them (the glowing shapes of ``emissiveLights`` among them) is as bright as the
+    lights, and a room lit by them (the glowing shapes of ``lights.emissive`` among them) is as bright as the
     light they give. ``grid_along``, ``probe_along`` and ``direct`` are ``(..., 3)``.
     """
     grid = np.asarray(grid_along, dtype='d')

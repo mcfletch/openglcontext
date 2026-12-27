@@ -352,7 +352,7 @@ class TilesTerrain(Group):
         """Have each tile's buffers and textures made on ``context``'s upload thread as it is about to be drawn, where the context has one
 
         :meth:`Context.uploadThread <OpenGLContext.context.Context.uploadThread>` is None unless the
-        definition's ``backgroundUploads`` is set; the tiles are then made on the render thread as they are
+        definition's ``drawing.backgroundUploads`` is set; the tiles are then made on the render thread as they are
         without it. Asked once, on the render thread, and harmless to repeat.
         """
         if self._uploadsAsked:

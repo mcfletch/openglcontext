@@ -42,7 +42,7 @@ class _Tile:
 def context():
     if not devices():
         pytest.skip('no EGL device on this machine to make a context on')
-    opened = eglcontext.EGLContext(size=(16, 16), backgroundUploads=True)
+    opened = eglcontext.EGLContext(size=(16, 16), drawing={'backgroundUploads': True})
     try:
         yield opened
     finally:

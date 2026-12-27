@@ -186,7 +186,7 @@ def settled_image(context: Any, limit: int = 600) -> np.ndarray:
     """Draw frames until the context wants no more, and return the last as a top-down ``(H, W, 3)`` uint8 array.
 
     A pass that makes the objects of a large scene over several frames draws the shapes it has made so far: the WebGPU pass
-    makes a few statics a frame (:meth:`~OpenGLContext.context.Context.notePreparing`), and ``temporalAA`` blends frames into
+    makes a few statics a frame (:meth:`~OpenGLContext.context.Context.notePreparing`), and ``quality.temporalAA`` blends frames into
     a history.  The picture returned has every shape of the scene and its resolve over time converged.  Raises
     :class:`AssertionError` where ``limit`` frames were drawn and the context still wants more.
     """

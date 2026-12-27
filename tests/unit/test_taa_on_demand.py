@@ -36,8 +36,8 @@ def settled_context(**definition):
 
 
 @pytest.mark.parametrize('definition, extra', [
-    ({'temporalAA': 'taa'}, 15),
-    ({'temporalAA': 'taau', 'renderScale': 0.5}, 31),
+    ({'quality': {'temporalAA': 'taa'}}, 15),
+    ({'quality': {'temporalAA': 'taau', 'renderScale': 0.5}}, 31),
 ], ids=['taa', 'taau'])
 def test_a_camera_that_stops_asks_for_the_frames_the_history_needs_and_then_for_none(fixed_clock, definition, extra):
     with settled_context(**definition) as context:
@@ -57,17 +57,17 @@ def test_a_context_with_the_option_off_asks_for_nothing(fixed_clock):
 
 
 def test_switching_the_option_off_ends_the_requests(fixed_clock):
-    with settled_context(temporalAA='taa') as context:
+    with settled_context(quality={'temporalAA': 'taa'}) as context:
         context.OnDraw(force=1)
         assert context.framesToConverge() == 15
-        context.contextDefinition.temporalAA = 'off'
+        context.contextDefinition.quality.temporalAA = 'off'
         context.OnDraw(force=1)
         assert context.framesToConverge() == 0
         assert not context.redrawRequest.is_set()
 
 
 def test_a_camera_that_moves_again_asks_again(fixed_clock):
-    with settled_context(temporalAA='taa') as context:
+    with settled_context(quality={'temporalAA': 'taa'}) as context:
         context.OnDraw(force=1)
         frames_until_it_stops_asking(context)
         assert not context.redrawRequest.is_set()
@@ -79,7 +79,7 @@ def test_a_camera_that_moves_again_asks_again(fixed_clock):
 
 
 def test_a_camera_that_keeps_moving_keeps_the_count_at_its_start(fixed_clock):
-    with settled_context(temporalAA='taa') as context:
+    with settled_context(quality={'temporalAA': 'taa'}) as context:
         platform = context.getViewPlatform()
         for step in range(6):
             platform.position = (0.1 * step, 0.0, 10.0)
@@ -88,7 +88,7 @@ def test_a_camera_that_keeps_moving_keeps_the_count_at_its_start(fixed_clock):
 
 
 def test_an_offscreen_loop_runs_until_the_history_has_converged(fixed_clock):
-    with settled_context(temporalAA='taa') as context:
+    with settled_context(quality={'temporalAA': 'taa'}) as context:
         context.OnDraw(force=1)
         assert context.wantsMoreFrames()
         frames_until_it_stops_asking(context)
@@ -97,8 +97,8 @@ def test_an_offscreen_loop_runs_until_the_history_has_converged(fixed_clock):
 
 @pytest.mark.parametrize('definition, frames', [
     ({}, 1),
-    ({'temporalAA': 'taa'}, 16),
-    ({'temporalAA': 'taau', 'renderScale': 0.5}, 32),
+    ({'quality': {'temporalAA': 'taa'}}, 16),
+    ({'quality': {'temporalAA': 'taau', 'renderScale': 0.5}}, 32),
 ], ids=['off', 'taa', 'taau'])
 def test_a_settled_capture_waits_for_the_history_to_converge(fixed_clock, tmp_path, definition, frames):
     from OpenGLContext.capture import SettleCapture

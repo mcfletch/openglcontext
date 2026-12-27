@@ -639,7 +639,7 @@ the shift and an alpha of 1 where the motion pass drew. ``webgpudebug.names(cont
    :pyobject: draw_crowd
 
 Run it with ``python docs/guide/examples/animation_crowd.py``, from a checkout of the repository since the rig is the one of ``tests/unit/_character_assets.py``. On the run recorded for this page (lavapipe, 64 by 64, 8 frames,
-``temporalAA='taa'``, 2026-12-08) it prints, for a crowd of 6 and of 24 figures, one compute pass of ``webgpuskeleton._dispatch`` and one instanced draw of 6 and of 24 instances. The targets of the last frame are ``motion``, ``temporal.history``
+``quality.temporalAA='taa'``, 2026-12-08) it prints, for a crowd of 6 and of 24 figures, one compute pass of ``webgpuskeleton._dispatch`` and one instanced draw of 6 and of 24 instances. The targets of the last frame are ``motion``, ``temporal.history``
 and ``output``. With the clips playing the motion pass draws 806 pixels with a largest shift of 0.0053 of the view (in normalised device coordinates, 2 means the whole view). With the clips paused it draws 831 pixels with a shift of 1e-7, which is
 rounding. A figure a compute pass poses is drawn in the motion texture in every frame. The test (``tests/unit/test_guide_animation.py``) holds the shift above 1e-4 playing and below 1e-5 paused.
 

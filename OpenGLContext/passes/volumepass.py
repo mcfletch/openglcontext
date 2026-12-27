@@ -255,7 +255,7 @@ class VolumePassMixin(PassResources):
 
     def opaqueDepthBlitEnabled(self) -> bool:
         """Whether the depth copy is made by a depth blit where the source's format allows one"""
-        return renderoptions.option_flag(self, 'opaqueDepthBlit')
+        return renderoptions.option_flag(self, 'drawing.opaqueDepthBlit')
 
     def opaqueDepth(self) -> int:
         """The opaque scene's depth for the view being drawn, as a texture; 0 without

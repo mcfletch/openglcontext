@@ -226,7 +226,7 @@ def _frame(monkeypatch, static, prepass='1'):
         shape.geometry.static = static
     with monkeypatch.context() as patched:
         patched.setattr(meshpool.MeshPool, 'draw', counting)
-        with scene_context(scene, size=(96, 96), meshPool=static, drawRuns=False, environment={
+        with scene_context(scene, size=(96, 96), drawing={'meshPool': static, 'drawRuns': False}, environment={
                 'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': prepass,
                 'OPENGLCONTEXT_INSTANCING': '0'}) as context:
             for _ in range(3):
@@ -257,7 +257,7 @@ def test_a_mesh_in_a_pool_gives_its_range_back_when_released(core, monkeypatch):
     scene = _scene()
     mesh = scene[0].geometry
     mesh.static = True
-    with scene_context(scene, size=(64, 64), meshPool=True, environment={'OPENGLCONTEXT_RENDERER': 'pbr'}) as context:
+    with scene_context(scene, size=(64, 64), drawing={'meshPool': True}, environment={'OPENGLCONTEXT_RENDERER': 'pbr'}) as context:
         context.OnDraw(force=1)
         pools = context._pbr_mesh_pools
         before = [pool.vertex_ranges.free for ps in pools.pools.values() for pool in ps]

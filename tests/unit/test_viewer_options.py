@@ -245,8 +245,8 @@ class TestTheNavigationAViewerDeclares:
         return type('Viewer', (ViewerContext,), attributes).resolveDefinition(definition)
 
     def test_reflections_and_occlusion_asked_for_are_on_the_definition(self):
-        definition = self.resolved(screen_reflections=True, ambient_occlusion='gtao')
-        assert definition.screenSpaceReflections and definition.ambientOcclusion == 'gtao'
+        definition = self.resolved(screen_reflections=True, ambient_occlusion='screen')
+        assert definition.reflections.method == 'screen' and definition.occlusion.method == 'screen'
 
     def test_the_user_switches_modes_by_key(self):
         navigation = self.resolved().navigation

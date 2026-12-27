@@ -75,7 +75,7 @@ def _frame(monkeypatch, runs, **scene):
         made.append(count)
         return real(topology, count, *args, **named)
 
-    with scene_context(_scene(**scene), size=(96, 96), meshPool=True, materialPool=True, drawRuns=runs,
+    with scene_context(_scene(**scene), size=(96, 96), drawing={'meshPool': True, 'materialPool': True, 'drawRuns': runs},
                        environment=ENVIRONMENT) as context:
         for _ in range(3):
             context.OnDraw(force=1)
@@ -124,7 +124,7 @@ def test_a_frame_that_changes_nothing_uploads_nothing_to_the_runs(core, monkeypa
         written.append(1)
         return real(self, instances, found)
 
-    with scene_context(_scene(), size=(96, 96), meshPool=True, materialPool=True, drawRuns=True, environment=ENVIRONMENT) as context:
+    with scene_context(_scene(), size=(96, 96), drawing={'meshPool': True, 'materialPool': True, 'drawRuns': True}, environment=ENVIRONMENT) as context:
         for _ in range(3):
             context.OnDraw(force=1)
         monkeypatch.setattr(instanceruns.RunBuffers, 'write', counting)
@@ -144,7 +144,7 @@ def test_the_instances_of_a_run_have_the_motion_they_have_drawn_a_group_at_a_tim
         scene = _scene()
         movers = [(node, node.translation) for node in scene]
         calls.clear()
-        with scene_context(scene, size=(SIZE, SIZE), meshPool=True, materialPool=True, drawRuns=runs, temporalAA='taa',
+        with scene_context(scene, size=(SIZE, SIZE), drawing={'meshPool': True, 'materialPool': True, 'drawRuns': runs}, quality={'temporalAA': 'taa'},
                            environment=ENVIRONMENT) as context:
             for step in range(4):
                 for node, place in movers:

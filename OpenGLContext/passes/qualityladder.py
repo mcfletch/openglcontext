@@ -1,4 +1,4 @@
-"""The quality settings that give way when the GPU cannot hold the frame time (``qualityLadder``).
+"""The quality settings that give way when the GPU cannot hold the frame time (``quality.adapt``).
 
 A frame starts at full quality.  :data:`RUNGS` are the steps below it, each cheaper on the GPU than the one
 above:
@@ -7,10 +7,10 @@ above:
 rung         what it changes                                                                   cost
 ===========  ================================================================================  =====
 ``full``     nothing                                                                           1.00
-``shared``   ``sampleLightsShare`` 2, ``sampleLightsNearest``, ``rayTracedReflectionShare`` 2, 0.82
-             ``rayTracedOcclusionShare`` 2, ``volumetricFogHaloLights`` 4
-``coarse``   the above and ``litShadingRate`` 2x1                                              0.74
-``distant``  the above, ``emissiveMergeDistance`` :data:`MERGE_DISTANCE` and ``levelDetail``       0.52
+``shared``   ``lights.sampleShare`` 2, ``lights.sampleNearest``, ``reflections.rayShare`` 2, 0.82
+             ``occlusion.rayShare`` 2, ``fog.haloLights`` 4
+``coarse``   the above and ``quality.shadingRate`` 2x1                                              0.74
+``distant``  the above, ``lights.mergeDistance`` :data:`MERGE_DISTANCE` and ``quality.levelDetail``       0.52
              :data:`LEVEL_DETAIL`
 ===========  ================================================================================  =====
 
@@ -45,9 +45,9 @@ __all__ = ['DROP_AFTER', 'LEVEL_DETAIL', 'MERGE_DISTANCE', 'MOST_PATIENCE', 'RAI
 DROP_AFTER = 6
 #: The readings in a row with room for the rung above that take the ladder up.  A reading arrives every two or three frames.
 RAISE_AFTER = 90
-#: The metres beyond which the last rung shades glowing shapes' lights that are close together as one (``emissiveMergeDistance``).
+#: The metres beyond which the last rung shades glowing shapes' lights that are close together as one (``lights.mergeDistance``).
 MERGE_DISTANCE = 20.0
-#: The share of the detail the last rung draws the level-of-detail nodes with (``levelDetail``): each switches to a coarser level at about
+#: The share of the detail the last rung draws the level-of-detail nodes with (``quality.levelDetail``): each switches to a coarser level at about
 #: the distance where it would have at twice the metres, so the shapes drawn are fewer.
 LEVEL_DETAIL = 0.5
 
@@ -65,10 +65,10 @@ class Rung(NamedTuple):
 #: The rungs, full quality first.  Each is listed with what it adds to the ones above it; :func:`rungs_for` gives each all it holds.
 RUNGS: tuple[Rung, ...] = (
     Rung('full', MappingProxyType({}), 1.0),
-    Rung('shared', MappingProxyType({'sampleLightsShare': 2, 'sampleLightsNearest': True, 'rayTracedReflectionShare': 2,
-                                         'rayTracedOcclusionShare': 2, 'volumetricFogHaloLights': 4}), 0.82),
-    Rung('coarse', MappingProxyType({'litShadingRate': '2x1'}), 0.74),
-    Rung('distant', MappingProxyType({'emissiveMergeDistance': MERGE_DISTANCE, 'levelDetail': LEVEL_DETAIL}), 0.52),
+    Rung('shared', MappingProxyType({'lights.sampleShare': 2, 'lights.sampleNearest': True, 'reflections.rayShare': 2,
+                                         'occlusion.rayShare': 2, 'fog.haloLights': 4}), 0.82),
+    Rung('coarse', MappingProxyType({'quality.shadingRate': '2x1'}), 0.74),
+    Rung('distant', MappingProxyType({'lights.mergeDistance': MERGE_DISTANCE, 'quality.levelDetail': LEVEL_DETAIL}), 0.52),
 )
 
 #: Every setting a rung changes.

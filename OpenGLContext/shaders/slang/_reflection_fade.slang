@@ -1,5 +1,5 @@
 // The roughness over which a reflection gives way to the environment's light, as it nears `limit`, the roughness above which there is none
-// (ssrMaxRoughness).  Screen-space reflections fade over the last fifth of it.  A traced ray sees what is out of view as well as what is on
+// (reflections.maxRoughness).  Screen-space reflections fade over the last fifth of it.  A traced ray sees what is out of view as well as what is on
 // screen, and the environment's light it replaces would otherwise arrive from behind whatever is in the way (the floor under a tyre, whose
 // coat is of roughness 0.57), so it is taken whole but for the last twentieth.
 #ifndef OGLC_REFLECTION_FADE

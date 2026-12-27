@@ -2,7 +2,7 @@
 
 :class:`RayReflections` is the trace of
 :class:`~OpenGLContext.passes.webgpureflections.WebGPUReflections` where
-reflections are traced (``rayTracedReflections``): ``shaders/slang/rt_reflect.slang``
+reflections are traced (``reflections.method='rays'``): ``shaders/slang/rt_reflect.slang``
 in place of the walk through the depth pyramid, with the filter and the
 correction unchanged.  What the rays meet is a
 :class:`~OpenGLContext.passes.webgpurays.FrameRays`.  Where the bounce light is

@@ -143,7 +143,7 @@ def software_vulkan():
 
 def test_the_floor_shows_the_lamp_once_there_is_a_frame_to_trace_in(software_vulkan):
     plain = floor.drawn_targets(('output',))
-    traced = floor.drawn_targets(('output', 'reflections.corrected', 'reflections.traced'), screenSpaceReflections=True)
+    traced = floor.drawn_targets(('output', 'reflections.corrected', 'reflections.traced'), reflections={'method': 'screen'})
     assert floor.redness(traced['output']) > floor.redness(plain['output']) + 3.0
     assert traced['reflections.corrected'].shape == (64, 64, 4)
     assert traced['reflections.traced'].shape == (32, 32, 4)
@@ -152,13 +152,13 @@ def test_the_floor_shows_the_lamp_once_there_is_a_frame_to_trace_in(software_vul
 
 
 def test_a_floor_rougher_than_the_limit_traces_no_ray(software_vulkan):
-    rough = floor.drawn_targets(('reflections.traced',), roughness=0.9, screenSpaceReflections=True)
+    rough = floor.drawn_targets(('reflections.traced',), roughness=0.9, reflections={'method': 'screen'})
     assert float(rough['reflections.traced'].max()) == 0.0
 
 
 def test_the_box_takes_the_light_from_the_floor_beside_it(software_vulkan):
     # 128 pixels: at 64 the occlusion radius is about a pixel of the floor beside the box.
-    found = floor.drawn_targets(('occlusion.occlusion',), size=(128, 128), ambientOcclusion='gtao')['occlusion.occlusion'][..., 3]
+    found = floor.drawn_targets(('occlusion.occlusion',), size=(128, 128), occlusion={'method': 'screen'})['occlusion.occlusion'][..., 3]
     assert found.max() == pytest.approx(1.0)
     assert 0.7 < found.min() < 0.9
 
@@ -169,15 +169,15 @@ def test_traced_rays_see_the_lamp_too(software_vulkan):
         if not context.windowsystem.device.ray_queries:
             pytest.skip('the device has no ray queries')
     plain = floor.drawn_targets(('output',), frames=6)
-    traced = floor.drawn_targets(('output', 'reflections.traced'), frames=6, rayTracedReflections=True)
+    traced = floor.drawn_targets(('output', 'reflections.traced'), frames=6, reflections={'method': 'rays'})
     assert floor.redness(traced['output']) > floor.redness(plain['output']) + 3.0
     assert (traced['reflections.traced'][..., 3] > 0.5).mean() > 0.01
 
 
 def test_the_traced_rays_leave_no_probe_light_where_they_cover_a_surface(software_vulkan):
     names = ('reflections.specular', 'gbuffer.ambient-specular')
-    traced = floor.drawn_targets(names, frames=6, rayTracedReflections=True)
-    screen = floor.drawn_targets(names, frames=6, screenSpaceReflections=True)
+    traced = floor.drawn_targets(names, frames=6, reflections={'method': 'rays'})
+    screen = floor.drawn_targets(names, frames=6, reflections={'method': 'screen'})
     drawn = traced['gbuffer.ambient-specular'][..., :3].sum(axis=-1) > 0.01
     probe = float(traced['gbuffer.ambient-specular'][..., :3][drawn].mean())
     assert float(traced['reflections.specular'][..., :3][drawn].mean()) < 0.01 * probe

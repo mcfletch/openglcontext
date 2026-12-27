@@ -1,6 +1,6 @@
 """Measures authored in the window's pixels keep their size when the scene is drawn at half of it (GL).
 
-Each is drawn plain and with ``taau`` at ``renderScale`` 0.5, after the frames the jitter cycle takes to
+Each is drawn plain and with ``taau`` at ``quality.renderScale`` 0.5, after the frames the jitter cycle takes to
 converge, and measured in the pixels of the window.
 """
 import numpy as np
@@ -24,7 +24,7 @@ def document(body, appearance=''):
 
 
 def converged(scene, taau):
-    definition = {'temporalAA': 'taau', 'renderScale': 0.5} if taau else {}
+    definition = {'quality': {'temporalAA': 'taau', 'renderScale': 0.5}} if taau else {}
     with scene_context(scene, size=SIZE, **definition) as context:
         for _ in range(CONVERGED if taau else 2):
             image = drawn_image(context)

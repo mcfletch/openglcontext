@@ -23,6 +23,7 @@ from OpenGLContext.scenegraph.water.surface import WaterStyle
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.memo import check_memo_inputs
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.rendersettings import merged
 
 
 def _quad(x=0.0, y=0.0, z=0.0, half=1.0):
@@ -176,7 +177,7 @@ def _scene(fillers):
 
 
 def _frame(fillers, prepass, size=(96, 96), shading='auto', **environment):
-    with scene_context(_scene(fillers), size=size, depthPrepass=prepass, shading=shading,
+    with scene_context(_scene(fillers), size=size, drawing={'depthPrepass': 'cutouts' if prepass else 'off'}, shading=shading,
                        environment={'OPENGLCONTEXT_RENDERER': 'pbr', **environment}) as context:
         context.OnDraw(force=1)
         image = drawn_image(context)
@@ -285,7 +286,7 @@ def _cards(count):
 
 
 def _cutout_frame(cutouts, features='auto'):
-    with scene_context(_cards(CUTOUT_MINIMUM), size=(96, 96), depthPrepass=True, depthPrepassCutouts=cutouts,
+    with scene_context(_cards(CUTOUT_MINIMUM), size=(96, 96), drawing={'depthPrepass': 'cutouts' if cutouts else 'opaque'},
                        shaderFeatures=features, environment={'OPENGLCONTEXT_RENDERER': 'pbr'}) as context:
         for _ in range(3):
             context.OnDraw(force=1)
@@ -321,7 +322,7 @@ def test_a_fixed_program_leaves_the_cutouts_to_the_lit_pass():
 def _auto_frames(count, **definition):
     """The image of the last of ``count`` frames of the cards, the arm each frame's stretch was drawn with and what the pre-pass drew"""
     arms, drawn = [], []
-    settings = dict({'depthPrepassAuto': True}, **definition)
+    settings = merged({'drawing': {'depthPrepass': 'auto'}}, definition)
     with scene_context(_cards(CUTOUT_MINIMUM), size=(96, 96), shaderFeatures='auto',
                        environment={'OPENGLCONTEXT_RENDERER': 'pbr'}, **settings) as context:
         real = DepthPrepassMixin.renderDepthPrepass
@@ -353,7 +354,7 @@ def test_the_frame_is_the_same_in_every_form_of_the_pre_pass():
 
 
 def test_a_frame_the_pre_pass_cannot_take_is_drawn_without_one():
-    _image, arms, drawn = _auto_frames(5, depthPrepassAuto=False)
+    _image, arms, drawn = _auto_frames(5, drawing={'depthPrepass': 'default'})
     assert set(arms) == {None} and set(drawn) == {0}
 
 
@@ -369,7 +370,7 @@ def _coplanar_scene(first, second):
 
 
 def _coplanar_frame(first, second, prepass):
-    with scene_context(_coplanar_scene(first, second), size=(96, 96), depthPrepass=prepass,
+    with scene_context(_coplanar_scene(first, second), size=(96, 96), drawing={'depthPrepass': 'cutouts' if prepass else 'off'},
                        environment={'OPENGLCONTEXT_RENDERER': 'pbr'}) as context:
         context.OnDraw(force=1)
         return drawn_image(context), renderpass.FLAT.stats.prepass
@@ -386,7 +387,7 @@ def test_surfaces_at_one_depth_are_won_by_the_same_one_with_or_without_a_pre_pas
 def test_polygon_offset_is_off_after_a_frame_with_a_pre_pass():
     from OpenGL.GL import GL_POLYGON_OFFSET_FILL, glIsEnabled
 
-    with scene_context(_scene(PREPASS_MINIMUM), size=(64, 64), depthPrepass=True,
+    with scene_context(_scene(PREPASS_MINIMUM), size=(64, 64), drawing={'depthPrepass': 'cutouts'},
                        environment={'OPENGLCONTEXT_RENDERER': 'pbr'}) as context:
         context.OnDraw(force=1)
         assert renderpass.FLAT.stats.prepass > 0

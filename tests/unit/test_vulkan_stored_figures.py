@@ -8,6 +8,7 @@ from OpenGLContext.character.population import Population
 from OpenGLContext.passes.renderpass import webgpu_pass
 from OpenGLContext.testing.glcontext import vulkan_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.rendersettings import merged
 from tests.helpers.rigged_figure import IDLE
 from tests.unit.test_population_render import EYE, SIZE, _two_figures
 
@@ -33,7 +34,7 @@ def _drawn(stored, steps=(0.0,) * 6, **definition):
         population.add_idle(model, node, IDLE)
     view = ViewCone.from_camera(EYE, (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), 0.9, SIZE[0] / SIZE[1])
     pictures = []
-    definition = {'temporalAA': 'off', **definition}
+    definition = merged({'quality': {'temporalAA': 'off'}}, definition)
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
         for step in steps:
             population.update(step, EYE, view, mode=context)
@@ -55,7 +56,7 @@ def test_posed_figures_are_held_by_the_store_and_drawn_in_its_runs():
     assert len(cast) == len(posed) and all(each.stored_caster for each in cast), 'each figure casts in its pose'
 
 
-@pytest.mark.parametrize('definition', [{}, {'rayTracedShadows': True, 'rayTracedFigures': False}], ids=['maps', 'traced'])
+@pytest.mark.parametrize('definition', [{}, {'shadowing': {'method': 'rays', 'figures': False}}], ids=['maps', 'traced'])
 def test_figures_from_the_store_are_drawn_as_figures_drawn_one_by_one(definition):
     steps = (0.0, 0.0, 0.0, 0.1, 0.1, 0.1)
     stored, _planned, _passed = _drawn(True, steps=steps, **definition)
@@ -68,8 +69,8 @@ def test_figures_from_the_store_are_drawn_as_figures_drawn_one_by_one(definition
 
 def test_figures_from_the_store_in_the_ray_scene_cast_the_shadows_figures_drawn_one_by_one_cast_into_maps():
     steps = (0.0, 0.0, 0.0, 0.1, 0.1, 0.1)
-    stored, planned, _passed = _drawn(True, steps=steps, rayTracedShadows=True)
-    alone, _planned, _passed = _drawn(False, steps=steps, rayTracedShadows=True)
+    stored, planned, _passed = _drawn(True, steps=steps, shadowing={'method': 'rays'})
+    alone, _planned, _passed = _drawn(False, steps=steps, shadowing={'method': 'rays'})
     assert not [each for each in planned.map_casters if each.skin is not None]
     for held, single in zip(stored[3:], alone[3:], strict=True):
         assert (np.abs(held - single).max(axis=2) > 40).mean() < 0.003
@@ -77,8 +78,8 @@ def test_figures_from_the_store_in_the_ray_scene_cast_the_shadows_figures_drawn_
 
 def test_the_motion_of_stored_figures_is_drawn_as_that_of_figures_drawn_one_by_one():
     steps = (0.0, 0.0, 0.0, 0.1, 0.1, 0.1, 0.1)
-    stored, planned, passed = _drawn(True, steps=steps, temporalAA='taa')
-    alone, _planned, _passed = _drawn(False, steps=steps, temporalAA='taa')
+    stored, planned, passed = _drawn(True, steps=steps, quality={'temporalAA': 'taa'})
+    alone, _planned, _passed = _drawn(False, steps=steps, quality={'temporalAA': 'taa'})
     assert any(each.run_key is not None and each.skin is not None for each in planned.motion_draws)
     for held, single in zip(stored[3:], alone[3:], strict=True):
         assert np.abs(held - single).max() <= 2

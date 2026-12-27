@@ -55,7 +55,7 @@ def test_a_glowing_level_that_is_not_drawn_lights_nothing():
     neon = static_shape(surfaces.block((5.0, 0.08, 0.08)), lights.neon_appearance((1.0, 0.15, 0.1), 6.0).material)
     chain = basenodes.LOD(level=[basenodes.Group(), basenodes.Transform(translation=(0.0, 1.6, -1.0), children=[neon])], range=[1000.0])
     children[3] = chain
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', emissiveLights=True) as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', lights={'emissive': True}) as context:
         settled_image(context)
         assert chain.whichLevel == 0 and webgpu_pass(context).prepare(context).view_lights.count == 0
         chain.range = [0.001]

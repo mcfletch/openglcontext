@@ -66,7 +66,7 @@ def draw(size: tuple[int, int] = (64, 64), software: bool = True, scale: float =
 
     Raises :class:`AssertionError` where ``limit`` frames did not settle it.  ``software`` asks for the CPU rasteriser.
     """
-    with scene_context(scene(), size=size, api='vulkan', software=software, ibl='off', temporalAA='taau', renderScale=scale,
+    with scene_context(scene(), size=size, api='vulkan', software=software, ibl='off', quality={'temporalAA': 'taau', 'renderScale': scale},
                        environment={'OPENGLCONTEXT_DEBUG_TARGETS': '1'}) as context:
         wanted: list[int] = []
         image: Optional[np.ndarray] = None

@@ -1,4 +1,4 @@
-"""``debugView`` draws one input or term of the PBR lighting in place of the lit colour (GL)."""
+"""``drawing.debugView`` draws one input or term of the PBR lighting in place of the lit colour (GL)."""
 import numpy as np
 import pytest
 

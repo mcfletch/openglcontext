@@ -23,7 +23,7 @@ step, with the lit program's own vertex stage and a variant of its fragment stag
 ends once the alpha test is made (``USE_CUTOUT_DEPTH``): the colour read and the test
 are the lit draw's, so the depth written is where the lit draw keeps its fragments. A
 covered leaf is then rejected by the depth test before the lit fragment shader runs,
-and a hole in one costs the colour read. ``ContextDefinition.depthPrepassCutouts``
+and a hole in one costs the colour read. ``drawing.depthPrepass`` of ``cutouts``
 switches the step, which needs the lit program to be automatic
 (``shaderFeatures`` of ``auto``).
 
@@ -35,7 +35,7 @@ The depth program and the lit program's vertex stage both declare
 ``invariant gl_Position`` and compute it from the same expression, so a surface
 written by one is at the depth the other computes for it.
 
-``ContextDefinition.depthPrepass`` (env: ``OPENGLCONTEXT_DEPTH_PREPASS``) switches
+``drawing.depthPrepass`` (env: ``OPENGLCONTEXT_DEPTH_PREPASS``) switches
 it; docs/renderpasses.rst describes when it is used.
 """
 
@@ -75,7 +75,7 @@ PREPASS_MINIMUM = 32
 #: Fewer alpha-masked shapes than this are left to the lit pass alone.
 CUTOUT_MINIMUM = 4
 
-#: The forms of the pre-pass ``depthPrepassAuto`` chooses among: none, the opaque surfaces, and those and the alpha-masked ones.
+#: The forms of the pre-pass ``drawing.depthPrepass`` of ``auto`` chooses among: none, the opaque surfaces, and those and the alpha-masked ones.
 PREPASS_ARMS = ('off', 'opaque', 'cutouts')
 
 #: The polygon offset the depth is written behind its surface by, as ``glPolygonOffset`` takes it. The lit
@@ -199,20 +199,20 @@ class DepthPrepassMixin:
         def renderFailed(self, where: str, node: Any, err: BaseException) -> None: ...
         def recoverFromFailedDraw(self, shader: Any) -> None: ...
 
-    #: The form of the pre-pass the opaque draws now under way are given by ``depthPrepassAuto``, or None.
+    #: The form of the pre-pass the opaque draws now under way are given by ``drawing.depthPrepass`` of ``auto``, or None.
     _prepass_arm: Optional[str] = None
     _prepass_choice: Optional[TrialChoice] = None
     _prepass_timer: Optional[GpuTimer] = None
     _prepass_readings = 0
 
     def depthPrepassAutoEnabled(self) -> bool:
-        """Whether the form of the pre-pass is chosen by timing: ``depthPrepassAuto`` (env: ``OPENGLCONTEXT_DEPTH_PREPASS_AUTO``)"""
-        return renderoptions.option_flag(self, 'depthPrepassAuto')
+        """Whether the form of the pre-pass is chosen by timing: ``drawing.depthPrepass`` of ``auto``"""
+        return renderoptions.option_choice(self, 'drawing.depthPrepass') == 'auto'
 
     def beginPrepassTrial(self) -> Optional[tuple[Draw, float, bool]]:
         """Give the opaque draws of a frame the form of the pre-pass to be timed with, and start timing them
 
-        Only where ``depthPrepassAuto`` is on and the frame can take a pre-pass. The GPU's reading of an earlier stretch
+        Only where ``drawing.depthPrepass`` of ``auto`` is on and the frame can take a pre-pass. The GPU's reading of an earlier stretch
         is handed to the choice here. Returns what :meth:`endPrepassTrial` is given, or None where nothing is timed.
         """
         self._prepass_arm = None
@@ -250,7 +250,7 @@ class DepthPrepassMixin:
         """Whether the definition (or ``OPENGLCONTEXT_DEPTH_PREPASS``) allows a pre-pass"""
         if self._prepass_arm is not None:
             return self._prepass_arm != 'off'
-        return renderoptions.option_flag(self, 'depthPrepass')
+        return renderoptions.option_choice(self, 'drawing.depthPrepass') in ('opaque', 'cutouts')
 
     def depthPrepassPossible(self) -> bool:
         """Whether the draw state this frame leaves the depth program able to stand in for the lit one
@@ -270,7 +270,7 @@ class DepthPrepassMixin:
         """Whether the pre-pass draws the alpha-masked surfaces too"""
         if self._prepass_arm is not None:
             return self._prepass_arm == 'cutouts'
-        return renderoptions.option_flag(self, 'depthPrepassCutouts')
+        return renderoptions.option_choice(self, 'drawing.depthPrepass') != 'opaque'
 
     def renderDepthPrepass(self, records: Sequence[Any]) -> int:
         """Write the depth of every opaque record the pre-pass can draw; the count drawn

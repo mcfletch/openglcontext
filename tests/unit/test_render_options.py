@@ -320,7 +320,9 @@ class TestEveryHintReachesTheScreen:
     def test_every_hint_names_a_field_that_exists(self):
         definition = ContextDefinition()
         for name in ContextDefinition.UI_HINTS:
-            assert protofunctions.getField(definition, name) is not None, name
+            group, dot, leaf = name.rpartition('.')
+            held = getattr(definition, group) if dot else definition
+            assert protofunctions.getField(held, leaf) is not None, name
 
     def test_the_profile_is_not_offered(self):
         """Settled when the window is made; a screen cannot change it."""

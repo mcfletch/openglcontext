@@ -211,7 +211,7 @@ GPU time (the pyramid column of the cost table) and 0.36 ms of CPU. Exact and ch
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ``ssr_apply`` writes ``reflections.specular`` and ``ssgi_apply`` writes ``gi.diffuse`` beside the corrected colour (two attachments of RGBA16F). Only the
-occlusion's apply reads them, as the ambient light it corrects. With ``ambientOcclusion`` off each write is 16.6 MB at 1080p for nothing, 0.07 ms apiece. A
+occlusion's apply reads them, as the ambient light it corrects. With ``occlusion.method`` off each write is 16.6 MB at 1080p for nothing, 0.07 ms apiece. A
 variant with one attachment is exact; the debug targets of the two textures are then absent in that configuration. With the reflections and the occlusion both on, neither texture is made: one
 draw applies them and the bounce light (``webgpuscreenapply``).
 

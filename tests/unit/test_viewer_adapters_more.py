@@ -157,7 +157,7 @@ class TestTheTilesAdapter:
         assert adapter.update(_Viewer()) is True
         assert asked, 'the runtime was told where the camera is'
 
-    @pytest.mark.parametrize(('definition', 'height'), [({}, 600.0), ({'temporalAA': 'taau', 'renderScale': 0.5}, 300.0)])
+    @pytest.mark.parametrize(('definition', 'height'), [({}, 600.0), ({'quality': {'temporalAA': 'taau', 'renderScale': 0.5}}, 300.0)])
     def test_the_error_of_a_tile_is_judged_at_the_height_the_scene_is_drawn_at(self, tileset, definition, height):
         adapter = TilesAdapter()
         adapter.load(tileset)

@@ -40,14 +40,13 @@ APIS = ('webgpu', 'vulkan')
 
 #: The scene, the frames drawn of it, and the options.
 CASES = {
-    'ambient occlusion': (occlusion.room, 2, {'ambientOcclusion': 'gtao', 'ambientOcclusionRadius': 1.0}),
-    'reflections': (reflections.room, 5, {'screenSpaceReflections': True}),
+    'ambient occlusion': (occlusion.room, 2, {'occlusion': {'method': 'screen', 'radius': 1.0}}),
+    'reflections': (reflections.room, 5, {'reflections': {'method': 'screen'}}),
     'reflections and occlusion applied in one draw': (
-        reflections.room, 5, {'screenSpaceReflections': True, 'ambientOcclusion': 'gtao', 'ambientOcclusionRadius': 1.0}),
+        reflections.room, 5, {'reflections': {'method': 'screen'}, 'occlusion': {'method': 'screen', 'radius': 1.0}}),
     'bounce light, reflections and occlusion upscaled': (
-        bounce.room, 8, {'screenSpaceGI': True, 'screenSpaceReflections': True, 'ambientOcclusion': 'gtao',
-                         'temporalAA': 'taau', 'renderScale': 0.5}),
-    'temporal anti-aliasing': (occlusion.room, 8, {'temporalAA': 'taa'}),
+        bounce.room, 8, {'reflections': {'method': 'screen'}, 'gi': {'method': 'screen'}, 'occlusion': {'method': 'screen'}, 'quality': {'temporalAA': 'taau', 'renderScale': 0.5}}),
+    'temporal anti-aliasing': (occlusion.room, 8, {'quality': {'temporalAA': 'taa'}}),
 }
 
 

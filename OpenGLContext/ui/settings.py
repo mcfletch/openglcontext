@@ -100,8 +100,7 @@ def settings_panel(context: Any, session: Optional[SettingsSession] = None,
     draft = session.draft
 
     body = Column(spacing=10, children=(
-        _section(_('Rendering'), generate.page_for(
-            draft, include=_declared(draft, 'RENDERING_FIELDS'), unavailable=_unavailable(definition)))
+        _renderingSections(draft, _unavailable(definition))
         + _modeSection(context, session)
         + _section(_('Interface'), generate.page_for(
             draft, include=_declared(draft, 'INTERFACE_FIELDS')))
@@ -239,6 +238,28 @@ def _declared(node: Any, attribute: str) -> Optional[Sequence[str]]:
 def _section(heading: str, page: Any) -> list[Any]:
     return [Label(text=heading, name='%s.heading' % (heading.lower(),),
                   top=8), page]
+
+
+#: The heading of the section each rendering group of a definition is shown under.
+GROUP_HEADINGS = {
+    'shadowing': _('Shadow drawing'), 'lights': _('Lights'), 'reflections': _('Reflections of the scene'),
+    'occlusion': _('Ambient occlusion'), 'gi': _('Bounce light'), 'water': _('Water'), 'fog': _('Fog'),
+    'quality': _('Resolution and frame time'), 'drawing': _('Drawing'),
+}
+
+
+def _renderingSections(draft: Any, unavailable: dict[str, str]) -> list[Any]:
+    """The "Rendering" section, the definition's own fields, then a section for each rendering group."""
+    fields = _declared(draft, 'RENDERING_FIELDS')
+    if fields is None:
+        return _section(_('Rendering'), generate.page_for(draft, unavailable=unavailable))
+    found = _section(_('Rendering'), generate.page_for(
+        draft, include=[name for name in fields if '.' not in name], unavailable=unavailable))
+    for group, heading in GROUP_HEADINGS.items():
+        held = [name for name in fields if name.partition('.')[0] == group and '.' in name]
+        if held:
+            found += _section(heading, generate.page_for(draft, include=held, unavailable=unavailable))
+    return found
 
 
 def _audioSection(session: SettingsSession) -> list[Any]:

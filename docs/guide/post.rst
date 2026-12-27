@@ -116,7 +116,7 @@ The data flow of ``encode_bloom`` is four passes for a glow target of 160 texels
 #. ``composite_fragment`` reads the image and ``ping[1]`` and writes the window's colour target.
 
 ``bright`` is ``ping[0]`` on a device with no compute resolve, and the blurs then write ``ping[1]`` and ``ping[0]``. On a Vulkan device it is a texture of its own with storage usage, and a frame resolved over time
-(``temporalAA``) has the resolve's compute pass write it, which leaves three passes (:ref:`vulkan-post-passes`).
+(``quality.temporalAA``) has the resolve's compute pass write it, which leaves three passes (:ref:`vulkan-post-passes`).
 
 All of them are full-screen triangles from ``screen_vertex`` in ``shaders/slang/bloom.slang``, with a ``Post`` uniform block of 48 bytes plus the blur's rows of taps. The block is one buffer
 written once a frame with a dynamic offset for each pass. The half-size targets and the HDR scene target are the ``_Bloom`` object:
@@ -432,7 +432,7 @@ The call that records it comes after the composite:
    :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.draw_frame
 
 The order has three reasons, each a property of the data. The overlay's colours are display values. Drawn into the HDR image they would pass through the tone curve and change. A bright HUD
-element would also feed the bloom's bright pass and glow. With ``temporalAA`` on, the scene is drawn jittered at a render scale below 1 and the resolve blends it over frames, which would blur and shimmer
+element would also feed the bloom's bright pass and glow. With ``quality.temporalAA`` on, the scene is drawn jittered at a render scale below 1 and the resolve blends it over frames, which would blur and shimmer
 text; the overlay is drawn at the window's size after the resolve. The cost of the order is that the overlay blends in encoded space: an alpha of 0.5 mixes two sRGB codes, which is the blend of every
 8-bit UI toolkit and the GL pass's.
 
@@ -622,7 +622,7 @@ Try it
 #. ``python docs/guide/examples/post_bloom.py --size 64``, then ``--size 128`` for a target of 64 by 64, which is still under 160. Set ``EMISSIVE_STRENGTH`` to 1: the box's luminance is 0.82, under the threshold, and ``bloom.glow`` is 0 everywhere. At 1.5 the luminance is 1.23 and the glow peaks at 0.11.
 #. ``oglc-gi-demo`` (from ``openglcontext-raytrace-demo``): ``b`` switches the bloom. Look at the neon strip's halo.
 #. ``OPENGLCONTEXT_TONE_MAPPING=khr_pbr_neutral``, ``aces_hill`` and ``none`` on a scene with a lamp. Look at the lamp's colour at the centre of the glow.
-#. ``OPENGLCONTEXT_EXPOSURE=0.25`` and ``4``. Compare ``output`` with the frame's ``scene`` target (``OPENGLCONTEXT_DEBUG_TARGETS=1``, ``temporalAA='taa'``).
+#. ``OPENGLCONTEXT_EXPOSURE=0.25`` and ``4``. Compare ``output`` with the frame's ``scene`` target (``OPENGLCONTEXT_DEBUG_TARGETS=1``, ``quality.temporalAA='taa'``).
 #. ``OPENGLCONTEXT_COLOR_SPACE=srgb`` on a glTF scene: the composite stops encoding and the picture darkens.
 #. ``scripts/gpu_pass_profile.py`` of openglcontext-raytrace-demo prints the GPU time of the bright pass, the blurs and the composite, and the overlay's pass.
 

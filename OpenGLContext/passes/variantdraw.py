@@ -53,7 +53,7 @@ class VariantSelection:
             environment_zones=bool(getattr(getattr(owner, 'zonePlanner', None), 'environmentZones', ())),
             own_zone_probes=bool(getattr(owner, 'environmentZonesHaveProbes', lambda: False)()),
             probe_grid=bool(getattr(owner, '_probeGridActive', False)),
-            vertex_lighting=renderoptions.option_choice(owner, 'vertexLighting'))
+            vertex_lighting=renderoptions.option_choice(owner, 'drawing.vertexLighting'))
         self._by_needs: dict[frozenset[str], Any] = {}
         self._by_node: dict[Any, Any] = {}
         self._baseline: Optional[tuple[Any, ...]] = None

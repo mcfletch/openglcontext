@@ -455,7 +455,7 @@ class Shadows:
         if shader.shadow_cube_array and self.maps.cube_array is not None:
             shader.bind_cube_array(self.maps.cube_array.texture)
         soft = self.owner.shadow_soft
-        source_reads = renderoptions.option_integer(self.owner, 'shadowSourceReads') if bindings else 0
+        source_reads = renderoptions.option_integer(self.owner, 'shadowing.sourceReads') if bindings else 0
         for prog in shader.shadow_receiver_programs():
             shader._shadow_program = prog
             shader._bind_program(prog)
@@ -542,7 +542,7 @@ class Shadows:
         radius shadows nothing the light reaches and is left out of every face. ``pool`` is the
         casters inside it where they have been taken already, which each face is cut from; the frame's
         casters otherwise. ``ignores`` are shapes left out of every face: the glowing shape a light of
-        ``emissiveLights`` sits inside (:mod:`~OpenGLContext.passes.glowlights`). With ``through_glass``
+        ``lights.emissive`` sits inside (:mod:`~OpenGLContext.passes.glowlights`). With ``through_glass``
         a shape that lets light through (:func:`~OpenGLContext.passes.shadowmath.lets_light_through`) is
         left out too: a window's glass between a glowing panel and the room.
 
@@ -599,10 +599,10 @@ class Shadows:
     def _layeredCubes(self) -> bool:
         """Whether a point light's instanced casters are drawn into all six faces of its cube at once.
 
-        Needs a vertex stage that writes the layer, and a depth program built for it. The ``layeredCubeShadows``
+        Needs a vertex stage that writes the layer, and a depth program built for it. The ``shadowing.layeredCubes``
         option, or ``OPENGLCONTEXT_LAYERED_CUBE_SHADOWS``, turns it off.
         """
-        if not renderoptions.option_flag(self.owner, 'layeredCubeShadows'):
+        if not renderoptions.option_flag(self.owner, 'shadowing.layeredCubes'):
             return False
         caps = self.planner.caps
         if self._layered_cubes is None:

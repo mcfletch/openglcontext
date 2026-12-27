@@ -35,7 +35,7 @@ __all__ = (
 
 
 def shadow_read_order(choice: str, vendor: str) -> str:
-    """``lazy`` or ``eager``: the order the lit programs read shadow maps in, for the context's ``shadowReads`` ``choice`` on a driver whose ``GL_VENDOR`` and ``GL_RENDERER`` are in ``vendor``
+    """``lazy`` or ``eager``: the order the lit programs read shadow maps in, for the context's ``shadowing.mapReads`` ``choice`` on a driver whose ``GL_VENDOR`` and ``GL_RENDERER`` are in ``vendor``
 
     ``auto`` is ``eager`` on NVIDIA and Intel drivers and ``lazy`` elsewhere. Reading every slot before the light walk is shorter than reading a light's map in the walk
     on a GTX 1650 Max-Q (fields camera of the town: 20.8 ms against 23.7 ms of GPU time; the lane camera is unchanged) and on an Intel RPL-P under Mesa (fields 30 ms
@@ -95,7 +95,7 @@ class ShadowMapMixin(PassResources):
             self._shadows.release()
 
     def prepareShadowReads(self, shader: Any) -> None:
-        """Have the lit programs read shadow maps in the order the context's ``shadowReads`` names, and hold the code of soft shadows while the context asks for them
+        """Have the lit programs read shadow maps in the order the context's ``shadowing.mapReads`` names, and hold the code of soft shadows while the context asks for them
 
         Both change how the programs are compiled. Called before the frame's programs are compiled.
         """
@@ -105,7 +105,7 @@ class ShadowMapMixin(PassResources):
         ask = getattr(shader, 'set_shadow_reads', None)
         if ask is None:
             return
-        choice = renderoptions.option_choice(self, 'shadowReads')
+        choice = renderoptions.option_choice(self, 'shadowing.mapReads')
         device = RenderCapabilities.detect() if choice == 'auto' else None
         ask(shadow_read_order(choice, '%s %s' % (device.vendor, device.renderer) if device is not None else ''))
 
