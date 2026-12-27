@@ -170,12 +170,14 @@ def assert_within(name, desktop, picture, tolerance, slack):
 
 def the_adapters():
     """The adapters wgpu lists, as ``(device, adapter type, backend)``, or the reason it lists none."""
+    from OpenGLContext.renderapi.webgpu import glbackend
+
     try:
         import wgpu
     except ImportError as err:
         return [], 'the wgpu package is not installed: %s' % (err,)
     try:
-        listed = wgpu.gpu.enumerate_adapters_sync()
+        listed = glbackend.enumerate_adapters(wgpu)
     except Exception as err:  # noqa: BLE001 wgpu raises its own errors for a missing loader or driver
         return [], 'wgpu lists no adapters: %s' % (err,)
     return [(a.info.get('device'), a.info.get('adapter_type'), a.info.get('backend_type')) for a in listed], ''
@@ -183,13 +185,14 @@ def the_adapters():
 
 def refusal(spec):
     """Why this machine has no device for ``spec``, or ``None``: no such adapter, naming the adapters it does have, or one that makes no device."""
+    from OpenGLContext.renderapi.webgpu import glbackend
     from OpenGLContext.renderapi.webgpu.device import choose_adapter
     from OpenGLContext.render.device import DeviceUnavailable
     from OpenGLContext.testing.glcontext import webgpu_unavailable
 
     try:
         import wgpu
-        choose_adapter(wgpu.gpu.enumerate_adapters_sync(), spec, environ={})
+        choose_adapter(glbackend.enumerate_adapters(wgpu), spec, environ={})
     except ImportError as err:
         return 'the wgpu package is not installed: %s' % (err,)
     except DeviceUnavailable as err:

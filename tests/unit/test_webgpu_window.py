@@ -584,7 +584,9 @@ def refusing_window(monkeypatch, request):
 def adapters_of_wgpu():
     import wgpu
 
-    return wgpu.gpu.enumerate_adapters_sync()
+    from OpenGLContext.renderapi.webgpu import glbackend
+
+    return glbackend.enumerate_adapters(wgpu)
 
 
 def test_an_adapter_that_cannot_present_to_the_window_is_refused_before_any_surface_is_configured(monkeypatch):

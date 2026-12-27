@@ -4,8 +4,9 @@ wgpu finds adapters on every backend it has, and its OpenGL one is EGL.  Where
 the calling thread has a GLX context current, EGL refuses to bind there
 (``EGL_BAD_ACCESS``), and wgpu aborts the process -- while it looks for
 adapters, and again as an OpenGL adapter is released, which happens whenever
-Python collects one.  :func:`enumerate_adapters` looks with no GLX context
-current, and keeps each OpenGL adapter for the life of the process.
+Python collects one.  :func:`enumerate_adapters` and :func:`request_adapter`
+look with no GLX context current, and keep each OpenGL adapter for the life of
+the process.  Every adapter the engine or its tests use comes from one of them.
 """
 from __future__ import annotations
 
@@ -57,9 +58,17 @@ def glx_released() -> Iterator[None]:
 def enumerate_adapters(wgpu: Any) -> list[Any]:
     """Every adapter wgpu offers, safe to drop whatever GL context the thread holds."""
     with glx_released():
-        adapters = list(wgpu.gpu.enumerate_adapters_sync())
-    for adapter in adapters:
-        if adapter.info.get('backend_type') in GL_BACKENDS:
-            # Releasing one with a GLX context current aborts, so it is never released.
-            ctypes.pythonapi.Py_IncRef(ctypes.py_object(adapter))
-    return adapters
+        return [_kept(adapter) for adapter in wgpu.gpu.enumerate_adapters_sync()]
+
+
+def request_adapter(wgpu: Any, **options: Any) -> Any:
+    """The adapter wgpu gives for ``options``, those of ``wgpu.gpu.request_adapter_sync``, safe to drop as those of :func:`enumerate_adapters` are."""
+    with glx_released():
+        return _kept(wgpu.gpu.request_adapter_sync(**options))
+
+
+def _kept(adapter: Any) -> Any:
+    """``adapter``, never released where it is an OpenGL one: that aborts with a GLX context current."""
+    if adapter.info.get('backend_type') in GL_BACKENDS:
+        ctypes.pythonapi.Py_IncRef(ctypes.py_object(adapter))
+    return adapter

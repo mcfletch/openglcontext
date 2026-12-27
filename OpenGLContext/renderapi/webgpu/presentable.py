@@ -20,6 +20,7 @@ from typing import Any, Optional
 
 from OpenGLContext import renderoptions
 from OpenGLContext.render.device import DeviceUnavailable
+from OpenGLContext.renderapi.webgpu import glbackend
 from OpenGLContext.renderapi.webgpu.device import _info, _wgpu
 
 log = logging.getLogger(__name__)
@@ -94,7 +95,7 @@ def request_for(canvas: Any, backend: str, fallback: bool, power: str) -> Any:
     """The adapter wgpu gives for ``canvas`` on ``backend`` (a ``backend_type`` name), or None where that backend has none for it."""
     with _environment(backend):
         try:
-            return _wgpu().gpu.request_adapter_sync(canvas=canvas, force_fallback_adapter=fallback, power_preference=power)
+            return glbackend.request_adapter(_wgpu(), canvas=canvas, force_fallback_adapter=fallback, power_preference=power)
         except RuntimeError as err:
             log.debug('no %s adapter can present to the surface (fallback=%s, %s): %s', backend, fallback, power, err)
             # wgpu-py keeps the error in the promise that is a local of a frame the error's traceback holds, and that

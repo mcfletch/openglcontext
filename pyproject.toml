@@ -283,6 +283,8 @@ ignore = [
 "os.rename".msg = "os.rename refuses an existing target on Windows; use os.replace, or OpenGLContext.atomicfiles"
 "os._exit".msg = "exit through OpenGLContext.processexit.flush_and_exit, which flushes what was written first"
 "os.environ".msg = "read through OpenGLContext.renderoptions (env_flag, env_number, env_choice, env_text, their _once forms, environment()); pin one with renderoptions.set_env or default_env"
+"wgpu.gpu.enumerate_adapters_sync".msg = "find adapters through OpenGLContext.renderapi.webgpu.glbackend, whose OpenGL ones can be dropped with a GLX context current"
+"wgpu.gpu.request_adapter_sync".msg = "find an adapter through OpenGLContext.renderapi.webgpu.glbackend, whose OpenGL ones can be dropped with a GLX context current"
 "os.getenv".msg = "read through OpenGLContext.renderoptions (env_flag, env_number, env_choice, env_text, their _once forms)"
 
 [tool.ruff.lint.per-file-ignores]
