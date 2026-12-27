@@ -223,6 +223,7 @@ def test_poisson_thin_keeps_what_the_greedy_rule_keeps(monkeypatch, priority, ro
 
 
 @pytest.mark.serial
+@pytest.mark.performance
 def test_poisson_thin_of_a_forest_takes_under_a_second():
     pytest.importorskip('scipy.spatial')
     rng = np.random.default_rng(5)

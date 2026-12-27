@@ -301,7 +301,8 @@ tests the machine can run.
    GLUT is not installed. A test with no marker uses the run's context; see
    :ref:`Which context a run gets <testing-choosing>`.
 ``performance``
-   The test asserts how fast something draws. A CPU rasteriser is slower by
+   The test asserts how fast something draws, or holds anything to a number of
+   seconds. A CPU rasteriser is slower by
    orders of magnitude, so the plugin skips these tests where
    ``describe_gl().software`` is true, and names the renderer in the skip
    reason. ``OPENGLCONTEXT_PERFORMANCE_TESTS=1`` runs them anyway, for
