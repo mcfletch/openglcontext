@@ -2389,7 +2389,7 @@ class WebGPUPass:
             try:
                 static = self.static_for(device, shape)
             except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
-                log.exception('the shape %r could not be prepared for WebGPU', shape)
+                log.exception('the shape %r could not be prepared for %s', shape, device.api)
                 continue
             if static is not None and static.kind == 'mesh' and static.skin is None and static.wave is None:
                 # The path's cached matrix, the same array until a transform above the shape is set.
@@ -4851,7 +4851,7 @@ class WebGPUPass:
             self._probe_build = None
             built = self.fill_layers(device, made)
         except Exception:  # noqa: BLE001 a probe that cannot be built leaves the frame lit by the analytic sky
-            log.exception('the environment probe could not be built on WebGPU; the analytic sky stands in')
+            log.exception('the environment probe could not be built on %s; the analytic sky stands in', device.api)
             self._probe_build = None
             self._probe_failed = source
             return None
@@ -5273,7 +5273,7 @@ class WebGPUPass:
             try:
                 static = self.static_for(device, shape, budget)
             except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
-                log.exception('the shape %r could not be prepared for WebGPU', shape)
+                log.exception('the shape %r could not be prepared for %s', shape, device.api)
                 continue
             if static is None:
                 continue
@@ -5400,7 +5400,7 @@ class WebGPUPass:
                 try:
                     made = self.text_draws(device, shape, stack[index], heads[index], static, path, world)
                 except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
-                    log.exception('the shape %r could not be prepared for WebGPU', shape)
+                    log.exception('the shape %r could not be prepared for %s', shape, device.api)
                     continue
             else:
                 made = [self.mesh_draw(static, heads[index], stack[index], depths[index], bool(mirrors[index]), shape, path, world)]
@@ -6159,7 +6159,8 @@ class WebGPUPass:
             return
         if any(mirrorprobe.is_probed(shape_reflector(shape)) for shape, _path in mirrors):
             self._probes_noted = True
-            log.warning('a mirror names a probe of its surroundings, which a WebGPU frame does not read; the mirror is drawn a view of the scene')
+            log.warning('a mirror names a probe of its surroundings, which a %s frame does not read; the mirror is drawn a view of the scene',
+                        self.context.windowsystem.device.api)
 
     def plan_mirrors(self, context: Any, scene: Any, walked: Any, parts: Optional[list[webgpuparts.Part]],
                      window: tuple[int, int]) -> list['_Planned']:
@@ -8860,7 +8861,7 @@ class WebGPUPass:
         try:
             overlay(self)
         except Exception:  # noqa: BLE001 the overlay failing must not take the frame with it
-            log.exception('the overlay could not be drawn on WebGPU')
+            log.exception('the overlay could not be drawn on %s', self.context.windowsystem.device.api)
         finally:
             self.overlay_frame = self.overlay_target = None
 

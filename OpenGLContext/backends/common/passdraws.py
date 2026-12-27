@@ -24,7 +24,7 @@ _UNAVAILABLE = (PrimitiveTopology.LINE_LOOP, PrimitiveTopology.TRIANGLE_FAN, Pri
 
 def _check(topology: PrimitiveTopology) -> None:
     if topology in _UNAVAILABLE:
-        raise DeviceUnavailable('WebGPU has no %s topology' % (topology.value,))
+        raise DeviceUnavailable('a device render pass draws no %s topology' % (topology.value,))
 
 
 class PassDraws:
@@ -66,7 +66,7 @@ class PassDraws:
         """Draw with the arguments in ``buffer`` (a buffer made with the ``INDIRECT`` usage) at byte ``offset``"""
         _check(topology)
         if buffer is None:
-            raise ValueError('a WebGPU indirect draw names its buffer')
+            raise ValueError('an indirect draw of a device render pass names its buffer')
         self.encoder.draw_indirect(buffer, offset, indexed is not None)
 
     def multi_draw_indirect(self, topology: PrimitiveTopology, count: int, offset: int = 0,

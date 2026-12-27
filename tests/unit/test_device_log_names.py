@@ -1,0 +1,74 @@
+"""The device pass's messages name the API of the device that is drawing, ``webgpu`` or ``vulkan``."""
+import logging
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from OpenGLContext.backends.common.passdraws import PassDraws
+from OpenGLContext.character.webgpuskeleton import WebGPUSkeleton
+from OpenGLContext.passes.webgpuoverlay import WebGPUOverlayRenderer
+from OpenGLContext.passes.webgpupass import WebGPUPass
+from OpenGLContext.render.device import DeviceUnavailable, PrimitiveTopology
+
+APIS = ('vulkan', 'webgpu')
+
+
+def refuse(*args, **kwargs):
+    raise RuntimeError('refused')
+
+
+def device_of(api):
+    """A device of ``api`` that refuses to make anything."""
+    return SimpleNamespace(api=api, create_sampler=refuse, create_compute_pipeline=refuse,
+                           storage_stage_limit=0)
+
+
+def pass_on(api):
+    """What the pass's methods under test read of it, with a device of ``api``."""
+    device = device_of(api)
+    return SimpleNamespace(context=SimpleNamespace(windowsystem=SimpleNamespace(device=device))), device
+
+
+@pytest.mark.parametrize('api', APIS)
+def test_a_shape_that_cannot_be_prepared(api, caplog):
+    pass_, device = pass_on(api)
+    pass_._proxy_shapes = SimpleNamespace(of=lambda proxies: [('a shape', None)])
+    pass_.static_for = refuse
+    with caplog.at_level(logging.ERROR, logger='OpenGLContext'):
+        assert WebGPUPass.ray_proxy_statics(pass_, device, SimpleNamespace(ray_proxies=[])) == []
+    assert caplog.messages == ["the shape 'a shape' could not be prepared for %s" % api]
+
+
+@pytest.mark.parametrize('api', APIS)
+def test_an_overlay_that_cannot_be_drawn(api, caplog):
+    pass_, _device = pass_on(api)
+    context = SimpleNamespace(renderShaderOverlay=refuse)
+    with caplog.at_level(logging.ERROR, logger='OpenGLContext'):
+        WebGPUPass.encode_overlay(pass_, context, None, None)
+    assert caplog.messages == ['the overlay could not be drawn on %s' % api]
+
+
+@pytest.mark.parametrize('api', APIS)
+def test_an_overlay_renderer_that_cannot_be_made(api, caplog):
+    renderer = WebGPUOverlayRenderer(16, device_of(api))
+    with caplog.at_level(logging.WARNING, logger='OpenGLContext'):
+        assert renderer._buildProgram() is False
+    assert caplog.messages == ['the overlay renderer is unavailable on %s' % api]
+
+
+@pytest.mark.parametrize('api', APIS)
+def test_a_skeleton_that_cannot_be_built(api, caplog):
+    skeleton = WebGPUSkeleton.__new__(WebGPUSkeleton)
+    skeleton.device = device_of(api)
+    skeleton._pipelines, skeleton._tables, skeleton._records = {}, {}, None
+    skeleton.release = lambda: None
+    with caplog.at_level(logging.WARNING, logger='OpenGLContext'):
+        assert skeleton._build(np.zeros(1, np.int32)) is False
+    assert caplog.messages[0].startswith('%s skeleton unavailable' % api)
+
+
+def test_a_topology_a_render_pass_does_not_draw_is_refused_by_no_apis_name():
+    with pytest.raises(DeviceUnavailable) as caught:
+        PassDraws(None).draw_arrays(PrimitiveTopology.LINE_LOOP, 0, 3)
+    assert 'WebGPU' not in str(caught.value)

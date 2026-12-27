@@ -2025,7 +2025,7 @@ _Kept = TypeVar('_Kept')
 class Device(abc.ABC):
     """A graphics device: makes resources, records frames, submits them."""
 
-    #: The API this device is: ``'webgpu'``.
+    #: The API this device is: ``'webgpu'`` or ``'vulkan'``.
     api: str
     #: A line naming the adapter, for a log.
     description: str
