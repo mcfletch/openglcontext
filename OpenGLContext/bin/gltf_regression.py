@@ -350,6 +350,8 @@ def render_view(spec: gltf_demos.SceneSpec, camera: int | None, model: str, out:
     env = renderregression.capture_environment(
         backend, OPENGLCONTEXT_BLOOM='1' if getattr(spec, 'bloom', False) else '0',
         **(RAY_OPTIONS if rays else {}))
+    if rays and spec.rays_averaged:
+        env['OPENGLCONTEXT_TAA'] = 'taa'
     # A scene compared with a picture drawn with a known tone curve names it.
     if spec.tone_mapping:
         env['OPENGLCONTEXT_TONE_MAPPING'] = spec.tone_mapping

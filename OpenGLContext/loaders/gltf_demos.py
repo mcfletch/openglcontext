@@ -77,6 +77,8 @@ class SceneSpec:
                                        # deterministic capture; None => bind pose
     rays: bool = False              # also drawn in the ray-traced view
                                     # (oglc-gltf-regression --rays)
+    rays_averaged: bool = False     # that view averages its frames (quality.temporalAA):
+                                    # the sampled shadows of many lamps are grain without it
     probe_grid: bool = False        # on desktop GL, lit by a light-probe grid over the
                                     # scene (sceneProbeGrid): the bounce light of GL
     description: str = ''
@@ -501,7 +503,7 @@ DEMO_SCENES: tuple[SceneSpec, ...] = (
               description='A second classroom in low sun, published as one document.'),
     _research('coffee-maker', description='A coffee maker: orange plastic, metal and a glass jug.'),
     _research('cornell-box', description='The Cornell box, lit from its ceiling.'),
-    _research('crown', description='A jewelled crown: gold and gemstones.'),
+    _research('crown', rays_averaged=True, description='A jewelled crown: gold and gemstones.'),
     _research('dragon', description='The Stanford dragon as a white statue on a plinth.'),
     _research('house',
               description='A house under a clear sky, from outside.'),

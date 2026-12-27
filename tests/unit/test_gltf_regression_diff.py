@@ -280,6 +280,13 @@ class TestRenderView:
         R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, api=api, rays=rays)
         assert 'OPENGLCONTEXT_SCENE_PROBE_GRID' not in rec['env']
 
+    @pytest.mark.parametrize('rays, averaged, mode', [(True, True, 'taa'), (True, False, None), (False, True, None)])
+    def test_only_the_traced_view_of_a_scene_that_asks_for_it_is_averaged_over_its_frames(self, monkeypatch, rays, averaged, mode):
+        rec = {}
+        self._patch(monkeypatch, rec)
+        R.render_view(self._spec(rays_averaged=averaged), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, api='vulkan', rays=rays)
+        assert rec['env'].get('OPENGLCONTEXT_TAA') == mode
+
     @pytest.mark.parametrize('probe_grid, seconds', [(False, R.RENDER_TIMEOUT), (True, R.PROBE_GRID_TIMEOUT)])
     def test_a_view_settling_a_probe_grid_is_given_longer(self, monkeypatch, probe_grid, seconds):
         given = []
