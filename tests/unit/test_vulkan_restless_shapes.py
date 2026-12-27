@@ -92,7 +92,7 @@ class TestAShapeWhoseLookIsSetEveryFrame:
                         transform.matrix = moved
                     found.append(drawn_image(context).astype(int))
                 if held:
-                    assert len(webgpu_pass(context)._stored) == COUNT - 2, 'both are drawn by themselves'
+                    assert len(webgpu_pass(context).last_view.stored) == COUNT - 2, 'both are drawn by themselves'
             return found
         held, alone = pictures(True), pictures(False)
         for one, other in zip(held, alone, strict=True):
@@ -106,11 +106,11 @@ class TestAShapeWhoseLookIsSetEveryFrame:
         monkeypatch.setattr(StaticStore, 'find', lambda self, *given: asked.append(1) or real(self, *given))
         with scene(children) as context:
             settle(context)
-            assert len(webgpu_pass(context)._stored) == COUNT
+            assert len(webgpu_pass(context).last_view.stored) == COUNT
             for frame in range(12):
                 pulse(materials, frame)
                 drawn_image(context)
-            assert len(webgpu_pass(context)._stored) == COUNT - 2
+            assert len(webgpu_pass(context).last_view.stored) == COUNT - 2
             asked.clear()
             for frame in range(12, 24):
                 pulse(materials, frame)
@@ -125,9 +125,9 @@ class TestAShapeWhoseLookIsSetEveryFrame:
             for frame in range(12):
                 pulse(materials, frame)
                 drawn_image(context)
-            assert len(webgpu_pass(context)._stored) == COUNT - 2
+            assert len(webgpu_pass(context).last_view.stored) == COUNT - 2
             settle(context, 30)
-            assert len(webgpu_pass(context)._stored) == COUNT
+            assert len(webgpu_pass(context).last_view.stored) == COUNT
 
     def test_a_look_set_once_stays_in_the_store_and_is_drawn(self):
         children, materials = field()
@@ -136,7 +136,7 @@ class TestAShapeWhoseLookIsSetEveryFrame:
             before = drawn_image(context).astype(int)
             materials[0].baseColor = (0.0, 0.1, 0.9)
             after = drawn_image(context).astype(int)
-            assert len(webgpu_pass(context)._stored) == COUNT
+            assert len(webgpu_pass(context).last_view.stored) == COUNT
         assert np.abs(after - before).max() > 40
 
 
@@ -147,6 +147,6 @@ class TestTheFramesCounts:
         with scene(children) as context:
             settle(context)
             stats = webgpu_pass(context).stats
-            assert len(webgpu_pass(context)._stored) == COUNT
+            assert len(webgpu_pass(context).last_view.stored) == COUNT
             assert stats.shapes == stats.instances + stats.draws - stats.instanceGroups == COUNT
             assert stats.instanceGroups == (1 if not alpha else 2)

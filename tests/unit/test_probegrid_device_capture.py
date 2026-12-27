@@ -204,10 +204,10 @@ def test_a_face_of_a_capture_is_planned_with_the_shapes_in_its_view(api, monkeyp
     planned = []
     plain = WebGPUPass.prepare_part
 
-    def counting(self, context, scene, walked, *given, **named):
-        if self._capturing:
+    def counting(self, context, scene, walked, request):
+        if request.capturing:
             planned.append(len(walked.shapes))
-        return plain(self, context, scene, walked, *given, **named)
+        return plain(self, context, scene, walked, request)
 
     monkeypatch.setattr(WebGPUPass, 'prepare_part', counting)
     node = LightProbeGrid(center=(0.0, 2.0, 0.0), size=(1.0, 1.0, 1.0), resolution=(1, 1, 1), probesPerFrame=1)

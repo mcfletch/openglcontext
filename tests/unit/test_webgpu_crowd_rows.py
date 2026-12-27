@@ -341,7 +341,7 @@ class TestAPosedCrowd:
             with scene_context(roots, size=SIZE, api='webgpu', ibl='off') as context:
                 context.platform.setPosition((0, 2, 14))
                 if not columns:
-                    monkeypatch.setattr(WebGPUPass, 'crowds_allowed', lambda self: False)
+                    monkeypatch.setattr(WebGPUPass, 'crowds_allowed', lambda self, view: False)
                 self.frames(context, crowd, 2)
                 for _ in range(2):
                     crowd.update(1 / 60.0, mode=context)

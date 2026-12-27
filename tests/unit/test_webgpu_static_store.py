@@ -157,7 +157,7 @@ def textured(monkeypatch, table, **definition):
         picture = drawn(context)
         pool = webgpu_pass(context)
         held = None if pool._map_table is None else (pool._map_table.places_used, pool._map_table.rows_used)
-        return picture, len(pool._stored_runs), held
+        return picture, len(pool.last_view.stored_runs), held
 
 
 def test_textured_shapes_are_one_run_through_the_table_and_draw_alike(monkeypatch):
@@ -205,8 +205,8 @@ def test_a_run_with_maps_of_its_own_beside_tabled_runs_binds_its_own_groups(monk
         drawn(context)
         picture = drawn(context)
         pool = webgpu_pass(context)
-        assert len(pool._stored_runs) == 2
-        assert sorted(run.tabled for run in pool._stored_runs) == [False, True]
+        assert len(pool.last_view.stored_runs) == 2
+        assert sorted(run.tabled for run in pool.last_view.stored_runs) == [False, True]
     assert picture.max() > 60
 
 
@@ -217,11 +217,11 @@ def test_a_shape_outside_the_view_is_held_and_not_drawn():
     with scene_context([*children, far], size=SIZE, api='vulkan', software=True, ibl='off') as context:
         drawn(context)
         pool = webgpu_pass(context)
-        assert len(pool._stored) == 10
-        assert sum(len(run.parts) for run in pool._stored_runs) == 9
+        assert len(pool.last_view.stored) == 10
+        assert sum(len(run.parts) for run in pool.last_view.stored_runs) == 9
         far.translation = (1.0, 0.0, 0.0)
         drawn(context)
-        assert sum(len(run.parts) for run in pool._stored_runs) == 10
+        assert sum(len(run.parts) for run in pool.last_view.stored_runs) == 10
 
 
 def test_the_shapes_of_an_arriving_tile_are_made_over_the_frames_that_follow(monkeypatch):
@@ -238,7 +238,7 @@ def test_the_shapes_of_an_arriving_tile_are_made_over_the_frames_that_follow(mon
         counts = []
         for _ in range(5):
             drawn(context, 1)
-            counts.append(len(webgpu_pass(context)._stored))
+            counts.append(len(webgpu_pass(context).last_view.stored))
         assert counts == [10, 20, 30, 40, 40]
 
 
@@ -266,7 +266,7 @@ def test_a_traced_frame_gathers_the_rays_of_the_shapes_that_arrived_and_no_other
         for _ in range(5):
             gathered.append(0)
             drawn(context, 1)
-        assert len(webgpu_pass(context)._stored) == 40
+        assert len(webgpu_pass(context).last_view.stored) == 40
     assert gathered[1:] == [10, 10, 10, 10, 0]
 
 
@@ -289,7 +289,7 @@ def test_a_frame_in_which_nothing_changed_asks_the_store_nothing():
         drawn(context, 3)
         store = webgpu_pass(context)._store
         assert asks(context, store, 5) == 0
-        assert len(webgpu_pass(context)._stored) == 9
+        assert len(webgpu_pass(context).last_view.stored) == 9
 
 
 def test_a_shape_moved_is_placed_from_its_transform_and_one_changed_is_asked_for_again(built_at_once):
@@ -332,11 +332,11 @@ def test_a_tabled_shape_drawn_one_at_a_time_has_no_row_in_its_state_slot(monkeyp
     renderoptions.reset_env_cache()
     with scene_context(textured_field(), size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
         held = drawn(context)
-        assert len(webgpu_pass(context)._stored_runs) == 1
+        assert len(webgpu_pass(context).last_view.stored_runs) == 1
         monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
         context.getSceneGraph().children = context.getSceneGraph().children[:]
         single = drawn(context, 3)
-        assert len(webgpu_pass(context)._stored_runs) == 0
+        assert len(webgpu_pass(context).last_view.stored_runs) == 0
     assert np.abs(held - single).max() <= 1
 
 
@@ -360,17 +360,17 @@ def test_the_frames_that_follow_an_arrival_ask_the_store_only_for_the_shapes_sti
         context.getSceneGraph().children.extend(more)
         drawn(context, 1)
         for _ in range(60):
-            waiting = 80 - len(pool._stored)
+            waiting = 80 - len(pool.last_view.stored)
             assert asks(context, store) <= waiting
             if not waiting:
                 break
-        assert len(pool._stored) == 80
+        assert len(pool.last_view.stored) == 80
         assert asks(context, store, 3) == 0
         after = drawn(context)
         # a walk made from nothing finds what the kept one holds
         pool._settled = []
         assert np.array_equal(drawn(context), after)
-        assert len(pool._stored) == 80
+        assert len(pool.last_view.stored) == 80
 
 
 def test_the_shapes_a_scene_starts_with_are_made_in_long_slices_and_those_that_arrive_later_in_short_ones(monkeypatch):
@@ -388,12 +388,12 @@ def test_the_shapes_a_scene_starts_with_are_made_in_long_slices_and_those_that_a
     with scene_context([sun, *shapes], size=SIZE, api='vulkan', software=True, ibl='off') as context:
         drawn(context, 1)
         pool = webgpu_pass(context)
-        assert len(pool._stored) == 40 and not pool._loading
+        assert len(pool.last_view.stored) == 40 and not pool._loading
         context.getSceneGraph().children.extend(more)
         counts = []
         for _ in range(40):
             drawn(context, 1)
-            counts.append(len(pool._stored))
+            counts.append(len(pool.last_view.stored))
         assert counts[0] < 60 and counts[-1] == 80, counts
 
 

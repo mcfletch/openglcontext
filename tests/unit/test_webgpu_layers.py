@@ -230,7 +230,7 @@ class TestInAFrame:
         from OpenGLContext.passes import projectorpass
 
         with prepared(scenes.a_projector_in_a_group()) as (_context, pass_, _planned):
-            scopes = pass_._scopes.scoped
+            scopes = pass_.last_view.view.scopes.scoped
             assert scopes and all(slot >= projectorpass.PROJECTOR_SCOPE_BIT for slot, _ancestors in scopes)
 
     def test_a_layered_draw_has_its_layers_in_its_mapping_block(self):

@@ -52,8 +52,8 @@ def test_the_walk_of_a_view_that_draws_a_crowd_from_columns_is_the_one_a_frame_b
         drawn_image(context)
         pool = webgpu_pass(context)
         assert pool._crowd_rows.groups, 'the spheres are drawn from columns'
-        assert len(pool._stored) == 16
-        assert pool._stored_snapshot is not None
+        assert len(pool.last_view.stored) == 16
+        assert pool.last_view.stored_snapshot is not None
 
 
 def test_a_figure_that_leaves_the_crowd_is_drawn_by_the_frame_after_it_goes():
@@ -64,12 +64,12 @@ def test_a_figure_that_leaves_the_crowd_is_drawn_by_the_frame_after_it_goes():
         assert len(pool._crowd_rows.members) == 12
         places[3].children[0].appearance.material.diffuseColor = (0.1, 0.9, 0.3)
         settle(context)
-        assert pool._stored_snapshot is not None
+        assert pool.last_view.stored_snapshot is not None
         assert len(pool._crowd_rows.members) == 12
         places[5].children = []
         settle(context)
         assert len(pool._crowd_rows.members) == 11
-        assert len(pool._stored) == 16
+        assert len(pool.last_view.stored) == 16
 
 
 def test_the_work_of_a_still_frame_does_not_grow_with_the_shapes_that_stand_still_beside_a_crowd(monkeypatch):
@@ -83,7 +83,7 @@ def test_the_work_of_a_still_frame_does_not_grow_with_the_shapes_that_stand_stil
             context = stack.enter_context(scene_context([scenes.sun(), *statics(n), *crowd()], size=SIZE, api='vulkan', software=True, ibl='off'))
             settle(context)
             pool = webgpu_pass(context)
-            assert len(pool._stored) == n and pool._crowd_rows.groups
+            assert len(pool.last_view.stored) == n and pool._crowd_rows.groups
 
             def run():
                 calls.clear()

@@ -141,8 +141,8 @@ def test_a_held_set_that_left_the_scene_does_not_end_the_kept_walk(available):
         frames(context, 4)
         in_place(held, None)
         frames(context, 2)
-        assert webgpu_pass(context)._stored_snapshot is not None
-        assert webgpu_pass(context)._stored_snapshot.age >= 4
+        assert webgpu_pass(context).last_view.stored_snapshot is not None
+        assert webgpu_pass(context).last_view.stored_snapshot.age >= 4
 
 
 def test_the_columns_of_a_set_let_go_are_used_again(available):
