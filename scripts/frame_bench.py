@@ -89,6 +89,9 @@ from typing import Any, Optional
 
 from OpenGLContext import atomicfiles
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from benchlib import percentile  # noqa: E402 found beside this script
+
 #: The marker the worker's report line starts with.
 REPORT = 'FRAMEBENCH '
 CAMERAS = ('lane', 'ring', 'fields', 'wood', 'hearth')
@@ -347,16 +350,6 @@ def summarise(*, frames: Sequence[float], draws: Sequence[float], cpu_seconds: f
         summary['gpu_readings'] = len(gpu)
         summary['bound_ms'] = round(max(cpu, summary['gpu_ms']), 2)
     return summary
-
-
-def percentile(ordered: Sequence[float], share: float) -> float:
-    """The value ``share`` per cent of the way through ``ordered``, by linear interpolation."""
-    if not ordered:
-        raise ValueError('no values')
-    position = (len(ordered) - 1) * share / 100.0
-    low = int(position)
-    high = min(low + 1, len(ordered) - 1)
-    return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
 
 
 def stage_medians(rows: Sequence[Mapping[str, tuple[float, int]]]) -> dict[str, tuple[float, float]]:
