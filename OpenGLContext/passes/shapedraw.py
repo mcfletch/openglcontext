@@ -67,7 +67,7 @@ _REPLAY = object()
 
 def records_enabled(source: Any) -> bool:
     """Whether shapes are drawn from their records: the definition's ``shapeRecords``, else ``OPENGLCONTEXT_SHAPE_RECORDS``"""
-    return renderoptions.flag(source, 'shapeRecords', renderoptions.env_flag_once('OPENGLCONTEXT_SHAPE_RECORDS', True))
+    return renderoptions.option_flag(source, 'shapeRecords')
 
 
 class Look(NamedTuple):

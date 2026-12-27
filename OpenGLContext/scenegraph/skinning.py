@@ -68,10 +68,7 @@ def gpu_skinning_is_enabled(source: Any = None) -> bool:
     from either can pin it.
     """
     from OpenGLContext import renderoptions
-    default = renderoptions.env_flag('OPENGLCONTEXT_GPU_SKINNING', True)
-    if source is None:
-        return default
-    return renderoptions.flag(source, 'gpuSkinning', default)
+    return renderoptions.option_flag(source, 'gpuSkinning')
 
 
 def palette_supported() -> bool:

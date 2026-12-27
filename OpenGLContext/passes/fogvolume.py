@@ -94,10 +94,10 @@ class FogGrid:
 
 def grid_of(source: Any) -> FogGrid:
     """The grid ``source``'s definition asks for: ``volumetricFogGrid`` (columns, rows, slices, each held to :data:`MOST_CELLS`) and ``volumetricFogRange``."""
-    sizes = renderoptions.sequence(source, 'volumetricFogGrid', (DEFAULT_COLUMNS, DEFAULT_ROWS, DEFAULT_SLICES))
+    sizes = renderoptions.option_sequence(source, 'volumetricFogGrid')
     given = (tuple(sizes) + (DEFAULT_COLUMNS, DEFAULT_ROWS, DEFAULT_SLICES)[len(sizes):])[:3]
     columns, rows, slices = (min(max(1, int(each)), most) for each, most in zip(given, MOST_CELLS))
-    return FogGrid(columns, rows, slices, max(NEAR * 2.0, renderoptions.number(source, 'volumetricFogRange', DEFAULT_RANGE)))
+    return FogGrid(columns, rows, slices, max(NEAR * 2.0, renderoptions.option_number(source, 'volumetricFogRange')))
 
 
 class FogLights(NamedTuple):

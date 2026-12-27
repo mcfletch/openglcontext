@@ -80,8 +80,7 @@ class TemporalVisibilityMixin(PassResources):
         ``ContextDefinition.temporalVisibility`` (``OPENGLCONTEXT_TEMPORAL_VISIBILITY``). The option is off where the
         graphics API has no occlusion queries.
         """
-        return (not self._tv_unavailable and not self._tvGuard().failed and renderoptions.flag(
-            self, 'temporalVisibility', renderoptions.env_flag('OPENGLCONTEXT_TEMPORAL_VISIBILITY', False)))
+        return (not self._tv_unavailable and not self._tvGuard().failed and renderoptions.option_flag(self, 'temporalVisibility'))
 
     def _tvGuard(self) -> LayerGuard:
         """The guard that switches the option off at its first failure, and deletes the queries"""
@@ -91,9 +90,7 @@ class TemporalVisibilityMixin(PassResources):
 
     def visibilityPolicy(self) -> VisibilityPolicy:
         """The rule, with the period ``ContextDefinition.temporalVisibilityFrames`` gives"""
-        period = int(renderoptions.number(
-            self, 'temporalVisibilityFrames',
-            renderoptions.env_number('OPENGLCONTEXT_TEMPORAL_FRAMES', 6, integer=True)))
+        period = renderoptions.option_integer(self, 'temporalVisibilityFrames')
         return VisibilityPolicy(period=max(2, period), retest=max(2, period))
 
     def _leaveOut(self, plan: TemporalPlan, singles: list) -> list:
@@ -107,8 +104,7 @@ class TemporalVisibilityMixin(PassResources):
                 and getattr(toRender, 'rows', None) is not None
                 and len(self.viewFrames) == 1
                 and not getattr(getattr(frame.view, 'style', None), 'grid', False)
-                and not renderoptions.flag(
-                    self, 'meshPool', renderoptions.env_flag('OPENGLCONTEXT_MESH_POOL', False)))
+                and not renderoptions.option_flag(self, 'meshPool'))
 
     @staticmethod
     def _tvMayBeSkipped(node: Any) -> bool:

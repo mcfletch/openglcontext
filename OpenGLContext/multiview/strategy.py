@@ -106,9 +106,7 @@ def requested_strategy(source: Any) -> str:
     Where nothing set the field, ``OPENGLCONTEXT_MULTIVIEW`` does, read once
     per session, and ``'auto'`` where neither says.
     """
-    return renderoptions.choice(source, 'multiview', renderoptions.env_choice_once(
-        'OPENGLCONTEXT_MULTIVIEW', renderoptions.CHOICES['multiview'],
-        renderoptions.SYNONYMS['multiview']))
+    return renderoptions.option_choice(source, 'multiview')
 
 
 class MultiviewCapabilities:

@@ -207,8 +207,7 @@ class DepthPrepassMixin:
 
     def depthPrepassAutoEnabled(self) -> bool:
         """Whether the form of the pre-pass is chosen by timing: ``depthPrepassAuto`` (env: ``OPENGLCONTEXT_DEPTH_PREPASS_AUTO``)"""
-        return renderoptions.flag(
-            self, 'depthPrepassAuto', renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS_AUTO', False))
+        return renderoptions.option_flag(self, 'depthPrepassAuto')
 
     def beginPrepassTrial(self) -> Optional[tuple[Draw, float, bool]]:
         """Give the opaque draws of a frame the form of the pre-pass to be timed with, and start timing them
@@ -251,8 +250,7 @@ class DepthPrepassMixin:
         """Whether the definition (or ``OPENGLCONTEXT_DEPTH_PREPASS``) allows a pre-pass"""
         if self._prepass_arm is not None:
             return self._prepass_arm != 'off'
-        return renderoptions.flag(
-            self, 'depthPrepass', renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS', False))
+        return renderoptions.option_flag(self, 'depthPrepass')
 
     def depthPrepassPossible(self) -> bool:
         """Whether the draw state this frame leaves the depth program able to stand in for the lit one
@@ -272,8 +270,7 @@ class DepthPrepassMixin:
         """Whether the pre-pass draws the alpha-masked surfaces too"""
         if self._prepass_arm is not None:
             return self._prepass_arm == 'cutouts'
-        return renderoptions.flag(
-            self, 'depthPrepassCutouts', renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS', True))
+        return renderoptions.option_flag(self, 'depthPrepassCutouts')
 
     def renderDepthPrepass(self, records: Sequence[Any]) -> int:
         """Write the depth of every opaque record the pre-pass can draw; the count drawn

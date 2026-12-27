@@ -2294,10 +2294,7 @@ def instancing_is_enabled(source: Any = None) -> bool:
     the per-shape path, which is how the performance win is A/B'd. The field
     is read per call, so a settings screen can toggle it between frames.
     """
-    default = renderoptions.env_flag_once('OPENGLCONTEXT_INSTANCING', True)
-    if source is None:
-        return default
-    return renderoptions.flag(source, 'instancing', default)
+    return renderoptions.option_flag(source, 'instancing')
 
 
 
@@ -2354,9 +2351,9 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
 
     def drawRunsOn(self, shader: Any, id_map: Optional[dict]) -> bool:
         """Whether the opaque loop draws neighbouring meshes of a pool with one call each: ``drawRuns`` and ``meshPool``, a driver that can, and a lit program that has the records' part"""
-        if id_map is not None or not renderoptions.flag(self, 'drawRuns', renderoptions.env_flag_once('OPENGLCONTEXT_DRAW_RUNS', True)):
+        if id_map is not None or not renderoptions.option_flag(self, 'drawRuns'):
             return False
-        if not renderoptions.flag(self, 'meshPool', renderoptions.env_flag('OPENGLCONTEXT_MESH_POOL', False)):
+        if not renderoptions.option_flag(self, 'meshPool'):
             return False
         return bool(drawruns.draw_runs_supported() and shader.program and shader._get_location('drawRecords', shader.program) != -1)
 
@@ -2396,7 +2393,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
 
     def depthRunsOn(self, shader: Any, depth_program: Optional[int]) -> bool:
         """Whether a shadow depth pass draws the casters in a pool with one call each: ``drawRuns``, a driver that can, a depth program that has the records' part, and nothing that is told of each caster"""
-        if (not depth_program or not renderoptions.flag(self, 'drawRuns', renderoptions.env_flag_once('OPENGLCONTEXT_DRAW_RUNS', True))
+        if (not depth_program or not renderoptions.option_flag(self, 'drawRuns')
                 or self.clipPlanes or self.viewCopies or self.viewerEyes is not None):
             return False
         return bool(drawruns.draw_runs_supported() and shader._get_location('drawRecords', depth_program) != -1)
@@ -2423,9 +2420,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
     def getShaderProgram(self) -> SceneShaderProgram:
         if self._shader_program_instance is None:
             program = PBRShaderProgram()
-            text = renderoptions.choice(
-                self, 'shaderFeatures',
-                renderoptions.env_text_once('OPENGLCONTEXT_SHADER_FEATURES', 'auto'))
+            text = renderoptions.option_choice(self, 'shaderFeatures')
             program.features = shader_features(text)
             program.automatic = is_automatic(text)
             program.compile_thread = self._compile_thread

@@ -62,10 +62,7 @@ class _CascadeControllerMixin:
     def _cascadeCeiling(self) -> int:
         """The most cascades :meth:`_effectiveCascades` can answer: the pinned count, else what the VRAM budget allows"""
         from OpenGLContext import renderoptions
-        forced = int(renderoptions.number(
-            self, 'shadowCascades',
-            renderoptions.env_number('OPENGLCONTEXT_SHADOW_CASCADES', 0,
-                                     integer=True)))
+        forced = renderoptions.option_integer(self, 'shadowCascades')
         most = self.shader_program.MAX_CASCADES
         return int(max(1, min(forced or self._vramCascadeCap(), most)))
 
@@ -85,10 +82,7 @@ class _CascadeControllerMixin:
         deterministic for reference-image regression and CI.
         """
         from OpenGLContext import renderoptions
-        forced = int(renderoptions.number(
-            self, 'shadowCascades',
-            renderoptions.env_number('OPENGLCONTEXT_SHADOW_CASCADES', 0,
-                                     integer=True)))
+        forced = renderoptions.option_integer(self, 'shadowCascades')
         if forced:
             return int(max(1, min(forced, self.shader_program.MAX_CASCADES)))
         cap = self._vramCascadeCap()

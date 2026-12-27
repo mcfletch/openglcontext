@@ -47,8 +47,7 @@ class FlatPass(ShadowMapMixin, _flat.FlatPass):
         """Whether this pass renders shadow maps (ContextDefinition.shadows)."""
         if self._use_shadows is not None:
             return self._use_shadows
-        return bool(self.frameAnswer('shadows', lambda: renderoptions.flag(self, 'shadows', renderoptions.env_flag_once(
-            'OPENGLCONTEXT_SHADOWS', True))))
+        return bool(self.frameAnswer('shadows', lambda: renderoptions.option_flag(self, 'shadows')))
 
     @use_shadows.setter
     def use_shadows(self, value: bool) -> None:
@@ -59,9 +58,7 @@ class FlatPass(ShadowMapMixin, _flat.FlatPass):
         """PCSS contact-hardening shadows (ContextDefinition.shadowsSoft)."""
         if self._shadow_soft is not None:
             return self._shadow_soft
-        return renderoptions.flag(
-            self, 'shadowsSoft',
-            renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS_SOFT', False))
+        return renderoptions.option_flag(self, 'shadowsSoft')
 
     @shadow_soft.setter
     def shadow_soft(self, value: bool) -> None:
@@ -75,8 +72,7 @@ class FlatPass(ShadowMapMixin, _flat.FlatPass):
         should shade, and lighting with fewer of them buys back the frame.
         """
         def asked() -> int:
-            default = renderoptions.env_number_once('OPENGLCONTEXT_MAXIMUM_LIGHTS', MAX_SHADED_LIGHTS, integer=True)
-            return int(renderoptions.number(self, 'maximumLights', default))
+            return renderoptions.option_integer(self, 'maximumLights')
         return max(0, min(int(ceiling), int(self.frameAnswer('maximumLights', asked))))
 
     def instanceMinimum(self) -> int:

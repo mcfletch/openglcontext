@@ -2214,32 +2214,29 @@ class WebGPUPass:
     def traced_shadows(context: Any, device: Device) -> bool:
         """Whether the frames of ``context`` on ``device`` trace their shadows."""
         return (device.ray_queries
-                and renderoptions.flag(context, 'rayTracedShadows', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_SHADOWS', False))
-                and renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)))
+                and renderoptions.option_flag(context, 'rayTracedShadows')
+                and renderoptions.option_flag(context, 'shadows'))
 
     def traced_figures(self, context: Any) -> bool:
         """Whether the traced shadows of ``context``'s frames have the static store's figures in the ray scene: none once posing them failed."""
-        return (renderoptions.flag(context, 'rayTracedFigures', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_FIGURES', True))
+        return (renderoptions.option_flag(context, 'rayTracedFigures')
                 and (self._figure_rays is None or not self._figure_rays.failed))
 
     @staticmethod
     def traced_reflections(context: Any, device: Device) -> bool:
         """Whether the frames of ``context`` on ``device`` trace their reflections."""
         return (webgpurayreflections.supported(device)
-                and renderoptions.flag(context, 'rayTracedReflections',
-                                       renderoptions.env_flag_once('OPENGLCONTEXT_RAY_REFLECTIONS', False)))
+                and renderoptions.option_flag(context, 'rayTracedReflections'))
 
     @staticmethod
     def traced_occlusion(context: Any, device: Device) -> bool:
         """Whether the frames of ``context`` on ``device`` trace their ambient occlusion."""
-        return device.ray_queries and renderoptions.flag(context, 'rayTracedOcclusion',
-                                                         renderoptions.env_flag_once('OPENGLCONTEXT_RAY_OCCLUSION', False))
+        return device.ray_queries and renderoptions.option_flag(context, 'rayTracedOcclusion')
 
     @staticmethod
     def traced_water(context: Any, device: Device) -> bool:
         """Whether the frames of ``context`` on ``device`` shade their water by ray query."""
-        return webgpuwater.supported(device) and renderoptions.flag(
-            context, 'rayTracedWater', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_WATER', False))
+        return webgpuwater.supported(device) and renderoptions.option_flag(context, 'rayTracedWater')
 
     @staticmethod
     def traced_gi(context: Any, device: Device) -> bool:
@@ -2299,11 +2296,10 @@ class WebGPUPass:
         if self._traced:
             if self._rays is None:
                 self._rays = webgpurayshadows.RayShadows(rays)
-            self._depth_lights = min(max(int(renderoptions.number(self.context, 'rayTracedMaskLights', renderoptions.env_number_once(
-                'OPENGLCONTEXT_RAY_MASK_LIGHTS', webgpurayshadows.MASK_LIGHTS))), 0), webgpurayshadows.MASKED_LIGHTS)
-            self._select_share = self._quality.number(self.context, 'sampleLightsShare', 1)
+            self._depth_lights = min(max(renderoptions.option_integer(self.context, 'rayTracedMaskLights'), 0), webgpurayshadows.MASKED_LIGHTS)
+            self._select_share = self._quality.number(self.context, 'sampleLightsShare')
             self._rays.update(self._ray_mask, self._frames - self._sample_origin, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse', self._depth_lights,
-                              shared=self._select_share > 1, nearest=self._quality.flag(self.context, 'sampleLightsNearest', False))
+                              shared=self._select_share > 1, nearest=self._quality.flag(self.context, 'sampleLightsNearest'))
 
     def posed_rays(self, device: Device, main: '_Planned', rays: webgpurays.FrameRays
                    ) -> tuple[list[webgpustore.Entry], Optional[webgpurayfigures.Posed]]:
@@ -2730,9 +2726,9 @@ class WebGPUPass:
             self._glass_reflections = webgpureflections.WebGPUReflections(device, self._frame_history)
         corrected, _specular = self._glass_reflections.apply(
             frame, target, depth, gbuffer, plan.clip_projection, plan.model_view,
-            float(renderoptions.option_number(context, 'ssrMaxRoughness')), number=self._screen_frames - 1,
+            renderoptions.option_number(context, 'ssrMaxRoughness'), number=self._screen_frames - 1,
             traced_frame=self.traced_frame(device, plan) if plan.traced_reflections else None,
-            share=self._quality.number(context, 'rayTracedReflectionShare', 1), unjittered=plan.projection)
+            share=self._quality.number(context, 'rayTracedReflectionShare'), unjittered=plan.projection)
         return corrected
 
     def unmade(self) -> int:
@@ -3126,8 +3122,7 @@ class WebGPUPass:
         self._water_traced = parts is None and self.traced_water(context, device)
         self._mirrors_traced = (parts is None and self.traced_reflections(context, device)
                                 and self._screen_space_reason is None and self._reflections_reason is None)
-        if not webgpuwater.supported(device) and renderoptions.flag(
-                context, 'rayTracedWater', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_WATER', False)):
+        if not webgpuwater.supported(device) and renderoptions.option_flag(context, 'rayTracedWater'):
             self.note('ray-water', 'rayTracedWater is off: %s traces no rays over a table of textures' % (device.description,))
         bound = None
         if parts is None:
@@ -3353,7 +3348,7 @@ class WebGPUPass:
                 self._level_stamp.watch_path(path)
         self._levels.warm = self._loading
         scale = 1.0 if self._temporal is None else float(self._temporal.driver.plan.effective_scale)
-        scale *= self._quality.measure(self.context, 'levelDetail', 1.0)
+        scale *= self._quality.measure(self.context, 'levelDetail')
         viewers = [lod.at_scale(viewer, scale) for viewer in viewers]
         if not self._levels.choose(walked.levelled, viewers, self._level_generation, ready=not self._unbuilt, motion=self._level_stamp.count):
             return walked
@@ -3479,7 +3474,7 @@ class WebGPUPass:
         # A glTF scene whose lights are in absolute units has a metered exposure, which the lit surfaces are scaled by; the sky
         # applies it itself (HDRBackground._effective_exposure).
         lit_exposure = shown.exposure * float(getattr(context, 'gltf_exposure', 1.0))
-        chosen = renderoptions.choice(context, 'lighting', renderoptions.default_lighting())
+        chosen = renderoptions.option_choice(context, 'lighting')
         lighting.use(chosen)
         x3d_lit = lighting.scene_x3d_lit(scene, chosen)
         shaded = shading.frame_shading(context, scene)
@@ -3488,9 +3483,9 @@ class WebGPUPass:
             self._wire = 'line'
         ambient = webgpuscene.scene_ambient(context, x3d_lit)
         lamps = [(node, path, None) for node, path in walked.lights]
-        headlight = webgpuscene.has_headlight(len(lamps), x3d_lit, navigation, renderoptions.choice(context, 'headlight', 'auto'))
+        headlight = webgpuscene.has_headlight(len(lamps), x3d_lit, navigation, renderoptions.option_choice(context, 'headlight'))
         lights, slots = self._lamp_table.rows(walked.lights, headlight, model_view)
-        shadowing = renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True))
+        shadowing = renderoptions.option_flag(context, 'shadows')
         facts = self.lamp_facts(lamps, slots)
         dedicated = facts.dedicated
         if self._traced:
@@ -3503,7 +3498,7 @@ class WebGPUPass:
         self.follow_background(walked, x3d_lit)
         sky = self.environment(context, shown.document, bool(lamps), model_view, walked)
         self._environment_scope = self.environment_scopes(walked)
-        glow = renderoptions.flag(context, 'bloom', renderoptions.env_flag_once('OPENGLCONTEXT_BLOOM', False))
+        glow = renderoptions.option_flag(context, 'bloom', renderoptions.Drawing(device=True))
         main, self._main_part = self._main_part, False
         fog = webgpuscene.fog_parameters(binding.current_path([p for _n, p in walked.fogs]))
         fill = None if part is None or not (part.layer is None or part.layer.bottom) else part.view.style.clear_colour()
@@ -3546,7 +3541,7 @@ class WebGPUPass:
         if emitted is not None:
             if lamp_maps:
                 emitted = emitted.brightest_first()
-            apart = self._quality.measure(context, 'emissiveMergeDistance', 0.0)
+            apart = self._quality.measure(context, 'emissiveMergeDistance')
             if apart > 0.0:
                 emitted = emitted.merged_beyond(np.linalg.inv(np.asarray(model_view, dtype=np.float64))[3, :3], apart)
         emitted_rows = None if emitted is None else emitted.rows(model_view, sampled=self._traced)
@@ -3554,7 +3549,7 @@ class WebGPUPass:
         if main and not self._capturing and webgpufog.supported(device):
             fogged = webgpufog.plan_for(context, device, walked, lights, headlight, self._ray_mask, lit_exposure, model_view, projection, clip_projection,
                                         more=emitted_rows, sky=webgpufog.sky_for(self._lit_by, walked), rays=self._traced,
-                                        halos=self._quality.number(context, 'volumetricFogHaloLights', fogvolume.HALO_LIGHTS))
+                                        halos=self._quality.number(context, 'volumetricFogHaloLights'))
         if fogged is not None:
             fog = webgpufog.NO_FOG
         shades_water = main and not self._capturing and self._water_traced and any(webgpuwater.eligible(each) for each in draws)
@@ -3576,8 +3571,7 @@ class WebGPUPass:
             environment_turn=self.environment_turn(walked), flipped=part is not None and part.clip == 'flipped')
         view_lights = webgpulights.view_lights(
             lights, frame_clip, webgpuscene.frame_area(frame_view, target_size),
-            more=emitted_rows, select_from=int(renderoptions.number(context, 'sampleLightsFrom', renderoptions.env_number_once(
-                'OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', webgpulights.SELECT_FROM))),
+            more=emitted_rows, select_from=renderoptions.option_integer(context, 'sampleLightsFrom'),
             on_device=webgpulightbin.supported(device))
         opaque: list[_Draw] = []
         glass: list[_Draw] = []
@@ -3812,13 +3806,11 @@ class WebGPUPass:
         for on, reason, (key, name) in zip(wanted, reasons, names):
             if on and reason is not None:
                 self.note(key, '%s is off: %s' % (name, reason))
-        if not webgpurayreflections.supported(device) and renderoptions.flag(
-                context, 'rayTracedReflections', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_REFLECTIONS', False)):
+        if not webgpurayreflections.supported(device) and renderoptions.option_flag(context, 'rayTracedReflections'):
             self.note('ray-reflections', 'rayTracedReflections is off: %s traces no rays over a table of textures' % (device.description,))
         if renderoptions.option_flag(context, 'rayTracedGI') and not webgpurayreflections.supported(device):
             self.note('ray-gi', 'rayTracedGI is off: %s traces no rays over a table of textures' % (device.description,))
-        if not device.ray_queries and renderoptions.flag(
-                context, 'rayTracedOcclusion', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_OCCLUSION', False)):
+        if not device.ray_queries and renderoptions.option_flag(context, 'rayTracedOcclusion'):
             self.note('ray-occlusion', 'rayTracedOcclusion is off: %s traces no rays' % (device.description,))
         occlusion, reflections, bounce = (on and reason is None for on, reason in zip(wanted, reasons))
         return occlusion, reflections, bounce
@@ -4137,7 +4129,7 @@ class WebGPUPass:
         and a frame whose lights, casters, camera and settings are those of the frame before fits and culls nothing.
         """
         memory = self._shadow_memory
-        if not renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)):
+        if not renderoptions.option_flag(context, 'shadows'):
             memory.unshadowed()
             return
         planned.lamps = lamps
@@ -4162,8 +4154,8 @@ class WebGPUPass:
             return
         resolution = facts.resolution
         cascades = self.shadow_cascades(context)
-        soft = renderoptions.flag(context, 'shadowsSoft', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS_SOFT', False))
-        distance = renderoptions.number(context, 'shadowDistance', 0.0)
+        soft = renderoptions.option_flag(context, 'shadowsSoft')
+        distance = renderoptions.option_number(context, 'shadowDistance')
         reads = self.source_reads(context)
         settings = (resolution, cascades, soft, distance, self.instancing_enabled(), self.instance_minimum(), reads)
         lit_by = self.shadow_lamps(lamps, model_view, projection, settings)
@@ -4330,7 +4322,7 @@ class WebGPUPass:
         planned.capture_maps = []
         facts = self._lamp_facts
         if (facts is None or not (facts.casting or planned.lamp_lights is not None)
-                or not renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True))
+                or not renderoptions.option_flag(context, 'shadows')
                 or not (planned.map_casters or planned.node_casters or planned.map_crowd_casters)):
             return
         for name, captures in (('zones', zones), ('probes', probes)):
@@ -4357,8 +4349,8 @@ class WebGPUPass:
             planned.lamps, (), np.identity(4), np.identity(4), arrays=made.arrays,
             needed=made.arrays[1] if policy.reach_only and made.arrays is not None else None, candidates=facts.casting_at,
             resolution=facts.resolution, cascades=self.shadow_cascades(context),
-            soft=renderoptions.flag(context, 'shadowsSoft', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS_SOFT', False)),
-            distance=renderoptions.number(context, 'shadowDistance', 0.0), around=(middle, float(np.linalg.norm(centres - middle, axis=1).max())))
+            soft=renderoptions.option_flag(context, 'shadowsSoft'),
+            distance=renderoptions.option_number(context, 'shadowDistance'), around=(middle, float(np.linalg.norm(centres - middle, axis=1).max())))
         lamps_lit = webgpushadow.lamp_shadows(planned.lamp_lights)
         if lamps_lit is not None and made.arrays is not None:
             plan.source_reads = self.source_reads(context)
@@ -4394,15 +4386,14 @@ class WebGPUPass:
     @staticmethod
     def source_reads(context: Any) -> int:
         """The reads of a lamp's map across its source (``shadowSourceReads``)."""
-        return int(renderoptions.number(context, 'shadowSourceReads',
-                                        renderoptions.env_number_once('OPENGLCONTEXT_SHADOW_SOURCE_READS', 32, integer=True)))
+        return renderoptions.option_integer(context, 'shadowSourceReads')
 
     def shadow_cascades(self, context: Any) -> int:
         """The cascades of a directional light this frame: the definition's ``shadowCascades`` where it names a count, else the frame rate's (:class:`~OpenGLContext.passes.shadowcascades.CascadeCount`).
 
         The frame rate may add a second cascade; the GL pass adds a third and a fourth where the device says it has the memory, which a WebGPU device does not say.
         """
-        pinned = int(renderoptions.number(context, 'shadowCascades', renderoptions.env_number_once('OPENGLCONTEXT_SHADOW_CASCADES', 0, integer=True)))
+        pinned = renderoptions.option_integer(context, 'shadowCascades', renderoptions.Drawing(device=True))
         if pinned:
             return max(1, min(pinned, webgpushadow.MAX_CASCADES))
         counter = getattr(context, 'frameCounter', None)
@@ -4707,7 +4698,7 @@ class WebGPUPass:
 
         device = self._device
         assert device is not None
-        requested = renderoptions.choice(context, 'ibl', 'auto')
+        requested = renderoptions.option_choice(context, 'ibl')
         renderer = device.description + (' software' if device.software else '')
         base = ibl.resolve_ibl_mode(renderer, requested=requested, probe=lambda: True)
         base = self.adapted_mode(context, requested, base)
@@ -4719,10 +4710,8 @@ class WebGPUPass:
             if probe is None:
                 mode = ibl.scene_mode('analytic', None, document)
         self._lit_by = probe
-        intensity = float(renderoptions.number(
-            context, 'iblIntensity', renderoptions.env_number('OPENGLCONTEXT_IBL_INTENSITY', 1.0)))
-        studio = float(renderoptions.number(
-            context, 'iblStudioFill', renderoptions.env_number('OPENGLCONTEXT_IBL_STUDIO_FILL', ibl.STUDIO_FILL)))
+        intensity = renderoptions.option_number(context, 'iblIntensity')
+        studio = renderoptions.option_number(context, 'iblStudioFill')
         return ((ibl.MODE_CODE[mode], intensity, ibl.fill_scale(mode, probe, scene_lit, studio),
                  0.0 if probe is None else probe.max_lod),
                 webgpuscene.inverse_of(camera))
@@ -5983,7 +5972,7 @@ class WebGPUPass:
         """Whether mirrors and water reflect the scene this frame: the definition's ``planarReflections``, until a drawing of them fails."""
         if self._mirror_guard is not None and self._mirror_guard.failed:
             return False
-        return renderoptions.flag(self.context, 'planarReflections', renderoptions.env_flag_once('OPENGLCONTEXT_PLANAR_REFLECTIONS', True))
+        return renderoptions.option_flag(self.context, 'planarReflections')
 
     def scene_mirrors(self, walked: Any) -> list[tuple[Any, Any]]:
         """``(shape, path)`` of each shape of the frame that is a mirror, kept while the scene's shapes and what determines which are mirrors stay as they were."""
@@ -6103,7 +6092,7 @@ class WebGPUPass:
         drawn; the planner is told each reading once, with the time scale its frame was planned at.  A device with no timestamp queries measures
         nothing and the scale stays at 1.
         """
-        target = float(renderoptions.number(self.context, 'reflectionMilliseconds', renderoptions.env_number_once('OPENGLCONTEXT_REFLECTION_MS', 0.0)))
+        target = renderoptions.option_number(self.context, 'reflectionMilliseconds')
         device = self._device
         if target <= 0.0 or device is None:
             self.stats.mirrorMilliseconds = None
@@ -6123,7 +6112,7 @@ class WebGPUPass:
         """The size a frame of a window ``window`` pixels is drawn at: ``renderScale`` of it where ``temporalAA`` upscales."""
         if renderoptions.option_choice(self.context, 'temporalAA') != 'taau':
             return window
-        scale = (float(renderoptions.option_number(self.context, 'renderScale')) if self._temporal is None
+        scale = (renderoptions.option_number(self.context, 'renderScale') if self._temporal is None
                  else self._temporal.driver.plan.effective_scale)
         return temporalaa.scaled_size(window, min(1.0, max(temporalaa.MIN_SCALE, scale)))
 
@@ -6132,15 +6121,12 @@ class WebGPUPass:
         from OpenGLContext.passes.reflectionatlas import FILL, atlas_size  # noqa: PLC0415 the GL pass's module
         from OpenGLContext.passes.reflectiontiles import Budget, default_views  # noqa: PLC0415 kept with its use
 
-        views = int(renderoptions.number(self.context, 'reflectionViews', renderoptions.env_number_once(
-            'OPENGLCONTEXT_REFLECTION_VIEWS', 0, integer=True)))
+        views = renderoptions.option_integer(self.context, 'reflectionViews')
         # A frame that traces draws each mirror view with rays per fragment, which costs by the pixel: a quarter of the frame's, unless set.
-        share = max(0.05, float(renderoptions.number(self.context, 'reflectionAtlas', renderoptions.env_number_once(
-            'OPENGLCONTEXT_REFLECTION_ATLAS', 0.25 if self._traced else 0.5))))
+        share = max(0.05, renderoptions.option_number(self.context, 'reflectionAtlas', renderoptions.Drawing(device=True, traced=self._traced)))
         drawn = self.rendered_size(window)
         width, height = atlas_size(int(drawn[0]), int(drawn[1]), share)
-        separate = int(renderoptions.number(self.context, 'reflectionSeparateViews', renderoptions.env_number_once(
-            'OPENGLCONTEXT_REFLECTION_SEPARATE_VIEWS', 4, integer=True)))
+        separate = renderoptions.option_integer(self.context, 'reflectionSeparateViews')
         return (width, height), Budget(views=views if views > 0 else default_views(None, bool(getattr(self.context, 'renderingForCapture', False))), separate_views=separate, texels=int(width * height * FILL))
 
     def note_mirror_probes(self, mirrors: list[Any]) -> None:
@@ -6196,8 +6182,7 @@ class WebGPUPass:
                                world, bounds, path, shape) for sort, _mv, world, bounds, path, shape in records]
             frames.append(frame)
         planner.allowed = self._zones.mirror_allowed if self._zones.mirrors_zoned() else None
-        bounces = int(renderoptions.number(self.context, 'reflectionBounces', renderoptions.env_number_once(
-            'OPENGLCONTEXT_REFLECTION_BOUNCES', 2, integer=True)))
+        bounces = renderoptions.option_integer(self.context, 'reflectionBounces')
         mirror_paths = [path for _shape, path in mirrors]
 
         def mirrors_in(frame: Any) -> list[Any]:
@@ -6515,9 +6500,7 @@ class WebGPUPass:
         """How many faces of a zone's cube may be drawn in one frame: the context's ``zoneCaptureFaces``, else ``OPENGLCONTEXT_ZONE_CAPTURE_FACES``, else 6."""
         from OpenGLContext.passes.zoneprobes import FACES_PER_FRAME  # noqa: PLC0415 the GL pass's module imports GL
 
-        return max(1, min(6, int(renderoptions.number(
-            self.context, 'zoneCaptureFaces',
-            renderoptions.env_number_once('OPENGLCONTEXT_ZONE_CAPTURE_FACES', FACES_PER_FRAME, integer=True)))))
+        return max(1, min(6, renderoptions.option_integer(self.context, 'zoneCaptureFaces')))
 
     @staticmethod
     def is_mirror(shape: Any) -> bool:
@@ -6594,7 +6577,7 @@ class WebGPUPass:
 
     def instancing_enabled(self) -> bool:
         """Whether shapes that draw alike are collapsed: the definition's ``instancing``, else ``OPENGLCONTEXT_INSTANCING``."""
-        return renderoptions.flag(self.context, 'instancing', renderoptions.env_flag_once('OPENGLCONTEXT_INSTANCING', True))
+        return renderoptions.option_flag(self.context, 'instancing')
 
     @staticmethod
     def instance_minimum() -> int:
@@ -6967,7 +6950,7 @@ class WebGPUPass:
             assert device is not None
             renderer = device.description + (' software' if device.software else '')
             self._transmission_mode = transmission.resolve_mode(
-                renderer, requested=renderoptions.choice(self.context, 'transmission', 'auto'))
+                renderer, requested=renderoptions.option_choice(self.context, 'transmission'))
         return self._transmission_mode
 
     @staticmethod
@@ -8128,7 +8111,7 @@ class WebGPUPass:
         if not (len(stack) == 1 and stack[0].part is None and any(each.kind == 'mesh' for each in stack[0].gbuffer_draws)
                 and webgpugbuffer.lit_unsupported_reason(device) is None):
             return False
-        return self._traced or (stack[0].screen_space and renderoptions.flag(self.context, 'depthPrepass', renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS', True)))
+        return self._traced or (stack[0].screen_space and renderoptions.option_flag(self.context, 'depthPrepass', renderoptions.Drawing(device=True)))
 
     def encode_prepass(self, device: Device, frame: Frame, plan: _Planned, depth: Texture, maps: Texture, cubes: Texture) -> Optional[Texture]:
         """Record the depth of the opaque lit surfaces of ``plan`` into ``depth``, and the shadows traced for them; the shadow mask, which a frame with no
@@ -8271,7 +8254,7 @@ class WebGPUPass:
         reflected: Optional[Texture] = None
         reflected_block = b''
         bounced: Optional[Texture] = None
-        max_roughness = float(renderoptions.option_number(context, 'ssrMaxRoughness')) if reflections else 0.0
+        max_roughness = renderoptions.option_number(context, 'ssrMaxRoughness') if reflections else 0.0
         if reflections:
             if self._reflections is None:
                 self._reflections = webgpureflections.WebGPUReflections(device, self._frame_history)
@@ -8281,7 +8264,7 @@ class WebGPUPass:
                 held = self._traced_bounce.held_cache() if bounce and plan.traced_gi and self._traced_bounce is not None else None
                 reflected_by = self.traced_frame(device, plan)._replace(cache=held)
             reflection_arguments: dict[str, Any] = dict(
-                number=number, traced_frame=reflected_by, share=self._quality.number(context, 'rayTracedReflectionShare', 1),
+                number=number, traced_frame=reflected_by, share=self._quality.number(context, 'rayTracedReflectionShare'),
                 unjittered=plan.projection)
             if fused:
                 reflected, reflected_block = self._reflections.trace(
@@ -8300,12 +8283,12 @@ class WebGPUPass:
             bounced = self._traced_bounce.trace(
                 frame, source, depth, gbuffer, plan.clip_projection, plan.model_view,
                 plan.projection, self.traced_frame(device, plan), not self.rays_settling(),
-                int(renderoptions.option_number(context, 'rayTracedGIRays')),
-                float(renderoptions.option_number(context, 'rayTracedGIRange')),
-                float(renderoptions.option_number(context, 'rayTracedGIIntensity')), number,
-                cell=float(renderoptions.option_number(context, 'rayTracedGICell')),
-                lamps=self.lamp_threshold(context), reference=int(renderoptions.option_number(context, 'rayTracedGIReference')),
-                far=float(renderoptions.option_number(context, 'rayTracedGIFar')))
+                renderoptions.option_integer(context, 'rayTracedGIRays'),
+                renderoptions.option_number(context, 'rayTracedGIRange'),
+                renderoptions.option_number(context, 'rayTracedGIIntensity'), number,
+                cell=renderoptions.option_number(context, 'rayTracedGICell'),
+                lamps=self.lamp_threshold(context), reference=renderoptions.option_integer(context, 'rayTracedGIReference'),
+                far=renderoptions.option_number(context, 'rayTracedGIFar'))
             if not fused:
                 corrected, probe_diffuse, probe_specular = self._traced_bounce.correct(
                     frame, source, depth, gbuffer, plan.clip_projection, bounced, number, ambient_specular=probe_specular)
@@ -8326,10 +8309,10 @@ class WebGPUPass:
         if occlusion:
             if self._occlusion is None:
                 self._occlusion = webgpuambientocclusion.WebGPUAmbientOcclusion(device)
-            radius = float(renderoptions.option_number(context, 'ambientOcclusionRadius'))
+            radius = renderoptions.option_number(context, 'ambientOcclusionRadius')
             traced = (webgpurayocclusion.TracedOcclusion(self.scene_rays(device), plan.model_view, plan.projection)
                       if plan.traced_occlusion else None)
-            share = self._quality.number(context, 'rayTracedOcclusionShare', 1)
+            share = self._quality.number(context, 'rayTracedOcclusionShare')
             found: Optional[Texture] = None
             if fused:
                 assert reflected is not None

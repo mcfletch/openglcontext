@@ -40,9 +40,7 @@ log = logging.getLogger(__name__)
 
 def wantsVSync(definition: Any) -> bool:
     """Whether ``definition`` asks to wait for the display's refresh."""
-    return renderoptions.flag(
-        definition, 'vsync',
-        not renderoptions.env_flag('OPENGLCONTEXT_NO_VSYNC', False))
+    return renderoptions.option_flag(definition, 'vsync')
 
 
 class SharedContext(abc.ABC):

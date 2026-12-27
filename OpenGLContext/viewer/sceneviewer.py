@@ -820,7 +820,7 @@ class SceneViewerMixin( CaptionMixin,
         """
         if not self.options.sun_light:
             return []
-        intensity = renderoptions.number(self, 'iblIntensity', renderoptions.env_number('OPENGLCONTEXT_IBL_INTENSITY', 1.0))
+        intensity = renderoptions.option_number(self, 'iblIntensity')
         found = [backdrop.sunLightNode(intensity=intensity) for backdrop in backdrops if hasattr(backdrop, 'sunLightNode')]
         return [light for light in found if light is not None]
 

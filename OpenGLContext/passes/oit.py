@@ -46,13 +46,13 @@ __all__ = ['enabled', 'weight', 'OITTargets']
 def default_enabled() -> bool:
     """``OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY``, else on"""
     from OpenGLContext import renderoptions
-    return renderoptions.env_flag_once('OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY', True)
+    return renderoptions.option_flag(None, 'orderIndependentTransparency')
 
 
 def enabled(source: Any) -> bool:
     """Whether ``source``'s definition draws transparency order-independently"""
     from OpenGLContext import renderoptions
-    return renderoptions.flag(source, 'orderIndependentTransparency', default_enabled())
+    return renderoptions.option_flag(source, 'orderIndependentTransparency')
 
 
 def weight(alpha: float, depth: float) -> float:

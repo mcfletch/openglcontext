@@ -99,21 +99,19 @@ NEUTRAL_DESATURATION = 0.15
 def default_tone_mapping() -> str:
     """``OPENGLCONTEXT_TONE_MAPPING``, one of :data:`TONE_MAPPING_CHOICES`, else ``auto``"""
     from OpenGLContext import renderoptions
-    return renderoptions.env_choice_once('OPENGLCONTEXT_TONE_MAPPING',
-                                         TONE_MAPPING_CHOICES, {}, 'auto')
+    return renderoptions.option_choice(None, 'toneMapping')
 
 
 def default_exposure() -> float:
     """``OPENGLCONTEXT_EXPOSURE``, else 1.0"""
     from OpenGLContext import renderoptions
-    return renderoptions.env_number_once('OPENGLCONTEXT_EXPOSURE', 1.0)
+    return renderoptions.option_number(None, 'exposure')
 
 
 def default_color_space() -> str:
     """``OPENGLCONTEXT_COLOR_SPACE``, one of :data:`COLOR_SPACE_CHOICES`, else ``auto``"""
     from OpenGLContext import renderoptions
-    return renderoptions.env_choice_once('OPENGLCONTEXT_COLOR_SPACE',
-                                         COLOR_SPACE_CHOICES, {}, 'auto')
+    return renderoptions.option_choice(None, 'colorSpace')
 
 
 def resolve_operator(chosen: str, document: bool) -> str:
@@ -216,9 +214,9 @@ def display(source: Any, scene: Any = None) -> Display:
     if scene is None:
         scene = getattr(source, 'scene', None)
     document = lighting.scene_x3d_lit(scene, 'auto')
-    chosen = renderoptions.choice(source, 'toneMapping', default_tone_mapping())
-    exposure = renderoptions.number(source, 'exposure', default_exposure())
-    space = renderoptions.choice(source, 'colorSpace', default_color_space())
+    chosen = renderoptions.option_choice(source, 'toneMapping')
+    exposure = renderoptions.option_number(source, 'exposure')
+    space = renderoptions.option_choice(source, 'colorSpace')
     return Display(operator=resolve_operator(chosen, document),
                    exposure=max(float(exposure), 0.0),
                    color_space=resolve_color_space(space),

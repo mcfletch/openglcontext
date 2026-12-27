@@ -175,7 +175,7 @@ def environment_strength(given: Optional[float]) -> float:
     """
     if given is not None:
         return given
-    return renderoptions.env_number('OPENGLCONTEXT_IBL_INTENSITY', 1.0)
+    return float(renderoptions.option_default('iblIntensity'))
 
 
 def hdr_background(sun_light: bool = False, strength: float = 1.0) -> Any:

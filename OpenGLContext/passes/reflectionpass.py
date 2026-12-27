@@ -160,9 +160,7 @@ class ReflectionsMixin(PassResources):
                 self.shader_program, 'planar_reflection_supported', False))
         if self._reflection_guard is not None and self._reflection_guard.failed:
             return False
-        return self._planar_reflections and renderoptions.flag(
-            self, 'planarReflections',
-            renderoptions.env_flag_once('OPENGLCONTEXT_PLANAR_REFLECTIONS', True))
+        return self._planar_reflections and renderoptions.option_flag(self, 'planarReflections')
 
     def mirrorProbesEnabled(self) -> bool:
         """Whether a mirror with a probe reads it this frame.
@@ -205,8 +203,7 @@ class ReflectionsMixin(PassResources):
         if self.multiviewStrategy is None:
             self.multiviewStrategy = self.chooseMultiview()
         strategy = self.multiviewStrategy
-        views = int(renderoptions.number(self, 'reflectionViews', renderoptions.env_number_once(
-            'OPENGLCONTEXT_REFLECTION_VIEWS', 0, integer=True)))
+        views = renderoptions.option_integer(self, 'reflectionViews')
         if views <= 0:
             views = default_views(
                 MultiviewCapabilities.detect().max_views if strategy in ('vertex', 'geometry') else None,
@@ -214,9 +211,7 @@ class ReflectionsMixin(PassResources):
         from OpenGLContext.passes.reflectionatlas import FILL
         width, height = self.reflectionAtlasSize()
         return Budget(views=views,
-                      separate_views=int(renderoptions.number(
-                          self, 'reflectionSeparateViews', renderoptions.env_number_once(
-                              'OPENGLCONTEXT_REFLECTION_SEPARATE_VIEWS', 4, integer=True))),
+                      separate_views=renderoptions.option_integer(self, 'reflectionSeparateViews'),
                       texels=int(width * height * FILL))
 
     def reflectionAtlasSize(self) -> tuple[int, int]:
@@ -227,9 +222,7 @@ class ReflectionsMixin(PassResources):
 
     def reflectionShare(self) -> float:
         """The atlas's share of the window's pixels."""
-        return max(0.05, float(renderoptions.number(
-            self, 'reflectionAtlas',
-            renderoptions.env_number_once('OPENGLCONTEXT_REFLECTION_ATLAS', 0.5))))
+        return max(0.05, renderoptions.option_number(self, 'reflectionAtlas'))
 
     def renderReflections(self, frames: list[Any],
                           lighting: Optional[Lighting] = None) -> None:
@@ -304,18 +297,14 @@ class ReflectionsMixin(PassResources):
         mirror_paths = {id(gathered.paths[index]): gathered.paths[index] for index in indices}
         # Zones may say which mirrors draw a reflection from where a camera is.
         planner.allowed = self.mirrorAllowed if self.mirrorsZoned() else None
-        target = float(renderoptions.number(
-            self, 'reflectionMilliseconds',
-            renderoptions.env_number_once('OPENGLCONTEXT_REFLECTION_MS', 0.0)))
+        target = renderoptions.option_number(self, 'reflectionMilliseconds')
         timer = self._reflection_timer
         if target > 0.0 and timer is not None and timer.milliseconds is not None:
             # Named with the timer, whose count starts again when it is remade.
             planner.schedule.measured(timer.milliseconds, target, scale=timer.tag,
                                       reading=(timer, timer.reading))
         size = self.reflectionAtlasSize()
-        bounces = int(renderoptions.number(
-            self, 'reflectionBounces', renderoptions.env_number_once(
-                'OPENGLCONTEXT_REFLECTION_BOUNCES', 2, integer=True)))
+        bounces = renderoptions.option_integer(self, 'reflectionBounces')
         # A mirror's own surface is left out of its view: with one mirror in the scene, none is seen in a mirror view.
         plan = planner.plan(frames, size, self.reflectionBudget,
                             separate=self._separateShapes,

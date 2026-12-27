@@ -51,10 +51,7 @@ def lod_enabled(mode: Any = None) -> bool:
     one the environment default stands.
     """
     from OpenGLContext import renderoptions
-    default = renderoptions.env_flag('OPENGLCONTEXT_LOD', True)
-    if mode is None:
-        return default
-    return renderoptions.flag(mode, 'tessellationLOD', default)
+    return renderoptions.option_flag(mode, 'tessellationLOD')
 
 
 def camera_distance_radii(center_local: Any, radius_local: float, modelview: Any,
