@@ -2149,9 +2149,9 @@ class Device(abc.ABC):
 
         The group itself where no frame still reads it, and otherwise a copy of it that has the new textures, so that
         a frame in flight, or one being recorded that has bound the group, reads what it was recorded with.  A device
-        with a :attr:`texture_table_size` of 0 has no tables to update.
+        with a :attr:`texture_table_size` of 0 has no tables to update, and raises :class:`DeviceUnavailable`.
         """
-        raise NotImplementedError('%s binds no texture tables' % type(self).__name__)
+        raise DeviceUnavailable('%s binds no texture tables' % type(self).__name__)
 
     @abc.abstractmethod
     def begin_frame(self) -> Frame:

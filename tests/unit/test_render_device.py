@@ -392,3 +392,17 @@ class TestIndexComponentType:
     def test_the_type_and_from_component_type_are_inverses(self):
         assert all(device.IndexFormat.from_component_type(fmt.component_type) is fmt
                    for fmt in device.IndexFormat)
+
+
+class TestOptionalCalls:
+    """What a device that does not offer a call raises where it is made."""
+
+    @pytest.mark.parametrize('call', [
+        lambda plain: device.Device.update_texture_table(plain, None, 0, {}),
+        lambda plain: device.Device.create_compute_pipeline(plain, None),
+        lambda plain: device.Device.generate_mipmaps(plain, None),
+        lambda plain: device.Device.create_ray_scene(plain),
+    ], ids=['texture table', 'compute', 'mip levels', 'ray scene'])
+    def test_is_the_api_being_unavailable(self, call):
+        with pytest.raises(device.DeviceUnavailable):
+            call(object())
