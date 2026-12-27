@@ -115,8 +115,7 @@ def gl_renderer(backend: str = 'glfw') -> dict[str, str]:
         out = subprocess.run(
             [sys.executable, '-c', _PROVENANCE_PROGRAM],
             capture_output=True, text=True, timeout=30,
-            env=dict(renderoptions.environment(), OPENGLCONTEXT_HIDDEN='1',
-                     OPENGLCONTEXT_BACKEND=backend),
+            env=renderoptions.clean_environment(None, OPENGLCONTEXT_HIDDEN='1', OPENGLCONTEXT_BACKEND=backend),
         ).stdout.splitlines()
         return {'gl_renderer': (out[0].strip() if out else '') or 'unknown',
                 'gl_version': out[1].strip() if len(out) > 1 else ''}
@@ -124,8 +123,8 @@ def gl_renderer(backend: str = 'glfw') -> dict[str, str]:
         return {'gl_renderer': 'unknown', 'gl_version': ''}
 
 
-#: Run in a subprocess, for the same reason, and on the adapter the renders are drawn on: the one
-#: ``OPENGLCONTEXT_VULKAN_ADAPTER`` names, else the device's own choice.
+#: Run in a subprocess, for the same reason, and on the adapter the renders are drawn on: the
+#: device's own choice, since a drawing process is given no ``OPENGLCONTEXT_VULKAN_ADAPTER``.
 _VULKAN_PROVENANCE_PROGRAM = """\
 from OpenGLContext.backends.vulkan.device import VulkanDevice
 
@@ -142,7 +141,7 @@ def vulkan_device() -> dict[str, str]:
     try:
         out = subprocess.run(
             [sys.executable, '-c', _VULKAN_PROVENANCE_PROGRAM],
-            capture_output=True, text=True, timeout=60, env=dict(renderoptions.environment()),
+            capture_output=True, text=True, timeout=60, env=renderoptions.clean_environment(),
         ).stdout.splitlines()
         return {'vulkan_device': (out[0].strip() if out else '') or 'unknown'}
     except Exception:

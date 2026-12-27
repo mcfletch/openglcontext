@@ -885,6 +885,12 @@ command that makes it. The suite compares every view drawn on Vulkan with its
 Vulkan baseline in ``test_view_matches_baseline_on_vulkan``, and fails a view
 that has none.
 
+The views are drawn without the caller's ``OPENGLCONTEXT_*`` rendering settings,
+``OPENGLCONTEXT_VULKAN_ADAPTER`` and ``OPENGLCONTEXT_NATIVE`` included. The
+Vulkan loader's ``VK_DRIVER_FILES`` does reach them: name lavapipe's file
+in it to draw on the CPU. The first line printed names the device the views are
+drawn on.
+
 ``--api gles`` and ``--api webgpu`` draw the views through OpenGL ES or WebGPU and compare them with desktop GL's
 baselines, since neither has baselines of its own. ``--bless`` does not take either, so desktop GL's baselines are only
 ever written from desktop GL.
