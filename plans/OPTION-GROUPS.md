@@ -1,6 +1,7 @@
 # Rendering option groups (R-24, steps 3 and 4)
 
-Status: proposal, not implemented. It goes in after the streams editing the pass files have merged.
+Status: implemented 2026-12-27 in `9d8c90cf0`. The groups are in `OpenGLContext/rendersettings.py`, and
+`tests/unit/test_render_settings_nodes.py` holds them. The call-site counts below are from before the change.
 
 62 option fields move into 9 settings nodes; 5 pairs or triples of switches become 5 choices. The 37 fields that are in
 v3.0.0a9 keep their names and stay on `ContextDefinition`, with no forwarding. No name outside v3.0.0a9 gets an alias.
