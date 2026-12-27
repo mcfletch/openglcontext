@@ -10,6 +10,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.passes import gbuffer, temporalaa  # noqa: E402 after the skip
 from OpenGLContext.passes.ambientocclusion import AmbientOcclusion  # noqa: E402 after the skip
 from OpenGLContext.passes.framehistory import FrameHistory  # noqa: E402 after the skip
@@ -166,6 +167,8 @@ IDENTITY = np.identity(4)
 @pytest.fixture
 def vulkan():
     """A Vulkan device, with a GL context current beside it for the pass it is compared with, both on the CPU rasteriser."""
+    if not translator_found():
+        pytest.skip('no WGSL to SPIR-V translator (naga)')
     reason = software_unavailable('gl')
     if reason:
         pytest.skip(reason)

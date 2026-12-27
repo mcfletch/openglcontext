@@ -4,12 +4,15 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from vrml import cache
 
 from OpenGLContext.backends.common.passdraws import PassDraws
 from OpenGLContext.character.webgpuskeleton import WebGPUSkeleton
 from OpenGLContext.passes.webgpuoverlay import WebGPUOverlayRenderer
 from OpenGLContext.passes.webgpupass import WebGPUPass
+from OpenGLContext.passes.webgpuwatch import Changes
 from OpenGLContext.render.device import DeviceUnavailable, PrimitiveTopology
+from OpenGLContext.scenegraph import basenodes
 
 APIS = ('vulkan', 'webgpu')
 
@@ -33,11 +36,14 @@ def pass_on(api):
 @pytest.mark.parametrize('api', APIS)
 def test_a_shape_that_cannot_be_prepared(api, caplog):
     pass_, device = pass_on(api)
-    pass_._proxy_shapes = SimpleNamespace(of=lambda proxies: [('a shape', None)])
-    pass_.static_for = refuse
+    pass_.context.cache = cache.Cache()
+    pass_._last_statics, pass_._ahead, pass_._changes = {}, None, Changes()
+    pass_.complete_static, pass_.note_remade = refuse, lambda shape: None
+    shape = basenodes.Shape(geometry=basenodes.Box())
     with caplog.at_level(logging.ERROR, logger='OpenGLContext'):
-        assert WebGPUPass.ray_proxy_statics(pass_, device, SimpleNamespace(ray_proxies=[])) == []
-    assert caplog.messages == ["the shape 'a shape' could not be prepared for %s" % api]
+        for _frame in range(2):
+            assert WebGPUPass.static_for(pass_, device, shape).kind == 'none'
+    assert caplog.messages == ['the shape %r could not be prepared for %s and is left out until a field of it is set' % (shape, api)]
 
 
 @pytest.mark.parametrize('api', APIS)
