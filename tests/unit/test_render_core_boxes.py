@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import shadowmath, webgpuscene, webgpushadow
-from tests.unit.requirednative import native_core
+from tests.unit.requirednative import native_core, use_core
 
 native_core()
 
@@ -12,7 +12,7 @@ native_core()
 def numpy_only(monkeypatch):
     """Run a call with NumPy, for what the native form is compared with."""
     def run(call):
-        monkeypatch.setattr(webgpuscene, 'NATIVE', None)
+        use_core(monkeypatch, None)
         try:
             return call()
         finally:
@@ -96,8 +96,8 @@ class Spy:
 
 
 def test_the_native_loop_places_the_boxes_and_culls_them(monkeypatch):
-    spy = Spy(webgpuscene.NATIVE)
-    monkeypatch.setattr(webgpuscene, 'NATIVE', spy)
+    spy = Spy(native_core())
+    use_core(monkeypatch, spy)
     local, worlds = places(1, 10)
     webgpuscene.world_corners(local, worlds)
     views, projections = maps(1, 2)

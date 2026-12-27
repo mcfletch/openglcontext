@@ -8,6 +8,7 @@ from OpenGLContext.testing.scaling import check_scaling, python_calls
 
 from OpenGLContext.passes import webgpulights as lights
 from OpenGLContext.passes import webgpuscene as scene
+from tests.unit.requirednative import use_core
 
 AREA = (0.0, 0.0, 640.0, 480.0)
 
@@ -206,7 +207,7 @@ class TestNativeTileLists:
                 calls.append(arguments)
                 return TestNativeTileLists.native_like(*arguments)
 
-        monkeypatch.setattr(lights, 'NATIVE', Native)
+        use_core(monkeypatch, Native)
         found = lights.bin_lights(records, perspective(), AREA)
         assert calls
         assert np.array_equal(found.words, wanted.words) and found.dropped == wanted.dropped

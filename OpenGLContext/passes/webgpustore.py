@@ -22,10 +22,7 @@ from OpenGLContext import nativecore
 from OpenGLContext.passes import webgpuemitters, webgpuscene
 from OpenGLContext.scenegraph.skinstate import SKIN_STATE
 
-__all__ = ['NATIVE', 'POSED_REACH', 'REST_FRAMES', 'Entry', 'Figures', 'Place', 'Run', 'StaticStore', 'columns_of', 'frustum_planes']
-
-#: The native loop (``native/render_core``), None where it is not installed or is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
-NATIVE: Any = nativecore.load()
+__all__ = ['POSED_REACH', 'REST_FRAMES', 'Entry', 'Figures', 'Place', 'Run', 'StaticStore', 'columns_of', 'frustum_planes']
 
 #: The floats of the material half of an object block.
 TAIL_FLOATS = (webgpuscene.OBJECT_BYTES - 2 * 64) // 4
@@ -833,13 +830,13 @@ class StaticStore:
         inside; a shape whose bounding sphere is wholly outside one is left out.
 
         ``slots`` are the columns of ``entries`` (:func:`columns_of`) where the caller holds them, which a run's ``members`` index.  The runs are in the order their keys were first held.  The native
-        loop makes them where it is installed (:data:`NATIVE`), and NumPy where it is not.
+        loop makes them where :func:`~OpenGLContext.nativecore.load` has it, and NumPy where it is not.
         """
         if not entries:
             return []
         if slots is None:
             slots = columns_of(entries)
-        make = self.runs_native if NATIVE is not None else self.runs_numpy
+        make = self.runs_native if nativecore.load() is not None else self.runs_numpy
         flipped = flipped != bool(webgpuscene.mirrored(view)[0])
         return [(Run(self._keys[kind >> 1], self._entry_at(int(slots[members[0]])), blocks, parts, self._moving_runs[kind >> 1], members), bool(kind & 1))
                 for kind, members, blocks, parts in make(
@@ -854,8 +851,9 @@ class StaticStore:
     def runs_native(self, slots: np.ndarray, view: np.ndarray, flipped: bool,
                     planes: np.ndarray) -> list[tuple[int, np.ndarray, bytes, np.ndarray]]:
         """:meth:`runs_numpy`, made by the native loop."""
-        assert NATIVE is not None
-        found: list[tuple[int, np.ndarray, bytes, np.ndarray]] = NATIVE.view_runs(
+        core = nativecore.load()
+        assert core is not None
+        found: list[tuple[int, np.ndarray, bytes, np.ndarray]] = core.view_runs(
             self._worlds, self._tails, self._ranges, self._group, self._turned, slots,
             np.ascontiguousarray(view, dtype=np.float64), flipped, self._spheres, planes)
         return found

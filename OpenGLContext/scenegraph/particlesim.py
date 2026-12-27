@@ -35,9 +35,6 @@ import numpy as np
 
 from OpenGLContext import entropy, nativecore
 
-#: The native step and instance rows (``native/render_core``), None where :func:`~OpenGLContext.nativecore.load` has no core.
-NATIVE: Any = nativecore.load()
-
 __all__ = [
     'MAX_STEP', 'MIN_LIFETIME', 'WIND_PRESSURE', 'ParticlePool', 'ParticleSource',
     'PointSource', 'ConeSource', 'SphereSource', 'PolylineSource', 'SurfaceSource',
@@ -390,8 +387,9 @@ class ParticlePool:
             return
         live = self.live
         self._cornered = False
-        if NATIVE is not None:
-            self._step_native(live, dt, gravity, drag, models)
+        core = nativecore.load()
+        if core is not None:
+            self._step_native(core, live, dt, gravity, drag, models)
             return
         velocity = self.velocity[:live]
         if drag > 0.0:
@@ -415,20 +413,20 @@ class ParticlePool:
         self.age[:live] += dt
         self._bury()
 
-    def _step_native(self, live: int, dt: float, gravity: Vector, drag: float, models: Sequence['ParticleModel']) -> None:
+    def _step_native(self, core: Any, live: int, dt: float, gravity: Vector, drag: float, models: Sequence['ParticleModel']) -> None:
         """:meth:`step` in the native loop, which makes the same float32 arithmetic and leaves the corners of what is left in :attr:`_corners`."""
         pull = tuple(float(value) for value in gravity[:3]) if any(gravity) else None
-        NATIVE.pool_drift(self.velocity, live, dt, math.exp(-drag * dt) if drag > 0.0 else None, pull, self.scale)
+        core.pool_drift(self.velocity, live, dt, math.exp(-drag * dt) if drag > 0.0 else None, pull, self.scale)
         if models:
             velocity = self.velocity[:live]
             for model in models:
                 model.accelerate(velocity, dt, self._random)
-        NATIVE.pool_move(self.position, self._previous, self.velocity, live, dt)
+        core.pool_move(self.position, self._previous, self.velocity, live, dt)
         if models:
             position, previous, velocity = self.position[:live], self._previous[:live], self.velocity[:live]
             for model in models:
                 model.confine(previous, position, velocity)
-        self.live = NATIVE.pool_age(self.position, self.velocity, self.age, self.lifetime, self.size, self.scale, self.rotation, self.spin, self.random,
+        self.live = core.pool_age(self.position, self.velocity, self.age, self.lifetime, self.size, self.scale, self.rotation, self.spin, self.random,
                                     self._corners, live, dt)
         self._cornered = self.live > 0
 
@@ -464,8 +462,9 @@ class ParticlePool:
         """
         live = self.live
         rows = self._instances[:live]
-        if NATIVE is not None:
-            NATIVE.pool_instances(self._instances, self.position, self.velocity, self.size, self.rotation, self.age, self.lifetime,
+        core = nativecore.load()
+        if core is not None:
+            core.pool_instances(self._instances, self.position, self.velocity, self.size, self.rotation, self.age, self.lifetime,
                                        self.random, live, colors is None)
             if colors is not None:
                 rows[:, INSTANCE_COLOR:INSTANCE_COLOR + 4] = colors

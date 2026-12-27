@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import shadowmath
-from tests.unit.requirednative import native_core
+from tests.unit.requirednative import native_core, use_core
 
 native_core()
 
@@ -12,7 +12,7 @@ native_core()
 def numpy_fit(monkeypatch):
     """The fit with NumPy, for what the native one is compared with."""
     def fit(call):
-        monkeypatch.setattr(shadowmath, 'NATIVE', None)
+        use_core(monkeypatch, None)
         try:
             return call()
         finally:

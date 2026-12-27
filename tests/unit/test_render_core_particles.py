@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.scenegraph import particlesim
-from tests.unit.requirednative import native_core
+from tests.unit.requirednative import native_core, use_core
 
 native_core()
 
@@ -12,9 +12,7 @@ _ARRAYS = ('position', 'velocity', 'age', 'lifetime', 'size', 'scale', 'rotation
 
 @pytest.fixture
 def native():
-    if particlesim.NATIVE is None:
-        pytest.skip('the native loop in use has no particle step')
-    return particlesim.NATIVE
+    return native_core()
 
 
 def filled(seed, count=300, capacity=512):
@@ -28,7 +26,7 @@ def filled(seed, count=300, capacity=512):
 def stepped(pool, steps, dt, monkeypatch=None, **named):
     """The pool after ``steps`` steps; with a ``monkeypatch`` the steps are NumPy's."""
     if monkeypatch is not None:
-        monkeypatch.setattr(particlesim, 'NATIVE', None)
+        use_core(monkeypatch, None)
     try:
         for _ in range(steps):
             pool.step(dt, **named)
@@ -142,7 +140,7 @@ def test_the_native_calls_refuse_arrays_shorter_than_the_live_count(native):
 def instance_rows(pool, monkeypatch=None, **named):
     """The rows of the pool's instances; with a ``monkeypatch`` they are NumPy's."""
     if monkeypatch is not None:
-        monkeypatch.setattr(particlesim, 'NATIVE', None)
+        use_core(monkeypatch, None)
     try:
         return np.array(pool.instances(**named))
     finally:

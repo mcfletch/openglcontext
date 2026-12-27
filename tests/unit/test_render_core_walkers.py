@@ -5,13 +5,9 @@ import numpy as np
 import pytest
 
 from OpenGLContext.character import routes
-from tests.unit.requirednative import native_core
+from tests.unit.requirednative import native_core, use_core
 
-core = native_core()
-if not hasattr(core, 'walkers_step'):
-    pytest.skip('the installed opengl_render_core has no walkers_step', allow_module_level=True)
-if routes.NATIVE is None:
-    pytest.skip('the native step is switched off', allow_module_level=True)
+native_core()
 
 #: What a caller reads of the walkers after a step.
 READ = ('position', 'heading', 'station', 'direction', 'side', 'goal', 'moving', 'speed', 'timer', 'state', 'walked', 'turned')
@@ -52,7 +48,7 @@ def test_it_walks_the_walk_numpy_walks(seed, count, monkeypatch):
     rng = np.random.default_rng(100 + seed)
     steps = [0.0, *rng.uniform(0.0, 0.1, 600).tolist(), -1.0, 0.5]
     native = walk(a_town(seed, count), steps)
-    monkeypatch.setattr(routes, 'NATIVE', None)
+    use_core(monkeypatch, None)
     wanted = walk(a_town(seed, count), steps)
     for step, (made, held) in enumerate(zip(native, wanted, strict=True)):
         for name in READ:

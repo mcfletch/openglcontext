@@ -6,7 +6,7 @@ from OpenGLContext.testing.scaling import check_scaling, python_calls
 
 from OpenGLContext.passes import webgpuemitters as emitters
 from OpenGLContext.passes import webgpulights as lights
-from tests.unit.requirednative import native_core
+from tests.unit.requirednative import native_core, use_core
 
 IDENTITY = np.eye(4)[None]
 GLOW = np.array([[4.0, 2.0, 1.0]])
@@ -201,9 +201,9 @@ class TestNativeEmitters:
     def test_the_native_lights_are_the_numpy_lights(self, monkeypatch, seed, count):
         native = native_core()
         shapes = scattered_shapes(seed, count)
-        monkeypatch.setattr(emitters, 'NATIVE', None)
+        use_core(monkeypatch, None)
         expected = emitters.emitters_of(*shapes, threshold=1.0)
-        monkeypatch.setattr(emitters, 'NATIVE', native)
+        use_core(monkeypatch, native)
         made = emitters.emitters_of(*shapes, threshold=1.0)
         if expected is None:
             assert made is None
@@ -222,7 +222,7 @@ class TestNativeEmitters:
                 asked.append(len(arguments[0]))
                 return native.emitter_lights(*arguments)
 
-        monkeypatch.setattr(emitters, 'NATIVE', Native)
+        use_core(monkeypatch, Native)
         assert len(found()) == 1
         assert asked == [1]
 
@@ -418,9 +418,9 @@ class TestNativeSurfaces:
         facing = rng.normal(size=(count, 3)) * rng.choice([0.0, 0.3, 1.0], (count, 1))
         surfaces = np.column_stack([np.linalg.norm(facing, axis=1) + rng.choice([0.0, 0.0, 2.0], count), facing])
         surfaces[::5] = 0.0
-        monkeypatch.setattr(emitters, 'NATIVE', None)
+        use_core(monkeypatch, None)
         expected = emitters.emitters_of(*shapes, threshold=1.0, surfaces=surfaces)
-        monkeypatch.setattr(emitters, 'NATIVE', native)
+        use_core(monkeypatch, native)
         made = emitters.emitters_of(*shapes, threshold=1.0, surfaces=surfaces)
         if expected is None:
             assert made is None
