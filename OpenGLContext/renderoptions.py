@@ -409,25 +409,22 @@ def env_once(name: str, read: Callable[[], Any]) -> Any:
 
 
 def env_flag_once(name: str, default: bool) -> bool:
-    """A boolean environment variable, read once and then remembered."""
-    if name not in _ENV_CACHE:
-        _ENV_CACHE[name] = env_flag(name, default)
-    return bool(_ENV_CACHE[name])
+    """A boolean environment variable, read once and then remembered; ``default`` where it was unset or unrecognised."""
+    found = env_once(name, lambda: _parse_flag(name))
+    return bool(default if found is None else found)
 
 
 def env_number_once(name: str, default: float, integer: bool = False) -> float:
-    """A numeric environment variable, read once and then remembered."""
-    if name not in _ENV_CACHE:
-        _ENV_CACHE[name] = env_number(name, default, integer=integer)
-    return float(_ENV_CACHE[name])
+    """A numeric environment variable, read once and then remembered; ``default`` where it was unset or unparseable."""
+    found = env_once(name, lambda: _parse_number(name, integer))
+    return float(default if found is None else found)
 
 
 def env_choice_once(name: str, allowed: Sequence[str], synonyms: dict[str, str],
                     default: str = 'auto') -> str:
-    """A named environment variable, read once and then remembered."""
-    if name not in _ENV_CACHE:
-        _ENV_CACHE[name] = env_choice(name, allowed, synonyms, default)
-    return str(_ENV_CACHE[name])
+    """A named environment variable, read once and then remembered; ``default`` where it was unset or unrecognised."""
+    found = env_once(name, lambda: _parse_choice(name, allowed, synonyms))
+    return str(default if found is None else found)
 
 
 #: How rays meet alpha-masked surfaces (``OPENGLCONTEXT_RAY_ALPHA``): ``exact`` tests the picture at every candidate, ``thinned`` does so for shadow rays
@@ -453,10 +450,8 @@ def default_lighting() -> str:
 
 
 def env_text_once(name: str, default: str = '') -> str:
-    """A text environment variable, read once and then remembered."""
-    if name not in _ENV_CACHE:
-        _ENV_CACHE[name] = env_text(name, default)
-    return str(_ENV_CACHE[name])
+    """A text environment variable, read once and then remembered; ``default`` where it was unset or blank."""
+    return str(env_once(name, lambda: env_text(name)) or default)
 
 
 def set_env(name: str, value: str) -> None:
@@ -554,19 +549,22 @@ def env_flag(name: str, default: bool) -> bool:
     these variables are how a feature is pinned for a CI run, and a typo that
     silently reverses the pin makes the result of that run a lie.
     """
-    raw = os.environ.get(name)
-    if raw is None:
-        return default
-    raw = raw.strip().lower()
+    found = _parse_flag(name)
+    return default if found is None else found
+
+
+def _parse_flag(name: str) -> Optional[bool]:
+    """What ``name`` says, or None where it is unset, blank or neither a yes nor a no."""
+    raw = os.environ.get(name, '').strip().lower()
     if not raw:
-        return default
+        return None
     if raw in FALSE_WORDS:
         return False
     if raw in TRUE_WORDS:
         return True
     log.warning("ignoring %s=%r: expected one of %s", name, raw,
                 ', '.join(TRUE_WORDS + FALSE_WORDS))
-    return default
+    return None
 
 
 #: The temporal and screen-space lighting options: each one's environment variable, kind, default and the
@@ -632,14 +630,20 @@ def option_number(source: Any, name: str) -> float:
 def env_choice(name: str, allowed: Sequence[str], synonyms: dict[str, str],
                default: str = 'auto') -> str:
     """A named environment variable, mapped through its accepted spellings."""
+    found = _parse_choice(name, allowed, synonyms)
+    return default if found is None else found
+
+
+def _parse_choice(name: str, allowed: Sequence[str], synonyms: dict[str, str]) -> Optional[str]:
+    """The choice ``name`` names, or None where it is unset, blank or not one of ``allowed``."""
     raw = os.environ.get(name, '').strip().lower()
     if not raw:
-        return default
+        return None
     raw = synonyms.get(raw, raw)
     if raw not in allowed:
         log.warning("ignoring %s=%r: expected one of %s", name, raw,
                     ', '.join(allowed))
-        return default
+        return None
     return raw
 
 
@@ -651,11 +655,17 @@ def env_text(name: str, default: str = '') -> str:
 
 def env_number(name: str, default: float, integer: bool = False) -> float:
     """A numeric environment variable, unparseable falling back to ``default``."""
-    raw = os.environ.get(name)
-    if raw is None or not raw.strip():
-        return default
+    found = _parse_number(name, integer)
+    return default if found is None else found
+
+
+def _parse_number(name: str, integer: bool) -> Optional[float]:
+    """The number ``name`` holds, or None where it is unset, blank or not one."""
+    raw = os.environ.get(name, '')
+    if not raw.strip():
+        return None
     try:
         return int(raw) if integer else float(raw)
     except ValueError:
         log.warning("ignoring %s=%r: expected a number", name, raw)
-        return default
+        return None
