@@ -491,6 +491,7 @@ class TestWhatTheDeviceAllows:
         from OpenGLContext.render.device import DeviceUnavailable
 
         class Bare:
+            api, shader_language = 'webgpu', 'wgsl'
             uniform_alignment = 256
 
             def create_compute_pipeline(self, description):
