@@ -30,6 +30,7 @@ from typing import Any, Optional, cast
 
 log = logging.getLogger(__name__)
 from OpenGLContext.passes import frameblocks
+from OpenGLContext.render import materialflags
 from OpenGLContext import arrays
 from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import resources
@@ -210,10 +211,9 @@ class _SurfaceRenderer(object):
         """
         if 'COLOR_0' not in attributes:
             return factors
-        from OpenGLContext.passes import pbrpass  # noqa: PLC0415 the pass imports the scenegraph
         return dict(factors, emissive=(0.0, 0.0, 0.0), specular_color=(0.0, 0.0, 0.0),
                     phong_ambient=COLOURED_AMBIENT_INTENSITY, phong_shininess=COLOURED_SHININESS,
-                    unlit=0, flags=pbrpass.PHONG_BIT | pbrpass.FLAT_FILL_BIT)
+                    unlit=0, flags=materialflags.PHONG_BIT | materialflags.FLAT_FILL_BIT)
 
     # -- drawing -------------------------------------------------------------
     def _render_shader(self, mode: Any, vertices: Any, indices: Any,

@@ -28,7 +28,7 @@ from vrml.x3d import binding, components
 
 from OpenGLContext import context, contextresources
 from OpenGLContext.passes import tonemapping
-from OpenGLContext.render import blocks, programs, resources, uniforms
+from OpenGLContext.render import blocks, passhooks, programs, resources, uniforms
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import CullMode, IndexFormat, PrimitiveTopology
 from OpenGLContext.render.device import (
@@ -287,10 +287,8 @@ class _HDRBackground(object):
         Safe on any thread: it touches no GL and no scenegraph.  A frame that installs the returned array with :meth:`setImage` then finds the
         environment light's mip chain and mean radiance made, where it would make them itself on the thread that draws.
         """
-        from OpenGLContext.passes import webgpuibl
-
         pixels = np.ascontiguousarray(image, dtype=np.float32)
-        webgpuibl.prepare_panorama(pixels)
+        passhooks.prepare_panorama(pixels)
         return pixels
 
     def setImage(self, image: Any, contexts: Any = ()) -> Any:
@@ -331,7 +329,7 @@ class _HDRBackground(object):
         compiled = _shaders.get(key)
         if compiled is not None:
             return compiled
-        from OpenGLContext.passes.shaderpass import preprocess_shader
+        from OpenGLContext.passes.shadersource import preprocess_shader
         vert = preprocess_shader('hdr_background.vert')
         frag = preprocess_shader('hdr_background.frag')
         program = programs.build_program(vertex=vert, fragment=frag, label='hdr background')

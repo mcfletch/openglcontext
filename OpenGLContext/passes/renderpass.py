@@ -13,6 +13,7 @@ from typing import Any, Optional
 from OpenGLContext import contextresources
 from OpenGLContext.move import navigationinfo
 from OpenGLContext.passes import viewpointbinding
+from OpenGLContext.render import passhooks
 from vrml.x3d.scene import X3DScene
 import logging
 import weakref
@@ -126,6 +127,19 @@ def webgpu_pass( context: Any ) -> Any:
         from OpenGLContext.passes.webgpupass import WebGPUPass
         existing = context._webgpuPass = WebGPUPass( context )
     return existing
+
+
+def _skin_palette(context: Any) -> Any:
+    return webgpu_pass(context).skin_palette()
+
+
+def _prepare_panorama(pixels: Any) -> None:
+    from OpenGLContext.passes.webgpuibl import prepare_panorama  # noqa: PLC0415 a WebGPU module, read when asked
+    prepare_panorama(pixels)
+
+
+passhooks.register_skin_palette(_skin_palette)
+passhooks.register_panorama_preparer(_prepare_panorama)
 
 
 class _defaultRenderPasses( object ):

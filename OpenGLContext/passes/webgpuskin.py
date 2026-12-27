@@ -22,6 +22,7 @@ from typing import Any, Optional
 
 import numpy as np
 
+from OpenGLContext.render.passhooks import OPEN_BATCHES
 from OpenGLContext.render.device import BufferUsage, Device, VertexAttribute, VertexFormat, VertexLayout
 
 __all__ = ['SKIN_LAYOUT', 'SkinPalette', 'is_skinned', 'joint_scope', 'posed_corners', 'posed_corners_of', 'posed_corners_stack', 'scope_joint', 'skin_digest',
@@ -152,11 +153,6 @@ class _Range:
         self.computed = False
         #: False once the range has been given back.
         self.live = True
-
-
-#: What submits the compute passes recorded so far on a device, for a device that has a batch of them open
-#: (``character.webgpuskeleton.dispatch_batch``): a palette that is made again waits for them, which write the buffer it replaces.
-OPEN_BATCHES: dict[Any, Callable[[], None]] = {}
 
 
 def _give_back(palette: 'weakref.ref[SkinPalette]', held: _Range) -> None:

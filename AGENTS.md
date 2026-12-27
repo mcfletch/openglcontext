@@ -796,6 +796,11 @@ OpenGLContext/
 │   │                 # draw buffers, read-back, polygon mode), on the current backend
 │   ├── lodbias.py    # The LOD bias the mipmapped textures of a context are
 │   │                 # sampled with, a registry per context -- docs/lighting-pipeline.rst
+│   ├── materialflags.py  # The bits of a material block's flags word, which a pass or
+│   │                 # a node sets and a shader reads
+│   ├── passhooks.py  # What a node asks of the pass that draws it (the skin palette,
+│   │                 # a panorama made ahead), registered by passes/renderpass.py
+│   │                 # -- docs/renderapi.rst
 │   ├── programs.py   # Programs from stage sources: create_program, ProgramObject
 │   │                 # (introspection, validate), ProgramError, compute dispatch
 │   ├── state.py      # PipelineState (depth, blend, cull, colour mask, stencil) and
