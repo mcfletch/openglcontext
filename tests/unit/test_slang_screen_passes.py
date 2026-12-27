@@ -294,6 +294,16 @@ def test_ambient_occlusion_is_searched_filtered_and_applied_alike(vulkan):
     passes.release()
 
 
+def test_a_floor_the_depth_buffer_shows_in_steps_is_all_visible_on_a_device(vulkan):
+    depth, normal, hit, _world = ao_buffers.scene_buffers(wall=False, projection=ao_buffers.COARSE)
+    textures = on_device.gbuffer_textures(vulkan, normal, hit, 0.5)
+    drawn = on_device.depth_texture(vulkan, depth)
+    passes = WebGPUAmbientOcclusion(vulkan)
+    searched = recorded(vulkan, lambda frame: passes.search(frame, drawn, textures, ao_buffers.COARSE, 0.6, 0))
+    ao_buffers.assert_floor_is_open(on_device.read(vulkan, searched)[..., 3], hit)
+    passes.release()
+
+
 def test_bounce_light_is_gathered_filtered_and_applied_alike(vulkan):
     depth, normal, hit, world = ao_buffers.scene_buffers(True)
     stripes = ssr_buffers.picture(world, hit)

@@ -20,8 +20,9 @@ static const int STEPS = 6;
 
 // How far a sample stands above the triangle's plane, 0 in it and 1 from about three degrees up.  A tap is moved to its
 // texel's centre, off the slice's line, so a sample of the surface itself can read as above the horizon of a slanted surface.
-float above_plane(float3 flat_normal, float3 delta, float dist) {
-    return saturate((dot(flat_normal, delta) / dist - 0.01) * 20.0);
+// Nor does one count that is above by no more than `unsure`, the error of the two points found from the depth buffer.
+float above_plane(float3 flat_normal, float3 delta, float dist, float unsure) {
+    return saturate(((dot(flat_normal, delta) - unsure) / dist - 0.01) * 20.0);
 }
 
 // The centre of the scene's texel that holds `at`: a depth is the depth of its texel's centre.
@@ -48,6 +49,7 @@ float4 search_fragment(Screen input) : SV_Target {
     float3 p = view_position(ao.inverse_projection, centre, depth);
     float3 v = normalize(-p);
     float3 flat_normal = resolved_normal(ao.inverse_projection, ao.sizes.xy, pixel, p, n);
+    float unsure = 2.0 * length(view_position(ao.inverse_projection, centre, depth - DEPTH_STEP) - p);
     float radius = ao.params.x;
     float falloff_from = radius * (1.0 - ao.params.y);
     float falloff_mul = -1.0 / max(radius - falloff_from, 1e-4);
@@ -91,7 +93,7 @@ float4 search_fragment(Screen input) : SV_Target {
             // A sample in the pixel's own texel is the surface itself and says nothing of its horizon.
             if (dist0 > 1e-3) {
                 float shc = dot(delta0 / dist0, v);
-                shc = lerp(low0, shc, clamp(dist0 * falloff_mul + falloff_add, 0.0, 1.0) * above_plane(flat_normal, delta0, dist0));
+                shc = lerp(low0, shc, clamp(dist0 * falloff_mul + falloff_add, 0.0, 1.0) * above_plane(flat_normal, delta0, dist0, unsure));
                 horizon0 = max(horizon0, shc);
             }
             float3 delta1 = float3(0.0);
@@ -99,7 +101,7 @@ float4 search_fragment(Screen input) : SV_Target {
             float dist1 = length(delta1);
             if (dist1 > 1e-3) {
                 float shc = dot(delta1 / dist1, v);
-                shc = lerp(low1, shc, clamp(dist1 * falloff_mul + falloff_add, 0.0, 1.0) * above_plane(flat_normal, delta1, dist1));
+                shc = lerp(low1, shc, clamp(dist1 * falloff_mul + falloff_add, 0.0, 1.0) * above_plane(flat_normal, delta1, dist1, unsure));
                 horizon1 = max(horizon1, shc);
             }
         }

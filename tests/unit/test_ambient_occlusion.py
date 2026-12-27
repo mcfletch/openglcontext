@@ -25,7 +25,7 @@ ROTATION = np.array([[1.0, 0.0, 0.0],
                      [0.0, np.sin(PITCH), np.cos(PITCH)]])
 
 
-def scene_buffers(wall=True, size=SIZE, pitch=PITCH):
+def scene_buffers(wall=True, size=SIZE, pitch=PITCH, projection=PROJECTION):
     """Depth, view-space normal, coverage and world position of each pixel, row 0 at the bottom as a texture has it."""
     ndc = (np.arange(size) + 0.5) / size * 2.0 - 1.0
     x, y = np.meshgrid(ndc, ndc)
@@ -53,7 +53,7 @@ def scene_buffers(wall=True, size=SIZE, pitch=PITCH):
     # a normal the G-buffer's encoding takes, where no surface was hit
     normal = np.where(hit[..., None], normal, (0.0, 0.0, 1.0))
     point = np.where(hit[..., None], direction * np.where(hit, best, 0.0)[..., None], 0.0)
-    clip = np.concatenate([point, np.ones_like(point[..., :1])], axis=-1) @ PROJECTION
+    clip = np.concatenate([point, np.ones_like(point[..., :1])], axis=-1) @ projection
     depth = np.where(hit, (clip[..., 2] / np.where(hit, clip[..., 3], 1.0)) * 0.5 + 0.5, 1.0)
     world = point @ rotation + camera
     return depth, normal, hit, world
@@ -152,6 +152,28 @@ def test_a_floor_seen_at_a_grazing_angle_is_all_visible_in_one_frame(window):
         scene.delete()
     covered = hit[::2, ::2]
     assert np.percentile(visibility[covered], 1) > 0.97
+
+
+#: A projection whose near plane is so close that one step of a 32-bit depth buffer is 8 cm on the floor.
+COARSE = shadowmath.perspective_matrix(1.0, 1.0, 0.000005, 100.0).astype('d')
+
+
+def assert_floor_is_open(visibility, hit):
+    assert np.percentile(visibility[hit[::2, ::2]], 1) > 0.97
+
+
+def test_a_floor_the_depth_buffer_shows_in_steps_is_all_visible(window):
+    depth, normal, hit, _world = scene_buffers(wall=False, projection=COARSE)
+    scene, depth_tex, buffers = upload(depth, normal, hit)
+    occlusion = AmbientOcclusion()
+    try:
+        visibility = read(occlusion.search(depth_tex, buffers, COARSE, 0.6, 0), 4, SIZE // 2)[..., 3]
+    finally:
+        occlusion.release()
+        buffers.delete()
+        depth_tex.delete()
+        scene.delete()
+    assert_floor_is_open(visibility, hit)
 
 
 def test_occlusion_beside_a_wall_is_even_along_the_wall_in_one_frame(window):

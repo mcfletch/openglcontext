@@ -39,8 +39,9 @@ vec2 texelCentre(vec2 at) {
 
 // How far a sample stands above the triangle's plane, 0 in it and 1 from about three degrees up.  A tap is moved to its
 // texel's centre, off the slice's line, so a sample of the surface itself can read as above the horizon of a slanted surface.
-float abovePlane(vec3 flatNormal, vec3 delta, float dist) {
-    return clamp((dot(flatNormal, delta) / dist - 0.01) * 20.0, 0.0, 1.0);
+// Nor does one count that is above by no more than `unsure`, the error of the two points found from the depth buffer.
+float abovePlane(vec3 flatNormal, vec3 delta, float dist, float unsure) {
+    return clamp(((dot(flatNormal, delta) - unsure) / dist - 0.01) * 20.0, 0.0, 1.0);
 }
 
 float horizonDepth(vec2 at) {
@@ -62,6 +63,7 @@ void main() {
     vec3 P = viewPositionAt(centre, depth);
     vec3 V = normalize(-P);
     vec3 flatNormal = resolvedNormal(sizes.xy, pixel, P, N);
+    float unsure = 2.0 * length(viewPositionAt(centre, depth - DEPTH_STEP) - P);
     float radius = params.x;
     float falloffFrom = radius * (1.0 - params.y);
     float falloffMul = -1.0 / max(radius - falloffFrom, 1e-4);
@@ -104,14 +106,14 @@ void main() {
             // A sample in the pixel's own texel is the surface itself and says nothing of its horizon.
             if (dist0 > 1e-3) {
                 float shc = dot(delta0 / dist0, V);
-                shc = mix(low0, shc, clamp(dist0 * falloffMul + falloffAdd, 0.0, 1.0) * abovePlane(flatNormal, delta0, dist0));
+                shc = mix(low0, shc, clamp(dist0 * falloffMul + falloffAdd, 0.0, 1.0) * abovePlane(flatNormal, delta0, dist0, unsure));
                 horizon0 = max(horizon0, shc);
             }
             vec3 delta1 = d1 < 1.0 ? viewPositionAt(at1, d1) - P : vec3(0.0);
             float dist1 = length(delta1);
             if (dist1 > 1e-3) {
                 float shc = dot(delta1 / dist1, V);
-                shc = mix(low1, shc, clamp(dist1 * falloffMul + falloffAdd, 0.0, 1.0) * abovePlane(flatNormal, delta1, dist1));
+                shc = mix(low1, shc, clamp(dist1 * falloffMul + falloffAdd, 0.0, 1.0) * abovePlane(flatNormal, delta1, dist1, unsure));
                 horizon1 = max(horizon1, shc);
             }
         }
