@@ -24,7 +24,7 @@ from OpenGLContext.scenegraph.skinstate import SKIN_STATE
 
 __all__ = ['NATIVE', 'POSED_REACH', 'REST_FRAMES', 'Entry', 'Figures', 'Place', 'Run', 'StaticStore', 'columns_of', 'frustum_planes']
 
-#: The native loop (``native/render_core``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
+#: The native loop (``native/render_core``), None where it is not installed or is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
 NATIVE: Any = nativecore.load()
 
 #: The floats of the material half of an object block.

@@ -71,7 +71,7 @@ print('recorded')
 
 def test_a_plan_let_go_on_another_thread_does_not_wait_for_a_recording_that_waits_for_the_interpreter():
     if NATIVE is None:
-        pytest.skip('OPENGLCONTEXT_NATIVE is off')
+        pytest.skip("no native core for this engine's interface is in use (native/render_core)")
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)

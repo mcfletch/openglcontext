@@ -37,7 +37,7 @@ from vrml import olist
 from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3dnodes
 
-#: The native loop (``native/render_core``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``world_corners`` places no boxes.
+#: The native loop (``native/render_core``), None where it is not installed or is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``world_corners`` places no boxes.
 NATIVE: Any = nativecore.load()
 
 __all__ = [

@@ -21,7 +21,7 @@ from vrml.vrml97 import transformmatrix
 from OpenGLContext import nativecore
 from OpenGLContext.passes import shapestate
 
-#: The native fit of cascades (``native/render_core``, ``shadow.rs``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
+#: The native fit of cascades (``native/render_core``, ``shadow.rs``), None where it is not installed or is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
 NATIVE: Any = nativecore.load()
 
 Vec3 = Sequence[float] | np.ndarray

@@ -39,7 +39,7 @@ from OpenGLContext import nativecore
 from OpenGLContext.passes.webgpulights import (
     AMBIENT, ATTENUATION, COLOUR, DIRECTION, FACES, FLAGS, FLOOR, GLOWS, INTENSITY, KIND, POSITION, RADIUS, RANGE, ROW_FLOATS)
 
-#: The native loop (``native/render_core``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``emitter_lights`` places no lights.
+#: The native loop (``native/render_core``), None where it is not installed or is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``emitter_lights`` places no lights.
 NATIVE: Any = nativecore.load()
 
 __all__ = ['CUTOFF', 'LEAST_SHARE', 'MAX_PARTS', 'MERGE_CELL', 'NEAR', 'RANGE_RATIO', 'THRESHOLD', 'Emitters', 'emitters_of', 'glowing', 'joined',

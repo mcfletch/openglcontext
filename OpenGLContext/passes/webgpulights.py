@@ -25,7 +25,7 @@ import numpy as np
 from OpenGLContext import nativecore
 from OpenGLContext.passes.webgpuscene import NO_TILES, LightRecord
 
-#: The native loop (``native/render_core``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``tile_lists`` has none to list the lights of each tile with.
+#: The native loop (``native/render_core``), None where it is not installed or is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``tile_lists`` has none to list the lights of each tile with.
 NATIVE: Any = nativecore.load()
 
 __all__ = ['CUTOFF', 'DEVICE_FILL', 'DIRECTION', 'FACES', 'FLAGS', 'GLOWS', 'REACH', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'SELECT_FROM', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'DeviceTiles', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows', 'device_tiles',

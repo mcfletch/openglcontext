@@ -41,7 +41,7 @@ from OpenGLContext import entropy, nativecore
 
 __all__ = ['NATIVE', 'Route', 'TURNING', 'WAITING', 'WALKING', 'Walkers']
 
-#: The native step of :class:`Walkers` (``native/render_core``, ``walkers.rs``), None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
+#: The native step of :class:`Walkers` (``native/render_core``, ``walkers.rs``), None where it is not installed or is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
 NATIVE: Any = getattr(nativecore.load(), 'walkers_step', None)
 
 #: Walking along the route.
