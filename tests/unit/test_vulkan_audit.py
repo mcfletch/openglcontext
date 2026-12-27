@@ -323,7 +323,7 @@ class TestAccelerationStructureInputs:
 
     @pytest.fixture(autouse=True)
     def _needs_acceleration_structures(self, device):
-        if not (device.ray_tracing or device.ray_queries):
+        if not device.ray_queries:
             pytest.skip('%s offers no VK_KHR_acceleration_structure' % (device.description,))
 
     @staticmethod

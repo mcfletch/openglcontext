@@ -134,7 +134,6 @@ oglc-gltf-regression = "OpenGLContext.bin.gltf_regression:main"
 oglc-x3d-regression = "OpenGLContext.bin.x3d_regression:main"
 oglc-ui-demo = "OpenGLContext.bin.ui_demo:main"
 oglc-mirrors = "OpenGLContext.bin.mirrors_demo:main"
-oglc-raytrace = "OpenGLContext.bin.raytrace_demo:main"
 oglc-lighting-lab = "OpenGLContext.bin.lighting_lab:main"
 oglc-forecourt = "OpenGLContext.bin.forecourt:main"
 oglc-fog-demo = "OpenGLContext.bin.fog_demo:main"
@@ -210,8 +209,6 @@ OpenGLContext = [
     "shaders/*.vert", "shaders/*.frag", "shaders/*.geom", "shaders/*.comp", "shaders/*.glsl",
     "shaders/slang/*.slang", "shaders/compiled/*",
     "shaders/*.wgsl",
-    # Vulkan GLSL, each with the SPIR-V compiled from it.
-    "shaders/vulkan/*",
     "resources/environment/*.jpg",
     # The X3D documents `oglc-x3d`, `oglc-x3d-nurbs`, `oglc-x3d-shaders`,
     # `oglc-x3d-particles`, `oglc-x3d-rigidbody`, `oglc-x3d-sound`,

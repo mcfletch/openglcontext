@@ -128,9 +128,7 @@ OpenGLContext/
 │   │                 # submission.py (frames in flight and uploads), commands.py (a frame's
 │   │                 # commands as calls or as a tape, and the passes kept), surface.py
 │   │                 # (the swapchain), acceleration.py (ray scenes), shaders.py (WGSL and GLSL to SPIR-V, with naga and
-│   │                 # glslang), raytracing.py (RayTracer: acceleration structures,
-│   │                 # the pipeline over shaders/vulkan/), formats.py (the enums as
-│   │                 # Vulkan's) -- docs/vulkan.rst
+│   │                 # glslang), formats.py (the enums as Vulkan's) -- docs/vulkan.rst
 │   ├── windowing/    # The windowing libraries PyOpenGL binds, a module each
 │   │                 # (EGL, GLX, WGL, CGL, GLUT, Tk): window systems and
 │   │                 # swapcontrol import them here and name no OpenGL package
@@ -565,9 +563,6 @@ OpenGLContext/
 │   ├── uploadbudget.py # The time a frame may spend making GL objects --
 │   │                 # docs/renderpasses.rst#upload-budget
 │   ├── shaderpass.py # SceneShaderProgram -- uniforms and binding of the programs
-│   ├── vulkanraytracepass.py  # The pass of an api='vulkan' context with rayTracing: the scene's
-│   │                 # shapes, materials and lights ray traced -- no API import
-│   │                 # -- docs/vulkan.rst
 │   ├── webgpupass.py # The raster pass of an api='webgpu' or api='vulkan' context: opaque
 │   │                 # then blended draws through a render device -- docs/backends.rst#webgpu-window-system
 │   ├── webgpupassstate.py  # PassReads: the textures one render pass reads, and PassState: what it is, as a value its pipelines,
@@ -1011,8 +1006,7 @@ OpenGLContext/
 │                     # slang/, the Slang modules of WebGPU and Vulkan (pbr_lit.slang the
 │                     # lit surface, with _lit_*.slang; files named _*.slang are included),
 │                     # built into compiled/ (render/slang.py); volume.wgsl and
-│                     # layer_display.wgsl, the volume shaders generated at run time; vulkan/, the
-│                     # ray tracing GLSL of api='vulkan' and its SPIR-V
+│                     # layer_display.wgsl, the volume shaders generated at run time
 ├── telemetry/        # A whole session to one file, and back -- docs/telemetry.rst
 ├── testing/          # The shipped test machinery conftest.py imports
 │   ├── scriptapi.py  # Which graphics APIs a demo script can run on, read from

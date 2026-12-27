@@ -1061,7 +1061,7 @@ _VULKAN_REFUSAL: dict[tuple[bool, str, tuple[str, str]], Optional[str]] = {}
 
 
 def vulkan_unavailable(ray_tracing: bool = False, prefer: str = '') -> str | None:
-    """Why this machine will not give a Vulkan device, or one with ray tracing where asked, or ``None``.
+    """Why this machine will not give a Vulkan device, or one with ray queries where ``ray_tracing`` asks, or ``None``.
 
     One probe device for each question and environment for the process, on the adapter ``prefer`` names unless
     ``OPENGLCONTEXT_VULKAN_ADAPTER`` or ``LIBGL_ALWAYS_SOFTWARE`` choose another.  A test that needs the CPU
@@ -1105,8 +1105,8 @@ def _vulkan_probe(ray_tracing: bool, prefer: str) -> str | None:
     except DeviceUnavailable as err:
         return 'no Vulkan device here: %s' % (err,)
     try:
-        if ray_tracing and not device.ray_tracing:
-            return '%s offers no Vulkan ray tracing' % (device.description,)
+        if ray_tracing and not device.ray_queries:
+            return '%s offers no ray queries' % (device.description,)
         return None
     finally:
         device.close()

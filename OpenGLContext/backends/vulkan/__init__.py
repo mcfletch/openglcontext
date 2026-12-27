@@ -3,9 +3,7 @@
 A Vulkan context owns a :class:`~OpenGLContext.backends.vulkan.device.VulkanDevice`,
 which its window system makes through ``OpenGL.vk``, and no GL-family context.
 Its frames are drawn by the raster pass of the device interface
-(:class:`~OpenGLContext.passes.webgpupass.WebGPUPass`, with its WGSL shaders
-translated to SPIR-V), or, where the definition's ``rayTracing`` is on, by ray
-tracing (:mod:`OpenGLContext.passes.vulkanraytracepass`).
+(:class:`~OpenGLContext.passes.webgpupass.WebGPUPass`), from SPIR-V.
 """
 from __future__ import annotations
 
@@ -75,17 +73,7 @@ class VulkanBackend:
         return VulkanDevice.create()
 
     def drawing_pass(self, context: Any, create: bool = True) -> Any:
-        """The pass that draws ``context``: the raster pass, or the ray tracing one where ``rayTracing`` is on.
-
-        Each is kept on the context and made at the first ask unless ``create`` is False.
-        """
-        if context.contextDefinition.rayTracing:
-            existing = getattr(context, '_vulkanPass', None)
-            if existing is None and create:
-                from OpenGLContext.passes.vulkanraytracepass import VulkanRayTracePass
-
-                existing = context._vulkanPass = VulkanRayTracePass(context)
-            return existing
+        """The pass that draws ``context``, kept on the context and made at the first ask unless ``create`` is False."""
         if create:
             from OpenGLContext.passes.renderpass import webgpu_pass
 

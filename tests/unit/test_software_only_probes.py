@@ -26,7 +26,7 @@ class Properties:
 class Probe:
     """What a probe is handed back: a device that can be closed."""
 
-    ray_tracing = True
+    ray_queries = True
     description = 'a probe device'
 
     def close(self):

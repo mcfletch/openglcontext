@@ -3,8 +3,7 @@
 :class:`VulkanRayScene` is the device's :class:`~OpenGLContext.render.device.RayScene`: a bottom
 level structure for each :class:`~OpenGLContext.render.device.RayGeometry` and
 :class:`~OpenGLContext.render.device.JoinedRayGeometry`, built once and kept while the geometry is,
-and a top level one of the placements, built again when they change.  The ray tracing pipeline
-(:mod:`~OpenGLContext.backends.vulkan.raytracing`) builds its structures with the same calls.
+and a top level one of the placements, built again when they change.  
 
 A build is recorded with the device's uploads, which run ahead of the next submission, so making a
 structure waits for nothing.
@@ -25,7 +24,7 @@ from OpenGLContext.render.device import (
 )
 
 __all__ = ['BUILD_INPUT', 'INSTANCE', 'Compaction', 'Structure', 'TopLevel', 'VulkanRayScene', 'bottom_level', 'compact_levels', 'instance_records', 'joined_level',
-           'posed_level', 'refit_levels', 'scratch_alignment', 'top_level']
+           'posed_level', 'refit_levels', 'scratch_alignment']
 
 #: The instances a top level structure has room for when the scene first has fewer.
 MINIMUM_INSTANCES = 64
@@ -300,19 +299,6 @@ def instance_records(placed: Sequence[tuple[int, np.ndarray, int, int] | tuple[i
         records['binding_flags'] = flags << 24
         records['below'] = np.asarray(addresses, np.uint64)
     return records
-
-
-def top_level(device: Any, records: np.ndarray, below: Sequence[Structure]) -> Structure:
-    """The structure of the instances ``records`` (:func:`instance_records`) of the bottom levels ``below``; it may be empty."""
-    inputs = device.create_buffer(
-        BufferUsage.STORAGE, data=records.tobytes() or bytes(INSTANCE.itemsize), device_address=True, extra_usage=BUILD_INPUT)
-    geometry = vk.VkAccelerationStructureGeometryKHR(
-        geometryType=vk.VK_GEOMETRY_TYPE_INSTANCES_KHR,
-        geometry=vk.VkAccelerationStructureGeometryDataKHR(
-            instances=vk.VkAccelerationStructureGeometryInstancesDataKHR(
-                data=vk.VkDeviceOrHostAddressConstKHR(deviceAddress=inputs.address))))
-    # The structures below are held as long as the one that names them.
-    return Structure(device, vk.VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, geometry, len(records), [inputs, *below])
 
 
 def renamed(records: np.ndarray, moved: dict[Structure, Structure]) -> np.ndarray:

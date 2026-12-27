@@ -15,9 +15,8 @@ software rasteriser (lavapipe).  ``OPENGLCONTEXT_VULKAN_VALIDATION=1`` enables
 the Khronos validation layer, whose errors collect in
 :attr:`VulkanDevice.messages`.
 
-Where the device offers Vulkan's ray tracing extensions they are enabled and
-:attr:`VulkanDevice.ray_tracing` is true; see
-:mod:`OpenGLContext.backends.vulkan.raytracing`.
+Where the device offers ray queries they are enabled and :attr:`VulkanDevice.ray_queries` is true; see
+:mod:`OpenGLContext.backends.vulkan.acceleration`.
 
 Resources share blocks of device memory (:mod:`~OpenGLContext.backends.vulkan.memory`), and a buffer is placed in the memory its use asks for (:mod:`~OpenGLContext.backends.vulkan.placement`).
 
@@ -67,7 +66,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 __all__ = [
-    'ADAPTER_VARIABLE', 'RAY_TRACING_EXTENSIONS', 'SURFACE_EXTENSIONS', 'VALIDATION_FEATURES', 'VALIDATION_FEATURES_VARIABLE',
+    'ADAPTER_VARIABLE', 'QUERY_EXTENSIONS', 'SURFACE_EXTENSIONS', 'VALIDATION_FEATURES', 'VALIDATION_FEATURES_VARIABLE',
     'VALIDATION_VARIABLE', 'VulkanBuffer', 'VulkanDevice', 'VulkanSwapImage', 'VulkanTexture', 'choose_adapter', 'timestamp_ticks',
 ]
 
@@ -99,11 +98,8 @@ SURFACE_EXTENSIONS = {
     'x11': 'VK_KHR_xlib_surface', 'wayland': 'VK_KHR_wayland_surface',
 }
 
-#: What ray queries need, and what the ray tracing pipeline needs.
+#: What ray queries need.
 QUERY_EXTENSIONS = ('VK_KHR_acceleration_structure', 'VK_KHR_ray_query', 'VK_KHR_deferred_host_operations')
-RAY_TRACING_EXTENSIONS = (
-    'VK_KHR_acceleration_structure', 'VK_KHR_ray_tracing_pipeline', 'VK_KHR_deferred_host_operations',
-)
 #: What a fragment shading rate other than every pixel needs.
 SHADING_RATE_EXTENSION = 'VK_KHR_fragment_shading_rate'
 
@@ -230,7 +226,7 @@ class VulkanDevice(Device):
     pipeline_quiet = 2.0
 
     def __init__(self, instance: Any, messenger: Any, physical: Any, properties: Any,
-                 ray_tracing: bool, surface_platforms: frozenset[str] = frozenset(),
+                 surface_platforms: frozenset[str] = frozenset(),
                  ray_queries: bool = False, audit: Optional[str] = None, placement: str = 'auto',
                  memory: Optional[MemoryLayout] = None) -> None:
         self.instance = instance
@@ -247,7 +243,6 @@ class VulkanDevice(Device):
         self.storage_limit = int(limits.maxStorageBufferRange)
         self.storage_stage_limit = int(limits.maxPerStageDescriptorStorageBuffers)
         self.texture_stage_limit = int(limits.maxPerStageDescriptorSampledImages)
-        self.ray_tracing = ray_tracing
         self.ray_queries = ray_queries
         self.memory_properties = vk.vkGetPhysicalDeviceMemoryProperties(physical)
         real_layout = MemoryLayout.of(self.memory_properties)
@@ -282,7 +277,7 @@ class VulkanDevice(Device):
         #: The most records one multi-draw command takes.
         self.most_draws = max(1, int(limits.maxDrawIndirectCount))
         self.family = self._queue_family(physical)
-        self.handle = self._create_device(ray_tracing)
+        self.handle = self._create_device()
         self.queue = vk.vkGetDeviceQueue(self.handle, self.family, 0)
         #: What the driver compiled the pipelines it made with, read from the last run's and written back at :meth:`close`.
         self.pipeline_cache, self._cache_baseline = self._create_pipeline_cache()
@@ -291,7 +286,7 @@ class VulkanDevice(Device):
         self._last_pipeline = time.monotonic()
         # A bounded run ends the process through flush_and_exit, which skips close().
         processexit.at_exit(self.save_pipeline_cache)
-        self.scratch_alignment = scratch_alignment(self) if ray_tracing or ray_queries else 1
+        self.scratch_alignment = scratch_alignment(self) if ray_queries else 1
         families = vk.vkGetPhysicalDeviceQueueFamilyProperties(physical)
         #: Whether the queue writes the timestamps a GPU timer reads.
         self.timestamps = families[self.family].timestampValidBits > 0
@@ -328,7 +323,7 @@ class VulkanDevice(Device):
         """A device on the adapter ``prefer`` names; :class:`DeviceUnavailable` where there is none.
 
         ``validation`` enables the validation layer; None follows :data:`VALIDATION_VARIABLE`.
-        ``ray_tracing=False`` leaves the ray tracing extensions off.  ``surface=True`` makes a device
+        ``ray_tracing=False`` leaves ray queries off.  ``surface=True`` makes a device
         that presents to windows (:mod:`~OpenGLContext.backends.vulkan.surface`).  ``audit`` is ``'on'``, ``'serial'`` or
         ``'off'`` for the device's :mod:`audit <OpenGLContext.backends.vulkan.audit>`; None follows ``OPENGLCONTEXT_VULKAN_AUDIT``.
         ``placement`` is ``'auto'``, ``'discrete'`` or ``'unified'``: whether buffers are placed as on a device with memory of its own
@@ -397,10 +392,9 @@ class VulkanDevice(Device):
             offered = {each.extensionName.decode()
                        for each in vk.vkEnumerateDeviceExtensionProperties(physical, None)}
             queries = ray_tracing and set(QUERY_EXTENSIONS) <= offered
-            tracing = ray_tracing and set(RAY_TRACING_EXTENSIONS) <= offered
             if platforms and 'VK_KHR_swapchain' not in offered:
                 raise DeviceUnavailable('%s has no swapchain' % (properties.deviceName.decode('utf-8', 'replace'),))
-            return cls(instance, messenger, physical, properties, tracing, platforms, queries, audit, placement, memory)
+            return cls(instance, messenger, physical, properties, platforms, queries, audit, placement, memory)
         except BaseException:
             if messenger is not None:
                 messenger.close()
@@ -439,7 +433,7 @@ class VulkanDevice(Device):
                 return index
         raise DeviceUnavailable('%s has no graphics and compute queue' % (self.description,))
 
-    def _create_device(self, ray_tracing: bool) -> Any:
+    def _create_device(self) -> Any:
         offered = vk.vkGetPhysicalDeviceFeatures(self.physical)
         self.anisotropy = bool(offered.samplerAnisotropy)
         self.multi_draw = bool(offered.multiDrawIndirect and offered.drawIndirectFirstInstance)
@@ -459,13 +453,9 @@ class VulkanDevice(Device):
             # A point list's shader need not write the point's size, which is then 1.
             extensions.append('VK_KHR_maintenance5')
             chain.append(vk.VkPhysicalDeviceMaintenance5FeaturesKHR(maintenance5=True))
-        if ray_tracing or self.ray_queries:
-            wanted = (RAY_TRACING_EXTENSIONS if ray_tracing else ()) + (QUERY_EXTENSIONS if self.ray_queries else ())
-            extensions.extend(dict.fromkeys(wanted))
-            chain.append(vk.VkPhysicalDeviceAccelerationStructureFeaturesKHR(accelerationStructure=True))
-        if ray_tracing:
-            chain.append(vk.VkPhysicalDeviceRayTracingPipelineFeaturesKHR(rayTracingPipeline=True))
         if self.ray_queries:
+            extensions.extend(QUERY_EXTENSIONS)
+            chain.append(vk.VkPhysicalDeviceAccelerationStructureFeaturesKHR(accelerationStructure=True))
             chain.append(vk.VkPhysicalDeviceRayQueryFeaturesKHR(rayQuery=True))
         self.coarse_shading = SHADING_RATE_EXTENSION in names and _shades_coarsely(self.physical)
         if self.coarse_shading:
@@ -1050,7 +1040,7 @@ class VulkanDevice(Device):
         kinds = set(formats.BINDINGS.values()) | {
             vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC,
             vk.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}
-        if not (self.ray_tracing or self.ray_queries):
+        if not self.ray_queries:
             kinds.discard(vk.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR)
         types = sorted(kinds)
         pool = vk.vkCreateDescriptorPool(self.handle, vk.VkDescriptorPoolCreateInfo(
@@ -1840,7 +1830,7 @@ class _Encoder:
         self.unbound.clear()
 
 
-#: The native loop (``native/render_core``) that records runs and meshes, None where it is not installed is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
+#: The native loop (``native/render_core``) that records runs and meshes, None where it is not installed or is built for another interface (:mod:`OpenGLContext.nativecore`) or ``OPENGLCONTEXT_NATIVE`` is ``off``.
 NATIVE: Any = nativecore.load()
 
 

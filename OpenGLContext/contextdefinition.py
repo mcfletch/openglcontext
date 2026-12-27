@@ -296,11 +296,6 @@ class ContextDefinition( node.Node ):
     # so a script or a CI run pins one exactly as before. Read through
     # :mod:`OpenGLContext.renderoptions`, which is where the passes ask.
 
-    #: Draw by ray tracing, on an API that has it (api='vulkan' on a device
-    #: with VK_KHR_ray_tracing_pipeline), in place of the raster passes
-    #: (env: OPENGLCONTEXT_RAY_TRACING).
-    rayTracing = field.newField( "rayTracing", "SFBool", 1,
-                                 lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_TRACING', False))
     #: Trace each light's shadow in place of its map, in the raster pass, on a
     #: device with ray queries (api='vulkan'); elsewhere the maps are drawn.
     #: What rays do not meet (casters posed or waved in their vertex stage,

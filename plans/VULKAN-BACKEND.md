@@ -20,11 +20,9 @@ bindings: `OpenGL.vk`'s C implementation records a command-buffer call in 44 to
 | `Device` interface over Vulkan 1.3 | `backends/vulkan/device.py`, `formats.py` |
 | Slang modules to SPIR-V and WGSL; WGSL and GLSL to SPIR-V | `render/slang.py`, `backends/vulkan/shaders.py` |
 | shared memory, frames in flight, swapchain | `backends/vulkan/memory.py`, `submission.py`, `surface.py` |
-| acceleration structures and the tracing pipeline | `backends/vulkan/raytracing.py`, `shaders/vulkan/` |
-| the scenegraph drawn by tracing | `passes/vulkanraytracepass.py` |
+| acceleration structures | `backends/vulkan/acceleration.py` |
 | window systems | `windowsystem/vulkan.py`, `vulkanwindow.py`, `devicewindow.py` |
-| demo | `oglc-raytrace` (`bin/raytrace_demo.py`) |
-| tests | `tests/unit/test_vulkan_device.py`, `test_vulkan_raytracing.py`, `test_vulkan_parity.py`, `test_vulkan_without_wgpu.py`, the device conformance cases |
+| tests | `tests/unit/test_vulkan_device.py`, `test_vulkan_context.py`, `test_vulkan_parity.py`, `test_vulkan_without_wgpu.py`, the device conformance cases |
 
 ## Decisions
 
@@ -36,8 +34,9 @@ bindings: `OpenGL.vk`'s C implementation records a command-buffer call in 44 to
   `RENDERING-BACKENDS.md`'s two sources; the GL family's GLSL is unchanged.
   The X3D volume shaders, generated at run time, stay WGSL, which naga
   translates on Vulkan.
-- **Ray tracing is an option of the context** (`rayTracing`), with its own GLSL
-  shaders, shipped as SPIR-V.
+- **Ray tracing is a set of options of the raster pass** (`rayTracedShadows` and
+  the others), by ray query. The separate tracing pipeline of the spike
+  (`rayTracing`, `oglc-raytrace`) was removed on 2026-12-27.
 - **Frames in flight**: two, with what the host writes meanwhile staged ahead
   of the next submission (`backends/vulkan/submission.py`). Barriers are
   whole-pipeline between uses.
@@ -119,7 +118,7 @@ py -3.12 -m venv vk
 vk\Scripts\Activate.ps1
 $env:PYOPENGL_REQUIRE_C_DISPATCH = "1"
 pip install --pre "PyOpenGL @ git+https://github.com/mcfletch/pyopengl@vk-spike" "PyOpenGL-accelerate @ git+https://github.com/mcfletch/pyopengl@vk-spike#subdirectory=accelerate" "OpenGLContext[webgpu,glfw] @ git+https://github.com/mcfletch/openglcontext@vk-spike"
-oglc-raytrace -o metals.png
+oglc-forecourt
 ```
 
 `PYOPENGL_REQUIRE_C_DISPATCH=1` makes the install fail where the C code does

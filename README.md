@@ -193,6 +193,13 @@ carries no environment, and a publisher that names one will not match.
   one (`glfw`). The shader text is the desktop source rewritten for GLSL ES. 21
   parity scenes are pixel-identical to desktop OpenGL on llvmpipe. There is no
   compatibility profile, wireframe and point shading draw filled, and movie
+- The `rayTracing` field, `OPENGLCONTEXT_RAY_TRACING` and the `oglc-raytrace`
+  command are removed. `rayTracedShadows`, `rayTracedReflections`,
+  `rayTracedOcclusion`, `rayTracedGI` and `rayTracedWater` trace rays in the
+  ordinary Vulkan frame. [docs/vulkan.rst](docs/vulkan.rst).
+- The built Slang modules are not in version control. A source checkout builds
+  them with `python -m OpenGLContext.render.slang`, which needs `slangc`; a wheel
+  carries them.
   textures and hardware video recording are not offered. Run on Linux with Mesa;
   ES-only platforms such as ANGLE are not yet run. `docs/rendering-apis.rst`,
   `docs/renderapi.rst`.

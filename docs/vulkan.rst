@@ -8,8 +8,7 @@ Vulkan
 Vulkan is the default graphics API on Windows and Linux
 (:ref:`rendering-apis-default`). A Vulkan context draws on a Vulkan 1.3 device through
 :py:mod:`OpenGL.vk`. It draws its scene with the same raster pass and the same
-shaders as ``api='webgpu'``, or by ray tracing where ``rayTracing`` is on. It
-renders offscreen, with the finished frame read back, or into a window.
+shaders as ``api='webgpu'``. It renders offscreen, with the finished frame read back, or into a window.
 
 The measurements on this page and in the rendering guide are taken on the scenes of the separate project
 ``openglcontext-raytrace-demo``: ``oglc-showcase`` (a petrol station at dusk), ``oglc-bridge`` (a street and canal under a
@@ -35,7 +34,7 @@ Requirements
   than its translation in ``shaders/compiled`` (:ref:`Slang modules <webgpu-slang>`). It is
   found on ``PATH``, or named by ``OPENGLCONTEXT_SLANGC``, and must be the release
   ``OpenGLContext.render.slang.COMPILER_VERSION`` names.
-* For ray tracing, a driver with ``VK_KHR_ray_tracing_pipeline``.
+* For the traced options, a driver with ``VK_KHR_ray_query``.
 * For a program of your own written in GLSL, ``glslangValidator``
   (``glslang-tools``).
 
@@ -1603,44 +1602,8 @@ neon's light reaches the walls by the rays alone and shows as grain), ``b`` the 
 Ray tracing
 -----------
 
-With ``rayTracing`` on (``Context(api='vulkan', rayTracing=True)``, or
-``OPENGLCONTEXT_RAY_TRACING=1``) every light casts a traced shadow, and smooth
-metals reflect the scene around them. The tracer draws the frame in place of the
-raster pass, so ``rayTracedShadows``, ``rayTracedReflections``, ``rayTracedGI``
-and ``emissiveLights``, which add rays to the raster pass, have no effect while
-``rayTracing`` is on; with it off they draw the textured raster frame with those
-rays.
-
-.. code-block:: console
-
-   $ oglc-raytrace -o metals.png
-   $ oglc-raytrace model.glb --size 1920x1080 -o model.png
-
-What the tracer draws:
-
-* Every shape whose geometry gives triangles (``meshArrays``): boxes, spheres,
-  cylinders, face sets, extrusions, glTF meshes. Shapes sharing a geometry node
-  share its acceleration structure.
-* Each material's base colour, metalness, roughness and emission. X3D and
-  VRML97 ``Material`` colours are display colours and are converted to linear
-  light.
-* Directional, point and spot lights with their attenuation, each with a traced
-  shadow. A scene with no light gets a headlight where its ``NavigationInfo``
-  asks for one.
-* The bound ``Viewpoint``; the first sky colour of the ``Background`` for rays
-  that leave the scene.
-
-The tracer does not draw textures, vertex colours, transparency, fog,
-image-based light, skinning, instanced layers, or the nodes that draw
-themselves (text, points, lines, terrain, vegetation, particles). An enclosed
-room lit only from outside is dark apart from a small ambient term.
-
-``VulkanRayTracePass.bounces`` (default 2) is how many mirror reflections a ray
-follows.
-
-.. code-block:: python
-
-   context.backend.drawing_pass(context).bounces = 4
+``rayTracedShadows``, ``rayTracedReflections``, ``rayTracedOcclusion``, ``rayTracedGI`` and ``rayTracedWater`` each add rays to the
+frame, and every other part of it is drawn as it is without them. The sections after this one describe each option.
 
 Ray queries
 ~~~~~~~~~~~
@@ -2509,25 +2472,6 @@ by buffer or image and by device address.  The first block of each kind is 4 MiB
 to 64 MiB (``BLOCK_SIZE``); a resource larger than half of that has a block of its own.  A device with a few small resources
 of a kind holds a few megabytes for them.
 
-:py:class:`~OpenGLContext.backends.vulkan.raytracing.RayTracer` traces meshes
-of your own into a storage texture:
-
-.. code-block:: python
-
-   import numpy as np
-   from OpenGLContext.backends.vulkan.device import VulkanDevice
-   from OpenGLContext.backends.vulkan.raytracing import RayInstance, RayLight, RayMesh, RayTracer
-   from OpenGLContext.render.device import TextureFormat, TextureUsage
-
-   device = VulkanDevice.create()
-   mesh = RayMesh(positions, normals, indices)
-   tracer = RayTracer(device)
-   tracer.set_scene([RayInstance(mesh, np.eye(4))])
-   target = device.create_texture(640, 480, TextureFormat.RGBA8_UNORM, TextureUsage.STORAGE)
-   tracer.render(target, np.linalg.inv(view @ projection), [RayLight(direction=(0, -1, -1))])
-   picture = device.read_texture(target)
-   device.close()
-
 A device that makes mip levels (``generates_mipmaps``, which the Vulkan device
 does) fills a texture's chain from what has been written to its first level:
 
@@ -2605,7 +2549,3 @@ Limits
 
 * No window on macOS.
 * One graphics and compute queue.
-
-The ray tracing shaders are in ``OpenGLContext/shaders/vulkan``, each with its
-compiled ``.spv``; ``python -m OpenGLContext.backends.vulkan.shaders``
-recompiles them.

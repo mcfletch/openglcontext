@@ -146,9 +146,6 @@ Installing the package puts these commands on your path:
 ``oglc-gi-demo``
    A narrow alley at night lit only by neon strips, signs and windows, whose white walls take their colours through
    traced global illumination, with keys for it, reflections and bloom. See :ref:`gi-demo`.
-``oglc-raytrace``
-   Metals and a cylinder on a floor, or a model file, ray traced on Vulkan into
-   a picture. See :ref:`Vulkan ray tracing <vulkan-ray-tracing>`.
 ``oglc-mirrors``
    A hall of mirrors: a polished marble floor, a large wall mirror, a corridor
    of small mirrors, a pool and a window that shows only its reflection, with
@@ -415,9 +412,8 @@ Rendering
   the API with ``OPENGLCONTEXT_API``, ``ContextDefinition(api=)`` or ``--api``,
   what each API draws, measured frame times and the platforms it has been run on.
 
-- :doc:`Vulkan <vulkan>` - ``api='vulkan'``: requirements, what the raster pass
-  and the ray tracer draw, measured frame times, ``oglc-raytrace``, and the
-  Vulkan device and ray tracer used directly.
+- :doc:`Vulkan <vulkan>` - ``api='vulkan'``: requirements, what the pass
+  draws, measured frame times, and the Vulkan device used directly.
 
 - :doc:`Rendering guide <guide/index>` - how the Vulkan device pass draws a frame: a chapter for each family of passes (geometry and
   visibility, lighting and shadows, reflections and occlusion, global illumination, fog and water, the ray scene, temporal upscaling,

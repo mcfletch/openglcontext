@@ -218,7 +218,7 @@ Ray tracing pipelines (``VK_KHR_ray_tracing_pipeline``)
 The Khronos post that introduced them states the difference as direct access to traversal in any stage against a dedicated mechanism with dynamic shader selection (Koch et al., 2020).
 Microsoft's DXR 1.1 names the first inline raytracing and shares the acceleration structures between the two (DirectX Raytracing Functional Spec).
 
-The engine uses both, for different jobs:
+The engine uses ray queries:
 
 .. list-table::
    :header-rows: 1
@@ -231,9 +231,6 @@ The engine uses both, for different jobs:
      - The frame's raster and compute passes: ``rt_shadow_mask``, ``rt_shadow_sampled``, ``rt_reflect``, ``rtao``, ``rt_gi``, ``fog_inject`` and the lit pass's shadow rays
      - A traced pass is one shader among the frame's passes. It reads the G-buffer, shades the pixel and writes a target. A launch with its own table would put the result in a
        separate pipeline and a payload that the next pass reads back.
-   * - Ray tracing pipeline
-     - ``RayTracer`` (``backends/vulkan/raytracing.py``), the scene of ``rayTracing=True`` and ``oglc-raytrace``
-     - A whole frame traced from primary rays, with a table of one hit group and two miss shaders (:ref:`below <guide-ray-scene-tracer>`).
 
 A ray query in Slang is a local variable. The shadow ray of the lit pass is an any-hit query:
 
@@ -720,42 +717,6 @@ both read ``pending`` and ``waiting``: ``Context.framesToConverge`` asks for 400
 
 The build commands are recorded in the device's upload list. The card runs them ahead of the next frame's submission, in the order recorded.
 
-.. _guide-ray-scene-tracer:
-
-The standalone tracer
-----------------------
-
-``RayTracer`` (``OpenGLContext/backends/vulkan/raytracing.py``) is the ray tracing pipeline's side. It draws a whole frame from primary rays into a storage texture. The scene
-of a context with ``rayTracing=True``, ``oglc-raytrace`` and the tests of the device use it. It is a small tracer, not the frame's:
-
-.. code-block:: console
-
-   $ oglc-raytrace -o metals.png
-   $ oglc-raytrace model.glb --size 1920x1080 -o model.png
-
-* A ``RayMesh`` is positions, normals and indices. A ``RayInstance`` places a mesh with a ``RayMaterial`` (base colour, metallic, roughness, emissive, unlit). ``RayLight`` is a directional, point or spot light.
-* The pipeline has one ray generation shader (``trace.rgen``), two miss shaders (the sky and the shadow ray's) and one closest-hit shader (``trace.rchit``). The shader binding table holds those four groups
-  at the device's base alignment (``_create_binding_table``).
-* A primary ray for each pixel finds the nearest surface. A shadow ray goes to each light, with first-hit termination. A ray that meets a polished metal bounces up to ``bounces`` times (2 by default in ``render``, 3 in ``oglc-raytrace``).
-* The structures are the same ``bottom_level`` and ``top_level`` of ``acceleration.py``. ``set_scene`` keys a mesh's bottom level on the ``RayMesh`` object. It compares the instances, their matrices and materials
-  as a signature, and where the signature changed it builds a *new* top level. Unlike the frame's scene it does not build in place, because nothing else holds a bind group on it: ``render`` writes the
-  descriptor set for each call.
-
-The tracer draws no textures, vertex colours, transparency, fog, image-based light, skinning or the nodes that draw themselves (``docs/vulkan.rst``).
-
-``python docs/guide/examples/rays_scene.py`` runs both mechanisms on one device: a ray query from a fragment shader against a ``RayScene`` of two triangles, and ``RayTracer`` drawing a red and a green triangle.
-
-.. literalinclude:: examples/rays_scene.py
-   :language: python
-   :pyobject: pipeline_picture
-   :caption: docs/guide/examples/rays_scene.py, pipeline_picture
-
-The recorded run (lavapipe, 2026-12-08, 16 by 16 and 32 by 32 pixels) has 42 pixels of the ray query picture meet a triangle, with the placement data 7 and 200 in the green channel, and
-the tracer's picture holds 21 red and 26 green pixels. The green triangle is a metre nearer the camera and covers part of the red one. ``tests/unit/test_guide_rays.py`` holds the pixels.
-
-The two paths share the structures and not the scene. A frame of a context with ``rayTracedShadows`` or ``rayTracedReflections`` is drawn by the raster pass and traces the ``FrameRays`` scene by query. A context with
-``rayTracing`` draws with ``VulkanRayTracePass`` and the ``RayTracer``.
-
 .. _guide-ray-scene-cost:
 
 What the ray scene costs
@@ -828,7 +789,7 @@ Ways to trace
    * - Ray tracing pipelines
      - Material shaders chosen by the binding table, recursion, a launch of its own.
      - A pipeline and a table. Frame state moves into payloads.
-     - ``RayTracer`` only.
+     - None.
    * - A BVH in a compute shader (software)
      - Runs on any device. One can choose the tree and the traversal order, and skin in the shader.
      - A traversal loop in a shader replaces the card's fixed function where it has one. Aila and Laine (2009) found kernels of their day 1.5 to 2.5 times from the optimum their simulator gave.

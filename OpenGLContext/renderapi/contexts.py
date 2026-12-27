@@ -18,9 +18,7 @@ those :mod:`OpenGLContext.render.api` registers.  The engine's own:
     compatibility profile either.
 ``vulkan``
     Vulkan 1.3 through ``OpenGL.vk``, the default on Windows and Linux.  The context owns a Vulkan device and no
-    GL context, and is drawn by the WebGPU raster pass, or by ray tracing
-    (:class:`~OpenGLContext.passes.vulkanraytracepass.VulkanRayTracePass`)
-    where ``definition.rayTracing`` is on.
+    GL context, and is drawn by the same pass as ``webgpu``.
 
 The window system makes the context, and a window system says which APIs it
 makes contexts for (:attr:`~OpenGLContext.windowsystem.WindowSystem.apis`);

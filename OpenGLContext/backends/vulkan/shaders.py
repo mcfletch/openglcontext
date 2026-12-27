@@ -5,11 +5,8 @@ a device translates each source as it makes a pipeline, with ``naga``, the
 translator wgpu uses (``cargo install naga-cli``).  The ``naga`` on ``PATH``
 is run, or the file :data:`TRANSLATOR_VARIABLE` names.
 
-The ray tracing shaders are Vulkan GLSL in ``OpenGLContext/shaders/vulkan``,
-each with its compiled ``.spv`` beside it.  A program made from other GLSL text
-is compiled with ``glslangValidator`` (Debian: ``glslang-tools``; or the Vulkan
-SDK).  ``python -m OpenGLContext.backends.vulkan.shaders`` recompiles the
-engine's.
+A program made from GLSL text is compiled with ``glslangValidator`` (Debian:
+``glslang-tools``; or the Vulkan SDK).
 
 Each translation is kept for the process.
 """
@@ -20,7 +17,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from collections.abc import Mapping, Sequence
 from typing import Optional
@@ -29,15 +25,11 @@ from OpenGLContext import renderoptions
 from OpenGLContext.render.device import DeviceUnavailable, ShaderStage
 
 __all__ = [
-    'DIRECTORY', 'STAGE_SUFFIXES', 'TRANSLATOR_VARIABLE', 'build_engine_shaders', 'compile_glsl', 'compile_wgsl', 'compiler',
-    'engine_shader', 'engine_sources', 'is_glsl', 'translator_found',
+    'STAGE_SUFFIXES', 'TRANSLATOR_VARIABLE', 'compile_glsl', 'compile_wgsl', 'compiler', 'is_glsl', 'translator_found',
 ]
 
 #: Names the naga executable that translates WGSL, where it is not on ``PATH``.
 TRANSLATOR_VARIABLE = 'OPENGLCONTEXT_NAGA'
-
-DIRECTORY = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                         'shaders', 'vulkan')
 
 #: The file suffix glslang reads each stage by.
 STAGE_SUFFIXES = {
@@ -49,7 +41,7 @@ STAGE_SUFFIXES = {
     ShaderStage.COMPUTE: 'comp',
 }
 
-_SUFFIXES = tuple(STAGE_SUFFIXES.values()) + ('rgen', 'rmiss', 'rchit', 'rahit', 'rint', 'rcall')
+_SUFFIXES = tuple(STAGE_SUFFIXES.values())
 
 _compiled: dict[str, bytes] = {}
 
@@ -119,7 +111,7 @@ def compile_wgsl(text: str, constants: Optional[Mapping[str, float]] = None, lab
 
 
 def compile_glsl(text: str, suffix: str) -> bytes:
-    """The SPIR-V of the GLSL ``text`` of the stage glslang names ``suffix`` (``vert``, ``rgen``, ...).
+    """The SPIR-V of the GLSL ``text`` of the stage glslang names ``suffix`` (``vert``, ``comp``, ...).
 
     ``ValueError`` carrying the compiler's report where it does not compile.
     """
@@ -131,32 +123,3 @@ def compile_glsl(text: str, suffix: str) -> bytes:
         return found
     command = [compiler(), '-V', '--target-env', 'vulkan1.2', '-o', '{target}', '{source}']
     return _translated(key, suffix, text, command, 'the %s shader does not compile' % (suffix,))
-
-
-def engine_sources() -> list[str]:
-    """The file names of the engine's Vulkan shader sources."""
-    return sorted(name for name in os.listdir(DIRECTORY) if name.rsplit('.', 1)[-1] in _SUFFIXES)
-
-
-def engine_shader(name: str) -> bytes:
-    """The compiled SPIR-V of the engine shader ``name``, for example ``'trace.rgen'``."""
-    with open(os.path.join(DIRECTORY, name + '.spv'), 'rb') as handle:
-        return handle.read()
-
-
-def build_engine_shaders(directory: str = DIRECTORY) -> list[str]:
-    """Compile every engine source into the ``.spv`` of the same name in ``directory``; the names compiled."""
-    names = engine_sources()
-    for name in names:
-        with open(os.path.join(DIRECTORY, name), encoding='utf-8') as handle:
-            code = compile_glsl(handle.read(), name.rsplit('.', 1)[-1])
-        target = os.path.join(directory, name + '.spv')
-        with open(target + '.partial', 'wb') as handle:
-            handle.write(code)
-        os.replace(target + '.partial', target)
-    return names
-
-
-if __name__ == '__main__':
-    print('\n'.join(build_engine_shaders()))
-    sys.exit(0)

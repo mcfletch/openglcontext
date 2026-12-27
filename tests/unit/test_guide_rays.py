@@ -210,13 +210,3 @@ def test_a_triangle_on_the_far_side_of_the_hypotenuse_is_not_met(device: Any) ->
     if picture is None:
         pytest.skip('no WGSL to SPIR-V translator (naga)')
     assert pixel(picture, -0.15, 0.35)[0] == 0
-
-
-def test_the_ray_tracing_pipeline_draws_two_triangles_and_the_nearer_one_hides_the_other(device: Any) -> None:
-    if not device.ray_tracing:
-        pytest.skip('%s offers no ray tracing pipeline' % (device.description,))
-    picture = load('rays_scene').pipeline_picture(device, 32).astype(int)
-    assert tuple(pixel(picture, -1.1, -0.45, 2.0)[:3]) == (255, 0, 0)
-    assert tuple(pixel(picture, -0.4, -0.1, 2.0)[:3]) == (0, 255, 0)
-    assert tuple(pixel(picture, -0.8, -0.2, 2.0)[:3]) == (0, 255, 0)
-    assert tuple(pixel(picture, 1.0, 1.0, 2.0)[:3]) == (0, 0, 0)

@@ -54,8 +54,8 @@ def drawn(children, monkeypatch, pooled=True, **definition):
         monkeypatch.setattr(VulkanDevice, 'multi_draw', False, raising=False)
         original = VulkanDevice._create_device
 
-        def without(self, ray_tracing):
-            made = original(self, ray_tracing)
+        def without(self):
+            made = original(self)
             self.multi_draw = False
             return made
 

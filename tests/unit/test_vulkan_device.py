@@ -379,7 +379,7 @@ class TestRefusals:
         required_software()
         made = VulkanDevice.create(prefer='software', validation=True, ray_tracing=False)
         try:
-            assert not made.ray_tracing and not made.ray_queries
+            assert not made.ray_queries
             pipeline = pipeline_of(made)
             tint(made, pipeline)
             assert not made.messages

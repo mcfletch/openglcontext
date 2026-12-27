@@ -1,4 +1,4 @@
-"""Builds a ray scene of two triangles on a Vulkan device, changes it, and traces it in the two ways a shader can.
+"""Builds a ray scene of two triangles on a Vulkan device, changes it, and traces it from a shader.
 
 The script uses the device interface directly, with no scenegraph and no frame passes:
 
@@ -6,9 +6,7 @@ The script uses the device interface directly, with no scenegraph and no frame p
   the scene is built in place (``set`` answers False, ``version`` counts the change) and when it is another structure (``set`` answers True),
   and how many bottom level structures the changes made;
 * :func:`ray_query_picture` traces the scene from a fragment shader with a ray query, the way every pass of a frame does, and reads back
-  which pixels met a triangle and the ``data`` of the placement;
-* :func:`pipeline_picture` draws two other triangles with :class:`~OpenGLContext.backends.vulkan.raytracing.RayTracer`, the ray tracing pipeline
-  with a shader binding table, which is what ``oglc-raytrace`` uses.
+  which pixels met a triangle and the ``data`` of the placement.
 
 ``software=False`` selects the machine's graphics card.
 
@@ -24,7 +22,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-__all__ = ['SQUARE_DATA', 'TRIANGLE', 'counting_bottom_levels', 'main', 'moved', 'open_device', 'pipeline_picture', 'ray_query_picture', 'scene_changes']
+__all__ = ['SQUARE_DATA', 'TRIANGLE', 'counting_bottom_levels', 'main', 'moved', 'open_device', 'ray_query_picture', 'scene_changes']
 
 #: The placements' ``data``, which a shader reads as the custom index of the instance it hit.
 SQUARE_DATA = (7, 200)
@@ -136,27 +134,6 @@ def ray_query_picture(device: Any, size: int = 16) -> Optional[np.ndarray]:
     return np.asarray(device.read_texture(color))
 
 
-def pipeline_picture(device: Any, size: int = 32) -> np.ndarray:
-    """The ``(size, size, 4)`` picture ``RayTracer`` makes of a red and a green triangle, each unlit, on a black sky.
-
-    The camera looks down -z at x and y from -2 to 2 (``world_from_clip`` is the diagonal ``2, 2, -5, 1``).  The red triangle is at z = 0 and the
-    green one 1 m nearer, so where they overlap the green one shows.
-    """
-    from OpenGLContext.backends.vulkan.raytracing import RayInstance, RayMaterial, RayMesh, RayTracer
-    from OpenGLContext.render.device import TextureFormat, TextureUsage
-
-    positions, indices = TRIANGLE
-    mesh = RayMesh(positions, np.tile((0.0, 0.0, 1.0), (3, 1)), indices)
-    tracer = RayTracer(device)
-    tracer.set_scene([
-        RayInstance(mesh, moved(-1.2, -0.5), RayMaterial(base=(1.0, 0.0, 0.0), unlit=True)),
-        RayInstance(mesh, moved(-0.9, -0.3, 1.0), RayMaterial(base=(0.0, 1.0, 0.0), unlit=True)),
-    ])
-    target = device.create_texture(size, size, TextureFormat.RGBA8_UNORM, TextureUsage.STORAGE)
-    tracer.render(target, np.diag([2.0, 2.0, -5.0, 1.0]), sky=(0.0, 0.0, 0.0))
-    return np.asarray(device.read_texture(target))
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--size', type=int, default=16, help='the side of the ray query picture in pixels')
@@ -164,7 +141,7 @@ def main() -> None:
     options = parser.parse_args()
     device = open_device(not options.hardware)
     try:
-        print('device: %s, ray queries %s, ray tracing pipeline %s' % (device.description, device.ray_queries, device.ray_tracing))
+        print('device: %s, ray queries %s' % (device.description, device.ray_queries))
         if not device.ray_queries:
             print('this device has no ray queries')
             return
@@ -178,10 +155,6 @@ def main() -> None:
             hit = picture[..., 0] == 255
             print('ray query picture %dx%d: %d pixels met a triangle; placement data read: %s'
                   % (options.size, options.size, int(hit.sum()), sorted({int(value) for value in picture[..., 1][hit]})))
-        if device.ray_tracing:
-            traced = pipeline_picture(device)
-            print('RayTracer picture %dx%d: %d red pixels, %d green pixels' % (traced.shape[1], traced.shape[0],
-                  int((traced[..., 0] > 200).sum()), int((traced[..., 1] > 200).sum())))
     finally:
         device.close()
 
