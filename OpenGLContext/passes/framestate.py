@@ -1,6 +1,6 @@
 """What one frame of a render pass has worked out, for that frame alone.
 
-A frame walks the scene once (:class:`~OpenGLContext.passes._flat.GatheredPaths`)
+A frame walks the scene once (:class:`~OpenGLContext.passes.scenewalk.GatheredPaths`)
 and several of its stages read the walk: each view's cull, the shadow pass's
 caster pool, every mirror view and every zone capture. The walk describes the
 scene as it stood when it was made, so it is held here, and the pass drops
@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Optional
 if TYPE_CHECKING:
     import numpy as np
 
-    from OpenGLContext.passes._flat import GatheredPaths
+    from OpenGLContext.passes.scenewalk import GatheredPaths
 
 __all__ = ('FrameState',)
 

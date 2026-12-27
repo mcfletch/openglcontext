@@ -16,7 +16,7 @@ reflection drawn a frame or two ago is still read in the right place, and it is
 kept until its mirror leaves the view.
 
 The pass that draws the plan is
-:meth:`~OpenGLContext.passes.reflectionpass.ReflectionsMixin.renderReflections`,
+:meth:`~OpenGLContext.passes.glmirrors.Mirrors.draw`,
 and what each of its mirror views draws is :meth:`ReflectionPlanner.contents`.
 """
 from __future__ import annotations
@@ -667,7 +667,7 @@ class ReflectionPlanner:
         this view is drawn this frame, and was not the frame before, is left
         out, and the view is drawn again next frame, when that reflection is
         there to read. One whose reflection is not drawn yet is kept, showing
-        what :meth:`~OpenGLContext.passes.reflectionpass.ReflectionsMixin.applyPlanarReflection`
+        what :meth:`~OpenGLContext.passes.glmirrors.Mirrors.applyPlanarReflection`
         finds meanwhile, and the view is drawn again once it has its own
         (:meth:`drawn_without`).
         """

@@ -1,0 +1,674 @@
+"""A frame's planar reflections on OpenGL: the mirror views and what each mirror reads.
+
+:class:`Mirrors` is held by the pass as ``mirrors``. Once a frame, before any view
+is drawn, it asks the :class:`~OpenGLContext.passes.reflectionplanner.ReflectionPlanner`
+which mirror views to draw, culls each from the frame's walk of the scene through
+its own camera, draws them into the
+:class:`~OpenGLContext.passes.reflectionatlas.ReflectionAtlas`, and then tells
+each mirror drawn in a view which tile it reads
+(:meth:`Mirrors.applyPlanarReflection`). See docs/reflections.rst.
+"""
+from __future__ import annotations
+
+import contextlib
+import logging
+from types import MappingProxyType
+from collections.abc import Mapping, Set
+from typing import TYPE_CHECKING, Any, Optional, cast
+
+import numpy as np
+
+from OpenGLContext.render import resources as render_resources
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import FrontFace
+from OpenGLContext import renderoptions
+from OpenGLContext.passes import frameplan
+from OpenGLContext.passes.disposal import let_go
+from OpenGLContext.passes.layerguard import LayerGuard
+
+if TYPE_CHECKING:
+    from OpenGLContext.passes.scenewalk import GatheredPaths
+    from OpenGLContext.passes.flateffects import Lighting
+    from OpenGLContext.passes.gputimer import GpuTimer
+    from OpenGLContext.passes.mirrorprobetextures import MirrorProbePictures
+    from OpenGLContext.passes.reflectionatlas import ReflectionAtlas
+    from OpenGLContext.passes.reflectionplanner import Lookup, ReflectionPlanner
+    from OpenGLContext.passes.reflectiontiles import Budget
+    from OpenGLContext.passes.reflectionpass import ReflectionsMixin
+
+log = logging.getLogger(__name__)
+
+__all__ = ('Mirrors',)
+
+#: What a pass whose reflections have never been drawn reads: nothing, and
+#: read-only, so no pass can fill it for every other.
+_NO_LOOKUPS: Mapping[Any, Any] = MappingProxyType({})
+
+#: The answers of a camera's frustum kept with a walk.
+_SURVIVOR_ANSWERS = 8
+
+
+class Mirrors:
+    """The planar reflections of one pass."""
+
+    #: Whether the program can read reflections, settled once; and what
+    #: draws and holds them.
+    supported: Optional[bool] = None
+    atlas: Optional["ReflectionAtlas"] = None
+    planner: Optional["ReflectionPlanner"] = None
+    timer: Optional["GpuTimer"] = None
+    #: What switches reflections off for good if drawing them raises.
+    guard: Optional[LayerGuard] = None
+    #: What each mirror in each view reads this frame, by
+    #: :func:`~OpenGLContext.passes.reflectionplanner.key_for`.
+    lookups: Mapping[Any, "Lookup"] = _NO_LOOKUPS
+    #: What each mirror read the frame before: what a mirror seen in a mirror
+    #: view reads, from the copy of the atlas that frame left.
+    previous_lookups: Mapping[Any, "Lookup"] = _NO_LOOKUPS
+    #: The mirror views this frame drew with a mirror left out of them.
+    incomplete: Set[Any] = frozenset()
+    #: :meth:`sceneMirrors`' answer, and what it was worked out for.
+    scene_mirrors: Optional[tuple[Any, Any]] = None
+    #: The textures the mirror probes are held in, and whether any mirror of the
+    #: scene reads one.
+    probe_pictures: Optional["MirrorProbePictures"] = None
+    probing = False
+    #: The paths of this frame's mirrors that read a probe, by id, when ``probing``.
+    probed_paths: Mapping[int, Any] = _NO_LOOKUPS
+
+    def __init__(self, owner: "ReflectionsMixin") -> None:
+        #: The pass whose frames these reflections are of.
+        self.owner: Any = owner
+
+    def release(self) -> None:
+        """Release the atlas and the timer; mirrors read nothing until the next plan."""
+        let_go(self, 'timer')
+        let_go(self, 'probe_pictures')
+        self._releaseReflections()
+        self._reflectionsOff()
+
+    def _releaseReflections(self) -> None:
+        """Give back the atlas and forget every tile it held.
+
+        While reflections are off, and as the pass lets its resources go; the
+        next frame that draws a reflection makes an atlas again, and plans
+        every mirror as one with no tile.
+        """
+        let_go(self, 'atlas')
+        if self.planner is not None:
+            self.planner.reset()
+
+    def planarReflectionsEnabled(self) -> bool:
+        """Whether mirrors and water reflect the scene this frame.
+
+        ``ContextDefinition.planarReflections`` asks for it, read every frame
+        so a settings screen switching it takes effect on the next one; and
+        the PBR program has to have compiled it in, which is settled once: a
+        driver without the texture unit it reads leaves every reflector
+        reflecting the environment probe.
+        """
+        if self.supported is None:
+            self.supported = bool(getattr(
+                self.owner.shader_program, 'planar_reflection_supported', False))
+        if self.guard is not None and self.guard.failed:
+            return False
+        return self.supported and renderoptions.option_flag(self.owner, 'planarReflections')
+
+    def mirrorProbesEnabled(self) -> bool:
+        """Whether a mirror with a probe reads it this frame.
+
+        Reflections are on, which is where the program reads one, and ``OPENGLCONTEXT_MIRROR_PROBES``
+        is not 0; with it 0 every mirror is drawn a view of the scene, whatever probe it names.
+        """
+        return self.planarReflectionsEnabled() and renderoptions.env_flag_once('OPENGLCONTEXT_MIRROR_PROBES', True)
+
+    def _anyMirrorProbed(self) -> bool:
+        """Whether a mirror of the scene reads a probe this frame."""
+        from OpenGLContext.passes import mirrorprobe
+        from OpenGLContext.passes.reflection import shape_reflector
+        self.probed_paths = _NO_LOOKUPS
+        if not mirrorprobe.PROBES or not self.mirrorProbesEnabled():
+            return False
+        indices = self.sceneMirrors()
+        if not len(indices):
+            return False
+        gathered = self.owner.frameGather()
+        self.probed_paths = {
+            id(gathered.paths[index]): gathered.paths[index] for index in indices
+            if mirrorprobe.is_probed(shape_reflector(gathered.nodes[index]))}
+        return bool(self.probed_paths)
+
+    def reflectsScene(self) -> bool:
+        """Whether this frame may draw reflections: they are on and a shape is a mirror."""
+        return self.planarReflectionsEnabled() and bool(len(self.sceneMirrors()))
+
+    def reflectionBudget(self) -> "Budget":
+        """The most this frame's reflections may cost, from the definition.
+
+        ``reflectionViews`` of 0 takes :func:`~OpenGLContext.passes.reflectiontiles.default_views`:
+        sixteen mirror views where one submission reaches them all or the run
+        is captured, two where each is a draw of the scene. Settles the
+        multi-view strategy where nothing has yet.
+        """
+        from OpenGLContext.multiview.strategy import MultiviewCapabilities
+        from OpenGLContext.passes.reflectiontiles import Budget, default_views
+        if self.owner.multiviewStrategy is None:
+            self.owner.multiviewStrategy = self.owner.chooseMultiview()
+        strategy = self.owner.multiviewStrategy
+        views = renderoptions.option_integer(self.owner, 'reflectionViews')
+        if views <= 0:
+            views = default_views(
+                MultiviewCapabilities.detect().max_views if strategy in ('vertex', 'geometry') else None,
+                bool(getattr(self.owner.context, 'renderingForCapture', False)))
+        from OpenGLContext.passes.reflectionatlas import FILL
+        width, height = self.reflectionAtlasSize()
+        return Budget(views=views,
+                      separate_views=renderoptions.option_integer(self.owner, 'reflectionSeparateViews'),
+                      texels=int(width * height * FILL))
+
+    def reflectionAtlasSize(self) -> tuple[int, int]:
+        """The reflection atlas's size in texels, for this window."""
+        from OpenGLContext.passes.reflectionatlas import atlas_size
+        width, height = self.owner.context.getViewPort()
+        return atlas_size(int(width), int(height), self.reflectionShare())
+
+    def reflectionShare(self) -> float:
+        """The atlas's share of the window's pixels."""
+        return max(0.05, renderoptions.option_number(self.owner, 'reflectionAtlas'))
+
+    def draw(self, frames: list[Any],
+                          lighting: Optional[Lighting] = None) -> None:
+        """Draw this frame's reflections into the atlas, for the mirrors to read.
+
+        :class:`~OpenGLContext.passes.reflectionplanner.ReflectionPlanner`
+        says which mirror views to draw and where; each is culled from the
+        frame's walk through its own camera, and they are drawn together:
+        what can serve several views in one shared submission, the rest a
+        view at a time. The views' own camera is looked through again
+        afterwards.
+
+        An exception from any of it is logged once and switches planar
+        reflections off (:class:`~OpenGLContext.passes.layerguard.LayerGuard`):
+        every mirror reflects the environment probe from then on, and the
+        frame is drawn.
+        """
+        if self.guard is None:
+            self.guard = LayerGuard(
+                'planar reflection', off=self._reflectionsOff, logger=log)
+        self.guard.run(self._renderReflections, frames, lighting)
+
+    def _reflectionsOff(self) -> None:
+        """Leave nothing a mirror would read: each reflects the probe."""
+        self.lookups = {}
+        self.previous_lookups = {}
+        self.owner._reflection_applied = None
+        if self.owner._probe_applied is not None:
+            with contextlib.suppress(Exception):
+                self.clearMirrorProbe()
+        self.owner._probe_applied = None
+        self.probing = False
+        self.incomplete = frozenset()
+
+    def _renderReflections(self, frames: list[Any], lighting: Optional[Lighting]) -> None:
+        previous = self.lookups
+        self.previous_lookups = {}
+        self.lookups = {}
+        self.owner._reflection_applied = None
+        self.incomplete = frozenset()
+        if self.owner._probe_applied is not None:
+            self.clearMirrorProbe()
+        self.probing = self._anyMirrorProbed()
+        if not self.planarReflectionsEnabled():
+            self._releaseReflections()
+            return
+        if self._drawReflections(frames, lighting, previous) or self.incomplete:
+            # A context that draws only when something changes would otherwise
+            # leave a still scene showing reflections drawn while the pass was
+            # settling, none, or ones drawn with a mirror left out, until
+            # something else asked for a frame.
+            trigger = getattr(self.owner.context, 'triggerRedraw', None)
+            if trigger is not None:
+                trigger(0)
+
+    def _drawReflections(self, frames: list[Any], lighting: Optional[Lighting],
+                         previous: Mapping[Any, "Lookup"]) -> bool:
+        """Plan and draw this frame's reflections; whether the plan is unfinished."""
+        gathered = self.owner.frameGather()
+        from OpenGLContext.passes.reflectionatlas import LEVELS, ReflectionAtlas
+        from OpenGLContext.passes.reflectionplanner import ReflectionPlanner
+        if self.planner is None:
+            self.planner = ReflectionPlanner()
+        planner = self.planner
+        planner.probes = self.probing
+        indices = self.sceneMirrors()
+        if not len(indices):
+            # Nothing in the scene is a mirror: no tile the planner holds is
+            # read, and no view is looked through for one.
+            planner.reset()
+            return False
+        mirror_paths = {id(gathered.paths[index]): gathered.paths[index] for index in indices}
+        # Zones may say which mirrors draw a reflection from where a camera is.
+        planner.allowed = self.owner.mirrorAllowed if self.owner.mirrorsZoned() else None
+        target = renderoptions.option_number(self.owner, 'reflectionMilliseconds')
+        timer = self.timer
+        if target > 0.0 and timer is not None and timer.milliseconds is not None:
+            # Named with the timer, whose count starts again when it is remade.
+            planner.schedule.measured(timer.milliseconds, target, scale=timer.tag,
+                                      reading=(timer, timer.reading))
+        size = self.reflectionAtlasSize()
+        bounces = renderoptions.option_integer(self.owner, 'reflectionBounces')
+        # A mirror's own surface is left out of its view: with one mirror in the scene, none is seen in a mirror view.
+        plan = planner.plan(frames, size, self.reflectionBudget,
+                            separate=self._separateShapes,
+                            inside=self.mirrorsIn if len(indices) > 1 else None,
+                            bounces=bounces,
+                            shown=lambda frame: [record for record in frame.toRender
+                                                 if mirror_paths.get(id(record[4])) is record[4]])
+        if self.owner.activeFrame is not None:
+            # Looking for mirrors in the mirrors' views looked through them.
+            self.owner.applyViewFrame(self.owner.activeFrame, gl=False)
+        if not plan.lookups:
+            return plan.unfinished
+        atlas = self.atlas
+        if atlas is None:
+            atlas = self.atlas = ReflectionAtlas()
+        if atlas.ensure_size(*size):
+            # A new atlas holds only what this frame draws into it.
+            previous = {}
+            drawn = {draw.key for draw in plan.draws}
+            planner.keep_only(drawn)
+            plan.lookups = {key: lookup for key, lookup in plan.lookups.items()
+                            if plan.canonical(key) in drawn}
+        self.lookups = plan.lookups
+        if not plan.lookups:
+            return plan.unfinished
+        # Only what was drawn once the pass settled is passed on to another
+        # mirror: a picture from those first frames is not one to keep.
+        self.previous_lookups = {key: lookup for key, lookup in previous.items()
+                                  if not lookup.provisional}
+        if plan.draws:
+            from OpenGLContext.passes.gputimer import GpuTimer
+            if timer is None:
+                timer = self.timer = GpuTimer()
+            trace = getattr(self.owner.context, 'loopTrace', None)
+            with (trace.phase('reflections') if trace is not None
+                  else contextlib.nullcontext()):
+                timer.begin(tag=planner.schedule.time_scale)
+                try:
+                    self._drawMirrorViews(plan, lighting, gathered, atlas)
+                finally:
+                    timer.end()
+            # The viewer's view reads the atlas, and the driver holds what it was given until it is
+            # sent: the GPU draws the mirror views while the viewer's are recorded.
+            render_resources.flush()
+        if self.incomplete:
+            # Each is drawn again next frame, when the mirror it left out has
+            # a reflection of its own to show.
+            planner.redo(self.incomplete)
+        self.owner.stats.mirrorViews = len(plan.draws)
+        self.owner.stats.mirrorTexels = plan.texels
+        self.owner.stats.mirrorMilliseconds = None if timer is None else timer.milliseconds
+        self.claimReflectionUnit()
+        atlas.bind()
+        shader = self.owner.shader_program
+        shader.use(lit=True)
+        shader.set_planar_levels(LEVELS - 1 if atlas.mipmapped else 0)
+        return plan.unfinished
+
+    def _separateShapes(self, mirror: Any) -> bool:
+        """Whether a mirror view drawn through ``mirror``'s camera draws a
+        shape a shared draw refuses, and so costs a draw of its own.
+
+        The shapes its frustum keeps are asked, each at most once a frame;
+        what they answer is kept on the frame's state.
+        """
+        gathered = self.owner.frameGather()
+        keep = self._survivorsThrough(mirror.modelproj)
+        if not len(keep):
+            return False
+        refuses = self._refusesShare(gathered)
+        unknown = keep[refuses[keep] < 0]
+        for index in unknown:
+            refuses[index] = self._refusedAt(gathered, int(index))
+        return bool((refuses[keep] == 1).any())
+
+    def _refusesShare(self, gathered: "GatheredPaths") -> np.ndarray:
+        """Per path of ``gathered``, whether a mirror view draws it apart
+        from a shared draw: 1, 0, or -1 where not asked yet.
+
+        Kept with the walk, so the answers last as long as the table does.
+        """
+        return cast(np.ndarray, gathered.derive(
+            'refusesShare', lambda: np.full(len(gathered.paths), -1, dtype=np.int8)))
+
+    def _refusedAt(self, gathered: "GatheredPaths", index: int) -> bool:
+        """Whether a mirror view draws path ``index`` apart from a shared draw.
+
+        An opaque shape that is no mirror and that one draw cannot serve
+        several views with; a transparent one is not drawn in a mirror view,
+        and a mirror in one is drawn singly whatever its view.
+        """
+        from OpenGLContext.passes.reflection import is_reflector
+        node, own = gathered.nodes[index], gathered.own[index]
+        record = (node.sortKey(self.owner, own), None, own, gathered.volumes[index],
+                  gathered.paths[index], node)
+        return (not record[0][0] and not is_reflector(record)
+                and not self.owner.sharesDraw(record))
+
+    def _survivorsThrough(self, modelproj: Any, frame: Any = None,
+                          among: Optional[np.ndarray] = None) -> np.ndarray:
+        """Indices into this frame's walk of what a camera's frustum keeps.
+
+        ``modelproj`` is the camera's world-to-clip matrix; ``frame``, where
+        given, keeps the frustum made from it. ``among`` narrows the walk to
+        those indices first. The last few answers are kept with the walk: a
+        camera that has not moved asks the same question again.
+        """
+        from OpenGLContext import frustum
+        gathered = self.owner.frameGather()
+        asked = (np.asarray(modelproj, 'd').tobytes(), None if among is None else np.asarray(among).tobytes())
+        answers = gathered.derive('survivors', dict)
+        kept = answers.get(asked)
+        if kept is not None:
+            return cast(np.ndarray, kept)
+        found = None if frame is None else frame.frustum
+        if found is None:
+            found = frustum.Frustum.fromViewingMatrix(modelproj, normalize=1)
+            if frame is not None:
+                frame.frustum = found
+        subset = slice(None) if among is None else among
+        current, self.owner.frustum = self.owner.frustum, found
+        try:
+            keep = self.owner._frustumSurvivors(
+                gathered.matrices[subset], gathered.points[subset],
+                np.asarray(gathered.bounded)[subset],
+                np.asarray(gathered.drawing)[subset])
+        finally:
+            self.owner.frustum = current
+        kept = np.asarray(keep if among is None else np.asarray(among)[keep], dtype=int)
+        if len(answers) >= _SURVIVOR_ANSWERS:
+            answers.pop(next(iter(answers)))
+        answers[asked] = kept
+        return kept
+
+    def sceneMirrors(self) -> Any:
+        """Indices into this frame's gather of the shapes that are mirrors.
+
+        Kept while the scene's paths and every field deciding which shapes are
+        mirrors stay as they were
+        (:func:`~OpenGLContext.passes.reflection.mirror_generation`).
+        """
+        from OpenGLContext.passes.reflection import mirror_generation, shape_reflector
+        gathered = self.owner.frameGather()
+        key = (self.owner._pathGeneration, mirror_generation(), len(gathered.nodes))
+        known = self.scene_mirrors
+        if known is None or known[0] != key:
+            known = self.scene_mirrors = (key, np.array(
+                [index for index, node in enumerate(gathered.nodes)
+                 if shape_reflector(node) is not None], dtype=int))
+        return known[1]
+
+    def mirrorsIn(self, frame: Any) -> list[Any]:
+        """The scene's mirrors inside a mirror view's frustum, as draw records.
+
+        Only the mirrors are tested, against the frustum of ``frame``'s own
+        camera, so a chain of mirrors costs a test of the few mirrors a scene
+        has at each step rather than a cull of the whole scene.
+        """
+        indices = self.sceneMirrors()
+        if not len(indices):
+            return []
+        gathered = self.owner.frameGather()
+        keep = self._survivorsThrough(frame.modelproj, frame, among=indices)
+        modelview = np.asarray(frame.modelView, 'd')
+        return [(gathered.nodes[index].sortKey(self.owner, gathered.own[index]),
+                 (gathered.matrices[index] @ modelview).astype('f'), gathered.own[index],
+                 gathered.volumes[index], gathered.paths[index], gathered.nodes[index])
+                for index in keep]
+
+    def mirrorContents(self, frame: Any, texels: float = 0.0) -> list[Any]:
+        """What a mirror view's ``frame`` draws, of the frame's walk of the scene.
+
+        What its camera's frustum keeps, opaque, and large enough to cover two
+        texels of its tile. ``texels`` is the tile's texels per radian, worked
+        out from the frame's rectangle and projection where not given. Sets
+        the frame's frustum where it has none, and the placements it keeps of
+        each instanced set. Which shapes are too small is measured for the
+        whole walk at once, from where each is and how far it reaches, which
+        is worked out once a frame.
+        """
+        from OpenGLContext import frustum
+        from OpenGLContext.passes.reflection import fov, reach, too_small_mask
+        if frame.frustum is None:
+            frame.frustum = frustum.Frustum.fromViewingMatrix(frame.modelproj, normalize=1)
+        if texels <= 0.0:
+            texels = frame.rect[3] / max(fov(frame.projection), 1e-6)
+        self.owner.applyViewFrame(frame, gl=False)
+        gathered = self.owner.frameGather()
+        placed = gathered.derive('reach', lambda: reach(gathered.matrices, gathered.points, gathered.bounded))
+        eye = np.linalg.inv(np.asarray(frame.modelView, 'd'))[3, :3]
+        small = too_small_mask(placed[0], placed[1], gathered.bounded, eye, texels)
+        among = ~small
+        layered = self.owner.layerMask(gathered, frame)
+        if layered is not None:
+            among &= layered
+        records = [record for record in self.owner.renderSet(frame.modelView, gathered, among)
+                   if not record[0][0]]
+        frame.visiblePlacements = self.owner.visiblePlacements or {}
+        return records
+
+    def mirrorFrames(self, plan: Any) -> list[Any]:
+        """A :class:`~OpenGLContext.multiview.strategy.ViewFrame` per mirror view.
+
+        Each is the mirror's camera, drawing into its tile as the draw's
+        :class:`~OpenGLContext.passes.reflectionplanner.ReflectedView`, with
+        what :meth:`~OpenGLContext.passes.reflectionplanner.ReflectionPlanner.contents`
+        keeps of :meth:`mirrorContents` to draw. A view that left out a mirror
+        is noted in :attr:`incomplete`, to be drawn again next frame.
+        """
+        from OpenGLContext.multiview.strategy import ViewFrame
+        from OpenGLContext.passes.reflection import fov
+        planner = self.planner
+        assert planner is not None, 'a plan comes from the pass\'s planner'
+        mirrors = []
+        incomplete: set[Any] = set()
+        self.incomplete = incomplete
+        earlier = self.previous_lookups
+        for draw in plan.draws:
+            mirror = draw.mirror
+            frame = ViewFrame(
+                draw.view, draw.frame.camera, draw.tile.rect,
+                mirror.modelView, mirror.projection, mirror.modelproj, None,
+                fitted=False)
+            texels = draw.tile.height / max(
+                (mirror.crop[3] - mirror.crop[1]) / 2.0 * fov(draw.frame.projection),
+                1e-6)
+            frame.toRender, left_out = planner.contents(
+                plan, draw, self.mirrorContents(frame, texels), earlier)
+            if left_out:
+                incomplete.add(draw.key)
+            mirrors.append(frame)
+        return mirrors
+
+    def _drawMirrorViews(self, plan: Any, lighting: Optional[Lighting], gathered: Any,
+                         atlas: "ReflectionAtlas") -> None:
+        """Draw every mirror view of ``plan`` into its tile of ``atlas``."""
+        from OpenGLContext.multiview.strategy import MultiviewCapabilities
+        from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+        from OpenGLContext.passes.reflection import is_reflector
+        shader = self.owner.shader_program
+        active = self.owner.activeFrame
+        mirrors = self.mirrorFrames(plan)
+        # A mirror seen in a mirror view reads the reflection it had the frame
+        # before, from a copy: the atlas itself is being drawn into.
+        bounce = any(is_reflector(record) for frame in mirrors
+                     for record in frame.toRender)
+        if bounce:
+            from OpenGLContext.passes.reflection import bounds_tile
+            atlas.keep(bounds_tile(lookup.bounds, atlas.size)
+                       for lookup in self.previous_lookups.values())
+            self.claimReflectionUnit()
+            atlas.bind_kept()
+            self.lookups = self.previous_lookups
+            shader.use(lit=True)
+            shader.set_planar_levels(0)
+        else:
+            # Nothing drawn reads a reflection, and the unit is not left
+            # naming the texture being drawn into.
+            self.claimReflectionUnit()
+            atlas.unbind()
+        previous = atlas.begin()
+        drawn_before = self.owner.stats.draws
+        try:
+            for frame in mirrors:
+                atlas.clear(frame.rect)
+            shared: set = set()
+            if self.owner.sharesViews(mirrors):
+                limit = max(1, MultiviewCapabilities.detect().max_views)
+                # One set of programs for every count of mirror views the
+                # budget allows, compiled the first frame there are mirrors.
+                budget = plan.budget or self.reflectionBudget()
+                capacity = min(limit, max(1, budget.views))
+                # A camera reflected an even number of times has its winding
+                # the right way round again, so those views draw apart.
+                for odd in (True, False):
+                    views = [frame for frame in mirrors if _turned(frame) == odd]
+                    for start in range(0, len(views), limit):
+                        found = self.owner.renderShared(views[start:start + limit], None,
+                                                  lighting, mirrored=odd,
+                                                  capacity=capacity, into_atlas=True)
+                        if found is None:
+                            break
+                        shared |= {(id(frame), path) for frame in views[start:start + limit]
+                                   for path in found}
+            for frame in mirrors:
+                records = [record for record in frame.toRender
+                           if (id(frame), id(record[4])) not in shared]
+                if not records:
+                    continue
+                self.owner.applyViewFrame(frame, gl=False)
+                render_state.set_viewport(*frame.rect)
+                render_state.set_scissor(tuple(frame.rect))
+                self.owner.setupViewLighting(frame.modelView, lighting, fitted=False)
+                # Uniforms go to the bound program, and lighting setup can
+                # leave another one bound.
+                shader.use(lit=True)
+                shader.set_hdr_output(True)
+                # A mirrored camera turns every triangle's winding over. A
+                # mesh follows its modelview's determinant; everything else
+                # follows this.
+                self.owner.pipeline.set_front_face(FrontFace.CW if _turned(frame) else FrontFace.CCW)
+                PBRMesh.reset_draw_state(self.owner)
+                self.owner.shaderRenderOpaque(records, None)
+                self.owner.pipeline.set_front_face(FrontFace.CCW)
+                PBRMesh.reset_draw_state(self.owner)
+        finally:
+            self.owner.stats.mirrorDraws = self.owner.stats.draws - drawn_before
+            self.owner.pipeline.set_front_face(FrontFace.CCW)
+            PBRMesh.reset_draw_state(self.owner)
+            atlas.end(previous, mipmap=plan.rough)
+            if not self.owner._scissorViews:
+                render_state.set_scissor(None)
+            shader.use(lit=True)
+            shader.set_hdr_output(frameplan.plan_of(self.owner).hdr)
+            if bounce:
+                self.clearPlanarReflection()
+                self.lookups = plan.lookups
+            if active is not None:
+                self.owner.applyViewFrame(active)
+
+    def mirrorsRead(self) -> bool:
+        """Whether a draw of this frame may read a reflection or a probe: some mirror has a view or a probe to show."""
+        return bool(self.lookups) or self.probing
+
+    def readsMirror(self, record: Any) -> bool:
+        """Whether the shape of ``record`` reads a reflection or a probe, which only ``Shape.Render`` sets for it."""
+        return self.reflectionLookupOf(record) is not None or (
+            self.probing and self.probed_paths.get(id(record[4])) is record[4])
+
+    def reflectionLookupOf(self, record: Any) -> Optional["Lookup"]:
+        """The reflection the shape of ``record`` reads in the view being drawn, or None
+
+        A mirror's lookup is the one for the view being drawn. A mirror seen
+        in a mirror view with none of its own yet reads the one for the view
+        that mirror is seen from, and so on to the viewer's: a reflection from
+        a little way off, where the probe would read as a flash. Every other
+        shape reads none.
+        """
+        from OpenGLContext.passes.reflectionplanner import ReflectedView, lookup_key
+        lookups = self.lookups
+        if not lookups:
+            return None
+        view, path = self.owner.view, record[4]
+        lookup = lookups.get(lookup_key(view, path))
+        while lookup is None and isinstance(view, ReflectedView):
+            view = view.source
+            lookup = lookups.get(lookup_key(view, path))
+        return lookup
+
+    def applyPlanarReflection(self, shader: Any, record: Any, program: Any = None) -> None:
+        """Have the shape about to be drawn read its reflection, or none.
+
+        What the shape reads is :meth:`reflectionLookupOf`. A run of shapes that
+        read none sets nothing.
+        """
+        if self.probing:
+            self._applyMirrorProbe(shader, record, program)
+        lookup = self.reflectionLookupOf(record)
+        if lookup is self.owner._reflection_applied:
+            return
+        apply = getattr(shader, 'set_planar_reflection', None)
+        if apply is None:
+            return
+        apply(lookup, program=program)
+        self.owner._reflection_applied = lookup
+
+    def _applyMirrorProbe(self, shader: Any, record: Any, program: Any) -> None:
+        """Have the shape about to be drawn read its probe, or none.
+
+        The program's uniforms are set where they differ from what it was last given; the picture
+        on the reflection unit is checked apart from that, since the unit is shared by every program.
+        """
+        from OpenGLContext.passes.mirrorprobe import lookup_for
+        from OpenGLContext.passes.mirrorprobetextures import MirrorProbePictures, set_mirror_probe
+        from OpenGLContext.passes.reflection import shape_reflector
+        lookup = None
+        if self.probed_paths.get(id(record[4])) is record[4]:
+            reflector = shape_reflector(record[5])
+            lookup = None if reflector is None else lookup_for(record, reflector)
+        pictures = self.probe_pictures
+        if lookup is None and pictures is None:
+            return
+        on_unit = None if pictures is None else pictures.current
+        if lookup == self.owner._probe_applied and (None if lookup is None else lookup.key) == on_unit:
+            return
+        if pictures is None:
+            pictures = self.probe_pictures = MirrorProbePictures()
+        set_mirror_probe(shader, pictures, lookup, program)
+        self.owner._probe_applied = lookup
+
+    def claimReflectionUnit(self) -> None:
+        """The reflection atlas is about to be bound on its unit: no probe is on it from here."""
+        if self.probe_pictures is not None:
+            self.probe_pictures.abandon()
+
+    def clearMirrorProbe(self) -> None:
+        """Nothing reads a probe until a draw says which."""
+        from OpenGLContext.passes.mirrorprobetextures import set_mirror_probe
+        shader = self.owner.shader_program
+        shader.use(lit=True)
+        set_mirror_probe(shader, self.probe_pictures, None)
+        self.owner._probe_applied = None
+
+    def clearPlanarReflection(self) -> None:
+        """Nothing reads a reflection until the next view says what it reads."""
+        shader = self.owner.shader_program
+        if self.owner._reflection_applied is not None and hasattr(shader, 'set_planar_reflection'):
+            shader.use(lit=True)
+            shader.set_planar_reflection(None)
+        self.owner._reflection_applied = None
+
+
+def _turned(frame: Any) -> bool:
+    """Whether a mirror view's camera has been reflected an odd number of times."""
+    return int(getattr(frame.view, 'depth', 1)) % 2 == 1

@@ -8,6 +8,7 @@ import numpy as np
 
 from OpenGLContext import frustum
 from OpenGLContext.passes._flat import FlatPass
+from OpenGLContext.passes.scenewalk import SceneWalk
 from OpenGLContext.scenegraph import basenodes, boundingvolume
 from OpenGLContext.scenegraph.particles import ParticleEmitter
 from tests.unit.frame_costs import counting
@@ -54,7 +55,7 @@ class TestTheWalkOfBurningEmitters:
         passing = _pass(emitters)
         _burn(emitters, 5)
         passing._walkPaths()  # noqa: SLF001 the walk is the work counted
-        made = counting(monkeypatch, FlatPass, '_walkPath')
+        made = counting(monkeypatch, SceneWalk, 'walk_path')
         for _ in range(30):
             _burn(emitters, 1)
             passing._walkPaths()  # noqa: SLF001 as above
@@ -84,7 +85,7 @@ class TestAVolumeThatFollowsItsParticles:
         emitters = _flames()
         passing = _pass(emitters)
         passing._walkPaths()  # noqa: SLF001 the walk is the work counted
-        made = counting(monkeypatch, FlatPass, '_walkPath')
+        made = counting(monkeypatch, SceneWalk, 'walk_path')
         emitters[3].burst_at((40.0, 0.0, 0.0), count=5)
         passing._walkPaths()  # noqa: SLF001 as above
         assert len(made) <= len(emitters)

@@ -314,17 +314,17 @@ class TestTheDebugViewsAreCompiledOnRequest:
 
     @pytest.mark.parametrize(('view', 'wanted'), [('off', False), ('normal', True), ('shadow', True)])
     def test_the_pass_gives_its_program_the_views_when_the_definition_names_one(self, view, wanted):
-        class Host:
+        class Host(flateffects._FlatEffectsMixin):
             contextDefinition = ContextDefinition(debugView=view)
         program = pbrpass.PBRShaderProgram()
-        flateffects._FlatEffectsMixin.prepareDebugViews(Host(), program)
+        Host().prepareDebugViews(program)
         assert program.debug_views is wanted
 
     def test_a_program_without_the_choice_is_left_alone(self):
-        class Host:
+        class Host(flateffects._FlatEffectsMixin):
             contextDefinition = ContextDefinition(debugView='normal')
         program = types.SimpleNamespace()
-        flateffects._FlatEffectsMixin.prepareDebugViews(Host(), program)
+        Host().prepareDebugViews(program)
         assert vars(program) == {}
 
 

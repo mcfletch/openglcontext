@@ -46,7 +46,6 @@ def _perspective(fovy, aspect, near, far):
 class _Mode:
     passCount = 0
     context = None
-    _bloom_active = False
 
     def __init__(self):
         self.cache = cache.Cache()

@@ -148,7 +148,7 @@ class TestBloomWrapDefensive:
         p = _FlatEffectsMixin()
         p.context = _Window(64, 64)
         assert p._begin_bloom() is False
-        assert p._bloom_active is False
+        assert p.framePlan.hdr is False
 
     def test_a_pass_that_cannot_composite_draws_straight_to_the_window(self, monkeypatch):
         monkeypatch.setattr(bloom, 'bloom_enabled', lambda _source=None: True)
@@ -156,14 +156,14 @@ class TestBloomWrapDefensive:
         p.context = _Window(64, 64)
         p.paths = {}      # the frame it asks the probe grids' convergence of has no grids
         assert p._begin_bloom() is False
-        assert p._bloom_active is False
+        assert p.framePlan.hdr is False
 
     def test_begin_bloom_zero_window_returns_false(self, monkeypatch):
         monkeypatch.setattr(bloom, 'bloom_enabled', lambda _source=None: True)
         p = _FlatEffectsMixin()
         p.context = _Window(0, 0)
         assert p._begin_bloom() is False
-        assert p._bloom_active is False
+        assert p.framePlan.hdr is False
 
     def test_a_bloom_that_cannot_start_is_reported_once_and_switched_off(
             self, monkeypatch, caplog):
@@ -182,7 +182,7 @@ class TestBloomWrapDefensive:
         with caplog.at_level('ERROR'):
             assert p._begin_bloom() is False
             assert p._begin_bloom() is False
-        assert p._bloom_active is False
+        assert p.framePlan.hdr is False
         assert len(calls) == 1
         assert 'simulated bloom setup failure' in caplog.text
 
@@ -203,6 +203,6 @@ class TestBloomWrapDefensive:
         with caplog.at_level('ERROR'):
             assert p._begin_bloom() is True
             p._end_bloom()                # must not raise
-        assert p._bloom_active is False
+        assert p.framePlan.hdr is False
         assert 'simulated composite failure' in caplog.text
         assert p._begin_bloom() is False  # off from now on

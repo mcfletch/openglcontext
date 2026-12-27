@@ -27,7 +27,7 @@ from vrml.vrml97 import nodetypes
 from vrml.x3d import binding, components
 
 from OpenGLContext import context, contextresources
-from OpenGLContext.passes import tonemapping
+from OpenGLContext.passes import frameplan, tonemapping
 from OpenGLContext.render import blocks, passhooks, programs, resources, uniforms
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import CullMode, IndexFormat, PrimitiveTopology
@@ -464,7 +464,7 @@ class _HDRBackground(object):
         sky = uniforms.shared_blocks().state(blocks.SKY)
         sky.set('mvpMatrix', mvp)
         sky.set('skyExposure', float(self._effective_exposure(mode)) * shown.exposure)
-        sky.set('hdrOutput', 1 if capturing or getattr(mode, '_bloom_active', False) else 0)
+        sky.set('hdrOutput', 1 if capturing or frameplan.plan_of(mode).hdr else 0)
         sky.commit()
 
         vao.attribute(locations['aPosition'], vert_vbo, VertexFormat.FLOAT32X3)

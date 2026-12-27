@@ -215,7 +215,7 @@ def grounds_below(gathered: Any, eye: ArrayLike, down: ArrayLike,
     """The triangles that may be ground below the eye, each with its matrix
 
     gathered -- the frame's walk of the scene
-        (:class:`~OpenGLContext.passes._flat.GatheredPaths`): the shapes, and
+        (:class:`~OpenGLContext.passes.scenewalk.GatheredPaths`): the shapes, and
         their bounds tested at once
     """
     drawing = np.asarray(gathered.drawing, dtype=bool)

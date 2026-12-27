@@ -60,7 +60,7 @@ def mirror_room():
 def test_reflections_that_fail_are_switched_off_once(mirror_room):
     context, passing = mirror_room
     assert passing.reflectsScene()
-    check_failing_layer(lambda: context.OnDraw(force=1), passing,
+    check_failing_layer(lambda: context.OnDraw(force=1), passing.mirrors,
                         '_renderReflections', context=context)
     assert not passing.planarReflectionsEnabled()
 

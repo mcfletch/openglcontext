@@ -91,7 +91,7 @@ def _described(records):
 
 
 def _fresh(passing, matrix, walk=None, among=None):
-    passing._recordMemo = None  # noqa: SLF001 the answer with no memo to read
+    passing.recordSets.memo = None  # noqa: SLF001 the answer with no memo to read
     return _described(passing.renderSet(matrix, walk if walk is not None else passing._walkPaths(), among))  # noqa: SLF001 as above
 
 
@@ -300,21 +300,21 @@ def test_records_made_for_another_walk_are_not_answered_for_this_one():
     passing = _pass([_box(index * 3.0) for index in range(6)])
     walk = passing._walkPaths()  # noqa: SLF001 the walk is what is culled
     records = passing.renderSet(_eye_at(-1.0), walk)
-    passing._walk = None  # noqa: SLF001 a walk made from nothing is another table
+    passing.sceneWalk.memo = None  # noqa: SLF001 a walk made from nothing is another table
     other = passing._walkPaths()  # noqa: SLF001 as above
     assert other is not walk
     assert passing.renderSet(_eye_at(-1.0), other) is not records
 
 
 def test_the_record_sets_kept_hold_no_more_than_a_bounded_number_of_records(monkeypatch):
-    from OpenGLContext.passes import _flat
+    from OpenGLContext.passes import renderset
 
-    monkeypatch.setattr(_flat, 'RECORD_MEMO_ROWS', 100)
+    monkeypatch.setattr(renderset, 'RECORD_MEMO_ROWS', 100)
     passing = _pass([_box(index * 3.0) for index in range(40)])
     walk = passing._walkPaths()  # noqa: SLF001 the walk is what is culled
     for step in range(12):
         passing.renderSet(_eye_at(-1.0 - step * 0.01), walk)
-    held = [len(entry[1]) for entry in passing._recordMemo.values()]  # noqa: SLF001 what is kept is what is measured
+    held = [len(entry[1]) for entry in passing.recordSets.memo.values()]  # noqa: SLF001 what is kept is what is measured
     assert held and sum(held) <= 100
 
 
@@ -332,10 +332,10 @@ def test_each_of_several_moving_views_reads_its_layout_from_the_frame_before():
 
     frame(0)
     first = frame(1)
-    layouts = dict(passing._layoutMemo)  # noqa: SLF001 what is kept is what is read
+    layouts = dict(passing.recordSets.layouts)  # noqa: SLF001 what is kept is what is read
     assert len(layouts) == 2
     later = frame(2)
-    assert all(held is kept for held, kept in zip(layouts.values(), passing._layoutMemo.values()))  # noqa: SLF001 as above
+    assert all(held is kept for held, kept in zip(layouts.values(), passing.recordSets.layouts.values()))  # noqa: SLF001 as above
     assert all(one.rows is other.rows for one, other in zip(later, first))
     alone = _pass([_box(index * 3.0) for index in range(6)])
     expected = alone.renderSet(_eye_at(-1.0 - 2 * 0.01), alone._walkPaths())  # noqa: SLF001 as above
@@ -348,7 +348,7 @@ def test_a_view_drawn_every_frame_keeps_its_layout_beside_a_view_whose_projectio
     passing = _pass([_box(index * 3.0) for index in range(6)])
     walk = passing._walkPaths()  # noqa: SLF001 the walk is what is culled
     passing.renderSet(_eye_at(-1.0), walk)
-    steady = list(passing._layoutMemo.values())  # noqa: SLF001 what is kept is what is read
+    steady = list(passing.recordSets.layouts.values())  # noqa: SLF001 what is kept is what is read
     assert len(steady) == 1
     for step in range(1, 12):
         passing.viewport = (64, 0, 64, 64)
@@ -357,4 +357,4 @@ def test_a_view_drawn_every_frame_keeps_its_layout_beside_a_view_whose_projectio
         passing.viewport = (0, 0, 64, 64)
         passing.projection = np.eye(4, dtype='f')
         passing.renderSet(_eye_at(-1.0 - step * 0.01), walk)
-        assert any(held is steady[0] for held in passing._layoutMemo.values())  # noqa: SLF001 as above
+        assert any(held is steady[0] for held in passing.recordSets.layouts.values())  # noqa: SLF001 as above

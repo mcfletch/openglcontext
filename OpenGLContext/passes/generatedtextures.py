@@ -28,6 +28,7 @@ from typing import Any, NamedTuple, Optional, cast
 
 import numpy as np
 
+from OpenGLContext.passes import frameplan
 from OpenGLContext.render import resources, targets
 from OpenGLContext.render.device import (
     ColorOps, DepthOps, FilterMode, MipmapMode, SamplerDescription, Swizzle, TextureFormat, TextureKind, TextureTarget,
@@ -418,12 +419,14 @@ class GeneratedTexturesMixin:
             return
         shader = owner.shader_program
         active = owner.activeFrame
-        lookups = getattr(owner, '_reflection_lookups', None)
-        hdr = bool(getattr(owner, '_bloom_active', False))
+        mirrors = getattr(owner, 'mirrors', None)
+        lookups = None if mirrors is None else mirrors.lookups
+        hdr = frameplan.plan_of(owner).hdr
         self._generating = rendered if rendered is not None else True
         try:
             with self._scenePaths(rendered, walk):
-                owner._reflection_lookups = {}
+                if mirrors is not None:
+                    mirrors.lookups = {}
                 owner.applyViewFrame(frame, gl=False)
                 gathered = owner._walkPaths(fresh=True) if walk is not None else owner.frameGather()
                 # The frame's own scene is captured in the layer navigation drives
@@ -444,7 +447,8 @@ class GeneratedTexturesMixin:
             shader.use(lit=True)
             if hasattr(shader, 'set_hdr_output'):
                 shader.set_hdr_output(hdr)
-            owner._reflection_lookups = lookups if lookups is not None else {}
+            if mirrors is not None:
+                mirrors.lookups = lookups if lookups is not None else {}
             owner.clearPlanarReflection()
             if active is not None:
                 owner.applyViewFrame(active, gl=False)

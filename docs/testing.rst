@@ -1411,7 +1411,7 @@ once, or it asked for a frame (``context.triggerRedraw``) after it failed:
            for _ in range(8):
                context.OnDraw(force=1)
            check_failing_layer(lambda: context.OnDraw(force=1),
-                               renderpass.FLAT, '_renderReflections',
+                               renderpass.FLAT.mirrors, '_renderReflections',
                                context=context)
 
 ``attempts``, ``reports`` and ``most_asked`` change the bounds for a layer

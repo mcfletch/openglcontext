@@ -38,14 +38,18 @@ def _names(pass_):
         if name:
             held.append((kind, int(name)))
 
-    atlas = pass_._reflection_atlas
+    def add_screen_pass(screen):
+        if screen is not None:
+            add('program', screen._program)    # noqa: SLF001 as above
+
+    atlas = pass_.mirrors.atlas
     if atlas is not None:
         add('texture', atlas.texture)
         add('texture', atlas.depth)
         add('texture', atlas.kept)
         for target in (atlas.target, atlas._kept_target):    # noqa: SLF001 the atlas's own GL names are what a release must give back
             add('framebuffer', getattr(target, 'framebuffer', None))
-    timer = pass_._reflection_timer
+    timer = pass_.mirrors.timer
     if timer is not None:
         for query in timer._queries:
             add('query', query)
@@ -69,14 +73,14 @@ def _names(pass_):
             add('framebuffer', target.framebuffer)
     occlusion = pass_._ambient_occlusion    # noqa: SLF001 the occlusion pass's own GL names are what a release must give back
     if occlusion is not None:
-        for attribute in ('_search', '_correct'):
-            add('program', getattr(occlusion, attribute))
+        for attribute in ('_search', '_denoise', '_correct'):
+            add_screen_pass(getattr(occlusion, attribute))
         for attribute in ('_occlusion', '_corrected'):
             add('texture', getattr(occlusion, attribute))
     bounce = pass_._bounce    # noqa: SLF001 as above
     if bounce is not None:
-        for program in bounce._programs.values():    # noqa: SLF001 as above
-            add('program', program)
+        for screen in bounce._passes.values():    # noqa: SLF001 as above
+            add_screen_pass(screen)
         for texture in bounce._textures.values():    # noqa: SLF001 as above
             add('texture', texture)
     history = pass_._frame_history    # noqa: SLF001 as above
@@ -85,8 +89,8 @@ def _names(pass_):
         add('program', history._program)    # noqa: SLF001 as above
     reflections = pass_._reflections    # noqa: SLF001 as above
     if reflections is not None:
-        for program in reflections._programs.values():    # noqa: SLF001 as above
-            add('program', program)
+        for screen in reflections._passes.values():    # noqa: SLF001 as above
+            add_screen_pass(screen)
         for texture in reflections._textures.values():    # noqa: SLF001 as above
             add('texture', texture)
         for pyramid in reflections._hizs:    # noqa: SLF001 as above
@@ -95,7 +99,7 @@ def _names(pass_):
     temporal = pass_._temporal
     resolver = temporal._resolver if temporal is not None else None    # noqa: SLF001 the resolve's own GL names are what a release must give back
     if resolver is not None:
-        add('program', resolver._program)    # noqa: SLF001 as above
+        add_screen_pass(resolver._pass)    # noqa: SLF001 as above
         for texture, target in resolver._history:    # noqa: SLF001 as above
             add('texture', texture)
             add('framebuffer', getattr(target, 'framebuffer', None))

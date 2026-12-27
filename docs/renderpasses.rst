@@ -25,6 +25,9 @@ number of views; the steps after them run once for each view.
   work out each view's camera. A context that sets no layout has one view: its
   own view platform, filling the window.
 
+- Plan - read the frame's options and settle its stages (:ref:`frame-plan`),
+  and bind the HDR target where the frame draws into one.
+
 - Zones and audio - place the scene's :doc:`zones <zones>` and bring the
   scene's sounds up to date with the camera.
 
@@ -669,7 +672,7 @@ Watching the scenegraph
 
 The flat pass does not traverse the scenegraph every frame. It observes the
 graph and keeps a flat list of paths to every renderable node. The
-``SGObserver`` base class (in ``passes/_flat.py``) connects to the
+``SGObserver`` base class (``passes/pathobserver.py``) connects to the
 scenegraph's change signals (child added, child removed, Switch changed) and
 builds a ``NodePath`` for each affected node. A ``NodePath`` caches the
 combined transform matrix from the root to its node. Each frame then iterates
@@ -823,7 +826,7 @@ shape through ``Shape.Render`` is, which leaves the program holding what a frame
 of it.
 
 A frame with planar reflections (a mirror, water) draws its shapes from records too, in the viewer's view and in each
-mirror view. A shape that reads a reflection (the mirror itself, ``ReflectionsMixin.reflectionLookupOf``) is drawn through
+mirror view. A shape that reads a reflection (the mirror itself, ``Mirrors.reflectionLookupOf``) is drawn through
 ``Shape.Render``, which sets the lookup it reads. Before each shape drawn from a record the pass sets none where a mirror
 drawn before it left one set.
 
@@ -1147,6 +1150,31 @@ GL without a copy, and a program that sets PyOpenGL's ``ERROR_ON_COPY`` runs.
 
 .. _passes:
 
+.. _frame-plan:
+
+The Frame Plan
+~~~~~~~~~~~~~~
+
+``passes/frameplan.py`` settles what a frame is before it is drawn. The pass
+reads the lighting options of the context definition once, into a
+``FrameOptions``, and combines them with what the pass and its context can do
+(``FrameConditions``: the window's size, the draw buffers, whether the window is
+one view) into a ``FramePlan``:
+
+- ``hdr`` - the scene is drawn into the linear HDR target;
+- ``glow`` - the target gets bloom, as against only its tone curve;
+- ``gbuffer``, ``screen_space`` - the G-buffer is written, and the picture is
+  corrected from it;
+- ``temporal``, ``resolved``, ``scene_size`` - the temporal resolve is on, this
+  frame is jittered, and the size its views are drawn at;
+- ``picking`` - ``async`` or ``sync`` from the object-id buffer, or ``region``.
+
+``pass_.framePlan`` is the plan of the frame being drawn, and
+``pass_.frameOptions()`` its options. A node or a layer drawn by the pass asks
+``frameplan.plan_of(mode)``. An option changed while a frame is drawn takes
+effect in the next one. The plan made before is kept while neither the options
+nor the conditions change.
+
 The passes package
 ------------------
 
@@ -1155,6 +1183,14 @@ The passes package
 divide the work:
 
 - ``_flat.py`` -- the ``FlatPass`` base class, with both code paths.
+- ``pathobserver.py`` -- the paths to the renderable nodes of the scene, kept
+  as the scene changes.
+- ``scenewalk.py`` -- the walk of those paths that a frame culls and draws from
+  (``SceneWalk``, ``GatheredPaths``).
+- ``renderset.py`` -- the records of a view, culled and ordered from the walk
+  (``RecordSets``, ``RenderSet``), and the opaque draw order. The pass holds
+  the walk and the record sets as ``pass_.sceneWalk`` and
+  ``pass_.recordSets``.
 - ``flatcompat.py`` -- the compatibility-profile pass, using the
   fixed-function pipeline (``glLight*``, ``glMaterial*``).
 - ``flatcore.py`` -- what a core-profile pass reads from the context (shadows,
@@ -1164,13 +1200,17 @@ divide the work:
 - ``multiviewpass.py`` -- the pass's side of several views: laying them out,
   culling the frame's walk for each, the draw one submission makes for every
   view, and which view a pick event belongs to.
-- ``reflectionpass.py`` -- the pass's planar reflections: planning a frame's
-  mirror views, drawing them into the atlas, and telling each mirror drawn
-  which tile it reads.
+- ``glmirrors.py`` -- ``Mirrors``, the planar reflections of one pass:
+  planning a frame's mirror views, drawing them into the atlas, and telling
+  each mirror drawn which tile it reads. The pass holds it as ``mirrors``.
+- ``reflectionpass.py`` -- ``ReflectionsMixin``, which gives the pass its
+  ``mirrors``.
 - ``renderpass.py`` -- chooses which ``FlatPass`` subclass renders a context
   (by profile and renderer) and caches the choice across frames.
 - ``framestate.py`` -- the state one frame shares among its stages, dropped
   when the frame ends (see above).
+- ``frameplan.py`` -- the options a frame is drawn with and the stages it has.
+  See :ref:`frame-plan`.
 - ``glstate.py`` - context managers for the framebuffer binding, the program and
   the scissor box, put back after a block (see :ref:`gl-state`).
 - ``disposal.py`` -- the chain that deletes a pass's GL objects (see

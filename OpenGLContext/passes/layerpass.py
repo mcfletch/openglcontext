@@ -49,7 +49,7 @@ from OpenGLContext.scenegraph.layering import Placed
 
 if TYPE_CHECKING:
     from OpenGLContext.multiview.strategy import ViewFrame
-    from OpenGLContext.passes._flat import GatheredPaths
+    from OpenGLContext.passes.scenewalk import GatheredPaths
 
 __all__ = ['LayeringPassMixin', 'NOTHING']
 

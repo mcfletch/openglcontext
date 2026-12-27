@@ -97,5 +97,5 @@ def test_a_frame_of_a_context_whose_options_the_variables_set_writes_the_g_buffe
             drawn_image(context)
             drawn_image(context)
             pass_ = renderpass.current_pass()
-            assert pass_._gbuffer_active  # noqa: SLF001 whether the pass wrote the G-buffer this frame
+            assert pass_.framePlan.gbuffer  # noqa: SLF001 whether the pass wrote the G-buffer this frame
             assert pass_._temporal is not None  # noqa: SLF001 the pass made its resolve

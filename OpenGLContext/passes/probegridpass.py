@@ -243,7 +243,8 @@ class ProbeGridMixin(PassResources):
     def probeWorld(self) -> tuple[Any, ...]:
         """What the probes light, as a value that differs when it may have changed (:meth:`ProbeGridState.world
         <OpenGLContext.passes.probegridstate.ProbeGridState.world>`)."""
-        walk = getattr(self, '_walk', None)
+        walker = getattr(self, '_sceneWalk', None)
+        walk = None if walker is None else walker.memo
         uploads = getattr(self, '_uploads', None)
         return self.probeGrids.world(getattr(self, '_pathGeneration', None), shapestate.generation(),
                                      walk is None or walk.moved(), self.lightPositions(), self.probeGlowCutoff(),

@@ -238,10 +238,10 @@ def test_a_frame_that_keeps_the_same_shapes_reads_their_layout_from_the_frame_be
     _move(context, 0.10)
     _move(context, 0.15)
     owner = made.owner
-    held = list(owner._layoutMemo.values())  # noqa: SLF001 the memo is what is held
+    held = list(owner.recordSets.layouts.values())  # noqa: SLF001 the memo is what is held
     assert len(held) == 1
     _move(context, 0.20)
-    assert all(one is other for one, other in zip(owner._layoutMemo.values(), held))  # noqa: SLF001 as above
+    assert all(one is other for one, other in zip(owner.recordSets.layouts.values(), held))  # noqa: SLF001 as above
     held = held[0]
     assert made[-1].rows is held.rows
 
@@ -262,8 +262,8 @@ def test_the_layout_follows_every_input_it_is_made_from(seen):
         return _fingerprint(made[-1])
 
     def fresh():
-        owner._layoutMemo = None  # noqa: SLF001 a frame made without the memo
-        owner._recordMemo = None  # noqa: SLF001 as above
+        owner.recordSets.layouts = None  # noqa: SLF001 a frame made without the memo
+        owner.recordSets.memo = None  # noqa: SLF001 as above
         _move(context, where['x'])
         return _fingerprint(made[-1])
 

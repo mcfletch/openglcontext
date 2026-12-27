@@ -382,6 +382,8 @@ carries no environment, and a publisher that names one will not match.
   light; a frame is loading while any of its views is; a shape that cannot be
   built is logged once and tried again when a field of it is set; projector
   pictures are decoded once.
+- The OpenGL pass settles a frame's options once, and holds planar reflections
+  in an object of their own, `mirrors`.
 - `packaging` is a dependency, for content packs' `requires` specifiers.
 
 ### 3.0.0a2 to 3.0.0a5

@@ -15,7 +15,8 @@ import numpy as np
 
 from OpenGLContext import frustum
 from OpenGLContext.passes import shapestate
-from OpenGLContext.passes._flat import FlatPass, WalkedPath
+from OpenGLContext.passes._flat import FlatPass
+from OpenGLContext.passes.scenewalk import WalkedPath
 from OpenGLContext.passes import shaderfeatures
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.passes.shadowmath import casts_shadow as shapestate_casts

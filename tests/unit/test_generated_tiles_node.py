@@ -113,13 +113,19 @@ class Recorder:
         return None
 
 
+class Context:
+    """The current context of an upload: a cache, and an object the uploader can refer to weakly."""
+
+    cache = Recorder()
+
+
 @pytest.mark.parametrize('own_materials, deleted', [(True, 1), (False, 0)])
 def test_materials_are_deleted_with_a_tile_only_when_the_tile_owns_them(
         monkeypatch, own_materials, deleted):
     from OpenGLContext import context as context_module
     texture_deletions = []
-    monkeypatch.setattr(context_module, 'getCurrentContext',
-                        lambda: types.SimpleNamespace(cache=Recorder()))
+    current = Context()
+    monkeypatch.setattr(context_module, 'getCurrentContext', lambda: current)
     monkeypatch.setattr(gltf_uploader, '_dispose_material_textures',
                         lambda material, cache: texture_deletions.append(material))
     track = Track()

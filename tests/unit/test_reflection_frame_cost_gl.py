@@ -3,7 +3,7 @@ import pytest
 
 glfw = pytest.importorskip("glfw")
 
-from OpenGLContext.passes.reflectionpass import ReflectionsMixin
+from OpenGLContext.passes.glmirrors import Mirrors
 from tests.unit.glrender import base_env, frames_of
 from tests.unit.test_planar_mirror_gl import SIZE, _mirror, _room
 
@@ -29,19 +29,19 @@ def _counted(monkeypatch, owner, name):
 
 def test_a_scene_with_one_mirror_looks_for_no_mirror_in_its_view(render_scene, env, monkeypatch):
     """A mirror's own surface is left out of its view, so with no other mirror there is nothing to find."""
-    seen = _counted(monkeypatch, ReflectionsMixin, 'mirrorsIn')
+    seen = _counted(monkeypatch, Mirrors, 'mirrorsIn')
     frames_of(render_scene, _room(_mirror()), frames=4, size=SIZE)
     assert seen == []
 
 
 def test_a_scene_with_two_mirrors_looks_for_each_in_the_view_of_the_other(render_scene, env, monkeypatch):
-    seen = _counted(monkeypatch, ReflectionsMixin, 'mirrorsIn')
+    seen = _counted(monkeypatch, Mirrors, 'mirrorsIn')
     frames_of(render_scene, _room(_mirror(x=-2.0, size=3.0), _mirror(x=2.0, size=3.0)), frames=4, size=SIZE)
     assert seen
 
 
 def test_a_still_scene_asks_each_shape_once_whether_a_mirror_view_shares_its_draw(render_scene, env, monkeypatch):
-    asked = _counted(monkeypatch, ReflectionsMixin, '_refusedAt')
+    asked = _counted(monkeypatch, Mirrors, '_refusedAt')
     frames_of(render_scene, _room(_mirror()), frames=8, size=SIZE)
     assert 0 < len(asked) <= 3
 

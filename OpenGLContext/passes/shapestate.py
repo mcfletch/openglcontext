@@ -652,7 +652,7 @@ def all_columnar(records: Any) -> bool:
 def all_shapes(records: Any) -> bool:
     """Whether every record of ``records`` has a shape for its node, whose answers a state holds
 
-    Held with the records where they are a :class:`~OpenGLContext.passes._flat.RenderSet`: that
+    Held with the records where they are a :class:`~OpenGLContext.passes.renderset.RenderSet`: that
     answer is the one a stage may read ``derive()`` against. A walk of nothing but shapes answers for
     every set of records made from it.
     """
@@ -671,7 +671,7 @@ def walk_effects(walked: Any) -> tuple[bool, bool, bool]:
 
     ``shapes`` is whether every node of the table is a shape or a neutral node, which transmits and scatters
     nothing; where it is not, the other two are True, since a node that is not a shape has no state to say.
-    Held with the table as a column of each (:meth:`~OpenGLContext.passes._flat.GatheredPaths.column`), which
+    Held with the table as a column of each (:meth:`~OpenGLContext.passes.scenewalk.GatheredPaths.column`), which
     a change of one shape's state makes again for that shape alone.
     """
     if not walked.derive('columnar', lambda: all(has_state(node) or neutral(node) for node in walked.nodes)):
@@ -684,7 +684,7 @@ def walk_effects(walked: Any) -> tuple[bool, bool, bool]:
 def derived(records: Any, key: Hashable, make: Callable[[], Any], neutral_nodes: bool = True) -> Any:
     """What ``make()`` answers from ``records``, kept with them while they are held and all shapes
 
-    The answer to ``key`` for a :class:`~OpenGLContext.passes._flat.RenderSet` of shapes is worked
+    The answer to ``key`` for a :class:`~OpenGLContext.passes.renderset.RenderSet` of shapes is worked
     out once for as long as that set is the one answered; any other list of records is worked out each time.
     Neutral nodes (:func:`neutral`) are among the shapes unless ``neutral_nodes`` is False, which an
     answer that reads a field of them each time it is asked says.
