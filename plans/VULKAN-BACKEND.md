@@ -29,8 +29,8 @@ bindings: `OpenGL.vk`'s C implementation records a command-buffer call in 44 to
 - **The raster pass is the WebGPU one.** `WebGPUPass` draws through the device
   interface alone, so a Vulkan context runs it.
 - **Slang is the source of the WebGPU and Vulkan shaders** (2026-12-05),
-  built to WGSL and SPIR-V in `shaders/compiled` and committed
-  (`render/slang.py`). It replaces the hand-written WGSL of
+  built to WGSL and SPIR-V in `shaders/compiled` (`render/slang.py`), which is
+  not in version control since 2026-12-27: the release and test workflows build it. It replaces the hand-written WGSL of
   `RENDERING-BACKENDS.md`'s two sources; the GL family's GLSL is unchanged.
   The X3D volume shaders, generated at run time, stay WGSL, which naga
   translates on Vulkan.
