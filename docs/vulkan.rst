@@ -2408,6 +2408,14 @@ to measure is free for the next frame; ``Frame.abandon()`` does the same at once
 (``layout(set = group, binding = slot)``, separate textures and samplers).
 Clip space is y up with depth 0 to 1.
 
+Where the driver refuses to list the adapters or to make a device, ``DeviceUnavailable`` is raised, so
+``apiFallback`` goes on to the next API. A buffer or texture that gets no memory is destroyed before the error
+is raised. A device is noted lost (``Device.lost``) where any call on a fence, the queue, the swapchain or a query
+reports ``VK_ERROR_DEVICE_LOST``, and where a submission runs past the wait for it (30 s, 120 s on a CPU rasteriser).
+Closing the surface or the device then waits as long again for what is still running, and destroys neither where
+a submission does not finish. A swapchain reported suboptimal is made again only where the surface's size or
+transform has changed.
+
 ``Buffer.write`` puts the bytes in place where every submission that uses the buffer has run, and otherwise records
 a copy that runs ahead of the next submission, after those that use the buffer. A buffer a frame's commands name,
 a buffer a bind group of the frame shows, and a buffer the uploads read (the instances and the vertices of an

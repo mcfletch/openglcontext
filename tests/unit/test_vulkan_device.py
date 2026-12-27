@@ -17,10 +17,12 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.backends.vulkan import adapters as vulkan_adapters  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import formats as vulkan_formats  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import submission  # noqa: E402 after the skip
-from OpenGLContext.backends.vulkan.device import VulkanDevice, choose_adapter  # noqa: E402 after the skip
+from OpenGLContext.backends.vulkan.adapters import choose_adapter  # noqa: E402 after the skip
+from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.debug.passlog import PassLog  # noqa: E402 after the skip
 from OpenGLContext.render.framelist import FrameList  # noqa: E402 after the skip
@@ -486,7 +488,7 @@ class TestWhichAdapterIsTaken:
         return (name, Properties())
 
     def test_a_discrete_gpu_before_an_integrated_one_whatever_the_enumeration_order(self, monkeypatch):
-        monkeypatch.delenv(vulkan_device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv(vulkan_adapters.ADAPTER_VARIABLE, raising=False)
         monkeypatch.delenv('LIBGL_ALWAYS_SOFTWARE', raising=False)
         integrated = self.adapter(1, b'Intel(R) UHD Graphics 630')
         discrete = self.adapter(2, b'NVIDIA GeForce GTX 1650')
@@ -494,21 +496,21 @@ class TestWhichAdapterIsTaken:
         assert choose_adapter([discrete, integrated])[0] == discrete[0]
 
     def test_an_integrated_gpu_before_a_cpu_rasteriser(self, monkeypatch):
-        monkeypatch.delenv(vulkan_device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv(vulkan_adapters.ADAPTER_VARIABLE, raising=False)
         monkeypatch.delenv('LIBGL_ALWAYS_SOFTWARE', raising=False)
         cpu = self.adapter(4, b'llvmpipe')
         integrated = self.adapter(1, b'AMD Radeon Graphics')
         assert choose_adapter([cpu, integrated])[0] == integrated[0]
 
     def test_devices_of_one_kind_keep_the_order_the_driver_listed_them_in(self, monkeypatch):
-        monkeypatch.delenv(vulkan_device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv(vulkan_adapters.ADAPTER_VARIABLE, raising=False)
         monkeypatch.delenv('LIBGL_ALWAYS_SOFTWARE', raising=False)
         first = self.adapter(2, b'GPU one')
         second = self.adapter(2, b'GPU two')
         assert choose_adapter([first, second])[0] == first[0]
 
     def test_a_name_still_takes_the_integrated_gpu(self, monkeypatch):
-        monkeypatch.delenv(vulkan_device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv(vulkan_adapters.ADAPTER_VARIABLE, raising=False)
         integrated = self.adapter(1, b'Intel(R) UHD Graphics 630')
         discrete = self.adapter(2, b'NVIDIA GeForce GTX 1650')
         assert choose_adapter([discrete, integrated], 'intel')[0] == integrated[0]
@@ -601,6 +603,140 @@ print('closed', device.leaked)
 '''
 
 
+class TestADeviceThatFailsPartWayThroughItsMaking:
+    """What was made is destroyed, in order, and nothing is left to run at exit."""
+
+    #: The calls that make and destroy what a device owns, in the order they are expected to be destroyed.
+    DESTROYERS = ('vkDestroyCommandPool', 'vkDestroyPipelineCache', 'vkDestroyDevice', 'vkDestroyInstance')
+
+    @pytest.fixture
+    def making(self, monkeypatch):
+        """``(calls made, exit hooks registered)`` of a device made while these are watched."""
+        required_software()
+        calls, hooks = [], []
+
+        def noting(name):
+            real = getattr(vulkan_device.vk, name)
+
+            def made(*arguments):
+                calls.append(name)
+                return real(*arguments)
+
+            return made
+
+        for name in ('vkCreateDevice', *self.DESTROYERS):
+            monkeypatch.setattr(vulkan_device.vk, name, noting(name))
+        monkeypatch.setattr(vulkan_device.processexit, 'at_exit', hooks.append)
+        return calls, hooks
+
+    def test_a_misspelt_quirk_is_refused_before_the_device_is_made(self, making, monkeypatch):
+        calls, hooks = making
+        monkeypatch.setenv(vulkan_device.driver_quirks.QUIRKS_VARIABLE, 'nonesuch')
+        with pytest.raises(ValueError, match='nonesuch'):
+            VulkanDevice.create('software')
+        assert calls == ['vkDestroyInstance']
+        assert not hooks
+
+    @pytest.mark.parametrize('failing, destroyed', [
+        ('vkCreatePipelineCache', DESTROYERS[2:]),
+        ('vkCreateCommandPool', DESTROYERS[1:]),
+    ])
+    def test_a_failure_after_the_device_destroys_what_was_made(self, making, monkeypatch, failing, destroyed):
+        calls, hooks = making
+
+        def fail(*arguments):
+            raise RuntimeError('a stand-in failure')
+
+        monkeypatch.setattr(vulkan_device.vk, failing, fail)
+        with pytest.raises(RuntimeError, match='stand-in'):
+            VulkanDevice.create('software')
+        assert calls == ['vkCreateDevice', *destroyed]
+        assert not hooks
+
+    def test_a_failure_of_the_last_thing_made_destroys_all_before_it(self, making, monkeypatch):
+        calls, hooks = making
+
+        def fail(*arguments):
+            raise RuntimeError('a stand-in failure')
+
+        monkeypatch.setattr(vulkan_device.recorders, 'KeptPasses', fail)
+        with pytest.raises(RuntimeError, match='stand-in'):
+            VulkanDevice.create('software')
+        assert calls == ['vkCreateDevice', *self.DESTROYERS]
+        assert not hooks
+
+
+def refused(name, code):
+    """A stand-in for the Vulkan call ``name`` that reports the result ``code``."""
+    def call(*arguments):
+        raise vulkan_device.vk.error_class(code)(code, name)
+
+    return call
+
+
+class TestErrorPaths:
+    @pytest.mark.parametrize('kind, destroyer', [('buffer', 'vkDestroyBuffer'), ('texture', 'vkDestroyImage')])
+    @pytest.mark.parametrize('failing', ['reserve', 'bind'])
+    def test_a_resource_with_no_memory_leaves_no_handle(self, monkeypatch, kind, destroyer, failing):
+        required_software()
+        made = VulkanDevice.create('software', ray_tracing=False)
+        try:
+            # A block of each kind is allocated before the calls are counted.
+            made.create_buffer(BufferUsage.UNIFORM, 16)
+            made.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED)
+            destroyed, released = [], []
+            real = getattr(vulkan_device.vk, destroyer)
+            monkeypatch.setattr(vulkan_device.vk, destroyer, lambda *args: destroyed.append(args) or real(*args))
+            release = made.memory.release
+            monkeypatch.setattr(made.memory, 'release', lambda place: released.append(place) or release(place))
+            code = vulkan_device.vk.VK_ERROR_OUT_OF_DEVICE_MEMORY
+            if failing == 'reserve':
+                monkeypatch.setattr(made, 'reserve', refused('vkAllocateMemory', code))
+            else:
+                name = 'vkBindBufferMemory' if kind == 'buffer' else 'vkBindImageMemory'
+                monkeypatch.setattr(vulkan_device.vk, name, refused(name, code))
+            with pytest.raises(vulkan_device.vk.VkErrorOutOfDeviceMemory):
+                if kind == 'buffer':
+                    made.create_buffer(BufferUsage.UNIFORM, 16)
+                else:
+                    made.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED)
+            assert len(destroyed) == 1
+            assert len(released) == (failing == 'bind')
+        finally:
+            monkeypatch.undo()
+            made.close()
+
+    @pytest.mark.parametrize('name', ['vkEnumeratePhysicalDevices', 'vkEnumerateDeviceExtensionProperties', 'vkCreateDevice'])
+    def test_a_driver_that_refuses_a_device_says_it_is_unavailable(self, monkeypatch, name):
+        required_software()
+        monkeypatch.setattr(vulkan_device.vk, name, refused(name, vulkan_device.vk.VK_ERROR_INITIALIZATION_FAILED))
+        with pytest.raises(DeviceUnavailable, match=name):
+            VulkanDevice.create('software')
+
+    def test_adapters_that_cannot_be_listed_say_the_api_is_unavailable(self, monkeypatch):
+        required_software()
+        monkeypatch.setattr(vulkan_device.vk, 'vkEnumeratePhysicalDevices',
+                            refused('vkEnumeratePhysicalDevices', vulkan_device.vk.VK_ERROR_INITIALIZATION_FAILED))
+        with pytest.raises(DeviceUnavailable, match='vkEnumeratePhysicalDevices'):
+            vulkan_adapters.available_adapters()
+
+    def test_commands_whose_recording_raises_are_freed(self, monkeypatch):
+        required_software()
+        made = VulkanDevice.create('software', ray_tracing=False, audit='on')
+        try:
+            freed = []
+            real = vulkan_device.vk.vkFreeCommandBuffers
+            monkeypatch.setattr(vulkan_device.vk, 'vkFreeCommandBuffers', lambda *args: freed.append(args[3]) or real(*args))
+            with pytest.raises(KeyError):
+                with made.immediate() as commands:
+                    raise KeyError('the body of the block')
+            assert [int(each) for [each] in freed] == [int(commands)]
+            assert int(commands) not in made.audit._recording
+        finally:
+            monkeypatch.undo()
+            made.close()
+
+
 class TestClosingADeviceNotedLost:
     """A wait that ran out notes the device lost though its queue may only be slow, and the driver faults on the destruction of what a running submission uses."""
 
@@ -620,7 +756,7 @@ class TestClosingADeviceNotedLost:
         if reason:
             pytest.skip(reason)
         run = subprocess.run([sys.executable, '-X', 'faulthandler', '-c', BUSY], capture_output=True, text=True, timeout=300,
-                             check=False, env={**os.environ, vulkan_device.ADAPTER_VARIABLE: 'software'})
+                             check=False, env={**os.environ, vulkan_adapters.ADAPTER_VARIABLE: 'software'})
         assert run.returncode == 0, (run.returncode, run.stderr[-1500:])
         assert run.stdout.split() == ['closed', 'False']
 
@@ -664,6 +800,52 @@ class TestClosingADeviceNotedLost:
             made.close()
         assert not made.leaked
         assert len(destroyed) == 1
+
+    def test_what_was_left_for_a_running_submission_is_destroyed_once_it_has_finished(self):
+        made = self.made_with_a_submission_pending()
+        made.note_lost('submission 1 did not finish in 30 s')
+        destroyed = []
+        made.after_settling(lambda: destroyed.append(made.closing))
+        made.close()
+        assert destroyed == [True]
+
+    def test_a_loss_the_close_finds_is_noted_and_the_device_destroyed(self, monkeypatch):
+        made = self.made_with_a_submission_pending()
+        vulkan_device.vk.vkDeviceWaitIdle(made.handle)
+
+        def gone(*arguments):
+            raise vulkan_device.vk.error_class(vulkan_device.vk.VK_ERROR_DEVICE_LOST)(
+                vulkan_device.vk.VK_ERROR_DEVICE_LOST, 'vkDeviceWaitIdle')
+
+        with monkeypatch.context() as patch:
+            patch.setattr(vulkan_device.vk, 'vkDeviceWaitIdle', gone)
+            made.close()
+        assert made.lost
+        assert not made.leaked
+
+    @pytest.mark.parametrize('kind', ['timer', 'occlusion'])
+    def test_a_loss_a_query_read_finds_is_noted(self, monkeypatch, kind):
+        required_software()
+        made = VulkanDevice.create('software', ray_tracing=False)
+        try:
+            def gone(*arguments):
+                raise vulkan_device.vk.error_class(vulkan_device.vk.VK_ERROR_DEVICE_LOST)(
+                    vulkan_device.vk.VK_ERROR_DEVICE_LOST, 'vkGetQueryPoolResults')
+
+            if kind == 'timer':
+                queries = made.create_timer()
+                if queries is None:
+                    pytest.skip('no timestamp queries')
+            else:
+                queries = made.create_occlusion_queries(2)
+                queries._used = 1
+            monkeypatch.setattr(vulkan_device.vk, 'vkGetQueryPoolResults', gone)
+            with pytest.raises(vulkan_device.vk.VkErrorDeviceLost):
+                queries._collect()
+            assert made.lost
+        finally:
+            monkeypatch.undo()
+            made.close()
 
     def test_a_submission_that_was_only_slow_is_waited_for_and_the_device_destroyed(self):
         made = self.made_with_a_submission_pending()

@@ -54,7 +54,8 @@ READS_LISTED = 200
 
 #: The source files whose frames are skipped when a resource names the place that made it.
 _OWN_FILES = ('backends/vulkan/audit.py', 'backends/vulkan/device.py', 'backends/vulkan/acceleration.py',
-              'backends/vulkan/submission.py', 'backends/vulkan/memory.py')
+              'backends/vulkan/submission.py', 'backends/vulkan/memory.py', 'backends/vulkan/resources.py', 'backends/vulkan/pipelines.py',
+              'backends/vulkan/queries.py', 'backends/vulkan/encoders.py', 'backends/vulkan/frame.py')
 
 
 class LifetimeError(RuntimeError):

@@ -171,6 +171,16 @@ class Presenter:
             raise ValueError('a frame of %dx%d cannot be presented to a surface of %dx%d'
                              % (frame.width, frame.height, *self.size))
         try:
+            return self._put(frame)
+        except Exception as err:
+            if self.device.lost is None:
+                raise
+            log.debug('the device was lost while a frame was presented: %s', err)
+            return False
+
+    def _put(self, frame: Texture) -> bool:
+        """:meth:`present` for a frame of the surface's size on a device that was there as it was called."""
+        try:
             target = self.surface.acquire()
         except SurfaceOccluded:
             return False

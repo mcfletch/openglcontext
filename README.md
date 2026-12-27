@@ -205,6 +205,11 @@ carries no environment, and a publisher that names one will not match.
   `appearance_shaders`. In `loaders.tiles3d`: `geomorph`, `grass_tuft`,
   `bush`, `build_forest_patch`, `ground_patch_node`, `ground_patch_split` and
   `textured_ground`.
+- Fixed on Vulkan: closing a window after the device timed out leaves what a
+  running submission uses; a device lost while polling, acquiring or presenting
+  is replaced; a device or resource that cannot be made gives back what it took,
+  and the context goes on to its `apiFallback`.
+- Fixed: opening a WebGPU window beside a GLX context could abort the process.
 - Fixed on OpenGL: picks work with ambient occlusion, screen-space reflections
   or bounce light on; the temporal resolve drops colours that are not finite;
   bounce light follows occlusion maps and clear coats, and a still view goes on

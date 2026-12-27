@@ -12,6 +12,8 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
+from OpenGLContext.backends.vulkan import frame as vulkan_frame  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import commands, device as vulkan_device, quirks  # noqa: E402 the import skips above
 from OpenGLContext.debug.passlog import PassLog  # noqa: E402 the import skips above
 from OpenGLContext.passes import webgpupass  # noqa: E402 the import skips above
@@ -365,8 +367,8 @@ def test_a_kept_pass_is_given_the_reset_pass_the_driver_needs_ahead_of_it(monkey
         pytest.skip(reason)
     made = vulkan_device.VulkanDevice.create(validation=True)
     resets = []
-    original = vulkan_device._VulkanFrame._reset_pass
-    monkeypatch.setattr(vulkan_device._VulkanFrame, '_reset_pass', lambda self, *area: resets.append(area) or original(self, *area))
+    original = vulkan_frame._VulkanFrame._reset_pass
+    monkeypatch.setattr(vulkan_frame._VulkanFrame, '_reset_pass', lambda self, *area: resets.append(area) or original(self, *area))
     try:
         if not made.taped:
             pytest.skip('the native recorder is not installed')
@@ -498,7 +500,7 @@ def test_a_device_with_no_native_recorder_makes_the_calls(monkeypatch):
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    monkeypatch.setattr(vulkan_device, 'NATIVE', None)
+    monkeypatch.setattr(vulkan_encoders, 'NATIVE', None)
     made = vulkan_device.VulkanDevice.create(prefer='software')
     try:
         assert not made.taped

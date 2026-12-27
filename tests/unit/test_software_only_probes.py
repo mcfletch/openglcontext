@@ -46,6 +46,7 @@ def machine(monkeypatch):
     Vulkan and WebGPU devices are made over them by the engine's own adapter choice.  No answer is remembered
     from another test.
     """
+    from OpenGLContext.backends.vulkan import adapters
     from OpenGLContext.backends.vulkan import device as vulkan
     from OpenGLContext.renderapi.webgpu import device as webgpu
 
@@ -54,7 +55,7 @@ def machine(monkeypatch):
         webgpu=[SimpleNamespace(info={'device': 'NVIDIA GeForce RTX 3060 Ti', 'adapter_type': 'DiscreteGPU', 'backend_type': 'Vulkan'})])
 
     def vulkan_create(cls, prefer='', *args, **named):
-        vulkan.choose_adapter(found.vulkan, prefer)
+        adapters.choose_adapter(found.vulkan, prefer)
         return Probe()
 
     def webgpu_create(cls, prefer='', environ=None, canvas=None):

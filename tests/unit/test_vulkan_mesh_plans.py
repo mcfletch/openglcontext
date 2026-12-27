@@ -7,6 +7,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
@@ -71,8 +72,8 @@ def test_meshes_recorded_together_are_the_picture_of_meshes_recorded_one_at_a_ti
 
 def test_meshes_are_recorded_by_the_calls_that_record_them_together(monkeypatch):
     calls = []
-    original = vulkan_device._VulkanRenderEncoder.draw_mesh_rows
-    monkeypatch.setattr(vulkan_device._VulkanRenderEncoder, 'draw_mesh_rows', lambda self, shared, plans, rows: calls.append(len(rows)) or original(self, shared, plans, rows))
+    original = vulkan_encoders._VulkanRenderEncoder.draw_mesh_rows
+    monkeypatch.setattr(vulkan_encoders._VulkanRenderEncoder, 'draw_mesh_rows', lambda self, shared, plans, rows: calls.append(len(rows)) or original(self, shared, plans, rows))
     with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off') as context:
         for _ in range(3):
             drawn_image(context)
@@ -81,7 +82,7 @@ def test_meshes_are_recorded_by_the_calls_that_record_them_together(monkeypatch)
 
 def test_meshes_are_the_same_picture_where_the_device_records_none_natively(monkeypatch):
     native = picture()
-    monkeypatch.setattr(vulkan_device, 'NATIVE', None)
+    monkeypatch.setattr(vulkan_encoders, 'NATIVE', None)
     assert np.abs(native - picture()).max() == 0
 
 
@@ -98,7 +99,7 @@ def test_a_still_scene_has_its_plans_made_once():
 
 def test_a_native_loop_with_no_call_for_meshes_leaves_them_to_the_device(monkeypatch):
     """A build of ``native/render_core`` from before ``record_meshes`` still records the runs, and the meshes are bound one at a time."""
-    real = vulkan_device.NATIVE
+    real = vulkan_encoders.NATIVE
     if real is None:
         pytest.skip('the native loop is not installed')
 
@@ -109,7 +110,7 @@ def test_a_native_loop_with_no_call_for_meshes_leaves_them_to_the_device(monkeyp
             return getattr(real, name)
 
     native = picture()
-    monkeypatch.setattr(vulkan_device, 'NATIVE', Older())
+    monkeypatch.setattr(vulkan_encoders, 'NATIVE', Older())
     assert np.abs(native - picture()).max() == 0
 
 
@@ -147,7 +148,7 @@ def test_a_draw_names_its_static_and_does_not_hold_it():
 
 def test_the_native_loop_holds_a_device_while_it_lives():
     """Its function pointers are held by the device's handle, which a device made after it may be given again by another driver."""
-    native = vulkan_device.NATIVE
+    native = vulkan_encoders.NATIVE
     if native is None or not hasattr(native, 'loaded_devices'):
         pytest.skip('the native loop is not installed, or is one with no table of devices')
     before = native.loaded_devices()
@@ -243,7 +244,7 @@ def test_the_plans_of_a_still_scene_are_the_same_objects_after_the_bind_groups_a
 
 def test_a_native_loop_with_no_call_for_rows_leaves_them_to_the_draws_it_records_one_at_a_time(monkeypatch):
     """A build of ``native/render_core`` from before ``record_mesh_rows`` records the same rows through ``record_meshes``."""
-    real = vulkan_device.NATIVE
+    real = vulkan_encoders.NATIVE
     if real is None:
         pytest.skip('the native loop is not installed')
 
@@ -254,7 +255,7 @@ def test_a_native_loop_with_no_call_for_rows_leaves_them_to_the_draws_it_records
             return getattr(real, name)
 
     native = picture()
-    monkeypatch.setattr(vulkan_device, 'NATIVE', Older())
+    monkeypatch.setattr(vulkan_encoders, 'NATIVE', Older())
     assert np.abs(native - picture()).max() == 0
 
 
@@ -274,7 +275,7 @@ def test_the_rows_of_a_device_with_no_native_loop_are_the_draws_of_meshes_in_ord
 
 
 def test_the_native_loop_refuses_a_row_that_names_no_plan_a_plan_let_go_and_values_out_of_range():
-    native = vulkan_device.NATIVE
+    native = vulkan_encoders.NATIVE
     if native is None or not hasattr(native, 'record_mesh_rows'):
         pytest.skip('the native loop has no call for rows')
     number = native.register_plan(1, 2, 3, [4], 5)
