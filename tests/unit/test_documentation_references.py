@@ -262,7 +262,7 @@ class TestNoOrphanPages:
     @pytest.mark.skipif(not DOCS.is_dir(), reason='docs/ not in this checkout')
     def test_no_toctree_names_a_page_that_is_not_there(self):
         """The generated halves of the set are named too, and are not here."""
-        generated = ('api/', 'tutorials/')
+        generated = ('api/', 'tutorials/', 'modules')
         missing = sorted(
             name
             for name in _toctree_entries()

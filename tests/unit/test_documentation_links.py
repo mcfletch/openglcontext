@@ -34,7 +34,7 @@ BUILT_IN = {'genindex', 'modindex', 'search', 'py-modindex'}
 
 #: The directories written by the generators, which are not in the checkout
 #: until the set is built.
-GENERATED = ('api/', 'tutorials/', '/api/', '/tutorials/')
+GENERATED = ('api/', 'tutorials/', 'modules')
 
 
 def _pages():
@@ -63,9 +63,7 @@ class TestEveryLinkLandsSomewhere:
         for page in _pages():
             text = page.read_text(encoding='utf-8')
             for target in _targets(DOC, text):
-                if target.startswith(GENERATED) or target.lstrip('/').startswith(
-                    ('api/', 'tutorials/')
-                ):
+                if target.lstrip('/').startswith(GENERATED):
                     continue
                 name = _document(target)
                 if not (DOCS / ('%s.rst' % (name,))).is_file():
