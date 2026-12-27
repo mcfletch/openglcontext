@@ -18,7 +18,7 @@ SIZE = 64
 def meadow_frame():
     from OpenGLContext.bin.cover_demo import Meadow  # noqa: PLC0415 kept with its use
     meadow = Meadow(background=False)
-    with scene_context(list(meadow.children), size=(SIZE, SIZE), ambientOcclusion='gtao') as context:
+    with scene_context(list(meadow.children), size=(SIZE, SIZE), occlusion={'method': 'screen'}) as context:
         position, orientation = meadow.viewpoint()
         context.getViewPlatform().setPosition(position)
         context.getViewPlatform().setOrientation(orientation)
@@ -60,7 +60,7 @@ def test_the_sky_is_left_without_a_surface(meadow_frame):
 
 def test_a_tile_of_a_streamed_ground_writes_class_one():
     from tests.unit import webgpu_layer_scenes as scenes  # noqa: PLC0415 kept with its use
-    with scene_context(scenes.a_tile_of_a_streamed_ground(), size=(SIZE, SIZE), ambientOcclusion='gtao') as context:
+    with scene_context(scenes.a_tile_of_a_streamed_ground(), size=(SIZE, SIZE), occlusion={'method': 'screen'}) as context:
         drawn_image(context)
         textures = renderpass.current_pass()._bloom_pass.gbuffer_textures  # noqa: SLF001 the pass's own target
         _roughness, _metallic, classes = gbuffer.decode_surface(_read(textures.surface, 4, SIZE, SIZE))

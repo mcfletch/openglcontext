@@ -1,4 +1,4 @@
-"""Reflections traced by ray query in the raster pass of an ``api='vulkan'`` context (``rayTracedReflections``).
+"""Reflections traced by ray query in the raster pass of an ``api='vulkan'`` context (``reflections.method='rays'``).
 
 A mirror floor seen from above and in front, and a panel high behind it that is
 above the top of the view: what the floor shows of the panel, no screen-space
@@ -22,6 +22,7 @@ from OpenGLContext.scenegraph.imagedata import ImageDataTexture  # noqa: E402 af
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from OpenGLContext.rendersettings import merged
 
 SIZE = (64, 64)
 #: The pixel of the floor that mirrors the middle of the panel.
@@ -59,7 +60,7 @@ def opened(children, api='vulkan', **definition):
     reason = vulkan_unavailable(prefer='software') if api == 'vulkan' else webgpu_unavailable('software')
     if reason:
         pytest.skip(reason)
-    definition.setdefault('rayTracedReflections', True)
+    definition = merged({'reflections': {'method': 'rays'}}, definition)
     definition.setdefault('ibl', 'off')
     return scene_context(children, size=SIZE, api=api, software=True, **definition)
 
@@ -87,7 +88,7 @@ def test_the_floor_mirrors_a_panel_that_is_out_of_view():
 
 
 def test_the_screen_space_trace_alone_finds_nothing_of_it():
-    found = drawn(scene(panel()), rayTracedReflections=False, screenSpaceReflections=True, ibl='analytic')[MIRRORED]
+    found = drawn(scene(panel()), reflections={'method': 'screen'}, ibl='analytic')[MIRRORED]
     assert abs(found[0] - found[1]) < 20, found
 
 
@@ -97,7 +98,7 @@ def test_the_panel_stands_in_front_of_the_environment():
 
 
 def test_a_surface_rougher_than_the_limit_takes_no_reflection():
-    found = drawn(scene(panel(), floor=mirror(roughness=0.9)), ssrMaxRoughness=0.5)[MIRRORED]
+    found = drawn(scene(panel(), floor=mirror(roughness=0.9)), reflections={'maxRoughness': 0.5})[MIRRORED]
     assert found.max() < 30, found
 
 
@@ -198,7 +199,7 @@ def test_switching_the_option_off_leaves_the_floor_dark():
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('no ray queries')
         before = settled(context)[MIRRORED]
-        context.contextDefinition.rayTracedReflections = False
+        context.contextDefinition.reflections.method = 'off'
         after = settled(context)[MIRRORED]
     assert before[0] > 100 and after.max() < 30, (before, after)
 
@@ -207,7 +208,7 @@ def test_a_device_with_no_ray_queries_draws_without_them_and_says_so_once(caplog
     caplog.set_level(logging.INFO)
     found = drawn(scene(panel()), api='webgpu')[MIRRORED]
     assert np.all(found < 30), found
-    assert caplog.text.count('rayTracedReflections is off') == 1
+    assert caplog.text.count('reflections.method rays is off') == 1
 
 
 def test_traced_reflections_make_the_first_level_of_the_depth_pyramid_alone(monkeypatch):
@@ -217,12 +218,12 @@ def test_traced_reflections_make_the_first_level_of_the_depth_pyramid_alone(monk
     recorded = []
     original = webgpureflections.WebGPUHiZ._record
     monkeypatch.setattr(webgpureflections.WebGPUHiZ, '_record', lambda self, frame, depth, texture, until: recorded.append(until) or original(self, frame, depth, texture, until))
-    with opened(scene(panel()), screenSpaceReflections=True, ambientOcclusion='off') as context:
+    with opened(scene(panel()), occlusion={'method': 'off'}) as context:
         for _ in range(3):
             drawn_image(context)
         assert recorded and set(recorded) == {1}
     recorded.clear()
-    with opened(scene(panel()), rayTracedReflections=False, screenSpaceReflections=True, ambientOcclusion='off') as context:
+    with opened(scene(panel()), reflections={'method': 'screen'}, occlusion={'method': 'off'}) as context:
         for _ in range(3):
             drawn_image(context)
         assert recorded and max(recorded) > 1
@@ -242,7 +243,7 @@ def lamps_over_the_panel(bright_at):
 def shaded_share(bright_at):
     """What a slab between the lamp and the panel leaves of the panel's reflection."""
     slab = panel(at=(0.0, 7.5, -2.4), size=(8.0, 0.2, 2.0))
-    options = dict(rayTracedShadows=True)
+    options = dict(shadowing={'method': 'rays'})
     lit = drawn(scene(*lamps_over_the_panel(bright_at), panel(lit_blue())), **options)[MIRRORED]
     shaded = drawn(scene(*lamps_over_the_panel(bright_at), panel(lit_blue()), slab), **options)[MIRRORED]
     return shaded[2], lit[2]
@@ -274,7 +275,7 @@ def closed_room():
 
 def test_a_surface_the_environment_does_not_reach_is_mirrored_without_its_light():
     """With the bounce light traced, a hit takes the light the bounce light's cache holds where it is, as the surface drawn on screen does."""
-    options = dict(ibl='analytic', rayTracedGI=True)
+    options = dict(ibl='analytic', gi={'method': 'rays'})
     open_air = drawn(scene(panel(lit_blue())), frames=18, **options)[MIRRORED]
     enclosed = drawn(scene(panel(lit_blue()), *closed_room()), frames=18, **options)[MIRRORED]
     assert open_air[2] > 30 and enclosed[2] < 0.3 * open_air[2], (enclosed, open_air)
@@ -308,7 +309,7 @@ def test_a_still_view_averages_out_the_grain_of_a_rough_reflection():
 
 def test_a_ray_that_leaves_the_scene_brings_the_sky_it_went_toward():
     """A miss that keeps the surface's environment light keeps the sky of the whole lobe, the part the scene blocks included."""
-    with opened(scene(panel()), ibl='analytic', rayTracedReflectionShare=1) as context:
+    with opened(scene(panel()), ibl='analytic', reflections={'rayShare': 1}) as context:
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
@@ -323,7 +324,7 @@ def test_a_ray_that_leaves_the_scene_brings_the_sky_it_went_toward():
 
 def test_a_rough_surface_traces_a_ray_for_every_pixel():
     """A rough lobe samples directions below the surface.  A pixel without a ray keeps the environment's specular light, unoccluded."""
-    with opened(scene(panel(), floor=mirror(roughness=0.55)), ibl='analytic', rayTracedReflectionShare=1) as context:
+    with opened(scene(panel(), floor=mirror(roughness=0.55)), ibl='analytic', reflections={'rayShare': 1}) as context:
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
@@ -343,8 +344,8 @@ def test_glass_mirrors_what_stands_behind_the_eye():
     # A wall of light behind the camera: the pane is tipped to face the eye, so its reflected ray goes back past it.
     bright = Appearance(material=UnlitMaterial(emissiveColor=(1.0, 0.0, 0.0)))
     behind = panel(bright, at=(0.0, 12.0, 10.0), size=(20.0, 30.0, 0.2))
-    dark = drawn(scene(upright_glass(), floor=mirror(roughness=1.0)), frames=8, transmission='full', ssrMaxRoughness=0.5)
-    lit = drawn(scene(upright_glass(), behind, floor=mirror(roughness=1.0)), frames=8, transmission='full', ssrMaxRoughness=0.5)
+    dark = drawn(scene(upright_glass(), floor=mirror(roughness=1.0)), frames=8, transmission='full', reflections={'maxRoughness': 0.5})
+    lit = drawn(scene(upright_glass(), behind, floor=mirror(roughness=1.0)), frames=8, transmission='full', reflections={'maxRoughness': 0.5})
     within = (slice(2, 20), slice(16, 48))
     gain = lit[within].mean(axis=(0, 1)) - dark[within].mean(axis=(0, 1))
     assert gain[0] > 20.0 and gain[1] < 10.0, gain

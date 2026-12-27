@@ -19,14 +19,13 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: 
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 the import skips above
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 the import skips above
 
-RAYS = {'rayTracedShadows': True, 'rayTracedReflections': True, 'rayTracedOcclusion': True}
+RAYS = {'reflections': {'method': 'rays'}, 'occlusion': {'method': 'rays'}, 'shadowing': {'method': 'rays'}}
 OPTIONS = {
-    'none': {'rayTracedShadows': False},
-    'shadow maps and bloom': {'rayTracedShadows': False, 'bloom': True},
-    'screen space': {'rayTracedShadows': False, 'screenSpaceReflections': True, 'ambientOcclusion': 'gtao', 'screenSpaceGI': True,
-                     'temporalAA': 'taa', 'bloom': True},
-    'rays': {**RAYS, 'ambientOcclusion': 'gtao', 'temporalAA': 'taau', 'renderScale': 0.5, 'bloom': True},
-    'rays, bounce light and fog': {**RAYS, 'rayTracedGI': True, 'ambientOcclusion': 'gtao', 'bloom': True, 'volumetricFog': True},
+    'none': {'shadowing': {'method': 'maps'}},
+    'shadow maps and bloom': {'bloom': True, 'shadowing': {'method': 'maps'}},
+    'screen space': {'bloom': True, 'reflections': {'method': 'screen'}, 'gi': {'method': 'screen'}, 'occlusion': {'method': 'screen'}, 'shadowing': {'method': 'maps'}, 'quality': {'temporalAA': 'taa'}},
+    'rays': {**RAYS, 'bloom': True, 'quality': {'temporalAA': 'taau', 'renderScale': 0.5}},
+    'rays, bounce light and fog': {**RAYS, 'bloom': True, 'gi': {'method': 'rays'}, 'fog': {'enabled': True}},
 }
 
 
@@ -54,7 +53,7 @@ def drawn(request, monkeypatch):
     options = OPTIONS[request.param]
     with scene_context(scene(), size=(64, 64), api='vulkan', software=True, **options) as context:
         device = context.windowsystem.device
-        if options['rayTracedShadows'] and not device.ray_queries:
+        if options.get('shadowing', {}).get('method') == 'rays' and not device.ray_queries:
             pytest.skip('%s offers no ray queries' % (device.description,))
         log = PassLog.attach(device)
         for _ in range(4):

@@ -67,7 +67,7 @@ def pictures(monkeypatch, frames=4, held=True, **definition):
 
 
 @pytest.mark.parametrize('definition', [
-    {}, {'shadows': True}, {'rayTracedShadows': True, 'rayTracedReflections': True, 'rayTracedOcclusion': True}],
+    {}, {'shadows': True}, {'reflections': {'method': 'rays'}, 'occlusion': {'method': 'rays'}, 'shadowing': {'method': 'rays'}}],
     ids=['plain', 'shadows', 'traced'])
 def test_shapes_that_move_every_frame_are_drawn_as_the_shapes_drawn_one_at_a_time_are(monkeypatch, definition):
     with_store = pictures(monkeypatch, **definition)
@@ -83,7 +83,7 @@ def test_the_motion_of_shapes_the_store_holds_is_the_motion_the_shapes_drawn_one
         if not held:
             monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
         children, places = field()
-        with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='taa') as context:
+        with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'taa'}) as context:
             for _ in range(3):
                 drawn_image(context)
             for frame in range(3):

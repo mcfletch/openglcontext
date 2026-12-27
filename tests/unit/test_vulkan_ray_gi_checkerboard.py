@@ -48,8 +48,7 @@ def traced_samples(monkeypatch, compact, frames=6):
     if reason:
         pytest.skip(reason)
     monkeypatch.setattr(webgpuraygi.WebGPURayGI, 'COMPACT', compact)
-    with scene_context(scene(), size=SIZE, api='vulkan', software=True, toneMapping='none', rayTracedGI=True, rayTracedGIFar=4.0,
-                       rayTracedShadows=True, ibl='off') as context:
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True, toneMapping='none', gi={'method': 'rays', 'far': 4.0}, shadowing={'method': 'rays'}, ibl='off') as context:
         if not context.windowsystem.device.ray_queries:
             pytest.skip('no ray queries')
         for _ in range(frames):
@@ -76,8 +75,7 @@ def test_the_bounce_light_builds_the_first_level_of_the_depth_pyramid_alone():
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    with scene_context(scene(), size=SIZE, api='vulkan', software=True, toneMapping='none', rayTracedGI=True, rayTracedReflections=True,
-                       rayTracedShadows=True, ibl='off') as context:
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True, toneMapping='none', reflections={'method': 'rays'}, gi={'method': 'rays'}, shadowing={'method': 'rays'}, ibl='off') as context:
         device = context.windowsystem.device
         if not device.ray_queries:
             pytest.skip('no ray queries')

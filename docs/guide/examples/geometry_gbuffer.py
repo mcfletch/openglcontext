@@ -4,7 +4,7 @@ The scene is a sphere and a small box in front of a wall, seen from the front.  
 draws it and nothing else.  ``draw`` returns what ``OpenGLContext.passes.webgpudebug`` reads back: the passes of the last frame, the normals
 decoded from their octahedral codes, the depth the prepass wrote and the motion texture.
 
-With ``rays`` (the default) the frame traces its shadows and occlusion; without it the frame asks for ``ambientOcclusion='gtao'`` alone.  Either
+With ``rays`` (the default) the frame traces its shadows and occlusion; without it the frame asks for ``occlusion.method='screen'`` alone.  Either
 way it has a depth prepass and a lit pass that writes the G-buffer as it shades.  With ``rays`` and ``prepass`` both off (``depthPrepass``) the
 G-buffer is a pass of its own after the colour passes.
 
@@ -25,6 +25,7 @@ from OpenGLContext.scenegraph.basenodes import (
 )
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.rendersettings import merged
 
 
 class NoRayQueries(RuntimeError):
@@ -74,10 +75,10 @@ def draw(size: tuple[int, int] = (64, 64), software: bool = True, rays: bool = T
     ``prepass`` is the context's ``depthPrepass``, which a traced frame draws whatever it says.
     """
     nodes, mover = scene()
-    options: dict[str, Any] = dict(rayTracedShadows=True, rayTracedOcclusion=True) if rays else dict(ambientOcclusion='gtao')
-    options['depthPrepass'] = prepass
-    with scene_context(nodes, size=size, api='vulkan', software=software, ibl='off', temporalAA='taau', renderScale=0.5,
-                       environment={'OPENGLCONTEXT_DEBUG_TARGETS': '1'}, **options) as context:
+    options: dict[str, Any] = dict(occlusion={'method': 'rays'}, shadowing={'method': 'rays'}) if rays else dict(occlusion={'method': 'screen'})
+    options['drawing'] = {'depthPrepass': 'cutouts' if prepass else 'off'}
+    with scene_context(nodes, size=size, api='vulkan', software=software, ibl='off',
+                       environment={'OPENGLCONTEXT_DEBUG_TARGETS': '1'}, **merged({'quality': {'temporalAA': 'taau', 'renderScale': 0.5}}, options)) as context:
         device = context.windowsystem.device
         if rays and not device.ray_queries:
             raise NoRayQueries('%s offers no ray queries; run with --no-rays' % (device.description,))

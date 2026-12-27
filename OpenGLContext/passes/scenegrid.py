@@ -1,6 +1,6 @@
 """A light-probe grid over the whole scene, laid and kept fresh by the render pass -- no GL.
 
-``sceneProbeGrid`` gives a scene with no :class:`~OpenGLContext.scenegraph.lightprobegrid.LightProbeGrid` of its own one
+``gi.sceneProbeGrid`` gives a scene with no :class:`~OpenGLContext.scenegraph.lightprobegrid.LightProbeGrid` of its own one
 the pass holds: a grid over the scene's bounding box, captured :data:`PER_FRAME` probes a frame as any grid with
 ``probesPerFrame`` is (:mod:`OpenGLContext.passes.probegridbake`). A capture draws the scene as the frame does, so a
 glowing surface lights what is about it through the probes, the walls of a room stand between its surfaces and the

@@ -61,13 +61,13 @@ def _unshadowed(text):
 @pytest.mark.parametrize('lights', ['sun and spot', 'point', 'all'])
 class TestTheShadowIsReadWhereTheLightReaches:
     def test_the_frame_is_the_one_every_slot_resolved_first_draws(self, monkeypatch, lights):
-        lazy = _frame(monkeypatch, lambda text: text, lights, shadowReads='lazy')
-        eager = _frame(monkeypatch, lambda text: text, lights, shadowReads='eager')
+        lazy = _frame(monkeypatch, lambda text: text, lights, shadowing={'mapReads': 'lazy'})
+        eager = _frame(monkeypatch, lambda text: text, lights, shadowing={'mapReads': 'eager'})
         assert np.array_equal(lazy, eager), 'the frames differ by up to %d' % np.abs(lazy - eager).max()
 
     def test_the_frame_has_shadows_in_it(self, monkeypatch, lights):
-        lazy = _frame(monkeypatch, lambda text: text, lights, shadowReads='lazy')
-        unshadowed = _frame(monkeypatch, _unshadowed, lights, shadowReads='lazy')
+        lazy = _frame(monkeypatch, lambda text: text, lights, shadowing={'mapReads': 'lazy'})
+        unshadowed = _frame(monkeypatch, _unshadowed, lights, shadowing={'mapReads': 'lazy'})
         assert np.abs(lazy - unshadowed).max() > 20
 
 
@@ -99,7 +99,7 @@ class TestTheReadOrderChoice:
     @pytest.mark.parametrize(('choice', 'order'), [('lazy', 'lazy'), ('eager', 'eager')])
     def test_the_pass_gives_its_program_the_order_the_definition_names(self, choice, order):
         class Host:
-            contextDefinition = ContextDefinition(shadowReads=choice)
+            contextDefinition = ContextDefinition(shadowing={'mapReads': choice})
             shadow_soft = False
         program = pbrpass.PBRShaderProgram()
         shadowmixin.ShadowMapMixin.prepareShadowReads(Host(), program)
@@ -107,13 +107,13 @@ class TestTheReadOrderChoice:
 
     @pytest.mark.parametrize(('choice', 'order'), [('lazy', 'lazy'), ('eager', 'eager')])
     def test_a_drawn_context_compiles_the_order_its_definition_names(self, monkeypatch, choice, order):
-        with scene_context(_scene('point'), size=(64, 48), shaderFeatures='all', shadowReads=choice) as context:
+        with scene_context(_scene('point'), size=(64, 48), shaderFeatures='all', shadowing={'mapReads': choice}) as context:
             context.OnDraw(force=1)
             assert renderpass.current_pass().getShaderProgram().shadow_reads == order
 
     def test_a_program_without_the_choice_is_left_alone(self):
         class Host:
-            contextDefinition = ContextDefinition(shadowReads='eager')
+            contextDefinition = ContextDefinition(shadowing={'mapReads': 'eager'})
         program = types.SimpleNamespace()
         shadowmixin.ShadowMapMixin.prepareShadowReads(Host(), program)
         assert vars(program) == {}

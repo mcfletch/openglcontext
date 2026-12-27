@@ -66,7 +66,7 @@ VERTEX_LIT = 'vertex-lit'
 #: What a material that says its lighting is per pixel adds to its needs; :func:`lighting_class` removes it.
 PIXEL_LIT = 'pixel-lit'
 
-#: What a frame adds to every draw's needs for each value of ``vertexLighting`` but ``off``; :func:`lighting_class` removes it.
+#: What a frame adds to every draw's needs for each value of ``drawing.vertexLighting`` but ``off``; :func:`lighting_class` removes it.
 POLICIES: dict[str, str] = {'cutouts': 'vertex-lit-cutouts', 'all': 'vertex-lit-all'}
 
 #: The parts a draw may need and still be given the vertex-lit class by the context's rule: the class has no
@@ -322,7 +322,7 @@ def frame_needs(*, environment_zones: bool = False, own_zone_probes: bool = Fals
     A zone with an environment is read by the draws inside it, and one whose environment is a probe
     of its own (``own_zone_probes``) is read from that probe by them. A texture
     projector lights every draw it reaches, and a probe grid lights all that it covers.
-    The context's ``vertexLighting`` adds the mark of its rule, which :func:`lighting_class`
+    The context's ``drawing.vertexLighting`` adds the mark of its rule, which :func:`lighting_class`
     reads; a frame whose zones or probe grid light the draws gives the rule no mark, since
     the class does not read them.
     """
@@ -345,7 +345,7 @@ def lighting_class(needs: frozenset[str]) -> frozenset[str]:
     """``needs`` with the marks of how a draw is lit resolved: the parts of the program, with ``vertex-lit`` where the draw has the class
 
     A material's ``lighting`` of ``vertex`` has it, and one of ``pixel`` has not. For a material that says ``auto`` the
-    frame's mark (``vertexLighting``) gives it to a cutout (``cutouts``) or to any draw (``all``) whose other parts
+    frame's mark (``drawing.vertexLighting``) gives it to a cutout (``cutouts``) or to any draw (``all``) whose other parts
     are ones the class has (:data:`VERTEX_LIT_PARTS`). The depth pass of the cutouts is not lit, so it never has it.
     """
     marks = {PIXEL_LIT, *POLICIES.values()}

@@ -154,8 +154,8 @@ def slanted_plane(image):
 
 
 def contrast(bias):
-    """The standard deviation of the plane's pixels, at ``textureLodBias`` ``bias``."""
-    with scene_context(slanted_plane(stripes()), size=(96, 96), temporalAA='taa', textureLodBias=bias) as context:
+    """The standard deviation of the plane's pixels, at ``quality.textureLodBias`` ``bias``."""
+    with scene_context(slanted_plane(stripes()), size=(96, 96), quality={'temporalAA': 'taa', 'textureLodBias': bias}) as context:
         drawn_image(context)
         image = drawn_image(context).astype(float).mean(axis=2)
     return float(image[40:90].std())
@@ -173,18 +173,18 @@ class TestWhatAFrameApplies:
             return lodbias.bias()
 
     def test_a_taau_frame_takes_log2_of_the_scale_and_the_authored_sharpening(self):
-        assert self.bias_after(temporalAA='taau', renderScale=0.5, textureLodBias=-0.25) == pytest.approx(-1.25)
+        assert self.bias_after(quality={'temporalAA': 'taau', 'renderScale': 0.5, 'textureLodBias': (-0.25)}) == pytest.approx(-1.25)
 
     def test_a_taa_frame_takes_the_authored_sharpening_alone(self):
-        assert self.bias_after(temporalAA='taa', renderScale=0.5, textureLodBias=-0.5) == -0.5
+        assert self.bias_after(quality={'temporalAA': 'taa', 'renderScale': 0.5, 'textureLodBias': (-0.5)}) == -0.5
 
     def test_a_frame_with_the_option_off_takes_none(self):
-        assert self.bias_after(renderScale=0.5, textureLodBias=-0.5) == 0.0
+        assert self.bias_after(quality={'renderScale': 0.5, 'textureLodBias': (-0.5)}) == 0.0
 
     def test_a_bias_that_was_applied_is_taken_off_when_the_option_is(self):
-        with scene_context(slanted_plane(stripes()), size=(64, 64), temporalAA='taau', renderScale=0.5) as context:
+        with scene_context(slanted_plane(stripes()), size=(64, 64), quality={'temporalAA': 'taau', 'renderScale': 0.5}) as context:
             drawn_image(context)
             assert lodbias.bias() == -1.0
-            context.contextDefinition.temporalAA = 'off'
+            context.contextDefinition.quality.temporalAA = 'off'
             drawn_image(context)
             assert lodbias.bias() == 0.0

@@ -229,7 +229,7 @@ def drawn(monkeypatch, grid_from):
         pytest.skip(reason)
     monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
     monkeypatch.setattr(webgpulightgrid, 'GRID_FROM', grid_from)
-    with scene_context(wall_of_lamps(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedReflections=True,
+    with scene_context(wall_of_lamps(), size=SIZE, api='vulkan', software=True, ibl='off', reflections={'method': 'rays'},
                        maximumLights=128) as context:
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):

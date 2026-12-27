@@ -1,4 +1,4 @@
-"""The render scale that follows the GPU's frame time (``dynamicResolution``).
+"""The render scale that follows the GPU's frame time (``quality.adapt``).
 
 A frame drawn at ``taau`` costs roughly in proportion to the square of its scale. The controller here
 holds a scale among a few steps and moves it when the GPU's milliseconds a frame, read back a frame or
@@ -35,7 +35,7 @@ SURVIVE = 4
 #: How many times ``raise_after`` readings a climb waits for at most, after climbs that were taken back.
 MOST_PATIENCE = 32
 
-#: The scales it steps among: the performance, balanced and quality presets of ``renderScale``, two
+#: The scales it steps among: the performance, balanced and quality presets of ``quality.renderScale``, two
 #: steps between quality and the window's size, and two below the performance preset for a GPU that
 #: cannot hold the target at half size.
 PRESETS: tuple[float, ...] = (0.25, 0.35, 0.5, 0.588, 0.667, 0.8, 1.0)

@@ -17,7 +17,7 @@ The frame in one diagram
    :width: 100%
 
    One frame of the showcase hero with the ray options and the bounce light on, recorded by ``scripts/record_frame_passes.py`` of openglcontext-raytrace-demo
-   (a Vulkan device, 640 by 360, ``temporalAA='taau'`` at ``renderScale=0.5``). The table below lists what each box reads and writes.
+   (a Vulkan device, 640 by 360, ``quality.temporalAA='taau'`` at ``quality.renderScale=0.5``). The table below lists what each box reads and writes.
 
 A box is one pass or a run of passes of one kind. A rail joins the first and the last pass that touch one resource, with a dot at each.
 The lit colour is not a rail: it is written by the sky, the lit pass and the blended surfaces, changed in turn by the water, the three
@@ -34,7 +34,7 @@ corrections and the fog, and read by the temporal resolve. The numbers of passes
   is a HUD.
 
 The table lists the same passes with what each reads and writes. The sizes are against the frame's render size (the size the geometry is drawn at; half
-of the window's width and height with ``renderScale=0.5``).
+of the window's width and height with ``quality.renderScale=0.5``).
 
 .. include:: frame-table.txt
 
@@ -206,55 +206,55 @@ Each option below is a field of the ``ContextDefinition`` with an environment va
      - Environment variable
      - Default
      - Passes it adds
-   * - ``shadows``, ``rayTracedShadows``
-     - ``OPENGLCONTEXT_SHADOWS``, ``OPENGLCONTEXT_RAY_SHADOWS``
+   * - ``shadows``, ``shadowing.method='rays'``
+     - ``OPENGLCONTEXT_SHADOWS``, ``OPENGLCONTEXT_SHADOW_METHOD``
      - on, off
      - Traced shadows: the depth prepass of the colour pass, the shadow mask, the light select, the sampled shadows and their filter. Off: shadow maps.
-   * - ``rayTracedReflections``
-     - ``OPENGLCONTEXT_RAY_REFLECTIONS``
+   * - ``reflections.method='rays'``
+     - ``OPENGLCONTEXT_REFLECTIONS``
      - off
      - The traced trace in place of the march through the depth pyramid; the filter and the apply.
-   * - ``rayTracedReflectionShare``
+   * - ``reflections.rayShare``
      - ``OPENGLCONTEXT_RAY_REFLECTION_SHARE``
      - 1
      - 2 traces half the reflections' pixels a frame: the trace is two passes, the traced pixels side by side and them put in place.
-   * - ``screenSpaceReflections``
-     - ``OPENGLCONTEXT_SSR``
+   * - ``reflections.method='screen'``
+     - ``OPENGLCONTEXT_REFLECTIONS``
      - off
      - The pyramid, the march, the filter and the apply.
-   * - ``rayTracedOcclusion``, ``ambientOcclusion``
-     - ``OPENGLCONTEXT_RAY_OCCLUSION``, ``OPENGLCONTEXT_AO``
+   * - ``occlusion.method='rays'``, ``occlusion.method``
+     - ``OPENGLCONTEXT_AO``, ``OPENGLCONTEXT_AO``
      - off, off
      - The occlusion trace (rays or the horizon search), the filter and the apply.
-   * - ``rayTracedOcclusionShare``
+   * - ``occlusion.rayShare``
      - ``OPENGLCONTEXT_RAY_OCCLUSION_SHARE``
      - 1
      - 2 traces half the occlusion's pixels a frame, a thread a pair of pixels.
-   * - ``rayTracedGI``, ``screenSpaceGI``
-     - ``OPENGLCONTEXT_RAY_GI``, ``OPENGLCONTEXT_SSGI``
+   * - ``gi.method='rays'``, ``gi.method='screen'``
+     - ``OPENGLCONTEXT_GI``, ``OPENGLCONTEXT_GI``
      - off, off
      - The cache passes, the bounce trace, its guide and filter, and the apply; or the screen-space gather.
-   * - ``rayTracedWater``
+   * - ``water.traced``
      - ``OPENGLCONTEXT_RAY_WATER``
      - off
      - The water pass, after the colour passes.
-   * - ``waterReflectionShare``
+   * - ``water.reflectionShare``
      - ``OPENGLCONTEXT_WATER_REFLECTION_SHARE``
      - 1
      - 4 traces a quarter of the water's reflection rays.
-   * - ``waterReflectionReach``
+   * - ``water.reflectionReach``
      - ``OPENGLCONTEXT_WATER_REFLECTION_REACH``
      - 0 (10 km)
      - The length of the water's reflection rays in metres.
-   * - ``waterReflectionRipple``
+   * - ``water.reflectionRipple``
      - ``OPENGLCONTEXT_WATER_REFLECTION_RIPPLE``
      - traced
      - ``shaded`` traces the water's reflection rays along the swell's normal.
-   * - ``waterReflectionScale``
+   * - ``water.reflectionScale``
      - ``OPENGLCONTEXT_WATER_REFLECTION_SCALE``
      - 1
      - 0.5 traces the water's reflection at half the size.
-   * - ``volumetricFog``
+   * - ``fog.enabled``
      - ``OPENGLCONTEXT_VOLUMETRIC_FOG``
      - off
      - The three compute dispatches of the fog grid and the apply.
@@ -262,7 +262,7 @@ Each option below is a field of the ``ContextDefinition`` with an environment va
      - ``OPENGLCONTEXT_WEATHER``
      - off
      - The rain pass; wet surfaces change the lit pass.
-   * - ``temporalAA``, ``renderScale``
+   * - ``quality.temporalAA``, ``quality.renderScale``
      - ``OPENGLCONTEXT_TAA``, ``OPENGLCONTEXT_RENDER_SCALE``
      - off, 1.0
      - The scene target, the motion pass and the resolve; with ``taau`` the geometry is drawn at the render scale.
@@ -275,7 +275,7 @@ What a frame costs
 ------------------
 
 The measurements are those of ``plans/VULKAN-GPU-TIME.md``: the showcase hero path with the bounce light off, at 3840 by 2160 drawn from 1920 by
-1080 with ``temporalAA='taau'``, on a Radeon 8060S (a processor with the memory shared with the CPU) through Mesa, on 2026-12-08, median of three runs.
+1080 with ``quality.temporalAA='taau'``, on a Radeon 8060S (a processor with the memory shared with the CPU) through Mesa, on 2026-12-08, median of three runs.
 The frame takes 30.2 ms of GPU time. Of it, 17 ms are the passes of the ray queries (the reflections' trace and resolves, the occlusion, the sampled
 shadows and the shadow mask), 6.4 ms the lit pass and 7 ms everything else.
 

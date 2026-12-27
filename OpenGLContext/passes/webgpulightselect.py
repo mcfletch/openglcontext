@@ -1,6 +1,6 @@
 """Which lights shade each 2 by 2 pixels of a view, chosen once for the block after the prepass.
 
-A pixel that more lights reach than the definition's ``sampleLightsFrom`` is shaded by a selection of them
+A pixel that more lights reach than the definition's ``lights.sampleFrom`` is shaded by a selection of them
 (``shaders/slang/_light_select.slang``): the strongest few that have no ray of their own, a few chosen among the rest by their strength, each
 standing for its share of the rest, and the rest's irradiance as diffuse light.  :class:`LightSelect` records the compute pass
 (``shaders/slang/light_select.slang``) that makes each block's record, a run of :data:`RECORD_WORDS` words of a storage buffer that
@@ -55,7 +55,7 @@ def record_offset(column: int, row: int, across: int) -> int:
 
 
 class Alternation:
-    """Which blocks of a view each frame chooses lights for with ``sampleLightsShare`` 2: one half of a checkerboard and then the other,
+    """Which blocks of a view each frame chooses lights for with ``lights.sampleShare`` 2: one half of a checkerboard and then the other,
     while the records are made of the same thing, the blocks passed over keeping the record the frame before made."""
 
     def __init__(self) -> None:
@@ -78,7 +78,7 @@ class Alternation:
 class LightSelect:
     """The compute pass that makes a view's records, and the buffer it writes them to.
 
-    Its pipelines for every block and for each half of them are all made with it, so a change of ``sampleLightsShare`` compiles nothing.
+    Its pipelines for every block and for each half of them are all made with it, so a change of ``lights.sampleShare`` compiles nothing.
     """
 
     def __init__(self, device: Device) -> None:

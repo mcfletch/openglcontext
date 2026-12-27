@@ -46,7 +46,7 @@ def centre(picture):
     return picture[SIZE[1] // 2 - 4:SIZE[1] // 2 + 4, SIZE[0] // 2 - 4:SIZE[0] // 2 + 4].reshape(-1, 3).mean(axis=0)
 
 
-@pytest.mark.parametrize('definition', [{}, {'rayTracedShadows': True, 'rayTracedReflections': True}], ids=['plain', 'traced'])
+@pytest.mark.parametrize('definition', [{}, {'reflections': {'method': 'rays'}, 'shadowing': {'method': 'rays'}}], ids=['plain', 'traced'])
 def test_a_shadow_only_shape_is_not_in_the_frame(definition):
     with scene_context(stacked(True), size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
         seen = centre(drawn(context))

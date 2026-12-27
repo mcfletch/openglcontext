@@ -254,7 +254,7 @@ The pass skips a pixel (and writes zeros) where:
 * there is no frame before (``ssr.history.x < 0.5``),
 * the surface class is not 1 to 4 (a planar mirror is class 5 and keeps its mirror),
 * the depth is the far plane,
-* the roughness is above ``ssrMaxRoughness``.
+* the roughness is above ``reflections.maxRoughness``.
 
 A pixel that passes gets a reflected ray: the view direction mirrored about a visible normal of the lobe (``sample_reflection`` in
 ``_visible_normal.slang``). The point of the unit square it draws the normal from comes from two sources, an interleaved gradient noise value
@@ -336,9 +336,9 @@ device that cannot render to R32F).
 Traced reflections
 ------------------
 
-On a device with ray queries and a table of at least 1,024 textures (``webgpurayreflections.supported``), ``rayTracedReflections`` replaces
+On a device with ray queries and a table of at least 1,024 textures (``webgpurayreflections.supported``), ``reflections.method='rays'`` replaces
 the walk through the pyramid with a ray query against the frame's ray scene (:doc:`ray-scene`). The filter and the apply are unchanged.
-``OPENGLCONTEXT_RAY_REFLECTIONS=1`` sets the default of the field. The reference page is :ref:`vulkan-ray-reflections`.
+``OPENGLCONTEXT_REFLECTIONS=rays`` sets the default of the field. The reference page is :ref:`vulkan-ray-reflections`.
 
 ``RayReflections`` in ``webgpurayreflections.py`` records ``rt_reflect.slang``. A traced pixel passes the surface class, depth and roughness
 tests of a screen-space pixel (it needs no frame before) and draws the same visible-normal sample. It starts the ray off the triangle's own
@@ -358,7 +358,7 @@ coverage 0: the surface keeps the environment it was lit with. A miss in the tra
 ray's own direction with coverage 1: the environment the surface was lit with is the sky averaged over its whole lobe, directions the scene
 blocks included.
 
-With ``rayTracedReflectionShare`` 2 half the pixels trace a frame, in a checkerboard that swaps each frame. ``compact_trace_compute`` writes the traced
+With ``reflections.rayShare`` 2 half the pixels trace a frame, in a checkerboard that swaps each frame. ``compact_trace_compute`` writes the traced
 pixels of a row side by side into a target half as wide, so that every lane of a wave traces, and ``expand_compute`` puts them in their places and
 writes -1 in alpha for the others, which ``ssr_resolve`` leaves out of its sums and fills from the pixels about them and the frames before.
 
@@ -388,7 +388,7 @@ the filter and the history.
 .. figure:: ../images/frame/compare-reflections.jpg
    :alt: The showcase hero with the environment alone, with screen-space reflections and with traced reflections
 
-   ``compare-reflections``: environment only, ``screenSpaceReflections``, ``rayTracedReflections``. Look at reflections of objects that are
+   ``compare-reflections``: environment only, ``reflections.method='screen'``, ``reflections.method='rays'``. Look at reflections of objects that are
    out of view or hidden behind others: the screen-space picture has the environment there.
 
 .. figure:: ../images/frame/compare-reflections-crop.jpg
@@ -507,7 +507,7 @@ specular weight:
 
    C' = C - f\,\hat c\,S + f\,\hat L\,W, \qquad f = 1 - \operatorname{smoothstep}(0.8\,r_\text{max},\, r_\text{max},\, r)
 
-Where half the rays of a lobe hit, :math:`\hat c` is 0.5, and the pixel loses half its probe light and gains the traced half. A surface rougher than ``ssrMaxRoughness`` (0.6 by default,
+Where half the rays of a lobe hit, :math:`\hat c` is 0.5, and the pixel loses half its probe light and gains the traced half. A surface rougher than ``reflections.maxRoughness`` (0.6 by default,
 ``OPENGLCONTEXT_SSR_MAX_ROUGHNESS``) takes no reflection, and the reflection fades out over the last fifth of that limit, :math:`f`.
 
 The second output is the specular light that ambient occlusion may still hide. Occlusion applies to the environment's light and not to a
@@ -539,38 +539,38 @@ Options and the order of the passes
      - Environment
      - Default
      - Effect
-   * - ``screenSpaceReflections``
-     - ``OPENGLCONTEXT_SSR``
+   * - ``reflections.method='screen'``
+     - ``OPENGLCONTEXT_REFLECTIONS``
      - off
      - the pyramid walk and the correction
-   * - ``rayTracedReflections``
-     - ``OPENGLCONTEXT_RAY_REFLECTIONS``
+   * - ``reflections.method='rays'``
+     - ``OPENGLCONTEXT_REFLECTIONS``
      - off
-     - the ray query in place of the walk, where the device supports it; it turns the reflections on whatever ``screenSpaceReflections`` says
-   * - ``rayTracedReflectionShare``
+     - the ray query in place of the walk, where the device supports it; it turns the reflections on whatever ``reflections.method='screen'`` says
+   * - ``reflections.rayShare``
      - ``OPENGLCONTEXT_RAY_REFLECTION_SHARE``
      - 1
      - 2 traces half the pixels of the traced reflections a frame, in a checkerboard that swaps each frame, which the filter fills in
-   * - ``ssrMaxRoughness``
+   * - ``reflections.maxRoughness``
      - ``OPENGLCONTEXT_SSR_MAX_ROUGHNESS``
      - 0.6
      - the roughness (0 to 1) above which a surface takes no reflection
-   * - ``ambientOcclusion``
+   * - ``occlusion.method``
      - ``OPENGLCONTEXT_AO``
      - ``'off'``
      - ``'gtao'`` runs the horizon search
-   * - ``ambientOcclusionRadius``
+   * - ``occlusion.radius``
      - ``OPENGLCONTEXT_AO_RADIUS``
      - 0.6
      - the metres an occluder reaches
-   * - ``rayTracedOcclusion``
-     - ``OPENGLCONTEXT_RAY_OCCLUSION``
+   * - ``occlusion.method='rays'``
+     - ``OPENGLCONTEXT_AO``
      - off
-     - the ray query in place of the search, on a device with ray queries; it turns occlusion on whatever ``ambientOcclusion`` says
+     - the ray query in place of the search, on a device with ray queries; it turns occlusion on whatever ``occlusion.method`` says
 
 A field set on the context outranks its environment variable. The variables of the two ray options are read once, at the first ask, and the others at each ask. An option the device cannot
 run is drawn as off, and the log says why once (``WebGPUPass.screen_space_options``). The correction passes need the G-buffer, so ``api='vulkan'``
-draws it where any of the three screen-space options (including the bounce light, ``screenSpaceGI``) is on. Both reflections and occlusion correct
+draws it where any of the three screen-space options (including the bounce light, ``gi.method='screen'``) is on. Both reflections and occlusion correct
 a window of one view.
 
 ``encode_screen_space`` in ``webgpupass.py`` runs the corrections in a fixed order: reflections, then the bounce light (screen-space or traced),
@@ -636,7 +636,7 @@ Alternatives for reflections
      - what is on screen, with glossy lobes
      - off-screen and hidden objects, one-frame lag
      - the pyramid, one ray for each 4 pixels, three small passes
-     - yes (``screenSpaceReflections``)
+     - yes (``reflections.method='screen'``)
    * - cone-traced Hi-Z reflections (Uludag 2014)
      - a prefiltered colour pyramid traced by cones, so a lobe is one ray
      - the same screen limits
@@ -651,7 +651,7 @@ Alternatives for reflections
      - every reflection, on or off screen
      - needs ray hardware, the cost of shading hits, noise for rough lobes
      - 2.5 to 4.7 ms in the garden walk (see Cost)
-     - yes (``rayTracedReflections``), with the engine's own filter in place of SVGF
+     - yes (``reflections.method='rays'``), with the engine's own filter in place of SVGF
 
 The GL passes ``passes/screenspacereflections.py`` and ``passes/hiz.py`` (GLSL: ``shaders/ssr_trace.frag``, ``ssr_resolve.frag``, ``ssr_apply.frag``,
 ``hiz.frag``) are the same algorithm as the Slang passes, and the constants ``ITERATIONS``, ``DEFAULT_THICKNESS``, ``DEFAULT_REACH``,
@@ -705,7 +705,7 @@ Output on llvmpipe with 64 by 64 pixels and 5 frames:
 .. code-block:: text
 
    floor redness without reflections: -3.75
-   floor redness with screenSpaceReflections: 2.43
+   floor redness with screen-space reflections: 2.43
    share of half-size rays that hit: 0.038
    visibility of the floor, least and greatest: 0.81 1.00
 
@@ -774,7 +774,7 @@ of what the same slices give an open hemisphere, so an unoccluded surface reads 
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/gtao.slang, the arc of a slice
 
-``ambientOcclusionRadius`` (0.6 m by default) is how far an occluder reaches. The horizon of a tap blends from its own angle to the lowest horizon over the last
+``occlusion.radius`` (0.6 m by default) is how far an occluder reaches. The horizon of a tap blends from its own angle to the lowest horizon over the last
 60% of the radius (``FALLOFF`` = 0.6), so an occluder counts whole as far as 40% of the radius and fades to nothing at the radius. The search is
 in the file ``webgpuambientocclusion.py`` as ``WebGPUAmbientOcclusion.search``. It writes the visibility in alpha and the bent normal in RGB as
 ``0.5 + 0.5 * direction`` (RGBA8, half size). The bent normal is the normal plus what the occluders take away from an open hemisphere, normalised.
@@ -790,7 +790,7 @@ which evens out the per-pixel rotation of the slices.
 Traced occlusion
 ~~~~~~~~~~~~~~~~
 
-On a device with ray queries, ``rayTracedOcclusion`` replaces the search. ``rtao.slang`` draws one cosine-weighted ray from each half-size pixel,
+On a device with ray queries, ``occlusion.method='rays'`` replaces the search. ``rtao.slang`` draws one cosine-weighted ray from each half-size pixel,
 that is one ray for each 2 by 2 pixels, against the frame's ray scene. The sample is :math:`\omega = (\sqrt{u_1}\cos 2\pi u_2,\ \sqrt{u_1}\sin 2\pi u_2,\ \sqrt{1-u_1})`
 about the normal, which has density :math:`\cos\theta / \pi`. That density cancels the cosine of the integral, so the estimate of :math:`V` is the mean open
 fraction of the rays.
@@ -861,7 +861,7 @@ A metal surface in a fold stops reflecting the open sky because its cone no long
 .. figure:: ../images/frame/compare-occlusion.jpg
    :alt: The showcase hero with no occlusion, with GTAO and with traced occlusion
 
-   ``compare-occlusion``: none, ``ambientOcclusion='gtao'``, ``rayTracedOcclusion``. The traced picture darkens what stands out of view or behind other geometry too.
+   ``compare-occlusion``: none, ``occlusion.method='screen'``, ``occlusion.method='rays'``. The traced picture darkens what stands out of view or behind other geometry too.
 
 .. figure:: ../images/frame/compare-occlusion-crop.jpg
    :alt: A crop, enlarged twice, of the three occlusion pictures
@@ -871,14 +871,14 @@ A metal surface in a fold stops reflecting the open sky because its cone no long
 .. figure:: ../images/frame/compare-occlusion-lab.jpg
    :alt: The lighting lab with no occlusion, with GTAO and with traced occlusion
 
-   ``compare-occlusion-lab``: the lighting lab with ``ambientOcclusion='off'``, ``'gtao'`` and ``rayTracedOcclusion``. Look at the contact of each sphere with the floor
+   ``compare-occlusion-lab``: the lighting lab with ``occlusion.method='off'``, ``'screen'`` and ``occlusion.method='rays'``. Look at the contact of each sphere with the floor
    and at the corners of the hall, where the ambient light is shut out.
 
 .. figure:: ../images/frame/compare-occlusion-underpass.jpg
    :alt: The underside of the bridge deck with no occlusion, with GTAO and with traced occlusion
 
    ``compare-occlusion-underpass``: the bridge underpass (camera path ``underpass``) with the bounce light off, where the deck shuts out most of the sky: no occlusion,
-   ``ambientOcclusion='gtao'``, and ``rayTracedOcclusion``.
+   ``occlusion.method='screen'``, and ``occlusion.method='rays'``.
 
 .. figure:: ../images/frame/compare-occlusion-diff.jpg
    :alt: The difference between the three occlusion pictures, amplified
@@ -888,7 +888,7 @@ A metal surface in a fold stops reflecting the open sky because its cone no long
 Options of the pair
 ~~~~~~~~~~~~~~~~~~~
 
-Occlusion is the last correction. With ``rayTracedOcclusion`` on and ``rayTracedReflections`` off, a metal surface that mirrors something that hides the sky from it goes dark: occlusion
+Occlusion is the last correction. With ``occlusion.method='rays'`` on and ``reflections.method='rays'`` off, a metal surface that mirrors something that hides the sky from it goes dark: occlusion
 scales its specular probe light, and no reflection puts the object back. Turn the two on together (:ref:`vulkan-ray-occlusion`). The tests are
 ``tests/unit/test_webgpu_ambient_occlusion.py`` and ``test_webgpu_ambient_occlusion_frame.py`` (the search and the correction) and
 ``test_vulkan_ray_occlusion.py`` (traced).
@@ -933,12 +933,12 @@ Alternatives for occlusion
      - the same search with the exact cosine-weighted arc, a bent normal, multi-bounce and specular occlusion
      - reads only the depth buffer: no off-screen or hidden occluder, and thin occluders are as thick as the radius
      - 2 slices of 6 taps a side, half size
-     - yes (``ambientOcclusion='gtao'``)
+     - yes (``occlusion.method='screen'``)
    * - ray-traced AO (Barre-Brisebois et al. 2019)
      - every occluder in range, on or off screen
      - ray hardware; grain from one ray, which the filter hides
      - one ray for each 4 pixels, a filter
-     - yes (``rayTracedOcclusion``)
+     - yes (``occlusion.method='rays'``)
    * - distance-field AO (Wright 2015)
      - cone traces through signed distance fields of meshes, off-screen occluders included
      - a distance field for each mesh, soft and approximate for thin parts
@@ -962,7 +962,7 @@ Try it
 * ``python docs/guide/examples/reflections_gtao.py``, then set ``ratio`` to 0.25 and 16 in ``main`` and read the three visibilities.
 * ``python docs/guide/examples/reflections_floor.py --roughness 0.3`` and ``--roughness 0.7``. Above 0.6 the trace writes no ray.
 * In a Python session with a Vulkan context, set ``OpenGLContext.passes.webgpureflections.FILTER = False``, draw 8 frames, and read ``reflections.filtered`` against the same frames with the filter on.
-* Draw ``reflections_floor.scene()`` with ``rayTracedReflections=True`` and with ``screenSpaceReflections=True``, and compare ``reflections.specular`` with
+* Draw ``reflections_floor.scene()`` with ``reflections.method='rays'`` and with ``reflections.method='screen'``, and compare ``reflections.specular`` with
   ``gbuffer.ambient-specular``. On the 64 by 64 floor (llvmpipe, 6 frames) the ambient specular light averages 0.355 over the floor's pixels. What
   the reflections leave averages 0.0004 with traced rays, which meet or leave the scene, and 0.338 with screen-space rays
   (``test_the_traced_rays_leave_no_probe_light_where_they_cover_a_surface``).

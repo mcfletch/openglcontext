@@ -108,7 +108,10 @@ described in :doc:`NURBS <nurbs>`, ``LightProbeGrid`` in :doc:`probegrid`, and `
 X3D 4.x document in any encoding can name them.
 ``Lightmap`` (baked light for a material's surfaces, the value of
 ``PhysicalMaterial``'s ``lightmap`` field; see :doc:`lightmaps`) is in it as well, and so is ``Weather`` (wet surfaces,
-puddles and rain; see :doc:`weather`).
+puddles and rain; see :doc:`weather`). The nine settings nodes of the rendering options (``ShadowSettings``,
+``LightSettings``, ``ReflectionSettings``, ``OcclusionSettings``, ``GlobalIlluminationSettings``, ``WaterSettings``,
+``FogSettings``, ``QualitySettings`` and ``DrawingSettings``; see :ref:`rendering-settings-nodes`) are read and written
+too.
 
 .. _x3d-cloth-ragdoll:
 

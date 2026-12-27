@@ -77,37 +77,37 @@ def validating(monkeypatch):
 
 
 def test_a_mask_card_casts_the_shadow_of_its_opaque_pixels_only():
-    shaded, clear, _picture = drawn(leaf_card(), rayTracedShadows=True)
+    shaded, clear, _picture = drawn(leaf_card(), shadowing={'method': 'rays'})
     assert shaded < 0.6 * clear, (shaded, clear)
 
 
 @pytest.mark.parametrize('textured', [True, False], ids=['textured', 'plain'])
 def test_a_mask_card_whose_alpha_factor_is_under_the_cutoff_casts_no_shadow(textured):
     """The raster pass discards every pixel of it: base colour alpha 0.3 against a cutoff of 0.5."""
-    shaded, clear, _picture = drawn(leaf_card(textured=textured, transparency=0.7), rayTracedShadows=True)
+    shaded, clear, _picture = drawn(leaf_card(textured=textured, transparency=0.7), shadowing={'method': 'rays'})
     assert shaded > 0.9 * clear and shaded > 60, (shaded, clear)
 
 
 @pytest.mark.parametrize('textured', [True, False], ids=['textured', 'plain'])
 def test_a_mask_card_whose_alpha_factor_is_over_the_cutoff_keeps_its_shadow(textured):
-    shaded, clear, _picture = drawn(leaf_card(textured=textured, transparency=0.2), rayTracedShadows=True)
+    shaded, clear, _picture = drawn(leaf_card(textured=textured, transparency=0.2), shadowing={'method': 'rays'})
     assert shaded < 0.6 * clear if textured else max(shaded, clear) < 0.6 * 80, (shaded, clear)
 
 
 def test_a_plain_mask_card_casts_the_shadow_of_the_pixels_its_vertex_alpha_keeps():
     """Alpha 1 at the corners of x -1 and 0 at those of x 1: the raster pass keeps the half of the card at the left of its middle."""
-    shaded, clear, _picture = drawn(leaf_card(textured=False, vertex_alpha=[1.0, 0.0, 0.0, 1.0]), rayTracedShadows=True)
+    shaded, clear, _picture = drawn(leaf_card(textured=False, vertex_alpha=[1.0, 0.0, 0.0, 1.0]), shadowing={'method': 'rays'})
     assert shaded < 0.6 * clear, (shaded, clear)
 
 
 def test_the_vertex_alpha_multiplies_the_texture_s():
     """The texture keeps the left half of the card and the vertex alpha the right: no pixel is kept."""
-    shaded, clear, _picture = drawn(leaf_card(vertex_alpha=[0.0, 1.0, 1.0, 0.0]), rayTracedShadows=True)
+    shaded, clear, _picture = drawn(leaf_card(vertex_alpha=[0.0, 1.0, 1.0, 0.0]), shadowing={'method': 'rays'})
     assert shaded > 0.9 * clear and shaded > 60, (shaded, clear)
 
 
 def test_an_opaque_card_casts_the_shadow_of_its_whole_triangles():
-    shaded, clear, _picture = drawn(leaf_card('OPAQUE'), rayTracedShadows=True)
+    shaded, clear, _picture = drawn(leaf_card('OPAQUE'), shadowing={'method': 'rays'})
     assert max(shaded, clear) < 30, (shaded, clear)
 
 
@@ -128,8 +128,8 @@ def seen_from_below(transmission, **definition):
 
 
 def test_a_leaf_with_the_sun_behind_it_glows_by_its_transmission():
-    dull = seen_from_below(0.0, rayTracedShadows=True)
-    glowing = seen_from_below(0.8, rayTracedShadows=True)
+    dull = seen_from_below(0.0, shadowing={'method': 'rays'})
+    glowing = seen_from_below(0.8, shadowing={'method': 'rays'})
     assert glowing > dull + 20, (dull, glowing)
 
 
@@ -142,7 +142,7 @@ def test_a_leaf_in_shade_does_not_glow():
     covered = basenodes.Transform(translation=(0.0, 3.0, 0.0), children=[shade])
     children = [Viewpoint(position=(0.0, 0.0, 0.0), orientation=(1.0, 0.0, 0.0, math.pi / 2), fieldOfView=0.6), NavigationInfo(headlight=False),
                 DirectionalLight(direction=(0.0, -1.0, 0.0), intensity=3.0), leaf_card('OPAQUE', transmission=0.8), covered]
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}) as context:
         for _ in range(3):
             picture = drawn_image(context)
     assert picture[24:40, 24:40].astype(float).mean() < 10
@@ -162,7 +162,7 @@ def reflected_card(alpha_mode):
     mirror = basenodes.Appearance(material=basenodes.PhysicalMaterial(baseColor=(0.9, 0.9, 0.9), metallic=1.0, roughness=0.04))
     children = [Viewpoint(position=(0.0, 3.0, 6.0), orientation=(1.0, 0.0, 0.0, -math.radians(35.0))), NavigationInfo(headlight=False),
                 basenodes.Transform(translation=(0.0, -0.1, 0.0), children=[basenodes.Shape(geometry=basenodes.Box(size=(20.0, 0.2, 20.0)), appearance=mirror)]), card]
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedReflections=True) as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', reflections={'method': 'rays'}) as context:
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
@@ -200,7 +200,7 @@ def test_instanced_tree_meshes_stand_in_the_ray_scene():
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    with scene_context(layers.trees_casting_shadows(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+    with scene_context(layers.trees_casting_shadows(), size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}) as context:
         for _ in range(3):
             traced = drawn_image(context).astype(int)
         device = context.windowsystem.device
@@ -225,7 +225,7 @@ def reflected_underside(transmission):
     children = [Viewpoint(position=(0.0, 3.0, 6.0), orientation=(1.0, 0.0, 0.0, -math.radians(35.0))), NavigationInfo(headlight=False),
                 DirectionalLight(direction=(0.0, -1.0, 0.0), intensity=3.0),
                 basenodes.Transform(translation=(0.0, -0.1, 0.0), children=[basenodes.Shape(geometry=basenodes.Box(size=(20.0, 0.2, 20.0)), appearance=mirror)]), card]
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedReflections=True, rayTracedShadows=True) as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', reflections={'method': 'rays'}, shadowing={'method': 'rays'}) as context:
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
@@ -280,7 +280,7 @@ def holed_card_floor(mode, monkeypatch, sun=False):
     children = [Viewpoint(position=(0.0, 1.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2)), NavigationInfo(headlight=False), floor(), wide]
     if sun:
         children.append(DirectionalLight(direction=(0.0, -1.0, 0.0), intensity=3.0))
-    options = dict(ibl='off', rayTracedShadows=True) if sun else dict(ibl='analytic', rayTracedOcclusion=True, ambientOcclusionRadius=12.0)
+    options = dict(ibl='off', shadowing={'method': 'rays'}) if sun else dict(ibl='analytic', occlusion={'method': 'rays', 'radius': 12.0})
     with scene_context(children, size=SIZE, api='vulkan', software=True, **options) as context:
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):
@@ -305,7 +305,7 @@ def test_a_smooth_reflection_of_a_mask_card_is_read_from_its_picture_where_rays_
 
 def test_a_shadow_of_a_mask_card_is_read_from_its_picture_where_rays_meet_thinned_copies(monkeypatch):
     monkeypatch.setenv('OPENGLCONTEXT_RAY_ALPHA', 'thinned')
-    shaded, clear, _picture = drawn(leaf_card(), rayTracedShadows=True)
+    shaded, clear, _picture = drawn(leaf_card(), shadowing={'method': 'rays'})
     assert shaded < 0.6 * clear, (shaded, clear)
 
 

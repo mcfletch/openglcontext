@@ -9,6 +9,7 @@ import pytest
 from OpenGLContext.passes import shadowmath, webgpuscene, webgpushadow
 from OpenGLContext.scenegraph import basenodes
 from tests.unit import webgpu_scenes as scenes
+from OpenGLContext.rendersettings import merged
 
 PROJECTION = np.asarray(shadowmath.perspective_matrix(0.8, 1.0, 0.1, 100.0), dtype='d')
 
@@ -338,7 +339,7 @@ class Frames:
         reason = vulkan_unavailable(prefer='software')
         if reason:
             pytest.skip(reason)
-        self.manager = scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=traced, shadowCascades=2, **definition)
+        self.manager = scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', shadowCascades=2, **merged({'shadowing': {'method': 'rays' if traced else 'maps'}}, definition))
         self.context = self.manager.__enter__()
         if not self.context.windowsystem.device.ray_queries:
             self.manager.__exit__(None, None, None)
@@ -419,7 +420,7 @@ class TestInTheTracedPass:
 
     def test_a_pose_that_changes_draws_the_faces_that_see_the_figure_and_not_the_ones_that_see_scenery(self, frames_of):
         children, figure = self.posed_scene()
-        frames = frames_of(children, rayTracedFigures=False)
+        frames = frames_of(children, shadowing={'figures': False})
         assert [frames.draw() for _ in range(3)][-1] == 0
         figure.geometry.set_skin_matrices(np.array([np.eye(4), scenes.bend(0.0, slide=(0.0, 0.2, 0.0))], dtype=np.float64))
         assert frames.draw() == 1, 'the face that sees the figure; the one that sees the box holds what it held'
@@ -443,7 +444,7 @@ class TestWhatAMapDoesNotShadow:
         reason = vulkan_unavailable(prefer='software')
         if reason:
             pytest.skip(reason)
-        with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True, shadowCascades=2, **definition) as context:
+        with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', shadowCascades=2, **merged({'shadowing': {'method': 'rays'}}, definition)) as context:
             for _ in range(3):
                 picture = drawn_image(context)
             if not context.windowsystem.device.ray_queries:

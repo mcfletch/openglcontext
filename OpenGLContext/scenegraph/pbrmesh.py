@@ -1122,7 +1122,7 @@ class PBRMesh(x3d.X3DGeometryNode):
         key = self._GPU_CACHE_KEY if (pooled or not self.static) else self._GPU_CACHE_KEY + '-own'
         gpu = mode.cache.getData(self, key=key)
         if gpu is None:
-            pooling = pooled and self.static and renderoptions.option_flag(mode, 'meshPool')
+            pooling = pooled and self.static and renderoptions.option_flag(mode, 'drawing.meshPool')
             uploads = getattr(mode, 'uploads', None)
             started = uploads.start() if uploads is not None else 0.0
             if pooling:
@@ -1308,12 +1308,12 @@ class PBRMesh(x3d.X3DGeometryNode):
     def instance_slot(self, mode: Any) -> Any:
         """Where this mesh is in a mesh pool when an instanced run can draw it from there with others' instances; None where it needs :meth:`instanceGPU`
 
-        Only a static mesh in a context that has ``meshPool`` on, with nothing that is told of it at each draw:
+        Only a static mesh in a context that has ``drawing.meshPool`` on, with nothing that is told of it at each draw:
         no skin, wave, generated texture coordinates or fog depths.
         """
         if (not self.static or self.skin_joints is not None or self.waveStyle or self.fog_depths is not None
                 or getattr(self, 'texGen', None) is not None or self.positions is None or not len(self.positions)
-                or not renderoptions.option_flag(mode, 'meshPool')):
+                or not renderoptions.option_flag(mode, 'drawing.meshPool')):
             return None
         slot = getattr(self._gpu(mode), 'slot', None)
         return slot if slot is not None and slot.pool.vao is not None else None

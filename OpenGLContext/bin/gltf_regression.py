@@ -104,8 +104,8 @@ RAYS_BASELINES = 'vulkan_rays'
 #: pixel, with no distance past which the irradiance cache stands in (its cells show on a flat wall), and with the most rays a
 #: pixel takes, one ray's grain being more than the frames average away.
 RAY_OPTIONS: dict[str, str] = {
-    'OPENGLCONTEXT_RAY_SHADOWS': '1', 'OPENGLCONTEXT_RAY_REFLECTIONS': '1',
-    'OPENGLCONTEXT_RAY_GI': '1', 'OPENGLCONTEXT_EMISSIVE_LIGHTS': '1',
+    'OPENGLCONTEXT_SHADOW_METHOD': 'rays', 'OPENGLCONTEXT_REFLECTIONS': 'rays',
+    'OPENGLCONTEXT_GI': 'rays', 'OPENGLCONTEXT_EMISSIVE_LIGHTS': '1',
     'OPENGLCONTEXT_RAY_GI_FAR': '0', 'OPENGLCONTEXT_RAY_GI_RAYS': '16',
 }
 #: The frames the ray-traced view is drawn before it is captured, at least.  Its rays are chosen by frame number and its bounce

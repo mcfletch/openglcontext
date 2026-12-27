@@ -129,8 +129,8 @@ ENVIRONMENT: tuple[str, ...] = (
     'OPENGLCONTEXT_PROFILE', 'OPENGLCONTEXT_API', 'OPENGLCONTEXT_BACKEND', 'OPENGLCONTEXT_RENDERER',
     'OPENGLCONTEXT_LIGHTING',
     'OPENGLCONTEXT_VOLUMETRIC_FOG', 'OPENGLCONTEXT_FOG_HALO_LIGHTS',
-    'OPENGLCONTEXT_QUALITY_LADDER', 'OPENGLCONTEXT_QUALITY_TARGET_MS', 'OPENGLCONTEXT_LIT_SHADING_RATE', 'OPENGLCONTEXT_LEVEL_DETAIL',
-    'OPENGLCONTEXT_RAY_SHADOWS', 'OPENGLCONTEXT_RAY_MASK_LIGHTS', 'OPENGLCONTEXT_RAY_FIGURES', 'OPENGLCONTEXT_RAY_REFLECTIONS', 'OPENGLCONTEXT_RAY_REFLECTION_SHARE', 'OPENGLCONTEXT_RAY_OCCLUSION', 'OPENGLCONTEXT_RAY_OCCLUSION_SHARE', 'OPENGLCONTEXT_RAY_ALPHA', 'OPENGLCONTEXT_RAY_JOIN', 'OPENGLCONTEXT_RAY_WATER', 'OPENGLCONTEXT_WATER_REFLECTION_SHARE', 'OPENGLCONTEXT_WATER_REFLECTION_REACH', 'OPENGLCONTEXT_WATER_REFLECTION_RIPPLE', 'OPENGLCONTEXT_WATER_REFLECTION_SCALE', 'OPENGLCONTEXT_RAY_GI', 'OPENGLCONTEXT_RAY_GI_RANGE', 'OPENGLCONTEXT_RAY_GI_RAYS', 'OPENGLCONTEXT_RAY_GI_INTENSITY', 'OPENGLCONTEXT_RAY_GI_CELL', 'OPENGLCONTEXT_RAY_GI_REFERENCE', 'OPENGLCONTEXT_RAY_GI_FAR', 'OPENGLCONTEXT_EMISSIVE_LIGHTS', 'OPENGLCONTEXT_EMISSIVE_THRESHOLD', 'OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE', 'OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', 'OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE', 'OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST', 'OPENGLCONTEXT_WEATHER', 'OPENGLCONTEXT_SHADOWS', 'OPENGLCONTEXT_SHADOWS_SOFT',
+    'OPENGLCONTEXT_QUALITY_ADAPT', 'OPENGLCONTEXT_QUALITY_TARGET_MS', 'OPENGLCONTEXT_LIT_SHADING_RATE', 'OPENGLCONTEXT_LEVEL_DETAIL',
+    'OPENGLCONTEXT_SHADOW_METHOD', 'OPENGLCONTEXT_RAY_MASK_LIGHTS', 'OPENGLCONTEXT_RAY_FIGURES', 'OPENGLCONTEXT_REFLECTIONS', 'OPENGLCONTEXT_RAY_REFLECTION_SHARE', 'OPENGLCONTEXT_RAY_OCCLUSION_SHARE', 'OPENGLCONTEXT_RAY_ALPHA', 'OPENGLCONTEXT_RAY_JOIN', 'OPENGLCONTEXT_RAY_WATER', 'OPENGLCONTEXT_WATER_REFLECTION_SHARE', 'OPENGLCONTEXT_WATER_REFLECTION_REACH', 'OPENGLCONTEXT_WATER_REFLECTION_RIPPLE', 'OPENGLCONTEXT_WATER_REFLECTION_SCALE', 'OPENGLCONTEXT_GI', 'OPENGLCONTEXT_RAY_GI_RANGE', 'OPENGLCONTEXT_RAY_GI_RAYS', 'OPENGLCONTEXT_RAY_GI_INTENSITY', 'OPENGLCONTEXT_RAY_GI_CELL', 'OPENGLCONTEXT_RAY_GI_REFERENCE', 'OPENGLCONTEXT_RAY_GI_FAR', 'OPENGLCONTEXT_EMISSIVE_LIGHTS', 'OPENGLCONTEXT_EMISSIVE_THRESHOLD', 'OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE', 'OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', 'OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE', 'OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST', 'OPENGLCONTEXT_WEATHER', 'OPENGLCONTEXT_SHADOWS', 'OPENGLCONTEXT_SHADOWS_SOFT',
     'OPENGLCONTEXT_SHADOW_CASCADES', 'OPENGLCONTEXT_SHADOW_DISTANCE',
     'OPENGLCONTEXT_SHADOW_FAR_INTERVAL', 'OPENGLCONTEXT_LAYERED_CUBE_SHADOWS', 'OPENGLCONTEXT_SHADOW_SOURCE_READS',
     'OPENGLCONTEXT_MAXIMUM_LIGHTS',
@@ -150,13 +150,13 @@ ENVIRONMENT: tuple[str, ...] = (
     'OPENGLCONTEXT_INSTANCING',
     # The temporal and screen-space lighting pipeline: each changes what a frame holds, and a capture
     # comparing frames must not inherit one. See docs/lighting-pipeline.rst.
-    'OPENGLCONTEXT_TAA', 'OPENGLCONTEXT_RENDER_SCALE', 'OPENGLCONTEXT_DYNAMIC_RESOLUTION', 'OPENGLCONTEXT_TEXTURE_LOD_BIAS',
+    'OPENGLCONTEXT_TAA', 'OPENGLCONTEXT_RENDER_SCALE', 'OPENGLCONTEXT_TEXTURE_LOD_BIAS',
     'OPENGLCONTEXT_VERTEX_LIGHTING', 'OPENGLCONTEXT_SHADOW_READS',
-    'OPENGLCONTEXT_AO', 'OPENGLCONTEXT_AO_RADIUS', 'OPENGLCONTEXT_SSGI', 'OPENGLCONTEXT_SSR', 'OPENGLCONTEXT_SSR_MAX_ROUGHNESS',
+    'OPENGLCONTEXT_AO', 'OPENGLCONTEXT_AO_RADIUS', 'OPENGLCONTEXT_SSR_MAX_ROUGHNESS',
     'OPENGLCONTEXT_PROBE_GRID', 'OPENGLCONTEXT_SCENE_PROBE_GRID', 'OPENGLCONTEXT_DEBUG_VIEW',
     # How a streamed world's draws and GL objects are made: the same pixels by a different route, and
     # a capture comparing routes must not inherit one. See docs/renderpasses.rst and docs/loading.rst.
-    'OPENGLCONTEXT_DEPTH_PREPASS', 'OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS', 'OPENGLCONTEXT_DEPTH_PREPASS_AUTO', 'OPENGLCONTEXT_OPAQUE_DEPTH_BLIT', 'OPENGLCONTEXT_MESH_POOL', 'OPENGLCONTEXT_DRAW_RUNS', 'OPENGLCONTEXT_SHAPE_RECORDS', 'OPENGLCONTEXT_MATERIAL_POOL', 'OPENGLCONTEXT_TEMPORAL_VISIBILITY', 'OPENGLCONTEXT_TEMPORAL_FRAMES',
+    'OPENGLCONTEXT_DEPTH_PREPASS', 'OPENGLCONTEXT_OPAQUE_DEPTH_BLIT', 'OPENGLCONTEXT_MESH_POOL', 'OPENGLCONTEXT_DRAW_RUNS', 'OPENGLCONTEXT_SHAPE_RECORDS', 'OPENGLCONTEXT_MATERIAL_POOL', 'OPENGLCONTEXT_TEMPORAL_VISIBILITY', 'OPENGLCONTEXT_TEMPORAL_FRAMES',
     'OPENGLCONTEXT_UPLOAD_MS',
     'OPENGLCONTEXT_BACKGROUND_UPLOADS',
     'OPENGLCONTEXT_INSTANCE_MIN', 'OPENGLCONTEXT_INSTANCE_COLLAPSE',
@@ -287,12 +287,17 @@ CHOICES: dict[str, tuple[str, ...]] = {
     'transmission': ('auto', 'full', 'blend', 'off'),
     'profile': ('compatibility', 'core'),
     'multiview': ('auto', 'vertex', 'geometry', 'sequential'),
-    'temporalAA': ('off', 'taa', 'taau'),
-    'ambientOcclusion': ('off', 'gtao'),
-    'litShadingRate': ('1x1', '2x1', '2x2'),
-    'vertexLighting': ('off', 'cutouts', 'all'),
-    'shadowReads': ('auto', 'lazy', 'eager'),
-    'debugView': DEBUG_VIEWS,
+    'quality.temporalAA': ('off', 'taa', 'taau'),
+    'occlusion.method': ('off', 'screen', 'rays'),
+    'reflections.method': ('off', 'screen', 'rays'),
+    'gi.method': ('off', 'screen', 'rays'),
+    'shadowing.method': ('maps', 'rays'),
+    'quality.adapt': ('off', 'resolution', 'settings', 'ladder'),
+    'drawing.depthPrepass': ('default', 'off', 'opaque', 'cutouts', 'auto'),
+    'quality.shadingRate': ('1x1', '2x1', '2x2'),
+    'drawing.vertexLighting': ('off', 'cutouts', 'all'),
+    'shadowing.mapReads': ('auto', 'lazy', 'eager'),
+    'drawing.debugView': DEBUG_VIEWS,
     'renderer': ('pbr','vrml97'),
     'lighting': ('auto', 'x3d', 'engine'),
 }
@@ -308,12 +313,17 @@ LABELS: dict[str, tuple[str, ...]] = {
     'transmission': ('Automatic', 'Refractive', 'Blended', 'Off'),
     'profile': ('Compatibility', 'Core'),
     'multiview': ('Automatic', 'Vertex shader', 'Geometry shader', 'One view at a time'),
-    'temporalAA': ('Off', 'Temporal anti-aliasing', 'Temporal upscaling'),
-    'ambientOcclusion': ('Off', 'Ground-truth occlusion'),
-    'litShadingRate': ('Every pixel', 'Pairs of pixels', 'Blocks of four'),
-    'vertexLighting': ('Every pixel', 'Cutouts at the vertices', 'Everything at the vertices'),
-    'shadowReads': ('Automatic', 'Where a light reaches', 'Every slot first'),
-    'debugView': DEBUG_VIEW_LABELS,
+    'quality.temporalAA': ('Off', 'Temporal anti-aliasing', 'Temporal upscaling'),
+    'occlusion.method': ('Off', 'Ground-truth occlusion', 'Traced occlusion'),
+    'reflections.method': ('Off', 'Screen-space', 'Traced'),
+    'gi.method': ('Off', 'Screen-space', 'Traced'),
+    'shadowing.method': ('Shadow maps', 'Traced'),
+    'quality.adapt': ('Off', 'Render scale', 'Settings', 'Settings, then render scale'),
+    'drawing.depthPrepass': ('Where the renderer has one', 'Off', 'Opaque surfaces', 'Opaque surfaces and cutouts', 'Chosen by timing'),
+    'quality.shadingRate': ('Every pixel', 'Pairs of pixels', 'Blocks of four'),
+    'drawing.vertexLighting': ('Every pixel', 'Cutouts at the vertices', 'Everything at the vertices'),
+    'shadowing.mapReads': ('Automatic', 'Where a light reaches', 'Every slot first'),
+    'drawing.debugView': DEBUG_VIEW_LABELS,
     'lighting': ('By the scene', 'X3D', 'Engine'),
 }
 
@@ -367,9 +377,13 @@ def _of(module: str, name: str) -> Callable[[], Sequence[str]]:
     return lambda: getattr(importlib.import_module('OpenGLContext.passes.' + module), name)
 
 
-#: Every rendering option of a :class:`~OpenGLContext.contextdefinition.ContextDefinition`, by field name. The fields take their
+#: Every rendering option of a :class:`~OpenGLContext.contextdefinition.ContextDefinition`, by field name; an option of a settings
+#: node (:mod:`OpenGLContext.rendersettings`) by ``group.field``. The fields take their
 #: types and defaults from it, and the passes ask through :func:`option_flag` and the other ``option_`` readers, so a
 #: default is stated here and nowhere else.
+_PREPASS_SPELLINGS = MappingProxyType({
+    **dict.fromkeys(('1', 'on', 'true', 'yes'), 'cutouts'), **dict.fromkeys(('0', 'off', 'false', 'no', 'none'), 'off')})
+
 OPTIONS: Mapping[str, Option] = MappingProxyType({
     # the window and what is picked from it
     'fullscreen': Option('OPENGLCONTEXT_FULLSCREEN', 'flag', False),
@@ -387,41 +401,7 @@ OPTIONS: Mapping[str, Option] = MappingProxyType({
     'shadowCascades': Option('OPENGLCONTEXT_SHADOW_CASCADES', 'integer', 0, device_once=True),
     'shadowDistance': Option('OPENGLCONTEXT_SHADOW_DISTANCE', 'number', 0.0),
     'shadowFarInterval': Option('OPENGLCONTEXT_SHADOW_FAR_INTERVAL', 'integer', 1, apis=GL_APIS),
-    'layeredCubeShadows': Option('OPENGLCONTEXT_LAYERED_CUBE_SHADOWS', 'flag', True, apis=GL_APIS, once=True),
-    'shadowSourceReads': Option('OPENGLCONTEXT_SHADOW_SOURCE_READS', 'integer', 32, once=True),
-    'shadowReads': Option('OPENGLCONTEXT_SHADOW_READS', 'choice', 'auto', apis=GL_APIS),
-    'emissiveLights': Option('OPENGLCONTEXT_EMISSIVE_LIGHTS', 'flag', False, once=True),
-    'emissiveLightThreshold': Option('OPENGLCONTEXT_EMISSIVE_THRESHOLD', 'number', 1.0, once=True),
-    'emissiveMergeDistance': Option('OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE', 'number', 0.0, apis=DEVICE_APIS, once=True),
-    'sampleLightsFrom': Option('OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', 'integer', 24, apis=DEVICE_APIS, once=True),
-    'sampleLightsShare': Option('OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE', 'integer', 1, apis=DEVICE_APIS, once=True),
-    'sampleLightsNearest': Option('OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST', 'flag', False, apis=DEVICE_APIS, once=True),
-    # ray tracing
-    'rayTracedShadows': Option('OPENGLCONTEXT_RAY_SHADOWS', 'flag', False, apis=VULKAN_ONLY, once=True),
-    'rayTracedMaskLights': Option('OPENGLCONTEXT_RAY_MASK_LIGHTS', 'integer', 4, apis=VULKAN_ONLY, once=True),
-    'rayTracedFigures': Option('OPENGLCONTEXT_RAY_FIGURES', 'flag', True, apis=VULKAN_ONLY, once=True),
-    'rayTracedReflections': Option('OPENGLCONTEXT_RAY_REFLECTIONS', 'flag', False, apis=VULKAN_ONLY, once=True),
-    'rayTracedReflectionShare': Option('OPENGLCONTEXT_RAY_REFLECTION_SHARE', 'integer', 1, apis=VULKAN_ONLY, once=True),
-    'rayTracedOcclusion': Option('OPENGLCONTEXT_RAY_OCCLUSION', 'flag', False, apis=VULKAN_ONLY, once=True),
-    'rayTracedOcclusionShare': Option('OPENGLCONTEXT_RAY_OCCLUSION_SHARE', 'integer', 1, apis=VULKAN_ONLY, once=True),
-    'rayTracedWater': Option('OPENGLCONTEXT_RAY_WATER', 'flag', False, apis=VULKAN_ONLY, once=True),
-    'waterReflectionShare': Option('OPENGLCONTEXT_WATER_REFLECTION_SHARE', 'integer', 1, apis=VULKAN_ONLY, once=True),
-    'waterReflectionReach': Option('OPENGLCONTEXT_WATER_REFLECTION_REACH', 'number', 0.0, apis=VULKAN_ONLY, once=True),
-    'waterReflectionRipple': Option('OPENGLCONTEXT_WATER_REFLECTION_RIPPLE', 'choice', 'traced', choices=lambda: ('traced', 'shaded'), apis=VULKAN_ONLY, once=True),
-    'waterReflectionScale': Option('OPENGLCONTEXT_WATER_REFLECTION_SCALE', 'number', 1.0, apis=VULKAN_ONLY, once=True),
-    'rayTracedGI': Option('OPENGLCONTEXT_RAY_GI', 'flag', False, apis=VULKAN_ONLY),
-    'rayTracedGIRange': Option('OPENGLCONTEXT_RAY_GI_RANGE', 'number', 30.0, bounds=(1.0, 1000.0), apis=VULKAN_ONLY),
-    'rayTracedGIRays': Option('OPENGLCONTEXT_RAY_GI_RAYS', 'integer', 1, bounds=(1, 16), apis=VULKAN_ONLY),
-    'rayTracedGIIntensity': Option('OPENGLCONTEXT_RAY_GI_INTENSITY', 'number', 1.0, bounds=(0.0, 8.0), apis=VULKAN_ONLY),
-    'rayTracedGICell': Option('OPENGLCONTEXT_RAY_GI_CELL', 'number', 1.0, bounds=(0.25, 16.0), apis=VULKAN_ONLY),
-    'rayTracedGIReference': Option('OPENGLCONTEXT_RAY_GI_REFERENCE', 'integer', 0, bounds=(0, 16), apis=VULKAN_ONLY),
-    'rayTracedGIFar': Option('OPENGLCONTEXT_RAY_GI_FAR', 'number', 6.0, bounds=(0.0, 1000.0), apis=VULKAN_ONLY),
     # fog, weather and reflections
-    'volumetricFog': Option('OPENGLCONTEXT_VOLUMETRIC_FOG', 'flag', False, apis=DEVICE_APIS, once=True),
-    'volumetricFogRange': Option(None, 'number', 160.0, apis=DEVICE_APIS),
-    'volumetricFogGrid': Option(None, 'integers', (160, 88, 64), apis=DEVICE_APIS),
-    'volumetricFogDensity': Option(None, 'number', 1.0, apis=DEVICE_APIS),
-    'volumetricFogHaloLights': Option('OPENGLCONTEXT_FOG_HALO_LIGHTS', 'integer', 8, apis=DEVICE_APIS, once=True),
     'weather': Option('OPENGLCONTEXT_WEATHER', 'flag', False, apis=DEVICE_APIS, once=True),
     'planarReflections': Option('OPENGLCONTEXT_PLANAR_REFLECTIONS', 'flag', True, once=True),
     'reflectionViews': Option('OPENGLCONTEXT_REFLECTION_VIEWS', 'integer', 0, once=True),
@@ -431,14 +411,7 @@ OPTIONS: Mapping[str, Option] = MappingProxyType({
     'reflectionAtlas': Option('OPENGLCONTEXT_REFLECTION_ATLAS', 'number', lambda drawing: 0.25 if drawing.traced else 0.5, once=True),
     'reflectionMilliseconds': Option('OPENGLCONTEXT_REFLECTION_MS', 'number', 0.0, once=True),
     'zoneCaptureFaces': Option('OPENGLCONTEXT_ZONE_CAPTURE_FACES', 'integer', 6, once=True),
-    'screenSpaceReflections': Option('OPENGLCONTEXT_SSR', 'flag', False),
-    'ssrMaxRoughness': Option('OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 'number', 0.6, bounds=(0.0, 1.0)),
     # indirect light, materials and the display
-    'ambientOcclusion': Option('OPENGLCONTEXT_AO', 'choice', 'off'),
-    'ambientOcclusionRadius': Option('OPENGLCONTEXT_AO_RADIUS', 'number', 0.6, bounds=(0.05, float('inf'))),
-    'screenSpaceGI': Option('OPENGLCONTEXT_SSGI', 'flag', False),
-    'probeGrid': Option('OPENGLCONTEXT_PROBE_GRID', 'flag', True),
-    'sceneProbeGrid': Option('OPENGLCONTEXT_SCENE_PROBE_GRID', 'flag', False),
     'ibl': Option('OPENGLCONTEXT_IBL', 'choice', 'auto', synonyms={'on': 'full', '1': 'full', 'approx': 'analytic', 'analytical': 'analytic', 'none': 'off', '0': 'off'}),
     'iblIntensity': Option('OPENGLCONTEXT_IBL_INTENSITY', 'number', 1.0),
     'iblStudioFill': Option('OPENGLCONTEXT_IBL_STUDIO_FILL', 'number', 0.15),
@@ -452,34 +425,76 @@ OPTIONS: Mapping[str, Option] = MappingProxyType({
     'textureQuality': Option('OPENGLCONTEXT_TEXTURE_QUALITY', 'choice', 'auto', once=True, choices=_of('quality', 'CHOICES')),
     'orderIndependentTransparency': Option('OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY', 'flag', True, once=True),
     'shaderFeatures': Option('OPENGLCONTEXT_SHADER_FEATURES', 'text', 'auto', apis=GL_APIS, once=True),
-    'debugView': Option('OPENGLCONTEXT_DEBUG_VIEW', 'choice', 'off', apis=GL_APIS),
-    # resolution and the frame time
-    'temporalAA': Option('OPENGLCONTEXT_TAA', 'choice', 'off'),
-    'renderScale': Option('OPENGLCONTEXT_RENDER_SCALE', 'number', 1.0, bounds=(0.25, 1.0)),
-    'dynamicResolution': Option('OPENGLCONTEXT_DYNAMIC_RESOLUTION', 'flag', False),
-    'textureLodBias': Option('OPENGLCONTEXT_TEXTURE_LOD_BIAS', 'number', 0.0),
-    'qualityLadder': Option('OPENGLCONTEXT_QUALITY_LADDER', 'flag', False),
-    'qualityTarget': Option('OPENGLCONTEXT_QUALITY_TARGET_MS', 'number', 15.0, bounds=(1.0, 1000.0)),
-    'levelDetail': Option('OPENGLCONTEXT_LEVEL_DETAIL', 'number', 1.0, bounds=(0.05, 1.0), device_once=True),
-    'litShadingRate': Option('OPENGLCONTEXT_LIT_SHADING_RATE', 'choice', '1x1', apis=VULKAN_ONLY, device_once=True),
     # how the draws and the GL objects are made
-    'depthPrepass': Option('OPENGLCONTEXT_DEPTH_PREPASS', 'flag', lambda drawing: drawing.device),
-    'depthPrepassCutouts': Option('OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS', 'flag', True, apis=GL_APIS),
-    'depthPrepassAuto': Option('OPENGLCONTEXT_DEPTH_PREPASS_AUTO', 'flag', False, apis=GL_APIS),
-    'opaqueDepthBlit': Option('OPENGLCONTEXT_OPAQUE_DEPTH_BLIT', 'flag', True, apis=GL_APIS),
     'instancing': Option('OPENGLCONTEXT_INSTANCING', 'flag', True, once=True),
-    'shapeRecords': Option('OPENGLCONTEXT_SHAPE_RECORDS', 'flag', True, apis=GL_APIS, once=True),
-    'materialPool': Option('OPENGLCONTEXT_MATERIAL_POOL', 'flag', False, apis=GL_APIS, once=True),
-    'meshPool': Option('OPENGLCONTEXT_MESH_POOL', 'flag', False, apis=GL_APIS),
-    'drawRuns': Option('OPENGLCONTEXT_DRAW_RUNS', 'flag', True, apis=GL_APIS, once=True),
-    'temporalVisibility': Option('OPENGLCONTEXT_TEMPORAL_VISIBILITY', 'flag', False, apis=GL_APIS),
-    'temporalVisibilityFrames': Option('OPENGLCONTEXT_TEMPORAL_FRAMES', 'integer', 6, apis=GL_APIS),
-    'uploadMilliseconds': Option('OPENGLCONTEXT_UPLOAD_MS', 'number', 0.0, apis=GL_APIS),
-    'backgroundUploads': Option('OPENGLCONTEXT_BACKGROUND_UPLOADS', 'flag', False, apis=GL_APIS),
-    'vertexLighting': Option('OPENGLCONTEXT_VERTEX_LIGHTING', 'choice', 'off', apis=GL_APIS),
     'gpuSkinning': Option('OPENGLCONTEXT_GPU_SKINNING', 'flag', True, apis=GL_APIS),
     'tessellationLOD': Option('OPENGLCONTEXT_LOD', 'flag', True),
     'multiview': Option('OPENGLCONTEXT_MULTIVIEW', 'choice', 'auto', synonyms={'vs': 'vertex', 'gs': 'geometry', 'loop': 'sequential'}, apis=GL_APIS, once=True),
+    # shadowing
+    'shadowing.layeredCubes': Option('OPENGLCONTEXT_LAYERED_CUBE_SHADOWS', 'flag', True, apis=GL_APIS, once=True),
+    'shadowing.sourceReads': Option('OPENGLCONTEXT_SHADOW_SOURCE_READS', 'integer', 32, once=True),
+    'shadowing.mapReads': Option('OPENGLCONTEXT_SHADOW_READS', 'choice', 'auto', apis=GL_APIS),
+    'shadowing.method': Option('OPENGLCONTEXT_SHADOW_METHOD', 'choice', 'maps', apis=VULKAN_ONLY, once=True),
+    'shadowing.maskLights': Option('OPENGLCONTEXT_RAY_MASK_LIGHTS', 'integer', 4, apis=VULKAN_ONLY, once=True),
+    'shadowing.figures': Option('OPENGLCONTEXT_RAY_FIGURES', 'flag', True, apis=VULKAN_ONLY, once=True),
+    # lights
+    'lights.emissive': Option('OPENGLCONTEXT_EMISSIVE_LIGHTS', 'flag', False, once=True),
+    'lights.emissiveThreshold': Option('OPENGLCONTEXT_EMISSIVE_THRESHOLD', 'number', 1.0, once=True),
+    'lights.mergeDistance': Option('OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE', 'number', 0.0, apis=DEVICE_APIS, once=True),
+    'lights.sampleFrom': Option('OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', 'integer', 24, apis=DEVICE_APIS, once=True),
+    'lights.sampleShare': Option('OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE', 'integer', 1, apis=DEVICE_APIS, once=True),
+    'lights.sampleNearest': Option('OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST', 'flag', False, apis=DEVICE_APIS, once=True),
+    # reflections
+    'reflections.method': Option('OPENGLCONTEXT_REFLECTIONS', 'choice', 'off', device_once=True),
+    'reflections.rayShare': Option('OPENGLCONTEXT_RAY_REFLECTION_SHARE', 'integer', 1, apis=VULKAN_ONLY, once=True),
+    'reflections.maxRoughness': Option('OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 'number', 0.6, bounds=(0.0, 1.0)),
+    # occlusion
+    'occlusion.method': Option('OPENGLCONTEXT_AO', 'choice', 'off', device_once=True),
+    'occlusion.rayShare': Option('OPENGLCONTEXT_RAY_OCCLUSION_SHARE', 'integer', 1, apis=VULKAN_ONLY, once=True),
+    'occlusion.radius': Option('OPENGLCONTEXT_AO_RADIUS', 'number', 0.6, bounds=(0.05, float('inf'))),
+    # gi
+    'gi.method': Option('OPENGLCONTEXT_GI', 'choice', 'off', device_once=True),
+    'gi.range': Option('OPENGLCONTEXT_RAY_GI_RANGE', 'number', 30.0, bounds=(1.0, 1000.0), apis=VULKAN_ONLY),
+    'gi.rays': Option('OPENGLCONTEXT_RAY_GI_RAYS', 'integer', 1, bounds=(1, 16), apis=VULKAN_ONLY),
+    'gi.intensity': Option('OPENGLCONTEXT_RAY_GI_INTENSITY', 'number', 1.0, bounds=(0.0, 8.0), apis=VULKAN_ONLY),
+    'gi.cell': Option('OPENGLCONTEXT_RAY_GI_CELL', 'number', 1.0, bounds=(0.25, 16.0), apis=VULKAN_ONLY),
+    'gi.reference': Option('OPENGLCONTEXT_RAY_GI_REFERENCE', 'integer', 0, bounds=(0, 16), apis=VULKAN_ONLY),
+    'gi.far': Option('OPENGLCONTEXT_RAY_GI_FAR', 'number', 6.0, bounds=(0.0, 1000.0), apis=VULKAN_ONLY),
+    'gi.probeGrid': Option('OPENGLCONTEXT_PROBE_GRID', 'flag', True),
+    'gi.sceneProbeGrid': Option('OPENGLCONTEXT_SCENE_PROBE_GRID', 'flag', False),
+    # water
+    'water.traced': Option('OPENGLCONTEXT_RAY_WATER', 'flag', False, apis=VULKAN_ONLY, once=True),
+    'water.reflectionShare': Option('OPENGLCONTEXT_WATER_REFLECTION_SHARE', 'integer', 1, apis=VULKAN_ONLY, once=True),
+    'water.reflectionReach': Option('OPENGLCONTEXT_WATER_REFLECTION_REACH', 'number', 0.0, apis=VULKAN_ONLY, once=True),
+    'water.reflectionRipple': Option('OPENGLCONTEXT_WATER_REFLECTION_RIPPLE', 'choice', 'traced', choices=lambda: ('traced', 'shaded'), apis=VULKAN_ONLY, once=True),
+    'water.reflectionScale': Option('OPENGLCONTEXT_WATER_REFLECTION_SCALE', 'number', 1.0, apis=VULKAN_ONLY, once=True),
+    # fog
+    'fog.enabled': Option('OPENGLCONTEXT_VOLUMETRIC_FOG', 'flag', False, apis=DEVICE_APIS, once=True),
+    'fog.range': Option(None, 'number', 160.0, apis=DEVICE_APIS),
+    'fog.grid': Option(None, 'integers', (160, 88, 64), apis=DEVICE_APIS),
+    'fog.density': Option(None, 'number', 1.0, apis=DEVICE_APIS),
+    'fog.haloLights': Option('OPENGLCONTEXT_FOG_HALO_LIGHTS', 'integer', 8, apis=DEVICE_APIS, once=True),
+    # quality
+    'quality.temporalAA': Option('OPENGLCONTEXT_TAA', 'choice', 'off'),
+    'quality.renderScale': Option('OPENGLCONTEXT_RENDER_SCALE', 'number', 1.0, bounds=(0.25, 1.0)),
+    'quality.adapt': Option('OPENGLCONTEXT_QUALITY_ADAPT', 'choice', 'off'),
+    'quality.textureLodBias': Option('OPENGLCONTEXT_TEXTURE_LOD_BIAS', 'number', 0.0),
+    'quality.target': Option('OPENGLCONTEXT_QUALITY_TARGET_MS', 'number', 15.0, bounds=(1.0, 1000.0)),
+    'quality.levelDetail': Option('OPENGLCONTEXT_LEVEL_DETAIL', 'number', 1.0, bounds=(0.05, 1.0), device_once=True),
+    'quality.shadingRate': Option('OPENGLCONTEXT_LIT_SHADING_RATE', 'choice', '1x1', apis=VULKAN_ONLY, device_once=True),
+    # drawing
+    'drawing.debugView': Option('OPENGLCONTEXT_DEBUG_VIEW', 'choice', 'off', apis=GL_APIS),
+    'drawing.depthPrepass': Option('OPENGLCONTEXT_DEPTH_PREPASS', 'choice', 'default', synonyms=_PREPASS_SPELLINGS),
+    'drawing.opaqueDepthBlit': Option('OPENGLCONTEXT_OPAQUE_DEPTH_BLIT', 'flag', True, apis=GL_APIS),
+    'drawing.shapeRecords': Option('OPENGLCONTEXT_SHAPE_RECORDS', 'flag', True, apis=GL_APIS, once=True),
+    'drawing.materialPool': Option('OPENGLCONTEXT_MATERIAL_POOL', 'flag', False, apis=GL_APIS, once=True),
+    'drawing.meshPool': Option('OPENGLCONTEXT_MESH_POOL', 'flag', False, apis=GL_APIS),
+    'drawing.drawRuns': Option('OPENGLCONTEXT_DRAW_RUNS', 'flag', True, apis=GL_APIS, once=True),
+    'drawing.temporalVisibility': Option('OPENGLCONTEXT_TEMPORAL_VISIBILITY', 'flag', False, apis=GL_APIS),
+    'drawing.temporalVisibilityFrames': Option('OPENGLCONTEXT_TEMPORAL_FRAMES', 'integer', 6, apis=GL_APIS),
+    'drawing.uploadMilliseconds': Option('OPENGLCONTEXT_UPLOAD_MS', 'number', 0.0, apis=GL_APIS),
+    'drawing.backgroundUploads': Option('OPENGLCONTEXT_BACKGROUND_UPLOADS', 'flag', False, apis=GL_APIS),
+    'drawing.vertexLighting': Option('OPENGLCONTEXT_VERTEX_LIGHTING', 'choice', 'off', apis=GL_APIS),
 })
 
 
@@ -600,22 +615,27 @@ def definition(source: Any) -> Optional[Any]:
 def _value(source: Any, name: str) -> Any:
     """A field's value, but only if something actually set it.
 
-    A field nobody has touched reports None so the caller's default stands --
+    ``name`` is a field of the definition, or ``group.field`` for one of a settings node it holds
+    (:mod:`OpenGLContext.rendersettings`).  A field nobody has touched reports None so the caller's default stands --
     and every caller's default reads its environment variable *at call time*.
     That is what keeps a demo that flips ``OPENGLCONTEXT_BLOOM`` between models
     working, while a settings screen that writes the field takes precedence
     from then on.
     """
     found = definition(source)
-    if found is None or name not in found.__dict__:
+    group, dot, leaf = name.rpartition('.')
+    if dot and found is not None:
+        # a node no one has assigned or read has no field assigned either
+        found = found.__dict__.get(group) and getattr(found, group)
+    if found is None or leaf not in found.__dict__:
         return None
     try:
-        declared = protofunctions.getField(found, name)
+        declared = protofunctions.getField(found, leaf)
     except AttributeError:
         return None
     if not isinstance(declared, field.Field):
         return None
-    return getattr(found, name, None)
+    return getattr(found, leaf, None)
 
 
 def was_set(source: Any, name: str, variable: Optional[str] = None) -> bool:

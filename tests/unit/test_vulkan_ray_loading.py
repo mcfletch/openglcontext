@@ -23,10 +23,9 @@ from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 aft
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image  # noqa: E402 after the skip
 
 SIZE = (96, 96)
-RAYS = dict(rayTracedShadows=True, rayTracedReflections=True, rayTracedOcclusion=True, rayTracedGI=True, ambientOcclusion='gtao',
-            temporalAA='taau', renderScale=0.5, ibl='off')
+RAYS = dict(reflections={'method': 'rays'}, gi={'method': 'rays'}, occlusion={'method': 'rays'}, shadowing={'method': 'rays'}, quality={'temporalAA': 'taau', 'renderScale': 0.5}, ibl='off')
 #: The same with a medium in the air and water on the floor, which hold histories of their own.
-WET = dict(RAYS, rayTracedWater=True, volumetricFog=True)
+WET = dict(RAYS, water={'traced': True}, fog={'enabled': True})
 
 
 def material(**named):

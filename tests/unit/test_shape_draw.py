@@ -94,7 +94,7 @@ def _mixed():
 
 
 def _frame(context, records):
-    context.contextDefinition.shapeRecords = records
+    context.contextDefinition.drawing.shapeRecords = records
     for _ in range(2):
         context.OnDraw(force=1)
     return drawn_image(context)
@@ -116,7 +116,7 @@ def test_plain_shapes_are_not_drawn_through_shape_render(monkeypatch):
         asked = counting(monkeypatch, Shape, 'Render')
         context.OnDraw(force=1)
         assert not asked
-        context.contextDefinition.shapeRecords = False
+        context.contextDefinition.drawing.shapeRecords = False
         context.OnDraw(force=1)
         assert len(asked) == 6
 
@@ -169,7 +169,7 @@ def test_a_frame_with_a_mirror_draws_the_shapes_that_are_not_mirrors_from_record
         asked = counting(monkeypatch, Shape, 'Render')
         context.OnDraw(force=1)
         assert len(asked) == 1, 'only the mirror is drawn through Shape.Render'
-        context.contextDefinition.shapeRecords = False
+        context.contextDefinition.drawing.shapeRecords = False
         asked.clear()
         context.OnDraw(force=1)
         assert len(asked) > 4, 'the room and the mirror view are drawn through Shape.Render without records'
@@ -177,11 +177,11 @@ def test_a_frame_with_a_mirror_draws_the_shapes_that_are_not_mirrors_from_record
 
 def test_a_room_with_a_mirror_is_drawn_as_it_is_without_records():
     with scene_context(_mirror_room(), size=(96, 96), instancing=False, shadows=False) as context:
-        context.contextDefinition.shapeRecords = False
+        context.contextDefinition.drawing.shapeRecords = False
         for _ in range(4):
             context.OnDraw(force=1)
         slow = drawn_image(context)
-        context.contextDefinition.shapeRecords = True
+        context.contextDefinition.drawing.shapeRecords = True
         for _ in range(4):
             context.OnDraw(force=1)
         fast = drawn_image(context)
@@ -384,6 +384,6 @@ def test_a_shape_that_draws_itself_is_set_up_from_its_record(monkeypatch):
         configured = counting(monkeypatch, pbrpass.PBRShaderProgram, 'configure_appearance')
         context.OnDraw(force=1)
         assert not configured
-        context.contextDefinition.shapeRecords = False
+        context.contextDefinition.drawing.shapeRecords = False
         context.OnDraw(force=1)
         assert len(configured) == 5

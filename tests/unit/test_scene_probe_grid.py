@@ -1,4 +1,4 @@
-"""A light-probe grid the pass lays over the whole scene and keeps fresh (``sceneProbeGrid``), and the arithmetic of its layout."""
+"""A light-probe grid the pass lays over the whole scene and keeps fresh (``gi.sceneProbeGrid``), and the arithmetic of its layout."""
 import numpy as np
 import pytest
 
@@ -78,12 +78,12 @@ def test_the_held_grid_is_the_same_node_while_the_scene_keeps_its_box():
 
 
 def test_the_option_is_a_rendering_field_with_its_variable(monkeypatch):
-    assert 'sceneProbeGrid' in contextdefinition.ContextDefinition.RENDERING_FIELDS
-    assert 'sceneProbeGrid' in contextdefinition.ContextDefinition.UI_HINTS
-    assert renderoptions.option_default('sceneProbeGrid') is False
+    assert 'gi.sceneProbeGrid' in contextdefinition.ContextDefinition.RENDERING_FIELDS
+    assert 'gi.sceneProbeGrid' in contextdefinition.ContextDefinition.UI_HINTS
+    assert renderoptions.option_default('gi.sceneProbeGrid') is False
     monkeypatch.setenv('OPENGLCONTEXT_SCENE_PROBE_GRID', '1')
     renderoptions.reset_env_cache()
-    assert renderoptions.option_default('sceneProbeGrid') is True
+    assert renderoptions.option_default('gi.sceneProbeGrid') is True
 
 
 def _panel_room(more=(), glow=4.0):
@@ -105,14 +105,14 @@ def _panel_room(more=(), glow=4.0):
 
 
 def _settled(on, more=()):
-    """The picture of the panel room with ``sceneProbeGrid`` as ``on``, once the grid has filled and swept again.
+    """The picture of the panel room with ``gi.sceneProbeGrid`` as ``on``, once the grid has filled and swept again.
 
     The probes are 1 m apart, 64 of them, so that the grid fills in a few frames.
     """
     layout = scenegrid.grid_layout((-2.2, -0.2, -2.2), (2.2, 4.2, 2.2), spacing=scenegrid.SPACING)
     assert layout is not None
     frames = 2 * int(np.prod(layout.resolution)) // scenegrid.PER_FRAME + 8
-    with scene_context(_panel_room(more), size=(96, 96), ibl='off', bloom=False, sceneProbeGrid=on) as context:
+    with scene_context(_panel_room(more), size=(96, 96), ibl='off', bloom=False, gi={'sceneProbeGrid': on}) as context:
         for _ in range(frames):
             picture = drawn_image(context)
     return np.asarray(picture, dtype=float)[..., :3]
@@ -142,7 +142,7 @@ def test_a_metal_block_with_no_environment_reflects_the_light_of_the_grid(monkey
 def test_a_scene_grid_asks_for_frames_until_its_light_has_settled(monkeypatch):
     """A context drawing only on change, or a settled capture, draws until the grid has swept the scene enough times for its light to settle."""
     monkeypatch.setattr(scenegrid, 'SPACING', 1.0)
-    with scene_context(_panel_room(), size=(96, 96), ibl='off', bloom=False, sceneProbeGrid=True) as context:
+    with scene_context(_panel_room(), size=(96, 96), ibl='off', bloom=False, gi={'sceneProbeGrid': True}) as context:
         drawn_image(context)
         assert context.framesToConverge() > 0
         picture = np.asarray(settled_image(context), dtype=float)[..., :3]
@@ -163,7 +163,7 @@ def test_a_clear_coat_in_a_dark_closed_room_reflects_the_room_not_the_sky(monkey
     seen = {}
     for on in (False, True):
         with scene_context(_panel_room([coated], glow=0.0), size=(96, 96), ibl=ibl, iblIntensity=4.0, bloom=False,
-                           sceneProbeGrid=on) as context:
+                           gi={'sceneProbeGrid': on}) as context:
             picture = np.asarray(settled_image(context), dtype=float)[..., :3]
         seen[on] = picture[78:94, 26:70].mean()
     assert seen[False] > 20.0, seen

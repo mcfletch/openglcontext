@@ -13,6 +13,7 @@ from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_layer_scenes as scenes
 from tests.unit.test_webgpu_gbuffer import Frame
+from OpenGLContext.rendersettings import merged
 
 SIZE = 96
 #: How far the mean darkening of a frame on WebGPU may be from the GL pass's, as a share of the GL pass's.
@@ -51,16 +52,16 @@ def meadow_image(api, part, surface=False, **options):
 
 
 def darkening(api, part):
-    """The mean of what ``ambientOcclusion`` takes from a frame of the meadow, in levels."""
+    """The mean of what ``occlusion.method`` takes from a frame of the meadow, in levels."""
     plain, _none = meadow_image(api, part)
-    occluded, _frame = meadow_image(api, part, ambientOcclusion='gtao', ambientOcclusionRadius=1.0)
+    occluded, _frame = meadow_image(api, part, occlusion={'method': 'screen', 'radius': 1.0})
     return float((plain.mean(axis=2) - occluded.mean(axis=2)).mean())
 
 
 @pytest.fixture(scope='module')
 def meadow_frame():
     meadow = Meadow(background=False)
-    with scene_context(meadow_children(meadow, 'layers'), size=(SIZE, SIZE), api='webgpu', ambientOcclusion='gtao') as context:
+    with scene_context(meadow_children(meadow, 'layers'), size=(SIZE, SIZE), api='webgpu', occlusion={'method': 'screen'}) as context:
         position, orientation = meadow.viewpoint()
         context.getViewPlatform().setPosition(position)
         context.getViewPlatform().setOrientation(orientation)
@@ -113,7 +114,7 @@ def test_occlusion_darkens_the_meadow_as_much_as_it_does_on_gl(part):
 @pytest.mark.parametrize('api', ['gl', 'webgpu'])
 def test_open_ground_with_nothing_over_it_is_left_alone_by_occlusion(api):
     plain, _none = meadow_image(api, 'ground')
-    occluded, classes = meadow_image(api, 'ground', surface=api == 'webgpu', ambientOcclusion='gtao', ambientOcclusionRadius=1.0)
+    occluded, classes = meadow_image(api, 'ground', surface=api == 'webgpu', occlusion={'method': 'screen', 'radius': 1.0})
     if classes is not None:
         assert (classes[SIZE // 2:] == 1).mean() > 0.75
     assert abs((plain.mean(axis=2) - occluded.mean(axis=2)).mean()) < 0.2
@@ -121,8 +122,7 @@ def test_open_ground_with_nothing_over_it_is_left_alone_by_occlusion(api):
 
 def seen(children, **options):
     """The G-buffer of ``children`` (a view and a sun are added) after a frame on WebGPU, with ambient occlusion on."""
-    with scene_context([scenes.seen_from(position=(0, 5.0, 14.0)), scenes.sun(), *children], size=(SIZE, SIZE), api='webgpu',
-                       ambientOcclusion='gtao', **options) as context:
+    with scene_context([scenes.seen_from(position=(0, 5.0, 14.0)), scenes.sun(), *children], size=(SIZE, SIZE), api='webgpu', **merged({'occlusion': {'method': 'screen'}}, options)) as context:
         drawn_image(context)
         _roughness, _metallic, classes = gbuffer.decode_surface(Frame(context).read('surface'))
         return classes

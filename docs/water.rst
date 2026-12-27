@@ -226,7 +226,7 @@ swell's own spread of wavelengths is 2.5 to 0.7 of ``wavelength``; a style that
 wants a longer swell with the same detail changes ``wavelength`` and leaves
 ``ripple`` where it is.
 
-Foam is drawn on the crests of ``rayTracedWater`` sheets where the swell's
+Foam is drawn on the crests of ``water.traced`` sheets where the swell's
 plan is pinched: where ``wave_fold`` is 0.12 and more, fully from 0.30, in the
 pattern the shore's foam has. A style with no ``crest`` has none. Of ``CHOPPY``'s
 surface, 15 per cent is at 0.12 or more and 0.25 per cent at 0.30 or more, so
@@ -411,7 +411,7 @@ on WebGPU and the river 1.51 ms.
 Traced water
 ~~~~~~~~~~~~
 
-On an ``api='vulkan'`` context whose device has ray queries over a table of textures, ``rayTracedWater`` (env
+On an ``api='vulkan'`` context whose device has ray queries over a table of textures, ``water.traced`` (env
 ``OPENGLCONTEXT_RAY_WATER=1``, off by default) draws each sheet in a pass of its own once the opaque surfaces are lit
 (``shaders/slang/water.slang``, ``passes/webgpuwater.py``). The sheet's vertices are moved by the wave field as before, and each pixel
 of it in front of the opaque depth takes its colour from:
@@ -428,22 +428,22 @@ of it in front of the opaque depth takes its colour from:
   the ripple breaks it up as it does a real one. The sheets' rays are drawn first and traced by a compute pass, whose result the
   sheet's shading reads (:ref:`guide-media-water`).
 
-  With the definition's ``waterReflectionShare`` (``OPENGLCONTEXT_WATER_REFLECTION_SHARE``) at 4, one pixel of each 2 by 2 quad traces the ray and
+  With the definition's ``water.reflectionShare`` (``OPENGLCONTEXT_WATER_REFLECTION_SHARE``) at 4, one pixel of each 2 by 2 quad traces the ray and
   the other three take its reflection: the pixel is the one the frame's number names, so the four pixels of a quad take turns, and a quad whose
   named pixel is not covered by the sheet takes the next that is. The reflection then has the detail of every second
   pixel along each axis. 1, the default, traces a ray for each pixel.
 
-  ``waterReflectionReach`` (``OPENGLCONTEXT_WATER_REFLECTION_REACH``) is the length of the reflection ray in metres. What lies further
+  ``water.reflectionReach`` (``OPENGLCONTEXT_WATER_REFLECTION_REACH``) is the length of the reflection ray in metres. What lies further
   is not met, and the ray reads the environment as a ray that leaves the scene does. 0, the default, is the reach of the frame's other
   rays, 10 km.
 
-  ``waterReflectionRipple`` (``OPENGLCONTEXT_WATER_REFLECTION_RIPPLE``) is the normal the ray follows. ``traced``, the default, is the
+  ``water.reflectionRipple`` (``OPENGLCONTEXT_WATER_REFLECTION_RIPPLE``) is the normal the ray follows. ``traced``, the default, is the
   normal the ripple gives each pixel. ``shaded`` is the swell's normal, which neighbouring pixels share, so their rays cross the scene
   together; the ripple then moves where a hit that was on the screen a frame ago is read, to the point at the hit's distance along the
   rippled direction, and a ray that meets nothing reads the environment along the rippled direction. A hit shaded where the ray meets it
   shows the swell's distortion and not the ripple's.
 
-  ``waterReflectionScale`` (``OPENGLCONTEXT_WATER_REFLECTION_SCALE``) at 0.5 traces the reflection in a pass of its own at half the water
+  ``water.reflectionScale`` (``OPENGLCONTEXT_WATER_REFLECTION_SCALE``) at 0.5 traces the reflection in a pass of its own at half the water
   pass's width and height, one ray for each 2 by 2 pixels, before the sheet is shaded. Those rays follow the swell and the ripple's
   waves that are 8 or more of the water pass's pixels long, and each texel keeps the distance to what its ray met. A pixel of the
   sheet reads that distance from the four nearest texels the sheet covers, takes the point its own rippled ray reaches at that
@@ -453,7 +453,7 @@ of it in front of the opaque depth takes its colour from:
   reflection. What the water reflects has the detail of every second pixel along each axis: far reflections, seen at a glance, are
   softer than at 1, and a short wave that would turn a pixel's ray past the edge of what its neighbours' rays met reads what they met.
   The water's passes then take about half the GPU time they take with a ray for each pixel (2.3 ms against 4.7 at 3840 by 2160 over the showcase's quay, on a Radeon 8060S).
-  ``waterReflectionShare`` does not apply then. 1, the default, traces a ray for each pixel.
+  ``water.reflectionShare`` does not apply then. 1, the default, traces a ray for each pixel.
 - Fresnel's equation weighs the two: about 2 per cent of the light is reflected looking straight down and most of it across the
   surface at a glance.
 - The highlights of the frame's lights on the rippled surface, each with a ray toward it where the light casts a traced shadow, and
@@ -484,7 +484,7 @@ With the option on:
   the bed under the water. The bed seen through the water is the lit picture before those passes.
 - The frame is drawn as linear HDR (``bloom``'s target), since the pass reads and writes that picture.
 
-Its cost, on a Radeon 8060S through Mesa at 3840 by 2160 drawn from 1920 by 1080 (``temporalAA='taau'``, ``renderScale=0.5``) with
+Its cost, on a Radeon 8060S through Mesa at 3840 by 2160 drawn from 1920 by 1080 (``quality.temporalAA='taau'``, ``quality.renderScale=0.5``) with
 traced shadows, reflections and occlusion on: the canal of ``oglc-water-demo`` takes a median 10.9 ms a frame with no water, 12.1 to
 12.7 ms with its water traced and 17.9 to 19.1 ms with it blended and planar-mirrored (two runs of 300 frames each). The caustics add less
 than the runs differ by, a few tenths of a millisecond. In the walk of the ``opengl_towns`` fantasy city at dusk along its river at

@@ -1,4 +1,4 @@
-"""Volumetric fog and light shafts in the raster pass of an ``api='vulkan'`` context (``volumetricFog``).
+"""Volumetric fog and light shafts in the raster pass of an ``api='vulkan'`` context (``fog.enabled``).
 
 The scenes are small and their pictures are read in linear light.  A wall that gives its own light is seen through a medium that
 absorbs or scatters, so the picture can be compared with the arithmetic of a homogeneous medium: what is behind a medium of
@@ -20,6 +20,7 @@ from OpenGLContext.scenegraph.fog import Fog  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from OpenGLContext.rendersettings import merged
 
 SIZE = (64, 64)
 MIDDLE = (slice(28, 36), slice(28, 36))
@@ -46,7 +47,7 @@ def opened(children, api='vulkan', **definition):
     reason = vulkan_unavailable(prefer='software') if api == 'vulkan' else webgpu_unavailable('software')
     if reason:
         pytest.skip(reason)
-    definition.setdefault('volumetricFog', True)
+    definition = merged({'fog': {'enabled': True}}, definition)
     return scene_context(children, size=SIZE, api=api, software=True, ibl='off', toneMapping='none', colorSpace='linear', **definition)
 
 
@@ -87,13 +88,13 @@ def test_the_medium_scatters_the_even_light_it_is_given():
 
 
 def test_the_density_scale_multiplies_the_extinction():
-    picture = drawn(scene(wall(20.0), fog=Fog(extinction=0.025, ambientIntensity=0.0)), volumetricFogDensity=2.0)
+    picture = drawn(scene(wall(20.0), fog=Fog(extinction=0.025, ambientIntensity=0.0)), fog={'density': 2.0})
     assert picture[MIDDLE].mean() == pytest.approx(math.exp(-0.05 * 19.9), rel=0.08)
 
 
 @pytest.mark.parametrize('environment, options, halos', [
-    (None, {}, 3), (None, {'volumetricFogHaloLights': 1}, 1), (None, {'volumetricFogHaloLights': 0}, 0),
-    ('2', {}, 2), ('2', {'volumetricFogHaloLights': 1}, 1),
+    (None, {}, 3), (None, {'fog': {'haloLights': 1}}, 1), (None, {'fog': {'haloLights': 0}}, 0),
+    ('2', {}, 2), ('2', {'fog': {'haloLights': 1}}, 1),
 ])
 def test_the_definition_and_the_environment_limit_the_lights_integrated_along_the_view_rays(monkeypatch, environment, options, halos):
     if environment is not None:
@@ -176,11 +177,11 @@ def test_the_halos_are_drawn_at_a_texel_for_each_block_of_a_frame_that_has_them(
 
 def test_the_environment_sets_how_many_halo_lights_a_definition_starts_with(monkeypatch):
     monkeypatch.setenv('OPENGLCONTEXT_FOG_HALO_LIGHTS', '2')
-    assert contextdefinition.ContextDefinition().volumetricFogHaloLights == 2
+    assert contextdefinition.ContextDefinition().fog.haloLights == 2
 
 
 def test_the_medium_beyond_the_grid_continues_to_the_surface():
-    picture = drawn(scene(wall(20.0), fog=Fog(extinction=0.05, ambientIntensity=0.0)), volumetricFogRange=8.0)
+    picture = drawn(scene(wall(20.0), fog=Fog(extinction=0.05, ambientIntensity=0.0)), fog={'range': 8.0})
     assert picture[MIDDLE].mean() == pytest.approx(math.exp(-0.05 * 19.9), rel=0.1)
 
 
@@ -191,13 +192,13 @@ def test_a_medium_that_thins_with_height_lets_more_through_above():
 
 
 def test_a_scene_with_no_fog_is_drawn_as_it_is_without_the_option():
-    plain = drawn(scene(wall(20.0)), volumetricFog=False)
+    plain = drawn(scene(wall(20.0)), fog={'enabled': False})
     assert np.array_equal(drawn(scene(wall(20.0))), plain)
 
 
 def test_without_the_option_the_fog_fades_by_distance_as_before():
     fog = Fog(visibilityRange=40.0, color=(1.0, 0.0, 0.0), fogType='EXPONENTIAL')
-    off = drawn(scene(wall(20.0), fog=fog), volumetricFog=False)
+    off = drawn(scene(wall(20.0), fog=fog), fog={'enabled': False})
     on = drawn(scene(wall(20.0), fog=fog))
     assert not np.allclose(off, on, atol=0.02)
 
@@ -212,7 +213,7 @@ def shaft_scene():
 
 @pytest.mark.parametrize('traced', [True, False], ids=['rays', 'shadow maps'])
 def test_a_light_shows_in_the_air_it_reaches_and_not_in_the_air_it_does_not(traced):
-    picture = drawn(shaft_scene(), rayTracedShadows=traced, shadows=True)
+    picture = drawn(shaft_scene(), shadowing={'method': 'rays' if traced else 'maps'}, shadows=True)
     left, right = picture[26:38, 4:20].mean(), picture[26:38, 44:60].mean()
     assert right > 4.0 * left + 0.01, (left, right)
 
@@ -243,7 +244,7 @@ def test_the_light_of_frames_drawn_before_the_ray_scene_is_built_is_not_kept(sli
         for module, name in ((devicedraw, 'LOADING_SECONDS'), (devicedraw, 'STATIC_SECONDS'), (devicedraw, 'STATIC_FREE_SECONDS'),
                              (webgpurays, 'LOADING_BUILD_SECONDS'), (webgpurays, 'BUILD_SECONDS')):
             monkeypatch.setattr(module, name, 0.0)
-    with opened(dusk_hall(), rayTracedShadows=True, volumetricFogGrid=[40, 22, 32]) as context:
+    with opened(dusk_hall(), shadowing={'method': 'rays'}, fog={'grid': ([40, 22, 32])}) as context:
         pictures, built = [], None
         # The structures are built in slices of wall-clock time, so the frame that finishes them depends on the machine's load.
         while built is None or len(pictures) < built + 30:
@@ -257,7 +258,7 @@ def test_the_light_of_frames_drawn_before_the_ray_scene_is_built_is_not_kept(sli
 
 
 def test_a_view_that_stays_as_it_is_settles(built_at_once):
-    with opened(shaft_scene(), rayTracedShadows=True) as context:
+    with opened(shaft_scene(), shadowing={'method': 'rays'}) as context:
         settled(context, 20)
         first = settled(context, 1)
         second = settled(context, 1)
@@ -277,16 +278,16 @@ def test_a_light_that_moves_is_followed():
 def test_a_device_that_cannot_run_it_draws_without():
     children = scene(wall(20.0), fog=Fog(extinction=0.05, ambientIntensity=0.0))
     with_option = drawn(children, api='webgpu')
-    without = drawn(children, api='webgpu', volumetricFog=False)
+    without = drawn(children, api='webgpu', fog={'enabled': False})
     assert np.array_equal(with_option, without)
 
 
-@pytest.mark.parametrize('option', [{'rayTracedGI': True}, {'screenSpaceReflections': True}], ids=['traced bounce', 'reflections'])
+@pytest.mark.parametrize('option', [{'gi': {'method': 'rays'}}, {'reflections': {'method': 'screen'}}], ids=['traced bounce', 'reflections'])
 def test_the_frame_the_rays_read_back_is_the_light_before_the_medium(option):
     """What the reflections and the bounce light gather from the frame before is fogged once, by the pixel they are drawn at, and not again."""
     from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: PLC0415 kept with its use
     fog = Fog(extinction=0.05, ambientIntensity=0.0)
-    with opened(scene(wall(20.0), fog=fog), rayTracedShadows=True, **option) as context:
+    with opened(scene(wall(20.0), fog=fog), **merged({'shadowing': {'method': 'rays'}}, option)) as context:
         settled(context, 14)
         kept = context.windowsystem.device.read_texture(webgpu_pass(context)._frame_history.texture)    # noqa: SLF001 the frame before is the pass's own
     assert kept[28:36, 28:36, :3].mean() == pytest.approx(1.0, rel=0.1)
@@ -296,5 +297,5 @@ def test_the_sun_behind_a_wall_does_not_light_the_medium_in_front_of_it():
     """The slices are metres deep where the wall stands, so a cell that holds it reaches into the lit air behind; its point is held before the wall."""
     sun = DirectionalLight(direction=(0.0, 0.0, 1.0), intensity=5.0)
     picture = drawn(scene(wall(20.0, emissive=(0.0, 0.0, 0.0)), sun, fog=Fog(extinction=0.05, ambientIntensity=0.0)),
-                    rayTracedShadows=True, volumetricFogGrid=(16, 16, 8))
+                    shadowing={'method': 'rays'}, fog={'grid': ((16, 16, 8))})
     assert picture.max() < 0.01

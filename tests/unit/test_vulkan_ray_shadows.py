@@ -1,4 +1,4 @@
-"""Shadows traced by ray query in the raster pass of an ``api='vulkan'`` context (``rayTracedShadows``).
+"""Shadows traced by ray query in the raster pass of an ``api='vulkan'`` context (``shadowing.method='rays'``).
 
 A floor seen from above, an occluder two units over its middle and a light at
 45 degrees: the occluder's shadow lies on the floor to one side of it.
@@ -20,6 +20,7 @@ from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailab
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_layer_scenes as layers  # noqa: E402 after the skip
 from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+from OpenGLContext.rendersettings import merged
 
 SIZE = (64, 64)
 #: The columns of the middle row that see the floor in the occluder's shadow, and out of it.
@@ -73,23 +74,23 @@ def validating(monkeypatch):
 
 @pytest.mark.parametrize('light', [sun, lamp], ids=['sun', 'lamp'])
 def test_the_occluder_shades_the_floor_beside_it(light):
-    shaded, lit, _picture = drawn(light=light, rayTracedShadows=True)
+    shaded, lit, _picture = drawn(light=light, shadowing={'method': 'rays'})
     assert shaded < 0.6 * lit, (shaded, lit)
 
 
 def test_with_shadows_off_the_floor_is_lit_throughout():
-    shaded, lit, _picture = drawn(rayTracedShadows=True, shadows=False)
+    shaded, lit, _picture = drawn(shadowing={'method': 'rays'}, shadows=False)
     assert shaded > 0.8 * lit, (shaded, lit)
 
 
 def test_a_light_that_casts_no_shadow_casts_none():
     shaded, lit, _picture = drawn(
-        light=lambda: DirectionalLight(direction=(-1.0, -1.0, 0.0), intensity=2.0, shadows=False), rayTracedShadows=True)
+        light=lambda: DirectionalLight(direction=(-1.0, -1.0, 0.0), intensity=2.0, shadows=False), shadowing={'method': 'rays'})
     assert shaded > 0.8 * lit, (shaded, lit)
 
 
 def test_the_shadow_falls_where_the_shadow_maps_put_it():
-    traced = drawn(rayTracedShadows=True)[2]
+    traced = drawn(shadowing={'method': 'rays'})[2]
     mapped = drawn()[2]
     difference = np.abs(traced - mapped).max(axis=2)
     assert (difference > 30).mean() < 0.04, (difference > 30).mean()
@@ -102,7 +103,7 @@ def test_a_cut_out_card_is_drawn_where_its_alpha_passes_and_not_where_it_fails()
             Shape(geometry=Box(size=(1.2, 0.2, 1.2)), appearance=Appearance(material=material, alphaMode='MASK', alphaCutoff=0.5))])
 
     children = scene(sun())[:-1] + [card(-1.0, (1.0, 0.2, 0.2), 0.7), card(1.0, (0.2, 0.2, 1.0), 0.2)]
-    picture = drawn(children=children, rayTracedShadows=True)[2]
+    picture = drawn(children=children, shadowing={'method': 'rays'})[2]
     row = SIZE[1] // 2
     left, right = picture[row, SIZE[0] // 2 - 13], picture[row, SIZE[0] // 2 + 13]
     assert abs(left[0] - left[2]) < 25, 'the card whose alpha fails shows the floor: %s' % (left,)
@@ -115,7 +116,7 @@ def test_a_shadow_follows_the_occluder_that_moves():
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}) as context:
         for _ in range(2):
             before = drawn_image(context).astype(float)
         if not context.windowsystem.device.ray_queries:
@@ -146,7 +147,7 @@ def test_a_held_shape_that_moves_every_frame_is_placed_from_columns_and_makes_no
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}) as context:
         for _ in range(3):
             before = drawn_image(context).astype(float)
         if not context.windowsystem.device.ray_queries:
@@ -167,7 +168,7 @@ def test_a_held_shape_that_moves_every_frame_is_placed_from_columns_and_makes_no
 
 
 def test_a_device_with_no_ray_queries_draws_the_shadow_maps():
-    shaded, lit, _picture = drawn(api='webgpu', rayTracedShadows=True)
+    shaded, lit, _picture = drawn(api='webgpu', shadowing={'method': 'rays'})
     assert shaded < 0.6 * lit, (shaded, lit)
 
 
@@ -177,7 +178,7 @@ def test_repeated_shapes_cast_too():
     occluder = Shape(geometry=Box(size=(2.0, 0.2, 2.0)), appearance=white())
     children[-1] = Transform(translation=(0.0, 2.0, 0.0), children=[occluder])
     children.extend(Transform(translation=(0.0, 2.0, 20.0 + 3.0 * number), children=[occluder]) for number in range(40))
-    shaded, lit, _picture = drawn(children=children, rayTracedShadows=True)
+    shaded, lit, _picture = drawn(children=children, shadowing={'method': 'rays'})
     assert shaded < 0.6 * lit, (shaded, lit)
 
 
@@ -205,7 +206,7 @@ def test_a_posed_figure_rays_cannot_meet_casts_its_shadow():
     """A skinned mesh is posed in its vertex stage, where no ray meets it: it casts into a shadow map the surfaces read beside their rays."""
     plain = shadowed(scenes.the_shadow_of_a_skinned_bar(), shadows=False)
     mapped = shade_of(shadowed(scenes.the_shadow_of_a_skinned_bar()), plain)
-    traced = shade_of(shadowed(scenes.the_shadow_of_a_skinned_bar(), rayTracedShadows=True), plain)
+    traced = shade_of(shadowed(scenes.the_shadow_of_a_skinned_bar(), shadowing={'method': 'rays'}), plain)
     assert mapped.sum() > 100
     assert (mapped & traced).sum() > 0.9 * mapped.sum(), (mapped.sum(), traced.sum())
 
@@ -217,7 +218,7 @@ def test_a_figure_and_a_solid_both_cast():
 
     plain = shadowed(children(), shadows=False)
     mapped = shade_of(shadowed(children()), plain)
-    traced = shade_of(shadowed(children(), rayTracedShadows=True), plain)
+    traced = shade_of(shadowed(children(), shadowing={'method': 'rays'}), plain)
     assert (mapped & traced).sum() > 0.9 * mapped.sum(), (mapped.sum(), traced.sum())
 
 
@@ -227,7 +228,7 @@ def test_with_nothing_but_what_rays_meet_no_map_is_drawn():
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    with scene_context(scene(sun()), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+    with scene_context(scene(sun()), size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}) as context:
         drawn_image(context)
         if not context.windowsystem.device.ray_queries:
             pytest.skip('no ray queries')
@@ -242,7 +243,7 @@ def test_a_layer_node_that_casts_nothing_puts_no_mesh_in_a_map():
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    with scene_context([*scene(sun()), Grid()], size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+    with scene_context([*scene(sun()), Grid()], size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}) as context:
         drawn_image(context)
         if not context.windowsystem.device.ray_queries:
             pytest.skip('no ray queries')
@@ -264,7 +265,7 @@ def lit_pipelines(context, monkeypatch):
     return made
 
 
-@pytest.mark.parametrize('definition', [{'rayTracedShadows': True}, {'shadows': False}], ids=['traced', 'no shadows'])
+@pytest.mark.parametrize('definition', [{'shadowing': {'method': 'rays'}}, {'shadows': False}], ids=['traced', 'no shadows'])
 def test_a_view_with_no_shadow_map_has_the_maps_left_out_of_its_lit_pipelines(definition, monkeypatch):
     reason = vulkan_unavailable(prefer='software')
     if reason:
@@ -313,7 +314,7 @@ def test_what_a_layer_node_casts_falls_on_the_surfaces_that_trace():
 
     plain = shadowed(children(), shadows=False)
     mapped = shade_of(shadowed(children()), plain)
-    traced = shade_of(shadowed(children(), rayTracedShadows=True), plain)
+    traced = shade_of(shadowed(children(), shadowing={'method': 'rays'}), plain)
     assert mapped.sum() > 100, mapped.sum()
     assert (mapped & traced).sum() > 0.9 * mapped.sum(), (mapped.sum(), traced.sum())
 
@@ -339,7 +340,7 @@ def traced_pictures(children, monkeypatch, **definition):
     for ahead in (True, False):
         if not ahead:
             monkeypatch.setattr(WebGPUPass, 'prepasses', lambda *given: False)
-        with scene_context(children(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True, **definition) as context:
+        with scene_context(children(), size=SIZE, api='vulkan', software=True, ibl='off', **merged({'shadowing': {'method': 'rays'}}, definition)) as context:
             for _ in range(3):
                 picture = drawn_image(context)
             device = context.windowsystem.device
@@ -379,11 +380,11 @@ def mask_reads(monkeypatch):
 
 @pytest.mark.parametrize('from_depth', [4, 8], ids=['four from the depth', 'eight from the depth'])
 def test_the_shadow_pass_traces_every_light_with_a_ray_of_its_own(from_depth, monkeypatch):
-    """The lights past those traced from the depth (``rayTracedMaskLights``) are traced from the normals the prepass writes, and are
+    """The lights past those traced from the depth (``shadowing.maskLights``) are traced from the normals the prepass writes, and are
     in the second texture of the mask: the surfaces that read it trace none."""
     assert webgpurayshadows.OWN_RAYS <= webgpurayshadows.MASKED_LIGHTS
     found = mask_reads(monkeypatch)
-    ahead, inline, (first, second) = traced_pictures(lambda: [*scene(sun()), *lamps(7)], monkeypatch, rayTracedMaskLights=from_depth)
+    ahead, inline, (first, second) = traced_pictures(lambda: [*scene(sun()), *lamps(7)], monkeypatch, shadowing={'maskLights': from_depth})
     assert found and set(found) == {(from_depth < 8, False)}
     assert (np.abs(ahead - inline).max(axis=2) > 24).mean() < 0.01
     assert (first[..., 3] == 0).any()
@@ -476,5 +477,5 @@ def test_a_surface_seen_from_behind_traces_from_the_side_it_is_seen_from(ahead, 
 
     if not ahead:
         monkeypatch.setattr(WebGPUPass, 'prepasses', lambda *given: False)
-    shaded, lit, _picture = drawn(children=seen_from_behind(), rayTracedShadows=True)
+    shaded, lit, _picture = drawn(children=seen_from_behind(), shadowing={'method': 'rays'})
     assert lit > 100 and shaded < 0.6 * lit, (shaded, lit)

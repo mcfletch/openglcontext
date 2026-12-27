@@ -702,7 +702,7 @@ material and without GL:
    * - ``lightmap``
      - the material has a ``lightmap`` node or a lightmap texture.
    * - ``vertex-lit``
-     - the material's ``lighting`` is ``vertex``, or the context's ``vertexLighting`` gives it to a draw whose other parts are among ``alpha-test``, ``extension-lobes``, ``extension-textures`` and ``lightmap`` (:ref:`vertex-lit`). The program of ``shaderFeatures='all'`` does not have it; a list that names it does.
+     - the material's ``lighting`` is ``vertex``, or the context's ``drawing.vertexLighting`` gives it to a draw whose other parts are among ``alpha-test``, ``extension-lobes``, ``extension-textures`` and ``lightmap`` (:ref:`vertex-lit`). The program of ``shaderFeatures='all'`` does not have it; a list that names it does.
 
 A shape whose appearance brings a GLSL program of its own (a ``Shader`` node)
 is not drawn by the lit program and needs none of these parts.
@@ -717,7 +717,7 @@ edit to a material (a script or animation changing ``clearcoat`` from 0 to 0.5)
 moves the shape to the program that has the lobe from the next frame.
 
 Programs are compiled when a shape first needs them. Where the context has an
-upload thread (``backgroundUploads``) the compile runs there, and the shape is
+upload thread (``drawing.backgroundUploads``) the compile runs there, and the shape is
 drawn with the program holding every part until the variant is made. A
 variant that fails to compile is logged once and its shapes are drawn with the
 full program.

@@ -95,7 +95,7 @@ def test_only_enabled_grids_with_a_rate_are_kept_fresh(units):
 def test_the_option_off_keeps_no_grid_fresh_and_lights_nothing(units):
     from OpenGLContext.contextdefinition import ContextDefinition
     flat = _Pass([node(probesPerFrame=1)])
-    flat.contextDefinition = ContextDefinition(probeGrid=False)
+    flat.contextDefinition = ContextDefinition(gi={'probeGrid': False})
     flat.context = type('Context', (), {'contextDefinition': flat.contextDefinition})()
     assert flat.recapturedGrids() == [] and flat.currentProbeGrid() is None
 

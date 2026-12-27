@@ -192,9 +192,9 @@ A directional light has no attenuation and no position.
 Emissive shapes as lights
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-A neon strip or a lit window lights the ground only if something tells the pass that it does. With ``emissiveLights`` on (default off,
+A neon strip or a lit window lights the ground only if something tells the pass that it does. With ``lights.emissive`` on (default off,
 ``OPENGLCONTEXT_EMISSIVE_LIGHTS``), ``webgpuemitters.emitters_of`` turns each shape whose emissive colour has a channel of at least
-``emissiveLightThreshold`` (default 1, linear radiance, ``OPENGLCONTEXT_EMISSIVE_THRESHOLD``) into point lights over its bounding box. The shape is
+``lights.emissiveThreshold`` (default 1, linear radiance, ``OPENGLCONTEXT_EMISSIVE_THRESHOLD``) into point lights over its bounding box. The shape is
 taken to be a convex body of radiance :math:`L` and area :math:`S = 2(ab + bc + ca)`. A point at distance :math:`d` that faces it is lit by
 :math:`L S / (4 d^2)`, with the cosines averaged. The light's colour is :math:`L` and its intensity :math:`S/4`. A shape longer than it is wide is split into up to 16 lights along its longest side.
 
@@ -207,7 +207,7 @@ taken to be a convex body of radiance :math:`L` and area :math:`S = 2(ab + bc + 
 The rows set the attenuation to :math:`(r^2, -2r, 1)`, so the light falls as :math:`1/(d-r)^2` where :math:`r` is 0.75 of the shape's smallest extent. A body is
 nearer a point that faces it than its centre is. The floor is the square of twice the source radius, which keeps the lights of a strip from showing as spots on
 a nearby surface. The range is 1.25 times the distance at which the radiance falls to 1/128, which is the number the tile lists use for the
-light's reach. With ``rayTracedShadows`` on, each light is marked sampled and given a source radius, so a shadow ray goes to a random point of the
+light's reach. With ``shadowing.method='rays'`` on, each light is marked sampled and given a source radius, so a shadow ray goes to a random point of the
 source and the shadow is soft. Each row is marked as a glowing shape's light (``webgpulights.GLOWS`` in the fourth float of the position), whose shadow rays
 meet every caster but the glowing shapes.
 
@@ -317,19 +317,19 @@ Source files: ``passes/webgpulights.py``, ``passes/webgpulightbin.py``, ``passes
 Which lights the pass pays for: selection
 ------------------------------------------
 
-A tile that lists more than ``sampleLightsFrom`` lights (default 24, ``OPENGLCONTEXT_SAMPLE_LIGHTS_FROM``, at most 255, 0 for never) is shaded by a selection. A pixel is shaded by:
+A tile that lists more than ``lights.sampleFrom`` lights (default 24, ``OPENGLCONTEXT_SAMPLE_LIGHTS_FROM``, at most 255, 0 for never) is shaded by a selection. A pixel is shaded by:
 
 * its **own-ray lights**, the lights that have a traced shadow of their own, at most ``OWN_RAYS`` = 8 (``webgpurayshadows.py``);
 * the ``SELECT_TOP`` = 8 strongest of the other lights, each shaded as it is;
 * ``SELECT_PICKS`` = 4 lights chosen among the rest by their strength, each standing for its share of the rest.
 
 A compute pass, ``light_select.slang`` (``passes/webgpulightselect.py``), makes the choice once for each 2 by 2 block of pixels, after the prepass, and writes a record of 48 words
-for the block. The lit pass and the sampled shadow pass read the record. ``sampleLightsShare=2`` makes the choice for half the blocks
+for the block. The lit pass and the sampled shadow pass read the record. ``lights.sampleShare=2`` makes the choice for half the blocks
 each frame (:ref:`vulkan-light-selection`).
 
 A pixel reads its own block's record and those of the three blocks beside it, weighed by distance and by how near their surface is to its own. A pixel on a line one or two
 pixels wide has no block that shows its surface, and shades every light of its tile as an unselected view does, the dearest case in a view of many lights.
-``sampleLightsNearest=True`` (``OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST``) gives such a pixel the nearest block's record; the quality ladder sets it on its ``shared`` rung.
+``lights.sampleNearest=True`` (``OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST``) gives such a pixel the nearest block's record; the quality ladder sets it on its ``shared`` rung.
 
 The estimator and why the weights are 1/p
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -429,7 +429,7 @@ Limits that follow from the weights:
 .. figure:: ../images/frame/compare-light-selection.jpg
    :alt: The hero view shaded by every light that reaches a pixel, shaded by a selection, and their amplified difference.
 
-   ``compare-light-selection.jpg``: ``sampleLightsFrom=0`` (every light), the default 24 (a selection), and the amplified difference, one camera, settled.
+   ``compare-light-selection.jpg``: ``lights.sampleFrom=0`` (every light), the default 24 (a selection), and the amplified difference, one camera, settled.
    Look at where the difference is largest: the pixels with the most lights of similar strength.
 
 Measured effect (``docs/vulkan.rst``, ``tests/unit/test_webgpu_lightselect.py``): in a scene of 200 lights, each reaching a quarter of the floor, the mean of 16 frames differs from the
@@ -467,7 +467,7 @@ Where the shadow comes from
 The visibility :math:`V_i` is 1 or 0 or a value between. The engine has three sources of visibility:
 
 * a shadow map, drawn from the light and read with a depth comparison;
-* a traced ray from the surface to the light, on a device with ray queries (``rayTracedShadows``, default off, ``OPENGLCONTEXT_RAY_SHADOWS``);
+* a traced ray from the surface to the light, on a device with ray queries (``shadowing.method='rays'``, default off, ``OPENGLCONTEXT_SHADOW_METHOD``);
 * a filtered sample of rays for the lights that have no ray of their own.
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/_lit_shadows.slang
@@ -483,7 +483,7 @@ vegetation layers. The lit pass takes the darker of the two. A scene with none o
 .. figure:: ../images/frame/compare-shadows.jpg
    :alt: The hero view with no shadows, with shadow maps and with traced shadows, side by side.
 
-   ``compare-shadows.jpg``: none, shadow maps (``rayTracedShadows`` off) and traced (``rayTracedShadows`` on), one camera, settled. Look at the edges of shadows and where a
+   ``compare-shadows.jpg``: none, shadow maps (``shadowing.method='rays'`` off) and traced (``shadowing.method='rays'`` on), one camera, settled. Look at the edges of shadows and where a
    shadow meets the object that casts it.
 
 .. _guide-lighting-mask:
@@ -537,7 +537,7 @@ Which lights have rays
 
 At most ``OWN_RAYS`` = 8 lights that cast get a bit, directional lights first and then in the lamps' order, and only a light among the first 32 slots can. The mask holds
 ``MASKED_LIGHTS`` = 8, so a lit pipeline holds no ray query. A program that raises ``OWN_RAYS`` has the lights past the eighth traced by each surface, ahead of the arithmetic
-of its material, in pipelines made for such a frame (``PAST_MASK``). The definition's ``rayTracedMaskLights`` (``OPENGLCONTEXT_RAY_MASK_LIGHTS``, 4 by default) is the number
+of its material, in pipelines made for such a frame (``PAST_MASK``). The definition's ``shadowing.maskLights`` (``OPENGLCONTEXT_RAY_MASK_LIGHTS``, 4 by default) is the number
 of lights the mask traces from the depth alone. At 8 the prepass writes no normals, and the lights five to eight shadow a surface a little differently
 (``plans/VULKAN-GPU-TIME.md``). Every other point or spot light that casts is a sampled light.
 
@@ -759,7 +759,7 @@ Alternatives to shadow maps, and what the engine has
    * - Ray-traced shadow
      - Hard edges with no resolution, distance or bias limit.
      - Needs a ray scene and a device with ray queries. Soft shadows need many rays.
-     - Vulkan, ``rayTracedShadows``.
+     - Vulkan, ``shadowing.method='rays'``.
 
 Variance shadow maps store a depth and its square, so a map can be filtered like an image, and the lookup applies Chebyshev's inequality to get an upper bound on the share lit. The cost is the extra channel
 and light bleeding where the variance is large. The engine has none of these maps. Its penumbrae come from PCF and PCSS on maps and from rays.
@@ -873,7 +873,7 @@ Try it
 #. ``python docs/guide/examples/lighting_filter.py``. Edit ``STEPS`` in the file to ``(1,)`` and compare the penumbra's error, then to ``(1, 2, 4, 8, 16)``. Set ``edge_stopping=False`` in ``filtered`` to see the edge go.
 #. ``python docs/guide/examples/lighting_selection.py``. Set ``SELECT_PICKS = 1`` and ``SELECT_TOP = 0`` and watch the spread of the equal-chance estimate against the weighted one.
 #. ``python docs/guide/examples/lighting_shadow_mask.py --size 128 --lamps 24``. Add ``--hardware`` on a GPU with ray queries.
-#. ``oglc-forecourt`` (from ``openglcontext-raytrace-demo``): ``s`` switches ``rayTracedShadows``, ``e`` the emissive lights, ``b`` the 120 bulbs and ``t`` the temporal anti-aliasing that averages the sampled shadows' noise. Watch the neon strip's shadow soften when ``e`` and ``s`` are both on.
+#. ``oglc-forecourt`` (from ``openglcontext-raytrace-demo``): ``s`` switches ``shadowing.method='rays'``, ``e`` the emissive lights, ``b`` the 120 bulbs and ``t`` the temporal anti-aliasing that averages the sampled shadows' noise. Watch the neon strip's shadow soften when ``e`` and ``s`` are both on.
 #. ``OPENGLCONTEXT_SAMPLE_LIGHTS_FROM=0 oglc-showcase`` shades every light, and ``OPENGLCONTEXT_SAMPLE_LIGHTS_FROM=24`` selects. Compare the frame and the lit pass's time with ``scripts/gpu_pass_profile.py``.
 #. ``OPENGLCONTEXT_SHADOWS_SOFT=1`` and ``OPENGLCONTEXT_SHADOW_CASCADES=1``, ``2`` and ``4`` change the maps. Look at the seam where the cascade changes on a long shadow.
 

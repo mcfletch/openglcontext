@@ -36,8 +36,7 @@ def test_a_ground_far_from_the_eye_is_not_in_the_shadow_of_itself_under_a_sample
     if reason:
         pytest.skip(reason)
     monkeypatch.setattr(webgpurayshadows, 'OWN_RAYS', 0)
-    with scene_context(ground_far_away(), size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off', rayTracedShadows=True,
-                       sampleLightsFrom=1) as context:
+    with scene_context(ground_far_away(), size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}, quality={'temporalAA': 'off'}, lights={'sampleFrom': 1}) as context:
         if not context.windowsystem.device.ray_queries:
             pytest.skip('%s offers no ray queries' % (context.windowsystem.device.description,))
         for _ in range(4):

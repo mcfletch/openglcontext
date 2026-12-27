@@ -16,6 +16,7 @@ from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit.test_taau_quality import (
     CONVERGED, SCALED, SIZE, bilinear, checkered_floor, error, far_from_edges, psnr, slanted_edge, to_display, to_linear,
 )
+from OpenGLContext.rendersettings import merged
 
 SPHERE = b"""<X3D version='4.0'><Scene><Shape><Appearance><Material emissiveColor='1 1 1'/></Appearance>
 <Sphere radius='1.2'/></Shape></Scene></X3D>"""
@@ -47,28 +48,28 @@ class TestTemporalAA:
 
     def test_a_still_camera_converges_to_a_soft_edge_and_the_same_interior(self):
         plain = frames(1)[0]
-        resolved = frames(16, temporalAA='taa')[-1]
+        resolved = frames(16, quality={'temporalAA': 'taa'})[-1]
         assert resolved[48, 48] > 240
         assert partial(resolved) > partial(plain) + 20
         assert abs(resolved.mean() - plain.mean()) < 3.0
 
     def test_every_frame_of_the_sequence_shows_the_sphere(self):
-        for image in frames(6, temporalAA='taa'):
+        for image in frames(6, quality={'temporalAA': 'taa'}):
             assert image[48, 48] > 240
             assert image[2, 2] < 12
 
     def test_the_converged_image_changes_by_no_more_than_a_twelfth_of_its_range_between_frames(self):
-        sequence = frames(24, temporalAA='taa')
+        sequence = frames(24, quality={'temporalAA': 'taa'})
         change = np.abs(sequence[-1] - sequence[-2])
         assert change.max() <= 255 / 12
         assert change.mean() < 0.5
 
     def test_the_window_is_the_size_of_the_option_off_frame(self):
-        assert frames(2, temporalAA='taau', renderScale=0.5)[-1].shape == (96, 96)
+        assert frames(2, quality={'temporalAA': 'taau', 'renderScale': 0.5})[-1].shape == (96, 96)
 
     def test_a_still_camera_asks_for_frames_until_the_history_is_as_long_as_it_gets(self):
         scene = Loader.loads(SPHERE, 'sphere.x3d')
-        with scene_context(scene, size=(96, 96), api='webgpu', ibl='off', temporalAA='taa') as context:
+        with scene_context(scene, size=(96, 96), api='webgpu', ibl='off', quality={'temporalAA': 'taa'}) as context:
             drawn_image(context)
             first = context.framesToConverge()
             for _ in range(20):
@@ -134,7 +135,7 @@ def texture_figures():
         pytest.skip('no WebGPU device')
     truth = reference(checkered_floor())
     sharpened = drawn(checkered_floor(), SIZE, CONVERGED, **SCALED)
-    unsharpened = drawn(checkered_floor(), SIZE, CONVERGED, textureLodBias=1.0, **SCALED)
+    unsharpened = drawn(checkered_floor(), SIZE, CONVERGED, **merged({'quality': {'textureLodBias': 1.0}}, SCALED))
     native = drawn(checkered_floor(), SIZE, 2)
     small = drawn(checkered_floor(), SIZE // 2, 2)
     return {'resolved': error(sharpened, truth), 'unbiased': error(unsharpened, truth),
@@ -185,7 +186,7 @@ def click(context, point=(48, 48)):
 class TestWhereTheOptionDoesNotApply:
     def test_a_frame_with_a_pointer_event_is_drawn_without_it_and_says_so_once(self, caplog):
         scene = Loader.loads(SPHERE, 'sphere.x3d')
-        with scene_context(scene, size=(96, 96), api='webgpu', ibl='off', temporalAA='taa') as context:
+        with scene_context(scene, size=(96, 96), api='webgpu', ibl='off', quality={'temporalAA': 'taa'}) as context:
             context.addEventHandler('mousebutton', button=0, state=1, function=lambda event: None)
             with caplog.at_level(logging.INFO, logger='OpenGLContext.passes.webgpupass'):
                 drawn_image(context)
@@ -203,12 +204,12 @@ class TestWhereTheOptionDoesNotApply:
 class TestWhenTheOptionStops:
     def test_the_targets_and_the_history_are_given_back_when_the_option_is_switched_off(self):
         scene = Loader.loads(SPHERE, 'sphere.x3d')
-        with scene_context(scene, size=(96, 96), api='webgpu', ibl='off', temporalAA='taau', renderScale=0.5) as context:
+        with scene_context(scene, size=(96, 96), api='webgpu', ibl='off', quality={'temporalAA': 'taau', 'renderScale': 0.5}) as context:
             for _ in range(3):
                 drawn_image(context)
             held = context._webgpuPass._temporal
             assert held._scene is not None and held._resolve.size == (96, 96)
-            context.contextDefinition.temporalAA = 'off'
+            context.contextDefinition.quality.temporalAA = 'off'
             image = drawn_image(context).astype('d').mean(axis=2)
             assert held._scene is None and held._resolve.size is None
         assert image[48, 48] > 240
@@ -216,7 +217,7 @@ class TestWhenTheOptionStops:
 
     def test_a_resolve_that_fails_is_tried_once_and_the_frame_is_drawn_as_it_was(self, check_failing_layer):
         scene = Loader.loads(SPHERE, 'sphere.x3d')
-        with scene_context(scene, size=(96, 96), api='webgpu', ibl='off', temporalAA='taa') as context:
+        with scene_context(scene, size=(96, 96), api='webgpu', ibl='off', quality={'temporalAA': 'taa'}) as context:
             drawn_image(context)
             run = check_failing_layer(lambda: drawn_image(context), WebGPUResolve, 'resolve', context=context)
             image = drawn_image(context).astype('d').mean(axis=2)
@@ -252,7 +253,7 @@ class TestWithTheOtherFrameOptions:
         return image.astype('d')
 
     @pytest.mark.parametrize('options', COMBINATIONS)
-    @pytest.mark.parametrize('mode', [{'temporalAA': 'taa'}, {'temporalAA': 'taau', 'renderScale': 0.667}], ids=['taa', 'taau'])
+    @pytest.mark.parametrize('mode', [{'quality': {'temporalAA': 'taa'}}, {'quality': {'temporalAA': 'taau', 'renderScale': 0.667}}], ids=['taa', 'taau'])
     def test_the_picture_is_the_picture_the_option_being_off_draws(self, options, mode):
         plain = self.lit(**options)
         resolved = self.lit(count=24, **options, **mode)

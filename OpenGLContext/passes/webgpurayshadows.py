@@ -59,7 +59,7 @@ MASKED_LIGHTS = 8
 #: How a pixel reads the records of the lights each block of pixels chose, added together in the shadows' block (``_ray_shadow.slang``): records
 #: made for half the blocks a frame, and the nearest block's record for a pixel that no block shows.
 SELECTION_SHARED, SELECTION_NEAREST = 1.0, 2.0
-#: The lights the shadow mask traces from the depth alone where the definition's ``rayTracedMaskLights`` names none: it traces those after them
+#: The lights the shadow mask traces from the depth alone where the definition's ``shadowing.maskLights`` names none: it traces those after them
 #: from the surfaces' vertex normals.
 MASK_LIGHTS = 4
 #: The lights that are given a ray of their own, in the order of the lamps: the shadow mask's channels.  A frame with more of them than its mask
@@ -145,9 +145,9 @@ class RayShadows:
 
         With ``coarse`` the rays toward the lights meet the copies of the masked meshes (``OPENGLCONTEXT_RAY_ALPHA=coarse``) in place of the meshes.
         ``from_depth`` is the lights the shadow mask traces from the depth alone, 0 to :data:`MASKED_LIGHTS`.
-        ``shared`` says the records of the lights each block of pixels chose are made for half the blocks a frame (``sampleLightsShare``
+        ``shared`` says the records of the lights each block of pixels chose are made for half the blocks a frame (``lights.sampleShare``
         2), so a surface weighs the records about its own as well, and ``nearest`` that a pixel no block shows takes the nearest block's
-        record (``sampleLightsNearest``).
+        record (``lights.sampleNearest``).
         """
         block = np.zeros(8, np.float32)
         block[:4] = np.array([mask, seed & 0xFFFFFFFF, int(through), int(coarse)], np.uint32).view(np.float32)

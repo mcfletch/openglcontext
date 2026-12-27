@@ -6,7 +6,7 @@ at half the output size (``bloom.glow``), and the composite adds the glow to the
 (``output``).  With ``bloom`` off the lit shader applies the curve itself and the box clips to white at its own edge.
 
 :func:`drawn` returns the targets of one frame.  The scene target is not among them: it is readable only for a frame drawn into the temporal
-resolve's target (``temporalAA`` on, ``OPENGLCONTEXT_DEBUG_TARGETS=1``).  :func:`spill` is the share of the pixels outside the box that the glow lights.
+resolve's target (``quality.temporalAA`` on, ``OPENGLCONTEXT_DEBUG_TARGETS=1``).  :func:`spill` is the share of the pixels outside the box that the glow lights.
 
 Run it with ``python docs/guide/examples/post_bloom.py [--size 64] [--gpu]``.
 """

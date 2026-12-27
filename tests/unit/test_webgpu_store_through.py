@@ -76,7 +76,7 @@ def compare(monkeypatch, make, change=None, **definition):
 
 
 @pytest.mark.parametrize('definition', [
-    {}, {'shadows': True}, {'bloom': True}, {'rayTracedShadows': True, 'rayTracedReflections': True, 'rayTracedOcclusion': True},
+    {}, {'shadows': True}, {'bloom': True}, {'reflections': {'method': 'rays'}, 'occlusion': {'method': 'rays'}, 'shadowing': {'method': 'rays'}},
 ], ids=['plain', 'shadow maps', 'bloom', 'rays'])
 def test_the_store_draws_what_the_shapes_draw_one_at_a_time(monkeypatch, definition):
     with_store, without, runs = compare(monkeypatch, panes, **definition)
@@ -156,8 +156,8 @@ def held_glass(context):
 
 
 @pytest.mark.parametrize('definition', [
-    {}, {'shadows': True}, {'bloom': True}, {'rayTracedShadows': True, 'rayTracedReflections': True, 'rayTracedOcclusion': True},
-    {'temporalAA': 'taa', 'rayTracedReflections': True},
+    {}, {'shadows': True}, {'bloom': True}, {'reflections': {'method': 'rays'}, 'occlusion': {'method': 'rays'}, 'shadowing': {'method': 'rays'}},
+    {'reflections': {'method': 'rays'}, 'quality': {'temporalAA': 'taa'}},
 ], ids=['plain', 'shadow maps', 'bloom', 'rays', 'temporal'])
 @pytest.mark.parametrize('thick', [False, True], ids=['thin', 'measured'])
 def test_the_store_draws_glass_as_the_shapes_draw_one_at_a_time(monkeypatch, definition, thick):

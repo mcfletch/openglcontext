@@ -18,7 +18,7 @@ Acceleration structure
 .. _guide-glossary-bounce-light:
 
 Bounce light
-   The diffuse light a surface receives from other surfaces, found by tracing rays over each pixel's hemisphere. The option is ``rayTracedGI``. The code is in
+   The diffuse light a surface receives from other surfaces, found by tracing rays over each pixel's hemisphere. The option is ``gi.method='rays'``. The code is in
    ``passes/webgpuraygi.py`` and ``shaders/slang/rt_gi.slang``. See :doc:`global-illumination` (:ref:`guide-gi-traced`).
 
 .. _guide-glossary-cell:
@@ -72,7 +72,7 @@ Depth pyramid (Hi-Z)
 .. _guide-glossary-far-gi:
 
 Far GI
-   The distance ``rayTracedGIFar`` (``OPENGLCONTEXT_RAY_GI_FAR``, metres, default 6) beyond which a pixel sends no bounce ray and takes the irradiance cache's light
+   The distance ``gi.far`` (``OPENGLCONTEXT_RAY_GI_FAR``, metres, default 6) beyond which a pixel sends no bounce ray and takes the irradiance cache's light
    where it is. 0 traces at every distance. The code is ``far`` in ``passes/webgpuraygi.py``. See :doc:`global-illumination`.
 
 .. _guide-glossary-frame-block:
@@ -115,7 +115,7 @@ History rejection
 .. _guide-glossary-irradiance-cache:
 
 Irradiance cache
-   A window of 32 by 16 by 32 probes, each ``rayTracedGICell`` metres wide (default 1), centred on the camera. A probe holds six texels, the mean radiance over the
+   A window of 32 by 16 by 32 probes, each ``gi.cell`` metres wide (default 1), centred on the camera. A probe holds six texels, the mean radiance over the
    cosine-weighted hemisphere of each axis direction. A bounce ray that meets a surface reads the cache in place of tracing on. The code is ``cache_window`` and
    ``CACHE_CELLS`` in ``passes/webgpuraygi.py``, and ``cache_at`` in ``shaders/slang/rt_gi.slang``. See :doc:`global-illumination`.
 
@@ -123,7 +123,7 @@ Irradiance cache
 
 Jitter
    The sub-pixel offset added to the projection each frame, from a Halton sequence in bases 2 and 3 minus 0.5, so successive frames sample different points of each pixel.
-   The cycle is 8 offsets at full size and grows to at most 32 as ``renderScale`` falls. The code is ``ProjectionJitter``, ``halton`` and ``phase_count`` in
+   The cycle is 8 offsets at full size and grows to at most 32 as ``quality.renderScale`` falls. The code is ``ProjectionJitter``, ``halton`` and ``phase_count`` in
    ``passes/temporalaa.py``. See :doc:`temporal` (:ref:`guide-temporal-aliasing`).
 
 .. _guide-glossary-kept-walk:
@@ -152,7 +152,7 @@ Light bin
 .. _guide-glossary-light-select:
 
 Light select
-   The compute pass that chooses, once for each 2 by 2 block of pixels, which lights shade a tile that lists more than ``sampleLightsFrom``. A record of 48 words names
+   The compute pass that chooses, once for each 2 by 2 block of pixels, which lights shade a tile that lists more than ``lights.sampleFrom``. A record of 48 words names
    the strongest lights without a ray of their own, ``SELECT_TOP`` = 8, and ``SELECT_PICKS`` = 4 lights drawn among the rest by strength. The code is
    ``LightSelect`` in ``passes/webgpulightselect.py`` and ``shaders/slang/light_select.slang``. See :doc:`lighting` (:ref:`guide-lighting-selection`).
 
@@ -250,7 +250,7 @@ Reach
 .. _guide-glossary-render-scale:
 
 Render scale
-   The fraction of the window's width and height at which the scene is drawn under ``temporalAA='taau'``: ``renderScale``, 0.25 to 1.0, default 1.0
+   The fraction of the window's width and height at which the scene is drawn under ``quality.temporalAA='taau'``: ``quality.renderScale``, 0.25 to 1.0, default 1.0
    (``OPENGLCONTEXT_RENDER_SCALE``). The resolve produces the window's size. The code is ``scaled_size`` in ``passes/temporalaa.py`` and ``passes/temporaldriver.py``.
    See :doc:`temporal` (:ref:`guide-temporal-upscaling`).
 
@@ -270,7 +270,7 @@ Sampled shadows
 .. _guide-glossary-scene-target:
 
 Scene target
-   The linear HDR colour target and depth target that the frame is drawn into when ``temporalAA`` is ``taa`` or ``taau``, ``renderScale`` times the window's size. The resolve
+   The linear HDR colour target and depth target that the frame is drawn into when ``quality.temporalAA`` is ``taa`` or ``taau``, ``quality.renderScale`` times the window's size. The resolve
    blends it into the history and the bloom composite reads the result. The code is ``passes/webgputemporal.py``. See :doc:`temporal`.
 
 .. _guide-glossary-settled-still:
@@ -305,7 +305,7 @@ Surface class
 .. _guide-glossary-taa:
 
 TAA and TAAU
-   The two resolving modes of ``temporalAA`` besides ``off``. ``taa`` blends jittered frames at the window's size. ``taau`` draws the scene at ``renderScale`` of that size and
+   The two resolving modes of ``quality.temporalAA`` besides ``off``. ``taa`` blends jittered frames at the window's size. ``taau`` draws the scene at ``quality.renderScale`` of that size and
    resolves to the window's size. ``MODES`` and the frame plan are in ``passes/temporalaa.py``. See :doc:`temporal`.
 
 .. _guide-glossary-thinned-copies:

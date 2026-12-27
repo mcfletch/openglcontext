@@ -2294,8 +2294,8 @@ ambient, and the display and fog of the frame.  The detail colours and normals a
 (:ref:`webgpu-mip-levels`), the control map and the baked light are 2D textures.  They are made once for
 a ``GroundShading`` and shared by every patch drawn with it; each patch has a vertex and an index buffer of its own.  Every layer
 is read for every fragment and a layer whose weight is 0.001 or less contributes nothing, which is GL's result without a read
-under a condition of the fragment.  The ground casts into the shadow maps with its mesh alone, and with ``ambientOcclusion``,
-``screenSpaceReflections`` or ``screenSpaceGI`` on it writes the G-buffer (``terrain_fragment_gbuffer``, :ref:`webgpu-screen-space`).
+under a condition of the fragment.  The ground casts into the shadow maps with its mesh alone, and with ``occlusion.method``,
+``reflections.method='screen'`` or ``gi.method='screen'`` on it writes the G-buffer (``terrain_fragment_gbuffer``, :ref:`webgpu-screen-space`).
 
 Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, ``test_webgpu_layers_parity.py``, 96 by 96 on llvmpipe and
 lavapipe): a close view of flat ground, where a texel of a detail layer is several pixels, is within 1 of 255 (mean 0.26).  Seen from
@@ -2463,13 +2463,13 @@ except along a grid line that lies on a view's lower edge, which Vulkan puts on 
 Temporal anti-aliasing and upscaling
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``temporalAA`` of ``taa`` or ``taau`` with ``renderScale`` (:ref:`temporal-aa`) is drawn by
+``quality.temporalAA`` of ``taa`` or ``taau`` with ``quality.renderScale`` (:ref:`temporal-aa`) is drawn by
 :mod:`OpenGLContext.passes.webgputemporal`. The frame plan, the Halton jitter and the settings of the resolve
 (the colour box's width, the Gaussian's deviation of 0.24 window pixels and the history length) are the GL
 resolve's; the resolve is ``shaders/slang/taa_resolve.slang``, a draw, and on a device that runs SPIR-V ``shaders/slang/taa_compute.slang``,
 which also writes the bloom's bright pass (:ref:`vulkan-post-passes`).
 
-* The frame is drawn into an RGBA16F target and a depth target of ``renderScale`` times the window's size.
+* The frame is drawn into an RGBA16F target and a depth target of ``quality.renderScale`` times the window's size.
   The jitter is on the clip matrix of the ``Frame`` block and of the layer nodes' ``NodeFrame``; shadow fitting,
   mirror views, zone captures and picks read the camera's own projection.
 * The resolve writes an RGBA16F history texture of the window's size, whose alpha is the weight the colour has accumulated
@@ -2484,10 +2484,10 @@ which also writes the bloom's bright pass (:ref:`vulkan-post-passes`).
   a depth texel by texel (wgpu's OpenGL backend) are drawn as the option being off would draw them, and the pass logs why once.
   The history survives a frame drawn without it.
 * Layer nodes read ``NodeFrame.size`` as the target's size, so their pixel measures (particle sizes, splat sizes) are in scene
-  pixels at ``renderScale`` below 1. A shape's point size is placed against the window's size and keeps its pixels.
-* ``dynamicResolution`` moves the scale as it does on GL (:ref:`temporal-upscaling`). Where the adapter has timestamp queries the pass stamps the start of
+  pixels at ``quality.renderScale`` below 1. A shape's point size is placed against the window's size and keeps its pixels.
+* ``quality.adapt='resolution'`` moves the scale as it does on GL (:ref:`temporal-upscaling`). Where the adapter has timestamp queries the pass stamps the start of
   the colour passes and the end of the resolve (the screen-space passes are among them) and gives the controller each reading, a frame or two
-  late, with the scale its frame was drawn at. An adapter with none leaves the scale at ``renderScale`` and the pass logs it once.
+  late, with the scale its frame was drawn at. An adapter with none leaves the scale at ``quality.renderScale`` and the pass logs it once.
 * ``context.framesToConverge()`` and settled captures work as on GL.
 
 Tests: ``tests/unit/test_webgpu_resolve.py`` (the resolve on a device, against a supersampled edge) and
@@ -2551,9 +2551,9 @@ Tests: ``tests/unit/test_webgpu_motion_frame.py`` and ``tests/unit/test_webgpu_m
 Ambient occlusion and screen-space reflections
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``ambientOcclusion``, ``screenSpaceReflections`` and ``screenSpaceGI`` (:ref:`ambient-occlusion`, :ref:`screen-space-reflections`, :ref:`screen-space-gi`) run on a
+``occlusion.method``, ``reflections.method='screen'`` and ``gi.method='screen'`` (:ref:`ambient-occlusion`, :ref:`screen-space-reflections`, :ref:`screen-space-gi`) run on a
 device that reads a depth texture texel by texel and renders to RG16F, RGBA8 and RGBA16F (reflections also need R32F).
-A frame that applies one is drawn as linear HDR into an RGBA16F target, as ``bloom`` and ``temporalAA`` draw it, and the
+A frame that applies one is drawn as linear HDR into an RGBA16F target, as ``bloom`` and ``quality.temporalAA`` draw it, and the
 corrections are recorded after the colour passes and before the temporal resolve or the bloom composite.
 
 The G-buffer pass
@@ -2580,14 +2580,14 @@ The G-buffer pass
     attachment would take the sample over the guarantee, so the shapes' own motion is drawn by a pass of its own (:ref:`webgpu-motion`). A pixel no opaque lit draw owns,
     because nothing drew it, glass or a draw with a renderer of its own is nearer, or the fragment is unlit or a document's
     Phong material, is zero: surface class 0, which the passes leave as it was. The textures are the size of the scene
-    target, the window's or ``renderScale`` of it, and ``WebGPUPass.gbuffer_textures`` answers them for a frame that wrote them.
+    target, the window's or ``quality.renderScale`` of it, and ``WebGPUPass.gbuffer_textures`` answers them for a frame that wrote them.
 
 Ambient occlusion
     :mod:`OpenGLContext.passes.webgpuambientocclusion` records two draws, ``shaders/slang/gtao.slang`` at half size and
     ``shaders/slang/ao_apply.slang`` at the scene's size. They are ``gtao.frag`` and ``ao_apply.frag`` with the pixels counted from the
     bottom, as the GL passes count them, so each texel is the pixel the GL pass computes: on the floor and wall of
     ``test_ambient_occlusion.py`` the half-size result differs from the GL pass's by at most 0.0005 and the corrected colour by 0.
-    The projection is the one the frame was drawn with, the jittered one under ``temporalAA``.
+    The projection is the one the frame was drawn with, the jittered one under ``quality.temporalAA``.
 
 Reflections
     :mod:`OpenGLContext.passes.webgpureflections` builds the nearest-depth pyramid (``shaders/slang/hiz.slang``, a draw a level over an
@@ -2599,7 +2599,7 @@ Reflections
     frame, a frame after a resize and a frame after the option was off trace nothing.
 
 Reflections, bounce light and occlusion together
-    A frame with ``screenSpaceReflections`` and ``ambientOcclusion`` on applies both in one draw,
+    A frame with ``reflections.method='screen'`` and ``occlusion.method`` on applies both in one draw,
     ``shaders/slang/screen_apply.slang`` (:mod:`OpenGLContext.passes.webgpuscreenapply`), which weighs the four half-size texels nearest
     a pixel by how alike their surface is once for the two signals. Where the frame has bounce light too, screen-space or ray traced,
     ``screen_apply_bounced.slang`` applies it between them in the same draw. The colour each leaves and the image-based light it leaves
@@ -2911,7 +2911,7 @@ its declared thickness.  Lines, points, the edges of the ``wireframe`` shading a
 glass in ``full`` draws no back faces, and a device that cannot render to ``rgba32float`` draws
 none and keeps the declared thickness.
 
-On Vulkan with ``rayTracedShadows`` and ``rayTracedReflections`` on, a fragment of glass follows its refracted ray
+On Vulkan with ``shadowing.method='rays'`` and ``reflections.method='rays'`` on, a fragment of glass follows its refracted ray
 through every surface of glass behind it and reads the backdrop where the ray ends (:ref:`vulkan-ray-glass`), in
 place of the thickness and the single refraction above.
 

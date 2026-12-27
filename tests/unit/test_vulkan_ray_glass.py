@@ -51,9 +51,7 @@ def drawn(children, frames=3, size=SIZE, **definition):
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    with scene_context(children, size=size, api='vulkan', software=True, **{
-            'rayTracedReflections': True, 'rayTracedShadows': True, 'shadows': True, 'ibl': 'off', 'transmission': 'full',
-            'toneMapping': 'none', **definition}) as context:
+    with scene_context(children, size=size, api='vulkan', software=True, **{'shadows': True, 'ibl': 'off', 'transmission': 'full', 'toneMapping': 'none', **definition, 'reflections': {'method': 'rays'}, 'shadowing': {'method': 'rays'}}) as context:
         for _ in range(frames):
             picture = drawn_image(context)
         assert not list(getattr(context.windowsystem.device, 'messages', []))

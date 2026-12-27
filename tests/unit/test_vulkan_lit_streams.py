@@ -47,7 +47,7 @@ def lines(normal):
 
 def picture(shape, light=(0.0, 0.0, -1.0)):
     children = [Viewpoint(position=(0.0, 0.0, 3.0)), NavigationInfo(headlight=False), DirectionalLight(direction=light, intensity=3.0), shape]
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off', toneMapping='none') as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}, toneMapping='none') as context:
         for _frame in range(3):
             found = drawn_image(context)
         assert not list(getattr(context.windowsystem.device, 'messages', []))
@@ -110,7 +110,7 @@ def quad(material):
 
 
 def drawn(children, **definition):
-    definition = {'ibl': 'off', 'temporalAA': 'off', 'toneMapping': 'none', **definition}
+    definition = {'ibl': 'off', 'toneMapping': 'none', **definition, 'quality': {'temporalAA': 'off'}}
     with scene_context(children, size=SIZE, api='vulkan', software=True, **definition) as context:
         for _frame in range(3):
             found = drawn_image(context)
@@ -169,7 +169,7 @@ def test_a_textured_mesh_point_is_picked_and_casts_a_shadow():
     def hit(event):
         found.append(event.getObjectPaths())
 
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off', shadows=True) as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}, shadows=True) as context:
         context.addEventHandler('mousebutton', button=0, state=1, function=hit)
         context.OnDraw(force=1)
         event = MouseButtonEvent()

@@ -315,14 +315,14 @@ class TestTheDebugViewsAreCompiledOnRequest:
     @pytest.mark.parametrize(('view', 'wanted'), [('off', False), ('normal', True), ('shadow', True)])
     def test_the_pass_gives_its_program_the_views_when_the_definition_names_one(self, view, wanted):
         class Host(flateffects._FlatEffectsMixin):
-            contextDefinition = ContextDefinition(debugView=view)
+            contextDefinition = ContextDefinition(drawing={'debugView': view})
         program = pbrpass.PBRShaderProgram()
         Host().prepareDebugViews(program)
         assert program.debug_views is wanted
 
     def test_a_program_without_the_choice_is_left_alone(self):
         class Host(flateffects._FlatEffectsMixin):
-            contextDefinition = ContextDefinition(debugView='normal')
+            contextDefinition = ContextDefinition(drawing={'debugView': 'normal'})
         program = types.SimpleNamespace()
         Host().prepareDebugViews(program)
         assert vars(program) == {}
@@ -338,19 +338,19 @@ def _ball():
 class TestAFrameChangesItsViewWithoutRestarting:
     def test_a_context_asked_for_a_view_after_drawing_the_scene_draws_the_view(self):
         with scene_context(_ball(), size=(64, 64), environment={'OPENGLCONTEXT_IBL': 'off', 'OPENGLCONTEXT_TONE_MAPPING': 'none'},
-                           debugView='off') as context:
+                           drawing={'debugView': 'off'}) as context:
             for _ in range(3):
                 scene = drawn_image(context).astype(int)
             program = renderpass.current_pass().getShaderProgram()
             assert program.debug_views is False
-            context.contextDefinition.debugView = 'metallic'
+            context.contextDefinition.drawing.debugView = 'metallic'
             for _ in range(3):
                 shown = drawn_image(context).astype(int)
             assert program.debug_views is True
             centre = shown[32, 32, :3] / 255.0
             assert np.allclose(centre, [0.7] * 3, atol=0.02)
             assert np.abs(scene - shown).max() > 20
-            context.contextDefinition.debugView = 'off'
+            context.contextDefinition.drawing.debugView = 'off'
             for _ in range(3):
                 back = drawn_image(context).astype(int)
             assert program.debug_views is False

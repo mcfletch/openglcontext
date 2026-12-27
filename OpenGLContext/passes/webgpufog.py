@@ -115,9 +115,9 @@ def plan_for(context: Any, device: Device, walked: Any, rows: np.ndarray, headli
     ``more`` the rows that follow them there (the emissive shapes') and ``casting`` a bit for each lamp that has a ray of its own.
     ``model_view`` and ``projection`` are the camera's, with no jitter, and ``drawn`` the projection the frame is drawn with.
     ``sky`` is the environment the haze beyond the grid is read from (:func:`sky_for`) and ``rays`` whether the frame traces its shadows.
-    ``halos`` is how many lamps have a halo of their own, None for what ``volumetricFogHaloLights`` says.
+    ``halos`` is how many lamps have a halo of their own, None for what ``fog.haloLights`` says.
     """
-    if not renderoptions.option_flag(context, 'volumetricFog'):
+    if not renderoptions.option_flag(context, 'fog.enabled'):
         return None
     path = binding.current_path([p for _n, p in walked.fogs])
     if path is None or not hasattr(path[-1], 'volumetricMedium'):
@@ -125,11 +125,11 @@ def plan_for(context: Any, device: Device, walked: Any, rows: np.ndarray, headli
     medium = path[-1].volumetricMedium(path.transformMatrix())
     if medium is None:
         return None
-    density = max(renderoptions.option_number(context, 'volumetricFogDensity'), 0.0)
+    density = max(renderoptions.option_number(context, 'fog.density'), 0.0)
     if density <= 0.0:
         return None
     if halos is None:
-        halos = renderoptions.option_integer(context, 'volumetricFogHaloLights')
+        halos = renderoptions.option_integer(context, 'fog.haloLights')
     return FogPlan(medium, fogvolume.grid_of(context), density,
                    fogvolume.halo_split(fogvolume.fog_lights(rows, headlight, casting, more), casting, rays, halos),
                    exposure, np.asarray(model_view, dtype=np.float64),

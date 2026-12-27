@@ -530,7 +530,7 @@ cwd = "openglcontext"
 harness = "auto-exit"
 frames = 40
 timeout = 300
-env = { OPENGLCONTEXT_API = "vulkan", OPENGLCONTEXT_RAY_SHADOWS = "1" }
+env = { OPENGLCONTEXT_API = "vulkan", OPENGLCONTEXT_SHADOW_METHOD = "rays" }
 argv = ["-m", "openglcontext_raytrace_demo.fog_demo"]
 
 [[image]]

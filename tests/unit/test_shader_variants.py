@@ -297,7 +297,7 @@ class TestAPlainSceneIsDrawnWithTheLeanProgram:
             monkeypatch.setattr(PBRShaderProgram, name, watching)
         watch('configure_appearance')
         watch('draw_planned')
-        _image, program = _frame(scene_context, ['plain'] * 6, 'auto', shapeRecords=records)
+        _image, program = _frame(scene_context, ['plain'] * 6, 'auto', drawing={'shapeRecords': records})
         assert set(program.variants) == {pbrpass.ALWAYS_COMPILED & program.base.features}
         lean = program.variants[next(iter(program.variants))]
         assert bound and all(variant is lean for variant in bound)
@@ -469,7 +469,7 @@ class TestBlendedShapesAreDrawnByTheProgramOfTheirParts:
 
     def _drawn(self, scene_context, features, records):
         settings = dict(ENVIRONMENT, OPENGLCONTEXT_INSTANCING='0', OPENGLCONTEXT_OIT='0')
-        with scene_context(_blended_scene(self.NAMES), size=(160, 120), shaderFeatures=features, shapeRecords=records,
+        with scene_context(_blended_scene(self.NAMES), size=(160, 120), shaderFeatures=features, drawing={'shapeRecords': records},
                            environment=settings) as context:
             for _ in range(4):
                 context.OnDraw(force=1)

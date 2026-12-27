@@ -1,4 +1,5 @@
 """The quality ladder that follows the GPU's frame time, on synthetic readings (no GPU)."""
+from operator import attrgetter
 import logging
 import random
 from types import SimpleNamespace
@@ -12,12 +13,13 @@ from OpenGLContext.passes.qualityladder import LEVEL_DETAIL, MERGE_DISTANCE, RUN
 from OpenGLContext.passes.webgpuquality import VARIABLES, QualityPacer
 from OpenGLContext.ui import settings as settings_screen
 from OpenGLContext.ui.metrics import FontMetrics
+from OpenGLContext.rendersettings import merged
 
 TARGET = 15.0
-SHARES = {'sampleLightsShare': 2, 'rayTracedReflectionShare': 2, 'rayTracedOcclusionShare': 2, 'volumetricFogHaloLights': 4,
-          'sampleLightsNearest': True}
+SHARES = {'lights.sampleShare': 2, 'reflections.rayShare': 2, 'occlusion.rayShare': 2, 'fog.haloLights': 4,
+          'lights.sampleNearest': True}
 #: What the traced frames' rungs change; the last rung is a frame's without traced shadows.
-EVERYTHING = frozenset(SHARES) | {'litShadingRate'}
+EVERYTHING = frozenset(SHARES) | {'quality.shadingRate'}
 
 
 def run(ladder, cost, readings):
@@ -48,25 +50,26 @@ class TestTheRungs:
     def test_the_third_rung_adds_two_by_one_shading_to_the_second(self):
         ladder = QualityLadder(TARGET)
         ladder.reset('coarse')
-        assert ladder.settings == dict(SHARES, litShadingRate='2x1')
+        assert ladder.settings == {**SHARES, 'quality.shadingRate': '2x1'}
 
     def test_the_last_rung_merges_distant_lights_besides(self):
         ladder = QualityLadder(TARGET)
         ladder.reset('distant')
         assert RUNGS[-1].name == 'distant'
-        assert ladder.settings == dict(SHARES, litShadingRate='2x1', emissiveMergeDistance=MERGE_DISTANCE, levelDetail=LEVEL_DETAIL)
+        assert ladder.settings == {**SHARES, 'quality.shadingRate': '2x1', 'lights.mergeDistance': MERGE_DISTANCE,
+                                   'quality.levelDetail': LEVEL_DETAIL}
 
     def test_a_device_with_no_shading_rate_has_no_third_rung(self):
         assert [rung.name for rung in rungs_for(frozenset(SHARES))] == ['full', 'shared']
 
     def test_a_setting_that_is_not_allowed_is_in_no_rung(self):
-        ladder = QualityLadder(TARGET, rungs_for(EVERYTHING - {'volumetricFogHaloLights'}))
+        ladder = QualityLadder(TARGET, rungs_for(EVERYTHING - {'fog.haloLights'}))
         ladder.reset('coarse')
-        assert 'volumetricFogHaloLights' not in ladder.settings
-        assert ladder.settings['sampleLightsShare'] == 2
+        assert 'fog.haloLights' not in ladder.settings
+        assert ladder.settings['lights.sampleShare'] == 2
 
     def test_a_rung_whose_own_settings_are_all_the_applications_is_left_out(self):
-        assert [rung.name for rung in rungs_for(frozenset({'litShadingRate'}))] == ['full', 'coarse']
+        assert [rung.name for rung in rungs_for(frozenset({'quality.shadingRate'}))] == ['full', 'coarse']
 
     def test_with_nothing_allowed_there_is_only_full_quality(self):
         ladder = QualityLadder(TARGET, rungs_for(frozenset()))
@@ -246,13 +249,13 @@ class TestWhatThePacerSays:
     """The pacer logs each move of the ladder and the render scale, and says once when it can go no lower."""
 
     @staticmethod
-    def pacer(caplog):
-        """A pacer on a device that can shade coarsely, a temporal driver with dynamic resolution, and a timer fed by ``give``."""
+    def pacer(caplog, coarse=True):
+        """A pacer on a device that can shade coarsely unless ``coarse`` is false, a temporal driver with dynamic resolution, and a timer fed by ``give``."""
         timer = SimpleNamespace(poll=lambda: None, reading=0, milliseconds=None, idle=True, tag=None)
-        device = SimpleNamespace(coarse_shading=True, create_timer=lambda: timer)
+        device = SimpleNamespace(coarse_shading=coarse, create_timer=lambda: timer)
         driver = SimpleNamespace(governed=False, target_milliseconds=TARGET, dynamic=DynamicResolution(TARGET))
         pacer = QualityPacer()
-        context = SimpleNamespace(contextDefinition=ContextDefinition(qualityLadder=True))
+        context = SimpleNamespace(contextDefinition=ContextDefinition(quality={'adapt': 'ladder'}))
 
         def give(gpu, cpu=4.0, frames=1, loading=False):
             for _ in range(frames):
@@ -268,6 +271,10 @@ class TestWhatThePacerSays:
     @staticmethod
     def said(caplog, text):
         return [each.getMessage() for each in caplog.records if text in each.getMessage()]
+
+    def test_no_rung_sets_a_shading_rate_the_device_lacks(self, caplog, unpinned):
+        pacer, _driver, _give = self.pacer(caplog, coarse=False)
+        assert [rung.name for rung in pacer.governor.ladder.rungs] == ['full', 'shared', 'distant']
 
     def test_each_change_of_render_scale_is_logged_with_the_time_that_moved_it(self, caplog, unpinned):
         pacer, driver, give = self.pacer(caplog)
@@ -386,7 +393,7 @@ def moved(definition):
 
 
 def default_of(name):
-    return getattr(ContextDefinition(), name)
+    return attrgetter(name)(ContextDefinition())
 
 
 def opened_settings(definition):
@@ -401,21 +408,21 @@ def opened_settings(definition):
 @pytest.mark.usefixtures('unpinned')
 class TestWhichSettingsAreTheLaddersToChange:
     def test_every_setting_of_a_definition_that_names_none(self):
-        assert moved(ContextDefinition(qualityLadder=True)) == SETTINGS
+        assert moved(ContextDefinition(quality={'adapt': 'ladder'})) == SETTINGS
 
     @pytest.mark.parametrize('name', sorted(SETTINGS))
     def test_one_that_has_only_been_read(self, name):
-        definition = ContextDefinition(qualityLadder=True)
-        assert getattr(definition, name) == default_of(name)
+        definition = ContextDefinition(quality={'adapt': 'ladder'})
+        assert attrgetter(name)(definition) == default_of(name)
         assert name in moved(definition)
 
     def test_all_of_them_with_the_settings_screen_open(self):
-        definition = ContextDefinition(qualityLadder=True)
+        definition = ContextDefinition(quality={'adapt': 'ladder'})
         opened_settings(definition)
         assert moved(definition) == SETTINGS
 
     def test_all_of_them_after_the_screen_applies_a_change_to_something_else(self):
-        definition = ContextDefinition(qualityLadder=True)
+        definition = ContextDefinition(quality={'adapt': 'ladder'})
         panel = opened_settings(definition)
         panel.find('bloom').activate()
         panel.find('apply').activate()
@@ -423,28 +430,30 @@ class TestWhichSettingsAreTheLaddersToChange:
 
     @pytest.mark.parametrize('name', sorted(SETTINGS))
     def test_not_one_assigned_its_default(self, name):
-        definition = ContextDefinition(qualityLadder=True)
-        setattr(definition, name, default_of(name))
+        definition = ContextDefinition(quality={'adapt': 'ladder'})
+        group, leaf = name.split('.')
+        setattr(getattr(definition, group), leaf, default_of(name))
         assert moved(definition) == SETTINGS - {name}
 
     @pytest.mark.parametrize('name', sorted(SETTINGS))
     def test_not_one_the_constructor_is_given(self, name):
-        assert moved(ContextDefinition(qualityLadder=True, **{name: default_of(name)})) == SETTINGS - {name}
+        group, leaf = name.split('.')
+        assert moved(ContextDefinition(**merged({'quality': {'adapt': 'ladder'}}, {group: {leaf: default_of(name)}}))) == SETTINGS - {name}
 
     @pytest.mark.parametrize('name', sorted(SETTINGS))
     def test_not_one_the_shell_names_even_after_a_read(self, name, monkeypatch):
         monkeypatch.setenv(VARIABLES[name], str(default_of(name)))
         renderoptions.reset_env_cache()
-        definition = ContextDefinition(qualityLadder=True)
-        getattr(definition, name)
+        definition = ContextDefinition(quality={'adapt': 'ladder'})
+        attrgetter(name)(definition)
         assert moved(definition) == SETTINGS - {name}
 
     def test_one_whose_value_is_deleted_again(self):
-        definition = ContextDefinition(qualityLadder=True, sampleLightsShare=1)
-        del definition.sampleLightsShare
+        definition = ContextDefinition(quality={'adapt': 'ladder'}, lights={'sampleShare': 1})
+        del definition.lights.sampleShare
         assert moved(definition) == SETTINGS
 
     def test_a_copy_of_the_definition_names_what_the_original_does(self):
-        definition = ContextDefinition(qualityLadder=True, sampleLightsShare=1)
-        assert definition.litShadingRate == '1x1'
-        assert moved(definition.copy()) == SETTINGS - {'sampleLightsShare'}
+        definition = ContextDefinition(quality={'adapt': 'ladder'}, lights={'sampleShare': 1})
+        assert definition.quality.shadingRate == '1x1'
+        assert moved(definition.copy()) == SETTINGS - {'lights.sampleShare'}

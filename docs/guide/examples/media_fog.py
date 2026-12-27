@@ -1,6 +1,6 @@
 """Draws a wall behind volumetric fog, reads ``fog.corrected`` back and compares it with the transfer equation.
 
-The scene is a wall across the view, ``distance`` metres from the eye, in a ``Fog`` of constant extinction (``volumetricFog=True``).  Two walls
+The scene is a wall across the view, ``distance`` metres from the eye, in a ``Fog`` of constant extinction (``fog.enabled``).  Two walls
 are drawn.  One gives its own light of 1 and reflects none, so what reaches the eye is the wall's light times the transmittance
 ``exp(-extinction * d)``.  The other gives and reflects none and the medium scatters an even light of ``ambient`` (the Fog's
 ``ambientIntensity``, with a white ``color``), so what reaches the eye is the medium's light ``ambient * (1 - exp(-extinction * d))``.  The
@@ -25,6 +25,7 @@ from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, 
 from OpenGLContext.scenegraph.fog import Fog
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.rendersettings import merged
 
 __all__ = ['Seen', 'main', 'scene', 'seen', 'wall']
 
@@ -66,8 +67,7 @@ def seen(distance: float = 20.0, extinction: float = 0.05, ambient: float = 0.5,
     ``d`` being the distance to the wall's face.  The grid's history needs frames to settle: the cells weigh a frame 0.1 against the history.
     """
     nodes = scene(distance, extinction, 0.0 if lit_wall else ambient, lit_wall)
-    with scene_context(nodes, size=(size, size), api='vulkan', software=software, ibl='off', toneMapping='none', colorSpace='linear',
-                       volumetricFog=True, **options) as context:
+    with scene_context(nodes, size=(size, size), api='vulkan', software=software, ibl='off', toneMapping='none', colorSpace='linear', **merged({'fog': {'enabled': True}}, options)) as context:
         device = context.windowsystem.device
         reason = webgpufog.unsupported_reason(device)
         if reason is not None:

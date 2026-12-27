@@ -20,10 +20,10 @@ SPHERE = b"""<X3D version='4.0'><Scene><Shape><Appearance><Material emissiveColo
 
 OPTIONS = [
     pytest.param({'bloom': True}, id='bloom'),
-    pytest.param({'temporalAA': 'taa'}, id='temporalAA'),
-    pytest.param({'temporalAA': 'taau', 'renderScale': 0.5}, id='taau'),
-    pytest.param({'ambientOcclusion': 'gtao'}, id='ambientOcclusion'),
-    pytest.param({'screenSpaceReflections': True}, id='screenSpaceReflections'),
+    pytest.param({'quality': {'temporalAA': 'taa'}}, id='temporalAA'),
+    pytest.param({'quality': {'temporalAA': 'taau', 'renderScale': 0.5}}, id='taau'),
+    pytest.param({'occlusion': {'method': 'screen'}}, id='ambientOcclusion'),
+    pytest.param({'reflections': {'method': 'screen'}}, id='screenSpaceReflections'),
 ]
 
 
@@ -74,7 +74,7 @@ class TestWhereTheContextCannotRenderToFloatTargets:
 
 
 def test_a_context_that_can_render_to_them_draws_the_option(api):
-    image, through_the_target = drawn(api, 2, temporalAA='taa')
+    image, through_the_target = drawn(api, 2, quality={'temporalAA': 'taa'})
     assert through_the_target
     assert image[32, 32].min() > 200
 
@@ -86,7 +86,7 @@ def test_an_option_that_is_off_says_nothing_where_the_context_cannot_render_to_t
 
 
 @pytest.mark.parametrize('limit', ['max_draw_buffers', 'max_color_attachments'])
-@pytest.mark.parametrize('option', [{'ambientOcclusion': 'gtao'}, {'screenSpaceReflections': True}],
+@pytest.mark.parametrize('option', [{'occlusion': {'method': 'screen'}}, {'reflections': {'method': 'screen'}}],
                          ids=['ambientOcclusion', 'screenSpaceReflections'])
 def test_a_context_with_fewer_attachments_than_the_g_buffer_draws_without_the_screen_space_options(api, option, limit, monkeypatch, caplog):
     """An ES 3.0 context guarantees 4 of each; the G-buffer is drawn to 8."""

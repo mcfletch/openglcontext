@@ -301,7 +301,7 @@ class TestAblations:
     def test_the_vertex_lighting_ablations_set_the_option_the_context_reads(self, bench):
         from OpenGLContext import renderoptions
         for name, policy in (('vertex-lit-cutouts', 'cutouts'), ('vertex-lit-all', 'all')):
-            variable = renderoptions.OPTIONS['vertexLighting'].variable
+            variable = renderoptions.OPTIONS['drawing.vertexLighting'].variable
             assert bench.ABLATIONS[name] == {variable: policy}
 
     def test_the_ablate_command_has_a_case_for_each_variant_of_each_camera_and_api(self, bench, capsys):

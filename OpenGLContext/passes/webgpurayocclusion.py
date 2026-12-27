@@ -2,7 +2,7 @@
 
 :class:`RayOcclusion` is the search of
 :class:`~OpenGLContext.passes.webgpuambientocclusion.WebGPUAmbientOcclusion` where
-occlusion is traced (``rayTracedOcclusion``): ``shaders/slang/rtao.slang`` traces
+occlusion is traced (``occlusion.method='rays'``): ``shaders/slang/rtao.slang`` traces
 one ray a pixel at half resolution against the frame's
 :class:`~OpenGLContext.passes.webgpurays.FrameRays`, and
 a :class:`~OpenGLContext.passes.webgpurayfilter.RayFilter` filters them and accumulates them over frames,

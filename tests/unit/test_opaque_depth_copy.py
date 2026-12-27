@@ -154,7 +154,7 @@ def _volume_frame(blit):
     from tests.unit.test_volume_render_gl import opaque_box, uniform
     scene = [VolumeData(dimensions=(4, 4, 4), voxels=uniform(40)), opaque_box((1, 0, 0), 0.0),
              basenodes.Background(skyColor=[(0, 0, 0)])]
-    with scene_context(scene, size=(64, 64), opaqueDepthBlit=blit,
+    with scene_context(scene, size=(64, 64), drawing={'opaqueDepthBlit': blit},
                        environment={'OPENGLCONTEXT_RENDERER': 'pbr'}) as context:
         for _ in range(3):
             context.OnDraw(force=1)

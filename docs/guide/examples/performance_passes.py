@@ -18,10 +18,7 @@ from typing import Any, Optional
 __all__ = ['OPTIONS', 'frame_passes', 'main', 'scene', 'table']
 
 #: The ``ContextDefinition`` fields that give the small scene a shadow mask, a temporal resolve, an occlusion pass and a bloom.
-OPTIONS: dict[str, Any] = {
-    'ibl': 'off', 'rayTracedShadows': True, 'rayTracedOcclusion': True, 'ambientOcclusion': 'gtao',
-    'temporalAA': 'taau', 'renderScale': 0.5, 'bloom': True,
-}
+OPTIONS: dict[str, Any] = {'ibl': 'off', 'bloom': True, 'occlusion': {'method': 'rays'}, 'shadowing': {'method': 'rays'}, 'quality': {'temporalAA': 'taau', 'renderScale': 0.5}}
 
 
 def scene() -> list[Any]:

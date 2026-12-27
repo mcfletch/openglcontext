@@ -85,7 +85,7 @@ class TestTheRoster:
 
     def test_each_is_drawn_with_screen_space_reflections_and_ambient_occlusion(self):
         for spec in _research():
-            assert spec.screen_reflections and spec.ambient_occlusion == 'gtao', spec.name
+            assert spec.screen_reflections and spec.ambient_occlusion == 'screen', spec.name
         duck = gltf_demos.scene_for('Duck')
         assert not duck.screen_reflections and duck.ambient_occlusion == ''
 
@@ -213,13 +213,13 @@ class TestTheReferenceLighting:
             return types.SimpleNamespace(stdout='', returncode=0, stderr='')
         monkeypatch.setattr(R.subprocess, 'run', fake_run)
         monkeypatch.setattr(R.os.path, 'exists', lambda _p: True)
-        spec = SceneSpec('Duck', screen_reflections=True, ambient_occlusion='gtao')
+        spec = SceneSpec('Duck', screen_reflections=True, ambient_occlusion='screen')
         R.render_view(spec, None, 'm.glb', 'o.png', (80, 60), 8, 0.5, 'vulkan', 'vulkan', rays=rays)
         cmd = recorded['cmd']
         assert ('--screen-reflections' in cmd) is not rays
         assert ('--ambient-occlusion' in cmd) is not rays
         if not rays:
-            assert cmd[cmd.index('--ambient-occlusion') + 1] == 'gtao'
+            assert cmd[cmd.index('--ambient-occlusion') + 1] == 'screen'
 
     def test_an_environment_of_the_pack_is_lit_at_the_scenes_strength(self, monkeypatch):
         monkeypatch.setattr(viewer_source, 'open_pack', lambda key: '/store/' + key.split('#')[1])
@@ -293,9 +293,8 @@ class TestTheRayTracedView:
         self._patch(monkeypatch, rec)
         R.render_view(SceneSpec('Duck'), None, 'm.glb', 'o.png', (80, 60), 8, 0.5,
                       'vulkan', 'vulkan', rays=True)
-        for name in ('OPENGLCONTEXT_RAY_SHADOWS', 'OPENGLCONTEXT_RAY_REFLECTIONS',
-                     'OPENGLCONTEXT_RAY_GI', 'OPENGLCONTEXT_EMISSIVE_LIGHTS'):
-            assert rec['env'][name] == '1', name
+        for name, value in (('SHADOW_METHOD', 'rays'), ('REFLECTIONS', 'rays'), ('GI', 'rays'), ('EMISSIVE_LIGHTS', '1')):
+            assert rec['env']['OPENGLCONTEXT_%s' % name] == value, name
         assert rec['env']['OPENGLCONTEXT_API'] == 'vulkan'
 
     def test_it_is_drawn_a_counted_number_of_frames_and_never_waits_on_the_clock(self, monkeypatch):
@@ -316,9 +315,9 @@ class TestTheRayTracedView:
     def test_a_raster_view_traces_nothing_whatever_the_shell_says(self, monkeypatch):
         rec = {}
         self._patch(monkeypatch, rec)
-        monkeypatch.setenv('OPENGLCONTEXT_RAY_GI', '1')
+        monkeypatch.setenv('OPENGLCONTEXT_GI', 'rays')
         R.render_view(SceneSpec('Duck'), None, 'm.glb', 'o.png', (80, 60), 8, 0.5, 'vulkan', 'vulkan')
-        assert rec['env'].get('OPENGLCONTEXT_RAY_GI') != '1'
+        assert rec['env'].get('OPENGLCONTEXT_GI') != 'rays'
 
     def test_its_baselines_are_a_folder_of_their_own(self):
         assert R.baseline_root_for('/b', 'vulkan', rays=True) == os.path.join('/b', 'vulkan_rays')
@@ -370,5 +369,5 @@ def test_the_ray_traced_view_is_drawn_for_a_still():
     """Every pixel traces its bounce rays, and enough of them that none of the irradiance cache's cells or one ray's grain shows."""
     from OpenGLContext import renderoptions
 
-    assert float(R.RAY_OPTIONS[renderoptions.OPTIONS['rayTracedGIFar'].variable]) == 0.0
-    assert float(R.RAY_OPTIONS[renderoptions.OPTIONS['rayTracedGIRays'].variable]) == 16.0
+    assert float(R.RAY_OPTIONS[renderoptions.OPTIONS['gi.far'].variable]) == 0.0
+    assert float(R.RAY_OPTIONS[renderoptions.OPTIONS['gi.rays'].variable]) == 16.0

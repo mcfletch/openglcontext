@@ -82,7 +82,7 @@ def posed(document, monkeypatch, tabled, rider=False, steps=6):
         monkeypatch.setattr(Crowd, 'play_tables', lambda self, members, mode: None)
     population, models, nodes = cast(document, rider=rider)
     children = [*nodes, DirectionalLight(direction=(0.0, -1.0, -1.0))]
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off') as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}) as context:
         for _ in range(steps):
             population.update(0.13, mode=context)
             drawn_image(context)
@@ -105,7 +105,7 @@ def test_figures_posed_from_the_tables_have_the_palettes_their_mixers_give(docum
 def test_a_frame_posed_from_the_tables_reads_no_mixer(document, monkeypatch):
     population, models, nodes = cast(document)
     children = [*nodes, DirectionalLight(direction=(0.0, -1.0, -1.0))]
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off') as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}) as context:
         for _ in range(3):
             population.update(0.1, mode=context)
             drawn_image(context)
@@ -121,7 +121,7 @@ def test_a_rider_pedalling_is_posed_from_the_tables_with_the_palettes_its_mixer_
     rider = len(population) - 1
     wheel = population._riders[rider].wheels[0]
     children = [*nodes, DirectionalLight(direction=(0.0, -1.0, -1.0))]
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off') as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}) as context:
         for _ in range(4):
             population.update(0.13, mode=context)
             drawn_image(context)
@@ -154,7 +154,7 @@ def test_a_figure_that_joins_is_posed_from_tables_made_again(document, monkeypat
     population, models, nodes = cast(document)
     later, node = figure(document, x=3.0, z=-5.0)
     children = [*nodes, node, DirectionalLight(direction=(0.0, -1.0, -1.0))]
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off') as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}) as context:
         for _ in range(2):
             population.update(0.1, mode=context)
             drawn_image(context)
@@ -205,7 +205,7 @@ def test_figures_of_two_builds_on_one_rig_are_posed_by_one_set_of_dispatches_fro
     population, models, nodes = two_builds(document, other_build)
     assert len(population.crowds) == 2
     children = [*nodes, DirectionalLight(direction=(0.0, -1.0, -1.0))]
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off') as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}) as context:
         for _ in range(3):
             population.update(0.13, mode=context)
             drawn_image(context)
@@ -227,7 +227,7 @@ def test_figures_of_two_builds_on_one_rig_are_posed_by_one_set_of_dispatches_fro
 def test_some_of_the_figures_of_two_builds_are_posed_and_the_rest_keep_their_poses(document, other_build):
     population, models, nodes = two_builds(document, other_build)
     children = [*nodes, DirectionalLight(direction=(0.0, -1.0, -1.0))]
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off') as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}) as context:
         for _ in range(3):
             population.update(0.13, mode=context)
             drawn_image(context)
@@ -257,7 +257,7 @@ def test_bounds_are_refreshed_a_few_figures_a_frame(document, monkeypatch):
 
     monkeypatch.setattr(Crowd, 'update', update)
     children = [*nodes, DirectionalLight(direction=(0.0, -1.0, -1.0))]
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off') as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}) as context:
         population.update(0.1, mode=context)
         assert len(refreshed) == len(models), 'a figure posed for the first time has its bounds made'
         per_frame = []

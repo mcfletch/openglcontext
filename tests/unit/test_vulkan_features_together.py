@@ -21,33 +21,34 @@ from OpenGLContext.scenegraph.water import STILL, water_surface  # noqa: E402 af
 from OpenGLContext.scenegraph.weather import Weather  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import software_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from OpenGLContext.rendersettings import merged
 
 SIZE = (160, 120)
 FRAMES = 10
 LAMPS = 30
 
-#: The options this scene draws with, each of which a test turns off alone.
+#: Each option this scene draws with: the definition's fields with it on, and with it off.
 FEATURES = {
-    'rayTracedShadows': True,
-    'rayTracedReflections': True,
-    'rayTracedOcclusion': True,
-    'rayTracedWater': True,
-    'rayTracedGI': True,
-    'volumetricFog': True,
-    'weather': True,
-    'emissiveLights': True,
+    'weather': ({'weather': True}, {'weather': False}),
+    'reflections.method': ({'reflections': {'method': 'rays'}}, {'reflections': {'method': 'off'}}),
+    'gi.method': ({'gi': {'method': 'rays'}}, {'gi': {'method': 'off'}}),
+    'occlusion.method': ({'occlusion': {'method': 'rays'}}, {'occlusion': {'method': 'off'}}),
+    'shadowing.method': ({'shadowing': {'method': 'rays'}}, {'shadowing': {'method': 'maps'}}),
+    'water.traced': ({'water': {'traced': True}}, {'water': {'traced': False}}),
+    'fog.enabled': ({'fog': {'enabled': True}}, {'fog': {'enabled': False}}),
+    'lights.emissive': ({'lights': {'emissive': True}}, {'lights': {'emissive': False}}),
 }
 
 #: Where in the picture (rows, columns) each feature acts, and the least mean change in 8-bit levels that switching it off makes there.
 REGIONS = {
-    'rayTracedShadows': (slice(0, 120), slice(0, 160), 0.4),
-    'rayTracedReflections': (slice(60, 120), slice(0, 160), 1.0),
-    'rayTracedOcclusion': (slice(30, 70), slice(0, 160), 0.03),
-    'rayTracedWater': (slice(40, 62), slice(0, 160), 5.0),
-    'rayTracedGI': (slice(0, 120), slice(0, 160), 0.3),
-    'volumetricFog': (slice(0, 120), slice(0, 160), 10.0),
+    'shadowing.method': (slice(0, 120), slice(0, 160), 0.4),
+    'reflections.method': (slice(60, 120), slice(0, 160), 1.0),
+    'occlusion.method': (slice(30, 70), slice(0, 160), 0.03),
+    'water.traced': (slice(40, 62), slice(0, 160), 5.0),
+    'gi.method': (slice(0, 120), slice(0, 160), 0.3),
+    'fog.enabled': (slice(0, 120), slice(0, 160), 10.0),
     'weather': (slice(45, 120), slice(0, 160), 5.0),
-    'emissiveLights': (slice(0, 120), slice(0, 160), 1.0),
+    'lights.emissive': (slice(0, 120), slice(0, 160), 1.0),
 }
 
 
@@ -102,13 +103,14 @@ def scene():
     ]
 
 
-def draw(**changes):
-    """The scene drawn with every feature on except those ``changes`` name, as a float picture, once its frames have settled."""
+def draw(without=None):
+    """The scene drawn with every feature on except the one ``without`` names, as a float picture, once its frames have settled."""
     reason = software_unavailable('vulkan')
     if reason:
         pytest.skip(reason)
-    options = dict(FEATURES, temporalAA='taau', renderScale=0.5, ibl='analytic', iblIntensity=2.0, ambientOcclusionRadius=3.0, volumetricFogGrid=[32, 18, 24])
-    options.update(changes)
+    options = merged(*(off if name == without else on for name, (on, off) in FEATURES.items()),
+                     {'quality': {'temporalAA': 'taau', 'renderScale': 0.5}, 'occlusion': {'radius': 3.0}, 'fog': {'grid': [32, 18, 24]},
+                      'ibl': 'analytic', 'iblIntensity': 2.0})
     with scene_context(scene(), size=SIZE, api='vulkan', software=True, **options) as context:
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):
@@ -133,7 +135,7 @@ def test_the_scene_draws_with_every_feature_on(everything):
 
 @pytest.mark.parametrize('feature', sorted(FEATURES))
 def test_each_feature_changes_the_picture_where_it_acts(everything, feature):
-    without = draw(**{feature: False})
+    without = draw(without=feature)
     rows, columns, least = REGIONS[feature]
     changed = np.abs(everything[rows, columns] - without[rows, columns]).mean()
     assert changed > least, (feature, changed)

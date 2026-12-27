@@ -82,7 +82,7 @@ def _mixed():
 
 
 def _frame(context, records):
-    context.contextDefinition.shapeRecords = records
+    context.contextDefinition.drawing.shapeRecords = records
     for _ in range(2):
         context.OnDraw(force=1)
     return drawn_image(context)
@@ -105,7 +105,7 @@ def test_point_and_line_sets_are_not_drawn_through_shape_render(monkeypatch):
         asked = counting(monkeypatch, Shape, 'Render')
         context.OnDraw(force=1)
         assert not asked
-        context.contextDefinition.shapeRecords = False
+        context.contextDefinition.drawing.shapeRecords = False
         context.OnDraw(force=1)
         assert len(asked) == 6
 
@@ -283,7 +283,7 @@ def test_text_is_not_drawn_through_shape_render_transparent(monkeypatch):
         asked = counting(monkeypatch, Shape, 'RenderTransparent')
         context.OnDraw(force=1)
         assert len(asked) == 1       # the screen-space text
-        context.contextDefinition.shapeRecords = False
+        context.contextDefinition.drawing.shapeRecords = False
         context.OnDraw(force=1)
         assert len(asked) == 1 + 8
 

@@ -117,7 +117,7 @@ def test_a_shape_removed_gives_its_place_back():
 
 
 def test_traced_shadows_and_reflections_of_stored_shapes_match(monkeypatch):
-    with_store, without = compare(monkeypatch, rayTracedShadows=True, rayTracedReflections=True, rayTracedOcclusion=True)
+    with_store, without = compare(monkeypatch, reflections={'method': 'rays'}, occlusion={'method': 'rays'}, shadowing={'method': 'rays'})
     assert np.abs(with_store - without).mean() < 1.0
 
 
@@ -170,8 +170,8 @@ def test_textured_shapes_are_one_run_through_the_table_and_draw_alike(monkeypatc
 
 
 def test_textured_shapes_in_a_traced_frame_draw_alike_through_the_table(monkeypatch):
-    with_table, _runs, _table = textured(monkeypatch, True, rayTracedShadows=True, rayTracedReflections=True)
-    without, _separate, _absent = textured(monkeypatch, False, rayTracedShadows=True, rayTracedReflections=True)
+    with_table, _runs, _table = textured(monkeypatch, True, reflections={'method': 'rays'}, shadowing={'method': 'rays'})
+    without, _separate, _absent = textured(monkeypatch, False, reflections={'method': 'rays'}, shadowing={'method': 'rays'})
     assert np.abs(with_table - without).mean() < 1.0
 
 
@@ -200,7 +200,7 @@ def test_a_run_with_maps_of_its_own_beside_tabled_runs_binds_its_own_groups(monk
         clearcoatTexture=basenodes.PixelTexture(image=[1, 1, 3, 0xFFFFFF])),
         texture=basenodes.PixelTexture(image=[1, 1, 3, 0x808080]))
     own = basenodes.Transform(translation=(3.0, 2.0, 0.0), children=[basenodes.Shape(geometry=triangle(0.0, 0.0), appearance=coated)])
-    traces = dict(rayTracedShadows=True, rayTracedReflections=True) if traced else {}
+    traces = dict(reflections={'method': 'rays'}, shadowing={'method': 'rays'}) if traced else {}
     with scene_context([*textured_field(), own], size=SIZE, api='vulkan', software=True, ibl='off', **traces) as context:
         drawn(context)
         picture = drawn(context)
@@ -260,8 +260,7 @@ def test_a_traced_frame_gathers_the_rays_of_the_shapes_that_arrived_and_no_other
 
     monkeypatch.setattr(webgpurays.FrameRays, '_gather', counted)
     shapes = [basenodes.Shape(geometry=triangle(0.05 * n, 0.0, 0.04), appearance=colour(n % 9)) for n in range(40)]
-    with scene_context([scenes.sun(), *shapes], size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True,
-                       rayTracedReflections=True) as context:
+    with scene_context([scenes.sun(), *shapes], size=SIZE, api='vulkan', software=True, ibl='off', reflections={'method': 'rays'}, shadowing={'method': 'rays'}) as context:
         for _ in range(5):
             gathered.append(0)
             drawn(context, 1)
@@ -324,7 +323,7 @@ def test_a_picture_that_arrives_in_a_texture_is_drawn_by_the_next_frame():
         assert store.find(shape) is not None
 
 
-@pytest.mark.parametrize('definition', [{}, {'rayTracedReflections': True}], ids=['plain', 'traced'])
+@pytest.mark.parametrize('definition', [{}, {'reflections': {'method': 'rays'}}], ids=['plain', 'traced'])
 def test_a_tabled_shape_drawn_one_at_a_time_has_no_row_in_its_state_slot(monkeypatch, definition):
     """The row of the table a stored draw reads its maps from is the store's: a frame that draws the shape without the store reads its state slot as 0."""
     monkeypatch.setenv('OPENGLCONTEXT_MAP_TABLE', '1')

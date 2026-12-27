@@ -83,8 +83,8 @@ def mirrored_panels():
 
 
 def test_a_reflection_shows_each_part_in_its_own_material(monkeypatch):
-    apart, none = drawn(monkeypatch, mirrored_panels(), False, rayTracedReflections=True)
-    together, parts = drawn(monkeypatch, mirrored_panels(), True, rayTracedReflections=True)
+    apart, none = drawn(monkeypatch, mirrored_panels(), False, reflections={'method': 'rays'})
+    together, parts = drawn(monkeypatch, mirrored_panels(), True, reflections={'method': 'rays'})
     assert none == [] and parts == [2]
     floor = together[36:50]
     reds = (floor[..., 0] > 100) & (floor[..., 1] < 60)
@@ -110,8 +110,8 @@ def shaded_floor():
 
 
 def test_each_part_casts_the_shadow_its_own_picture_cuts_out(monkeypatch):
-    apart, _none = drawn(monkeypatch, shaded_floor(), False, rayTracedShadows=True)
-    together, parts = drawn(monkeypatch, shaded_floor(), True, rayTracedShadows=True)
+    apart, _none = drawn(monkeypatch, shaded_floor(), False, shadowing={'method': 'rays'})
+    together, parts = drawn(monkeypatch, shaded_floor(), True, shadowing={'method': 'rays'})
     assert 2 in parts
     assert np.abs(together - apart).mean() < 0.5
     assert (np.abs(together - apart) > 40).mean() < 0.01
@@ -122,7 +122,7 @@ def test_bounce_light_takes_the_colour_of_the_part_it_met(monkeypatch):
              quad([(0, 0, -2), (4, 0, -2), (4, 4, -2), (0, 4, -2)], Appearance(material=UnlitMaterial(emissiveColor=(0.0, 1.0, 0.0))))]
     floor = Transform(translation=(0.0, -0.1, 0.0), children=[scenes.lit(Box(size=(14.0, 0.2, 14.0)), (0.8, 0.8, 0.8))])
     children = [Viewpoint(position=(0.0, 3.0, 5.0), orientation=(1.0, 0.0, 0.0, -math.radians(30.0))), NavigationInfo(headlight=False), floor, *walls]
-    apart, _none = drawn(monkeypatch, children, False, rayTracedGI=True)
-    together, parts = drawn(monkeypatch, children, True, rayTracedGI=True)
+    apart, _none = drawn(monkeypatch, children, False, gi={'method': 'rays'})
+    together, parts = drawn(monkeypatch, children, True, gi={'method': 'rays'})
     assert 2 in parts
     assert np.abs(together - apart).mean() < 1.5

@@ -14,6 +14,7 @@ from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 aft
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image  # noqa: E402 after the skip
 from tests.helpers.pooled_shapes import static_shape  # noqa: E402 after the skip
 from tests.unit.test_vulkan_ray_shadows import SHADED, SIZE, scene, sun  # noqa: E402 after the skip
+from OpenGLContext.rendersettings import merged
 
 
 def red():
@@ -33,7 +34,7 @@ def traced(children, **definition):
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True, **definition) as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', **merged({'shadowing': {'method': 'rays'}}, definition)) as context:
         for _ in range(4):
             picture = drawn_image(context)
         if not context.windowsystem.device.ray_queries:
@@ -106,7 +107,7 @@ def test_the_ray_scene_does_not_change_when_a_level_of_detail_does():
 
     chain = basenodes.LOD(level=[level(2.0), level(1.0)], range=[30.0])
     stand_in = RayProxy(children=[static_shape(surfaces.moved(surfaces.block((2.0, 0.2, 2.0)), (0.0, 2.0, 0.0)), PhysicalMaterial(baseColor=(0.8, 0.8, 0.8)))])
-    with scene_context(floor_scene(chain, stand_in), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+    with scene_context(floor_scene(chain, stand_in), size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}) as context:
         settled_image(context)
         rays = context._webgpuPass._ray_scene.made
         version, placed = rays.version, len(rays._placed)
@@ -123,7 +124,7 @@ def test_a_proxy_shape_that_is_moved_or_added_is_placed_where_it_is_now():
         pytest.skip(reason)
     held = occluder()
     proxy = RayProxy(children=[held])
-    with scene_context(floor_scene(proxy), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+    with scene_context(floor_scene(proxy), size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}) as context:
         def frames():
             for _ in range(4):
                 picture = drawn_image(context).astype(float)

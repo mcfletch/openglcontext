@@ -122,8 +122,8 @@ window's *height* that the object's bounding sphere spans. Coverage is
 keeps its detail twice as far away. A narrower field of view has the same
 effect, because both make the model cover more pixels.
 
-A frame drawn smaller than the window (``temporalAA='taau'`` with ``renderScale`` or
-``dynamicResolution`` below 1) has that fraction of the pixels along each axis, so the
+A frame drawn smaller than the window (``quality.temporalAA='taau'`` with ``quality.renderScale`` or
+``quality.adapt='resolution'`` below 1) has that fraction of the pixels along each axis, so the
 model covers that fraction of the pixels: coverage is divided by the render scale before
 the thresholds are read. At a scale of 0.5 a model that covers 0.4 of the window's height
 chooses its level as one covering 0.2 does at full size. ``LOD`` nodes choose by distance
@@ -131,7 +131,7 @@ alone and are not changed by the scale.
 
 .. _lod-level-detail:
 
-``levelDetail`` (``OPENGLCONTEXT_LEVEL_DETAIL``, 0.05 to 1, default 1) multiplies the coverage a
+``quality.levelDetail`` (``OPENGLCONTEXT_LEVEL_DETAIL``, 0.05 to 1, default 1) multiplies the coverage a
 ``ScreenCoverageLOD`` is chosen by, as the render scale does and together with it. At 0.5 each node takes a
 coarser level where it would have at half the coverage, which is twice the distance, so a frame draws fewer
 triangles and fewer shapes. The last rung of the Vulkan quality ladder sets it to 0.5 in a scene that has
@@ -455,7 +455,7 @@ Vulkan pass draws a shape of such a level on its own, outside the static store, 
 ``HOLD_EVERY`` frames), so the level that comes into view is on screen when the node chooses it. A level that waits more than ``levelchoice.WARM_PATIENCE`` (300) frames for its meshes is left, so a shape that
 cannot be made does not keep a node from choosing. The warm-up makes every level resident, so the device holds the meshes of all the
 levels and not those of the levels in use. A held shape of a level that is not drawn is not in the frame, the ray scene or the lights of
-``emissiveLights``.
+``lights.emissive``.
 
 .. _lod-rays:
 

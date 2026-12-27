@@ -294,9 +294,10 @@ def build_parser(prog: str = 'oglc-view') -> argparse.ArgumentParser:
                         help='draw with traced shadows, reflections and bounce light (global illumination): '
                              'Vulkan, on a device with ray queries, unless --api names another API')
     parser.add_argument('--screen-reflections', action=argparse.BooleanOptionalAction,
-                        help='screen-space reflections on/off (default: OPENGLCONTEXT_SSR, else off)')
-    parser.add_argument('--ambient-occlusion', choices=['off', 'gtao'],
-                        help='ambient occlusion in screen space (default: OPENGLCONTEXT_AO, else off)')
+                        help='screen-space reflections on/off (default: OPENGLCONTEXT_REFLECTIONS, else off)')
+    parser.add_argument('--ambient-occlusion', choices=['off', 'screen', 'rays'],
+                        help='ambient occlusion: screen space, or traced on a Vulkan device with ray queries '
+                             '(default: OPENGLCONTEXT_AO, else off)')
     parser.add_argument('--ibl-intensity', type=float, metavar='SCALE',
                         help='scale the analytic-sky ambient/IBL contribution')
     parser.add_argument('--sun-light', action='store_true',

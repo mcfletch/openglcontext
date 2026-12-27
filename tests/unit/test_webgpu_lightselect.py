@@ -1,7 +1,7 @@
 """The selection of the lights that shade each 2 by 2 pixels (``passes/webgpulightselect.py``, ``shaders/slang/light_select.slang``).
 
 The arithmetic of the records and of the frame block's light word needs no device; the pictures are drawn on the software Vulkan device with
-traced shadows, which is where the pass runs: a view with a prepass whose tiles list more lights than ``sampleLightsFrom``.
+traced shadows, which is where the pass runs: a view with a prepass whose tiles list more lights than ``lights.sampleFrom``.
 """
 import re
 import types
@@ -109,9 +109,9 @@ class TestWhichViewsSelect:
         assert not self.lights(5, 1).selects
 
     def test_the_definition_names_the_limit(self):
-        assert ContextDefinition().sampleLightsFrom == webgpulights.SELECT_FROM
-        assert ContextDefinition(sampleLightsFrom=0).sampleLightsFrom == 0
-        assert renderoptions.number(ContextDefinition(sampleLightsFrom=40), 'sampleLightsFrom', 24) == 40.0
+        assert ContextDefinition().lights.sampleFrom == webgpulights.SELECT_FROM
+        assert ContextDefinition(lights={'sampleFrom': 0}).lights.sampleFrom == 0
+        assert renderoptions.number(ContextDefinition(lights={'sampleFrom': 40}), 'lights.sampleFrom', 24) == 40.0
 
 
 pytest.importorskip('OpenGL.vk')
@@ -120,6 +120,7 @@ from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the 
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_light_scenes as scenes  # noqa: E402 after the skip
+from OpenGLContext.rendersettings import merged
 
 SIZE = (128, 96)
 
@@ -138,8 +139,8 @@ def frames(children, count, skip=8, size=SIZE, **definition):
     The pass spends a wall-clock budget a frame on making shapes, so a loaded machine draws the first frame with fewer of them made.
     A run with no frames to skip is drawn again, in a new context, until its first frame was drawn with every shape made.
     """
-    fields = dict(temporalAA='off', rayTracedShadows=True, bloom=False)
-    fields.update(definition)
+    fields = dict(shadowing={'method': 'rays'}, quality={'temporalAA': 'off'}, bloom=False)
+    fields = merged(fields, definition)
     for _attempt in range(20):
         pictures = []
         with scene_context(children, size=size, api='vulkan', software=True, ibl='off', **fields) as context:
@@ -164,8 +165,8 @@ def crowd(count=200):
 class TestEquivalence:
     def test_a_frame_with_no_more_lights_than_the_limit_is_what_the_exact_pass_draws(self):
         lamps = scenes.lamps(12, side=10.0, radius=5.0, intensity=1.5)
-        selected = frames(scenes.lit_floor(lamps), 1, sampleLightsFrom=24)[0]
-        exact = frames(scenes.lit_floor(scenes.lamps(12, side=10.0, radius=5.0, intensity=1.5)), 1, sampleLightsFrom=0)[0]
+        selected = frames(scenes.lit_floor(lamps), 1, lights={'sampleFrom': 24})[0]
+        exact = frames(scenes.lit_floor(scenes.lamps(12, side=10.0, radius=5.0, intensity=1.5)), 1, lights={'sampleFrom': 0})[0]
         assert np.abs(selected - exact).max() == 0
 
     def test_lamps_of_a_short_reach_are_all_shaded_where_they_reach(self):
@@ -177,32 +178,32 @@ class TestEquivalence:
             for lamp in lamps:
                 lamp._gltf_range = 1.0
             return scenes.lit_floor(lamps, boxes_count=0)
-        selected = frames(short(), 1, sampleLightsFrom=8)[0]
-        exact = frames(short(), 1, sampleLightsFrom=0)[0]
+        selected = frames(short(), 1, lights={'sampleFrom': 8})[0]
+        exact = frames(short(), 1, lights={'sampleFrom': 0})[0]
         assert exact.mean() > 30.0, exact.mean()
         assert np.abs(selected - exact).mean() < 0.3, np.abs(selected - exact).mean()
 
     def test_two_hundred_lights_selected_are_within_two_levels_of_all_of_them_shaded(self):
         """The mean of the frames, which averages the choice among the lights, against every light shaded: under 2 levels of 255 on average."""
-        selected = np.mean(frames(crowd(), 16, sampleLightsFrom=24), axis=0)
-        exact = np.mean(frames(crowd(), 16, sampleLightsFrom=0), axis=0)
+        selected = np.mean(frames(crowd(), 16, lights={'sampleFrom': 24}), axis=0)
+        exact = np.mean(frames(crowd(), 16, lights={'sampleFrom': 0}), axis=0)
         assert np.abs(selected - exact).mean() < 2.0, np.abs(selected - exact).mean()
 
     def test_the_selected_picture_is_as_bright_as_the_exact_one(self):
         """The rest's light is the sum of its irradiance, so the selection does not lose the light of the lights it leaves out."""
-        selected = np.mean(frames(crowd(), 8, sampleLightsFrom=24), axis=0)
-        exact = np.mean(frames(crowd(), 8, sampleLightsFrom=0), axis=0)
+        selected = np.mean(frames(crowd(), 8, lights={'sampleFrom': 24}), axis=0)
+        exact = np.mean(frames(crowd(), 8, lights={'sampleFrom': 0}), axis=0)
         assert abs(selected.mean() - exact.mean()) < 1.0, (selected.mean(), exact.mean())
 
     def test_a_frame_of_selected_lights_is_within_a_few_levels_of_the_mean_of_many(self):
         """The noise of one frame: the choice among the weakest lights is made again each frame."""
-        pictures = frames(crowd(), 12, sampleLightsFrom=24)
+        pictures = frames(crowd(), 12, lights={'sampleFrom': 24})
         mean = np.mean(pictures, axis=0)
         noise = np.mean([np.sqrt(np.mean((each - mean) ** 2)) for each in pictures[:4]])
         assert noise < 3.0, noise
 
     def test_the_choice_is_made_again_each_frame(self):
-        first, second = frames(crowd(), 2, sampleLightsFrom=24)
+        first, second = frames(crowd(), 2, lights={'sampleFrom': 24})
         assert 0.0 < np.abs(first - second).mean()
 
 
@@ -213,7 +214,7 @@ class TestMetal:
     SIZE = (192, 144)
 
     def pictures(self, count=12, **definition):
-        return frames(scenes.galvanised_column(), count, size=self.SIZE, emissiveLights=True, emissiveLightThreshold=3.0, **definition)
+        return frames(scenes.galvanised_column(), count, size=self.SIZE, **merged({'lights': {'emissive': True, 'emissiveThreshold': 3.0}}, definition))
 
     @staticmethod
     def column(picture):
@@ -221,20 +222,20 @@ class TestMetal:
         return picture[height // 8:7 * height // 8, 3 * width // 8:5 * width // 8]
 
     def test_a_frame_of_a_metal_under_many_lights_is_within_a_level_and_a_half_of_the_mean_of_many(self):
-        pictures = [self.column(each) for each in self.pictures(sampleLightsFrom=24)]
+        pictures = [self.column(each) for each in self.pictures(lights={'sampleFrom': 24})]
         mean = np.mean(pictures, axis=0)
         noise = np.mean([np.sqrt(np.mean((each - mean) ** 2)) for each in pictures[:4]])
         assert noise < 1.5, noise
 
     def test_the_metal_is_as_bright_as_with_every_light_shaded(self):
-        selected = np.mean([self.column(each) for each in self.pictures(sampleLightsFrom=24)], axis=0)
-        exact = np.mean([self.column(each) for each in self.pictures(sampleLightsFrom=0)], axis=0)
+        selected = np.mean([self.column(each) for each in self.pictures(lights={'sampleFrom': 24})], axis=0)
+        exact = np.mean([self.column(each) for each in self.pictures(lights={'sampleFrom': 0})], axis=0)
         assert abs(selected.mean() - exact.mean()) < 1.0, (selected.mean(), exact.mean())
 
 
 @pytest.mark.usefixtures('available')
 def test_the_environment_names_the_length_of_a_list_that_is_sampled_from(monkeypatch):
-    exact = frames(crowd(), 1, sampleLightsFrom=0)[0]
+    exact = frames(crowd(), 1, lights={'sampleFrom': 0})[0]
     monkeypatch.setenv('OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', '0')
     renderoptions.reset_env_cache()
     assert np.array_equal(frames(crowd(), 1)[0], exact)
@@ -263,19 +264,19 @@ class TestWhichBlocksAFrameChoosesFor:
 @pytest.mark.usefixtures('available')
 class TestHalfTheBlocksAFrame:
     def test_a_still_view_draws_as_when_every_block_is_chosen_every_frame(self):
-        halved = np.mean(frames(crowd(), 16, sampleLightsFrom=24, sampleLightsShare=2), axis=0)
-        whole = np.mean(frames(crowd(), 16, sampleLightsFrom=24), axis=0)
+        halved = np.mean(frames(crowd(), 16, lights={'sampleFrom': 24, 'sampleShare': 2}), axis=0)
+        whole = np.mean(frames(crowd(), 16, lights={'sampleFrom': 24}), axis=0)
         assert np.abs(halved - whole).mean() < 0.5, np.abs(halved - whole).mean()
 
     def test_half_the_blocks_keep_the_record_of_the_frame_before(self):
-        halved = frames(crowd(), 1, sampleLightsFrom=24, sampleLightsShare=2)[0]
-        whole = frames(crowd(), 1, sampleLightsFrom=24)[0]
+        halved = frames(crowd(), 1, lights={'sampleFrom': 24, 'sampleShare': 2})[0]
+        whole = frames(crowd(), 1, lights={'sampleFrom': 24})[0]
         assert 0.0 < np.abs(halved - whole).mean() < 3.0, np.abs(halved - whole).mean()
 
     def test_the_first_frame_has_every_block_chosen(self):
         """The records are all this frame's, so it differs only by the little weight the blocks about a pixel's are given."""
-        halved = frames(crowd(), 1, skip=0, sampleLightsFrom=24, sampleLightsShare=2)[0]
-        whole = frames(crowd(), 1, skip=0, sampleLightsFrom=24)[0]
+        halved = frames(crowd(), 1, skip=0, lights={'sampleFrom': 24, 'sampleShare': 2})[0]
+        whole = frames(crowd(), 1, skip=0, lights={'sampleFrom': 24})[0]
         assert np.abs(halved - whole).mean() < 0.2, np.abs(halved - whole).mean()
 
     @pytest.mark.parametrize('share', [1, 2])
@@ -289,14 +290,14 @@ class TestHalfTheBlocksAFrame:
             update(rays, *args, **named)
 
         monkeypatch.setattr(webgpurayshadows.RayShadows, 'update', noting)
-        frames(crowd(), 1, sampleLightsFrom=24, sampleLightsShare=share)
+        frames(crowd(), 1, lights={'sampleFrom': 24, 'sampleShare': share})
         assert told and all(each is (share > 1) for each in told)
 
     def test_changing_the_share_makes_no_new_pipeline(self):
         """The share is a value the shaders read, so a frame at one share is drawn with the pipelines of the other."""
         made = []
-        with scene_context(crowd(), size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off', rayTracedShadows=True,
-                           bloom=False, sampleLightsFrom=24, sampleLightsShare=1) as context:
+        with scene_context(crowd(), size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}, quality={'temporalAA': 'off'}, lights={'sampleFrom': 24, 'sampleShare': 1},
+                           bloom=False) as context:
             for _ in range(3):
                 drawn_image(context)
             device = context.windowsystem.device
@@ -312,16 +313,16 @@ class TestHalfTheBlocksAFrame:
 
             device.create_pipeline, device.create_compute_pipeline = noting, noting_compute
             for share in (2, 1, 2):
-                context.contextDefinition.sampleLightsShare = share
+                context.contextDefinition.lights.sampleShare = share
                 for _ in range(3):
                     drawn_image(context)
         assert not made, made
 
     def test_the_environment_names_the_share(self, monkeypatch):
-        named = frames(crowd(), 1, sampleLightsFrom=24, sampleLightsShare=2)[0]
+        named = frames(crowd(), 1, lights={'sampleFrom': 24, 'sampleShare': 2})[0]
         monkeypatch.setenv('OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE', '2')
         renderoptions.reset_env_cache()
-        assert np.array_equal(frames(crowd(), 1, sampleLightsFrom=24)[0], named)
+        assert np.array_equal(frames(crowd(), 1, lights={'sampleFrom': 24})[0], named)
 
 
 def thin_walls():
@@ -337,38 +338,37 @@ def thin_walls():
 
 @pytest.mark.usefixtures('available')
 class TestSurfaceNoBlockShows:
-    """``sampleLightsNearest``: a pixel whose surface none of the four nearest blocks shows (the blocks all lie on a surface at least a quarter
+    """``lights.sampleNearest``: a pixel whose surface none of the four nearest blocks shows (the blocks all lie on a surface at least a quarter
     of the pixel's distance nearer or farther) takes the nearest of them in place of shading every light of its tile."""
 
     def test_the_definition_and_the_environment_name_the_choice(self, monkeypatch):
-        assert ContextDefinition().sampleLightsNearest is False
-        assert ContextDefinition(sampleLightsNearest=True).sampleLightsNearest is True
+        assert ContextDefinition().lights.sampleNearest is False
+        assert ContextDefinition(lights={'sampleNearest': True}).lights.sampleNearest is True
         monkeypatch.setenv('OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST', '1')
         renderoptions.reset_env_cache()
-        assert ContextDefinition().sampleLightsNearest is True
+        assert ContextDefinition().lights.sampleNearest is True
 
     def test_without_the_choice_the_picture_is_that_of_the_default(self):
-        assert np.array_equal(frames(thin_walls(), 1, sampleLightsFrom=24, sampleLightsNearest=False)[0],
-                              frames(thin_walls(), 1, sampleLightsFrom=24)[0])
+        assert np.array_equal(frames(thin_walls(), 1, lights={'sampleFrom': 24, 'sampleNearest': False})[0],
+                              frames(thin_walls(), 1, lights={'sampleFrom': 24})[0])
 
     def test_the_choice_changes_the_pixels_of_a_line_between_blocks(self):
-        nearest = frames(thin_walls(), 1, sampleLightsFrom=24, sampleLightsNearest=True)[0]
-        plain = frames(thin_walls(), 1, sampleLightsFrom=24)[0]
+        nearest = frames(thin_walls(), 1, lights={'sampleFrom': 24, 'sampleNearest': True})[0]
+        plain = frames(thin_walls(), 1, lights={'sampleFrom': 24})[0]
         assert np.abs(nearest - plain).max() > 0
 
     def test_the_choice_moves_the_picture_by_less_than_a_level_on_average(self):
-        nearest = np.mean(frames(thin_walls(), 4, sampleLightsFrom=24, sampleLightsNearest=True), axis=0)
-        plain = np.mean(frames(thin_walls(), 4, sampleLightsFrom=24), axis=0)
+        nearest = np.mean(frames(thin_walls(), 4, lights={'sampleFrom': 24, 'sampleNearest': True}), axis=0)
+        plain = np.mean(frames(thin_walls(), 4, lights={'sampleFrom': 24}), axis=0)
         assert np.abs(nearest - plain).mean() < 1.0, np.abs(nearest - plain).mean()
         assert abs(nearest.mean() - plain.mean()) < 0.5
 
     def test_the_choice_made_while_a_scene_is_drawn_is_the_choice_made_before_it(self):
         def last_of_eight(before, after):
-            with scene_context(thin_walls(), size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off', rayTracedShadows=True, bloom=False,
-                               sampleLightsFrom=24, sampleLightsNearest=before) as context:
+            with scene_context(thin_walls(), size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}, quality={'temporalAA': 'off'}, lights={'sampleFrom': 24, 'sampleNearest': before}, bloom=False) as context:
                 for _ in range(6):
                     drawn_image(context)
-                context.contextDefinition.sampleLightsNearest = after
+                context.contextDefinition.lights.sampleNearest = after
                 drawn_image(context)
                 return drawn_image(context).astype(float)
 
@@ -383,7 +383,7 @@ class TestTilesMadeOnTheDevice:
 
     def lit(self, monkeypatch, children, on_device, **definition):
         monkeypatch.setattr(webgpulightbin, 'supported', lambda _device: on_device)
-        return frames(children, 1, sampleLightsFrom=0, rayTracedShadows=False, **definition)[0]
+        return frames(children, 1, **merged({'shadowing': {'method': 'maps'}, 'lights': {'sampleFrom': 0}}, definition))[0]
 
     def overhead_ortho(self, lamps):
         from OpenGLContext.scenegraph.viewpoint import OrthoViewpoint  # noqa: PLC0415 only this case needs it

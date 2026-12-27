@@ -49,14 +49,14 @@ def said(caplog, text):
 class TestDynamicResolution:
     def test_it_says_nothing_where_the_frame_is_not_upscaled(self, caplog):
         with caplog.at_level(logging.INFO, logger=LOGGER):
-            drawn(2, temporalAA='taa', dynamicResolution=True)
-        assert said(caplog, 'dynamicResolution is off') == 0
+            drawn(2, quality={'adapt': 'resolution', 'temporalAA': 'taa'})
+        assert said(caplog, 'quality.adapt is off') == 0
 
 
 class TestTemporalAAWhereItCannotRun:
     def test_a_device_that_cannot_read_depth_texels_draws_as_off_and_says_so_once(self, caplog):
         scene = Loader.loads(SPHERE, 'sphere.x3d')
-        with scene_context(scene, size=(64, 64), api='webgpu', ibl='off', temporalAA='taa') as context:
+        with scene_context(scene, size=(64, 64), api='webgpu', ibl='off', quality={'temporalAA': 'taa'}) as context:
             context.windowsystem.liveDevice().depth_texel_reads = False
             with caplog.at_level(logging.INFO, logger=LOGGER):
                 images = [drawn_image(context).astype(int) for _ in range(3)]
@@ -68,7 +68,7 @@ class TestTemporalAAWhereItCannotRun:
     def test_a_window_of_several_views_draws_as_off_and_says_so_once(self, caplog):
         with caplog.at_level(logging.INFO, logger=LOGGER):
             with scene_context(scenes.views_of_a_lit_scene(), size=(128, 128), api='webgpu', ibl='off',
-                               base=scenes.quad_views_context(), temporalAA='taa') as context:
+                               base=scenes.quad_views_context(), quality={'temporalAA': 'taa'}) as context:
                 images = settled_frames(context)
             with scene_context(scenes.views_of_a_lit_scene(), size=(128, 128), api='webgpu', ibl='off',
                                base=scenes.quad_views_context()) as context:
@@ -79,7 +79,7 @@ class TestTemporalAAWhereItCannotRun:
 
     def test_a_pointer_event_is_drawn_as_off_and_says_so_once(self, caplog):
         scene = Loader.loads(SPHERE, 'sphere.x3d')
-        with scene_context(scene, size=(64, 64), api='webgpu', ibl='off', temporalAA='taa') as context:
+        with scene_context(scene, size=(64, 64), api='webgpu', ibl='off', quality={'temporalAA': 'taa'}) as context:
             context.addEventHandler('mousebutton', button=0, state=1, function=lambda event: None)
             with caplog.at_level(logging.INFO, logger=LOGGER):
                 for _ in range(3):
@@ -93,22 +93,22 @@ class TestTemporalAAWhereItCannotRun:
 
 
 class TestScreenSpaceOptionsWhereTheyCannotRun:
-    @pytest.mark.parametrize('option, value', [('ambientOcclusion', 'gtao'), ('screenSpaceReflections', True), ('screenSpaceGI', True)])
-    def test_a_window_of_several_views_draws_as_off_and_says_so_once(self, option, value, caplog):
+    @pytest.mark.parametrize('group', ['occlusion', 'reflections', 'gi'])
+    def test_a_window_of_several_views_draws_as_off_and_says_so_once(self, group, caplog):
         with caplog.at_level(logging.INFO, logger=LOGGER):
             with scene_context(scenes.views_of_a_lit_scene(), size=(128, 128), api='webgpu', ibl='off',
-                               base=scenes.quad_views_context(), **{option: value}) as context:
+                               base=scenes.quad_views_context(), **{group: {'method': 'screen'}}) as context:
                 images = settled_frames(context)
             with scene_context(scenes.views_of_a_lit_scene(), size=(128, 128), api='webgpu', ibl='off',
                                base=scenes.quad_views_context()) as context:
                 plain = settled_frames(context)
         for image, expected in zip(images, plain):
             assert np.array_equal(image, expected)
-        assert said(caplog, 'ambientOcclusion, screenSpaceReflections and screenSpaceGI correct a window of one view') == 1
+        assert said(caplog, 'occlusion, reflections and gi correct a window of one view') == 1
 
     def test_a_pointer_event_does_not_stop_them(self):
         scene = Loader.loads(SPHERE, 'sphere.x3d')
-        with scene_context(scene, size=(64, 64), api='webgpu', ibl='off', ambientOcclusion='gtao') as context:
+        with scene_context(scene, size=(64, 64), api='webgpu', ibl='off', occlusion={'method': 'screen'}) as context:
             context.addEventHandler('mousebutton', button=0, state=1, function=lambda event: None)
             event = MouseButtonEvent()
             event.button, event.state, event.modifiers, event.pickPoint = 0, 1, (0, 0, 0), (32, 32)

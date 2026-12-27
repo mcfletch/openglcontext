@@ -43,6 +43,6 @@ def red_excess(image):
 
 def test_the_wall_where_the_pane_was_shows_no_red_a_frame_after_it_left():
     plain = last_frame()
-    resolved = last_frame(temporalAA='taa')
+    resolved = last_frame(quality={'temporalAA': 'taa'})
     # The pane crossed the middle rows from the left up to x of about +3 m; its path covers the columns 8 to 40.
     assert abs(red_excess(resolved) - red_excess(plain)) < 0.5

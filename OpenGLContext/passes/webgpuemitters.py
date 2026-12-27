@@ -1,7 +1,7 @@
 """Emissive surfaces as lights: a shape whose material glows above a threshold lights what is around it.
 
-``emissiveLights`` makes each shape whose emissive colour (the material's factor times its strength, in linear radiance) has a
-channel of at least ``emissiveLightThreshold`` into point lights placed over its bounding box, in the light buffer of the frame
+``lights.emissive`` makes each shape whose emissive colour (the material's factor times its strength, in linear radiance) has a
+channel of at least ``lights.emissiveThreshold`` into point lights placed over its bounding box, in the light buffer of the frame
 (:mod:`~OpenGLContext.passes.webgpulights`) beside the scene's own lights.  The lights are sampled lights: with ray queries each
 casts a traced shadow toward a point of its source, so a long strip or a wide sign lights with a soft shadow.  The shape itself is
 drawn and reflected as it was.
@@ -42,7 +42,7 @@ from OpenGLContext.passes.webgpulights import (
 __all__ = ['CUTOFF', 'LEAST_SHARE', 'MAX_PARTS', 'MERGE_CELL', 'NEAR', 'RANGE_RATIO', 'THRESHOLD', 'Emitters', 'emitters_of', 'glowing', 'joined',
            'surface_of']
 
-#: The emissive channel, in linear radiance, at which a shape lights its surroundings unless the definition's ``emissiveLightThreshold`` says otherwise.
+#: The emissive channel, in linear radiance, at which a shape lights its surroundings unless the definition's ``lights.emissiveThreshold`` says otherwise.
 THRESHOLD = 1.0
 #: The lights a shape is split into along its longest side at most.
 MAX_PARTS = 16
@@ -273,7 +273,7 @@ def surface_of(positions: Any, indices: Any) -> np.ndarray:
 def glowing(emissive: Any, threshold: float) -> np.ndarray:
     """Which of the ``(n, 3)`` emissive colours ``emissive`` (linear radiance) glow at ``threshold``: those that are finite and have a channel of at least it.
 
-    None glows where ``threshold`` is not a positive finite number, which is how ``emissiveLights`` off is given.
+    None glows where ``threshold`` is not a positive finite number, which is how ``lights.emissive`` off is given.
     """
     colours = np.asarray(emissive, dtype=np.float64).reshape(-1, 3)
     if threshold <= 0.0 or not math.isfinite(threshold):

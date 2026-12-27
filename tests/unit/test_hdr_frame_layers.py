@@ -44,7 +44,7 @@ def background_frames(**options):
     return image.astype(int)
 
 
-@pytest.mark.parametrize('options', [{'bloom': True}, {'temporalAA': 'taa'}, {'ambientOcclusion': 'gtao'}],
+@pytest.mark.parametrize('options', [{'bloom': True}, {'quality': {'temporalAA': 'taa'}}, {'occlusion': {'method': 'screen'}}],
                          ids=['bloom', 'taa', 'occlusion'])
 def test_a_background_colour_is_the_same_in_a_frame_written_as_hdr(options):
     plain = background_frames()
@@ -66,7 +66,7 @@ def meadow_frames(**options):
     return image.astype(float)
 
 
-@pytest.mark.parametrize('options', [{'bloom': True}, {'temporalAA': 'taa'}, {'ambientOcclusion': 'gtao'}],
+@pytest.mark.parametrize('options', [{'bloom': True}, {'quality': {'temporalAA': 'taa'}}, {'occlusion': {'method': 'screen'}}],
                          ids=['bloom', 'taa', 'occlusion'])
 def test_terrain_and_vegetation_keep_their_colour_in_a_frame_written_as_hdr(options):
     plain = meadow_frames()
@@ -75,7 +75,7 @@ def test_terrain_and_vegetation_keep_their_colour_in_a_frame_written_as_hdr(opti
     assert np.abs(plain.mean(axis=(0, 1)) - hdr.mean(axis=(0, 1))).max() < 6.0
 
 
-@pytest.mark.parametrize('options', [{'temporalAA': 'taa'}, {'bloom': True}], ids=['taa', 'bloom'])
+@pytest.mark.parametrize('options', [{'quality': {'temporalAA': 'taa'}}, {'bloom': True}], ids=['taa', 'bloom'])
 def test_terrain_and_vegetation_keep_their_colour_in_a_webgpu_frame_written_as_hdr(options):
     from OpenGLContext.testing.glcontext import api_unavailable  # noqa: PLC0415 kept with its use
     reason = api_unavailable('webgpu')

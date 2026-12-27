@@ -1,5 +1,6 @@
 """:data:`OpenGLContext.renderoptions.OPTIONS`: every rendering option's field, variable, default and graphics APIs."""
 import ast
+import operator
 import re
 from pathlib import Path
 from typing import Any
@@ -8,7 +9,7 @@ import pytest
 from vrml import protofunctions
 
 import OpenGLContext
-from OpenGLContext import renderoptions
+from OpenGLContext import rendersettings, renderoptions
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.passes import (
     fogvolume, ibl, lightchoice, quality, shading, tonemapping, uploadbudget, webgpulights, webgpurayshadows, zoneprobes,
@@ -41,6 +42,11 @@ def _nothing_set(monkeypatch):
     renderoptions.reset_env_cache()
 
 
+def _field(definition: Any, name: str) -> Any:
+    """The field ``name`` of a definition, or of one of its settings nodes for ``group.field``."""
+    return operator.attrgetter(name)(definition)
+
+
 def _plain(value: Any) -> Any:
     if hasattr(value, 'tolist'):
         value = value.tolist()
@@ -49,6 +55,10 @@ def _plain(value: Any) -> Any:
 
 def test_every_rendering_field_is_in_the_table():
     fields = {declared.name for declared in protofunctions.getFields(ContextDefinition) if not declared.name.startswith(' ')}
+    for group, node in rendersettings.GROUPS.items():
+        fields.remove(group)
+        fields |= {'%s.%s' % (group, declared.name) for declared in protofunctions.getFields(node)
+                   if not declared.name.startswith(' ') and declared.name not in ('DEF', 'externalURL')}
     assert fields - NOT_OPTIONS == set(OPTIONS)
 
 
@@ -57,7 +67,7 @@ def test_the_field_has_the_table_s_default(name):
     default = OPTIONS[name].default
     if callable(default):
         default = default(renderoptions.PLAIN)
-    assert _plain(getattr(ContextDefinition(), name)) == _plain(default)
+    assert _plain(_field(ContextDefinition(), name)) == _plain(default)
     assert _plain(renderoptions.option_default(name)) == _plain(default)
 
 
@@ -72,7 +82,7 @@ def test_the_readers_and_the_field_answer_the_variable(monkeypatch, name):
     reader = {'flag': renderoptions.option_flag, 'unless': renderoptions.option_flag, 'number': renderoptions.option_number,
               'integer': renderoptions.option_integer, 'text': renderoptions.option_choice}[option.kind]
     found = reader(None, name)
-    assert found == _plain(getattr(ContextDefinition(), name))
+    assert found == _plain(_field(ContextDefinition(), name))
     assert found == reader(ContextDefinition(), name)
     if option.bounds is None and option.kind in ('number', 'integer'):
         assert found == float(spelling)
@@ -93,7 +103,7 @@ def test_an_assigned_field_outranks_the_variable(monkeypatch):
     assert renderoptions.option_number(ContextDefinition(shadowDistance=7), 'shadowDistance') == 7.0
 
 
-@pytest.mark.parametrize('name', ['bloom', 'shadowCascades', 'litShadingRate', 'levelDetail'])
+@pytest.mark.parametrize('name', ['bloom', 'shadowCascades', 'quality.shadingRate', 'quality.levelDetail'])
 def test_an_option_the_device_pass_reads_each_frame_is_read_once(monkeypatch, name):
     """The OpenGL passes read these variables at each asking; the device pass once."""
     option = renderoptions.OPTIONS[name]
@@ -111,18 +121,18 @@ def test_an_option_the_device_pass_reads_each_frame_is_read_once(monkeypatch, na
 
 def test_defaults_that_depend_on_the_frame():
     device, traced = renderoptions.Drawing(device=True), renderoptions.Drawing(device=True, traced=True)
-    assert not renderoptions.option_flag(None, 'depthPrepass')
-    assert renderoptions.option_flag(None, 'depthPrepass', device)
+    assert renderoptions.option_choice(None, 'drawing.depthPrepass') == 'default'
+    assert renderoptions.option_choice(None, 'drawing.depthPrepass', device) == 'default'
     assert renderoptions.option_number(None, 'reflectionAtlas', device) == 0.5
     assert renderoptions.option_number(None, 'reflectionAtlas', traced) == 0.25
 
 
 @pytest.mark.parametrize('name, value', [
     ('maximumLights', lightchoice.MAX_SHADED_LIGHTS), ('iblStudioFill', ibl.STUDIO_FILL),
-    ('volumetricFogHaloLights', fogvolume.HALO_LIGHTS), ('volumetricFogRange', fogvolume.DEFAULT_RANGE),
-    ('volumetricFogGrid', (fogvolume.DEFAULT_COLUMNS, fogvolume.DEFAULT_ROWS, fogvolume.DEFAULT_SLICES)),
-    ('zoneCaptureFaces', zoneprobes.FACES_PER_FRAME), ('sampleLightsFrom', webgpulights.SELECT_FROM),
-    ('rayTracedMaskLights', webgpurayshadows.MASK_LIGHTS), ('uploadMilliseconds', uploadbudget.DEFAULT_MILLISECONDS),
+    ('fog.haloLights', fogvolume.HALO_LIGHTS), ('fog.range', fogvolume.DEFAULT_RANGE),
+    ('fog.grid', (fogvolume.DEFAULT_COLUMNS, fogvolume.DEFAULT_ROWS, fogvolume.DEFAULT_SLICES)),
+    ('zoneCaptureFaces', zoneprobes.FACES_PER_FRAME), ('lights.sampleFrom', webgpulights.SELECT_FROM),
+    ('shadowing.maskLights', webgpurayshadows.MASK_LIGHTS), ('drawing.uploadMilliseconds', uploadbudget.DEFAULT_MILLISECONDS),
 ])
 def test_the_table_agrees_with_the_constant_of_the_module(name, value):
     assert _plain(OPTIONS[name].default) == _plain(value)

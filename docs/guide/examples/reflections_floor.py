@@ -2,7 +2,7 @@
 
 The script draws a few frames and reads back the passes' own targets (``reflections.corrected``, ``reflections.traced``,
 ``occlusion.occlusion``, ``occlusion.corrected``) through :mod:`OpenGLContext.passes.webgpudebug`.  The options are those of the
-context: ``screenSpaceReflections`` and ``ambientOcclusion`` here, ``rayTracedReflections`` and ``rayTracedOcclusion`` where the
+context: ``reflections.method`` and ``occlusion.method`` ``screen`` here, ``rays`` where the
 device has ray queries.  ``software=False`` draws on the graphics card.
 
 Run it: ``python docs/guide/examples/reflections_floor.py``.
@@ -22,7 +22,7 @@ from OpenGLContext.testing.scenes import drawn_image, scene_context
 
 __all__ = ['FLOOR_ROUGHNESS', 'drawn_targets', 'main', 'scene']
 
-#: The floor's roughness: low enough for a sharp reflection, below ``ssrMaxRoughness``' default of 0.6.
+#: The floor's roughness: low enough for a sharp reflection, below ``reflections.maxRoughness``' default of 0.6.
 FLOOR_ROUGHNESS = 0.05
 
 
@@ -74,12 +74,12 @@ def main(argv: list[str] | None = None) -> None:
     size = (options.size, options.size)
     plain = drawn_targets(('output',), size, options.frames, not options.gpu, roughness=options.roughness)
     traced = drawn_targets(('output', 'reflections.corrected', 'reflections.traced'), size, options.frames, not options.gpu,
-                           roughness=options.roughness, screenSpaceReflections=True)
+                           roughness=options.roughness, reflections={'method': 'screen'})
     print('floor redness without reflections: %.2f' % redness(plain['output']))
-    print('floor redness with screenSpaceReflections: %.2f' % redness(traced['output']))
+    print('floor redness with screen-space reflections: %.2f' % redness(traced['output']))
     coverage = traced['reflections.traced'][..., 3]
     print('share of half-size rays that hit: %.3f' % float((coverage > 0.5).mean()))
-    occluded = drawn_targets(('occlusion.occlusion',), size, options.frames, not options.gpu, roughness=options.roughness, ambientOcclusion='gtao')
+    occluded = drawn_targets(('occlusion.occlusion',), size, options.frames, not options.gpu, roughness=options.roughness, occlusion={'method': 'screen'})
     visibility = occluded['occlusion.occlusion'][..., 3]
     print('visibility of the floor, least and greatest: %.2f %.2f' % (float(visibility.min()), float(visibility.max())))
 

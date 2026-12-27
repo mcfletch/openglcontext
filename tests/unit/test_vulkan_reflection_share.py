@@ -1,4 +1,4 @@
-"""The traced reflections with half their pixels traced a frame (``rayTracedReflectionShare`` 2), in a checkerboard that swaps each frame.
+"""The traced reflections with half their pixels traced a frame (``reflections.rayShare`` 2), in a checkerboard that swaps each frame.
 
 A pixel the frame traces takes the ray it takes when every pixel traces, the others hold -1 in alpha, and the filter fills them in, so the
 settled picture is the one every pixel's rays make but for the grain the filter leaves.
@@ -28,8 +28,7 @@ def first_samples(share):
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    with scene_context(reflections.scene(reflections.panel()), size=SIZE, api='vulkan', software=True, rayTracedReflections=True, ibl='off',
-                       rayTracedReflectionShare=share) as context:
+    with scene_context(reflections.scene(reflections.panel()), size=SIZE, api='vulkan', software=True, reflections={'method': 'rays', 'rayShare': share}, ibl='off') as context:
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
@@ -60,4 +59,4 @@ def test_the_definition_takes_the_share_from_the_environment(monkeypatch):
 
     monkeypatch.setenv('OPENGLCONTEXT_RAY_REFLECTION_SHARE', '2')
     renderoptions.reset_env_cache()
-    assert ContextDefinition().rayTracedReflectionShare == 2
+    assert ContextDefinition().reflections.rayShare == 2

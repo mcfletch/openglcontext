@@ -127,7 +127,7 @@ class ShadowPlan:
     cube_resolution: int = DEFAULT_RESOLUTION // 2
     resolution: int = DEFAULT_RESOLUTION
     soft: bool = False
-    #: The reads of a lamp's map across its source (``shadowSourceReads``).
+    #: The reads of a lamp's map across its source (``shadowing.sourceReads``).
     source_reads: int = 32
     #: The view matrix the directional cascades were fitted to, and None for cascades no camera fitted (those of captures).
     fitted_view: Optional[np.ndarray] = field(default=None, compare=False)

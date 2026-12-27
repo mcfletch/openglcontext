@@ -107,7 +107,7 @@ the probe's own from that direction, held between 0 and 1 and eased in by the co
 reflecting the sky its probe was captured under, a surface takes the colour of what is along its reflected ray, and a
 channel the probe holds no light in is left as it is. The light the point and spot lights give the surface is counted
 with the grid's, since the captures do not see those lights: a room lit by lamps, or by the lights of its glowing shapes
-with ``emissiveLights`` on, reflects as brightly as they light it. With the environment light off (``ibl`` off) there is no probe to reflect,
+with ``lights.emissive`` on, reflects as brightly as they light it. With the environment light off (``ibl`` off) there is no probe to reflect,
 and a surface reflects the grid's light from the reflected direction, through the same split-sum reflectance as the
 environment: the light is as blurred as the probes' cosine lobe, so a mirror shows the colours of the room and not its
 shapes. A clear coat (``KHR_materials_clearcoat``) is treated as the base layer: its reflection of the
@@ -189,7 +189,7 @@ and capture no probe until they are all made.
 A settled grid in a world that has not changed holds: it captures one probe every 8 frames
 (``probegridbake.REFRESH_FRAMES``), going round the grid, and asks the context for no frame. The world is what
 ``probeWorld()`` answers: the paths drawn, the state of every shape, the places of the point and spot lights,
-whether any path moved, and how many shapes the pass has left out of a frame to make later (``uploadMilliseconds`` on GL,
+whether any path moved, and how many shapes the pass has left out of a frame to make later (``drawing.uploadMilliseconds`` on GL,
 the frame's build budget on WebGPU and Vulkan). A change in any of them starts the sweeps again at the full rate. A change the world
 does not report (a light's colour or intensity, a mesh deformed in place) shows when the one probe in 8 frames
 differs from what it held, which has every probe captured once more.
@@ -203,11 +203,11 @@ A grid over the whole scene
 with no ``LightProbeGrid`` of its own one that the render pass holds: a grid over the scene's bounding box, kept fresh
 as above. A capture draws the scene as the frame does, so a surface that glows lights what is about it through the
 probes, the walls of a room stand between its surfaces and the environment, and each sweep of the grid adds one more
-bounce of light. It is the raster counterpart of the traced irradiance cache of ``rayTracedGI``
+bounce of light. It is the raster counterpart of the traced irradiance cache of ``gi.method='rays'``
 (:ref:`vulkan-ray-gi`), at the probes' resolution and with no shadow of the glowing surfaces' own. While
-``rayTracedGI`` is in effect, no grid lights the frame and none is captured.
+``gi.method='rays'`` is in effect, no grid lights the frame and none is captured.
 
-With ``emissiveLights`` on, a shape glowing at ``emissiveLightThreshold`` or more has lights of its own that light its surroundings
+With ``lights.emissive`` on, a shape glowing at ``lights.emissiveThreshold`` or more has lights of its own that light its surroundings
 directly (:ref:`gl-emissive-lights`), and the captures of a grid kept fresh draw it without its glow, so its surroundings are lit by it
 once. A shape glowing less than the threshold has no lights and is captured with its glow. The frame, mirrors and zone probes show
 every glow. A grid baked with ``bake_probe_grid`` captures every glow.
@@ -243,7 +243,7 @@ every glow. A grid baked with ``bake_probe_grid`` captures every glow.
 - The box is measured again when a node is added to the scene or removed from it, and a grid over another box starts
   empty. A shape that moves within the scene does not move the box.
 
-The option is read only where ``probeGrid`` is on, and the scene's own grids take its place.
+The option is read only where ``gi.probeGrid`` is on, and the scene's own grids take its place.
 
 .. _probegrid-gltf:
 
@@ -337,7 +337,7 @@ Limits
 - On WebGPU and Vulkan the captures have shadow maps of their own, drawn in each frame that captures: cascades that
   are cubes about the points captured from, and a map for every light that casts, in view of the camera or not, as on
   desktop OpenGL. A capture draws the opaque surfaces in each face's view, and the background behind them.
-- The captures of WebGPU and Vulkan read shadow maps of the lights of ``emissiveLights``, drawn for the captures
+- The captures of WebGPU and Vulkan read shadow maps of the lights of ``lights.emissive``, drawn for the captures
   (:ref:`device-emissive-shadows`).
 - On WebGPU and Vulkan captures need a device that reads a depth texture texel by texel (``depth_texel_reads``). On a
   device without, a grid with data lights the scene and no grid is captured.

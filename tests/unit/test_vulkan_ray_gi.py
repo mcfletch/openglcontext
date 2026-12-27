@@ -1,4 +1,4 @@
-"""Diffuse global illumination traced by ray query in the raster pass of an ``api='vulkan'`` context (``rayTracedGI``).
+"""Diffuse global illumination traced by ray query in the raster pass of an ``api='vulkan'`` context (``gi.method='rays'``).
 
 The scenes are lit by a sun and have no environment light, so that what lights a surface the sun does not reach is
 what the rays gather from the surfaces it does: its colour, and what the surface that sends it is made of.
@@ -19,6 +19,7 @@ from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image  # noqa: E402 after the skip
+from OpenGLContext.rendersettings import merged
 
 SIZE = (192, 192)
 WHITE = (0.8, 0.8, 0.8)
@@ -58,9 +59,7 @@ def opened(children, api='vulkan', **definition):
     reason = vulkan_unavailable(prefer='software') if api == 'vulkan' else webgpu_unavailable('software')
     if reason:
         pytest.skip(reason)
-    definition.setdefault('rayTracedGI', True)
-    definition.setdefault('rayTracedGIFar', 0.0)
-    definition.setdefault('rayTracedShadows', True)
+    definition = merged({'gi': {'method': 'rays', 'far': 0.0}, 'shadowing': {'method': 'rays'}}, definition)
     definition.setdefault('ibl', 'off')
     return scene_context(children, size=SIZE, api=api, software=True, toneMapping='none', **definition)
 
@@ -107,7 +106,7 @@ def back_wall(picture, columns):
 
 
 def test_a_surface_the_sun_does_not_reach_is_lit_by_what_it_does():
-    plain = drawn(corner(), rayTracedGI=False)
+    plain = drawn(corner(), gi={'method': 'off'})
     traced = drawn(corner())
     assert back_wall(plain, FAR).max() < 3.0, back_wall(plain, FAR)
     assert back_wall(traced, FAR).min() > 8.0, back_wall(traced, FAR)
@@ -129,7 +128,7 @@ def test_a_white_wall_gives_none_of_it():
 def test_a_surface_nothing_stands_near_is_lit_as_the_environment_lights_it():
     open_floor = [Viewpoint(position=(0.0, 4.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2)), NavigationInfo(headlight=False),
                   block((0.0, -0.1, 0.0), (20.0, 0.2, 20.0))]
-    plain = drawn(open_floor, rayTracedGI=False, ibl='analytic')
+    plain = drawn(open_floor, gi={'method': 'off'}, ibl='analytic')
     traced = drawn(open_floor, ibl='analytic')
     # The analytic sky is lit by its colour in the direction of the normal; the rays average it over the hemisphere.
     assert np.abs(traced - plain).max() < 12.0, np.abs(traced - plain).max()
@@ -138,7 +137,7 @@ def test_a_surface_nothing_stands_near_is_lit_as_the_environment_lights_it():
 def under_the_sky(children, gi, sky):
     """The picture of ``children`` where the environment is ``sky``: the analytic studio sky, or a flat fill of 0.3 (``'flat'``)."""
     definition = {'ibl': 'analytic'} if sky == 'analytic' else {'ibl': 'off'}
-    with opened(children, rayTracedGI=gi, **definition) as context:
+    with opened(children, **merged({'gi': {'method': 'rays' if gi else 'off'}}, definition)) as context:
         if sky == 'flat':
             context.gltf_scene_ambient = 0.3
         return settled(context)
@@ -192,7 +191,7 @@ def test_a_ray_that_meets_the_shaded_side_of_a_translucent_surface_finds_it_lit_
     """The sun lights a translucent panel through to its shaded side, which lights the floor beneath it.  The rays meet the panel out of sight
     and shade it where they meet it, as the reference trace does: the light the panel adds to the floor is the reference's to 25 per cent."""
     added = under_a_leaf(True) - under_a_leaf(False)
-    reference = under_a_leaf(True, rayTracedGIReference=4) - under_a_leaf(False, rayTracedGIReference=4)
+    reference = under_a_leaf(True, gi={'reference': 4}) - under_a_leaf(False, gi={'reference': 4})
     assert reference > 0.02, reference
     assert 0.75 * reference < added < 1.25 * reference, (added, reference)
 
@@ -236,8 +235,8 @@ def lamps_outside_a_closed_room(count):
 def test_the_reference_trace_keeps_out_the_light_of_lamps_with_sampled_shadows_behind_a_wall():
     """Nine lamps that cast stand outside a closed room: eight trace rays of their own and the ninth has a sampled shadow.  The paths of the
     reference trace shadow every lamp that casts, so the room is as dark with the lamps as without them, as the cache finds it."""
-    dark = linear(drawn(lamps_outside_a_closed_room(0), ibl='flat', rayTracedGIReference=4)).mean()
-    reference = linear(drawn(lamps_outside_a_closed_room(9), ibl='flat', rayTracedGIReference=4)).mean()
+    dark = linear(drawn(lamps_outside_a_closed_room(0), ibl='flat', gi={'reference': 4})).mean()
+    reference = linear(drawn(lamps_outside_a_closed_room(9), ibl='flat', gi={'reference': 4})).mean()
     cached = linear(drawn(lamps_outside_a_closed_room(9), ibl='flat')).mean()
     assert reference < dark + 0.01, (reference, dark)
     assert cached < dark + 0.01, (cached, dark)
@@ -254,11 +253,11 @@ def test_what_covers_both_sides_of_a_surface_that_lets_light_through_takes_the_e
 
 
 def test_a_surface_the_cache_lights_is_as_bright_under_an_open_sky_as_without_the_bounce_light():
-    """A pixel farther from the eye than ``rayTracedGIFar`` takes the light of the cache, which has the environment's light where nothing covers it."""
+    """A pixel farther from the eye than ``gi.far`` takes the light of the cache, which has the environment's light where nothing covers it."""
     open_floor = [Viewpoint(position=(0.0, 4.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2)), NavigationInfo(headlight=False),
                   block((0.0, -0.1, 0.0), (20.0, 0.2, 20.0))]
-    plain = linear(drawn(open_floor, rayTracedGI=False, ibl='analytic')[80:112, 80:112]).mean()
-    cached = linear(drawn(open_floor, ibl='analytic', rayTracedGIFar=1.0)[80:112, 80:112]).mean()
+    plain = linear(drawn(open_floor, gi={'method': 'off'}, ibl='analytic')[80:112, 80:112]).mean()
+    cached = linear(drawn(open_floor, ibl='analytic', gi={'far': 1.0})[80:112, 80:112]).mean()
     assert 0.95 < cached / plain < 1.05, (cached, plain)
 
 
@@ -318,20 +317,20 @@ def test_what_covers_a_surface_takes_the_environment_from_it():
 
 def test_nothing_farther_than_the_range_is_gathered():
     full = back_wall(drawn(corner()), FAR).mean()
-    short = back_wall(drawn(corner(), rayTracedGIRange=0.5), FAR).mean()
+    short = back_wall(drawn(corner(), gi={'range': 0.5}), FAR).mean()
     assert short < 0.1 * full, (short, full)
 
 
 def test_an_emissive_surface_lights_what_is_near_it():
     lamp = [block((0.0, 1.0, -1.0), (0.4, 1.0, 0.4), (0.0, 0.0, 0.0), emissive=(0.0, 6.0, 0.0))]
     lit = drawn(corner(WHITE, sun=False, more=lamp))[40:100, 80:120].mean(axis=(0, 1))
-    plain = drawn(corner(WHITE, sun=False, more=lamp), rayTracedGI=False)[40:100, 80:120].mean(axis=(0, 1))
+    plain = drawn(corner(WHITE, sun=False, more=lamp), gi={'method': 'off'})[40:100, 80:120].mean(axis=(0, 1))
     assert lit[1] > 1.5 * lit[0] and lit[1] > plain[1] + 5.0, (lit, plain)
 
 
 def test_the_intensity_scales_the_light():
     one = back_wall(drawn(corner()), FAR).mean()
-    two = back_wall(drawn(corner(), rayTracedGIIntensity=2.0), FAR).mean()
+    two = back_wall(drawn(corner(), gi={'intensity': 2.0}), FAR).mean()
     assert 1.4 < two / one < 3.0, (one, two)
 
 
@@ -415,13 +414,13 @@ def test_the_light_is_the_same_where_the_probes_nothing_reads_are_updated_less_o
 def test_switching_it_off_leaves_the_surface_dark():
     with opened(corner()) as context:
         lit = back_wall(settled(context), FAR).mean()
-        context.contextDefinition.rayTracedGI = False
+        context.contextDefinition.gi.method = 'off'
         unlit = back_wall(settled(context), FAR).mean()
     assert lit > 4.0 * unlit + 3.0, (lit, unlit)
 
 
 def test_with_traced_reflections_and_occlusion_it_is_drawn_too():
-    picture = drawn(corner(), rayTracedReflections=True, rayTracedOcclusion=True)
+    picture = drawn(corner(), reflections={'method': 'rays'}, occlusion={'method': 'rays'})
     assert back_wall(picture, FAR).min() > 8.0, back_wall(picture, FAR)
 
 
@@ -429,7 +428,7 @@ def test_one_draw_applies_it_with_the_reflections_and_the_occlusion_as_the_three
     pictures = []
     for fuse in (True, False):
         monkeypatch.setattr(webgpuscreenapply, 'FUSE', fuse)
-        with opened(corner(), rayTracedReflections=True, rayTracedOcclusion=True) as context:
+        with opened(corner(), reflections={'method': 'rays'}, occlusion={'method': 'rays'}) as context:
             pictures.append([drawn_image(context).astype(int) for _ in range(12)][-1])
             assert (webgpu_pass(context)._screen_apply is not None) is fuse
     one, three = pictures
@@ -442,7 +441,7 @@ def test_a_device_with_no_ray_queries_draws_without_it_and_says_so_once(caplog):
     caplog.set_level(logging.INFO)
     picture = drawn(corner(), api='webgpu')
     assert back_wall(picture, FAR).max() < 3.0
-    assert caplog.text.count('rayTracedGI is off') == 1
+    assert caplog.text.count('gi.method rays is off') == 1
 
 
 def test_every_probe_is_updated_alike_unless_the_frame_spares_those_not_in_use():
@@ -541,7 +540,7 @@ def test_a_surface_whose_vertex_normals_have_no_length_is_lit_by_its_face(traced
     """Normalising a normal of no length makes every term of the surface not a number, which reads as black and, in the G-buffer, spreads."""
     children = [Viewpoint(position=(0.0, 1.0, 3.0), orientation=(0.0, 1.0, 0.0, 0.0)), NavigationInfo(headlight=False),
                 DirectionalLight(direction=(0.0, -0.3, -1.0), intensity=3.0), degenerate_panel()]
-    picture = drawn(children, rayTracedGI=traced, ibl='analytic')
+    picture = drawn(children, gi={'method': 'rays' if traced else 'off'}, ibl='analytic')
     centre = picture[80:112, 80:112].mean()
     assert centre > 40.0, centre
 
@@ -572,7 +571,7 @@ def furnace(albedo, glow):
 def test_a_closed_box_of_glowing_walls_settles_to_the_light_every_bounce_adds_up_to(albedo):
     """Each wall is its own glow and albedo times what it receives, which is the radiance of the walls: radiance = glow / (1 - albedo)."""
     glow = 0.2
-    plain = linear(drawn(furnace(albedo, glow), rayTracedGI=False)[40:150, 40:150].mean())
+    plain = linear(drawn(furnace(albedo, glow), gi={'method': 'off'})[40:150, 40:150].mean())
     traced = linear(drawn(furnace(albedo, glow))[40:150, 40:150].mean())
     expected = glow / (1.0 - albedo)
     assert abs(plain - glow) < 0.1 * glow, plain
@@ -731,7 +730,7 @@ def test_a_closed_room_hides_the_sky_from_the_specular_light_of_its_surfaces():
     metal block in a closed box with no light inside reflects almost none of the sky outside, where without the traced bounce it reflects
     it fully."""
     centre = np.s_[72:120, 72:120]
-    plain = linear(drawn(dark_box_with_metal(), rayTracedGI=False, ibl='analytic')[centre]).mean()
+    plain = linear(drawn(dark_box_with_metal(), gi={'method': 'off'}, ibl='analytic')[centre]).mean()
     traced = linear(drawn(dark_box_with_metal(), ibl='analytic')[centre]).mean()
     assert plain > 0.05
     assert traced < 0.1 * plain
@@ -741,7 +740,7 @@ def test_the_context_wants_frames_until_the_bounce_light_has_gathered():
     """``framesToConverge`` counts the frames the light of the bounces takes to gather: the walls of a box lit by a glowing patch, in the rows
     of the picture above and below the patch, are within 10 per cent of their light 200 frames after the context wants no more frames."""
     walls = np.r_[0:48, 144:192]
-    with opened(glowing_box(), emissiveLights=False) as context:
+    with opened(glowing_box(), lights={'emissive': False}) as context:
         wanted = 0
         while True:
             picture = drawn_image(context)
@@ -763,7 +762,7 @@ def test_a_box_with_a_glowing_patch_on_its_floor_settles_to_its_radiosity():
     cells of 1 m of the irradiance cache give in a box of 8 m (``docs/vulkan.rst``).  The bound is 20 per cent above it and 10 below.
     """
     side, hole, albedo, glow = (GLOW_BOX[name] for name in ('side', 'hole', 'albedo', 'glow'))
-    picture = settled_light(glowing_box(), emissiveLights=False)
+    picture = settled_light(glowing_box(), lights={'emissive': False})
     centres, radiance = radiosity_of_a_lit_box(side, albedo, glow * np.pi / albedo, hole, closed=True)
     size, reach_of_view = picture.shape[0], math.tan(0.6)
     seen, expected = 0.0, 0.0
@@ -787,13 +786,13 @@ def neon_and_wall():
 
 
 def wall_and_strip(traced, lamps):
-    """The mean green of the wall beside the strip, and the brightest green of the picture (the strip itself), with ``emissiveLights`` as ``lamps``."""
-    picture = drawn(neon_and_wall(), rayTracedGI=traced, emissiveLights=lamps)
+    """The mean green of the wall beside the strip, and the brightest green of the picture (the strip itself), with ``lights.emissive`` as ``lamps``."""
+    picture = drawn(neon_and_wall(), gi={'method': 'rays' if traced else 'off'}, lights={'emissive': lamps})
     return picture[40:100, 120:160].mean(axis=(0, 1))[1], picture[..., 1].max()
 
 
 def test_where_lamps_give_the_light_of_an_emissive_surface_the_traced_bounce_light_does_not_count_it():
-    """With ``emissiveLights`` on, the lamps of a glowing shape light what is near it directly, so a ray that hits the shape brings none of
+    """With ``lights.emissive`` on, the lamps of a glowing shape light what is near it directly, so a ray that hits the shape brings none of
     its glow; the shape still shows its glow where it is seen.  Off, the rays bring it.  Counted twice, the wall would have the light of
     the lamps and the whole of the bounce light."""
     plain, _ = wall_and_strip(False, False)
@@ -807,13 +806,10 @@ def test_where_lamps_give_the_light_of_an_emissive_surface_the_traced_bounce_lig
 
 
 def test_a_wall_beside_a_neon_strip_is_as_bright_with_its_lamps_as_with_the_bounce_light_alone():
-    """The rule's other half, which wants the lamps of the ``emissiveLights`` option: the wall is lit once, not twice."""
-    from OpenGLContext.contextdefinition import ContextDefinition  # noqa: PLC0415 after the skip
-    if not hasattr(ContextDefinition(), 'emissiveLights'):
-        pytest.skip('this branch has no emissiveLights')
-    plain = drawn(neon_and_wall(), rayTracedGI=False, emissiveLights=False)[40:100, 120:160].mean()
-    alone = drawn(neon_and_wall(), emissiveLights=False)[40:100, 120:160].mean()
-    with_lamps = drawn(neon_and_wall(), emissiveLights=True)[40:100, 120:160].mean()
+    """The rule's other half, which wants the lamps of the ``lights.emissive`` option: the wall is lit once, not twice."""
+    plain = drawn(neon_and_wall(), gi={'method': 'off'}, lights={'emissive': False})[40:100, 120:160].mean()
+    alone = drawn(neon_and_wall(), lights={'emissive': False})[40:100, 120:160].mean()
+    with_lamps = drawn(neon_and_wall(), lights={'emissive': True})[40:100, 120:160].mean()
     assert alone > plain + 8.0 and with_lamps > plain + 8.0, (plain, alone, with_lamps)
     # Lit twice the wall would be about 1.8 times as bright with the lamps: their direct light alone is 0.8 of the bounce light.  The strip is a
     # box a metre from the wall, which its lamps and the bounce light they make light 1.2 times as much as the rays that hit the box itself do.
@@ -822,14 +818,14 @@ def test_a_wall_beside_a_neon_strip_is_as_bright_with_its_lamps_as_with_the_boun
 
 
 def grain_beside_a_strip(lamps, frames=8):
-    """The grain of the wall beside a bright neon strip, in levels, and the wall's mean level, with ``emissiveLights`` as ``lamps``.
+    """The grain of the wall beside a bright neon strip, in levels, and the wall's mean level, with ``lights.emissive`` as ``lamps``.
 
     The grain is measured two ways.  Within a settled picture, it is the deviation of the second difference along a row, which leaves the slope of
     the light out.  Between the settled picture and the ``frames`` after it, it is the deviation of the change from one frame to the next: the
     filter spreads a ray's light over 12 pixels of the half-size target, so what grain the rays leave is a mottle that changes from frame to frame.
     """
     strip = [block((0.0, 1.0, -1.0), (0.4, 1.0, 0.4), (0.0, 0.0, 0.0), emissive=(0.0, 1.0, 0.0), strength=30.0)]
-    with opened(corner(WHITE, sun=False, more=strip), emissiveLights=lamps) as context:
+    with opened(corner(WHITE, sun=False, more=strip), lights={'emissive': lamps}) as context:
         walls = [settled(context)[40:100, 100:180].mean(axis=2)]
         walls += [drawn_image(context).astype(float)[40:100, 100:180].mean(axis=2) for _ in range(frames)]
     return np.diff(walls[0], n=2, axis=1).std(), np.diff(walls, axis=0).std(), walls[0].mean()
@@ -870,7 +866,7 @@ def test_a_box_lit_through_a_hole_has_its_radiosity_where_the_cache_lights_every
         wall((0, side + thick / 2, -reach), (2 * hole, thick, side + thick - hole)),
         wall((0, side + thick / 2, reach), (2 * hole, thick, side + thick - hole)),
     ]
-    picture = linear(drawn(children, rayTracedGIFar=1.0)).mean(axis=2)
+    picture = linear(drawn(children, gi={'far': 1.0})).mean(axis=2)
     centres, radiance = radiosity_of_a_lit_box(side, albedo, sun, hole)
     seen, expected = 0.0, 0.0
     for row, column, point in view_of_cube(picture, side, 3.0, 1.2):
@@ -887,7 +883,7 @@ def test_the_top_of_a_wall_under_a_ceiling_is_lit_by_the_room_and_not_by_the_dar
 
     The ceiling is a slab from 2.2 to 2.4 m with a closed, unlit room over it, so the probes of 1 m cells at 2.5 m are in the dark just above
     it and weigh most for the wall at 2.0 to 2.1 m, which is within 10 per cent of the wall below it. The room is lit by a glowing patch on its floor, through the bounce light alone, and every
-    pixel is past ``rayTracedGIFar``.
+    pixel is past ``gi.far``.
     """
     half, height, thick, attic = 3.0, 2.2, 0.2, 3.6
     children = [
@@ -904,7 +900,7 @@ def test_the_top_of_a_wall_under_a_ceiling_is_lit_by_the_room_and_not_by_the_dar
         block((0.0, (height + attic) / 2 + thick / 2, half + thick / 2), (2 * half, attic - height, thick)),
         block((0.0, 0.01, 0.0), (1.0, 0.02, 1.0), WHITE, emissive=(1.0, 1.0, 1.0), strength=1.5),
     ]
-    picture = linear(drawn(children, rayTracedGIFar=0.5, emissiveLights=False)).mean(axis=2)
+    picture = linear(drawn(children, gi={'far': 0.5}, lights={'emissive': False})).mean(axis=2)
     seen = math.tan(0.6) * (half + 2.5)
 
     def band(low, high):
@@ -957,7 +953,7 @@ def panel_before_a_wall(front):
 def test_the_back_of_a_thin_surface_does_not_take_the_colour_of_its_front():
     """A ray that meets a side the camera does not see has no colour on the screen to take."""
     scene = panel_before_a_wall(RED)
-    bounce = linear(drawn(scene)) - linear(drawn(scene, rayTracedGI=False))
+    bounce = linear(drawn(scene)) - linear(drawn(scene, gi={'method': 'off'}))
     beside = bounce[76:116, 76:94].mean(axis=(0, 1))
     # The wall is bright in the sun, so a level of the picture is near 0.01 of linear light.
     assert beside[0] - beside[1] < 0.02, beside
@@ -987,7 +983,7 @@ def slab_seen_edge_on():
 
 def test_a_side_seen_edge_on_does_not_take_the_colour_of_what_is_beside_it():
     """The sliver of the screen such a side covers holds the colour of its neighbours."""
-    bounce = linear(drawn(slab_seen_edge_on())) - linear(drawn(slab_seen_edge_on(), rayTracedGI=False))
+    bounce = linear(drawn(slab_seen_edge_on())) - linear(drawn(slab_seen_edge_on(), gi={'method': 'off'}))
     beside = bounce[60:132, 56:94].mean(axis=(0, 1))
     assert beside[0] - beside[1] < 0.01, beside
 
@@ -1009,7 +1005,7 @@ def test_a_reflection_in_a_narrow_gap_takes_no_light_from_behind_the_surface_tha
     """The cache is read a little off a surface a reflection meets, and in a gap narrower than that the point is on the far side of the floor."""
     glowing = block((0.0, -0.65, 0.0), (8.0, 0.1, 8.0), emissive=(1.0, 0.0, 0.0), strength=4.0)
     dark = block((0.0, -0.65, 0.0), (8.0, 0.1, 8.0))
-    through = linear(drawn(slab_over_a_mirror(glowing), rayTracedReflections=True)) - linear(drawn(slab_over_a_mirror(dark), rayTracedReflections=True))
+    through = linear(drawn(slab_over_a_mirror(glowing), reflections={'method': 'rays'})) - linear(drawn(slab_over_a_mirror(dark), reflections={'method': 'rays'}))
     beneath = through[125:145, 60:132].mean(axis=(0, 1))
     assert beneath[0] < 0.02, beneath
 
@@ -1017,7 +1013,7 @@ def test_a_reflection_in_a_narrow_gap_takes_no_light_from_behind_the_surface_tha
 def test_a_reflection_in_a_narrow_gap_takes_no_environment_light_where_no_probe_is_in_sight():
     """Under a slab no probe of the cache is in sight, and the underside is not under the sky."""
     dark = block((0.0, -0.65, 0.0), (8.0, 0.1, 8.0))
-    with opened(slab_over_a_mirror(dark, slab=(7.0, 3.5)), rayTracedReflections=True) as context:
+    with opened(slab_over_a_mirror(dark, slab=(7.0, 3.5)), reflections={'method': 'rays'}) as context:
         context.gltf_scene_ambient = 0.3
         picture = linear(settled(context))
     beneath = picture[125:145, 60:132].mean(axis=(0, 1))
@@ -1038,7 +1034,7 @@ def open_pocket():
 
 def test_a_reflection_in_an_open_pocket_takes_the_environment_where_no_probe_is_in_sight():
     """A surface no probe can see is under the sky still, where a ray from it gets out."""
-    with opened(open_pocket(), rayTracedReflections=True) as context:
+    with opened(open_pocket(), reflections={'method': 'rays'}) as context:
         context.gltf_scene_ambient = 0.3
         picture = linear(settled(context))
     floor = picture[28:60, 40:152].mean(axis=(0, 1))
@@ -1059,12 +1055,12 @@ def steel_over_steel(more=()):
 
 
 def middle_of(children, **definition):
-    return float(linear(drawn(children, rayTracedReflections=True, ibl='flat', **definition))[64:128, 64:128].mean())
+    return float(linear(drawn(children, ibl='flat', **merged({'reflections': {'method': 'rays'}}, definition)))[64:128, 64:128].mean())
 
 
 def test_metal_mirrored_in_metal_shows_the_sky_it_reflects():
     """Nothing stands between the slab and the sky, so it is as bright with the traced bounce light as without, where every hit takes the sky."""
-    plain, traced = middle_of(steel_over_steel(), rayTracedGI=False), middle_of(steel_over_steel())
+    plain, traced = middle_of(steel_over_steel(), gi={'method': 'off'}), middle_of(steel_over_steel())
     assert plain > 0.1, plain
     assert traced == pytest.approx(plain, rel=0.05), (plain, traced)
 

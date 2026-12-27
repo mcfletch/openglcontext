@@ -522,11 +522,9 @@ def test_a_tape_the_recorder_cannot_read_is_an_error(device, words):
 # -- whole frames -------------------------------------------------------------------------------
 
 LIGHTING = {
-    'plain': {'rayTracedShadows': False},
-    'screen space': {'rayTracedShadows': False, 'screenSpaceReflections': True, 'ambientOcclusion': 'gtao', 'screenSpaceGI': True,
-                     'temporalAA': 'taa', 'bloom': True, 'volumetricFog': True},
-    'traced': {'rayTracedShadows': True, 'rayTracedReflections': True, 'rayTracedOcclusion': True, 'rayTracedGI': True,
-               'ambientOcclusion': 'gtao', 'temporalAA': 'taau', 'renderScale': 0.5, 'bloom': True, 'volumetricFog': True},
+    'plain': {'shadowing': {'method': 'maps'}},
+    'screen space': {'bloom': True, 'reflections': {'method': 'screen'}, 'gi': {'method': 'screen'}, 'occlusion': {'method': 'screen'}, 'shadowing': {'method': 'maps'}, 'quality': {'temporalAA': 'taa'}, 'fog': {'enabled': True}},
+    'traced': {'bloom': True, 'reflections': {'method': 'rays'}, 'gi': {'method': 'rays'}, 'occlusion': {'method': 'rays'}, 'shadowing': {'method': 'rays'}, 'quality': {'temporalAA': 'taau', 'renderScale': 0.5}, 'fog': {'enabled': True}},
 }
 
 

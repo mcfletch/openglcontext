@@ -7,9 +7,9 @@ the result into the frames before it. Two decisions in that belong to no shader 
 * :class:`TemporalPlan` is the frame sequence: what size each frame is drawn at, which jitter it takes,
   and whether the history the resolve reads still describes what is on screen.
 
-``ContextDefinition.temporalAA`` (``off``, ``taa`` or ``taau``), ``renderScale`` and
-``textureLodBias`` are what a pass builds a plan from. ``taa`` draws at the window's size; ``taau``
-draws at ``renderScale`` of its width and height and the resolve brings the image to the window's
+``ContextDefinition.temporalAA`` (``off``, ``taa`` or ``taau``), ``quality.renderScale`` and
+``quality.textureLodBias`` are what a pass builds a plan from. ``taa`` draws at the window's size; ``taau``
+draws at ``quality.renderScale`` of its width and height and the resolve brings the image to the window's
 size.
 
 Matrices follow the engine's row-vector convention: a point is ``p @ M``, and a clip-space offset
@@ -27,7 +27,7 @@ import numpy as np
 __all__ = ['MODES', 'HISTORY_LENGTH', 'MIN_SCALE', 'halton', 'phase_count', 'scaled_size', 'ProjectionJitter', 'FramePlan',
            'TemporalPlan']
 
-#: The values ``temporalAA`` takes.
+#: The values ``quality.temporalAA`` takes.
 MODES: tuple[str, ...] = ('off', 'taa', 'taau')
 
 #: The frames of history a still image accumulates before it stops changing.

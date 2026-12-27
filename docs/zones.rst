@@ -209,7 +209,7 @@ Where a zone is a box or a sphere and holds a probe of its own, a surface inside
 the ray leaves the zone's shape (the walls the capture saw) and reads the probe towards that point from
 ``captureCentre``. The shape should be the room, so that its faces are the walls. Reflections of what is inside the room,
 the balls on a hall's floor, are small objects in the probe and are not put in the right place by this: they are what
-``screenSpaceReflections`` draws. The diffuse light of the probe is read by direction, and the WebGPU pass reads both by
+``reflections.method='screen'`` draws. The diffuse light of the probe is read by direction, and the WebGPU pass reads both by
 direction.
 
 A captured zone is drawn:

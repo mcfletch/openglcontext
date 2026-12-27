@@ -60,7 +60,7 @@ def test_runs_are_recorded_by_the_calls_that_record_them_together(available, mon
     assert not singly or nativecore.load() is None
 
 
-@pytest.mark.parametrize('definition', [{}, {'shadows': True}, {'rayTracedShadows': True, 'rayTracedOcclusion': True}, {'temporalAA': 'taa'}],
+@pytest.mark.parametrize('definition', [{}, {'shadows': True}, {'occlusion': {'method': 'rays'}, 'shadowing': {'method': 'rays'}}, {'quality': {'temporalAA': 'taa'}}],
                          ids=['plain', 'shadows', 'traced', 'taa'])
 def test_runs_recorded_by_rows_are_the_picture_of_runs_recorded_by_the_device_with_no_native_loop(available, monkeypatch, definition):
     together = meshes.picture(**definition)

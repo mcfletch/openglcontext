@@ -41,8 +41,8 @@ def drawn(monkeypatch, **named):
     if reason:
         pytest.skip(reason)
     monkeypatch.setattr(webgpurayshadows, 'OWN_RAYS', 0)
-    with scene_context(rails_behind_a_wall(**named), size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off',
-                       bloom=False, rayTracedShadows=True, sampleLightsFrom=1) as context:
+    with scene_context(rails_behind_a_wall(**named), size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}, quality={'temporalAA': 'off'}, lights={'sampleFrom': 1},
+                       bloom=False) as context:
         if not context.windowsystem.device.ray_queries:
             pytest.skip('%s offers no ray queries' % (context.windowsystem.device.description,))
         for _ in range(4):

@@ -1,6 +1,6 @@
 """The arithmetic of volumetric fog, with no device: the froxel grid, the lights it is lit by and the blocks its shaders read.
 
-Volumetric fog (``volumetricFog`` on the context's definition) is a camera-aligned grid of cells over the frustum.  A cell is a
+Volumetric fog (``fog.enabled`` on the context's definition) is a camera-aligned grid of cells over the frustum.  A cell is a
 column of the view (``columns`` by ``rows`` of them) and a slice of its depth, the slices spaced exponentially from
 :data:`NEAR` to the grid's ``range``.  ``shaders/slang/fog_inject.slang`` gives each cell the light the medium scatters toward the
 eye and the medium's extinction, ``fog_integrate.slang`` accumulates both along each column, and ``fog_apply.slang`` takes the
@@ -95,11 +95,11 @@ class FogGrid:
 
 
 def grid_of(source: Any) -> FogGrid:
-    """The grid ``source``'s definition asks for: ``volumetricFogGrid`` (columns, rows, slices, each held to :data:`MOST_CELLS`) and ``volumetricFogRange``."""
-    sizes = renderoptions.option_sequence(source, 'volumetricFogGrid')
+    """The grid ``source``'s definition asks for: ``fog.grid`` (columns, rows, slices, each held to :data:`MOST_CELLS`) and ``fog.range``."""
+    sizes = renderoptions.option_sequence(source, 'fog.grid')
     given = (tuple(sizes) + (DEFAULT_COLUMNS, DEFAULT_ROWS, DEFAULT_SLICES)[len(sizes):])[:3]
     columns, rows, slices = (min(max(1, int(each)), most) for each, most in zip(given, MOST_CELLS))
-    return FogGrid(columns, rows, slices, max(NEAR * 2.0, renderoptions.option_number(source, 'volumetricFogRange')))
+    return FogGrid(columns, rows, slices, max(NEAR * 2.0, renderoptions.option_number(source, 'fog.range')))
 
 
 class FogLights(NamedTuple):
@@ -136,7 +136,7 @@ def fog_lights(rows: np.ndarray, headlight: bool, casting: int = 0, more: Option
 
 def halo_split(lights: FogLights, casting: int, rays: bool, limit: int = HALO_LIGHTS) -> FogLights:
     """``lights`` with the point and spot lights that nothing shadows moved from the grid to the halos, at most ``limit`` of them
-    (``volumetricFogHaloLights``) and never more than :data:`HALO_LIGHTS`.
+    (``fog.haloLights``) and never more than :data:`HALO_LIGHTS`.
 
     The apply pass integrates a halo light's scattering along each view ray, so that the glow about a lamp and the cone of a spot light are
     as sharp as the pixels and have no noise, which a grid cell is too coarse for.  A light whose visibility is read, a traced ray where the
@@ -196,7 +196,7 @@ class FogPlan(NamedTuple):
 
     medium: VolumetricMedium
     grid: FogGrid
-    #: The scale of the medium's extinction, ``volumetricFogDensity``.
+    #: The scale of the medium's extinction, ``fog.density``.
     density: float
     #: The lights of :func:`fog_lights` and the frame's exposure.
     lights: FogLights

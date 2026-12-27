@@ -55,7 +55,7 @@ def overhead(children):
 def reaching_under(children, frames=4):
     """The mean share of the sampled lights' light that reaches the middle sixth of the view (``sampled-shadows.filtered``), over ``frames`` frames."""
     shares = []
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', emissiveLights=True, rayTracedShadows=True) as context:
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}, lights={'emissive': True}) as context:
         for number in range(frames + 2):
             drawn_image(context)
             if number >= 2:
@@ -135,13 +135,13 @@ class TestManyLights:
 class TestTracedReflections:
     def test_a_hit_is_lit_by_the_lights_past_the_eighth(self):
         """The mirror reflects a wall that no screen shows, which only the lights after the eighth reach."""
-        lit = mean_of(scenes.mirror_hall(4), 6, rayTracedReflections=True)
-        dark = mean_of(scenes.mirror_hall(0), 6, rayTracedReflections=True)
+        lit = mean_of(scenes.mirror_hall(4), 6, reflections={'method': 'rays'})
+        dark = mean_of(scenes.mirror_hall(0), 6, reflections={'method': 'rays'})
         middle = (slice(SIZE[1] // 3, 2 * SIZE[1] // 3), slice(SIZE[0] // 3, 2 * SIZE[0] // 3))
         assert lit[middle].mean() > dark[middle].mean() + 10
 
     def test_the_lights_of_a_hit_that_has_eight_or_fewer_are_all_summed(self):
-        view = planned_lights(scenes.mirror_hall(0), rayTracedReflections=True)
+        view = planned_lights(scenes.mirror_hall(0), reflections={'method': 'rays'})
         assert view.count == 8
 
 
@@ -153,14 +153,14 @@ class TestSampledShadows:
     def test_the_lights_past_the_rays_of_their_own_are_sampled_and_the_picture_converges_to_theirs(self, monkeypatch):
         """With a ray for each light and with one for none, filtered, the mean of the frames agrees but for the softness of the filter."""
         size = (192, 144)
-        own = mean_of(self.occluded(), 12, size=size, rayTracedShadows=True)
+        own = mean_of(self.occluded(), 12, size=size, shadowing={'method': 'rays'})
         monkeypatch.setattr(webgpurayshadows, 'OWN_RAYS', 0)
-        sampled = mean_of(self.occluded(), 12, size=size, rayTracedShadows=True)
+        sampled = mean_of(self.occluded(), 12, size=size, shadowing={'method': 'rays'})
         assert np.abs(own - sampled).mean() < 3.5, np.abs(own - sampled).mean()
 
     def test_a_frame_of_sampled_shadows_differs_from_the_next_by_the_choice_made_again(self, monkeypatch):
         monkeypatch.setattr(webgpurayshadows, 'OWN_RAYS', 0)
-        with scene_context(self.occluded(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+        with scene_context(self.occluded(), size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}) as context:
             for _ in range(2):
                 drawn_image(context)
             first = drawn_image(context).astype(int)
@@ -173,8 +173,8 @@ class TestSampledShadows:
         for each in children:
             if hasattr(each, 'shadows'):
                 each.shadows = False
-        first = drawn(children, rayTracedShadows=True)
-        second = drawn(children, rayTracedShadows=True)
+        first = drawn(children, shadowing={'method': 'rays'})
+        second = drawn(children, shadowing={'method': 'rays'})
         assert np.abs(first - second).max() == 0
 
 
@@ -186,7 +186,7 @@ class TestEmissiveLights:
 
     def test_a_glowing_shape_lights_its_surroundings_with_the_option_on(self):
         picture = drawn(scenes.neon_street(), size=(128, 96))
-        lit = drawn(scenes.neon_street(), size=(128, 96), emissiveLights=True)
+        lit = drawn(scenes.neon_street(), size=(128, 96), lights={'emissive': True})
         assert self.floor_below(lit) > 3.0 * self.floor_below(picture) + 3.0
 
     def test_the_option_off_draws_what_a_scene_with_no_emissive_light_draws(self):
@@ -198,12 +198,12 @@ class TestEmissiveLights:
         assert np.abs(glowing[below] - plain[below]).max() == 0
 
     def test_a_shape_below_the_threshold_lights_nothing(self):
-        dim = drawn(scenes.neon_street(), size=(128, 96), emissiveLights=True, emissiveLightThreshold=20.0)
+        dim = drawn(scenes.neon_street(), size=(128, 96), lights={'emissive': True, 'emissiveThreshold': 20.0})
         off = drawn(scenes.neon_street(), size=(128, 96))
         assert np.abs(dim - off).max() == 0
 
     def test_the_light_is_the_colour_of_the_emissive_factor(self):
-        lit = drawn(scenes.neon_street(), size=(128, 96), emissiveLights=True)
+        lit = drawn(scenes.neon_street(), size=(128, 96), lights={'emissive': True})
         below = lit[int(96 * 0.45):int(96 * 0.58), 40:90].reshape(-1, 3).mean(axis=0)
         assert below[0] > 2.0 * below[2] and below[0] > 2.0 * below[1]
 
@@ -211,24 +211,24 @@ class TestEmissiveLights:
     def test_the_light_comes_from_the_shape_whether_or_not_the_store_holds_it(self, monkeypatch, stored):
         if not stored:
             monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
-        view = planned_lights(scenes.neon_street(), emissiveLights=True, shadows=False)
+        view = planned_lights(scenes.neon_street(), lights={'emissive': True}, shadows=False)
         assert view.count == webgpu_emitters_parts()
 
     def test_a_strip_gets_a_light_for_each_part_of_its_length(self):
-        view = planned_lights(scenes.neon_street(), emissiveLights=True)
+        view = planned_lights(scenes.neon_street(), lights={'emissive': True})
         positions = view.rows[:, webgpulights.POSITION]
         assert len(np.unique(positions[:, 0].round(3))) == view.count
 
     def test_a_box_between_the_neon_and_the_floor_shadows_it_where_shadows_are_traced(self):
-        shadowed = mean_of(scenes.neon_street(), 16, size=(128, 96), emissiveLights=True, rayTracedShadows=True)
-        open_ = mean_of(scenes.neon_street(), 16, size=(128, 96), emissiveLights=True, shadows=False)
+        shadowed = mean_of(scenes.neon_street(), 16, size=(128, 96), shadowing={'method': 'rays'}, lights={'emissive': True})
+        open_ = mean_of(scenes.neon_street(), 16, size=(128, 96), lights={'emissive': True}, shadows=False)
         behind_box = (slice(int(96 * 0.62), int(96 * 0.72)), slice(int(128 * 0.22), int(128 * 0.34)))
         assert shadowed[behind_box].mean() < 0.8 * open_[behind_box].mean()
 
     def test_the_light_follows_the_shape_that_moves(self):
         children = scenes.neon_street()
         strip = children[3]
-        with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', emissiveLights=True) as context:
+        with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', lights={'emissive': True}) as context:
             drawn_image(context)
             before = webgpu_pass(context).prepare(context).view_lights.rows[:, webgpulights.POSITION].copy()
             strip.translation = (0.0, 1.6, -3.0)
@@ -241,26 +241,26 @@ class TestEmissiveLights:
         look = scenes.neon_appearance((0.1, 1.0, 0.2), 6.0)
         boxes = [Transform(translation=(x, 1.0, 1.0), children=[Shape(geometry=Box(size=(0.5, 0.5, 0.5)), appearance=look)])
                  for x in (-3.0, -1.5, 0.0, 1.5, 3.0)]
-        base = planned_lights(scenes.neon_street(), emissiveLights=True, shadows=False).count
-        assert planned_lights([*scenes.neon_street(), *boxes], emissiveLights=True, shadows=False).count == base + 5
+        base = planned_lights(scenes.neon_street(), lights={'emissive': True}, shadows=False).count
+        assert planned_lights([*scenes.neon_street(), *boxes], lights={'emissive': True}, shadows=False).count == base + 5
 
     def test_distant_lamps_that_are_close_together_are_one_light_where_the_definition_asks(self):
         look = scenes.neon_appearance((0.1, 1.0, 0.2), 6.0)
         far = [Transform(translation=(x, 1.0, -38.0), children=[Shape(geometry=Box(size=(0.3, 0.3, 0.3)), appearance=look)]) for x in (0.5, 1.5)]
         children = [*scenes.neon_street(), *far]
-        every = planned_lights(children, emissiveLights=True).count
-        assert planned_lights(children, emissiveLights=True, emissiveMergeDistance=20.0).count == every - 1
+        every = planned_lights(children, lights={'emissive': True}).count
+        assert planned_lights(children, lights={'emissive': True, 'mergeDistance': 20.0}).count == every - 1
 
     def test_a_one_sided_panel_is_a_light_that_faces_the_way_its_front_does(self):
-        view = planned_lights(scenes.glowing_panel(), emissiveLights=True)
+        view = planned_lights(scenes.glowing_panel(), lights={'emissive': True})
         assert view.count == 1
         assert view.rows[0, webgpulights.FLAGS] == webgpulights.FACES + webgpulights.GLOWS
         assert view.rows[0, webgpulights.INTENSITY] == pytest.approx(4.0, rel=1e-4)
 
     def test_a_panel_lights_the_floor_it_faces_and_not_the_floor_behind_it(self):
         under = (slice(int(96 * 0.55), int(96 * 0.8)), slice(int(128 * 0.35), int(128 * 0.65)))
-        down = drawn(scenes.glowing_panel(facing_down=True), size=(128, 96), emissiveLights=True)
-        up = drawn(scenes.glowing_panel(facing_down=False), size=(128, 96), emissiveLights=True)
+        down = drawn(scenes.glowing_panel(facing_down=True), size=(128, 96), lights={'emissive': True})
+        up = drawn(scenes.glowing_panel(facing_down=False), size=(128, 96), lights={'emissive': True})
         assert down[under].mean() > 20.0
         assert up[under].mean() < 0.1 * down[under].mean()
 
@@ -278,8 +278,8 @@ class TestEmissiveLights:
         children = scenes.neon_street()
         children.append(Transform(translation=(3.0, 1.0, 0.0), children=[
             Shape(geometry=Sphere(radius=0.3), appearance=scenes.neon_appearance((0.1, 1.0, 0.2), 6.0))]))
-        with_sphere = planned_lights(children, emissiveLights=True, shadows=False).count
-        assert with_sphere == planned_lights(scenes.neon_street(), emissiveLights=True, shadows=False).count + 1
+        with_sphere = planned_lights(children, lights={'emissive': True}, shadows=False).count
+        assert with_sphere == planned_lights(scenes.neon_street(), lights={'emissive': True}, shadows=False).count + 1
 
 
 def webgpu_emitters_parts():

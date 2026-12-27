@@ -30,7 +30,7 @@ def _written(**material):
     ball = basenodes.Shape(geometry=basenodes.Sphere(radius=1.5), appearance=basenodes.Appearance(
         material=PhysicalMaterial(baseColor=(0.8, 0.6, 0.4), metallic=0.0, roughness=0.9, **material)))
     with scene_context([basenodes.Transform(translation=(0, 0, -6), children=[ball])],
-                       size=(SIZE, SIZE), ambientOcclusion='gtao') as context:
+                       size=(SIZE, SIZE), occlusion={'method': 'screen'}) as context:
         drawn_image(context)
         textures = renderpass.current_pass()._bloom_pass.gbuffer_textures  # noqa: SLF001 the pass's own target
         return _centre(textures.diffuse_colour, 3), _centre(textures.ambient_diffuse)

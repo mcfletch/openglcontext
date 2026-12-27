@@ -113,7 +113,7 @@ class ViewerOptions:
     rays: bool = False
     #: Screen-space reflections on or off; None leaves the renderer's own setting.
     screen_reflections: Optional[bool] = None
-    #: ``off`` or ``gtao`` (:attr:`ContextDefinition.ambientOcclusion`); None leaves the renderer's own setting.
+    #: ``off``, ``screen`` or ``rays`` (:attr:`~OpenGLContext.rendersettings.OcclusionSettings.method`); None leaves the renderer's own setting.
     ambient_occlusion: Optional[str] = None
     #: Scale on the analytic-sky ambient contribution.
     ibl_intensity: Optional[float] = None

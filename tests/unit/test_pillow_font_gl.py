@@ -44,7 +44,7 @@ def test_a_texts_lines_are_one_draw(gl_context, monkeypatch, records):
         return real(topology, count, *rest, **named)
 
     monkeypatch.setattr(backend, 'draw_arrays', counting)
-    drawn(text_shape(['one', 'two', 'three']), shapeRecords=records)
+    drawn(text_shape(['one', 'two', 'three']), drawing={'shapeRecords': records})
     assert 18 in counts
     assert 6 not in counts
 

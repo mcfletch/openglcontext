@@ -1,8 +1,8 @@
 """Temporal anti-aliasing and upscaling on WebGPU: the scene target, the history and the resolve.
 
-``temporalAA`` of ``taa`` or ``taau`` draws the frame of a one-part window through a projection moved by the
+``quality.temporalAA`` of ``taa`` or ``taau`` draws the frame of a one-part window through a projection moved by the
 sub-pixel offset of :class:`~OpenGLContext.passes.temporalaa.ProjectionJitter`, into a linear HDR colour target and
-a depth target of ``renderScale`` times the window's size, and :class:`WebGPUResolve` blends that frame into the
+a depth target of ``quality.renderScale`` times the window's size, and :class:`WebGPUResolve` blends that frame into the
 history of the frames before it: a compute shader on a Vulkan device (``shaders/slang/taa_compute.slang``), a draw elsewhere
 (``taa_resolve.slang``), with the same arithmetic (``_taa.slang``). The bloom composite then reads the resolved
 image, tone-maps it and writes the window's colour target.
@@ -316,7 +316,7 @@ class WebGPUTemporal:
         self._reason = unsupported_reason(device)
         #: Whether the frame being drawn was planned to be resolved.
         self._planned = False
-        #: The GPU timer ``dynamicResolution`` is driven by, made when the option is first on; whether the device has none; the readings
+        #: The GPU timer ``quality.adapt`` is driven by, made when the option is first on; whether the device has none; the readings
         #: taken from it; and the scale of the frame whose passes are being timed, None while none is.
         self._timer: Optional[GpuTimer] = None
         self._no_timer = False
@@ -345,7 +345,7 @@ class WebGPUTemporal:
             self.release()
             return None
         if self._reason is not None:
-            self._note('temporal-device', 'temporalAA is off: %s' % (self._reason,))
+            self._note('temporal-device', 'quality.temporalAA is off: %s' % (self._reason,))
             return None
         view = _View(platform, np.asarray(model_view, dtype=np.float64) @ np.asarray(projection, dtype=np.float64))
         if not driver.begin_draw([view], window, scene):
@@ -385,11 +385,11 @@ class WebGPUTemporal:
         return self._resolve.glowed
 
     def start_timing(self, frame: Frame) -> None:
-        """Stamp the start of the passes the controller of ``dynamicResolution`` is given the time of, and take the readings that have arrived.
+        """Stamp the start of the passes the controller of ``quality.adapt`` is given the time of, and take the readings that have arrived.
 
         The passes are the frame's colour passes, the screen-space passes and the resolve. A frame is timed where the last measurement has been
         read; a reading is a frame or two late and carries the scale its frame was drawn at. A device with no timestamp queries leaves the scale
-        at ``renderScale``. While the quality ladder runs it measures the frame and moves the scale itself.
+        at ``quality.renderScale``. While the quality ladder runs it measures the frame and moves the scale itself.
         """
         self._timing = None
         if self.driver.dynamic is None or self.driver.governed or not self._planned:
@@ -398,7 +398,7 @@ class WebGPUTemporal:
             self._timer = self._device.create_timer()
             if self._timer is None:
                 self._no_timer = True
-                self._note('dynamic-resolution', 'dynamicResolution is off: the device has no timestamp queries, so the scale is renderScale')
+                self._note('dynamic-resolution', 'quality.adapt is off: the device has no timestamp queries, so the scale is quality.renderScale')
         timer = self._timer
         if timer is None:
             return

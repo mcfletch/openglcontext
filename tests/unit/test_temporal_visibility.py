@@ -14,6 +14,7 @@ from OpenGLContext.testing.glcontext import api_unavailable, profile_unavailable
 from OpenGLContext.testing.layers import check_failing_layer
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit.test_depth_prepass import _quad
+from OpenGLContext.rendersettings import merged
 
 ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '0',
                'OPENGLCONTEXT_INSTANCING': '0', 'OPENGLCONTEXT_SHADOW_CASCADES': '2'}
@@ -282,7 +283,7 @@ def _drawn_until_left_out(context, skipped, frames=14, limit=400, before=lambda:
 
 def _frames(temporal, scene=None, static=True, frames=14, environment=ENVIRONMENT, left_out=0, **definition):
     with scene_context(scene if scene is not None else _scene(static), size=(128, 96),
-                       environment=environment, temporalVisibility=temporal, **definition) as context:
+                       environment=environment, **merged({'drawing': {'temporalVisibility': temporal}}, definition)) as context:
         _drawn_until_left_out(context, left_out, frames)
         image = drawn_image(context)
         stats = renderpass.FLAT.stats
@@ -316,7 +317,7 @@ def test_shapes_drawn_in_an_instanced_group_are_drawn_and_not_counted_as_left_ou
     wall = _shape(_quad(half=3.0), (0.8, 0.2, 0.2))
     environment = {**ENVIRONMENT, 'OPENGLCONTEXT_INSTANCING': '1'}
     with scene_context([basenodes.Viewpoint(position=(0, 0, 8)), wall, *group], size=(128, 96), environment=environment,
-                       temporalVisibility=True) as context:
+                       drawing={'temporalVisibility': True}) as context:
         _drawn_until_left_out(context, 1)
         stats = renderpass.FLAT.stats
         assert stats.instances == 8
@@ -334,8 +335,7 @@ def test_a_shape_whose_cover_is_taken_away_is_drawn_again_within_the_period(core
     scene = _scene()
     wall = scene[1]
     period = 4
-    with scene_context(scene, size=(128, 96), environment=ENVIRONMENT, temporalVisibility=True,
-                       temporalVisibilityFrames=period) as context:
+    with scene_context(scene, size=(128, 96), environment=ENVIRONMENT, drawing={'temporalVisibility': True, 'temporalVisibilityFrames': period}) as context:
         skipped = []
         for _ in range(400):
             context.OnDraw(force=1)
@@ -362,7 +362,7 @@ def test_a_shape_whose_cover_is_taken_away_is_drawn_again_within_the_period(core
 
 
 def test_every_shape_is_drawn_in_a_frame_the_camera_moved_far_in(core):
-    with scene_context(_scene()[1:], size=(128, 96), environment=ENVIRONMENT, temporalVisibility=True) as context:
+    with scene_context(_scene()[1:], size=(128, 96), environment=ENVIRONMENT, drawing={'temporalVisibility': True}) as context:
         _drawn_until_left_out(context, 3, before=lambda: context.platform.setPosition((0.0, 0.0, 8.0)))
         assert renderpass.FLAT.stats.skipped >= 3
         context.platform.setPosition((3.0, 0.0, 8.0))
@@ -380,11 +380,11 @@ def test_the_environment_switch_turns_the_option_on(core):
     environment = {**ENVIRONMENT, 'OPENGLCONTEXT_TEMPORAL_VISIBILITY': '1'}
     with scene_context(_scene(), size=(128, 96), environment=environment) as context:
         _drawn_until_left_out(context, 3)
-        assert renderpass.FLAT.stats.skipped >= 3 and context.contextDefinition.temporalVisibility
+        assert renderpass.FLAT.stats.skipped >= 3 and context.contextDefinition.drawing.temporalVisibility
 
 
 def test_the_queries_are_deleted_with_the_pass(core):
-    with scene_context(_scene(), size=(128, 96), environment=ENVIRONMENT, temporalVisibility=True) as context:
+    with scene_context(_scene(), size=(128, 96), environment=ENVIRONMENT, drawing={'temporalVisibility': True}) as context:
         for _ in range(8):
             context.OnDraw(force=1)
         passing = renderpass.FLAT
@@ -394,7 +394,7 @@ def test_the_queries_are_deleted_with_the_pass(core):
 
 
 def test_queries_that_fail_are_switched_off_once_and_the_frames_are_drawn(core):
-    with scene_context(_scene(), size=(128, 96), environment=ENVIRONMENT, temporalVisibility=True) as context:
+    with scene_context(_scene(), size=(128, 96), environment=ENVIRONMENT, drawing={'temporalVisibility': True}) as context:
         run = check_failing_layer(lambda: context.OnDraw(force=1), targets, 'create_occlusion_queries', context=context)
         assert run.attempts == 1
         assert not renderpass.FLAT.temporalVisibility()
@@ -407,7 +407,7 @@ def test_the_option_changes_nothing_on_an_api_that_draws_without_the_flat_pass()
         pytest.skip(reason)
     images = []
     for temporal in (True, False):
-        with scene_context(_scene(), size=(64, 48), api='webgpu', ibl='off', temporalVisibility=temporal) as context:
+        with scene_context(_scene(), size=(64, 48), api='webgpu', ibl='off', drawing={'temporalVisibility': temporal}) as context:
             for _ in range(10):
                 context.OnDraw(force=1)
             images.append(drawn_image(context))

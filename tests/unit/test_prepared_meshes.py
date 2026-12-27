@@ -178,4 +178,4 @@ def test_a_mesh_drawn_again_reads_no_render_option_to_find_its_buffers(core, mon
         asked.clear()
         for _ in range(5):
             mesh._gpu(mode)
-    assert 'meshPool' not in asked
+    assert 'drawing.meshPool' not in asked

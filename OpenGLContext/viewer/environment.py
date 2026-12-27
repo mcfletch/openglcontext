@@ -263,9 +263,10 @@ def _is_hdr_environment(spec: Optional[str]) -> bool:
     return panorama.is_panorama(spec)
 
 
-#: The variables that switch on traced shadows, traced reflections, traced bounce light and the lights of glowing surfaces.
-RAY_VARIABLES = ('OPENGLCONTEXT_RAY_SHADOWS', 'OPENGLCONTEXT_RAY_REFLECTIONS',
-                 'OPENGLCONTEXT_RAY_GI', 'OPENGLCONTEXT_EMISSIVE_LIGHTS')
+#: The variables that ask for traced shadows, traced reflections, traced bounce light and the lights of glowing surfaces, and the
+#: value each is given.
+RAY_VARIABLES = {'OPENGLCONTEXT_SHADOW_METHOD': 'rays', 'OPENGLCONTEXT_REFLECTIONS': 'rays',
+                 'OPENGLCONTEXT_GI': 'rays', 'OPENGLCONTEXT_EMISSIVE_LIGHTS': '1'}
 
 
 def apply_rays(args: ViewerOptions) -> None:
@@ -276,8 +277,8 @@ def apply_rays(args: ViewerOptions) -> None:
     """
     if not getattr(args, 'api', None):
         args.api = 'vulkan'
-    for name in RAY_VARIABLES:
-        renderoptions.default_env(name, '1')
+    for name, value in RAY_VARIABLES.items():
+        renderoptions.default_env(name, value)
 
 
 def apply_render_env(args: ViewerOptions) -> None:

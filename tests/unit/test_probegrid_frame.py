@@ -46,7 +46,7 @@ def test_a_shape_inside_a_grid_is_lit_by_it():
 
 def test_the_option_off_leaves_the_environment_light():
     plain = centre(drawn())
-    off = centre(drawn(grid((4.0, 0.0, 0.0)), probeGrid=False))
+    off = centre(drawn(grid((4.0, 0.0, 0.0)), gi={'probeGrid': False}))
     assert off == pytest.approx(plain, abs=1.0)
 
 

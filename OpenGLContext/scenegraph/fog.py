@@ -136,7 +136,7 @@ class Fog(FogCurve, basenodes.Fog):
     #: (`vrml.x3d.extension`).
     x3dExtension = 'OpenGLContext'
 
-    #: The medium of volumetric fog (``volumetricFog`` on the context's definition), in this node's own coordinates:
+    #: The medium of volumetric fog (``fog.enabled`` on the context's definition), in this node's own coordinates:
     #: the extinction at ``baseHeight`` in 1/m, where 0 takes it from ``visibilityRange`` as ``4 / visibilityRange``,
     #: so that a surface at the visibility range keeps 2 per cent of its light.
     extinction = field.newField('extinction', 'SFFloat', 1, 0.0)

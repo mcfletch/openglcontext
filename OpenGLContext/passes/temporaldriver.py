@@ -2,7 +2,7 @@
 
 The pass holds one :class:`TemporalDriver`. A frame goes through it in four steps:
 
-1. :meth:`~TemporalDriver.configure` reads ``temporalAA``, ``renderScale`` and ``textureLodBias``
+1. :meth:`~TemporalDriver.configure` reads ``quality.temporalAA``, ``quality.renderScale`` and ``quality.textureLodBias``
    from the context definition.
 2. :meth:`~TemporalDriver.begin_draw` is called with the views about to be drawn. It plans the frame
    and, where the frame can be resolved, makes :meth:`~TemporalDriver.jitter` move the projection each
@@ -35,7 +35,7 @@ log = logging.getLogger(__name__)
 
 __all__ = ['TARGET_MILLISECONDS', 'TemporalDriver']
 
-#: The GPU time a frame is to take where ``dynamicResolution`` is on: a 60 Hz frame with a little to spare.
+#: The GPU time a frame is to take where ``quality.adapt`` is on: a 60 Hz frame with a little to spare.
 TARGET_MILLISECONDS = 15.0
 
 
@@ -44,12 +44,12 @@ class TemporalDriver:
 
     def __init__(self, make_resolve: Optional[Callable[[], Any]] = None) -> None:
         self.plan = TemporalPlan()
-        #: The milliseconds of GPU time a frame is to take where ``dynamicResolution`` moves the scale to meet it.
+        #: The milliseconds of GPU time a frame is to take where ``quality.adapt`` moves the scale to meet it.
         self.target_milliseconds = TARGET_MILLISECONDS
-        #: The render scale's controller while ``dynamicResolution`` is on and the frame is ``taau``, else None.
+        #: The render scale's controller while ``quality.adapt`` is on and the frame is ``taau``, else None.
         self.dynamic: Optional[DynamicResolution] = None
         #: Whether the quality ladder runs and gives :attr:`dynamic` its readings, in place of the pass's own measurement.  The scale then
-        #: follows the frame time as the ladder's last step, unless ``dynamicResolution`` was assigned or named by the shell.
+        #: follows the frame time as the ladder's last step, unless ``quality.adapt`` was assigned or named by the shell.
         self.governed = False
         #: Makes the object that blends a frame into the history; the GL one unless a test gives another.
         self._make_resolve = make_resolve
@@ -72,15 +72,15 @@ class TemporalDriver:
         """Read the options from the context definition ``source`` finds.
 
         A pass whose ladder of settings is the quality ladder's own (the Vulkan pass) sets :attr:`governed` itself. Where ``read_back`` is given,
-        a ``taau`` frame is governed by ``qualityLadder`` as :meth:`govern_by_ladder` says, ``read_back`` being whether the frame is a capture or
+        a ``taau`` frame is governed by ``quality.adapt`` as :meth:`govern_by_ladder` says, ``read_back`` being whether the frame is a capture or
         a recording.
         """
-        mode = renderoptions.option_choice(source, 'temporalAA')
+        mode = renderoptions.option_choice(source, 'quality.temporalAA')
         if mode not in temporalaa.MODES:
             mode = 'off'
         if mode == 'taau' and read_back is not None:
             self.govern_by_ladder(source, read_back)
-        scale = min(1.0, max(temporalaa.MIN_SCALE, renderoptions.option_number(source, 'renderScale')))
+        scale = min(1.0, max(temporalaa.MIN_SCALE, renderoptions.option_number(source, 'quality.renderScale')))
         if mode == 'taau' and self._follows_frame_time(source):
             if self.dynamic is None or self.dynamic.steps[-1] != scale:
                 self.dynamic = DynamicResolution(self.target_milliseconds, ceiling=scale, floor=min(scale, temporalaa.MIN_SCALE))
@@ -89,26 +89,25 @@ class TemporalDriver:
         else:
             self.dynamic = None
         self.plan.configure(mode, scale)
-        self.plan.lod_bias = renderoptions.option_number(source, 'textureLodBias')
+        self.plan.lod_bias = renderoptions.option_number(source, 'quality.textureLodBias')
 
     def govern_by_ladder(self, source: Any, read_back: bool = False) -> None:
-        """Let ``qualityLadder`` of ``source`` move the render scale by the GPU's time, as it does where the pass has a ladder of settings too.
+        """Let ``quality.adapt`` of ``source`` move the render scale by the GPU's time, as it does where the pass has a ladder of settings too.
 
-        A frame that is ``read_back`` (a capture, a recording) is drawn at the scale the definition names.  ``qualityTarget``, where
+        A frame that is ``read_back`` (a capture, a recording) is drawn at the scale the definition names.  ``quality.target``, where
         the application or the shell set it, is the time aimed at.
         """
-        self.governed = renderoptions.option_flag(source, 'qualityLadder') and not read_back
+        self.governed = renderoptions.option_choice(source, 'quality.adapt') in ('settings', 'ladder') and not read_back
         if self.governed:
-            if renderoptions.was_set(source, 'qualityTarget', 'OPENGLCONTEXT_QUALITY_TARGET_MS'):
-                self.target_milliseconds = renderoptions.option_number(source, 'qualityTarget')
+            if renderoptions.was_set(source, 'quality.target'):
+                self.target_milliseconds = renderoptions.option_number(source, 'quality.target')
             else:
                 self.target_milliseconds = TARGET_MILLISECONDS
 
     def _follows_frame_time(self, source: Any) -> bool:
-        """Whether the scale follows the GPU's time: ``dynamicResolution`` says so, or the quality ladder runs and nothing says otherwise."""
-        if renderoptions.option_flag(source, 'dynamicResolution'):
-            return True
-        return self.governed and not renderoptions.was_set(source, 'dynamicResolution', 'OPENGLCONTEXT_DYNAMIC_RESOLUTION')
+        """Whether the scale follows the GPU's time: ``quality.adapt`` is ``resolution``, or ``ladder`` and the ladder runs."""
+        adapt = renderoptions.option_choice(source, 'quality.adapt')
+        return adapt == 'resolution' or (adapt == 'ladder' and self.governed)
 
     def observe_gpu(self, milliseconds: float, scale: float) -> None:
         """Give the controller one reading of the GPU's time for a frame drawn at ``scale``, if there is one."""
@@ -134,7 +133,7 @@ class TemporalDriver:
     def scene_size(self, frames: Sequence[Any], size: tuple[int, int]) -> tuple[int, int]:
         """The size the views of a frame are drawn at, where ``size`` is the window's.
 
-        ``renderScale`` of it for a ``taau`` frame that will be resolved; the window's size for any
+        ``quality.renderScale`` of it for a ``taau`` frame that will be resolved; the window's size for any
         other, which is drawn as it would be without the option.
         """
         if self.wanted and self.resolvable(frames):

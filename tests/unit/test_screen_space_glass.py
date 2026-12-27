@@ -41,7 +41,7 @@ BLACK = {'baseColor': (0.0, 0.0, 0.0), 'transmission': 1.0, 'ior': 1.0}
 
 
 @pytest.mark.parametrize('options', [
-    {'screenSpaceReflections': True}, {'ambientOcclusion': 'gtao'}, {'screenSpaceReflections': True, 'ambientOcclusion': 'gtao'},
+    {'reflections': {'method': 'screen'}}, {'occlusion': {'method': 'screen'}}, {'reflections': {'method': 'screen'}, 'occlusion': {'method': 'screen'}},
 ], ids=['reflections', 'occlusion', 'both'])
 def test_clear_glass_shows_the_corrected_picture_behind_it(options):
     bare, through = covered(**options), covered(before_the_floor(**CLEAR), **options)
@@ -49,20 +49,20 @@ def test_clear_glass_shows_the_corrected_picture_behind_it(options):
 
 
 def test_the_reflections_of_what_is_behind_black_glass_are_not_added_to_it():
-    through = covered(before_the_floor(**BLACK), screenSpaceReflections=True)
+    through = covered(before_the_floor(**BLACK), reflections={'method': 'screen'})
     assert through.max() < 3.0, through
 
 
 def test_the_reflections_of_what_is_behind_a_blended_surface_are_covered_by_it():
     """Paint of opacity 0.95 lets a twentieth of the floor's light through, whatever the floor reflects, and none of it is added on top."""
     paint = before_the_floor(baseColor=(0.0, 0.0, 0.0), transparency=0.05, specular=0.0)
-    plain, traced = covered(paint), covered(paint, screenSpaceReflections=True)
+    plain, traced = covered(paint), covered(paint, reflections={'method': 'screen'})
     assert traced.max() < plain.max() + 2.0, (plain, traced)
 
 
 def test_glass_over_corrected_surfaces_has_its_own_light():
     """A pane drawn after the corrections reflects the environment as it does without them."""
     glass = before_the_floor(baseColor=(0.0, 0.0, 0.0), transmission=1.0, ior=2.4)
-    plain, traced = covered(glass), covered(glass, screenSpaceReflections=True, ambientOcclusion='gtao')
+    plain, traced = covered(glass), covered(glass, reflections={'method': 'screen'}, occlusion={'method': 'screen'})
     assert plain.max() > 10.0, plain
     assert np.abs(plain - traced).max() < 4.0, (plain, traced)

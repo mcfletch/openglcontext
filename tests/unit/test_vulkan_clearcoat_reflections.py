@@ -19,6 +19,7 @@ from OpenGLContext.scenegraph.hdrbackground import HDRBackground  # noqa: E402 a
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from OpenGLContext.rendersettings import merged
 
 SIZE = (64, 64)
 #: The radiance of the environment and of the wall.
@@ -51,8 +52,7 @@ def scene(wall, roughness=0.55, coat_roughness=0.03, specular=1.0):
 
 
 def drawn(wall, **definition):
-    with scene_context(scene(wall, definition.pop('roughness', 0.55), definition.pop('coat_roughness', 0.03), definition.pop('specular', 1.0)), size=SIZE, api='vulkan', software=True, ibl='full',
-                       rayTracedReflections=True, temporalAA='off', exposure=1.0, **definition) as context:
+    with scene_context(scene(wall, definition.pop('roughness', 0.55), definition.pop('coat_roughness', 0.03), definition.pop('specular', 1.0)), size=SIZE, api='vulkan', software=True, ibl='full', exposure=1.0, **merged({'reflections': {'method': 'rays'}, 'quality': {'temporalAA': 'off'}}, definition)) as context:
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
@@ -80,8 +80,8 @@ def test_a_coat_just_under_the_roughness_limit_reflects_what_its_rays_find():
     black = 1e-6
     coat = dict(roughness=1.0, coat_roughness=0.57, specular=0.0)
     open_sky = drawn(0.0, **coat)
-    under = drawn(black, ssrMaxRoughness=0.6, **coat)
-    far_under = drawn(black, ssrMaxRoughness=1.0, **coat)
+    under = drawn(black, **merged({'reflections': {'maxRoughness': 0.6}}, coat))
+    far_under = drawn(black, **merged({'reflections': {'maxRoughness': 1.0}}, coat))
     for row in ROWS[:2]:
         assert far_under[row, 32, 0] < open_sky[row, 32, 0] - 6.0, (row, far_under[row, 32], open_sky[row, 32])
         assert abs(under[row, 32, 0] - far_under[row, 32, 0]) < 3.0, (row, under[row, 32], far_under[row, 32])

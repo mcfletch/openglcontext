@@ -194,7 +194,7 @@ class ContextServices:
             return self.uploads
         context = self.context
         uploads: Optional['UploadThread'] = None
-        if renderoptions.option_flag(context.contextDefinition, 'backgroundUploads'):
+        if renderoptions.option_flag(context.contextDefinition, 'drawing.backgroundUploads'):
             from OpenGLContext.gpuupload import UploadThread  # noqa: PLC0415 only where uploads are asked for
 
             try:

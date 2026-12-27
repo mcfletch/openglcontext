@@ -10,6 +10,7 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit.test_gbuffer import _read
 from tests.unit._character_assets import skinned_bar_glb
+from OpenGLContext.rendersettings import merged
 
 SIZE = 96
 
@@ -32,7 +33,7 @@ def motion_image(texture):
 
 def test_a_shape_that_stands_still_has_no_motion_and_one_that_moves_right_has_motion_to_the_right():
     mover, children = ball()
-    with scene_context(children, size=(SIZE, SIZE), ambientOcclusion='gtao') as context:
+    with scene_context(children, size=(SIZE, SIZE), occlusion={'method': 'screen'}) as context:
         drawn_image(context)
         drawn_image(context)
         buffers = renderpass.current_pass()._bloom_pass.gbuffer_textures  # noqa: SLF001 the pass's own target
@@ -52,7 +53,7 @@ def test_a_shape_that_stands_still_has_no_motion_and_one_that_moves_right_has_mo
 
 def test_the_motion_is_the_projected_shift_of_the_shape():
     mover, children = ball()
-    with scene_context(children, size=(SIZE, SIZE), ambientOcclusion='gtao') as context:
+    with scene_context(children, size=(SIZE, SIZE), occlusion={'method': 'screen'}) as context:
         drawn_image(context)
         mover.translation = (0.4, 0.0, -8.0)
         drawn_image(context)
@@ -76,11 +77,11 @@ def picture(frames, **definition):
 def test_a_moving_shape_is_resolved_closer_to_the_frame_it_is_when_the_resolve_follows_its_motion(monkeypatch):
     from OpenGLContext.passes.temporaldriver import TemporalDriver  # noqa: PLC0415 kept with its use
     plain = picture(12)
-    with_motion = picture(12, temporalAA='taa', ambientOcclusion='gtao')
+    with_motion = picture(12, occlusion={'method': 'screen'}, quality={'temporalAA': 'taa'})
     real = TemporalDriver.resolve
     monkeypatch.setattr(TemporalDriver, 'resolve',
                         lambda self, scene, depth, motion=None, surface=None: real(self, scene, depth))
-    camera_only = picture(12, temporalAA='taa', ambientOcclusion='gtao')
+    camera_only = picture(12, occlusion={'method': 'screen'}, quality={'temporalAA': 'taa'})
     assert np.abs(with_motion - plain).mean() < np.abs(camera_only - plain).mean()
 
 
@@ -88,7 +89,7 @@ def test_a_skinned_bar_has_motion_where_it_bends_and_none_where_it_is_held():
     model = gltf.load_gltf(skinned_bar_glb(degrees=90.0))
     player = model.player(0, loop=False)
     look = basenodes.Viewpoint(position=(0, 1, 3.5))
-    with scene_context([look, model.group], size=(SIZE, SIZE), ambientOcclusion='gtao') as context:
+    with scene_context([look, model.group], size=(SIZE, SIZE), occlusion={'method': 'screen'}) as context:
         found = []
         for step in range(4):
             player.evaluate(step * 0.15)
@@ -107,7 +108,7 @@ def test_a_skinned_bar_has_motion_where_it_bends_and_none_where_it_is_held():
 
 def test_a_resolved_frame_writes_the_motion_of_a_shape_without_occlusion_or_reflections():
     mover, children = ball()
-    with scene_context(children, size=(SIZE, SIZE), temporalAA='taa') as context:
+    with scene_context(children, size=(SIZE, SIZE), quality={'temporalAA': 'taa'}) as context:
         for step in range(5):
             mover.translation = (0.1 * step, 0.0, -8.0)
             drawn_image(context)
@@ -119,7 +120,7 @@ def test_a_resolved_frame_writes_the_motion_of_a_shape_without_occlusion_or_refl
 
 def test_a_resolved_frame_of_a_world_where_nothing_moves_leaves_the_g_buffer_unwritten():
     mover, children = ball()
-    with scene_context(children, size=(SIZE, SIZE), temporalAA='taa') as context:
+    with scene_context(children, size=(SIZE, SIZE), quality={'temporalAA': 'taa'}) as context:
         for _ in range(4):
             drawn_image(context)
         buffers = renderpass.current_pass()._bloom_pass.gbuffer_textures  # noqa: SLF001 the pass's own target
@@ -130,7 +131,7 @@ def test_a_resolved_frame_of_a_world_where_nothing_moves_leaves_the_g_buffer_unw
 
 def test_the_g_buffer_is_written_the_frame_after_a_shape_moves_on_its_own():
     mover, children = ball()
-    with scene_context(children, size=(SIZE, SIZE), temporalAA='taa') as context:
+    with scene_context(children, size=(SIZE, SIZE), quality={'temporalAA': 'taa'}) as context:
         for step in range(6):
             mover.translation = (0.1 * step, 0.0, -8.0)
             drawn_image(context)
@@ -157,7 +158,7 @@ def test_a_moving_sphere_is_resolved_closer_to_its_reference_with_its_own_motion
         return drawn(children, size, 14, move, **options)
 
     truth = frame(2 * SIZE).reshape(SIZE, 2, SIZE, 2).mean(axis=(1, 3))
-    resolved = frame(SIZE, temporalAA='taa')
+    resolved = frame(SIZE, quality={'temporalAA': 'taa'})
     native = frame(SIZE)
     assert np.abs(resolved - truth).mean() < 2.5 * np.abs(native - truth).mean()
 
@@ -183,7 +184,7 @@ def place(movers, step):
 
 def test_a_group_that_stands_still_has_no_motion():
     children, movers = crowd()
-    with scene_context(children, size=(SIZE, SIZE), temporalAA='taa') as context:
+    with scene_context(children, size=(SIZE, SIZE), quality={'temporalAA': 'taa'}) as context:
         for _frame in range(3):
             drawn_image(context)
         pass_ = renderpass.current_pass()
@@ -204,7 +205,7 @@ def _previous_asked_in_a_frame(monkeypatch, crowds):
         white = basenodes.Appearance(material=PhysicalMaterial(baseColor=(0, 0, 0), emissiveColor=(1, 1, 1)))
         children += [basenodes.Transform(translation=(-2.0 + 0.7 * column, y, 0), children=[
             basenodes.Shape(geometry=basenodes.Sphere(radius=0.2 + 0.03 * column), appearance=white)]) for y in ROWS]
-    with scene_context(children, size=(SIZE, SIZE), temporalAA='taa') as context:
+    with scene_context(children, size=(SIZE, SIZE), quality={'temporalAA': 'taa'}) as context:
         for _frame in range(3):
             drawn_image(context)
         asked.clear()
@@ -221,7 +222,7 @@ def test_the_groups_of_a_frame_ask_the_motion_history_for_their_shapes_together(
 
 def test_a_group_of_moving_spheres_has_the_projected_shift_of_each():
     children, movers = crowd()
-    with scene_context(children, size=(SIZE, SIZE), temporalAA='taa') as context:
+    with scene_context(children, size=(SIZE, SIZE), quality={'temporalAA': 'taa'}) as context:
         for step in range(3):
             place(movers, step)
             drawn_image(context)
@@ -246,8 +247,8 @@ def test_a_grouped_moving_crowd_is_resolved_as_well_as_one_drawn_singly():
         return drawn(children, size, 14, lambda _platform, number: place(movers, number), **options)
 
     truth = frame(2 * SIZE).reshape(SIZE, 2, SIZE, 2).mean(axis=(1, 3))
-    grouped = np.abs(frame(SIZE, temporalAA='taa') - truth).mean()
-    single = np.abs(frame(SIZE, temporalAA='taa', instancing=False) - truth).mean()
+    grouped = np.abs(frame(SIZE, quality={'temporalAA': 'taa'}) - truth).mean()
+    single = np.abs(frame(SIZE, quality={'temporalAA': 'taa'}, instancing=False) - truth).mean()
     assert grouped < 1.5 * single
 
 
@@ -264,7 +265,7 @@ def grouped_and_single_motion(children_of, camera_step):
     found = []
     for options in ({}, {'instancing': False}):
         children = children_of()
-        with scene_context(children, size=(SIZE, SIZE), temporalAA='taa', ambientOcclusion='gtao', **options) as context:
+        with scene_context(children, size=(SIZE, SIZE), **merged({'occlusion': {'method': 'screen'}, 'quality': {'temporalAA': 'taa'}}, options)) as context:
             platform = context.getViewPlatform()
             for step in range(5):
                 platform.position = (camera_step * step, 0.0, 8.0)
@@ -316,7 +317,7 @@ def slide_set(node, step, rows=ROWS, leaps=()):
 
 def motion_after(children, move, steps, **options):
     """The motion image of the last of ``steps`` frames, after ``move(step)`` has set each one, and the instances drawn."""
-    with scene_context(children, size=(SIZE, SIZE), temporalAA='taa', ambientOcclusion='gtao', **options) as context:
+    with scene_context(children, size=(SIZE, SIZE), **merged({'occlusion': {'method': 'screen'}, 'quality': {'temporalAA': 'taa'}}, options)) as context:
         for step in range(steps):
             move(step)
             drawn_image(context)
@@ -371,7 +372,7 @@ def test_a_node_whose_placement_count_changes_starts_its_motion_again_from_where
 
     def move(step):
         slide_set(node, step, rows=ROWS[:counts[step]])
-    with scene_context(children, size=(SIZE, SIZE), temporalAA='taa', ambientOcclusion='gtao') as context:
+    with scene_context(children, size=(SIZE, SIZE), occlusion={'method': 'screen'}, quality={'temporalAA': 'taa'}) as context:
         for step in range(len(counts)):
             move(step)
             drawn_image(context)
@@ -397,7 +398,7 @@ def test_an_octahedral_impostor_moves_with_its_origin():
                    indices=_np.array([0, 1, 2, 0, 2, 3], 'uint32'), solid=False)
     mover = basenodes.Transform(translation=(0.0, 0.0, -8.0), children=[
         basenodes.Shape(geometry=mesh, appearance=basenodes.Appearance(material=material))])
-    with scene_context([mover], size=(SIZE, SIZE), temporalAA='taa', ambientOcclusion='gtao') as context:
+    with scene_context([mover], size=(SIZE, SIZE), occlusion={'method': 'screen'}, quality={'temporalAA': 'taa'}) as context:
         for step in range(4):
             mover.translation = (0.1 * step, 0.0, -8.0)
             drawn_image(context)

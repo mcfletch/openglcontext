@@ -33,18 +33,18 @@ def frames(count, size=WINDOW, **definition):
 
 
 def test_the_scene_is_drawn_at_half_size_and_resolved_to_the_window(resolves):
-    images = frames(3, temporalAA='taau', renderScale=0.5)
+    images = frames(3, quality={'temporalAA': 'taau', 'renderScale': 0.5})
     assert images[-1].shape == (WINDOW[1], WINDOW[0])
     assert resolves[0] == ((48, 32), (48, 32), (48, 32), WINDOW)
 
 
 def test_the_scene_target_follows_the_render_scale(resolves):
-    frames(1, temporalAA='taau', renderScale=0.667)
+    frames(1, quality={'temporalAA': 'taau', 'renderScale': 0.667})
     assert resolves[0][0] == (64, 43)
 
 
 def test_the_picture_fills_the_window_and_the_sphere_is_centred(resolves):
-    image = frames(24, temporalAA='taau', renderScale=0.5)[-1]
+    image = frames(24, quality={'temporalAA': 'taau', 'renderScale': 0.5})[-1]
     assert image[32, 48] > 240
     assert image[2, 2] < 12
     inside = image > 128
@@ -55,7 +55,7 @@ def test_the_picture_fills_the_window_and_the_sphere_is_centred(resolves):
 
 def test_a_converged_half_size_frame_is_as_large_as_a_full_size_one(resolves):
     plain = frames(1)[0]
-    upscaled = frames(40, temporalAA='taau', renderScale=0.5)[-1]
+    upscaled = frames(40, quality={'temporalAA': 'taau', 'renderScale': 0.5})[-1]
     assert abs((upscaled > 128).sum() - (plain > 128).sum()) < 0.03 * (plain > 128).sum()
     assert abs(upscaled.mean() - plain.mean()) < 3.0
 
@@ -64,7 +64,7 @@ def test_a_window_of_two_views_is_drawn_whole_and_not_resolved(resolves):
     from OpenGLContext.move.viewplatform import ViewPlatform
     from OpenGLContext.multiview.views import View, ViewLayout
     scene = Loader.loads(SPHERE, 'sphere.x3d')
-    with scene_context(scene, size=WINDOW, temporalAA='taau', renderScale=0.5) as context:
+    with scene_context(scene, size=WINDOW, quality={'temporalAA': 'taau', 'renderScale': 0.5}) as context:
         context.viewLayout = ViewLayout.split(
             View(ViewPlatform(position=(0, 0, 6), orientation=(0, 1, 0, 0)), name='left'),
             View(ViewPlatform(position=(0, 0, 6), orientation=(0, 1, 0, 0)), name='right'))
@@ -98,7 +98,7 @@ def _named(found):
     return [paths for paths in found if paths and paths[0]]
 
 
-@pytest.mark.parametrize('definition', [{}, {'temporalAA': 'taa'}, {'temporalAA': 'taau', 'renderScale': 0.5}],
+@pytest.mark.parametrize('definition', [{}, {'quality': {'temporalAA': 'taa'}}, {'quality': {'temporalAA': 'taau', 'renderScale': 0.5}}],
                          ids=['plain', 'taa', 'taau'])
 @pytest.mark.parametrize('point, hits', [((48, 32), True), ((3, 3), False), ((48, 62), False)], ids=['centre', 'corner', 'above'])
 def test_a_pick_names_the_object_under_the_pointer_in_the_windows_pixels(definition, point, hits):
@@ -135,7 +135,7 @@ class CostModel:
 
 def test_the_render_scale_settles_where_the_frame_fits_the_target(resolves):
     scene = Loader.loads(SPHERE, 'sphere.x3d')
-    with scene_context(scene, size=(160, 96), temporalAA='taau', dynamicResolution=True) as context:
+    with scene_context(scene, size=(160, 96), quality={'adapt': 'resolution', 'temporalAA': 'taau'}) as context:
         context.OnDraw(force=1)
         pass_ = context.drawingPass()
         timer = pass_._temporal_timer = CostModel(4.0, 25.0)  # noqa: SLF001 stands in for the GPU timer
@@ -152,6 +152,6 @@ def test_the_render_scale_settles_where_the_frame_fits_the_target(resolves):
 
 def test_no_timer_is_made_where_the_scale_is_the_definitions(resolves):
     scene = Loader.loads(SPHERE, 'sphere.x3d')
-    with scene_context(scene, size=WINDOW, temporalAA='taau', renderScale=0.5) as context:
+    with scene_context(scene, size=WINDOW, quality={'temporalAA': 'taau', 'renderScale': 0.5}) as context:
         context.OnDraw(force=1)
         assert context.drawingPass()._temporal_timer is None  # noqa: SLF001 whether the pass made one

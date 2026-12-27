@@ -1,4 +1,4 @@
-"""Water sheets shaded by ray query for the raster pass, on a device with ray queries and a table of textures (``rayTracedWater``).
+"""Water sheets shaded by ray query for the raster pass, on a device with ray queries and a table of textures (``water.traced``).
 
 The frame's opaque surfaces are lit first.  :class:`TracedWater` then copies that picture and draws each sheet of water over it
 (``shaders/slang/water.slang``): the sheet's vertices are moved by the wave field in the vertex stage, and a fragment in front of the
@@ -60,7 +60,7 @@ CLEAR_ABSORPTION = (1.0, 0.55, 0.4)
 SCATTER = 3.0
 #: The bytes of one sheet's block, the shader's ``WaterDraw``: two matrices, nine vectors and the world to the sheet's own space.
 SHEET_BYTES = 2 * 64 + 9 * 16 + 64
-#: What a sheet's reflection ray follows (``waterReflectionRipple``): ``traced``, the normal the ripple gives each pixel; ``shaded``, the swell's
+#: What a sheet's reflection ray follows (``water.reflectionRipple``): ``traced``, the normal the ripple gives each pixel; ``shaded``, the swell's
 #: normal, which neighbouring pixels share, with the ripple applied where the ray's hit is read from the frame before and where it misses.
 RIPPLE_MODES = ('traced', 'shaded')
 
@@ -118,7 +118,7 @@ def sheet_of(draw: Any, medium: Optional[Any] = None) -> Sheet:
                  draw.block[:2 * 64] + rows.tobytes() + webgpuscene.matrix_bytes(np.linalg.inv(world)))
 
 
-#: The sizes a sheet's reflection is traced at (``waterReflectionScale``), as a share of the water pass's width and height.
+#: The sizes a sheet's reflection is traced at (``water.reflectionScale``), as a share of the water pass's width and height.
 REFLECTION_SCALES = (1.0, 0.5)
 #: The format of the traced reflection: its colour, and in alpha how far its ray went (``water.slang``).
 REFLECTION_FORMAT = TextureFormat.RGBA16_FLOAT
@@ -127,9 +127,9 @@ RAY_FORMAT = TextureFormat.RGBA32_FLOAT
 
 
 class WaterOptions(NamedTuple):
-    """What a definition asks of the sheets' reflection rays: the pixels that share one (``waterReflectionShare``), their length in metres, 0 the
-    frame's (``waterReflectionReach``), the normal they follow, one of :data:`RIPPLE_MODES` (``waterReflectionRipple``), and the size they are
-    traced at, one of :data:`REFLECTION_SCALES` (``waterReflectionScale``)."""
+    """What a definition asks of the sheets' reflection rays: the pixels that share one (``water.reflectionShare``), their length in metres, 0 the
+    frame's (``water.reflectionReach``), the normal they follow, one of :data:`RIPPLE_MODES` (``water.reflectionRipple``), and the size they are
+    traced at, one of :data:`REFLECTION_SCALES` (``water.reflectionScale``)."""
 
     share: int = 1
     reach: float = 0.0
@@ -143,12 +143,12 @@ DEFAULT_OPTIONS = WaterOptions()
 
 def options_of(source: Any) -> WaterOptions:
     """The :class:`WaterOptions` of ``source``'s definition, each from its environment variable where the definition sets none."""
-    ripple = renderoptions.option_choice(source, 'waterReflectionRipple')
+    ripple = renderoptions.option_choice(source, 'water.reflectionRipple')
     return WaterOptions(
-        share=renderoptions.option_integer(source, 'waterReflectionShare'),
-        reach=renderoptions.option_number(source, 'waterReflectionReach'),
+        share=renderoptions.option_integer(source, 'water.reflectionShare'),
+        reach=renderoptions.option_number(source, 'water.reflectionReach'),
         ripple=ripple if ripple in RIPPLE_MODES else RIPPLE_MODES[0],
-        scale=0.5 if renderoptions.option_number(source, 'waterReflectionScale') <= 0.75 else 1.0)
+        scale=0.5 if renderoptions.option_number(source, 'water.reflectionScale') <= 0.75 else 1.0)
 
 
 def pipeline_flags(mask: bool, thinned: bool, shared: bool, shaded_ripple: bool = False, half_read: bool = False) -> int:

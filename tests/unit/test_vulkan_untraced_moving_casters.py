@@ -31,7 +31,7 @@ def with_a_mover(at):
 def frames(children, reuse, mover, steps):
     """The depth passes and the picture of each of ``steps`` offsets of ``mover``, after three settling frames."""
     made = []
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', shadowCascades=2, temporalAA='off', rayTracedShadows=False,
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', shadowCascades=2, shadowing={'method': 'maps'}, quality={'temporalAA': 'off'},
                        bloom=False) as context:
         drawn_image(context)
         context._webgpuPass._shadow_memory.reuse = reuse

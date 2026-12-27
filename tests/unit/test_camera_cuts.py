@@ -29,9 +29,7 @@ def view_of(platform):
 
 def driver_for(**changes):
     renderoptions.reset_env_cache()
-    definition = contextdefinition.ContextDefinition()
-    for name, value in changes.items():
-        setattr(definition, name, value)
+    definition = contextdefinition.ContextDefinition(**changes)
     driver = TemporalDriver(make_resolve=Resolver)
     driver.configure(definition)
     return driver
@@ -46,7 +44,7 @@ def test_a_platform_counts_the_times_it_was_cut():
 
 
 def test_the_history_of_the_frames_before_a_cut_is_dropped():
-    driver, platform, scene = driver_for(temporalAA='taa'), ViewPlatform(), object()
+    driver, platform, scene = driver_for(quality={'temporalAA': 'taa'}), ViewPlatform(), object()
     for _ in range(3):
         driver.begin_draw([view_of(platform)], SIZE, scene)
     assert driver._frame.history_valid  # noqa: SLF001 what the next resolve is given

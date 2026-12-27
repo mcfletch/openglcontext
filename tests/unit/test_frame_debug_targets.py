@@ -36,8 +36,7 @@ def frame(monkeypatch):
     if reason:
         pytest.skip(reason)
     monkeypatch.setenv('OPENGLCONTEXT_DEBUG_TARGETS', '1')
-    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True, rayTracedOcclusion=True,
-                       ambientOcclusion='gtao', temporalAA='taau', renderScale=0.5, bloom=True) as context:
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', occlusion={'method': 'rays'}, shadowing={'method': 'rays'}, quality={'temporalAA': 'taau', 'renderScale': 0.5}, bloom=True) as context:
         if not context.windowsystem.device.ray_queries:
             pytest.skip('%s offers no ray queries' % (context.windowsystem.device.description,))
         log = PassLog.attach(context.windowsystem.device)
@@ -121,7 +120,7 @@ def test_the_shadow_maps_are_a_target_where_the_frame_draws_them(monkeypatch):
     if reason:
         pytest.skip(reason)
     monkeypatch.setenv('OPENGLCONTEXT_DEBUG_TARGETS', '1')
-    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=False) as context:
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'maps'}) as context:
         for _ in range(3):
             drawn_image(context)
         assert 'shadow-maps' in webgpudebug.names(context)

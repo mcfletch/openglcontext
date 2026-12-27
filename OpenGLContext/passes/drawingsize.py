@@ -1,4 +1,4 @@
-"""Which size a reader of the viewport means while a frame is drawn at ``renderScale`` of the window's.
+"""Which size a reader of the viewport means while a frame is drawn at ``quality.renderScale`` of the window's.
 
 A ``taau`` frame is drawn into a scene target smaller than the window and resolved up to the window's
 size (:mod:`OpenGLContext.passes.taapass`). Everything that follows the rasteriser reads the pass's
@@ -26,19 +26,19 @@ def output_viewport(mode: Any) -> Any:
 
 
 def configured_scale(context: Any) -> float:
-    """The share of the window's size along each axis that ``context``'s frames are drawn at: its ``renderScale`` where ``temporalAA`` is ``taau``, else 1.
+    """The share of the window's size along each axis that ``context``'s frames are drawn at: its ``quality.renderScale`` where ``quality.temporalAA`` is ``taau``, else 1.
 
     Unlike :func:`pixel_scale` this is the setting, which an idle loop reads between frames, when no frame is being drawn.
     """
     from OpenGLContext import renderoptions  # noqa: PLC0415 kept with its use
 
-    if renderoptions.option_choice(context, 'temporalAA') != 'taau':
+    if renderoptions.option_choice(context, 'quality.temporalAA') != 'taau':
         return 1.0
-    return min(1.0, max(0.1, renderoptions.option_number(context, 'renderScale')))
+    return min(1.0, max(0.1, renderoptions.option_number(context, 'quality.renderScale')))
 
 
 def current_scale(context: Any) -> float:
-    """The share of the window's size along each axis that the last frame of ``context`` was drawn at: the scale ``dynamicResolution`` or the quality ladder has reached,
+    """The share of the window's size along each axis that the last frame of ``context`` was drawn at: the scale ``quality.adapt`` or the quality ladder has reached,
     and :func:`configured_scale` where the context has no frame's counts yet."""
     stats = getattr(context, 'renderStats', None)
     found = getattr(stats, 'renderScale', None)

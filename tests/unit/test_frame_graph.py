@@ -95,8 +95,7 @@ def test_a_frame_with_the_options_on_records_only_catalogued_passes(monkeypatch)
         Transform(translation=(0.0, -0.1, 0.0), children=[Shape(geometry=Box(size=(12.0, 0.2, 12.0)), appearance=material)]),
         Transform(translation=(0.0, 1.0, 0.0), children=[Shape(geometry=Box(size=(2.0, 2.0, 2.0)), appearance=material)]),
     ]
-    with scene_context(children, size=(96, 96), api='vulkan', software=True, rayTracedShadows=True, rayTracedReflections=True, rayTracedOcclusion=True,
-                       ambientOcclusion='gtao', temporalAA='taau', renderScale=0.5, bloom=True, volumetricFog=True) as context:
+    with scene_context(children, size=(96, 96), api='vulkan', software=True, reflections={'method': 'rays'}, occlusion={'method': 'rays'}, shadowing={'method': 'rays'}, quality={'temporalAA': 'taau', 'renderScale': 0.5}, fog={'enabled': True}, bloom=True) as context:
         if not context.windowsystem.device.ray_queries:
             pytest.skip('%s offers no ray queries' % (context.windowsystem.device.description,))
         log = PassLog.attach(context.windowsystem.device)

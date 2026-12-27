@@ -24,8 +24,8 @@ SIZE = (160, 120)
 @pytest.fixture
 def env(monkeypatch):
     base_env(monkeypatch, OPENGLCONTEXT_SHADOWS='1', OPENGLCONTEXT_INSTANCE_MIN='999',
-             OPENGLCONTEXT_IBL='full', OPENGLCONTEXT_BLOOM='1', OPENGLCONTEXT_AO='gtao',
-             OPENGLCONTEXT_SSR='1', OPENGLCONTEXT_SSGI='1', OPENGLCONTEXT_TAA='taa')
+             OPENGLCONTEXT_IBL='full', OPENGLCONTEXT_BLOOM='1', OPENGLCONTEXT_AO='screen',
+             OPENGLCONTEXT_REFLECTIONS='screen', OPENGLCONTEXT_GI='screen', OPENGLCONTEXT_TAA='taa')
     return monkeypatch
 
 

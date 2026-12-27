@@ -89,3 +89,22 @@ def test_attached_to_a_context_it_runs_each_frame_and_leaves_the_animation_list_
 def test_no_frames_is_refused():
     with pytest.raises(ValueError):
         OptionWarmup(definition(shadows=True), ('shadows',), frames=0)
+
+
+def test_a_field_of_a_settings_node_is_named_with_its_group():
+    flags = definition(water=definition(traced=True))
+    warmup = OptionWarmup(flags, ('water.traced', 'fog.enabled'))
+    warmup.update()
+    assert flags.water.traced is False
+    warmup.restore()
+    assert flags.water.traced is True and not hasattr(flags, 'fog')
+
+
+@pytest.mark.parametrize('held, warmed', [('rays', 'maps'), ('maps', 'rays'), ('off', 'rays')])
+def test_a_choice_is_given_with_the_two_states_its_toggle_moves_between(held, warmed):
+    flags = definition(shadowing=definition(method=held))
+    warmup = OptionWarmup(flags, (('shadowing.method', ('rays', 'maps')),), frames=1)
+    warmup.update()
+    assert flags.shadowing.method == warmed
+    warmup.update()
+    assert flags.shadowing.method == held and warmup.done

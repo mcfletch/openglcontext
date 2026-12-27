@@ -192,7 +192,7 @@ class TestTheLightingTheRosterRecords:
     def test_a_research_scene_has_screen_space_reflections_and_ambient_occlusion(self):
         options = self._options('ResearchLivingRoom')
         assert options['screen_reflections'] is True
-        assert options['ambient_occlusion'] == 'gtao'
+        assert options['ambient_occlusion'] == 'screen'
 
     def test_a_scene_names_its_mirrors(self):
         assert self._options('ResearchBathroom')['mirrors'] == ('Mirror',)

@@ -1,4 +1,4 @@
-"""A WebGPU context drawing a floor and a wall with ambientOcclusion='gtao': the cases of ``test_ambient_occlusion_frame.py`` (GL).
+"""A WebGPU context drawing a floor and a wall with occlusion.method='screen': the cases of ``test_ambient_occlusion_frame.py`` (GL).
 
 The crease between the floor and the wall darkens, the rest of the frame stays as it was drawn, and the option runs under temporal
 anti-aliasing, over a half-size scene and where the pass has to give its targets back.
@@ -12,6 +12,7 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
 from tests.unit.test_ambient_occlusion_frame import SIZE, room
+from OpenGLContext.rendersettings import merged
 
 
 @pytest.fixture(autouse=True)
@@ -29,7 +30,7 @@ def frame(**definition):
 
 def test_the_crease_between_floor_and_wall_is_darker_with_occlusion_and_the_rest_is_not():
     plain = frame()
-    occluded = frame(ambientOcclusion='gtao', ambientOcclusionRadius=1.0)
+    occluded = frame(occlusion={'method': 'screen', 'radius': 1.0})
     difference = plain.mean(axis=2) - occluded.mean(axis=2)
     assert difference.max() > 6
     assert difference.min() > -3
@@ -38,7 +39,7 @@ def test_the_crease_between_floor_and_wall_is_darker_with_occlusion_and_the_rest
 
 def test_the_darkening_is_a_band_along_the_crease_and_not_scattered_over_the_image():
     plain = frame()
-    occluded = frame(ambientOcclusion='gtao', ambientOcclusionRadius=1.0)
+    occluded = frame(occlusion={'method': 'screen', 'radius': 1.0})
     changed = (plain.mean(axis=2) - occluded.mean(axis=2)) > 3
     rows = np.where(changed.any(axis=1))[0]
     assert len(rows) > 0
@@ -46,23 +47,22 @@ def test_the_darkening_is_a_band_along_the_crease_and_not_scattered_over_the_ima
 
 
 def test_occlusion_with_temporal_anti_aliasing_converges_to_the_same_darkening():
-    still = frame(ambientOcclusion='gtao', ambientOcclusionRadius=1.0)
-    with scene_context(room(), size=(SIZE, SIZE), api='webgpu', ambientOcclusion='gtao', ambientOcclusionRadius=1.0,
-                       temporalAA='taa') as context:
+    still = frame(occlusion={'method': 'screen', 'radius': 1.0})
+    with scene_context(room(), size=(SIZE, SIZE), api='webgpu', occlusion={'method': 'screen', 'radius': 1.0}, quality={'temporalAA': 'taa'}) as context:
         sequence = [drawn_image(context).astype(int) for _ in range(12)]
     assert abs(sequence[-1].mean() - still.mean()) < 4.0
     assert np.isfinite(sequence[-1]).all()
 
 
 def upscaled(**definition):
-    with scene_context(room(), size=(SIZE, SIZE), api='webgpu', temporalAA='taau', renderScale=0.5, **definition) as context:
+    with scene_context(room(), size=(SIZE, SIZE), api='webgpu', **merged({'quality': {'temporalAA': 'taau', 'renderScale': 0.5}}, definition)) as context:
         sequence = [drawn_image(context).astype(int) for _ in range(12)]
         return sequence[-1], webgpu_pass(context).gbuffer_textures
 
 
 def test_occlusion_under_temporal_upscaling_draws_at_the_windows_size_and_darkens_the_crease():
     plain, none = upscaled()
-    occluded, gbuffer = upscaled(ambientOcclusion='gtao', ambientOcclusionRadius=1.0)
+    occluded, gbuffer = upscaled(occlusion={'method': 'screen', 'radius': 1.0})
     assert none is None
     assert gbuffer.size == (SIZE // 2, SIZE // 2)
     assert occluded.shape == (SIZE, SIZE, 3)
@@ -70,10 +70,10 @@ def test_occlusion_under_temporal_upscaling_draws_at_the_windows_size_and_darken
 
 
 def test_the_option_stopping_gives_the_targets_back_and_the_frame_is_the_plain_one_again():
-    with scene_context(room(), size=(SIZE, SIZE), api='webgpu', ambientOcclusion='gtao') as context:
+    with scene_context(room(), size=(SIZE, SIZE), api='webgpu', occlusion={'method': 'screen'}) as context:
         drawn_image(context)
         assert webgpu_pass(context)._occlusion is not None
-        context.contextDefinition.ambientOcclusion = 'off'
+        context.contextDefinition.occlusion.method = 'off'
         again = drawn_image(context).astype(int)
         assert webgpu_pass(context)._occlusion is None
         assert webgpu_pass(context).gbuffer_textures is None
@@ -81,8 +81,8 @@ def test_the_option_stopping_gives_the_targets_back_and_the_frame_is_the_plain_o
 
 
 def test_a_larger_radius_darkens_more_of_the_floor():
-    small = frame(ambientOcclusion='gtao', ambientOcclusionRadius=0.2)
-    large = frame(ambientOcclusion='gtao', ambientOcclusionRadius=2.0)
+    small = frame(occlusion={'method': 'screen', 'radius': 0.2})
+    large = frame(occlusion={'method': 'screen', 'radius': 2.0})
     assert small.mean() > large.mean()
 
 
@@ -101,7 +101,7 @@ def crease_over_plates(*colours):
 def test_surfaces_at_one_depth_are_corrected_as_the_one_that_shows():
     def drawn(*colours):
         with scene_context(crease_over_plates(*colours), size=(SIZE, SIZE), api='webgpu', ibl='analytic',
-                           ambientOcclusion='gtao', ambientOcclusionRadius=1.5) as context:
+                           occlusion={'method': 'screen', 'radius': 1.5}) as context:
             return drawn_image(context).astype(int)
 
     red, blue = (0.6, 0.05, 0.05), (0.05, 0.05, 0.9)

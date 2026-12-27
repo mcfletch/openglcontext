@@ -73,7 +73,7 @@ def test_matrices_are_set_for_the_meshes_and_not_for_the_layers(monkeypatch, rec
                         lambda self, *a, **k: planned.append(1) or real_planned(self, *a, **k))
     scene = [basenodes.Viewpoint(position=(0, 0, 3)), basenodes.NavigationInfo(headlight=True),
              _mesh(-2), _mesh(1), _layer(-1), _layer(0), _layer(2)]
-    with scene_context(scene, size=(64, 64), shadows=False, shapeRecords=records) as context:
+    with scene_context(scene, size=(64, 64), shadows=False, drawing={'shapeRecords': records}) as context:
         context.OnDraw(force=1)
         sets.clear()
         planned.clear()

@@ -1,6 +1,6 @@
 """The motion of a shape that moves on its own on a WebGPU device: the cases of ``test_motion_frame.py`` (GL).
 
-A white ball on a transform the test moves is drawn under ``temporalAA``. The motion pass (:mod:`OpenGLContext.passes.webgpumotion`) draws
+A white ball on a transform the test moves is drawn under ``quality.temporalAA``. The motion pass (:mod:`OpenGLContext.passes.webgpumotion`) draws
 only the draws that moved, and the resolve follows what it wrote.
 """
 import numpy as np
@@ -14,6 +14,7 @@ from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit._character_assets import skinned_bar_glb
 from tests.unit.test_webgpu_temporal_frame import drawn
+from OpenGLContext.rendersettings import merged
 
 SIZE = 96
 
@@ -43,7 +44,7 @@ def motion_image(context):
 
 def test_a_shape_that_stands_still_draws_no_motion_and_one_that_moves_right_has_motion_to_the_right():
     mover, children = ball()
-    with scene_context(children, size=(SIZE, SIZE), api='webgpu', temporalAA='taa') as context:
+    with scene_context(children, size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         drawn_image(context)
         drawn_image(context)
         assert motion_image(context) is None
@@ -59,7 +60,7 @@ def test_a_shape_that_stands_still_draws_no_motion_and_one_that_moves_right_has_
 
 def test_the_motion_is_the_projected_shift_of_the_shape():
     mover, children = ball()
-    with scene_context(children, size=(SIZE, SIZE), api='webgpu', temporalAA='taa') as context:
+    with scene_context(children, size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         drawn_image(context)
         mover.translation = (0.4, 0.0, -8.0)
         drawn_image(context)
@@ -71,7 +72,7 @@ def test_the_motion_is_the_projected_shift_of_the_shape():
 
 def test_a_moving_camera_with_a_still_shape_draws_no_motion_pass():
     mover, children = ball()
-    with scene_context(children, size=(SIZE, SIZE), api='webgpu', temporalAA='taa') as context:
+    with scene_context(children, size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         drawn_image(context)
         context.getViewPlatform().setPosition((0.5, 0.0, 10.0))
         drawn_image(context)
@@ -91,15 +92,15 @@ def picture(frames, **definition):
 def test_a_moving_shape_is_resolved_closer_to_the_frame_it_is_when_the_resolve_follows_its_motion(monkeypatch):
     from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: PLC0415 kept with its use
     plain = picture(12)
-    with_motion = picture(12, temporalAA='taa')
+    with_motion = picture(12, quality={'temporalAA': 'taa'})
     monkeypatch.setattr(WebGPUPass, 'encode_motion', lambda self, *arguments: None)
-    camera_only = picture(12, temporalAA='taa')
+    camera_only = picture(12, quality={'temporalAA': 'taa'})
     assert np.abs(with_motion - plain).mean() < np.abs(camera_only - plain).mean()
 
 
 def test_a_camera_and_a_shape_that_both_move_give_the_motion_of_the_two_together():
     mover, children = ball()
-    with scene_context(children, size=(SIZE, SIZE), api='webgpu', temporalAA='taa') as context:
+    with scene_context(children, size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         drawn_image(context)
         mover.translation = (0.4, 0.0, -8.0)
         context.getViewPlatform().setPosition((-0.3, 0.0, 10.0))
@@ -114,7 +115,7 @@ def test_a_skinned_figure_on_a_transform_that_moves_has_motion_by_its_model_view
     model = gltf.load_gltf(skinned_bar_glb(degrees=30.0))
     mover = basenodes.Transform(translation=(0.0, 0.0, 0.0), children=[model.group])
     look = basenodes.Viewpoint(position=(0, 1, 3.5))
-    with scene_context([look, mover], size=(SIZE, SIZE), api='webgpu', temporalAA='taa') as context:
+    with scene_context([look, mover], size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         drawn_image(context)
         mover.translation = (0.2, 0.0, 0.0)
         drawn_image(context)
@@ -135,7 +136,7 @@ def spheres(**definition):
         mover = basenodes.Transform(translation=(number - 6.0, 0.0, 0.0), children=[shape])
         movers.append(mover)
         children.append(mover)
-    with scene_context(children, size=(SIZE, SIZE), api='webgpu', temporalAA='taa', **definition) as context:
+    with scene_context(children, size=(SIZE, SIZE), api='webgpu', **merged({'quality': {'temporalAA': 'taa'}}, definition)) as context:
         drawn_image(context)
         for mover in movers:
             mover.translation = (mover.translation[0] + 0.2, 0.0, 0.0)
@@ -155,7 +156,7 @@ def test_the_same_shapes_drawn_one_by_one_have_motion_of_their_own():
 
 def test_motion_is_drawn_under_temporal_upscaling_at_the_scenes_size():
     mover, children = ball()
-    with scene_context(children, size=(SIZE, SIZE), api='webgpu', temporalAA='taau', renderScale=0.5) as context:
+    with scene_context(children, size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taau', 'renderScale': 0.5}) as context:
         drawn_image(context)
         mover.translation = (0.4, 0.0, -8.0)
         drawn_image(context)
@@ -166,12 +167,12 @@ def test_motion_is_drawn_under_temporal_upscaling_at_the_scenes_size():
 
 def test_the_option_stopping_gives_the_motion_texture_back():
     mover, children = ball()
-    with scene_context(children, size=(SIZE, SIZE), api='webgpu', temporalAA='taa') as context:
+    with scene_context(children, size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         drawn_image(context)
         mover.translation = (0.4, 0.0, -8.0)
         drawn_image(context)
         assert webgpu_pass(context)._motion is not None
-        context.contextDefinition.temporalAA = 'off'
+        context.contextDefinition.quality.temporalAA = 'off'
         mover.translation = (0.8, 0.0, -8.0)
         drawn_image(context)
         assert webgpu_pass(context)._motion is None
@@ -181,7 +182,7 @@ def test_a_skinned_bar_has_motion_where_it_bends_and_none_where_it_is_held():
     model = gltf.load_gltf(skinned_bar_glb(degrees=90.0))
     player = model.player(0, loop=False)
     look = basenodes.Viewpoint(position=(0, 1, 3.5))
-    with scene_context([look, model.group], size=(SIZE, SIZE), api='webgpu', temporalAA='taa') as context:
+    with scene_context([look, model.group], size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         found = []
         for step in range(4):
             player.evaluate(step * 0.15)
@@ -212,7 +213,7 @@ def test_a_skinned_figure_whose_pose_changes_on_a_still_transform_is_drawn_in_th
     model = gltf.load_gltf(skinned_bar_glb(degrees=90.0))
     player = model.player(0, loop=False)
     look = basenodes.Viewpoint(position=(0, 1, 3.5))
-    with scene_context([look, model.group], size=(SIZE, SIZE), api='webgpu', temporalAA='taa') as context:
+    with scene_context([look, model.group], size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         player.evaluate(0.0)
         drawn_image(context)
         player.evaluate(0.15)
@@ -250,7 +251,7 @@ def shift_at(moved, projection, step, y):
 
 def test_a_group_that_stands_still_has_no_motion():
     children, movers = crowd()
-    with scene_context(children, size=(SIZE, SIZE), api='webgpu', temporalAA='taa') as context:
+    with scene_context(children, size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         for _frame in range(3):
             drawn_image(context)
         assert webgpu_pass(context).stats.instances >= len(movers)
@@ -259,7 +260,7 @@ def test_a_group_that_stands_still_has_no_motion():
 
 def test_a_group_of_moving_spheres_has_the_projected_shift_of_each():
     children, movers = crowd()
-    with scene_context(children, size=(SIZE, SIZE), api='webgpu', temporalAA='taa') as context:
+    with scene_context(children, size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         for step in range(3):
             place(movers, step)
             drawn_image(context)
@@ -276,7 +277,7 @@ def test_a_group_of_moving_spheres_has_the_projected_shift_of_each():
 
 def test_a_group_in_which_one_instance_moved_has_motion_at_that_instance_and_none_at_the_others():
     children, movers = crowd()
-    with scene_context(children, size=(SIZE, SIZE), api='webgpu', temporalAA='taa') as context:
+    with scene_context(children, size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         for _frame in range(2):
             drawn_image(context)
         place(movers, 1, only=3)
@@ -296,8 +297,8 @@ def test_a_grouped_moving_crowd_is_resolved_as_well_as_one_drawn_singly():
         return drawn(children, size, 14, lambda _platform, number: place(movers, number), **options)
 
     truth = frame(2 * SIZE).reshape(SIZE, 2, SIZE, 2).mean(axis=(1, 3))
-    grouped = np.abs(frame(SIZE, temporalAA='taa') - truth).mean()
-    single = np.abs(frame(SIZE, temporalAA='taa', instancing=False) - truth).mean()
+    grouped = np.abs(frame(SIZE, quality={'temporalAA': 'taa'}) - truth).mean()
+    single = np.abs(frame(SIZE, quality={'temporalAA': 'taa'}, instancing=False) - truth).mean()
     assert grouped < 1.5 * single
 
 
@@ -308,7 +309,7 @@ def test_the_placements_of_a_node_that_moves_have_the_motion_of_each():
     node = InstancedShape(geometry=basenodes.Sphere(radius=CROWD_RADIUS), appearance=white,
                           placements=placement_matrices(translations=[(-2.0, y, 0.0) for y in ROWS]))
     mover = basenodes.Transform(translation=(0.0, 0.0, 0.0), children=[node])
-    with scene_context([basenodes.Viewpoint(position=(0, 0, 8)), mover], size=(SIZE, SIZE), api='webgpu', temporalAA='taa') as context:
+    with scene_context([basenodes.Viewpoint(position=(0, 0, 8)), mover], size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         for _frame in range(2):
             drawn_image(context)
         mover.translation = (CROWD_STEP, 0.0, 0.0)
@@ -327,7 +328,7 @@ def test_a_crowd_of_skinned_figures_has_motion_at_the_figure_whose_pose_changed_
 
     children = scenes.skinned_bars_of_their_own(6)
     bars = [node.children[0].geometry for node in children if isinstance(node, basenodes.Transform)]
-    with scene_context(children, size=(SIZE, SIZE), api='webgpu', temporalAA='taa') as context:
+    with scene_context(children, size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         for _frame in range(2):
             drawn_image(context)
         assert webgpu_pass(context).stats.instances >= len(bars)
@@ -345,7 +346,7 @@ def test_a_skinned_shape_of_placements_has_the_motion_of_its_pose():
 
     children = scenes.a_skinned_bar_at_three_placements()
     node = children[-1]
-    with scene_context(children, size=(SIZE, SIZE), api='webgpu', temporalAA='taa') as context:
+    with scene_context(children, size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         for _frame in range(2):
             drawn_image(context)
         node.geometry.set_skin_matrices(np.array([np.eye(4), scenes.bend(0.5)]))
@@ -357,7 +358,7 @@ def test_a_skinned_shape_of_placements_has_the_motion_of_its_pose():
 def test_a_group_whose_figures_keep_their_poses_and_places_draws_no_motion():
     from tests.unit import webgpu_scenes as scenes  # noqa: PLC0415 kept with its use
 
-    with scene_context(scenes.skinned_bars_of_their_own(6), size=(SIZE, SIZE), api='webgpu', temporalAA='taa') as context:
+    with scene_context(scenes.skinned_bars_of_their_own(6), size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         for _frame in range(3):
             drawn_image(context)
         assert motion_image(context) is None
@@ -369,7 +370,7 @@ def test_a_crowd_a_compute_pass_poses_has_the_motion_of_the_same_crowd_the_proce
     found = []
     for compute in (True, False):
         crowd, roots = a_crowd(8, compute)
-        with scene_context(roots, size=(SIZE, SIZE), api='webgpu', ibl='off', temporalAA='taa') as context:
+        with scene_context(roots, size=(SIZE, SIZE), api='webgpu', ibl='off', quality={'temporalAA': 'taa'}) as context:
             context.platform.setPosition((0, 2, 14))
             for _frame in range(5):
                 crowd.update(1 / 60.0, mode=context)
@@ -388,7 +389,7 @@ WIRES = ('wireframe', 'point')
 @pytest.mark.parametrize('shading', WIRES)
 def test_a_shape_drawn_as_lines_or_points_that_moves_has_the_projected_shift_at_each_of_its_pixels(shading):
     mover, children = ball()
-    with scene_context(children, size=(SIZE, SIZE), api='webgpu', temporalAA='taa', shading=shading) as context:
+    with scene_context(children, size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}, shading=shading) as context:
         drawn_image(context)
         drawn_image(context)
         assert motion_image(context) is None
@@ -409,7 +410,7 @@ def test_a_shape_drawn_as_lines_or_points_that_moves_has_the_projected_shift_at_
 @pytest.mark.parametrize('shading', WIRES)
 def test_a_wire_draw_that_stands_still_draws_no_motion(shading):
     mover, children = ball()
-    with scene_context(children, size=(SIZE, SIZE), api='webgpu', temporalAA='taa', shading=shading) as context:
+    with scene_context(children, size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}, shading=shading) as context:
         for _frame in range(3):
             drawn_image(context)
         assert motion_image(context) is None
@@ -420,7 +421,7 @@ def test_a_skinned_bar_drawn_as_lines_or_points_has_motion_where_it_bends_and_no
     model = gltf.load_gltf(skinned_bar_glb(degrees=90.0))
     player = model.player(0, loop=False)
     look = basenodes.Viewpoint(position=(0, 1, 3.5))
-    with scene_context([look, model.group], size=(SIZE, SIZE), api='webgpu', temporalAA='taa', shading=shading) as context:
+    with scene_context([look, model.group], size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}, shading=shading) as context:
         found = []
         for step in range(4):
             player.evaluate(step * 0.15)
@@ -442,7 +443,7 @@ def test_a_skinned_figure_drawn_as_lines_or_points_on_a_transform_that_moves_has
     model = gltf.load_gltf(skinned_bar_glb(degrees=30.0))
     mover = basenodes.Transform(translation=(0.0, 0.0, 0.0), children=[model.group])
     look = basenodes.Viewpoint(position=(0, 1, 3.5))
-    with scene_context([look, mover], size=(SIZE, SIZE), api='webgpu', temporalAA='taa', shading=shading) as context:
+    with scene_context([look, mover], size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}, shading=shading) as context:
         drawn_image(context)
         mover.translation = (0.2, 0.0, 0.0)
         drawn_image(context)
@@ -466,7 +467,7 @@ def test_a_wire_draw_whose_pose_changes_on_a_still_transform_is_drawn_in_the_mot
     model = gltf.load_gltf(skinned_bar_glb(degrees=90.0))
     player = model.player(0, loop=False)
     look = basenodes.Viewpoint(position=(0, 1, 3.5))
-    with scene_context([look, model.group], size=(SIZE, SIZE), api='webgpu', temporalAA='taa', shading='wireframe') as context:
+    with scene_context([look, model.group], size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}, shading='wireframe') as context:
         player.evaluate(0.0)
         drawn_image(context)
         player.evaluate(0.15)
@@ -478,7 +479,7 @@ def test_a_wire_draw_whose_pose_changes_on_a_still_transform_is_drawn_in_the_mot
 def test_a_moving_wireframe_is_resolved_closer_to_the_frame_it_is_when_the_resolve_follows_its_motion(monkeypatch):
     from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: PLC0415 kept with its use
     plain = picture(12, shading='wireframe')
-    with_motion = picture(12, temporalAA='taa', shading='wireframe')
+    with_motion = picture(12, quality={'temporalAA': 'taa'}, shading='wireframe')
     monkeypatch.setattr(WebGPUPass, 'encode_motion', lambda self, *arguments: None)
-    camera_only = picture(12, temporalAA='taa', shading='wireframe')
+    camera_only = picture(12, quality={'temporalAA': 'taa'}, shading='wireframe')
     assert np.abs(with_motion - plain).mean() < np.abs(camera_only - plain).mean()

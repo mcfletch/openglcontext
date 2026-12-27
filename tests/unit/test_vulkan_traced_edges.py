@@ -26,8 +26,7 @@ def available(monkeypatch):
 
 
 def drawn(size, with_hood=True, strength=3.0):
-    with scene_context(scenes.coated_hood(with_hood, strength), size=size, api='vulkan', software=True, ibl='full', temporalAA='off',
-                       rayTracedShadows=True, rayTracedReflections=True, rayTracedOcclusion=True, exposure=1.0, bloom=False) as context:
+    with scene_context(scenes.coated_hood(with_hood, strength), size=size, api='vulkan', software=True, ibl='full', reflections={'method': 'rays'}, occlusion={'method': 'rays'}, shadowing={'method': 'rays'}, quality={'temporalAA': 'off'}, exposure=1.0, bloom=False) as context:
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))

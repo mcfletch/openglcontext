@@ -6,14 +6,14 @@ Temporal anti-aliasing and upscaling
 .. rst-class:: introduction
 
 A frame is a grid of point samples, so every edge is a staircase. The resolve at the end of the frame draws each frame with its projection moved by a
-fraction of a pixel and blends it into the frames before it. The staircase converges on the coverage each pixel has. With ``temporalAA='taau'`` the
+fraction of a pixel and blends it into the frames before it. The staircase converges on the coverage each pixel has. With ``quality.temporalAA='taau'`` the
 same resolve also builds a larger picture: the scene is drawn at 0.25 to 1.0 of the window's width and height and the history is the window's size.
 
 .. figure:: ../images/frame/hero.jpg
    :alt: The finished frame of the showcase hero view.
 
-   ``hero.jpg``: the finished frame of the showcase hero, drawn at 1920 by 1080 and resolved to the window with ``temporalAA='taau'``,
-   ``renderScale=0.5``. The figures of this chapter are cut from this frame.
+   ``hero.jpg``: the finished frame of the showcase hero, drawn at 1920 by 1080 and resolved to the window with ``quality.temporalAA='taau'``,
+   ``quality.renderScale=0.5``. The figures of this chapter are cut from this frame.
 
 .. contents:: In this chapter
    :local:
@@ -95,7 +95,7 @@ pixel, and each of them needs a sample near it. ``phase_count`` grows the cycle 
    :caption: OpenGLContext/passes/temporalaa.py, phase_count
 
 The rule is :math:`8/s^2`, rounded. Intel's guide for XeSS asks for a jitter sequence of at least :math:`8 (w_{out}/w_{in})^2` entries, the same rule.
-The cycle is 32 at ``renderScale`` 0.5, 23 at 0.588, 18 at 0.667, 12 at 0.8 and 8 at 1.0.
+The cycle is 32 at ``quality.renderScale`` 0.5, 23 at 0.588, 18 at 0.667, 12 at 0.8 and 8 at 1.0.
 
 Accumulating the samples
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -156,10 +156,10 @@ Two properties of the plan decide how the history is used under upscaling:
 
 - ``accumulation`` is the history length: 16, or the jitter cycle where that is longer under ``taau``. An upscaling resolve has one sample in each
   scene pixel a frame. An output pixel meets each offset of the cycle once, so a history shorter than the cycle never holds them all.
-- ``mip_bias`` is :math:`\log_2 s` plus the authored ``textureLodBias``, which :ref:`the upscaling section <guide-temporal-upscaling>` explains.
+- ``mip_bias`` is :math:`\log_2 s` plus the authored ``quality.textureLodBias``, which :ref:`the upscaling section <guide-temporal-upscaling>` explains.
 
-``TemporalDriver`` (``passes/temporaldriver.py``) holds one plan for a pass. ``configure`` reads ``temporalAA``, ``renderScale``, ``dynamicResolution`` and
-``textureLodBias`` from the context definition. ``begin_draw`` plans the frame and starts the jitter, ``jitter`` moves the projection of each view, ``end_draw`` stops it, and
+``TemporalDriver`` (``passes/temporaldriver.py``) holds one plan for a pass. ``configure`` reads ``quality.temporalAA``, ``quality.renderScale``, ``quality.adapt='resolution'`` and
+``quality.textureLodBias`` from the context definition. ``begin_draw`` plans the frame and starts the jitter, ``jitter`` moves the projection of each view, ``end_draw`` stops it, and
 ``resolve`` blends the frame. ``WebGPUTemporal`` (``passes/webgputemporal.py``) wraps the driver for the device pass, makes the scene targets and records the resolve into the frame.
 
 A frame is resolved only where the window is one view. Three cases draw the frame as it would be drawn with the option off: a window of several views or layers,
@@ -389,7 +389,7 @@ because it has seen many jittered samples of each pixel's neighbourhood and can 
 Two sizes
 ~~~~~~~~~
 
-``temporalAA='taau'`` with ``renderScale`` (0.25 to 1.0, default 1.0) draws the scene at ``renderScale`` of the window's width and height, rounded to whole pixels (``scaled_size``), and resolves to the window's size.
+``quality.temporalAA='taau'`` with ``quality.renderScale`` (0.25 to 1.0, default 1.0) draws the scene at ``quality.renderScale`` of the window's width and height, rounded to whole pixels (``scaled_size``), and resolves to the window's size.
 The two sizes are:
 
 .. list-table::
@@ -410,7 +410,7 @@ The history is the output size because a resolve accumulates samples onto a grid
 at its own sub-pixel offset. Accumulated in an internal-size history, they would all land in the same texel and average to its box filter, and the detail the offsets carry would be lost. Accumulated in an
 output-size history, each sample lands near one output pixel and 32 frames of offsets fill it in. Geometry is drawn at the internal size because that is where the cost of a frame is.
 
-``temporal_upscale.py`` draws a tiny scene at 64 by 64 with ``renderScale=0.5`` and reads both targets back:
+``temporal_upscale.py`` draws a tiny scene at 64 by 64 with ``quality.renderScale=0.5`` and reads both targets back:
 
 .. literalinclude:: examples/temporal_upscale.py
    :language: python
@@ -457,7 +457,7 @@ The history keeps its accumulated weight in alpha. In the blend of the last exce
 frames, and not the colour of whichever sample was nearest in each frame. The result's alpha is ``kept + W``.
 
 The cap is ``max(1, history_length) * 2 pi sigma^2`` (``clip.z``). With samples at uniformly distributed positions, the mean of :math:`W` over a frame is the Gaussian's integral over a scene pixel's area, :math:`2\pi\sigma^2`. A history of :math:`L`
-frames has therefore accumulated :math:`L \cdot 2\pi\sigma^2` of weight. At ``renderScale`` 0.5, :math:`\sigma = 0.12` and the cap is 32 · 2π · 0.0144 = 2.895, so the history is worth 32 frames' average weight of 0.09 each. A given frame
+frames has therefore accumulated :math:`L \cdot 2\pi\sigma^2` of weight. At ``quality.renderScale`` 0.5, :math:`\sigma = 0.12` and the cap is 32 · 2π · 0.0144 = 2.895, so the history is worth 32 frames' average weight of 0.09 each. A given frame
 adds about a tenth of a unit to a pixel, and only where a sample fell near it, so a pixel needs many frames before its weight is full.
 
 ``tests/unit/test_guide_temporal.py`` holds these numbers (``test_the_resolve_block_of_a_still_camera_at_half_size``).
@@ -475,7 +475,7 @@ window-sized frame has, and the jitter integrates the extra sample noise that th
    :lineno-match:
    :caption: OpenGLContext/passes/temporalaa.py, TemporalPlan.mip_bias
 
-``textureLodBias`` (default 0, environment ``OPENGLCONTEXT_TEXTURE_LOD_BIAS``) is added to it. A negative value sharpens further and a positive one softens. In the Vulkan pass the bias is the ``lod_bias`` of the frame block,
+``quality.textureLodBias`` (default 0, environment ``OPENGLCONTEXT_TEXTURE_LOD_BIAS``) is added to it. A negative value sharpens further and a positive one softens. In the Vulkan pass the bias is the ``lod_bias`` of the frame block,
 which the shaders add to the level the material's maps are read at. In the GL pass it is each mipmapped texture's own ``GL_TEXTURE_LOD_BIAS``. The pass computes it
 only for a frame that is resolved (``resolved_at`` of ``WebGPUPass._prepare_part``); any other frame has a bias of 0.
 
@@ -486,7 +486,7 @@ The presets
    :header-rows: 1
    :widths: 14 14 14 14 14 30
 
-   * - ``renderScale``
+   * - ``quality.renderScale``
      - Share of the pixels
      - Jitter cycle
      - History (frames)
@@ -529,14 +529,14 @@ What it gains
 ~~~~~~~~~~~~~
 
 Figures from ``docs/lighting-pipeline.rst`` (GL resolve, llvmpipe and Radeon 8060S, 96 by 96 pixels, no date in the source; the cases are in ``tests/unit/test_taau_quality.py``): a slanted edge drawn at
-``renderScale`` 0.5 and resolved for 32 frames has a mean error of 0.85 levels of 255 against the scene drawn at twice the size and averaged down. One sample a pixel at the window's size has 1.93 and a bilinear upscale of one half-size frame 4.42.
+``quality.renderScale`` 0.5 and resolved for 32 frames has a mean error of 0.85 levels of 255 against the scene drawn at twice the size and averaged down. One sample a pixel at the window's size has 1.93 and a bilinear upscale of one half-size frame 4.42.
 A texture of black and white squares two texels wide at a slant has 7.2, against 7.9 and 21.5, and 15.2 when the texture bias is cancelled. The WebGPU resolve meets the same bounds
 (``tests/unit/test_webgpu_temporal_frame.py``).
 
 .. figure:: ../images/frame/compare-taa.jpg
    :alt: One view of the hero in five panels: temporal anti-aliasing off, taa, taau from 0.5, the reference drawn at twice the size, and a bilinear upscale of a half-size frame.
 
-   ``compare-taa.jpg``, in reading order: ``temporalAA='off'``; ``'taa'`` at the window's size; ``'taau'`` with ``renderScale=0.5``; the scene drawn at twice the window's size and averaged down (the reference);
+   ``compare-taa.jpg``, in reading order: ``quality.temporalAA='off'``; ``'taa'`` at the window's size; ``'taau'`` with ``quality.renderScale=0.5``; the scene drawn at twice the window's size and averaged down (the reference);
    the half-size frame stretched bilinearly. All are of the settled still camera. Look at the roof edges and the foliage: ``taau`` from half size is as sharp as ``taa`` and close to the reference, and the bilinear panel is soft.
 
 .. figure:: ../images/frame/compare-taa-crop.jpg
@@ -554,7 +554,7 @@ A texture of black and white squares two texels wide at a slant has 7.2, against
 Dynamic resolution
 ------------------
 
-A fixed ``renderScale`` is a guess about the machine. ``dynamicResolution`` (environment ``OPENGLCONTEXT_DYNAMIC_RESOLUTION``, default off, ``taau`` only) lets the GPU's frame time move the scale. ``renderScale``
+A fixed ``quality.renderScale`` is a guess about the machine. ``quality.adapt='resolution'`` (environment ``OPENGLCONTEXT_QUALITY_ADAPT``, default off, ``taau`` only) lets the GPU's frame time move the scale. ``quality.renderScale``
 becomes the ceiling and 0.5 the floor. The controller (``passes/dynamicresolution.py``, no GL) holds the scale on one of five steps, 0.5, 0.588, 0.667, 0.8 and 1.0 (``PRESETS``), starting
 at the ceiling, and takes one GPU time in milliseconds at a time:
 
@@ -579,7 +579,7 @@ The model over-predicts the climb and under-predicts the fall, because a frame h
 the controller from stepping up into a miss, and the second is corrected by the next readings.
 
 The readings come from a GPU timer (``WebGPUTemporal.start_timing`` and ``stop_timing``) that stamps the start of the frame's colour passes and the end of the resolve. A reading is read back a frame or two late
-and carries the scale its frame was drawn at, so the controller can drop it if the scale has moved since. A device with no timestamp queries leaves the scale at ``renderScale`` and says so once. A change of scale
+and carries the scale its frame was drawn at, so the controller can drop it if the scale has moved since. A device with no timestamp queries leaves the scale at ``quality.renderScale`` and says so once. A change of scale
 changes the jitter cycle and the sizes, so the plan drops the history (``settings change``) and the picture has to converge again.
 ``tests/unit/test_dynamic_resolution.py`` holds the controller and ``tests/unit/test_webgpu_dynamic_resolution.py`` the device path.
 
@@ -596,7 +596,7 @@ A still camera makes the history converge: each frame adds one more offset, and 
    :lineno-match:
    :caption: OpenGLContext/passes/temporalaa.py, TemporalPlan.frames_to_converge
 
-``_still`` counts the frames since the last reset or move. At ``renderScale`` 0.5 (``accumulation`` 32) a still camera needs 31 more frames after its first, then 30, down to 0 after the 32nd. At full size ``taa`` takes 15 more.
+``_still`` counts the frames since the last reset or move. At ``quality.renderScale`` 0.5 (``accumulation`` 32) a still camera needs 31 more frames after its first, then 30, down to 0 after the 32nd. At full size ``taa`` takes 15 more.
 A move (``moved`` of ``begin_frame``, found by comparing the camera's matrix with the frame before's) restarts the count but keeps the history, so a picture that has begun to move is still blended.
 ``tests/unit/test_guide_temporal.py`` holds both counts.
 
@@ -626,7 +626,7 @@ The first frames are averaged evenly and then a new frame weighs ``NEW_FRAME`` (
 so the first 12 frames are a plain mean (ages 0 to 11), later ones weigh 0.08 while the view moves, and a still view averages up to 64
 frames. ``SETTLE`` (64) is the number of frames a still view asks for: ``converging`` is ``SETTLE`` minus the frames
 since the camera or the scene changed. The two accumulations are in series. The ray filter smooths its samples in screen space, and the resolve then blends the resulting colour with 16 or 32
-frames of history. After the camera stops, the resolve needs 31 more frames at ``renderScale`` 0.5 and 15 at full size, and the filter needs 64, so with traced
+frames of history. After the camera stops, the resolve needs 31 more frames at ``quality.renderScale`` 0.5 and 15 at full size, and the filter needs 64, so with traced
 occlusion or bounce light the filter is the last to settle at either scale.
 
 .. _guide-temporal-hides:
@@ -636,7 +636,7 @@ What the resolve hides
 
 A traced pass costs by the rays it casts. The engine traces its ray passes at the scene's size and fewer than one ray a pixel:
 
-- Traced occlusion casts one ray for each 2 by 2 pixels of the scene, in a texture of half the width and height (``RayOcclusion``). The traced bounce light casts ``rayTracedGIRays`` rays (1 to 16, default 1) for each pixel of such a texture, and ``RayFilter`` filters them.
+- Traced occlusion casts one ray for each 2 by 2 pixels of the scene, in a texture of half the width and height (``RayOcclusion``). The traced bounce light casts ``gi.rays`` rays (1 to 16, default 1) for each pixel of such a texture, and ``RayFilter`` filters them.
 - The sampled shadows cast one ray for each 2 by 2 pixels of the scene (the view has a prepass) and filter the result. The lights that a pixel shades beyond its strongest are chosen by sampling, and the choice changes from frame to frame. The picture of one frame is noise around the mean
   (``docs/vulkan.rst``: the choice among the lights is noise that the temporal resolve averages).
 - With ``taau`` at 0.5, the scene is 1920 by 1080 for a 4K window, so one traced sample stands for a block of 4 by 4 window pixels.
@@ -647,7 +647,7 @@ noise down before the colour reaches the resolve. The upscale gets the rest from
 
 Where the picture moves the hiding stops. ``colour_box_sigmas`` narrows the box to 0.75 deviations for a fast camera, so the history that survives is the history that agrees with the
 frame's neighbourhood, and noise that the box rejects is noise that does not average. A moving camera therefore shows more of the traced passes' noise than a still one, and the traced passes' own filters carry
-the picture in motion. ``docs/vulkan.rst`` says the same of the sampled shadows: with ``temporalAA`` off a still frame shows their noise.
+the picture in motion. ``docs/vulkan.rst`` says the same of the sampled shadows: with ``quality.temporalAA`` off a still frame shows their noise.
 
 .. _guide-temporal-gl:
 
@@ -712,12 +712,12 @@ Alternatives
      - Real extra samples, one a frame, accumulated. Anti-aliases shading and alpha-tested edges as well as geometry.
      - Jitter, depth and motion for reprojection, and a history the size of the picture.
      - Disocclusion, thin features, particles and glass with no motion, fast motion. Ghost or blur follows a wrong history.
-     - Yes, ``temporalAA='taa'``.
+     - Yes, ``quality.temporalAA='taa'``.
    * - TAAU, temporal upscaling
      - TAA at a smaller scene size, resolved to a larger history.
      - TAA's, and a jitter cycle that grows with the ratio.
      - TAA's, and the sample count: the scale is held at 0.5 or above (``MIN_SCALE``) and the cycle at 32 offsets or fewer.
-     - Yes, ``temporalAA='taau'``, 0.25 to 1.0.
+     - Yes, ``quality.temporalAA='taau'``, 0.25 to 1.0.
    * - FSR 2, XeSS, DLSS
      - A temporal upscaler as a library, with a fixed set of inputs, trained (XeSS, DLSS) or hand-built (FSR 2).
      - The colour at the scene's size, depth, motion vectors, the jitter offset, usually an exposure and optional masks for what has no motion (reactive masks).
@@ -762,10 +762,10 @@ It fails at moving edges, where the reused half belongs to another position. The
 Try it
 ------
 
-- ``oglc-forecourt --no-rays --render-scale 0.5 --taa taau`` (from ``openglcontext-raytrace-demo``) draws the forecourt at half size and upscales it. The ``t`` key steps ``temporalAA`` through ``taa``, ``taau`` and ``off``. Hold the camera still after each step and
+- ``oglc-forecourt --no-rays --render-scale 0.5 --taa taau`` (from ``openglcontext-raytrace-demo``) draws the forecourt at half size and upscales it. The ``t`` key steps ``quality.temporalAA`` through ``taa``, ``taau`` and ``off``. Hold the camera still after each step and
   watch the noise of the sampled shadows and the staircase of the edges settle over about 32 frames.
-- ``OPENGLCONTEXT_TAA=taau OPENGLCONTEXT_RENDER_SCALE=0.5`` sets the same on any program. Add ``OPENGLCONTEXT_DYNAMIC_RESOLUTION=1`` and watch ``Context.framesToConverge()`` reset as the scale moves.
-- ``OPENGLCONTEXT_TEXTURE_LOD_BIAS=-1`` at ``renderScale`` 0.5 reads textures a level finer than the bias of -1 already gives. At 1.0 it reads them a level finer than the frame's pixels call for.
+- ``OPENGLCONTEXT_TAA=taau OPENGLCONTEXT_RENDER_SCALE=0.5`` sets the same on any program. Add ``OPENGLCONTEXT_QUALITY_ADAPT=resolution`` and watch ``Context.framesToConverge()`` reset as the scale moves.
+- ``OPENGLCONTEXT_TEXTURE_LOD_BIAS=-1`` at ``quality.renderScale`` 0.5 reads textures a level finer than the bias of -1 already gives. At 1.0 it reads them a level finer than the frame's pixels call for.
 - ``python docs/guide/examples/temporal_jitter.py``: change ``EDGE_SLOPE`` or the number of phases and read how the edge error moves.
 - ``python docs/guide/examples/temporal_clamp.py``: change ``colour_box_sigmas(0.0)`` to a large number in ``moving_bar`` and watch the trail return.
 - ``python docs/guide/examples/temporal_upscale.py --scale 0.667`` shows a cycle of 18 and a scene target of 43 by 43.
@@ -792,8 +792,8 @@ Source, tests, debugging
      - ``temporal.history`` is the resolved frame. ``scene`` and ``scene-depth`` need ``OPENGLCONTEXT_DEBUG_TARGETS=1``. ``motion`` is the motion pass's texture. See :ref:`frame-debug-targets`.
        The notes ``temporal-views``, ``temporal-picks``, ``temporal-device`` and ``dynamic-resolution`` say why a frame was not resolved.
    * - Switches
-     - ``temporalAA`` (``off``, ``taa``, ``taau``; ``OPENGLCONTEXT_TAA``), ``renderScale`` (0.25 to 1.0; ``OPENGLCONTEXT_RENDER_SCALE``), ``dynamicResolution``
-       (``OPENGLCONTEXT_DYNAMIC_RESOLUTION``), ``textureLodBias`` (``OPENGLCONTEXT_TEXTURE_LOD_BIAS``). ``temporalAA`` is ``off``, ``renderScale`` 1.0, ``dynamicResolution`` off and ``textureLodBias`` 0 by default.
+     - ``quality.temporalAA`` (``off``, ``taa``, ``taau``; ``OPENGLCONTEXT_TAA``), ``quality.renderScale`` (0.25 to 1.0; ``OPENGLCONTEXT_RENDER_SCALE``), ``quality.adapt='resolution'``
+       (``OPENGLCONTEXT_QUALITY_ADAPT``), ``quality.textureLodBias`` (``OPENGLCONTEXT_TEXTURE_LOD_BIAS``). ``quality.temporalAA`` is ``off``, ``quality.renderScale`` 1.0, ``quality.adapt='resolution'`` off and ``quality.textureLodBias`` 0 by default.
 
 The ray passes' own filter is described with the passes that use it: :doc:`global-illumination` and :doc:`reflections`. The user pages are :ref:`temporal-aa` and :ref:`temporal-upscaling`, and
 :doc:`/vulkan` describes the Vulkan device pass as a whole.

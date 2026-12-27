@@ -178,40 +178,40 @@ class TestOpeningSomethingElse:
 class TestAnEntrysRenderingSettings:
     """An entry's reflections and occlusion reach the context that is drawing."""
 
-    ENTRY = Entry(name='A', source=VRML_WORLD, options={'screen_reflections': True, 'ambient_occlusion': 'gtao'})
+    ENTRY = Entry(name='A', source=VRML_WORLD, options={'screen_reflections': True, 'ambient_occlusion': 'screen'})
     PLAIN = Entry(name='B', source=VRML_WORLD)
 
     def _running(self, **options):
         viewer = _viewer(GLTF_MODEL, **options)
         viewer.prepareSource()
-        viewer.contextDefinition = ContextDefinition(screenSpaceReflections=False, ambientOcclusion='off')
+        viewer.contextDefinition = ContextDefinition(reflections={'method': 'off'}, occlusion={'method': 'off'})
         return viewer
 
     def test_they_are_set_on_the_definition(self):
         viewer = self._running()
         viewer.openEntry(self.ENTRY)
-        assert viewer.contextDefinition.screenSpaceReflections
-        assert viewer.contextDefinition.ambientOcclusion == 'gtao'
+        assert viewer.contextDefinition.reflections.method == 'screen'
+        assert viewer.contextDefinition.occlusion.method == 'screen'
 
     def test_the_next_entry_has_the_runs_own_again(self):
         viewer = self._running()
         viewer.openEntry(self.ENTRY)
         viewer.openEntry(self.PLAIN)
-        assert not viewer.contextDefinition.screenSpaceReflections
-        assert viewer.contextDefinition.ambientOcclusion == 'off'
+        assert viewer.contextDefinition.reflections.method == 'off'
+        assert viewer.contextDefinition.occlusion.method == 'off'
 
     def test_a_setting_the_user_changed_stays_where_no_entry_names_it(self):
         viewer = self._running()
         viewer.openEntry(self.PLAIN)
-        viewer.contextDefinition.ambientOcclusion = 'gtao'
+        viewer.contextDefinition.occlusion.method = 'screen'
         viewer.openEntry(self.PLAIN)
-        assert viewer.contextDefinition.ambientOcclusion == 'gtao'
+        assert viewer.contextDefinition.occlusion.method == 'screen'
 
     def test_a_traced_view_keeps_its_own_reflections_and_occlusion(self):
         viewer = self._running(rays=True)
         viewer.openEntry(self.ENTRY)
-        assert not viewer.contextDefinition.screenSpaceReflections
-        assert viewer.contextDefinition.ambientOcclusion == 'off'
+        assert viewer.contextDefinition.reflections.method == 'off'
+        assert viewer.contextDefinition.occlusion.method == 'off'
 
 
 class TestTheLibraryItOffers:

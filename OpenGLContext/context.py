@@ -1122,7 +1122,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         self._framesToConverge = max(0, int(frames))
 
     def framesToConverge(self) -> int:
-        """The frames still wanted before a resolve over time (``temporalAA``) or the traced bounce light (``rayTracedGI``) stops changing the picture.
+        """The frames still wanted before a resolve over time (``quality.temporalAA``) or the traced bounce light (``gi.method``) stops changing the picture.
 
         0 where neither is on. A loop that draws only on change keeps asking while this is above
         0, so a camera that stops is drawn that many more times; a settled capture waits for it.
@@ -1400,7 +1400,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
 
         Made by the first call, on the render thread with this context current,
         and answered by every call after it; the context closes it before its
-        window goes. None where :attr:`ContextDefinition.backgroundUploads` is
+        window goes. None where :attr:`~OpenGLContext.rendersettings.DrawingSettings.backgroundUploads` is
         off, where the window system cannot make a context sharing this one's
         (:meth:`WindowSystem.sharedContext
         <OpenGLContext.windowsystem.base.WindowSystem.sharedContext>`), or

@@ -41,6 +41,8 @@ from typing import Any, Optional
 from pydispatch import dispatcher
 from vrml import node as vrmlnode, protofunctions
 
+from OpenGLContext.rendersettings import GROUPS
+
 __all__ = ['SettingsSession', 'copy_node', 'apply_node', 'nodes_equal']
 
 #: Fields the node system keeps for itself that are *not* spelled with a
@@ -233,7 +235,7 @@ class SettingsSession:
         return self._dirtyKnown
 
     def changed_fields(self) -> set[str]:
-        """The names of the fields the user actually moved.
+        """The names of the fields the user actually moved, ``group.field`` for one of a rendering group's.
 
         Against the values the session opened with rather than against the
         target, so it is still the right answer once :meth:`commit` has written
@@ -245,10 +247,18 @@ class SettingsSession:
         also freezing every default the game may want to change in a later
         build.
         """
-        return set(
-            definition.name for definition in _editableFields(self.draft)
-            if not _valuesEqual(definition, getattr(self.draft, definition.name),
-                                getattr(self.original, definition.name)))
+        found: set[str] = set()
+        for definition in _editableFields(self.draft):
+            name = definition.name
+            new, old = getattr(self.draft, name), getattr(self.original, name)
+            if _valuesEqual(definition, new, old):
+                continue
+            if name in GROUPS:
+                found.update('%s.%s' % (name, each.name) for each in _editableFields(new)
+                             if not _valuesEqual(each, getattr(new, each.name), getattr(old, each.name)))
+            else:
+                found.add(name)
+        return found
 
     def commit(self) -> None:
         """Write the draft's values into the target, field by field.
