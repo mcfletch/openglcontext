@@ -452,7 +452,7 @@ class TestDocuments:
 class TestKhronosSamples:
     """Khronos glTF-Sample-Assets models published with and without meshopt."""
 
-    BASE = 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models'
+    BASE = 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/4995a638c96dbc94376d3d6164e70fee3ac7f7a2/Models'
 
     def _pair(self, model, variant, tmp_path):
         plain = '%s/%s/glTF/%s.gltf' % (self.BASE, model, model)

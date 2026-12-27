@@ -116,3 +116,11 @@ class TestOpeningASampleByURL:
         monkeypatch.setattr('OpenGLContext.loaders.gltf.load_gltf_url', fake)
         assert samples.load_sample('Sponza') == 'SCENE'
         assert asked[0].endswith('.glb')
+
+
+def test_every_sample_address_names_one_commit_of_the_repository():
+    """A branch would give two machines different models: upstream changes a model's material in place."""
+    revision = samples.SAMPLE_MODELS_REVISION
+    assert len(revision) == 40 and int(revision, 16)
+    for address in (samples.SAMPLE_MODELS_BASE, samples.SAMPLE_README_URL, samples.sample_model_url('Duck')):
+        assert '/glTF-Sample-Assets/%s/' % revision in address

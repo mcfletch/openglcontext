@@ -125,7 +125,9 @@ a different part of the material model.
 .. rst-class:: technical
 
 The loader carries a list of the Khronos sample models and fetches them on
-demand. ``oglc-gltf-demo`` uses that list to browse the whole sample set with
+demand, at the commit of the ``glTF-Sample-Assets`` repository that
+``OpenGLContext.loaders.gltf.SAMPLE_MODELS_REVISION`` names, so every machine
+draws the same models. ``oglc-gltf-demo`` uses that list to browse the whole sample set with
 the Khronos reference screenshots beside each render. A model the demo table
 gives a black backdrop and no environment (``DirectionalLight``, the point
 light tests) is lit by its own lights alone: the demo draws it with no sky

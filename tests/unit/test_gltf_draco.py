@@ -355,7 +355,7 @@ class TestKhronosDuckDraco:
     """The Duck Draco variant must decode to the same counts as uncompressed Duck."""
 
     BASE = ('https://raw.githubusercontent.com/KhronosGroup/'
-            'glTF-Sample-Assets/main/Models/Duck')
+            'glTF-Sample-Assets/4995a638c96dbc94376d3d6164e70fee3ac7f7a2/Models/Duck')
 
     def _load(self, variant, cache):
         return gltf.load_gltf_url('%s/%s/Duck.gltf' % (self.BASE, variant), cache)

@@ -199,7 +199,7 @@ class TestWriting:
 
 @pytest.mark.network
 def test_khronos_materials_variants_shoe(tmp_path):
-    url = ('https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/'
+    url = ('https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/4995a638c96dbc94376d3d6164e70fee3ac7f7a2/'
            'Models/MaterialsVariantsShoe/glTF-Binary/MaterialsVariantsShoe.glb')
     reason = unreachable(url, str(tmp_path))
     if reason:

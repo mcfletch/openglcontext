@@ -18,8 +18,12 @@ if TYPE_CHECKING:
 # Khronos glTF-Sample-Assets. The older glTF-Sample-Models repo is deprecated
 # (frozen; newer models 404 there), so we resolve against the current assets repo.
 # Its models live under Models/<Name>/, and the catalogue is Models/Models.md.
+#: The commit the models are read at. Upstream changes models in place, and the
+#: reference images are drawings of these ones.
+SAMPLE_MODELS_REVISION = '4995a638c96dbc94376d3d6164e70fee3ac7f7a2'
 SAMPLE_MODELS_BASE = (
-    'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models'
+    'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/%s/Models'
+    % SAMPLE_MODELS_REVISION
 )
 SAMPLE_MODELS = [
     'Box', 'BoxTextured', 'BoxVertexColors', 'Duck', 'BoomBox', 'Avocado',

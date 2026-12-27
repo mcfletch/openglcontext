@@ -61,6 +61,7 @@ from OpenGLContext.loaders.gltf.writer import (
 )
 from OpenGLContext.loaders.gltf.samples import (
     SAMPLE_MODELS_BASE,
+    SAMPLE_MODELS_REVISION,
     SAMPLE_MODELS,
     SAMPLE_README_URL,
     sample_model_url,
@@ -96,6 +97,7 @@ __all__ = [
     "GLTFScene",
     "look_orientation",
     "SAMPLE_MODELS_BASE",
+    "SAMPLE_MODELS_REVISION",
     "SAMPLE_MODELS",
     "SAMPLE_README_URL",
     "sample_model_url",
