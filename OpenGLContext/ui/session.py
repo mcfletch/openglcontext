@@ -84,9 +84,14 @@ def copy_node(source: Any) -> Any:
 
     Sharing them would make a child dialog's edits visible in the parent before
     anything was applied, which is exactly what editing a copy is for.
+
+    A field nothing assigned is left unassigned in the copy, so the copy answers
+    each setting as ``source`` does: its default, and no choice of its own.
     """
     clone = source.__class__()
     for definition in _editableFields(source):
+        if definition.name not in source.__dict__ and definition.typeName() not in ('SFNode', 'MFNode'):
+            continue
         setattr(clone, definition.name,
                 _copyValue(definition, getattr(source, definition.name)))
     return clone
