@@ -104,7 +104,7 @@ from OpenGLContext.passes import webgpuparticles, webgputext
 from OpenGLContext.passes import fogvolume, quality
 from OpenGLContext.passes import (priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpuprobecapture, webgpuprobegrid, webgpustore,
                                   webgpuwatch, webgpuwater)
-from OpenGLContext.scenegraph.particleswarm import swarms_of
+from OpenGLContext.scenegraph.particleswarm import Swarms, swarms_of
 from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.passes.webgpupassstate import PassReads, PassState
 from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, rayproxy, rendermodes, texturemapping
@@ -3612,6 +3612,7 @@ class WebGPUPass:
         opaque.sort(key=_has_modes)
         if not self._node_shapes:
             self._swarm_hold.clear()
+            self._node_swarms().form([])            # with no layer node the swarms still age
         node_frame = None if not self._node_shapes else webgpunodes.NodeFrame(
             device, np.asarray(model_view, dtype=np.float64), np.asarray(projection, dtype=np.float64),
             webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(clip_projection),
@@ -3911,7 +3912,7 @@ class WebGPUPass:
         self._layered = True
         clips = frame.clips
         scope = clips.reaching if clips else None
-        for _shape, path, node in self._swarm_hold.gather(swarms_of(self, changes=self._changes), self._node_shapes, scope):
+        for _shape, path, node in self._swarm_hold.gather(self._node_swarms(), self._node_shapes, scope):
             drawer = self.drawer_of(device, node)
             if drawer is None:
                 continue
@@ -3924,6 +3925,10 @@ class WebGPUPass:
             except Exception:  # noqa: BLE001 one layer's failure must not take the frame with it
                 self.broken_node(node)
         return made
+
+    def _node_swarms(self) -> Swarms:
+        """The swarms of the layer nodes; the renderer of a swarm that is dropped is dropped with it."""
+        return swarms_of(self, changes=self._changes, release=lambda swarm: self._drawers.pop(swarm, None))
 
     def node_shadow_draws(self, drawer: webgpunodes.NodeDrawer, path: Any, frame: webgpunodes.NodeFrame,
                           view: np.ndarray, clip: np.ndarray, size: int) -> list[_Draw]:

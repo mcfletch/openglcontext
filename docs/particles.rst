@@ -457,7 +457,9 @@ gravity that pulls it, and the emitter's own ``speed`` sets how fast they start.
 member.
 
 A look gets a swarm once four of its emitters (``SWARM_MINIMUM``) are drawn in one
-frame, and keeps it; a scene with fewer emitters of a look draws each by itself. The
+frame, and keeps it until 600 frames pass without it (``SWARM_IDLE``), when the swarm
+and the objects made to draw it are released. Each view of a frame counts as one. A
+scene with fewer emitters of a look draws each by itself. The
 lit pass of the GL renderer forms the swarm of an additive look from two emitters
 (``ADDITIVE_SWARM_MINIMUM``), since additive particles add the same in any order. The
 swarm is drawn where a pass draws blended shapes, at the mean depth of its emitters. A

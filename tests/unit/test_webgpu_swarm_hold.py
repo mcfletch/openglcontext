@@ -1,13 +1,16 @@
 """A frame's emitters are gathered into swarms once, and again where an emitter or the list of layer nodes is not what it was."""
 from __future__ import annotations
 
+import gc
+import weakref
+
 import numpy as np
 import pytest
 
 from OpenGLContext.passes import webgpuwatch
 from OpenGLContext.passes.webgpuparticles import EmitterSaid, HeldSwarms
 from OpenGLContext.scenegraph.particles import ParticleEmitter
-from OpenGLContext.scenegraph.particleswarm import SWARM_MINIMUM, Swarm, Swarms
+from OpenGLContext.scenegraph.particleswarm import SWARM_IDLE, SWARM_MINIMUM, Swarm, Swarms
 
 
 class Path:
@@ -19,6 +22,9 @@ class Path:
 
     def transformMatrix(self) -> np.ndarray:
         return self.matrix
+
+    def __iter__(self):
+        return iter(())          # no node above the emitter, which is all a stamp reads of a path
 
 
 class CountingSwarms(Swarms):
@@ -193,3 +199,50 @@ class TestOnTheDevice:
             for _ in range(6):
                 drawn_image(context)
             assert fire.looks == 2, 'and again once a field of it was set'
+
+
+class TestSwarmsNoLongerDrawn:
+    """A swarm no frame has formed for ``SWARM_IDLE`` calls is let go, so its emitters and their paths are not held."""
+
+    @staticmethod
+    def formed(swarms, count=SWARM_MINIMUM, **named):
+        emitters = [flame(**named) for _ in range(count)]
+        members = [(emitter, Path(float(i))) for i, emitter in enumerate(emitters)]
+        (swarm, _found), = swarms.form(members)
+        return swarm, members
+
+    def test_it_is_dropped_with_what_was_made_for_it(self, monkeypatch):
+        disposed, released = [], []
+        monkeypatch.setattr(Swarm, 'dispose', lambda self: disposed.append(self))
+        swarms = Swarms(release=released.append)
+        swarm, _members = self.formed(swarms)
+        for _ in range(SWARM_IDLE - 1):
+            swarms.form([])
+        assert len(swarms) == 1 and not disposed
+        swarms.form([])
+        assert len(swarms) == 0
+        assert disposed == released == [swarm]
+
+    def test_one_that_is_still_formed_is_kept(self):
+        swarms = Swarms()
+        swarm, members = self.formed(swarms)
+        for _ in range(SWARM_IDLE * 2):
+            (found, _indices), = swarms.form(members)
+        assert found is swarm
+
+    def test_gathering_no_records_ages_the_swarms(self):
+        swarms = Swarms()
+        self.formed(swarms)
+        for _ in range(SWARM_IDLE):
+            assert swarms.gather([]) == []
+        assert len(swarms) == 0
+
+    def test_disposing_a_swarm_lets_its_members_go(self):
+        changes = webgpuwatch.Changes()
+        swarm, members = self.formed(Swarms(changes=changes))
+        swarm.advance(1.0)
+        emitter = weakref.ref(members[0][0])
+        swarm.dispose()
+        del members
+        gc.collect()
+        assert emitter() is None
