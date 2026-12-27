@@ -260,6 +260,8 @@ class VulkanDevice(Device):
         self._lost: Optional[str] = None
         self._closed = False
         self._leaked = False
+        #: What was left undestroyed while a submission ran (:meth:`after_settling`).
+        self._unsettled: list[Callable[[], None]] = []
         #: What frames collected without being submitted had recorded, put here as they are collected, which may be on any thread.
         self._abandoned: collections.deque[_OpenFrame] = collections.deque()
         #: The record of what the device's resources are and which submissions use them, None unless ``OPENGLCONTEXT_VULKAN_AUDIT`` is on.
@@ -554,6 +556,10 @@ class VulkanDevice(Device):
             if self.audit is not None:
                 log.error('%s', self.audit.report(dump=True))
 
+    def after_settling(self, destroy: Callable[[], None]) -> None:
+        """Call ``destroy`` at :meth:`close`, once no submission is running; never, where one does not finish."""
+        self._unsettled.append(destroy)
+
     @property
     def frames_pending(self) -> int:
         """How many submitted frames have not been seen to run."""
@@ -615,6 +621,9 @@ class VulkanDevice(Device):
                       self.description, self._lost)
             return
         self._closed = True
+        for destroy in self._unsettled:
+            destroy()
+        self._unsettled = []
         self.release_kept()
         self.kept_passes.clear()
         self.timeline.close()

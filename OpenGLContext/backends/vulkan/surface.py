@@ -9,6 +9,7 @@ surface with no window (``VK_EXT_headless_surface``).  The device is made with
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes
 from collections.abc import Callable, Mapping
 from typing import Any, Optional
@@ -191,13 +192,35 @@ class VulkanSurface(Surface):
         self._images, self._present_semaphores = [], []
 
     def close(self) -> None:
+        """Wait for the device and destroy the swapchain and the surface; calling it again does nothing.
+
+        A device noted lost may only be slow (:meth:`~OpenGLContext.backends.vulkan.submission.Timeline.settle`).  Where a
+        submission is still running after that wait, nothing is destroyed here, and the device destroys the swapchain and the
+        surface if its own wait at :meth:`~OpenGLContext.backends.vulkan.device.VulkanDevice.close` succeeds.
+        """
         if self._closed:
             return
         self._closed = True
         device = self.device
-        if device.lost is None:
-            device.wait_idle()
-            vk.vkQueueWaitIdle(device.queue)
+        try:
+            if device.lost is None:
+                device.wait_idle()
+                vk.vkQueueWaitIdle(device.queue)
+        except vk.VkError:
+            if device.lost is None:
+                raise
+        if device.lost is not None and not device.timeline.settle():
+            device.after_settling(self._destroy)
+            return
+        self._destroy()
+
+    def _destroy(self) -> None:
+        """Destroy what the surface made; no submission is running."""
+        device = self.device
+        if device.lost is not None:
+            # A present waits on a semaphore the fences do not report.
+            with contextlib.suppress(vk.VkErrorDeviceLost):
+                vk.vkQueueWaitIdle(device.queue)
         self._release_images()
         for semaphore in self._free:
             vk.vkDestroySemaphore(device.handle, semaphore)

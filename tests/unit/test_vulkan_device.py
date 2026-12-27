@@ -665,6 +665,14 @@ class TestClosingADeviceNotedLost:
         assert not made.leaked
         assert len(destroyed) == 1
 
+    def test_what_was_left_for_a_running_submission_is_destroyed_once_it_has_finished(self):
+        made = self.made_with_a_submission_pending()
+        made.note_lost('submission 1 did not finish in 30 s')
+        destroyed = []
+        made.after_settling(lambda: destroyed.append(made.closing))
+        made.close()
+        assert destroyed == [True]
+
     def test_a_submission_that_was_only_slow_is_waited_for_and_the_device_destroyed(self):
         made = self.made_with_a_submission_pending()
         made.note_lost('submission 1 did not finish in 30 s')
