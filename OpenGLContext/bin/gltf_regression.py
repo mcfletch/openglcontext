@@ -567,13 +567,13 @@ def bless(out_dir: str, baseline_root: str, names: Sequence[str], api: str | Non
     return 0
 
 
-def allowance_for(api: str | None) -> Callable[[dict[str, Any], str], renderregression.Allowance]:
-    """What each row of a run drawn with `api` is held to: the tolerance and the waiver
+def allowance_for(api: str | None, rays: bool = False) -> Callable[[dict[str, Any], str], renderregression.Allowance]:
+    """What each row of a run drawn with `api`, ray traced with `rays`, is held to: the tolerance and the waiver
     `gltfconformance` gives its scene, as the conformance suite holds it"""
     def allowance(meta: dict[str, Any], slug: str) -> renderregression.Allowance:
         scene = meta.get('scene', slug.split('__')[0])
         return renderregression.Allowance(
-            gltfconformance.tolerance_for(scene, api, slug), gltfconformance.waiver(scene, api))
+            gltfconformance.tolerance_for(scene, api, slug), gltfconformance.waiver(scene, api, rays))
     return allowance
 
 
@@ -611,7 +611,7 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
         out_dir, baseline_root, report_path, tolerance, diff_threshold,
         title='glTF Demo Regression -- our reference vs new',
         upstream=upstream_for, drawn=drawn, upstream_label=upstream_label_for,
-        allowance=allowance_for(api), say=say, beside=beside, bless_command=bless_command(api, rays))
+        allowance=allowance_for(api, rays), say=say, beside=beside, bless_command=bless_command(api, rays))
 
 
 def renderer_of(args: argparse.Namespace) -> Callable[[], dict[str, str]]:

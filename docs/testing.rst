@@ -962,9 +962,13 @@ suite and the command both read, so a view has one standing under both:
   fails the run until its waiver is removed. The command compares them and
   reports the difference as ``WAIVED`` without failing the run.
 * ``GL_WAIVERS`` - scenes waived on desktop GL only, in the same way.
-* ``VULKAN_WAIVERS`` - scenes Vulkan draws short of the feature they show, waived
-  on Vulkan only and given no Vulkan baseline; a Vulkan run reports each as
-  ``WAIVED`` and shows it beside desktop GL's baseline.
+* ``VULKAN_WAIVERS`` - scenes Vulkan's raster pass draws short of what they show,
+  waived on Vulkan only and given no Vulkan baseline; a Vulkan run reports each as
+  ``WAIVED`` and shows it beside desktop GL's baseline. The ray-traced view of such
+  a scene is compared with its own baseline.
+
+A waived scene may have no baseline. The suite then draws it, fails if it draws
+nothing, and otherwise records an expected failure.
 
 The command prints one line per view as it is drawn (``DREW``, which says the
 viewer wrote an image and nothing about how it compares) and, once the report is

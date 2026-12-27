@@ -97,8 +97,8 @@ _IDS = [spec.slug(camera) for spec, camera in _VIEWS]
 _RAY_VIEWS = [(spec, camera) for spec, camera in _VIEWS if spec.rays]
 _RAY_IDS = [spec.slug(camera) for spec, camera in _RAY_VIEWS]
 
-def _rendered_view(spec, camera, marks=(), api=None):
-    """The parameters of a test that renders this view with ``api`` (None for desktop GL).
+def _rendered_view(spec, camera, marks=(), api=None, rays=False):
+    """The parameters of a test that renders this view with ``api`` (None for desktop GL), ray traced with ``rays``.
 
     A research scene takes gigabytes of GPU memory, so its renders share one ``xdist_group`` and a run over
     several workers draws one of them at a time.
@@ -106,7 +106,7 @@ def _rendered_view(spec, camera, marks=(), api=None):
     marks = list(marks)
     if spec.pack == gltf_demos.RESEARCH_PACK:
         marks.append(pytest.mark.xdist_group('research-render'))
-    waived = standing.waiver(spec.name, api)
+    waived = standing.waiver(spec.name, api, rays)
     if waived:
         marks.append(pytest.mark.xfail(reason='waived: %s' % waived, raises=AssertionError, strict=True))
     return pytest.param(spec, camera, id=spec.slug(camera), marks=marks)
@@ -118,7 +118,7 @@ _GL_VIEWS = [_rendered_view(spec, camera,
                             [pytest.mark.timeout(R.PROBE_GRID_TIMEOUT + 60)] if spec.probe_grid else [])
              for spec, camera in _VIEWS]
 _VULKAN_VIEWS = [_rendered_view(spec, camera, api='vulkan') for spec, camera in _VIEWS]
-_TRACED_VIEWS = [_rendered_view(spec, camera, api='vulkan') for spec, camera in _RAY_VIEWS]
+_TRACED_VIEWS = [_rendered_view(spec, camera, api='vulkan', rays=True) for spec, camera in _RAY_VIEWS]
 
 
 def _baseline_path(spec, camera, api=None, rays=False):
@@ -173,15 +173,16 @@ def stale_reason(spec, recorded):
     return '; '.join(problems) or None
 
 
-@pytest.mark.parametrize('views,api', [(_GL_VIEWS, None), (_VULKAN_VIEWS, 'vulkan'), (_TRACED_VIEWS, 'vulkan')], ids=['gl', 'vulkan', 'rays'])
-def test_a_waived_view_that_passes_fails_its_waiver(views, api):
+@pytest.mark.parametrize('views,api,rays', [(_GL_VIEWS, None, False), (_VULKAN_VIEWS, 'vulkan', False), (_TRACED_VIEWS, 'vulkan', True)],
+                         ids=['gl', 'vulkan', 'rays'])
+def test_a_waived_view_that_passes_fails_its_waiver(views, api, rays):
     """A waived view is drawn and compared under a strict ``xfail``, so one that matches its baseline is reported.
 
     The waiver expects the comparison's ``AssertionError`` alone: a view that draws nothing still fails.
     """
     for view in views:
         marks = [mark.kwargs for mark in view.marks if mark.name == 'xfail']
-        if standing.waiver(view.values[0].name, api):
+        if standing.waiver(view.values[0].name, api, rays):
             assert [(mark['strict'], mark['raises']) for mark in marks] == [(True, AssertionError)], view.id
         else:
             assert not marks, view.id
@@ -217,8 +218,8 @@ def test_vulkan_baseline_was_rendered_for_this_view(spec, camera):
 
 @pytest.mark.parametrize("spec,camera", _RAY_VIEWS, ids=_RAY_IDS)
 def test_ray_traced_view_has_baseline_or_is_waived(spec, camera):
-    """Every ray-traced view is either baselined or waived on Vulkan (no GL needed)."""
-    if standing.waiver(spec.name, 'vulkan'):
+    """Every ray-traced view is either baselined or waived on every API (no GL needed)."""
+    if standing.waiver(spec.name, 'vulkan', rays=True):
         return
     assert os.path.exists(_baseline_path(spec, camera, 'vulkan', rays=True)), (
         "no ray-traced baseline for %s -- draw it (oglc-gltf-regression --rays --only %s), review it, "
@@ -405,7 +406,7 @@ def test_ray_traced_view_matches_baseline(spec, camera, tmp_path):
     reason = vulkan_unavailable(ray_tracing=True)
     if reason:
         pytest.skip(reason)
-    waived = standing.waiver(spec.name, 'vulkan')
+    waived = standing.waiver(spec.name, 'vulkan', rays=True)
     slug = spec.slug(camera)
     baseline = _baseline_path(spec, camera, 'vulkan', rays=True)
     if not os.path.exists(baseline) and not waived:

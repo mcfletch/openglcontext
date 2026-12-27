@@ -66,7 +66,23 @@ class TestStanding:
     def test_a_scene_waived_on_vulkan_is_gated_on_desktop_gl(self, waived_on_vulkan):
         assert standing.waiver('MeshPrimitiveModes') is None
         assert 'points' in standing.waiver('MeshPrimitiveModes', 'vulkan')
-        assert 'refract' in standing.waiver('USDShaderBallForGltf', 'vulkan')
+
+    def test_a_scene_waived_on_every_api_is_waived_ray_traced(self, monkeypatch):
+        monkeypatch.setitem(standing.WAIVERS, 'Duck', 'has no feathers')
+        for api, rays in ((None, False), ('gl', False), ('webgpu', False), ('vulkan', False), ('vulkan', True)):
+            assert standing.waiver('Duck', api, rays) == 'has no feathers'
+
+    def test_a_scene_waived_on_vulkan_is_gated_ray_traced(self, waived_on_vulkan):
+        """The ray-traced view has a baseline of its own, drawn with light the raster view has not"""
+        assert standing.waiver('MeshPrimitiveModes', 'vulkan', rays=True) is None
+        row = {'scene': 'MeshPrimitiveModes'}
+        assert R.allowance_for('vulkan')(row, 'MeshPrimitiveModes').waiver
+        assert not R.allowance_for('vulkan', rays=True)(row, 'MeshPrimitiveModes').waiver
+
+    def test_the_research_views_left_without_a_baseline_are_waived_where_they_have_none(self):
+        assert standing.waiver('ResearchCoffeeMaker') and not standing.waiver('ResearchCoffeeMaker', 'vulkan')
+        assert standing.waiver('ResearchVeachAjar') and standing.waiver('ResearchVeachAjar', 'vulkan')
+        assert standing.waiver('ResearchVeachAjar', 'vulkan', rays=True) is None
 
     def test_a_vulkan_run_reports_a_scene_waived_on_vulkan(self, tmp_path, waived_on_vulkan):
         out_dir, base_dir = str(tmp_path / 'out'), str(tmp_path / 'base')

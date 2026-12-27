@@ -23,22 +23,25 @@ __all__ = ['WAIVERS', 'GL_WAIVERS', 'TOLERANCES', 'VULKAN_TOLERANCES', 'VULKAN_W
 #: not to reference parity, so they are not gated: ``oglc-gltf-regression`` reports
 #: their comparison and never fails on it, and the suite expects it to fail and
 #: fails when it passes. Keyed by scene name, valued by the reason.
-WAIVERS: dict[str, str] = {
-    'USDShaderBallForGltf':
-        'nested-shell (multi-layer) transmission is not implemented; the outer '
-        'shell does not refract through the inner layers as the reference does.',
-}
+WAIVERS: dict[str, str] = {}
 
 #: Scenes waived on desktop GL alone, as ``WAIVERS`` are on every API. Keyed by scene name, valued by the reason.
 GL_WAIVERS: dict[str, str] = {
     'ScatteringSkull':
         'desktop GL\'s baseline has none of the subsurface scatter KHR_materials_volume_scatter asks for; '
         'the view is drawn with it and differs by that light. Vulkan\'s baseline has it.',
+    'ResearchCoffeeMaker': 'desktop GL\'s picture is not correct, and it has no baseline until it is.',
+    'ResearchVeachAjar':
+        'lit by bounce light from lamps behind a wall, which the raster pass does not draw; it has no baseline until it does.',
 }
 
-#: Scenes Vulkan draws short of the glTF feature they show, waived on Vulkan as ``WAIVERS`` are on every API, and left
-#: without a Vulkan baseline: the report shows each beside desktop GL's baseline. Keyed by scene name, valued by the reason.
-VULKAN_WAIVERS: dict[str, str] = {}
+#: Scenes Vulkan's raster pass draws short of what they show, waived there as ``WAIVERS`` are on every API, and left
+#: without a Vulkan baseline: the report shows each beside desktop GL's baseline, where it has one. The ray-traced view of
+#: the scene is gated. Keyed by scene name, valued by the reason.
+VULKAN_WAIVERS: dict[str, str] = {
+    'ResearchVeachAjar':
+        'lit by bounce light from lamps behind a wall, which the raster pass does not draw; it has no baseline until it does.',
+}
 
 #: Scenes whose frame legitimately differs between desktop GL drivers by more than the
 #: general tolerance, and what each is held to instead. Keyed by scene name ->
@@ -92,10 +95,13 @@ VULKAN_TOLERANCES: dict[str, tuple[float, str]] = {
 }
 
 
-def waiver(scene: str, api: Optional[str] = None) -> Optional[str]:
-    """The reason `scene` is waived when drawn with `api` (None for desktop GL), or None where it is gated"""
+def waiver(scene: str, api: Optional[str] = None, rays: bool = False) -> Optional[str]:
+    """The reason `scene` is waived when drawn with `api` (None for desktop GL), or None where it is gated
+
+    With `rays` the view is the ray-traced one, which ``WAIVERS`` alone waive.
+    """
     found = WAIVERS.get(scene)
-    if found is None:
+    if found is None and not rays:
         if api == 'vulkan':
             found = VULKAN_WAIVERS.get(scene)
         elif api in (None, 'gl'):

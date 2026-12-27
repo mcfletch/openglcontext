@@ -16,7 +16,6 @@ WAIVED: dict[str, str] = {
     'gl/PlaysetLightTest': 'a light test: the lit toys on a dark ground',
     'vulkan/PlaysetLightTest': 'a light test: the lit toys on a dark ground',
     'gl/ResearchVeachBidir__cam00': 'defect: the desktop GL picture is black; the scene is lit by bounce light only',
-    'vulkan/ResearchVeachAjar__cam00': 'defect: lit by bounce light from lamps behind a wall, which the raster path has no way to draw (the ray-traced picture is lit)',
 }
 
 
