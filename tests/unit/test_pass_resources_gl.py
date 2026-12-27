@@ -42,14 +42,14 @@ def _names(pass_):
         if screen is not None:
             add('program', screen._program)    # noqa: SLF001 as above
 
-    atlas = pass_._reflection_atlas
+    atlas = pass_.mirrors.atlas
     if atlas is not None:
         add('texture', atlas.texture)
         add('texture', atlas.depth)
         add('texture', atlas.kept)
         for target in (atlas.target, atlas._kept_target):    # noqa: SLF001 the atlas's own GL names are what a release must give back
             add('framebuffer', getattr(target, 'framebuffer', None))
-    timer = pass_._reflection_timer
+    timer = pass_.mirrors.timer
     if timer is not None:
         for query in timer._queries:
             add('query', query)

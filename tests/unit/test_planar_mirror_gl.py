@@ -330,15 +330,15 @@ def test_a_still_scene_asks_for_frames_until_its_mirrors_settle(render_scene, en
     # Two mirror views a frame, and the hall's mirrors and the mirrors seen in
     # them come to a few dozen reflections: settled within twenty-odd frames.
     for _ in range(40):
-        before = renderpass.FLAT._reflection_planner.frame
+        before = renderpass.FLAT.mirrors.planner.frame
         # What the main loop does: force a frame where one was asked for.
         context.OnDraw(force=1 if context.redrawRequest.is_set() else 0)
-        drawn.append(renderpass.FLAT._reflection_planner.frame > before)
-    planner = renderpass.FLAT._reflection_planner
+        drawn.append(renderpass.FLAT.mirrors.planner.frame > before)
+    planner = renderpass.FLAT.mirrors.planner
     assert drawn[0] and not drawn[-1]
     assert planner._held and not any(held.provisional for held in planner._held.values())
     # Every mirror reads a tile held for it, several in one plane reading one.
-    read = {planner._aliases.get(key, key) for key in renderpass.FLAT._reflection_lookups}
+    read = {planner._aliases.get(key, key) for key in renderpass.FLAT.mirrors.lookups}
     assert read == set(planner._held)
 
 

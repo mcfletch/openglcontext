@@ -7,10 +7,10 @@ it: :class:`LayerGuard` logs the failure once, with its traceback, runs the
 layer's own clean-up, and runs nothing more for that layer until
 :meth:`LayerGuard.reset` is called::
 
-    self._reflection_guard = LayerGuard('planar reflection',
+    self.guard = LayerGuard('planar reflection',
                                         off=self._reflectionsOff)
     ...
-    self._reflection_guard.run(self._drawReflections, frames, lighting)
+    self.guard.run(self._drawReflections, frames, lighting)
 
 The layer stays off until something calls :meth:`~LayerGuard.reset`. A
 failure in one frame recurs in the next as a rule, and a layer retried every

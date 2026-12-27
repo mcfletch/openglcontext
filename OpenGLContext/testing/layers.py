@@ -19,7 +19,7 @@ other than ``reports`` times, or where the layer asked for more than
     with scene_context([mirror, floor]) as context:
         context.OnDraw(force=1)
         check_failing_layer(lambda: context.OnDraw(force=1),
-                            type(context.renderPass), '_renderReflections',
+                            type(context.renderPass.mirrors), '_renderReflections',
                             context=context)
 
 A report is a log record at ``ERROR`` or above carrying the exception raised;

@@ -395,7 +395,7 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
         memos.pop(own_only, None)
         return [None] * count
     negative = (np.linalg.det(records.exact[:, :3, :3]) < 0).tolist()
-    reflecting = owner.mirrorsRead()
+    reflecting = owner.mirrors.mirrorsRead()
     lod_on = tessellationlod.lod_enabled(owner)
     uploads = getattr(owner, 'uploads', None)
     frame = (shapestate.generation(), shapestate.environment_stamp(), materialpool.pooled_now(owner),
@@ -440,11 +440,12 @@ def _plan_each(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, 
     stepping: list[int] = []
     radii_of: list[float] = []
     final = True
+    reads_mirror = owner.mirrors.readsMirror if reflecting else None
     for at, (_index, record) in enumerate(singles):
         node = record[5]
         if not shapestate.has_state(node):
             continue
-        if reflecting and owner.readsMirror(record):
+        if reads_mirror is not None and reads_mirror(record):
             continue
         found_draw = draw_of(owner, node, shader.make_shape_draw)
         if found_draw.look is None:

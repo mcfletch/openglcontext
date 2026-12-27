@@ -124,10 +124,10 @@ def test_a_mirror_with_no_probe_beside_one_with_a_probe_still_shows_the_scene(re
 
 def test_a_probe_is_uploaded_once_and_given_back_with_the_pass(render_scene, env):
     frames_of(render_scene, _room(_probed()), frames=4, size=SIZE)
-    pictures = renderpass.FLAT._mirror_probes
+    pictures = renderpass.FLAT.mirrors.probe_pictures
     assert pictures is not None and len(pictures) == 1
     renderpass.FLAT.disposeResources()
-    assert renderpass.FLAT._mirror_probes is None
+    assert renderpass.FLAT.mirrors.probe_pictures is None
 
 
 # --- the textures a pass holds the probes in ----------------------------------

@@ -128,6 +128,7 @@ class ZonesMixin(PassResources):
     """Zones for a render pass; see the module docstring."""
 
     if TYPE_CHECKING:  # pragma: no cover - what the pass supplies
+        from OpenGLContext.passes.glmirrors import Mirrors
         paths: dict[type, list[Any]]
         shader_program: Any
         _ibl_probe: Any
@@ -135,7 +136,6 @@ class ZonesMixin(PassResources):
         view: Any
         visiblePlacements: Any
         matrix: Any
-        _reflection_lookups: Mapping[Any, Any]
         _shadow_fit: Optional[tuple[np.ndarray, float]]
         def captureShadowMaps(self) -> contextlib.AbstractContextManager[None]: ...
         def renderFrameShadows(self, frames: Sequence[Any], active: Any) -> None: ...
@@ -152,7 +152,8 @@ class ZonesMixin(PassResources):
         layered: Any
 
         def settleMultiview(self) -> str: ...
-        def claimReflectionUnit(self) -> None: ...
+        @property
+        def mirrors(self) -> Mirrors: ...
         def renderShared(self, frames: Any, id_map: Any, lighting: Any = None, mirrored: bool = False,
                          capacity: int = 0, into_atlas: bool = False) -> Optional[dict[int, Any]]: ...
 
@@ -1170,11 +1171,13 @@ class ZonesMixin(PassResources):
         active = self.activeFrame
         # A capture is seen from somewhere no mirror was drawn for, so the
         # mirrors in it show the probe rather than another view's reflection.
-        lookups = getattr(self, '_reflection_lookups', None)
+        mirrors = getattr(self, 'mirrors', None)
+        lookups = None if mirrors is None else mirrors.lookups
         completed = False
         target.begin()
         try:
-            self._reflection_lookups = {}
+            if mirrors is not None:
+                mirrors.lookups = {}
             self._zoneCapturing = zone
             self._probeVersion += 1
             for face in faces:
@@ -1208,7 +1211,8 @@ class ZonesMixin(PassResources):
             self.applyCaptureGlow(shader, False)
             self._zoneCapturing = None
             self._probeVersion += 1
-            self._reflection_lookups = lookups if lookups is not None else {}
+            if mirrors is not None:
+                mirrors.lookups = lookups if lookups is not None else {}
             self.clearPlanarReflection()
             if active is not None:
                 self.applyViewFrame(active, gl=False)
@@ -1273,12 +1277,14 @@ class ZonesMixin(PassResources):
         jobs = [(index, place, face) for index in range(len(centres)) for place, face in enumerate(faces)]
         out = np.zeros((len(centres), len(faces), size, size, 3), dtype=np.float32)
         active = self.activeFrame
-        lookups = getattr(self, '_reflection_lookups', None)
+        mirrors = getattr(self, 'mirrors', None)
+        lookups = None if mirrors is None else mirrors.lookups
         try:
-            self._reflection_lookups = {}
+            if mirrors is not None:
+                mirrors.lookups = {}
             self._zoneCapturing = None
             self._probeVersion += 1
-            self.claimReflectionUnit()
+            self.mirrors.claimReflectionUnit()
             atlas.unbind()
             for start in range(0, len(jobs), limit):
                 part = jobs[start:start + limit]
@@ -1311,7 +1317,8 @@ class ZonesMixin(PassResources):
             shader.set_hdr_output(frameplan.plan_of(self).hdr)
             self.applyCaptureGlow(shader, False)
             self._probeVersion += 1
-            self._reflection_lookups = lookups if lookups is not None else {}
+            if mirrors is not None:
+                mirrors.lookups = lookups if lookups is not None else {}
             self.clearPlanarReflection()
             if active is not None:
                 self.applyViewFrame(active, gl=False)
@@ -1338,7 +1345,7 @@ class ZonesMixin(PassResources):
         near, far = self._captureDepth(template, self.captureNear)
         projection = shadowmath.cube_projection(near, far)
         out = np.zeros((6, size, size, 3), dtype=np.float32)
-        self.claimReflectionUnit()
+        self.mirrors.claimReflectionUnit()
         atlas.unbind()
         drawing = atlas.begin()
         try:

@@ -24,7 +24,7 @@ still read in the right place.
 
 Everything here is plain arithmetic with no GL. Matrices are row-vector, as the
 engine's are: ``point @ matrix``. The pass that draws the reflections is
-:meth:`~OpenGLContext.passes.reflectionpass.ReflectionsMixin.renderReflections`,
+:meth:`~OpenGLContext.passes.glmirrors.Mirrors.draw`,
 and what it draws into is :mod:`OpenGLContext.passes.reflectionatlas`.
 """
 from __future__ import annotations

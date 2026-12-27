@@ -42,12 +42,12 @@ _LOG: list = []
 
 def _events(render_scene, monkeypatch, children, frames=4):
     """``frame``, ``flush``, ``mirrors``, ``mirrors done`` and ``viewer`` in the order they happen."""
-    from OpenGLContext.passes.reflectionpass import ReflectionsMixin
+    from OpenGLContext.passes.glmirrors import Mirrors
     from OpenGLContext.passes._flat import FlatPass
 
     _LOG.clear()
     _recording(monkeypatch, resources, 'flush', 'flush')
-    _recording(monkeypatch, ReflectionsMixin, '_drawMirrorViews', 'mirrors', 'mirrors done')
+    _recording(monkeypatch, Mirrors, '_drawMirrorViews', 'mirrors', 'mirrors done')
     _recording(monkeypatch, FlatPass, 'renderViewShader', 'viewer')
     _recording(monkeypatch, FlatPass, 'Render', 'frame')
     frames_of(render_scene, children, frames=frames, size=SIZE)

@@ -826,7 +826,7 @@ shape through ``Shape.Render`` is, which leaves the program holding what a frame
 of it.
 
 A frame with planar reflections (a mirror, water) draws its shapes from records too, in the viewer's view and in each
-mirror view. A shape that reads a reflection (the mirror itself, ``ReflectionsMixin.reflectionLookupOf``) is drawn through
+mirror view. A shape that reads a reflection (the mirror itself, ``Mirrors.reflectionLookupOf``) is drawn through
 ``Shape.Render``, which sets the lookup it reads. Before each shape drawn from a record the pass sets none where a mirror
 drawn before it left one set.
 
@@ -1200,9 +1200,11 @@ divide the work:
 - ``multiviewpass.py`` -- the pass's side of several views: laying them out,
   culling the frame's walk for each, the draw one submission makes for every
   view, and which view a pick event belongs to.
-- ``reflectionpass.py`` -- the pass's planar reflections: planning a frame's
-  mirror views, drawing them into the atlas, and telling each mirror drawn
-  which tile it reads.
+- ``glmirrors.py`` -- ``Mirrors``, the planar reflections of one pass:
+  planning a frame's mirror views, drawing them into the atlas, and telling
+  each mirror drawn which tile it reads. The pass holds it as ``mirrors``.
+- ``reflectionpass.py`` -- ``ReflectionsMixin``, which gives the pass its
+  ``mirrors``.
 - ``renderpass.py`` -- chooses which ``FlatPass`` subclass renders a context
   (by profile and renderer) and caches the choice across frames.
 - ``framestate.py`` -- the state one frame shares among its stages, dropped

@@ -1000,7 +1000,9 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         replaying = False
         planner: Any = shader      # a program with records to draw from has the ShapeDrawMixin
         mirrored = bool(getattr(self, 'mirroredDraw', False))
-        reflecting = self.mirrorsRead()
+        mirrors = self.mirrors
+        reflecting = mirrors.mirrorsRead()
+        apply_mirror = mirrors.applyPlanarReflection
         zoned = bool(self._zones)
         ring = temporal.ring if temporal is not None else None
         idle = self.shapeStateIdle(picking=id_map is not None)
@@ -1028,14 +1030,14 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                             shader.set_matrices(mvmatrix, self.projection, program=prog)
                             self.applyLightGrid(shader, node, tmatrix, bvolume, prog)
                             self.applyZones(shader, path, tmatrix, bvolume, prog)
-                            self.applyPlanarReflection(shader, record, prog)
+                            apply_mirror(shader, record, prog)
                         else:
                             if zoned:
                                 # Each shape is handed the zones that reach it, which the run before it may not have been.
                                 self.applyZones(shader, path, tmatrix, bvolume, prog)
                             if reflecting:
                                 # A mirror drawn since left its reflection set, which a shape that is not one reads none of.
-                                self.applyPlanarReflection(shader, record, prog)
+                                apply_mirror(shader, record, prog)
                         stop = run_ends.get(index)
                         if stop is None:
                             planner.draw_planned(found, index, mirrored, self)
@@ -1076,7 +1078,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                 if not own and not idle:
                     self.applyLightGrid(shader, node, tmatrix, bvolume, prog)
                     self.applyZones(shader, path, tmatrix, bvolume, prog)
-                    self.applyPlanarReflection(shader, record, prog)
+                    apply_mirror(shader, record, prog)
 
                 # What draws with a program of its own writes no G-buffer unless its geometry says it does
                 # (``writesGBuffer``: the layer's program is then compiled to).
@@ -1369,7 +1371,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             picking or self._lightGrid is not None or self._zones or self.lightScopes
             or self.clipPlanes or self._clipApplied
             or self.localFogs or self._localFogApplied is not None
-            or self.mirrorsRead() or self._reflection_applied is not None or self._probe_applied is not None
+            or self.mirrors.mirrorsRead() or self._reflection_applied is not None or self._probe_applied is not None
             or self._lightsOffApplied != 0)
 
     def applyLightGrid(self, shader: Any, node: Any, tmatrix: Any,

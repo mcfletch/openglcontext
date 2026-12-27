@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from OpenGLContext.passes.bloom import BloomPass
     from OpenGLContext.passes.gputimer import GpuTimer
     from OpenGLContext.passes.ibl import IBLController, IBLProbe
+    from OpenGLContext.passes.renderstats import RenderStats
     from OpenGLContext.passes.scatter import ScatterBuffer
     from OpenGLContext.passes.transmission import TransmissionBackdrops
     from OpenGLContext.render.device import CullMode
@@ -97,6 +98,9 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
 
         def currentFog(self) -> Any: ...
         def x3dLighting(self) -> bool: ...
+        @property
+        def stats(self) -> "RenderStats": ...
+        def applyViewFrame(self, frame: Any, gl: bool = True) -> None: ...
 
     # Transmission (KHR_materials_transmission). Filled on the first frame from the
     # GL renderer string; 'full' captures an opaque backdrop, 'blend' fakes it.
@@ -493,6 +497,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         self.transparent = (mode == 'blend')
         debugFrustum = self.context.contextDefinition.debugBBox
         self.refreshZones([record for _obj_index, record in records])
+        apply_mirror = self.mirrors.applyPlanarReflection
         try:
             for _obj_index, record in records:
                 _key, mvmatrix, tmatrix, bvolume, path, node = record
@@ -504,7 +509,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                 masked = self._writeShapeId(shader, path, node, prog, id_map)
                 self.applyLightGrid(shader, node, tmatrix, bvolume, prog)
                 self.applyZones(shader, path, tmatrix, bvolume, prog)
-                self.applyPlanarReflection(shader, record, prog)
+                apply_mirror(shader, record, prog)
                 try:
                     if mode == 'blend':
                         node.RenderTransparent(mode=self)
