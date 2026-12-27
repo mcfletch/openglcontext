@@ -66,7 +66,7 @@ uniform sampler2DArray       shadowArrayRaw;   // same texture, raw depth for PC
 // rate; if you change the shadow-map resolution or the light's frustum, these are
 // what re-scale. `shadowLightSize` is the light's size relative to these: a bigger
 // value gives a wider penumbra. It is one uniform for every light, set from
-// ShadowMixin._lightSize() in passes/shadowmixin.py, which returns 0.02. A
+// LIGHT_SIZE in passes/glshadows.py. A
 // penumbra for each light would take it as a per-slot array, here and in the
 // Python.
 const float PCSS_SEARCH_SCALE   = 300.0;   // blocker-search radius per unit light size (texels)

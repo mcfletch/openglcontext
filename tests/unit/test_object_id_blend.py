@@ -4,13 +4,17 @@ blend would average the id against whatever opaque id sits behind the glass, so 
 pick there returns garbage. The transparent passes must disable blending on the
 object-id attachment (indexed blend enable) whenever MRT picking is active.
 """
-import inspect
 import logging
 
 import pytest
 
 from OpenGLContext.passes import _flat
 from OpenGLContext.render import immediate
+from OpenGLContext.scenegraph import basenodes
+from tests.unit import webgpu_scenes as scenes
+from tests.unit.test_webgpu_pick import picked
+
+CENTRE = (48, 48)
 
 
 class TestDisableObjectIdBlendHelper:
@@ -33,14 +37,17 @@ class TestDisableObjectIdBlendHelper:
             'indexed blend disable unavailable: no indexed blend']
 
 
-class TestTransparentPassesGuardObjectId:
-    def test_shader_transparent_disables_id_blend(self):
-        src = inspect.getsource(_flat.FlatPass.shaderRenderTransparent)
-        assert 'disable_object_id_blend()' in src
+@pytest.mark.parametrize('surface', [{'transparency': 0.5}, {'transmission': 0.9}], ids=['blended', 'transmissive'])
+def test_a_pick_on_a_see_through_surface_names_it(surface):
+    """Six shapes: the pane is the last, and the average of its id and that of the box behind it is another shape's."""
+    def slab(z, **material):
+        shape = basenodes.Shape(geometry=basenodes.Box(size=(2, 2, 0.1)), appearance=basenodes.Appearance(
+            material=basenodes.PhysicalMaterial(baseColor=(0.5, 0.5, 0.5), **material)))
+        return basenodes.Transform(translation=(0, 0, z), children=[shape])
 
-    def test_transmissive_pass_disables_id_blend(self):
-        src = inspect.getsource(_flat.FlatPass.shaderRenderTransmissive)
-        assert 'disable_object_id_blend()' in src
+    behind = [slab(-1.0 - step) for step in range(5)]
+    index, _depth, _event = picked('gl', [scenes.sun(), *behind, slab(1.0, **surface)], [CENTRE])[CENTRE]
+    assert index == len(behind)
 
 
 if __name__ == '__main__':
