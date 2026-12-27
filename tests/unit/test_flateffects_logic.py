@@ -78,20 +78,8 @@ class TestTransmissiveRecords:
         assert p.transmissiveRecords([record(material=Material(0.0))]) == set()
 
 
-class TestClusterCullGate:
-    def test_disabled_by_default(self, monkeypatch):
-        monkeypatch.delenv('OPENGLCONTEXT_INSTANCE_CLUSTER_CULL', raising=False)
-        assert _FlatEffectsMixin()._cluster_cull_enabled() is False
-
-    def test_enabled_by_env(self, monkeypatch):
-        for val in ('1', 'true', 'YES', 'on'):
-            monkeypatch.setenv('OPENGLCONTEXT_INSTANCE_CLUSTER_CULL', val)
-            assert _FlatEffectsMixin()._cluster_cull_enabled() is True
-
-
 class TestFrustumVisibilityFilter:
-    def test_keeps_in_view_and_drops_far_offscreen(self, monkeypatch):
-        monkeypatch.delenv('OPENGLCONTEXT_INSTANCE_CLUSTER_CULL', raising=False)
+    def test_keeps_in_view_and_drops_far_offscreen(self):
         p = pass_with_frustum()
         inside = record(tx=0.0, bv=bbox())
         # Far to the side and behind the far plane -> outside the frustum.
@@ -102,51 +90,10 @@ class TestFrustumVisibilityFilter:
         assert any(r is inside for r in kept)
         assert not any(r is outside for r in kept)
 
-    def test_record_without_bounding_volume_is_always_kept(self, monkeypatch):
-        monkeypatch.delenv('OPENGLCONTEXT_INSTANCE_CLUSTER_CULL', raising=False)
+    def test_record_without_bounding_volume_is_always_kept(self):
         p = pass_with_frustum()
         forced = record(tz=500.0, bv=None)      # would be culled if it had a bv
         assert forced in p.frustumVisibilityFilter([forced])
-
-    def test_cluster_path_matches_per_object_result(self, monkeypatch):
-        # With cluster cull ON and >= CLUSTER_CULL_MIN records, the result must
-        # equal the plain per-object filter.
-        monkeypatch.setenv('OPENGLCONTEXT_INSTANCE_CLUSTER_CULL', '1')
-        p = pass_with_frustum()
-        rng = np.random.RandomState(0)
-        records = []
-        for _ in range(_FlatEffectsMixin.CLUSTER_CULL_MIN + 40):
-            # Mix near (in view) and far (out of view) instances.
-            far = rng.rand() < 0.5
-            tz = 800.0 if far else 0.0
-            tx = float(rng.uniform(-2, 2))
-            records.append(record(tx=tx, tz=tz, bv=bbox()))
-        clustered = p.frustumVisibilityFilter(records)
-
-        p2 = pass_with_frustum()      # same frustum, cluster path forced off
-        monkeypatch.setenv('OPENGLCONTEXT_INSTANCE_CLUSTER_CULL', '')
-        per_object = p2.frustumVisibilityFilter(records)
-        assert clustered == per_object
-        # It actually culled something (the far half) and kept something.
-        assert 0 < len(clustered) < len(records)
-
-    def test_cluster_filter_all_forced_returns_all(self):
-        p = pass_with_frustum()
-        records = [record(bv=None) for _ in range(5)]
-        assert p._clusterFrustumFilter(records) == records
-
-    def test_cluster_fallback_on_error_uses_per_object(self, monkeypatch):
-        monkeypatch.setenv('OPENGLCONTEXT_INSTANCE_CLUSTER_CULL', '1')
-        p = pass_with_frustum()
-        records = [record(tx=0.0, bv=bbox())
-                   for _ in range(_FlatEffectsMixin.CLUSTER_CULL_MIN)]
-
-        def boom(_records):
-            raise RuntimeError("cluster failure")
-        p._clusterFrustumFilter = boom
-        # Falls back to the per-object path without raising; in-view kept.
-        kept = p.frustumVisibilityFilter(records)
-        assert len(kept) == len(records)
 
 
 class TestTransmissionMode:

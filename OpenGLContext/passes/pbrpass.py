@@ -2253,24 +2253,6 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
         """Set the frame-gated transmission factor (volume params are in the UBO)."""
         self._set_uniform1f('transmissionFactor', float(transmission_factor), self.program)
 
-    def set_diffuse_transmission(self, factor: float,
-                                 color: Sequence[float] = (1.0, 1.0, 1.0)) -> None:
-        """Set KHR_materials_diffuse_transmission factor + colour (0 = opaque)."""
-        self._set_uniform1f('diffuseTransmissionFactor', float(factor), self.program)
-        self._set_uniform3f('diffuseTransmissionColor',
-                            (color[0], color[1], color[2]), self.program)
-
-    def set_anisotropy(self, strength: float, rotation: float = 0.0) -> None:
-        """Set KHR_materials_anisotropy strength + rotation direction (0 = isotropic).
-
-        The shader wants the rotation as a (cos, sin) tangent-plane direction so it
-        needs no trig; the per-fragment anisotropyTexture (if any) rotates it further.
-        """
-        import math
-        self._set_uniform1f('anisotropyStrength', float(strength), self.program)
-        self._set_uniform2f('anisotropyDirection',
-                            (math.cos(rotation), math.sin(rotation)), self.program)
-
     def set_hdr_output(self, enabled: bool) -> None:
         """Emit linear HDR (bloom pass) rather than tone-mapping in the shader."""
         self.hdr_output = bool(enabled)

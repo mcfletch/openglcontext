@@ -1246,12 +1246,6 @@ class _CastFigures:
         self.skin_slots = SKIN_STATE.slots([each.skin for each in self.figures])
 
 
-def _split_figures(casters: list[_Draw]) -> tuple[list[_Draw], list[_Draw]]:
-    """The casters of the static store's posed figures among ``casters``, and the others, each in their order."""
-    split = _CastFigures(casters)
-    return split.figures, split.others
-
-
 def _rays_meet(draw: _Draw) -> bool:
     """Whether rays meet the caster ``draw``: triangles where its arrays put them, not posed or waved by their vertex stage, of a shape that is in the ray scene."""
     return draw.kind == 'mesh' and draw.skin is None and not draw.waved and draw.rays
@@ -2130,7 +2124,6 @@ class WebGPUPass:
         self._mirror_cache: Optional[tuple[int, 'weakref.WeakKeyDictionary[Any, bool]']] = None
         self._stack_mirrors: list[_Planned] = []
         self._no_atlas: Optional[Texture] = None
-        self._cull: Optional[np.ndarray] = None
         #: The counts of the signals of the nodes on the paths of the LOD nodes and of the zones, which say whether any of them moved or was set.
         self._level_stamp = self._changes.stamp()
         self._zone_stamp = self._changes.stamp()
@@ -6303,12 +6296,8 @@ class WebGPUPass:
         part.clip = 'flipped'
         part.shape_mask = [id(path) not in own and not any(path is gone for gone in left) for _shape, path in walked.shapes]  # noqa: OGC131 the planner names a view's own mirrors by the id of their live paths
         visible = self._part_state.restrict(walked, part)
-        self._cull = np.asarray(mirror.modelproj, dtype=np.float64)
-        try:
-            made = self.prepare_part(context, scene, visible, part, self.navigation_of(walked), (atlas.size[0], atlas.size[1]),
-                                     shadows=False, reads_shadows=False)
-        finally:
-            self._cull = None
+        made = self.prepare_part(context, scene, visible, part, self.navigation_of(walked), (atlas.size[0], atlas.size[1]),
+                                 shadows=False, reads_shadows=False)
         made.steps = [_Step('colour', webgpumirrors.view_draws(made.draws, self._zones.own_probes))]
         made.hdr = True
         made.tile = tuple(int(v) for v in draw.tile.rect)  # type: ignore[assignment]  # four ints

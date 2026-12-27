@@ -236,7 +236,6 @@ Looked at and left
   0.34 ms to 0.11 ms and adds 0.1 ms to the composite, for no change in the frame (``plans/VULKAN-GPU-TIME.md``).
 - The temporal resolve's second ``exp`` for each of the 16 taps changed nothing (1.17 ms before and after); the same plan lists the lit pass's
   arithmetic variants that made no difference. The resolve's 3 by 3 colour box and its 16-tap gather read overlapping texels, and a merge is not measured.
-- ``OPENGLCONTEXT_INSTANCE_CLUSTER_CULL`` is read by the GL flat pass (``passes/flateffects.py``) and by no device pass. On ``api='vulkan'`` it does nothing.
 - ``select_hash`` in ``_light_select.slang`` and ``pcg_hash`` in ``_ray_shadow.slang`` are the same function, written twice. One include removes the second;
   the top-two and reservoir logic of the light choice is also written in three places (``offer_sampled``, ``offer_light``, ``offer_to_selection``).
   These are complexity only.

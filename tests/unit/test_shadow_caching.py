@@ -25,6 +25,16 @@ from OpenGLContext.scenegraph.boundingvolume import AABoundingBox, UnboundedVolu
 CAPS = ShadowCapabilities.from_features(set(), (3, 3))
 
 
+def _world_points(records):
+    """The world points of every caster among ``records``, worked out afresh"""
+    return np.concatenate([found[0] for found in ShadowMapMixin._casterGeometryBatch(records) if found is not None])
+
+
+def _world_boxes(records):
+    """The world box of every caster among ``records``, worked out afresh"""
+    return np.asarray([found[1] for found in ShadowMapMixin._casterGeometryBatch(records) if found is not None], dtype='d')
+
+
 class FakeVolume:
     def __init__(self, points):
         self._points = np.asarray(points, dtype='f')
@@ -153,7 +163,7 @@ class TestCasterDataCache:
         m = self._mixin(recs)
         m._refreshCasterData()
         cached = m._caster_points
-        fresh = ShadowMapMixin._worldPointsFromRecords(recs)
+        fresh = _world_points(recs)
         assert np.allclose(np.sort(cached, axis=0), np.sort(fresh, axis=0))
 
     def test_cached_boxes_match_fresh_computation(self):
@@ -161,7 +171,7 @@ class TestCasterDataCache:
                 _record(_moved(7.0, -3.0), FakeVolume(_unit_box(3.0)))]
         m = self._mixin(recs)
         m._refreshCasterData()
-        fresh = ShadowMapMixin._casterWorldAABBCorners(recs)
+        fresh = _world_boxes(recs)
         assert np.allclose(m._caster_aabb, fresh)
 
     def test_a_caster_with_no_volume_contributes_nothing(self):
@@ -190,7 +200,7 @@ class TestCasterDataCache:
         recs = [_record(_moved(4.0), FakeVolume(_unit_box())),
                 _record(np.eye(4), FakeVolume(_unit_box(2.0)))]
         m = self._mixin(recs)
-        fresh = ShadowMapMixin._worldPointsFromRecords(recs)
+        fresh = _world_points(recs)
         assert np.allclose(m._occluderPoints(recs), fresh)
 
 
@@ -214,7 +224,7 @@ class TestDirectionalCullsOncePerLight:
         m._effectiveCascades = lambda: cascades
         m._array_layers = lambda: 4
         m._toRender_cache = [_record(np.eye(4), FakeVolume(_unit_box()))]
-        m._caster_aabb = ShadowMapMixin._casterWorldAABBCorners(m._toRender_cache)
+        m._caster_aabb = _world_boxes(m._toRender_cache)
         self.cull_calls = 0
         self.depth_calls = 0
         self.cull_frusta = []
@@ -267,7 +277,7 @@ class TestDirectionalGroupsOncePerLight:
         m._effectiveCascades = lambda: cascades
         m._array_layers = lambda: 4
         m._toRender_cache = [_record(np.eye(4), FakeVolume(_unit_box()))]
-        m._caster_aabb = ShadowMapMixin._casterWorldAABBCorners(m._toRender_cache)
+        m._caster_aabb = _world_boxes(m._toRender_cache)
         m._cullOccluders = lambda tr, _v, _p: list(tr)
         self.group_calls = 0
         self.groupings_seen = []
@@ -722,22 +732,6 @@ def _shared_path(i):
         _SHARED_PATHS[i] = [_Shape()]
     return (None, np.eye(4), np.eye(4), None, _SHARED_PATHS[i],
             _SHARED_PATHS[i][-1])
-
-
-class TestLightSpaceModelviews:
-    """R4: a group's per-instance light-space modelviews are built with one
-    batched matmul, not a Python loop of per-member dots."""
-
-    def test_matches_per_member_dot(self):
-        light_view = shadowmath.look_at_matrix((0, 8, 0), (0, -1, 0)).astype('f')
-        members = [_record(np.diag([1, 1, 1, 1]).astype('f'), None),
-                   _record((np.eye(4) + np.arange(16).reshape(4, 4) * 0.01).astype('f'), None),
-                   _record(shadowmath.look_at_matrix((1, 2, 3), (0, 0, -1)).astype('f'), None)]
-        out = ShadowMapMixin._lightSpaceModelviews(members, light_view)
-        assert out.shape == (3, 4, 4)
-        for i, rec in enumerate(members):
-            expected = dot(rec[2], light_view).astype('f')
-            assert np.allclose(out[i], expected, atol=1e-5)
 
 
 class _StableSpotPath(list):
@@ -1523,7 +1517,7 @@ class TestCasterGeometryInBatches:
         found = ShadowMapMixin._casterGeometryBatch(records)
         assert len(found) == len(records)
         for record, batched in zip(records, found):
-            single = ShadowMapMixin._casterGeometry(record[2], record[3])
+            single = ShadowMapMixin._casterGeometryBatch([record])[0]
             assert np.allclose(batched[0], single[0])
             assert np.allclose(batched[1], single[1])
 
@@ -1553,7 +1547,7 @@ class TestCasterGeometryInBatches:
         found = ShadowMapMixin._casterGeometryBatch(records)
         assert [f[0].shape for f in found] == [(8, 3), (17, 3), (8, 3)]
         for record, batched in zip(records, found):
-            single = ShadowMapMixin._casterGeometry(record[2], record[3])
+            single = ShadowMapMixin._casterGeometryBatch([record])[0]
             assert np.allclose(batched[1], single[1])
 
     def test_three_component_points_are_placed_like_four(self):
@@ -1624,7 +1618,7 @@ class TestTheMemoHitsAcrossFrames:
     def test_the_fit_and_the_pool_agree_on_what_they_derived(self):
         passing, _moves = self._pass_over(3)
         toRender = self._frame(passing)
-        fresh = ShadowMapMixin._worldPointsFromRecords(toRender)
+        fresh = _world_points(toRender)
         assert np.allclose(np.sort(passing._occluderPoints(toRender), axis=0),
                            np.sort(fresh, axis=0))
 
@@ -1713,7 +1707,7 @@ class TestDirectionalCascadesDrawOnlyWhatReachesThem:
         m._effectiveCascades = lambda: 3
         m._array_layers = lambda: 4
         m._toRender_cache = records
-        m._caster_aabb = ShadowMapMixin._casterWorldAABBCorners(records)
+        m._caster_aabb = _world_boxes(records)
         m._cullOccluders = lambda tr, _v, _p: list(tr)
         self.drawn: list[list] = []
         m._renderDepth = lambda occ, _v, _p, grouping=None: self.drawn.append(list(occ))
@@ -1777,7 +1771,7 @@ class TestSpotMapOfCastersInItsCone:
     def _place(self, m):
         records = [self.under, self.aside]
         m._toRender_cache = records
-        m._caster_points = ShadowMapMixin._worldPointsFromRecords(records)
+        m._caster_points = _world_points(records)
         m._caster_sig = tuple((id(r[2]), id(r[3])) for r in records)
         m._caster_poses = m._casterPoses(records)
 
@@ -1925,7 +1919,7 @@ class TestCascadeLayersFollowTheirCasters:
     def _render(self, m):
         records = [self.near, self.far]
         m._toRender_cache = records
-        m._caster_aabb = ShadowMapMixin._casterWorldAABBCorners(records)
+        m._caster_aabb = _world_boxes(records)
         camera_view = shadowmath.look_at_matrix((0, 3, 12), (0, 3, -40))
         camera_proj = shadowmath.perspective_matrix(np.pi / 3, 4 / 3, 0.5, 80.0)
         self.frames += 1

@@ -687,11 +687,6 @@ How much work per frame
      - yes/no
      - on
      - Group shapes that share a geometry and a compatible appearance.
-   * - ``OPENGLCONTEXT_INSTANCE_CLUSTER_CULL``
-     - yes/no
-     - off
-     - Cull a whole instance group by its combined bounds before testing each
-       member.
    * - ``OPENGLCONTEXT_LOD``
      - yes/no
      - on
