@@ -197,7 +197,7 @@ class TestAFailingRenderer:
             with scene_context(self.scene(), size=(32, 32), api='webgpu') as context:
                 images = [drawn_image(context) for _ in range(3)]
         assert images[-1].any()
-        assert len([record for record in caplog.records if 'could not be drawn on WebGPU' in record.getMessage()]) == 1
+        assert len([record for record in caplog.records if 'could not be drawn' in record.getMessage()]) == 1
 
     def test_a_renderer_that_cannot_be_made_is_logged_once(self, caplog):
         class Refusing(webgpunodes.NodeDrawer):
@@ -210,7 +210,7 @@ class TestAFailingRenderer:
             with scene_context(self.scene(), size=(32, 32), api='webgpu') as context:
                 for _ in range(3):
                     drawn_image(context)
-        assert len([record for record in caplog.records if 'could not be drawn on WebGPU' in record.getMessage()]) == 1
+        assert len([record for record in caplog.records if 'could not be drawn' in record.getMessage()]) == 1
 
     def test_a_renderer_that_draws_is_asked_each_frame(self):
         asked = []

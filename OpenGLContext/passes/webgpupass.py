@@ -3884,9 +3884,26 @@ class WebGPUPass:
 
     def broken_node(self, geometry: Any) -> None:
         """Log a layer node's failure once, and draw it no more."""
-        log.exception('the %s could not be drawn on WebGPU', type(geometry).__name__)
+        log.exception('the %s could not be drawn and is left out of the scene', type(geometry).__name__)
         self._drawers.pop(geometry, None)
         self._broken.add(geometry)
+
+    def record_node(self, drawn: webgpunodes.NodeDraw, record: Callable[..., None], *arguments: Any) -> None:
+        """Call ``record(*arguments)``, a step of recording ``drawn``, and leave its node out of the scene where it raises.
+
+        The first draw into a target makes the pipeline, so a shader that does not translate raises here.  The other draws
+        the frame has planned for the node are not recorded.
+        """
+        if drawn.drawer is None:
+            record(*arguments)
+            return
+        node = drawn.drawer.node
+        if node in self._broken:
+            return
+        try:
+            record(*arguments)
+        except Exception:  # noqa: BLE001 one layer's failure must not take the frame with it
+            self.broken_node(node)
 
     def node_draws(self, device: Device, frame: webgpunodes.NodeFrame) -> list[_Draw]:
         """The draws of the frame's layer nodes (terrain, vegetation, ...), each made by its renderer."""
@@ -3900,6 +3917,7 @@ class WebGPUPass:
                 continue
             try:
                 for each in drawer.draws(frame, path):
+                    each.drawer = drawer
                     drawn = self.node_draw(each, False)
                     drawn.path, drawn.pickable = path, bool(getattr(node, 'pickable', True))
                     made.append(drawn)
@@ -3911,7 +3929,10 @@ class WebGPUPass:
                           view: np.ndarray, clip: np.ndarray, size: int) -> list[_Draw]:
         """The draws of a layer node into one shadow map of ``size`` texels a side."""
         try:
-            return [self.node_draw(each, True) for each in drawer.shadow_draws(frame, path, view, clip, size)]
+            made = drawer.shadow_draws(frame, path, view, clip, size)
+            for each in made:
+                each.drawer = drawer
+            return [self.node_draw(each, True) for each in made]
         except Exception:  # noqa: BLE001 one layer's failure must not take the frame with it
             self.broken_node(drawer.node)
             return []
@@ -4070,6 +4091,7 @@ class WebGPUPass:
                     paths.append(draw.path)
                     picked = _Draw(None, b'', None, 'none', 'ccw', False, draw.depth, kind='node')
                     picked.node = webgpunodes.NodeDraw(functools.partial(_pick_record, draw.pick_node, offset + len(paths)), draw.depth)
+                    picked.node.drawer = draw.node.drawer
                     picked.pick = True
                     picks.append(picked)
                 continue
@@ -8603,7 +8625,7 @@ class WebGPUPass:
                 record_meshes()
                 current = bound = None
             if draw.kind == 'node':
-                draw.node.record(encoder, self.node_target(draw, state, reads))
+                self.record_node(draw.node, draw.node.record, encoder, self.node_target(draw, state, reads))
                 current = bound = None
                 continue
             pipeline = self.pipeline(device, system, draw, state)
@@ -8838,14 +8860,13 @@ class WebGPUPass:
         finally:
             self.overlay_frame = self.overlay_target = None
 
-    @staticmethod
-    def compute_nodes(frame: Frame, lists: list[list[_Draw]]) -> None:
+    def compute_nodes(self, frame: Frame, lists: list[list[_Draw]]) -> None:
         """Record the compute work of the frame's layer node draws (a cull that fills what a draw reads) in one pass before the render passes."""
-        work = [draw.node.compute for each in lists for draw in each if draw.kind == 'node' and draw.node.compute is not None]
+        work = [draw.node for each in lists for draw in each if draw.kind == 'node' and draw.node.compute is not None]
         if work:
             with frame.compute_pass() as encoder:
-                for record in work:
-                    record(encoder)
+                for drawn in work:
+                    self.record_node(drawn, drawn.compute, encoder)
 
     def node_target(self, draw: _Draw, state: PassState, reads: PassReads) -> webgpunodes.NodeTarget:
         """The formats of the pass of ``state`` a layer node's draw is recorded into, and the depth it samples where ``reads`` names one."""

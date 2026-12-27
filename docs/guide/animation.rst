@@ -459,7 +459,7 @@ Where the cull runs in the frame
    :lineno-match:
    :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.compute_nodes
 
-Every node draw that has compute work contributes a function. They all run in one compute pass that precedes every render pass of the frame, the draws of the shadow maps included. A node that is drawn in several
+Every node draw that has compute work contributes a function. They all run in one compute pass that precedes every render pass of the frame, the draws of the shadow maps included. ``record_node`` calls each one: a node whose function raises is logged once and left out of the scene. A node that is drawn in several
 places in a frame (each part of the frame, each shadow map) has a visible buffer and a command of its own for each (``_Rows.slot``), since one draw's rows are not another's. The slots are used again by the next frame. The
 visible buffer is made 1.5 times the size of the set (``HEADROOM``), so a set that grows by a scatter does not make a new buffer each time. A node whose ``cull`` is False draws its whole set from the staged buffer with no pass.
 

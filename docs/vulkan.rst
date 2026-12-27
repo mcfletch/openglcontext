@@ -29,7 +29,8 @@ Requirements
   on Windows) and a Vulkan 1.3 driver. Mesa's lavapipe draws in software.
 * For X3D volume rendering, whose shaders are generated as WGSL: ``naga``, which
   translates them to SPIR-V (``cargo install naga-cli``), found on ``PATH`` or
-  named by ``OPENGLCONTEXT_NAGA``.
+  named by ``OPENGLCONTEXT_NAGA``. Without it a volume node is logged as an error
+  once and left out, and the rest of the scene is drawn.
 * ``slangc``, where a Slang source in ``OpenGLContext/shaders/slang`` is newer
   than its translation in ``shaders/compiled`` (:ref:`Slang modules <webgpu-slang>`). It is
   found on ``PATH``, or named by ``OPENGLCONTEXT_SLANGC``, and must be the release

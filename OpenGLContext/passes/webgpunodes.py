@@ -205,6 +205,8 @@ class NodeDraw:
         self.reads_depth = reads_depth
         #: Work that has to be recorded before the frame's render passes, in a compute pass: a cull that writes what ``record`` draws from.
         self.compute = compute
+        #: The renderer that made the draw, which the frame sets: a draw that raises as it is recorded has this renderer's node left out.
+        self.drawer: Optional[NodeDrawer] = None
 
 
 class SharedResources:
