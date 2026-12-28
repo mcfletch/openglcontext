@@ -6,6 +6,7 @@ import pytest
 
 from OpenGLContext.contextconfig import ContextConfigMixin
 from OpenGLContext.scenegraph import lettering
+from OpenGLContext.scenegraph.text.fontprovider import TTFFontProvider
 from OpenGLContext.scenegraph.text.ttfregistry import TTFRegistry
 
 
@@ -140,6 +141,8 @@ class TestAFaceFoundByName:
             registry.register(str(path), (weight, 0), specific, 'Plain Serif', ('SERIF', 'TRANSITIONAL'))
             files[specific] = path
         monkeypatch.setattr(ContextConfigMixin, 'ttfFileRegistry', registry)
+        # Reading the registry gives it to the font providers, which would keep it after the test.
+        monkeypatch.setattr(TTFFontProvider, 'TTFRegistry', registry)
         return files
 
     @pytest.mark.parametrize('name', ['Plain Serif', 'plain serif'])
