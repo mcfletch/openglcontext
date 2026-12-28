@@ -27,13 +27,14 @@ def chooser(tmp_path, monkeypatch):
 
 
 def click(context, where):
-    """Press and release button 0 over the point ``where`` of the plane the buttons are in."""
+    """Press and release button 0 over the point ``where`` of the plane the buttons are in, and wait for each to be delivered."""
     scale = SIZE[1] / 2 / (DISTANCE * math.tan(FIELD_OF_VIEW / 2))
     x, y = SIZE[0] / 2 + where[0] * scale, SIZE[1] / 2 + where[1] * scale
     for state in (1, 0):
         synthetic.dispatch(context, {'type': 'mousebutton', 'button': 0, 'state': state,
                                      'x': int(x), 'y': int(y), 'pick': True})
         context.OnDraw(force=1)
+        context.flushPendingPicks()
         context.OnDraw(force=1)
 
 
