@@ -21,6 +21,7 @@ from typing import Any, Optional
 
 from OpenGLContext.backends.common import pipelines
 from OpenGLContext.backends.common.renderpasses import begin_pass
+from OpenGLContext.passes.device.recentgroups import RecentGroups
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, ComputePipelineDescription, Device,
@@ -40,8 +41,6 @@ SAMPLED = BindingKind.TEXTURE
 #: ``_screen_compute.slang``).
 GROUP_SIZE = 8
 
-#: The bind groups a pass keeps for the textures it was last given.
-_KEPT_GROUPS = 8
 #: The uniform blocks a pass takes turns writing, a frame at a time: one more than the frames a device keeps in flight.
 _BLOCKS = 3
 
@@ -74,7 +73,7 @@ class _Pass:
         self._turn = 0
         #: The frame the last run was recorded in: the runs of one frame write one block.
         self._frame: Any = _NO_FRAME
-        self._groups: dict[tuple[Texture, ...], BindGroup] = {}
+        self._groups: RecentGroups[BindGroup] = RecentGroups()
 
     def group(self, entries: Sequence[Any]) -> BindGroup:
         """The bind group of ``entries`` for the pass's ``further`` layout."""
@@ -90,17 +89,14 @@ class _Pass:
 
     def _inputs(self, inputs: Sequence[Texture]) -> BindGroup:
         """The bind group of the textures the pass reads, group 1."""
-        key = tuple(inputs)
-        images = self._groups.get(key)
-        if images is None:
-            if len(self._groups) >= _KEPT_GROUPS:
-                self._groups.clear()
+        def make() -> BindGroup:
             entries: list[BufferBinding | TextureBinding | SamplerBinding] = [
                 TextureBinding(index, texture) for index, texture in enumerate(inputs)]
             if self._sampler is not None:
                 entries.append(SamplerBinding(self._sampler_index, self._sampler))
-            images = self._groups[key] = self._device.create_bind_group(self._pipeline, 1, entries)
-        return images
+            return self._device.create_bind_group(self._pipeline, 1, entries)
+
+        return self._groups.get(tuple(inputs), make)
 
     def release(self) -> None:
         """Forget the bind groups, which hold the textures they were made for."""
@@ -166,7 +162,7 @@ class ComputeScreenPass(_Pass):
         self._pipeline = device.create_compute_pipeline(ComputePipelineDescription(
             slang.module_program(device, module, compute=entry),
             (first, self._input_layout, *((compute,) if compute else ()))))
-        self._targets: dict[tuple[Any, ...], BindGroup] = {}
+        self._targets: RecentGroups[BindGroup] = RecentGroups()
 
     def run(self, frame: Frame, outputs: Sequence[Texture], block: bytes, inputs: Sequence[Texture],
             further: Optional[BindGroup] = None, threads: Optional[tuple[int, int]] = None) -> None:
@@ -178,14 +174,9 @@ class ComputeScreenPass(_Pass):
         dispatches of the frame read the last.
         """
         turn = self._write_block(frame, block)
-        key = (turn, *outputs)
-        targets = self._targets.get(key)
-        if targets is None:
-            if len(self._targets) >= _KEPT_GROUPS:
-                self._targets.clear()
-            targets = self._targets[key] = self._device.create_bind_group(self._pipeline, 0, [
-                BufferBinding(0, self._buffers[turn], size=self._block_bytes),
-                *(TextureBinding(1 + number, texture) for number, texture in enumerate(outputs))])
+        targets = self._targets.get((turn, *outputs), lambda: self._device.create_bind_group(self._pipeline, 0, [
+            BufferBinding(0, self._buffers[turn], size=self._block_bytes),
+            *(TextureBinding(1 + number, texture) for number, texture in enumerate(outputs))]))
         images = self._inputs(inputs)
         with frame.compute_pass(writes=outputs) as encoder:
             encoder.set_pipeline(self._pipeline)

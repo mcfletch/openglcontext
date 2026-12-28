@@ -17,11 +17,13 @@ draws no back faces.
 """
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Iterable, Sequence
 from typing import Any, NamedTuple, Optional
 
 from OpenGLContext.passes.device import scattertargets, framescene
+from OpenGLContext.passes.device.recentgroups import RecentGroups
 from OpenGLContext.backends.common import pipelines
 from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
@@ -168,7 +170,7 @@ class Backdrop:
         #: Whether the device makes the levels under the picture; each is a draw where it does not.
         self.generates = device.generates_mipmaps
         self._pipelines: dict[str, Pipeline] = {}
-        self._groups: dict[tuple, Any] = {}
+        self._groups: RecentGroups[Any] = RecentGroups()
 
     def pipeline(self, entry: str) -> Pipeline:
         if entry not in self._pipelines:
@@ -181,10 +183,8 @@ class Backdrop:
     def copy_to(self, frame: Frame, source: Texture, target: Texture) -> None:
         """Write ``source`` over ``target``, which is of this backdrop's size and format."""
         pipeline = self.pipeline('copy_fragment')
-        key = ('copy_to', source)
-        group = self._groups.get(key)
-        if group is None:
-            group = self._groups[key] = self.device.create_bind_group(pipeline, 0, [TextureBinding(0, source)])
+        group = self._groups.get(
+            source, lambda: self.device.create_bind_group(pipeline, 0, [TextureBinding(0, source)]))
         with frame.render_pass(target, None) as encoder:
             encoder.set_pipeline(pipeline)
             encoder.set_bind_group(0, group)
@@ -200,13 +200,11 @@ class Backdrop:
         for level in range(1 if self.generates else self.texture.mip_levels):
             entry = 'copy_fragment' if level == 0 else 'downsample_fragment'
             pipeline = self.pipeline(entry)
-            key = (entry, level, scene)
-            group = self._groups.get(key)
-            if group is None:
-                bindings = ([TextureBinding(0, scene)] if level == 0
-                            else [TextureBinding(0, self.texture, levels=(level - 1, 1)),
-                                  SamplerBinding(1, self.sampler)])
-                group = self._groups[key] = self.device.create_bind_group(pipeline, 0, bindings)
+            bindings = ([TextureBinding(0, scene)] if level == 0
+                        else [TextureBinding(0, self.texture, levels=(level - 1, 1)), SamplerBinding(1, self.sampler)])
+            group = self._groups.get(
+                scene if level == 0 else level,
+                functools.partial(self.device.create_bind_group, pipeline, 0, bindings))
             with frame.render_pass(self.texture, None, color_level=level) as encoder:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, group)
