@@ -13,15 +13,15 @@ Each finding carries a `- Resolution:` line. `python scripts/review_status.py pl
 <!-- status-board:start -->
 | status | findings |
 |---|---|
-| open | 3 |
-| in-progress | 6 |
-| fixed | 33 |
+| open | 0 |
+| in-progress | 0 |
+| fixed | 42 |
 | deferred | 0 |
 | not-reproduced | 0 |
 | declined | 0 |
 | total | 42 |
 
-Not yet fixed or settled: R-22, R-26, R-27, R-29, R-31, R-35, R-36, R-40, R-42.
+Not yet fixed or settled: none.
 <!-- status-board:end -->
 
 ## The diff in numbers
@@ -111,7 +111,7 @@ R-08. OpenGL. Screen-space bounce light ignores occlusion, clear coat and transl
 - Fix: write the Slang expression, under the parity test of R-23. About 15 lines.
 
 R-09. Both APIs. Screen-space GI alone asks for no further frames.
-- Resolution: fixed 8504f2e64 (GL) and 30a53527b (device pass); `tests/unit/passes/test_screen_space_gi_frame.py`, `tests/unit/test_webgpu_screen_space_gi_frame.py`.
+- Resolution: fixed 8504f2e64 (GL) and 30a53527b (device pass); `tests/unit/passes/test_screen_space_gi_frame.py`.
 - Evidence: verified on GL (`_askForConvergence`, `passes/flateffects.py:1114`, counts TAA, probe grids and SSR); read on the device pass (`webgpupass.py:2749`). The filter blends 0.25 of each new frame.
 - Consequence: a window that draws on demand can stop on the first noisy frames.
 - Fix: a `converging` count, as SSR has. About 20 lines.
@@ -189,7 +189,7 @@ R-21. Captures. Child processes inherit device-selection variables.
 ## Part B: structure
 
 R-22. `WebGPUPass` holds most of the renderer.
-- Resolution: in-progress; steps 1 to 5 are done (3f81cbdc0, 90a2a7ce1, 031737d68, a1aafbe60, 11b013da2; `tests/unit/backends/webgpu/test_webgpu_pass_report.py`, `tests/unit/backends/webgpu/test_webgpu_pass_state_value.py`), and step 6 and the size limit are not (`webgpupass.py` has 6,586 lines), see [SHARED-PASS-STRUCTURE.md](SHARED-PASS-STRUCTURE.md).
+- Resolution: fixed; steps 1 to 5 in 3f81cbdc0, 90a2a7ce1, 031737d68, a1aafbe60 and 11b013da2, and step 6 in 195993eb0, a9fc41316, 47636b8bd, ca86f3936, 63f0a0bfc, 781a57786 and a2a3f0633. `passes/device/devicepass.py` has 2,309 lines, and `tests/unit/tooling/test_devicepass_size.py` limits its statements. What else could leave it is in [SHARED-PASS-STRUCTURE.md](SHARED-PASS-STRUCTURE.md). The frame's cost before and after the split has not been compared.
 - Overlaps: V-88, S-1, A-1. Those are open, and the file grew from 6,996 lines on 2026-12-09 to 8,138 on 2026-12-21 and 8,960 now.
 - Evidence: verified by syntax tree. The class spans 7,172 lines with 307 methods and 245 attributes, of which 236 are set in one 384-line method, `_reset_device_state`. `shape_draws` is 263 lines, `_prepare_part` 237, `draw_frame` 212, `pipeline` 210, `encode` 173.
 - `PassState` and `PassReads` (`webgpupassstate.py`) landed after the earlier reviews and replaced the encoding flags. The planning flags remain: `_prepare_part` reads or sets `_main_part`, `_capturing`, `_capture_hdr`, `_part_view`, `_lit_by`, `_sources`, `_flip_winding` and five more, and `shape_draws` returns results through `_stored*` and `_crowd_*`. R-11 is a defect of this kind.
@@ -245,7 +245,7 @@ R-25. `PBRPass` is 23 classes sharing one `self`.
 - A GL `ScreenPass` like the device pass's would remove the repeated target, draw, delete and `except Exception` code in the seven screen-space modules.
 
 R-26. The native core is a second implementation nothing checks.
-- Resolution: in-progress; fixes 1 to 4 are done (f5a0766e6, 2cfad1d7b; `tests/unit/backends/test_nativecore.py`), and the functions have not been measured one by one to remove those that do not pay for two copies.
+- Resolution: fixed f5a0766e6 and 2cfad1d7b (fixes 1 to 4), 24cec0bfe (five functions that did not pay for two copies removed) and 7b8b9633f (the command tape removed; the measurements are in [NATIVE-FRAME.md](NATIVE-FRAME.md)); `tests/unit/backends/test_nativecore.py`. The core is at interface 4, and a build of interface 3 is refused.
 - Overlaps: V-94, A-6.
 - Evidence: verified. `native/render_core` is 2,443 lines of Rust. No workflow builds it and the wheel does not carry it. The build in the workspace virtualenv, dated 2026-12-10, declares no interface, so the engine refuses it and uses NumPy. `test_render_core.py` then skips with the reason "OPENGLCONTEXT_NATIVE is off", which is wrong. The other native tests skip, or call the refused build directly. Nothing in this container compares interface 2 with Python.
 - Correction, 2026-12-27. The refusal came from a stale build in this workspace's virtualenv, not from the core. A build of the current source loads, and since `3b1ce85c` the tests take the build the engine takes. The refusal began on 2026-12-20 with the interface check (`257ce233`), so a run from the virtualenv between then and 2026-12-26 23:56 used NumPy unless a rebuilt library was on its path. The figures of [RUST-SCENE-CORE.md](RUST-SCENE-CORE.md) and [NATIVE-FRAME.md](NATIVE-FRAME.md) report native recorder calls, so they had the core. The glisteel and twig-bb runs of 2026-12-26 put a rebuilt core on their path in most of the recorded commands.
@@ -260,7 +260,7 @@ R-26. The native core is a second implementation nothing checks.
 - Then measure each function. Remove those that do not pay for two copies. [RUST-SCENE-CORE.md](RUST-SCENE-CORE.md) says the changes that reached 60 frames a second on the RTX 3060 Ti did not need the core.
 
 R-27. Package and module names do not say what they hold.
-- Resolution: in-progress; the log text and the layering gate are done (4570a5be3; `tests/unit/backends/test_backend_boundary.py`), and the package and module moves are not.
+- Resolution: fixed 4570a5be3 (log text and gate) and 2bd47cae7 (the moves); `tests/unit/backends/test_backend_boundary.py`. The device pass is `passes/device/`, the wgpu device `backends/webgpu/`, the neutral modules `backends/common/`, and `renderapi` is gone.
 - Evidence: verified for the counts. `renderapi/` holds the wgpu device and `contexts.py`, while Vulkan's device is in `backends/vulkan`. 20 pass modules import `backends.webgpu.pipelines` or `.targets`, which name no API (V-90, still open). The `webgpu*` pass modules serve Vulkan too, and the ray modules among them run only on Vulkan. A Vulkan user's log says a shape "could not be prepared for WebGPU".
 - `tools/gl_surface.py:102` checks imports of `gl`, `gles` and `webgpu` and not `vulkan`, so `passes/vulkanraytracepass.py` passes the layering gate unlisted.
 - Fix: correct the log text and the gate now. Then move `renderapi/webgpu` to `backends/webgpu`, `contexts.py` beside `render/api.py`, and the two neutral modules to `backends/common`. Move the pass modules to `passes/device/` in one mechanical commit, after the R-22 split so files move once.
@@ -272,7 +272,7 @@ R-28. `backends/vulkan/device.py` is 2,706 lines.
 - Fix after R-01 to R-03: `adapters.py`, `resources.py`, `pipelines.py`, `queries.py`, `encoders.py`, `frame.py`. Keep lifetime and submission in `device.py`.
 
 R-29. The shared device interface carries one backend's fast path.
-- Resolution: in-progress; the one error type is done (ed963eeb1), and the optional protocols and the backend-owned recorder state wait for a benchmark.
+- Resolution: fixed ed963eeb1 (one error type), 7b8b9633f and 4f2e81885; `tests/unit/backends/vulkan/test_vulkan_mesh_plans.py`, `tests/unit/backends/vulkan/test_vulkan_ray_queries.py`. Rays are in `render/rays.py` and batched draws in `render/batcheddraws.py`. A plan holds one field of its backend, `recorded`.
 - Overlaps: V-89, A-4.
 - Evidence: read. Five batched draw methods in `render/device.py` are overridden by Vulkan alone. `RunPlan`, `MeshPlan` and `MeshSet` hold native-recorder fields (`prepared`, `registered`, `kept_in`). `update_texture_table` raises `NotImplementedError` where the other optional calls raise `DeviceUnavailable`.
 - Fix: optional protocols for ray queries, texture tables and batched draws. Raise one error type. Keep recorder state in a table the backend owns.
@@ -284,7 +284,7 @@ R-30. `ContextCore` has 122 methods in 2,403 lines.
 - `Physics` (142 methods), `JoltEngine` (142) and `SceneViewerMixin` (82) are the next largest. The first two grew by under 90 lines in this range and can wait.
 
 R-31. Scenegraph nodes import render passes.
-- Resolution: in-progress; the three imports named are gone and a gate holds it (e9716547c; `tests/unit/backends/test_backend_boundary.py`), and 10 scenegraph modules listed in `PASS_IMPORTERS` of `tools/gl_surface.py` still import a render pass.
+- Resolution: fixed e9716547c and 21994784a; no scenegraph module imports a render pass, and `tests/unit/backends/test_backend_boundary.py` holds it.
 - Evidence: read. `scenegraph/hdrbackground.py:290` calls `passes.webgpuibl`, `scenegraph/nurbs.py:213` takes bit flags from `passes.pbrpass`, and `character/webgpuskeleton.py:29` uses a global of `passes.webgpuskin`. The engine has 1,180 function-local imports of its own modules, 63 of them in `webgpupass.py`.
 - Fix: flags in a module with no API, and passes that register what a node needs.
 
@@ -313,7 +313,7 @@ R-34. Seven modules skip when the rendering child fails.
 - Fix: `tests/unit/viewcapture.run_child` or the plugin's `skip_if_child_had_no_context`, which skip only where there is no context. Treat as urgent, since these can hide a crash.
 
 R-35. Set-up code is copied; test bodies are not.
-- Resolution: open; none of the helpers or fixtures of the table has been made.
+- Resolution: fixed 1a48c8fbc, 08f174b11, 3865f4415, 1bb7ffe96, 7853f7229, 94c2f0ba6, 1537c6590, 8daa106b4, 3bfe99834 and 717ac01cb: every replacement of the table exists and its copies use it; [docs/testing.rst](../docs/testing.rst) describes them.
 - Evidence: counted by syntax tree over 1,546 modules in `tests/unit`. 233 groups of identical bodies hold 685 copies. Whole tests are copied in only 12 pairs. Savings are estimates.
 
 | Copied | Copies | Replacement | Lines saved |
@@ -331,7 +331,7 @@ R-35. Set-up code is copied; test bodies are not.
 - 79 of the modules with an API guard also use `scene_context`, which already skips where the API is missing. Many of those guards can be deleted.
 
 R-36. The suite is one flat directory whose modules import each other.
-- Resolution: open; the shared parts have not moved to `tests/helpers`, the GL and WebGPU modules are still pairs, and `tests/unit` is one directory.
+- Resolution: fixed d0b46d095, 311a955b7 and 89a70301c (step 1), 99d8e0afa (step 2) and d72aa36d7 (step 3); `tests/unit/tooling/test_no_test_module_is_imported.py`. The directories are listed in [AGENTS.md](../AGENTS.md).
 - Evidence: counted. 122 files import from another test module, most from `test_webgpu_mesh_pool` (15), `test_depth_prepass` (14) and `test_webgpu_parity` (12). `webgpu_scenes.py` is 3,677 lines and 423 functions, and 72 files import it, 19 of them Vulkan tests.
 - Fix:
   1. Move shared parts to `tests/helpers`. Split `webgpu_scenes.py` along its 23 section comments into `tests/helpers/scenes/`.
@@ -384,7 +384,7 @@ R-39. `AGENTS.md` is 145 KB and is out of step with the packages.
 - Fix: one line per package in `AGENTS.md`. Generate the module list from the first line of each docstring into `docs/`, with a test that fails on a module that has none.
 
 R-40. Text that is wrong or hard to read.
-- Resolution: in-progress; the wrong text listed is corrected (6454350b9, a9f011b78, 2cd6f9407), and E501 is not enabled for `passes/`.
+- Resolution: fixed 6454350b9, a9f011b78, 2cd6f9407 (the text) and d65d507db (E501 at 120 for `passes/`).
 - Evidence: read.
   - `contextdefinition.py`, near line 177, calls compatibility the default profile. Core is the default.
   - `backends/__init__.py` calls WebGPU a stub and omits Vulkan.
@@ -403,7 +403,7 @@ R-41. Plans do not show what landed.
 ## Part F: broad excepts
 
 R-42. The render path catches everything in 187 places.
-- Resolution: open; none of the four steps is done, and `passes`, `render`, `backends` and `renderapi` hold 193 broad excepts.
+- Resolution: fixed 87f446991, f87866a02, a82a58562, 040e2a051, f06eca4e4 and 5137717fc; `tests/unit/passes/test_device_pass_failures.py`, `tests/unit/passes/test_failing_layers.py`. BLE001 is on. `passes`, `render` and `backends` hold 78 broad handlers, from 193. Those of the device pass raise under the pytest plugin.
 - Evidence: counted. `passes` went from 113 to 157, and `render`, `backends` and `renderapi` hold 30. Most log. Three found here hid a defect: the cluster-cull `ValueError` (R-38), the font lookup (R-20), and per-frame retries (R-12). `webgpushadow.py:361` and `:508` are two identical blocks that log nothing (read).
 - Fix:
   1. One helper for "delete, and log at debug", through `disposal`.

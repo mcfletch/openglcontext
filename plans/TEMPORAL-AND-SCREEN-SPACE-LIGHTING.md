@@ -414,7 +414,7 @@ Result (branch `webgpu-layers`, 2026-11-27, the Radeon 8060S through wgpu's Vulk
   Cards write none, as on GL. The ground patches of a streamed world's tiles write it (they do on GL too).
 - On the meadow of `oglc-cover` (`Meadow(background=False)`, four frames, `ambientOcclusion='gtao'` at radius 1.0) the mean darkening of the frame is
   6.22 levels on WebGPU and 6.54 on GL (5 per cent), over the ground with its cover; 0.45 against 0.46 for the ground alone; 4.65 against 5.08 for the
-  cover alone (9 per cent). The test bound is 25 per cent (`tests/unit/test_webgpu_layer_gbuffer.py`, 13 cases).
+  cover alone (9 per cent). The test bound is 25 per cent (`tests/unit/passes/test_layer_gbuffer.py`, 13 cases).
 
 Result (branch `webgpu-layers`, 2026-11-27, the Radeon 8060S through wgpu's Vulkan backend, 96 by 96): per-shape motion (phase 3b) on WebGPU.
 

@@ -1013,7 +1013,7 @@ stall for 100 to 976 ms each.
   new level's nodes and no other (counted by `ChildrenTypedField.byType`), the walk after any sequence of level changes is the walk
   made afresh, bunches of 2, 3 and 16.
 
-- `tests/unit/test_webgpu_ambient_occlusion_frame.py` draws its frames settled (`settled_image`): the first frame of a context holds
+- `tests/unit/passes/test_ambient_occlusion_frame.py` draws its frames settled (`settled_image`): the first frame of a context holds
   the shapes made so far, so a single drawn frame was a picture of how far the pass had got.
 
 The unit suite on eb9c2841 plus that change: 29,757 passed in the parallel pass, 25 in the serial pass (8 skipped under llvmpipe, which the
