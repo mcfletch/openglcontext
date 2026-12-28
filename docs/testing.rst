@@ -331,6 +331,8 @@ can run.
    picture drawn on a GPU. The ray-traced conformance views and the views of the
    research-pack scenes skip before they render, since a CPU rasteriser takes
    longer to draw one than the test timeout allows.
+   ``skip_without_gpu(why, 'vulkan')`` asks about the Vulkan device in place of
+   OpenGL, for a test that draws on Vulkan.
 ``no_desktop_gl``
    The test imports no desktop OpenGL module, for a test of the OpenGL ES
    path. An import of ``OpenGL.GL``, ``OpenGL.GLU`` or ``OpenGL.GLUT`` fails it,

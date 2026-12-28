@@ -78,6 +78,7 @@ no pytest in it, so a test runner that is not pytest can use it too.
 from __future__ import annotations
 
 import contextlib
+import functools
 import os
 import time
 import warnings
@@ -187,9 +188,24 @@ def cpu_rasteriser_reason(description: GLDescription | None) -> str | None:
     return None
 
 
-def skip_without_gpu(why: str) -> None:
-    """Skip the running test where the run's GL rasterises on the CPU; ``why`` says what needed the GPU."""
-    reason = cpu_rasteriser_reason(describe_gl())
+@functools.lru_cache(maxsize=1)
+def vulkan_device_name() -> str:
+    """The Vulkan device a render is drawn on, asked once a run in a process of its own; ``'unknown'`` where there is none."""
+    from OpenGLContext.testing import renderregression  # noqa: PLC0415 only for a test that asks about Vulkan
+
+    return renderregression.vulkan_device()['vulkan_device']
+
+
+def skip_without_gpu(why: str, api: str = 'gl') -> None:
+    """Skip the running test where the device that draws ``api`` rasterises on the CPU; ``why`` says what needed the GPU.
+
+    ``api`` is ``'gl'``, the run's OpenGL, or ``'vulkan'``, its Vulkan device: a machine may have a GPU for one and not
+    the other.
+    """
+    if api == 'vulkan':
+        reason = cpu_rasteriser_reason(GLDescription(vendor='', renderer=vulkan_device_name(), version=''))
+    else:
+        reason = cpu_rasteriser_reason(describe_gl())
     if reason is not None:
         pytest.skip('%s: %s' % (reason, why))
 

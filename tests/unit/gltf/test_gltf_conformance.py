@@ -64,14 +64,14 @@ _HAS_DISPLAY = display_available()
 _TOO_HEAVY_FOR_A_CPU = 'the scene is from the research pack, whose scenes take a CPU rasteriser minutes a frame'
 
 
-def _skip_a_scene_too_heavy_for_a_cpu(spec):
-    """Skip before the render where the run's GL is a CPU rasteriser and the scene is a research scene.
+def _skip_a_scene_too_heavy_for_a_cpu(spec, api='gl'):
+    """Skip before the render where the device that draws ``api`` is a CPU rasteriser and the scene is a research scene.
 
     The result of such a render is skipped afterwards in any case, since the
     baseline is a GPU's; the render itself exceeds the test timeout.
     """
     if spec.pack == gltf_demos.RESEARCH_PACK:
-        skip_without_gpu(_TOO_HEAVY_FOR_A_CPU)
+        skip_without_gpu(_TOO_HEAVY_FOR_A_CPU, api)
 
 # The baselines live in a sibling repository rather than in this one, so a
 # checkout that does not have it has nothing at all to compare against. That is
@@ -374,14 +374,14 @@ def test_view_matches_baseline_on_vulkan(spec, camera, tmp_path):
     url, _is_url = R.resolve_model_url(spec, gltf_demos.find_parthenon())
     if url is None:
         pytest.skip("model unavailable (offline / download failed)")
-    _skip_a_scene_too_heavy_for_a_cpu(spec)
+    _skip_a_scene_too_heavy_for_a_cpu(spec, 'vulkan')
 
     out = str(tmp_path / (slug + '.png'))
     diff = str(tmp_path / (slug + '_diff.png'))
     rendered, stats = R.render_view(spec, camera, url, out, R.DEFAULT_SIZE, R.DEFAULT_FRAMES, R.DEFAULT_DELAY, 'vulkan', 'vulkan')
     if not rendered:
         pytest.fail("%s drew no frame on Vulkan: %s" % (slug, stats.get('error')))
-    skip_without_gpu(_BASELINE_IS_FROM_A_GPU)
+    skip_without_gpu(_BASELINE_IS_FROM_A_GPU, 'vulkan')
 
     if not os.path.exists(baseline):
         pytest.xfail('drawn; waived and left without a baseline: %s' % waived)
@@ -419,7 +419,7 @@ def test_ray_traced_view_matches_baseline(spec, camera, tmp_path):
     url, _is_url = R.resolve_model_url(spec, gltf_demos.find_parthenon())
     if url is None:
         pytest.skip("model unavailable (offline / download failed)")
-    skip_without_gpu(_BASELINE_IS_FROM_A_GPU)
+    skip_without_gpu(_BASELINE_IS_FROM_A_GPU, 'vulkan')
 
     out = str(tmp_path / (slug + '.png'))
     diff = str(tmp_path / (slug + '_diff.png'))

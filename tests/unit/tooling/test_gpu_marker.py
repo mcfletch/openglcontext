@@ -62,3 +62,17 @@ def test_the_marker_skips_only_on_a_cpu_rasteriser(monkeypatch, renderer, skippe
     if skipped:
         reason = marked.added[0].kwargs['reason']
         assert 'llvmpipe' in reason and 'decoder' in reason
+
+
+@pytest.mark.parametrize('device, skips', [
+    ('llvmpipe (LLVM 20.1.2, 256 bits) (Vulkan 1.4.318)', True), ('Radeon 8060S Graphics (Vulkan 1.4.318)', False), ('unknown', False)])
+def test_a_vulkan_test_is_skipped_by_the_vulkan_device_whatever_gl_is(monkeypatch, device, skips):
+    """A machine whose OpenGL opens no context may still draw Vulkan on the CPU."""
+    monkeypatch.setattr(plugin, 'describe_gl', lambda: None)
+    monkeypatch.setattr(plugin, 'vulkan_device_name', lambda: device)
+    if not skips:
+        assert plugin.skip_without_gpu('the scene is heavy', 'vulkan') is None
+        return
+    with pytest.raises(pytest.skip.Exception) as skipped:
+        plugin.skip_without_gpu('the scene is heavy', 'vulkan')
+    assert 'llvmpipe' in str(skipped.value) and 'the scene is heavy' in str(skipped.value)
