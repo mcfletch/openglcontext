@@ -49,6 +49,7 @@ class _Palette:
 
 
 def test_slots_of_meshes_that_are_gone_are_given_again():
+    gc.collect()  # what tests before this one left to collect holds slots too
     held = SKIN_STATE.held()
     meshes = [skinned() for _ in range(5)]
     slots = {each.skin_slot for each in meshes}
