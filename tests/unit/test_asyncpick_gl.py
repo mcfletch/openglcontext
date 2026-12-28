@@ -19,42 +19,12 @@ from OpenGL.GL import (
 from OpenGLContext.render import immediate
 from OpenGLContext.passes.selection import SelectionMixin
 from OpenGLContext.passes.selectionbuffers import SelectionBufferFBO
+from tests.helpers.doubles import PickEvent, PickMode
 
 
 # --------------------------------------------------------------------------- #
 # Test doubles
 # --------------------------------------------------------------------------- #
-class FakeEvent:
-    type = 'mousebutton'
-
-    def __init__(self, x, y):
-        self._p = (x, y)
-        self.paths = None
-        self.viewCoordinate = None
-        self.modelViewMatrix = None
-        self.projectionMatrix = None
-        self.viewport = None
-
-    def getPickPoint(self):
-        return self._p
-
-    def setObjectPaths(self, paths):
-        self.paths = paths
-
-
-class FakeContext:
-    def __init__(self):
-        self.processed = []
-
-    def ProcessEvent(self, event):
-        self.processed.append(event)
-
-
-class FakeMode:
-    def __init__(self):
-        self.context = FakeContext()
-
-
 def _bare():
     sel = SelectionMixin.__new__(SelectionMixin)
     sel.matrix = np.identity(4, 'f')
@@ -97,8 +67,8 @@ def _attach_buffer(sel, sb):
 # --------------------------------------------------------------------------- #
 class TestDispatchPickEvent:
     def test_populates_event_and_forwards_to_context(self):
-        mode = FakeMode()
-        ev = FakeEvent(3, 4)
+        mode = PickMode()
+        ev = PickEvent(3, 4)
         mv, proj, vp = object(), object(), (0, 0, 10, 10)
         SelectionMixin._dispatchPickEvent(
             mode, ev, [['node']], 3, 4, 0.5, mv, proj, vp)
@@ -115,7 +85,7 @@ class TestDispatchPickEvent:
 
         class Mode:
             context = NoProc()
-        ev = FakeEvent(0, 0)
+        ev = PickEvent(0, 0)
         SelectionMixin._dispatchPickEvent(
             Mode(), ev, [[]], 0, 0, 1.0, None, None, None)
         # Still fully populated even though the context can't receive it.
@@ -131,21 +101,21 @@ class TestAsyncSubmitDrain:
     def test_empty_events_is_noop(self):
         sel = _bare()
         _attach_buffer(sel, _buffer_with_id())
-        sel.submitAsyncPicks(FakeMode(), {}, {})
+        sel.submitAsyncPicks(PickMode(), {}, {})
         assert sel._async_batches is None
 
     @pytest.mark.usefixtures('gl_context')
     def test_uninitialized_buffer_skips_submit(self):
         sel = _bare()
         _attach_buffer(sel, SelectionBufferFBO())    # never ensure_size'd
-        sel.submitAsyncPicks(FakeMode(), {'k': FakeEvent(8, 8)}, {})
+        sel.submitAsyncPicks(PickMode(), {'k': PickEvent(8, 8)}, {})
         assert sel._async_batches is None
 
     @pytest.mark.usefixtures('gl_context')
     def test_drain_with_no_batches_is_noop(self):
         sel = _bare()
         sel.submitAsyncPicks  # noqa: B018  (attribute exists)
-        sel.drainAsyncPicks(FakeMode())            # _async_batches is None
+        sel.drainAsyncPicks(PickMode())            # _async_batches is None
         assert sel._async_batches is None
 
     @pytest.mark.usefixtures('gl_context')
@@ -154,8 +124,8 @@ class TestAsyncSubmitDrain:
         sb = _buffer_with_id()
         _attach_buffer(sel, sb)
         path = ['transform', 'shape']
-        mode = FakeMode()
-        ev = FakeEvent(8, 8)
+        mode = PickMode()
+        ev = PickEvent(8, 8)
         sel.submitAsyncPicks(mode, {'k': ev}, {ENCODED_ID: path})
         assert len(sel._async_batches) == 1
         glFinish()                                 # make the fence signal
@@ -169,8 +139,8 @@ class TestAsyncSubmitDrain:
     def test_out_of_bounds_pick_resolves_empty(self):
         sel = _bare()
         _attach_buffer(sel, _buffer_with_id())
-        mode = FakeMode()
-        ev = FakeEvent(-4, -4)                      # outside the 16x16 buffer
+        mode = PickMode()
+        ev = PickEvent(-4, -4)                      # outside the 16x16 buffer
         sel.submitAsyncPicks(mode, {'k': ev}, {ENCODED_ID: ['x']})
         glFinish()
         sel.drainAsyncPicks(mode)
@@ -181,8 +151,8 @@ class TestAsyncSubmitDrain:
     def test_unmapped_id_resolves_empty(self):
         sel = _bare()
         _attach_buffer(sel, _buffer_with_id())
-        mode = FakeMode()
-        ev = FakeEvent(8, 8)
+        mode = PickMode()
+        ev = PickEvent(8, 8)
         sel.submitAsyncPicks(mode, {'k': ev}, {})   # id present but not in map
         glFinish()
         sel.drainAsyncPicks(mode)
@@ -192,8 +162,8 @@ class TestAsyncSubmitDrain:
     def test_unfinished_read_defers_batch(self, monkeypatch):
         sel = _bare()
         _attach_buffer(sel, _buffer_with_id())
-        mode = FakeMode()
-        ev = FakeEvent(8, 8)
+        mode = PickMode()
+        ev = PickEvent(8, 8)
         sel.submitAsyncPicks(mode, {'k': ev}, {ENCODED_ID: ['p']})
         # Force drain to see the read as not yet finished.
         monkeypatch.setattr(sel._async_batches[0]['read'], 'ready', lambda: False)
@@ -208,8 +178,8 @@ class TestAsyncSubmitDrain:
         # hasn't landed, so any id would be stale/zero.
         sel = _bare()
         _attach_buffer(sel, _buffer_with_id())
-        mode = FakeMode()
-        ev = FakeEvent(8, 8)
+        mode = PickMode()
+        ev = PickEvent(8, 8)
         sel.submitAsyncPicks(mode, {'k': ev}, {ENCODED_ID: ['p']})
         batch = sel._async_batches.pop(0)
 
@@ -226,7 +196,7 @@ class TestAsyncSubmitDrain:
         sel = _bare()
         sb = _buffer_with_id()
         _attach_buffer(sel, sb)
-        sel.submitAsyncPicks(FakeMode(), {'k': FakeEvent(8, 8)}, {ENCODED_ID: ['p']})
+        sel.submitAsyncPicks(PickMode(), {'k': PickEvent(8, 8)}, {ENCODED_ID: ['p']})
         read = sel._async_batches[0]['read']
         sel.disposeResources()
         assert sel._async_batches is None
@@ -238,8 +208,8 @@ class TestAsyncSubmitDrain:
         sel = _bare()
         _attach_buffer(sel, _buffer_with_id())
         sel._ASYNC_MAX_INFLIGHT = 1                  # force the bounded-queue drain
-        mode = FakeMode()
-        events = [FakeEvent(8, 8) for _ in range(3)]
+        mode = PickMode()
+        events = [PickEvent(8, 8) for _ in range(3)]
         for i, ev in enumerate(events):
             sel.submitAsyncPicks(mode, {i: ev}, {ENCODED_ID: ['p']})
         # With max-inflight 1, submitting 3 batches must have force-resolved the
