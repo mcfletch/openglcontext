@@ -65,13 +65,8 @@ float3 finish(float3 color_in, bool toned, float eye_distance, bool draw_linear)
 // A colour X3D gives as displayed (a background, a line, a point): as it is in the
 // engine's own scenes, and exposed and tone-mapped in a document (_displayed_inc.glsl).
 float3 displayed_x3d(float3 color) {
-    bool hdr = frame.extras.w > 0.5;
-    if (frame.ambient.w > 0.5) {
-        if (hdr) return color * frame.display.x;
-        return clamp(frame_tone_curve(color * frame.display.x), 0.0, 1.0);
-    }
-    if (hdr) return untoned(color);
-    return color;
+    float3 shown = frame.ambient.w > 0.5 ? clamp(frame_tone_curve(color * frame.display.x), 0.0, 1.0) : color;
+    return frame.extras.w > 0.5 ? untoned(shown) : shown;
 }
 
 #endif
