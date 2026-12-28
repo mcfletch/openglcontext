@@ -636,6 +636,10 @@ waits for ``--capture-delay`` seconds (default 0.5) and at least ``--frames``
 frames (default 10), so the adaptive analytic-sky IBL has converged. The
 captured frame has no caption and no developer overlay.
 
+A picture averaged over frames (``quality.temporalAA``, traced bounce light) is waited for until it stops
+changing. A scene that keeps moving never does: its picture is written once it has been waited for as long as
+a still scene takes and 60 frames more. ``--anim-time`` holds an animation at one moment.
+
 A capture renders in a hidden window with vsync off. A visible window
 throttles the buffer swap to the compositor's frame callback, and a window
 that nothing displays never gets one, so the swap would not return. A hidden

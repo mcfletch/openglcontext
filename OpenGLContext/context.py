@@ -44,6 +44,7 @@ from OpenGLContext.render import resources as render_resources
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import APIUnavailable, DeviceUnavailable
 from OpenGLContext.capturerun import CaptureRun
+from OpenGLContext.convergence import Convergence
 from OpenGLContext.contextservices import ContextServices
 from OpenGLContext.processexit import flush_and_exit
 from OpenGLContext.sessionhooks import SessionHooks
@@ -1087,7 +1088,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         return self.framesToConverge() > 0 or self.shapesPreparing() > 0 or self.captureRun.wants_frames()
 
     #: Frames a resolve over time still wants with the camera where it is; see :meth:`noteConvergence`.
-    _framesToConverge = 0
+    _convergence: Optional[Convergence] = None
     #: True while a settled capture (:class:`~OpenGLContext.capture.SettleCapture`) waits for the frame to stop
     #: changing: work spread over frames to hold the frame rate, a probe grid's captures among them, is then done at
     #: its full rate, since the frames until the capture are drawn only to settle it.
@@ -1110,15 +1111,18 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
 
     def noteConvergence(self, frames: int) -> None:
         """Record how many more frames the pass's temporal resolve wants drawn, which it counts as each frame ends."""
-        self._framesToConverge = max(0, int(frames))
+        if self._convergence is None:
+            self._convergence = Convergence()
+        self._convergence.note(frames, preparing=self._shapesPreparing > 0)
 
     def framesToConverge(self) -> int:
         """The frames still wanted before a resolve over time (``quality.temporalAA``) or the traced bounce light (``gi.method``) stops changing the picture.
 
-        0 where neither is on. A loop that draws only on change keeps asking while this is above
+        0 where neither is on, and in a scene that keeps changing once it has been waited for as long as a still one
+        takes (:class:`~OpenGLContext.convergence.Convergence`). A loop that draws only on change keeps asking while this is above
         0, so a camera that stops is drawn that many more times; a settled capture waits for it.
         """
-        return self._framesToConverge
+        return 0 if self._convergence is None else self._convergence.wanted
 
     def OnFrameRate(self, event: Any = None) -> None:
         """Show or hide the developer overlay, where the frame rate is drawn"""

@@ -37,6 +37,9 @@ QUICK_TIMEOUT = 15  # Simple scripts
 DEFAULT_TIMEOUT = 30  # Most scripts
 SLOW_TIMEOUT = 60  # Complex scripts (shaders, NURBS)
 VERY_SLOW_TIMEOUT = 120  # Heavy scripts
+#: What each of the frames a ray traced run adds (renderregression.RAY_FRAMES) may take, where the script makes its
+#: geometry and the ray structure of it again in every one.
+RAY_FRAME_SECONDS = 0.1
 
 # Auto-exit configuration
 # Number of frames to render before auto-exiting
@@ -840,7 +843,8 @@ _ALL_TEST_SCRIPTS = get_all_test_scripts()
 
 def get_script_timeout(script_name: str) -> float:
     """Get appropriate timeout for a script."""
-    return SLOW_SCRIPTS.get(script_name, DEFAULT_TIMEOUT)
+    limit = SLOW_SCRIPTS.get(script_name, DEFAULT_TIMEOUT)
+    return limit + renderregression.RAY_FRAMES * RAY_FRAME_SECONDS if RAY_TRACED else limit
 
 
 def should_skip_script(script_path: Path) -> Optional[str]:
