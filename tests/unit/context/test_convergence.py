@@ -1,9 +1,12 @@
 """How long a capture waits for a picture that is averaged over frames to stop changing."""
 
+import numpy as np
 import pytest
 
 from OpenGLContext.context import Context
 from OpenGLContext.convergence import MARGIN, Convergence
+from OpenGLContext.passes.probegridbake import MOST_SWEEPS, ProbeUpdater
+from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
 
 
 def drawn_until_settled(counts, limit=5000):
@@ -66,3 +69,30 @@ def test_a_context_stops_wanting_frames_of_a_scene_that_never_settles():
         assert context.framesToConverge() == 400
     context.noteConvergence(400)
     assert context.framesToConverge() == 0
+
+
+def test_a_longer_wait_than_any_before_is_counted_from_where_it_starts():
+    """A resolve over time asks for 15 frames in the first, and a probe grid for hundreds once it is made."""
+    waiting = Convergence()
+    waiting.note(15)
+    for frame in range(270 + MARGIN + 1):
+        waiting.note(270)
+        assert waiting.wanted == 270, frame
+    waiting.note(270)
+    assert waiting.wanted == 0
+
+
+def test_a_probe_grid_whose_light_goes_on_moving_is_waited_for_to_its_last_sweep():
+    node = LightProbeGrid(center=(0.0, 0.0, 0.0), size=(89.0, 0.0, 0.0), resolution=(90, 1, 1))
+    plan = ProbeUpdater(node, 1, node.layout.positions())
+    waiting = Convergence()
+    waiting.note(15)
+    arrivals = 0
+    while plan.frames_to_settle():
+        waiting.note(plan.frames_to_settle())
+        assert waiting.wanted, 'given up after %d arrivals' % arrivals
+        for index in plan.wanted((0.0, 0.0, 0.0)):
+            arrivals += 1
+            plan.arrived(index, np.full((9, 3), float(arrivals), 'f4'), np.zeros((8, 8, 2), 'f4'))
+        plan.commit()
+    assert arrivals > 90 * (MOST_SWEEPS - 1)

@@ -214,8 +214,8 @@ class ProbeUpdater:
     the world. :meth:`wanted` answers the probes to capture now; :meth:`arrived` takes a capture of one of them;
     :meth:`commit` writes what arrived into the node. A node without data is filled in one write once every probe has
     arrived, and updated a frame's arrivals at a time after that. ``buried`` marks the probes inside a solid, which are
-    never asked for and hold nought. :meth:`frames_to_settle` counts the frames until every other probe has arrived
-    :data:`SETTLE_SWEEPS` times.
+    never asked for and hold nought. :meth:`frames_to_settle` counts the most frames before the light of
+    every other probe has settled.
     """
 
     def __init__(self, grid: LightProbeGrid, per_frame: int, positions: np.ndarray,
@@ -338,16 +338,13 @@ class ProbeUpdater:
         self._arrived[int(index)] = (np.asarray(coefficients, dtype='f4'), np.asarray(tile, dtype='f4'))
 
     def frames_to_settle(self) -> int:
-        """The frames, at :attr:`rate` probes a frame, until every probe captured has arrived :data:`SETTLE_SWEEPS`
-        times and none of those has moved between its last two captures; where more than :data:`MOVING_ALLOWED` of the
-        probes have, each of them counts for one more arrival, up to :data:`MOST_SWEEPS`."""
+        """The most frames, at :attr:`rate` probes a frame, before the grid has settled: until every probe captured has
+        arrived :data:`SETTLE_SWEEPS` times, or :data:`MOST_SWEEPS` times while more than :data:`MOVING_ALLOWED` of them
+        have moved between their last two captures. It is 0 as soon as no more than those have."""
         arrivals = self._arrivals[self._live]
-        remaining = int(np.maximum(SETTLE_SWEEPS - arrivals, 0).sum())
-        moving = int(
-            np.count_nonzero(self._moving[self._live] & (arrivals >= SETTLE_SWEEPS) & (arrivals < MOST_SWEEPS))
-        )
-        if moving > len(self._live) * MOVING_ALLOWED:
-            remaining += moving
+        moving = np.count_nonzero(self._moving[self._live] & (arrivals >= SETTLE_SWEEPS) & (arrivals < MOST_SWEEPS))
+        sweeps = MOST_SWEEPS if moving > len(self._live) * MOVING_ALLOWED else SETTLE_SWEEPS
+        remaining = int(np.maximum(sweeps - arrivals, 0).sum())
         return -(-remaining // self.rate)
 
     def commit(self) -> bool:

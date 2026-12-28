@@ -182,7 +182,7 @@ whose colour and depth are read back once. Probes recaptured this way are lit by
 time. The grid's light has settled once every probe has been captured three times (``probegridbake.SETTLE_SWEEPS``)
 and none has moved between its last two captures (a coefficient differing by more than 0.0002 and 2 per cent,
 ``MOVED_ABSOLUTE`` and ``MOVED_RELATIVE``), or after 8 captures of each (``MOST_SWEEPS``). Until then the context
-counts the frames it still wants in ``framesToConverge``, which a settled capture (``testing.scenes.settled_image``,
+counts the most frames it may still want in ``framesToConverge``, which a settled capture (``testing.scenes.settled_image``,
 ``oglc-view --capture``) draws through. WebGPU and Vulkan make a scene's shapes over the first frames it is drawn,
 and capture no probe until they are all made.
 

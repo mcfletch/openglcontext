@@ -19,7 +19,8 @@ class Convergence:
 
     The wait ends where the count reaches 0, and where it has not fallen below its lowest for as many frames as the most
     it has been and :data:`MARGIN`: a still scene reaches 0 in that many, so one that has not is moving.  A count that
-    falls to a new lowest afterwards is waited for again.
+    falls to a new lowest afterwards is waited for again, and one that is more than any before starts the wait again: a
+    probe grid asks for hundreds of frames once it is made, after a resolve over time has asked for a few.
     """
 
     def __init__(self) -> None:
@@ -36,8 +37,9 @@ class Convergence:
         if frames == 0 or preparing:
             self._lowest, self._most, self._since = None, 0, 0
             return
+        longer = frames > self._most
         self._most = max(self._most, frames)
-        if self._lowest is None or frames < self._lowest:
+        if longer or self._lowest is None or frames < self._lowest:
             self._lowest, self._since = frames, 0
             return
         self._since += 1

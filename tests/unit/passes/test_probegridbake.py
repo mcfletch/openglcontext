@@ -175,6 +175,18 @@ def test_a_grid_whose_probes_still_move_between_sweeps_has_not_settled():
     assert plan.frames_to_settle() == 0 and plan.holding
 
 
+def test_the_frames_to_settle_of_a_grid_that_goes_on_moving_fall_to_its_last_sweep():
+    """Every probe is captured in each sweep, however few of them move."""
+    plan = updater(grid(), per_frame=3)
+    counts = []
+    for sweep in range(probegridbake.MOST_SWEEPS):
+        for index in range(3):
+            plan.arrived(index, *captured(1.0 + sweep if index == 1 else 1.0))
+        plan.commit()
+        counts.append(plan.frames_to_settle())
+    assert counts[probegridbake.SETTLE_SWEEPS - 1:] == [5, 4, 3, 2, 1, 0]
+
+
 def test_a_probe_that_goes_on_moving_is_not_waited_for_past_the_most_sweeps():
     plan = updater(grid(), per_frame=3)
     for sweep in range(probegridbake.MOST_SWEEPS):
@@ -192,7 +204,7 @@ def test_a_probe_of_the_trickle_that_has_moved_has_every_probe_captured_once_mor
     plan.arrived(asked[0], *captured(4.0))
     plan.commit()
     assert not plan.holding
-    assert plan.frames_to_settle() == 1
+    assert plan.frames_to_settle() == probegridbake.MOST_SWEEPS - probegridbake.SETTLE_SWEEPS
     assert len(plan.wanted((0.0, 0.0, 0.0))) == 3
     for index in range(3):
         plan.arrived(index, *captured(4.0 if index == 1 else 1.0))
