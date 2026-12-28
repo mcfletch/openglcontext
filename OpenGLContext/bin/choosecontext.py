@@ -49,92 +49,15 @@ class ChoiceContext( BaseContext ):
             renderBack = False,
             renderSides = False,
         )
-        backButton = Text(
-            string = _('<'),
-            fontStyle = navFontStyle,
-        )
-        forwardButton = Text(
-            string = _('>'),
-            fontStyle = navFontStyle,
-        )
-        saveButton = Text(
-            string = _('Save'),
-            fontStyle = fontStyle,
-        )
-        self.previousButton = MouseOver(
-            choice = [
-                Shape(
-                    geometry = backButton,
-                    appearance = Appearance(
-                        material = Material( diffuseColor = (0,.5,0) ),
-                    ),
-                ),
-                Shape(
-                    geometry = backButton,
-                    appearance = Appearance(
-                        material = Material( diffuseColor = (0,1,0) ),
-                    ),
-                ),
-            ],
-            whichChoice = 0,
-        )
-        clicker = Shape(
-            DEF = 'CLICKER',
-            geometry = Box( size=(1,1,.001)),
-            appearance = Appearance(
-                material = Material( transparency=0 ),
-            ),
-        )
-        self.nextButton = MouseOver(
-            choice = [
-                Group(
-                    children = [
-                        Shape(
-                            geometry = forwardButton,
-                            appearance = Appearance(
-                                material = Material( diffuseColor = (0,.5,0) ),
-                            ),
-                        ),
-                        clicker,
-                    ],
-                ),
-                Group(
-                    children = [
-                        Shape(
-                            geometry = forwardButton,
-                            appearance = Appearance(
-                                material = Material( diffuseColor = (1,1,0) ),
-                            ),
-                        ),
-                        #clicker,
-                    ],
-                ),
-            ],
-            whichChoice = 0,
-        )
-        self.saveButton = MouseOver(
-            choice = [
-                Shape(
-                    geometry = saveButton,
-                    appearance = Appearance(
-                        material = Material( diffuseColor = (0,.5,0) ),
-                    ),
-                ),
-                Shape(
-                    geometry = saveButton,
-                    appearance = Appearance(
-                        material = Material( diffuseColor = (0,1,0) ),
-                    ),
-                ),
-            ],
-            whichChoice = 0,
-        )
-        self.currentChoiceText = 		Text(
+        self.previousButton = self.button( _('<'), navFontStyle, (2,2) )
+        self.nextButton = self.button( _('>'), navFontStyle, (2,2) )
+        self.saveButton = self.button( _('Save'), fontStyle, (3,1.5) )
+        self.currentChoiceText = Text(
             string=[self.choices[self.currentChoice][1]],
             fontStyle = fontStyle,
         )
-        self.savedText = 		Text(
-            string='',
+        self.savedText = Text(
+            string=[''],
             fontStyle = fontStyle,
         )
         self.setSavedText( self.currentChoice )
@@ -176,28 +99,41 @@ class ChoiceContext( BaseContext ):
                 ),
             ],
         )
-#        self.addEventHandler(
-#            'mousebutton', 
-#            node=self.previousButton, 
-#            button = 0,
-#            state = 0,
-#            function = self.OnPrevious,
-#        )
-#        self.addEventHandler(
-#            'mousebutton', 
-#            node=self.nextButton, 
-#            button = 0,
-#            state = 0,
-#            function = self.OnNext,
-#        )
-#        self.addEventHandler(
-#            'mousebutton', 
-#            node=self.saveButton, 
-#            button = 0,
-#            state = 0,
-#            function = self.OnSave,
-#        )
-            
+        for button, function in (
+            (self.previousButton, self.OnPrevious),
+            (self.nextButton, self.OnNext),
+            (self.saveButton, self.OnSave),
+        ):
+            self.addEventHandler(
+                'mousebutton', node=button, button=0, state=0, function=function,
+            )
+
+    def button( self, label: str, fontStyle: Any, size: tuple[float, float] ) -> Any:
+        """A MouseOver of ``label`` on a plate of ``size``, which is what a click has to hit"""
+        text = Text( string=[label], fontStyle=fontStyle )
+        def look( textColor: tuple[float, float, float], plateColor: tuple[float, float, float] ) -> Any:
+            return Group(
+                children = [
+                    Shape(
+                        geometry = text,
+                        appearance = Appearance( material = Material( diffuseColor = textColor ) ),
+                    ),
+                    Transform(
+                        translation = (0,.4*fontStyle.size,-.1),
+                        children = [
+                            Shape(
+                                geometry = Box( size=(size[0],size[1],.01) ),
+                                appearance = Appearance( material = Material( diffuseColor = plateColor ) ),
+                            ),
+                        ],
+                    ),
+                ],
+            )
+        return MouseOver(
+            choice = [ look( (0,.5,0), (.05,.05,.3) ), look( (0,1,0), (.1,.1,.4) ) ],
+            whichChoice = 0,
+        )
+
     def OnNext( self, event: Any ) -> None:
         """Clicked the next button"""
         self.currentChoice += 1
