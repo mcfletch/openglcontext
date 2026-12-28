@@ -55,6 +55,7 @@ benchmark_results/
 *.coverage.*
 # scripts/coverage_pass.py
 /coverage-reports/
+/demo-sweeps/
 *.sock
 
 /build/

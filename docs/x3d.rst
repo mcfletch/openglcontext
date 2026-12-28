@@ -263,6 +263,7 @@ profile (``OpenGLContext.scenegraph.drawproperties``):
   continuing around each polyline's corners; the compatibility profile uses
   the line width and stipple, whose pattern repeats every multiple of 16
   pixels nearest its length.
+  Vulkan and WebGPU draw every line one pixel wide and solid.
 - ``PointProperties`` - points are ``pointSizeScaleFactor`` pixels over
   ``a + b r + c r²`` for ``attenuation`` (a, b, c) and the distance r from
   the viewer, between ``pointSizeMinValue`` and ``pointSizeMaxValue``
