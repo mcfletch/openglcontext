@@ -1,4 +1,5 @@
 """The world the physics service builds: ground, instances, driven bodies, materials, gravity zones."""
+import functools
 import numpy as np
 import pytest
 from omi_audio import synth
@@ -12,6 +13,9 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.zone import Zone, ZoneGravity
 from OpenGLContext.testing.audio import RecordingAudio
 from OpenGLContext.testing import physics as physics_testing
+from OpenGLContext.testing.physics import inline_physics
+
+run_for = functools.partial(physics_testing.run_for, frame=0.02)
 
 
 LOOK = PhysicalMaterial(baseColor=(0.5, 0.5, 0.5))
@@ -25,17 +29,6 @@ def ball(radius=0.5, at=(0, 3, 0)):
     return surfaces.shape(surfaces.sphere(radius), LOOK, translation=at)
 
 
-def make(mode='inline') -> Physics:
-    return Physics(PhysicsDefinition(mode=mode, maxCatchUp=2.0, tickHz=100.0))
-
-
-def run_for(physics, seconds, frame=0.02, setup=None):
-    for _ in range(int(round(seconds / frame))):
-        if setup is not None:
-            setup()
-        physics.frame(frame)
-
-
 class Slope:
     """Land that rises 0.3 m for each metre in x: a Ground, answering for arrays."""
 
@@ -45,7 +38,7 @@ class Slope:
 
 @pytest.fixture
 def physics():
-    service = make()
+    service = inline_physics()
     yield service
     service.close()
 
@@ -540,7 +533,7 @@ def test_a_source_with_no_focus_and_no_character_is_refused(physics):
 @pytest.mark.parametrize('speed', [10.0, 20.0, 28.0])
 def test_a_ball_rolls_across_static_boxes_laid_flush_as_across_one_floor(speed):
     """Ten 4 m tiles, each a body of its own: no seam lifts the ball off the floor."""
-    physics = make()
+    physics = inline_physics()
     for n in range(10):
         physics.add_static(block((4, 1, 4), at=(0, -0.5, 4.0 * n)), Proxy.box((4, 1, 4)))
     body = physics.add_dynamic(ball(at=(0, 0.5, 0)), Proxy.sphere(0.5), mass=3.0)

@@ -10,19 +10,16 @@ from OpenGLContext.physics.proxy import Proxy
 from OpenGLContext.physics.ragdolls import RagdollSpec
 from OpenGLContext.physics.service import Physics
 from OpenGLContext.physics.settings import PhysicsDefinition
+from OpenGLContext.testing.physics import inline_physics
 
 pytest.importorskip('pyjoltphysics')
 
 FRAME = 1.0 / 60.0
 
 
-def make() -> Physics:
-    return Physics(PhysicsDefinition(mode='inline', tickHz=60.0, maxCatchUp=2.0))
-
-
 @pytest.fixture
 def physics():
-    service = make()
+    service = inline_physics(tickHz=60.0)
     service.add_static(None, proxy=Proxy.box((40.0, 1.0, 40.0)), translation=(0.0, -0.5, 0.0))
     service.frame(FRAME)
     yield service

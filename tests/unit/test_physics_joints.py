@@ -1,4 +1,5 @@
 """Joints on the physics service: hinges, balls, sliders and distances between bodies and the world."""
+import functools
 import math
 import time
 
@@ -7,25 +8,14 @@ import pytest
 
 from OpenGLContext.physics import Joint
 from OpenGLContext.physics.proxy import Proxy
-from OpenGLContext.physics.service import Physics
-from OpenGLContext.physics.settings import PhysicsDefinition
 from OpenGLContext.scenegraph import surfaces
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 
 from OpenGLContext.testing import physics as physics_testing
+from OpenGLContext.testing.physics import inline_physics, run_for
 
+make = functools.partial(inline_physics, tickHz=120.0)
 
-
-def make(**named) -> Physics:
-    named.setdefault('mode', 'inline')
-    named.setdefault('tickHz', 120.0)
-    named.setdefault('maxCatchUp', 2.0)
-    return Physics(PhysicsDefinition(**named))
-
-
-def run_for(physics: Physics, seconds: float, frame: float = 1.0 / 60.0) -> None:
-    for _ in range(int(round(seconds / frame))):
-        physics.frame(frame)
 
 
 def ball(physics, at, radius=0.2):

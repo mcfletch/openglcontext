@@ -3,6 +3,7 @@
 The loader tags each node that carries an ``OMI_physics_body`` with the body it
 describes; a physics service that sees the node in the scene makes the body.
 """
+import functools
 import base64
 import json
 
@@ -12,9 +13,10 @@ import pytest
 
 from OpenGLContext.loaders import gltf
 from OpenGLContext.loaders.gltf.scene import unread_required
-from OpenGLContext.physics.service import Physics
-from OpenGLContext.physics.settings import PhysicsDefinition
 from OpenGLContext.testing import physics as physics_testing
+from OpenGLContext.testing.physics import inline_physics
+
+run_for = functools.partial(physics_testing.run_for, frame=0.02)
 
 
 def _b64(data: bytes) -> str:
@@ -69,23 +71,11 @@ def load(tmp_path, **named):
     return gltf.load_gltf(str(path))
 
 
-def make(**named) -> Physics:
-    named.setdefault('mode', 'inline')
-    named.setdefault('maxCatchUp', 2.0)
-    named.setdefault('tickHz', 100.0)
-    return Physics(PhysicsDefinition(**named))
-
-
 @pytest.fixture
 def physics():
-    service = make()
+    service = inline_physics()
     yield service
     service.close()
-
-
-def run_for(physics, seconds, frame=0.02):
-    for _ in range(int(round(seconds / frame))):
-        physics.frame(frame)
 
 
 def test_the_loader_keeps_the_physics_document_on_the_scene(tmp_path):

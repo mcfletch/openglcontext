@@ -1,4 +1,7 @@
-"""Test-only access to what a physics service's engine holds.
+"""Physics services for tests, and what their engines hold.
+
+:func:`inline_physics` makes a service that steps in the calling thread and
+:func:`run_for` passes frames to it.
 
 A test that checks what the engine itself holds (its shapes, masses,
 materials, joints, step) reads it here: :func:`settle`, :func:`holds`,
@@ -13,6 +16,7 @@ answer the same on every engine. Nothing here is exported by
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -21,12 +25,33 @@ if TYPE_CHECKING:
     from OpenGLContext.physics.body import Body
     from OpenGLContext.physics.service import Physics
 
-__all__ = ['event_backlog', 'filter_count', 'holds', 'idle', 'joint_count', 'mass', 'material',
-           'material_count', 'material_index', 'pair_friction', 'settle', 'shape_count', 'shape_kind',
+__all__ = ['event_backlog', 'filter_count', 'holds', 'idle', 'inline_physics', 'joint_count', 'mass', 'material',
+           'material_count', 'material_index', 'pair_friction', 'run_for', 'settle', 'shape_count', 'shape_kind',
            'step_dt', 'stepping', 'ticks', 'wait_ticks', 'world_position']
 
 #: Seconds :func:`settle` and :func:`wait_ticks` wait for a world stepping on its own.
 WAIT = 5.0
+
+
+def inline_physics(**settings: Any) -> Physics:
+    """A physics service that steps inside :meth:`~OpenGLContext.physics.service.Physics.frame`, at 100 ticks a second.
+
+    ``settings`` are :class:`~OpenGLContext.physics.settings.PhysicsDefinition` fields.  Without them ``mode`` is
+    ``'inline'``, ``tickHz`` 100 and ``maxCatchUp`` 2 seconds, so a long frame is stepped whole.  The caller closes it.
+    """
+    from OpenGLContext.physics.service import Physics  # noqa: PLC0415 the engine only for a test that makes one
+    from OpenGLContext.physics.settings import PhysicsDefinition  # noqa: PLC0415 with it
+
+    return Physics(PhysicsDefinition(**{'mode': 'inline', 'tickHz': 100.0, 'maxCatchUp': 2.0, **settings}))
+
+
+def run_for(physics: Physics, seconds: float, frame: float = 1.0 / 60.0,
+            setup: Callable[[], object] | None = None) -> None:
+    """Pass ``seconds`` of frames of ``frame`` seconds each to ``physics``, calling ``setup`` before each."""
+    for _frame in range(int(round(seconds / frame))):
+        if setup is not None:
+            setup()
+        physics.frame(frame)
 
 
 def settle(physics: Physics) -> None:

@@ -4,6 +4,7 @@ These build scenegraph nodes from the engine's own surfaces and step a real
 world with no window. Most run the service inline, where the test sets the clock;
 the thread cases at the end run it on the world thread.
 """
+import functools
 import threading
 import time
 
@@ -18,6 +19,9 @@ from OpenGLContext.physics.settings import PhysicsDefinition
 from OpenGLContext.scenegraph import surfaces
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing import physics as physics_testing
+from OpenGLContext.testing.physics import inline_physics
+
+run_for = functools.partial(physics_testing.run_for, frame=0.02)
 
 
 LOOK = PhysicalMaterial(baseColor=(0.5, 0.5, 0.5))
@@ -31,22 +35,9 @@ def block(size, at=(0, 0, 0)):
     return surfaces.shape(surfaces.block(size), LOOK, translation=at)
 
 
-def make(**named) -> Physics:
-    named.setdefault('mode', 'inline')
-    named.setdefault('maxCatchUp', 2.0)
-    named.setdefault('tickHz', 100.0)
-    return Physics(PhysicsDefinition(**named))
-
-
-
-def run_for(physics: Physics, seconds: float, frame: float = 0.02) -> None:
-    for _ in range(int(round(seconds / frame))):
-        physics.frame(frame)
-
-
 @pytest.fixture
 def physics():
-    service = make()
+    service = inline_physics()
     yield service
     service.close()
 
@@ -442,7 +433,7 @@ def test_a_joint_made_while_paused_holds_on_resume(physics):
 
 
 def test_a_service_disabled_at_start_runs_its_bodies_once_enabled():
-    service = make(enabled=False)
+    service = inline_physics(enabled=False)
     try:
         node = ball()
         body = service.add_dynamic(node)
@@ -456,7 +447,7 @@ def test_a_service_disabled_at_start_runs_its_bodies_once_enabled():
 
 
 def test_a_body_removed_while_paused_on_a_thread_leaves_the_world_on_resume():
-    service = make(mode='thread')
+    service = inline_physics(mode='thread')
     try:
         crate = service.add_dynamic(ball())
         service.add_dynamic(ball(at=(3, 5, 0)))
@@ -605,7 +596,7 @@ def test_switching_mode_keeps_the_bodies():
 
 
 def test_a_physics_callback_leaves_the_render_threads_tables_to_the_render_thread():
-    service = make(mode='thread')
+    service = inline_physics(mode='thread')
     removed = threading.Event()
     try:
         service.add_static(block((20, 1, 20), at=(0, -0.5, 0)))
@@ -839,7 +830,7 @@ def test_a_frame_time_that_is_not_a_number_is_refused_and_the_clock_runs_on(phys
 
 
 def test_settle_fails_where_the_world_does_not_take_the_commands(monkeypatch):
-    service = make(mode='thread')
+    service = inline_physics(mode='thread')
     try:
         body = service.add_dynamic(ball())
         physics_testing.settle(service)

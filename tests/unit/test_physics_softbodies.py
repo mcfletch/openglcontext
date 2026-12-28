@@ -9,6 +9,7 @@ from OpenGLContext.physics.proxy import Proxy
 from OpenGLContext.physics.service import Physics
 from OpenGLContext.physics.settings import PhysicsDefinition
 from OpenGLContext.physics.softbodies import SoftBodySpec, icosphere
+from OpenGLContext.testing.physics import run_for
 
 HZ = 60.0
 
@@ -18,11 +19,6 @@ def make(**named) -> Physics:
     named.setdefault('tickHz', HZ)
     named.setdefault('engine', 'jolt')
     return Physics(PhysicsDefinition(**named))
-
-
-def run_for(physics: Physics, seconds: float, frame: float = 1.0 / 60.0) -> None:
-    for _ in range(int(round(seconds / frame))):
-        physics.frame(frame)
 
 
 @pytest.fixture

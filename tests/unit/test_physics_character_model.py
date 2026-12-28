@@ -13,6 +13,7 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 
 from ._character_assets import character_glb
 from ._locomotion_assets import marching, striding, walker_glb, waving
+from OpenGLContext.testing.physics import run_for
 
 
 LOOK = PhysicalMaterial(baseColor=(0.5, 0.5, 0.5))
@@ -33,13 +34,6 @@ def make() -> Physics:
     service.add_static(surfaces.shape(surfaces.block((80, 1, 80)), LOOK, translation=(0, -0.5, 0)),
                        proxy='box')
     return service
-
-
-def run_for(physics, seconds, frame=1 / 60, setup=None):
-    for _ in range(int(round(seconds / frame))):
-        if setup is not None:
-            setup()
-        physics.frame(frame)
 
 
 @pytest.fixture

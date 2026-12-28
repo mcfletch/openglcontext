@@ -5,6 +5,7 @@ rest where the player would stand. The trunks stand on that ground, one cylinder
 shape for each radius class. The rocks are made as a focus nears them and dropped
 as it leaves.
 """
+import functools
 import threading
 
 import numpy as np
@@ -20,6 +21,10 @@ from OpenGLContext.physics.settings import PhysicsDefinition
 from OpenGLContext.scenegraph import surfaces
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.terrain import HeightField
+from OpenGLContext.testing import physics as testing_physics
+from OpenGLContext.testing.physics import inline_physics
+
+run_for = functools.partial(testing_physics.run_for, frame=0.02)
 
 LOOK = PhysicalMaterial(baseColor=(0.5, 0.5, 0.5))
 
@@ -40,14 +45,9 @@ def ball(radius=0.3, at=(0, 3, 0)):
 
 @pytest.fixture
 def physics():
-    service = Physics(PhysicsDefinition(mode='inline', maxCatchUp=2.0, tickHz=100.0))
+    service = inline_physics()
     yield service
     service.close()
-
-
-def run_for(service, seconds, frame=0.02):
-    for _ in range(int(round(seconds / frame))):
-        service.frame(frame)
 
 
 # -- what a ground says about itself ------------------------------------------

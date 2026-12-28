@@ -8,6 +8,7 @@ from OpenGLContext.physics.service import Physics
 from OpenGLContext.physics.settings import PhysicsDefinition
 
 from OpenGLContext.testing import physics as physics_testing
+from OpenGLContext.testing.physics import run_for
 
 
 
@@ -17,11 +18,6 @@ def physics():
     service.gravity = (0, 0, 0)
     yield service
     service.close()
-
-
-def run_for(physics, seconds, frame=1.0 / 60.0):
-    for _ in range(int(round(seconds / frame))):
-        physics.frame(frame)
 
 
 def ball(physics, at, velocity=(0, 0, 0), **options):

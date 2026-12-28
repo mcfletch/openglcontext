@@ -1619,6 +1619,17 @@ delivering anything. A test that checks a body reads ``body.position`` and
 ``body.velocity``, which answer the last frame, or ``physics.poses(bodies)``
 for many at once; those reads are the same on every engine.
 
+``OpenGLContext.testing.physics`` also makes and drives such a service.
+``inline_physics(**settings)`` is a ``Physics`` in ``'inline'`` mode at 100
+ticks a second with ``maxCatchUp=2.0``, any of which a setting replaces, and
+``run_for(physics, seconds, frame=1/60, setup=None)`` passes that much time to
+it in frames, calling ``setup`` before each:
+
+.. code-block:: python
+
+   physics = inline_physics(tickHz=120.0)
+   run_for(physics, 3.0)
+
 A test of what the engine holds reads it through
 ``OpenGLContext.testing.physics``, which is not exported by
 ``OpenGLContext.physics``. ``settle``, ``holds``, ``shape_kind``,

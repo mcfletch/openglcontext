@@ -3,17 +3,20 @@
 A shape that is in the scene and that no body claims is a static body once it
 has been cooked. The cooking runs off the calling thread, so these wait for it.
 """
+import functools
 import numpy as np
 import pytest
 from vrml.x3d import nodes as x3d
 
 from OpenGLContext.physics.gltf_world import iter_meshes, site_mesh
 from OpenGLContext.physics.service import Physics
-from OpenGLContext.physics.settings import PhysicsDefinition
 from OpenGLContext.scenegraph import basenodes, surfaces
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 
 from OpenGLContext.testing import physics as physics_testing
+from OpenGLContext.testing.physics import inline_physics
+
+run_for = functools.partial(physics_testing.run_for, frame=0.02)
 
 
 LOOK = PhysicalMaterial(baseColor=(0.5, 0.5, 0.5))
@@ -31,13 +34,6 @@ def scene_of(*children):
     return basenodes.sceneGraph(children=list(children))
 
 
-def make(**named) -> Physics:
-    named.setdefault('mode', 'inline')
-    named.setdefault('maxCatchUp', 2.0)
-    named.setdefault('tickHz', 100.0)
-    return Physics(PhysicsDefinition(**named))
-
-
 def settle(physics: Physics) -> None:
     assert physics.wait_cooked(20.0)
     physics.frame(0.0)
@@ -45,14 +41,9 @@ def settle(physics: Physics) -> None:
 
 @pytest.fixture
 def physics():
-    service = make()
+    service = inline_physics()
     yield service
     service.close()
-
-
-def run_for(physics, seconds, frame=0.02):
-    for _ in range(int(round(seconds / frame))):
-        physics.frame(frame)
 
 
 # -- walking the tree -------------------------------------------------------------
@@ -158,13 +149,13 @@ def test_geometry_with_no_triangles_is_left_out_without_a_complaint(physics, cap
 
 
 def test_explicit_colliders_derive_nothing():
-    service = make(colliders='explicit')
+    service = inline_physics(colliders='explicit')
     assert service.scenery_changed(scene_of(block((1, 1, 1))), 1) == 0
     service.close()
 
 
 def test_no_colliders_derive_nothing():
-    service = make(colliders='none')
+    service = inline_physics(colliders='none')
     assert service.scenery_changed(scene_of(block((1, 1, 1))), 1) == 0
     service.close()
 
