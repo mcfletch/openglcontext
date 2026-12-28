@@ -634,7 +634,7 @@ Paths are relative to ``OpenGLContext/backends/`` unless they name another packa
    * - Programs (``ProgramBackend``)
      - ``programs.py``, ``shaders.py``
      - ``programs.py``, ``shaders.py``
-     - ``pipelines.py``: a ``PipelineDescription`` from a ``PipelineState``; ``Device.create_pipeline``
+     - ``backends/common/pipelines.py``: a ``PipelineDescription`` from a ``PipelineState``; ``Device.create_pipeline``
      - ``programs.py``: ``ProgramKit``
    * - Draws (``DrawBackend``)
      - ``draws.py``: ``KIT``
@@ -644,7 +644,7 @@ Paths are relative to ``OpenGLContext/backends/`` unless they name another packa
    * - Targets (``TargetBackend``)
      - ``targets.py``: ``KIT``
      - ``targets.py``: ``KIT``
-     - ``targets.py``: ``begin_pass``; ``Frame.render_pass``
+     - ``backends/common/renderpasses.py``: ``begin_pass``; ``Frame.render_pass``
      - ``targets.py``: ``TargetKit``
    * - Pipeline state (``StateCache``)
      - ``make_state_cache()``

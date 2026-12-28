@@ -26,7 +26,7 @@ pytest.importorskip('OpenGL.EGL', exc_type=ImportError)
 # keeps them on one worker.
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(1200), pytest.mark.xdist_group('gles without desktop gl')]
 
-CODE = 'from tests.unit import _es_only_driver; _es_only_driver.run()'
+CODE = 'from tests.helpers import _es_only_driver; _es_only_driver.run()'
 
 
 @pytest.fixture(scope='module')
