@@ -27,6 +27,7 @@ from OpenGLContext.render.device import (
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.scenegraph import lightprobegrid
 from OpenGLContext.scenegraph.boundingvolume import boundingBox
+from OpenGLContext.passes.disposal import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -136,10 +137,7 @@ class ProbeGridTextures:
 
     def release(self) -> None:
         """Delete the textures; the next :meth:`ensure` makes them again."""
-        try:
-            self.release_textures()
-        except Exception as err:     # pragma: no cover - teardown after the context
-            log.debug('probe grid texture teardown: %s', err)
+        release_or_log('the probe grid textures', self.release_textures)
         self._node, self._version, self._shape = None, -1, None
 
 

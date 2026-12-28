@@ -36,6 +36,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderTarget
+from OpenGLContext.passes.disposal import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -202,12 +203,6 @@ class ScreenSpaceReflections:
         held_textures, self._textures = self._textures, {}
         self._size = None
         for target in held_targets.values():
-            try:
-                target.delete()
-            except Exception:
-                log.debug('deleting a reflection target failed', exc_info=True)
+            release_or_log('a reflection target', target.delete)
         for texture in held_textures.values():
-            try:
-                texture.delete()
-            except Exception:
-                log.debug('deleting a reflection texture failed', exc_info=True)
+            release_or_log('a reflection texture', texture.delete)

@@ -29,6 +29,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderPass, RenderTarget
+from OpenGLContext.passes.disposal import release_or_log
 import logging
 
 log = logging.getLogger(__name__)
@@ -112,16 +113,10 @@ class _Holder:
         target, self.target = self.target, None
         owned = [self.color_texture, self.depth_renderbuffer, self.depth_texture, *self._extra()]
         if target is not None:
-            try:
-                target.delete()
-            except Exception:
-                pass
+            release_or_log('a selection target', target.delete)
         for item in owned:
             if item is not None:
-                try:
-                    item.delete()
-                except Exception:
-                    pass
+                release_or_log('a selection attachment', item.delete)
         self.color_texture = self.depth_renderbuffer = self.depth_texture = None
         self._forget()
         self._initialized = False

@@ -34,6 +34,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderPass, RenderTarget
+from OpenGLContext.passes.disposal import release_or_log
 
 # Transmission backdrop sampler unit, within the 16-unit budget;
 # see the unit map in pbrpass.PBR_UNITS. Sits just above the material maps.
@@ -219,10 +220,7 @@ class TransmissionBuffer(object):
         """Delete the backdrop, the back faces' depth and its target; a failure to delete one is not raised"""
         for owned in (self.depth_target, self.depth, self.tex):
             if owned is not None:
-                try:
-                    owned.delete()
-                except Exception:
-                    pass
+                release_or_log('a transmission backdrop object', owned.delete)
         self.tex = self.depth = self.depth_target = None
         self.measured = False
 

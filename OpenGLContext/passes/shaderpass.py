@@ -62,6 +62,7 @@ from OpenGLContext.passes.drawrecords import DrawRecords
 from OpenGLContext.passes.shaderpass_shadow import _ShadowUniformMixin
 from OpenGLContext.passes.texturelayerpass import LayerUnits, TextureLayersMixin
 from OpenGLContext.scenegraph.texturemapping import texture_transform_matrix
+from OpenGLContext.passes.disposal import release_or_log
 
 
 #: The programs with a geometry stage, by GL name, for each context that linked one.
@@ -634,10 +635,7 @@ class SceneShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         release_geometry_stage_hold(held)
         for program in (int(name) for name in held if name):
             forget_geometry_stage(program)
-            try:
-                programs.delete_program(program)
-            except Exception:
-                log.debug('deleting program %s failed', program, exc_info=True)
+            release_or_log('a shader pass program', programs.delete_program, program)
         self._clear_programs()
         self._compiled = False
         self.program_set, self.program_strategy = 0, ''

@@ -30,6 +30,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderPass, RenderTarget
+from OpenGLContext.passes.disposal import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -112,15 +113,9 @@ class _ShadowMaps:
         self.unbind()
         target, self.target = self.target, None
         if target is not None:
-            try:
-                target.delete()
-            except Exception:
-                pass
+            release_or_log('a shadow map target', target.delete)
         if self.depth_texture is not None:
-            try:
-                self.depth_texture.delete()
-            except Exception:
-                pass
+            release_or_log('a shadow map texture', self.depth_texture.delete)
             self.depth_texture = None
         self._initialized = False
 

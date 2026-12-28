@@ -38,6 +38,7 @@ from OpenGLContext.passes import tonemapping
 from OpenGLContext.passes.gbuffer import GBufferTextures
 from OpenGLContext.passes.shadersource import resolve_includes
 from OpenGLContext.render import draws
+from OpenGLContext.passes.disposal import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -461,23 +462,14 @@ class BloomPass(object):
         if chain is None:
             return
         for program in (chain.bright, chain.blur, chain.composite):
-            try:
-                programs.delete_program(program)
-            except Exception:
-                log.debug('deleting a bloom program failed', exc_info=True)
-        try:
-            chain.vao.delete()
-        except Exception:
-            log.debug('deleting the bloom vertex array failed', exc_info=True)
+            release_or_log('a bloom program', programs.delete_program, program)
+        release_or_log('the bloom vertex array', chain.vao.delete)
 
     def _release_replacing(self) -> None:
         """Give back the target :meth:`replace_scene` copies from; its picture belongs to the pass that made it."""
         held, self._replacing = self._replacing, None
         if held is not None:
-            try:
-                held[1].delete()
-            except Exception:
-                log.debug('deleting the corrected scene target failed', exc_info=True)
+            release_or_log('the corrected scene target', held[1].delete)
 
     def _release_targets(self) -> None:
         """Give the size-dependent objects back, whatever the driver says.
@@ -491,20 +483,11 @@ class BloomPass(object):
         if held is None:
             return
         for target in (held.scene,) + held.ping:
-            try:
-                target.delete()
-            except Exception:
-                pass
+            release_or_log('a bloom target', target.delete)
         for tex in (held.scene_tex,) + held.ping_tex:
-            try:
-                tex.delete()
-            except Exception:
-                pass
+            release_or_log('a bloom texture', tex.delete)
         if held.gbuffer is not None:
             held.gbuffer.delete()
         for depth in (held.depth_rb, held.depth_tex):
             if depth is not None:
-                try:
-                    depth.delete()
-                except Exception:
-                    pass
+                release_or_log('a bloom depth buffer', depth.delete)

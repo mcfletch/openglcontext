@@ -42,6 +42,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.state import ColorMask, StateCache
+from OpenGLContext.passes.disposal import release_or_log
 
 __all__ = ['DRAW_BUFFERS', 'OBJECT_ID', 'DIFFUSE_COLOUR', 'NORMAL', 'SURFACE', 'AMBIENT_DIFFUSE', 'AMBIENT_SPECULAR', 'SPECULAR_WEIGHT', 'MOTION', 'LIGHT_ATTACHMENTS',
            'SURFACE_NONE', 'SURFACE_OPAQUE', 'SURFACE_REFLECTOR', 'GBufferTextures', 'set_writing',
@@ -119,10 +120,7 @@ class GBufferTextures:
     def delete(self) -> None:
         """Give the textures back; each is deleted whatever the driver says of the others."""
         for texture in self.attachments:
-            try:
-                texture.delete()
-            except Exception:
-                pass
+            release_or_log('a G-buffer texture', texture.delete)
 
 
 def set_writing(pipeline: StateCache, writing: bool, attachments: Sequence[int] = LIGHT_ATTACHMENTS) -> None:

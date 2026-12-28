@@ -36,6 +36,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderPass, RenderTarget
+from OpenGLContext.passes.disposal import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -182,15 +183,10 @@ class PictureTarget:
 
     def release(self) -> None:
         """Let go of the GL objects"""
-        try:
-            self.end(mips=False)
-            if self._target is not None:
-                self._target.delete()
-            for texture in (self.colour, self.depth):
-                if texture is not None:
-                    texture.delete()
-        except Exception as err:     # pragma: no cover - teardown after the context
-            log.debug('rendered texture target teardown: %s', err)
+        release_or_log('a rendered texture draw', self.end, False)
+        for held in (self._target, self.colour, self.depth):
+            if held is not None:
+                release_or_log('a rendered texture target', held.delete)
         self.colour = self.depth = self._target = None
 
 
@@ -274,10 +270,7 @@ class GeneratedTexturesMixin:
     def disposeResources(self) -> None:
         """Release the generated textures' targets"""
         for target in list(self._targets().values()):
-            try:
-                target.release()
-            except Exception:     # pragma: no cover - teardown after the context
-                log.debug('generated texture teardown failed', exc_info=True)
+            release_or_log('a generated texture', target.release)
         self._generatedTargets = None
         self._generatedSchedule = None
         super().disposeResources()  # type: ignore[misc]  # the pass's chain of mixins ends in one

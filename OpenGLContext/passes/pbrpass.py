@@ -77,6 +77,7 @@ from OpenGLContext.passes.ibl import IBL_UNITS, _IBL_SAMPLER
 from OpenGLContext.passes.zonelayers import MAX_ZONE_LAYERS, ZonePack
 from OpenGLContext.scenegraph.skinning import PREVIOUS_PALETTE_UNIT, SKIN_PALETTE_UNIT, palette_supported
 from OpenGLContext.scenegraph.winding import apply_winding_cull
+from OpenGLContext.passes.disposal import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -717,15 +718,10 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
             self._apply_variant(self._base)     # `program` is the one the base compiled
         for variant in self._variants.values():
             if variant is not None and variant.program:
-                try:
-                    programs.delete_program(int(variant.program))
-                except Exception:
-                    log.debug('deleting program %s failed', variant.program, exc_info=True)
+                release_or_log('a PBR program', programs.delete_program, int(variant.program))
         for future, _parts in self._pending.values():
-            try:
-                programs.delete_program(int(future.result()))
-            except Exception:
-                log.debug('deleting a program compiled on another thread failed', exc_info=True)
+            release_or_log('a program compiled on another thread',
+                           lambda pending: programs.delete_program(int(pending.result())), future)
         self._pending.clear()
         self._variants.clear()
         self._base = self._selected = None
@@ -2292,10 +2288,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         """Release the instanced groups' material buffer and motion buffer, then the rest."""
         buffer, self._instance_material_ubo = self._instance_material_ubo, None
         if buffer is not None:
-            try:
-                buffer.delete()
-            except Exception:
-                log.debug('deleting the instance material buffer failed', exc_info=True)
+            release_or_log('the instance material buffer', buffer.delete)
         motion, self._instance_motion = self._instance_motion, None
         if motion is not None:
             motion.release()

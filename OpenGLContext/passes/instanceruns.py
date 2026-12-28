@@ -21,6 +21,7 @@ import numpy as np
 
 from OpenGLContext.render import draws, resources
 from OpenGLContext.render.device import BufferHint, BufferUsage, IndexFormat, PrimitiveTopology
+from OpenGLContext.passes.disposal import release_or_log
 
 __all__ = ['COMMAND_WORDS', 'RunBuffers', 'commands', 'merge_tables', 'run_bounds']
 
@@ -125,17 +126,11 @@ class RunBuffers:
     def release(self) -> None:
         """Delete the vertex arrays and buffers, with the context current"""
         for mesh in list(self._meshes.values()):
-            try:
-                mesh.delete()
-            except Exception:  # noqa: BLE001 a release goes on to the object after a failed one
-                pass
+            release_or_log('an instance run vertex array', mesh.delete)
         self._meshes.clear()
         for buffer in (self._instances, self._commands):
             if buffer is not None:
-                try:
-                    buffer.delete()
-                except Exception:  # noqa: BLE001 a release goes on to the object after a failed one
-                    pass
+                release_or_log('an instance run buffer', buffer.delete)
         self._instances = self._commands = None
         self._held_instances = self._held_commands = None
 

@@ -14,6 +14,7 @@ from typing import Any, Optional
 
 from OpenGLContext.passes.shadowmap import ShadowMapArray, ShadowMapCube, ShadowMapCubeArray
 from OpenGLContext.passes.shadowcaps import ShadowCapabilities
+from OpenGLContext.passes.disposal import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -63,10 +64,7 @@ class ShadowMaps:
         self.cube_array = self.cubes = None
         self.reserved = 0
         for pool in held:
-            try:
-                pool.cleanup()
-            except Exception as err:
-                log.debug("shadow map cleanup failed: %s", err)
+            release_or_log('a shadow map pool', pool.cleanup)
 
     def layers(self) -> int:
         """Layer count of the shared spot and cascade depth array: the layers the casting lights use, else every slot's block"""

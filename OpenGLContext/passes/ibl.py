@@ -46,6 +46,7 @@ from OpenGLContext.render.targets import RenderTarget
 from OpenGLContext import renderoptions
 from OpenGLContext.passes.shaderpass import preprocess_shader
 from OpenGLContext.render import draws
+from OpenGLContext.passes.disposal import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -654,14 +655,8 @@ class IBLProbe(object):
             self._render_cube_faces(target, prog, env, self.ENV_SIZE, 0,
                                     setup=bind_equirect)
         finally:
-            try:
-                src.delete()
-            except Exception as err:
-                log.debug("IBL equirect source-texture teardown: %s", err)
-            try:
-                programs.delete_program(prog)
-            except Exception as err:
-                log.debug("IBL equirect program teardown: %s", err)
+            release_or_log('the IBL equirect source texture', src.delete)
+            release_or_log('the IBL equirect program', programs.delete_program, prog)
 
     def _render_cube_faces(self, target: RenderTarget, prog: int, cube: TextureObject, size: int,
                            level: int,
@@ -822,10 +817,7 @@ class IBLProbe(object):
             if target is not None:
                 target.delete()
             for prog in progs:
-                try:
-                    programs.delete_program(prog)
-                except Exception as err:
-                    log.debug("IBL build program teardown: %s", err)
+                release_or_log('an IBL build program', programs.delete_program, prog)
             resources.select_texture_unit(0)
             pipeline.apply(before.but(
                 depth=before.depth or DepthState(), blend=None,
@@ -1078,18 +1070,12 @@ class IBLProbe(object):
         """Delete the probe's textures and programs; the next build makes them again."""
         if self._convolvers is not None:
             for prog in self._convolvers.values():
-                try:
-                    programs.delete_program(prog)
-                except Exception as err:
-                    log.debug("IBL convolution program teardown: %s", err)
+                release_or_log('an IBL convolution program', programs.delete_program, prog)
             self._convolvers = None
         for attr in ('env', 'irradiance', 'prefilter', 'brdf'):
             tex = getattr(self, attr, None)
             if tex is not None:
-                try:
-                    tex.delete()
-                except Exception as err:
-                    log.debug("IBL %s texture teardown: %s", attr, err)
+                release_or_log('the IBL %s texture' % attr, tex.delete)
                 setattr(self, attr, None)
 
 

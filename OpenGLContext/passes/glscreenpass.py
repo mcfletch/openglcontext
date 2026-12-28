@@ -16,6 +16,7 @@ from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import ColorOps, DepthState, PrimitiveTopology
 from OpenGLContext.render.resources import TextureObject, VertexArrayObject
 from OpenGLContext.render.targets import RenderTarget
+from OpenGLContext.passes.disposal import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -68,13 +69,7 @@ class ScreenPass:
         """Delete the program and the vertex array, with the context they were made in current."""
         program, self._program = self._program, None
         if program is not None:
-            try:
-                programs.delete_program(program)
-            except Exception:
-                log.debug('deleting a screen pass program failed', exc_info=True)
+            release_or_log('a screen pass program', programs.delete_program, program)
         vao, self._vao = self._vao, None
         if vao is not None:
-            try:
-                vao.delete()
-            except Exception:
-                log.debug('deleting a screen pass vertex array failed', exc_info=True)
+            release_or_log('a screen pass vertex array', vao.delete)

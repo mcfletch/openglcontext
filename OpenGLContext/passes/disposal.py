@@ -21,11 +21,12 @@ has been disposed of can still draw.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 log = logging.getLogger(__name__)
 
-__all__ = ('PassResources', 'let_go')
+__all__ = ('PassResources', 'let_go', 'release_or_log')
 
 
 class PassResources:
@@ -43,6 +44,18 @@ class PassResources:
         """
 
 
+def release_or_log(what: str, release: Callable[..., object], *args: Any) -> None:
+    """Call ``release(*args)``; a failure is logged at debug level with its traceback.
+
+    ``what`` names the object in the log. For teardown, where nothing can act
+    on a failure and the objects after this one are still to be released.
+    """
+    try:
+        release(*args)
+    except Exception:
+        log.debug('releasing %s failed', what, exc_info=True)
+
+
 def let_go(owner: Any, attribute: str, method: str = 'release') -> None:
     """Call ``method`` on what ``owner.attribute`` holds, and stop holding it.
 
@@ -55,8 +68,4 @@ def let_go(owner: Any, attribute: str, method: str = 'release') -> None:
     if held is None:
         return
     setattr(owner, attribute, None)
-    try:
-        getattr(held, method)()
-    except Exception:
-        log.debug('releasing %s.%s failed', type(owner).__name__, attribute,
-                  exc_info=True)
+    release_or_log('%s.%s' % (type(owner).__name__, attribute), getattr(held, method))

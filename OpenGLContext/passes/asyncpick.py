@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Optional
 import numpy as np
 
 from OpenGLContext.passes.disposal import PassResources
+from OpenGLContext.passes.disposal import release_or_log
 import logging
 
 if TYPE_CHECKING:
@@ -113,10 +114,7 @@ class _AsyncPickMixin(PassResources):
         """
         batches, self._async_batches = self._async_batches or [], None
         for batch in batches:
-            try:
-                batch['read'].release()
-            except Exception:
-                log.debug('releasing a pick read failed', exc_info=True)
+            release_or_log('a pick read', batch['read'].release)
         super().disposeResources()
 
     def submitAsyncPicks(self, mode: Any, events: dict, id_map: dict) -> None:
