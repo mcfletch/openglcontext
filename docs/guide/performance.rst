@@ -424,6 +424,23 @@ evictions during the timed frames are the difference.
 
 .. _guide-performance-sweep:
 
+The demo commands on each API
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``scripts/demo_sweep.py`` runs the ``oglc-*`` demo commands offscreen on OpenGL, OpenGL ES, Vulkan and Vulkan with traced shadows,
+reflections, occlusion and bounce light (``rays``), and prints the frames a second of each at 1920 by 1080:
+
+.. code-block:: console
+
+   $ python scripts/demo_sweep.py run --out sweep
+   $ python scripts/demo_sweep.py run --out sweep --demos lod,cloth --modes vulkan,rays
+   $ python scripts/demo_sweep.py run --out sweep --demos "" --demo "forest=openglcontext_forest_demo.run"   # another project's
+   $ python scripts/demo_sweep.py report sweep
+
+The rate is what the demo's own loop sustains with no display to pace it, at full quality. A row marked ``!`` logged errors, ``blank``
+drew a picture of one colour and ``FAILED`` gave no measurement; the reasons follow the table. The directory holds the picture and
+the output of each measurement, and ``results.jsonl``.
+
 Scenes that vary one thing
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 

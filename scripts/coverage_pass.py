@@ -78,15 +78,15 @@ def configure(directory: Path, package: str = PACKAGE, by_test: bool = False) ->
 
     ``by_test`` records which test ran each line, which only the slower of coverage.py's two cores does."""
     rc = directory / 'coverage.rc'
-    rc.write_text(CONFIGURATION.format(
-        data=directory / 'coverage.dat', package=package, core='ctrace' if by_test else 'sysmon'), encoding='utf-8')
+    text = CONFIGURATION.format(data=directory / 'coverage.dat', package=package, core='ctrace' if by_test else 'sysmon')
+    rc.write_text(text, encoding='utf-8')  # noqa: OGC121 read once it is written
     return {'COVERAGE_PROCESS_START': str(rc), 'COVERAGE_RCFILE': str(rc)}
 
 
 def measure(directory: Path, command: Sequence[str], package: str = PACKAGE, by_test: bool = False) -> int:
     """Run ``command`` measured, with its output in ``pytest.log`` as well as here; its exit status."""
     environment = {**os.environ, **configure(directory, package, by_test)}
-    with open(directory / 'pytest.log', 'wb') as log:
+    with open(directory / 'pytest.log', 'wb') as log:  # noqa: OGC121 a log is read as it grows
         with subprocess.Popen(list(command), env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as child:
             assert child.stdout is not None
             for line in child.stdout:
@@ -110,7 +110,7 @@ def write_reports(directory: Path, data: Iterable[Path] = ()) -> str:
     _coverage(directory, 'xml', '-o', str(directory / 'coverage.xml'))
     _coverage(directory, 'html', '-d', str(directory / 'html'))
     text = summary(json.loads((directory / 'coverage.json').read_text(encoding='utf-8')))
-    (directory / 'summary.txt').write_text(text, encoding='utf-8')
+    (directory / 'summary.txt').write_text(text, encoding='utf-8')  # noqa: OGC121 made again by --combine
     return text
 
 
