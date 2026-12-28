@@ -25,14 +25,9 @@ void main() { values[gl_GlobalInvocationID.x] *= 2u; }
 
 
 @pytest.fixture(scope='module')
-def device():
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-    made = VulkanDevice.create('software', validation=True, placement='discrete')
-    yield made
-    made.close()
-    assert not made.messages
+def device(open_vulkan_device):
+    with open_vulkan_device(validation=True, placement='discrete') as made:
+        yield made
 
 
 def test_the_kinds_of_buffers_a_device_with_memory_of_its_own_makes(device):

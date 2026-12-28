@@ -16,7 +16,6 @@ pytest.importorskip('OpenGL.vk')
 from OpenGL import vk  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import pipelinecache  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 
 
 def properties_of(vendor=0x10DE, device=0x2486, driver=0x1234, uuid=bytes(range(16))):
@@ -94,13 +93,9 @@ class TestTheStoredBlob:
 
 
 @pytest.fixture
-def device():
-    reason = vulkan_unavailable()
-    if reason:
-        pytest.skip(reason)
-    made = VulkanDevice.create(ray_tracing=False)
-    yield made
-    made.close()
+def device(open_vulkan_device):
+    with open_vulkan_device(prefer='', ray_tracing=False) as made:
+        yield made
 
 
 class TestTheDevicesCache:

@@ -985,6 +985,42 @@ def webgpu_device_shared() -> Iterator[Any]:
     yield from _software_device()
 
 
+@contextlib.contextmanager
+def _open_vulkan_device(prefer: str = 'software', *, ray_queries: bool = False, **named: Any) -> Iterator[Any]:
+    """:func:`~OpenGLContext.testing.glcontext.vulkan_device`, skipping where there is no such device."""
+    reason = glcontext.vulkan_unavailable(prefer=prefer)
+    if reason:
+        pytest.skip(reason)
+    with glcontext.vulkan_device(prefer, **named) as device:
+        if ray_queries and not device.ray_queries:
+            pytest.skip('%s offers no ray queries' % (device.description,))
+        yield device
+
+
+@pytest.fixture(scope='session')
+def open_vulkan_device() -> Callable[..., Any]:
+    """Open a Vulkan device for a ``with`` block, skipping the test where there is none.
+
+    ``with open_vulkan_device(prefer='software', validation=False, ray_queries=False, **create) as device:``
+    takes the arguments of :func:`~OpenGLContext.testing.glcontext.vulkan_device`; ``ray_queries`` also skips a
+    device without them.  A fixture of any scope may ask for it, to hold a device as long as that scope lasts.
+    """
+    return _open_vulkan_device
+
+
+@pytest.fixture
+def vulkan_device() -> Iterator[Any]:
+    """A validating Vulkan device on the CPU rasteriser, closed when the test ends; a fresh one for each test.
+
+    A message from the validation layer fails the test.  Skips where the machine has no such device.
+    """
+    reason = glcontext.software_unavailable('vulkan')
+    if reason:
+        pytest.skip(reason)
+    with glcontext.vulkan_device(validation=True) as device:
+        yield device
+
+
 @pytest.fixture(params=render_api.names())
 def conformance(request: pytest.FixtureRequest) -> Iterator[Any]:
     """A :class:`~OpenGLContext.testing.conformance.ConformanceTarget` for each registered graphics API in turn.

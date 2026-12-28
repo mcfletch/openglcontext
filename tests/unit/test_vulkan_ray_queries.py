@@ -54,19 +54,11 @@ def moved(x, y):
 
 
 @pytest.fixture(scope='module')
-def shared():
+def shared(open_vulkan_device):
     if not translator_found():
         pytest.skip('no WGSL to SPIR-V translator (naga)')
-    reason = vulkan_unavailable()
-    if reason:
-        pytest.skip(reason)
-    device = VulkanDevice.create(validation=True)
-    if not device.ray_queries:
-        device.close()
-        pytest.skip('%s offers no ray queries' % (device.description,))
-    yield device
-    device.close()
-    assert not device.messages
+    with open_vulkan_device(prefer='', validation=True, ray_queries=True) as device:
+        yield device
 
 
 @pytest.fixture

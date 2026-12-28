@@ -718,6 +718,24 @@ surface in ``tests/unit/test_webgpu_glfw_real_window.py``, skipped unless
 ``OPENGLCONTEXT_REAL_WINDOW=1`` on a machine with a display server and a Vulkan driver
 that presents to it.
 
+Vulkan devices in a test
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ``vulkan_device`` fixture is a new validating Vulkan device on the software adapter
+for each test, closed when it ends; a message from the validation layer fails the test.
+``open_vulkan_device`` is a function that opens a device for a ``with`` block and skips,
+with the reason, where there is none.  It takes ``prefer`` (the adapter, ``'software'``
+by default), ``validation``, ``ray_queries`` and the arguments of
+``VulkanDevice.create``.  A fixture of any scope may ask for it::
+
+   @pytest.fixture(scope='module')
+   def device(open_vulkan_device):
+       with open_vulkan_device(validation=True) as made:
+           yield made
+
+Outside pytest, ``OpenGLContext.testing.glcontext.vulkan_device()`` is the context
+manager, and ``vulkan_unavailable(prefer=...)`` answers why there is no device.
+
 .. _subprocess:
 
 A whole application in a child process

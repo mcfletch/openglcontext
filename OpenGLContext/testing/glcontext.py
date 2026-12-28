@@ -1130,6 +1130,28 @@ def webgpu_device(prefer: str = 'software') -> Iterator[Any]:
         device.close()
 
 
+@contextlib.contextmanager
+def vulkan_device(prefer: str = 'software', *, validation: bool = False, **create: Any) -> Iterator[Any]:
+    """A Vulkan device for the body, closed afterwards.
+
+    ``prefer`` is the adapter and ``create`` the further arguments, as
+    :meth:`~OpenGLContext.backends.vulkan.device.VulkanDevice.create` takes them; ``OPENGLCONTEXT_VULKAN_ADAPTER``
+    outranks ``prefer``.  ``validation`` switches the validation layer on, and a body that ends normally with a
+    message from the layer raises ``AssertionError``.  Raises
+    :class:`~OpenGLContext.render.device.DeviceUnavailable` where there is no device; a test asks
+    :func:`vulkan_unavailable` first or takes the ``open_vulkan_device`` fixture, which skips.
+    """
+    from OpenGLContext.backends.vulkan.device import VulkanDevice
+
+    device = VulkanDevice.create(prefer, validation=True if validation else None, **create)
+    try:
+        yield device
+    finally:
+        device.close()
+    if validation:
+        assert not device.messages, device.messages
+
+
 _SOFTWARE_GL_REFUSAL: list[Optional[str]] = []
 
 
