@@ -435,10 +435,12 @@ reflections, occlusion and bounce light (``rays``), and prints the frames a seco
    $ python scripts/demo_sweep.py run --out sweep
    $ python scripts/demo_sweep.py run --out sweep --demos lod,cloth --modes vulkan,rays
    $ python scripts/demo_sweep.py run --out sweep --demos "" --demo "forest=openglcontext_forest_demo.run"   # another project's
+   $ python scripts/demo_sweep.py run --out sweep --demos "" --demo "fog=some.demo --api {api}"   # one that takes its API as an option
    $ python scripts/demo_sweep.py report sweep
 
 The rate is what the demo's own loop sustains with no display to pace it, at full quality. A row marked ``!`` logged errors, ``blank``
-drew a picture of one colour and ``FAILED`` gave no measurement; the reasons follow the table. The directory holds the picture and
+drew a picture of one colour and ``FAILED`` gave no measurement; the reasons follow the table. A demo that drew with another API than
+the one asked for is ``FAILED``, and a lost device and the messages of Vulkan's validation layer count as errors. The directory holds the picture and
 the output of each measurement, and ``results.jsonl``.
 
 Scenes that vary one thing

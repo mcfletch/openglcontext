@@ -94,6 +94,11 @@ def environment(base: Mapping[str, str], mode: str, system: str = sys.platform) 
     return found
 
 
+def command_for(command: Sequence[str], mode: str) -> list[str]:
+    """``command`` with ``{api}`` in its arguments made the API of ``mode``, for a demo that takes its API as an option."""
+    return [word.replace('{api}', environment({}, mode)['OPENGLCONTEXT_API']) for word in command]
+
+
 def parse_demo(text: str) -> tuple[str, tuple[str, ...]]:
     """``name=module arg arg`` as a name and the entry of :data:`DEMOS` for it."""
     name, _equals, command = text.partition('=')
@@ -101,6 +106,19 @@ def parse_demo(text: str) -> tuple[str, tuple[str, ...]]:
     if not name or not words:
         raise argparse.ArgumentTypeError('a demo is NAME=MODULE [ARGUMENT ...], not %r' % (text,))
     return name, tuple(words)
+
+
+def drawn_with(gl: bool, device: str) -> str:
+    """The API of a context, from whether it draws with GL and from ``device``, its device's description or its GL version."""
+    if gl:
+        return 'gles' if 'OpenGL ES' in device else 'gl'
+    return 'vulkan' if '(Vulkan ' in device else 'webgpu'
+
+
+def device_faults(device: Any) -> list[str]:
+    """What a device that is not GL says went wrong: that it was lost, and what the validation layer reported where it is on."""
+    lost = getattr(device, 'lost', None)
+    return [*(['device lost: %s' % lost] if isinstance(lost, str) else []), *getattr(device, 'messages', ())]
 
 
 class FrameTimer:
@@ -194,7 +212,11 @@ def worker(spec: Mapping[str, Any]) -> int:
         result = draw(context, **named)
         if timer.after(time.perf_counter()):
             idle(context)
-            found = {**timer.rate(time.perf_counter()), 'device': device(context), 'errors': errors.count, 'logged': errors.first}
+            gl = bool(context.windowsystem.drawsWithGL)
+            faults = [] if gl else device_faults(context.windowsystem.device)
+            found = {**timer.rate(time.perf_counter()), 'device': device(context), 'errors': errors.count + len(faults),
+                     'logged': (faults + errors.first)[:3]}
+            found['api'] = drawn_with(gl, found['device'])
             reading.append(True)
             image = drawn_image(context)
             found['spread'] = round(float(image.std()), 2)
@@ -219,7 +241,7 @@ def worker(spec: Mapping[str, Any]) -> int:
 def run(name: str, command: Sequence[str], mode: str, options: argparse.Namespace) -> dict[str, Any]:
     """The result of one demo on one mode, from a process of its own."""
     stem = options.out / ('%s-%s' % (name, mode))
-    spec = {'command': list(command), 'mode': mode, 'size': options.size, 'settle': options.settle, 'seconds': options.seconds,
+    spec = {'command': command_for(command, mode), 'mode': mode, 'size': options.size, 'settle': options.settle, 'seconds': options.seconds,
             'picture': str(stem.with_suffix('.jpg').resolve())}
     found: dict[str, Any] = {'demo': name, 'mode': mode}
     try:
@@ -236,6 +258,9 @@ def run(name: str, command: Sequence[str], mode: str, options: argparse.Namespac
         found.update(json.loads(lines[-1][len(RESULT):]))
         if status:
             found['error'] = 'measured, then exit status %s' % (status,)
+        elif found['api'] != environment({}, mode)['OPENGLCONTEXT_API']:
+            found['error'] = 'drew with %s: the demo chooses its own API' % (found.pop('api'),)
+            del found['fps']
     else:
         last = [line for line in text.splitlines() if line.strip()][-1:]
         found['error'] = '%s: %s' % ('no result in %d s' % options.timeout if status is None else 'exit status %s' % status, ''.join(last)[:200])
@@ -281,7 +306,7 @@ def parser() -> argparse.ArgumentParser:
     runs.add_argument('--out', type=Path, required=True, help='the directory of the results, added to where it exists')
     runs.add_argument('--demos', default=','.join(DEMOS), help='a comma list of the names list prints (default: all; "" for none)')
     runs.add_argument('--demo', type=parse_demo, action='append', default=[], metavar='"NAME=MODULE [ARGUMENT ...]"',
-                      help='another command: a module with a main(), or a .py file')
+                      help='another command: a module with a main(), or a .py file; {api} in an argument is the API of the mode')
     runs.add_argument('--modes', default=','.join(MODES), help='a comma list of %s (default: %%(default)s)' % ', '.join(ALL_MODES))
     runs.add_argument('--size', type=_size, default=(1920, 1080), help='WIDTHxHEIGHT (default 1920x1080)')
     runs.add_argument('--settle', type=float, default=6.0, help='seconds drawn before timing (default %(default)s)')

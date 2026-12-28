@@ -2,6 +2,7 @@
 import importlib
 import importlib.util
 import tomllib
+import types
 
 import pytest
 
@@ -41,6 +42,11 @@ def test_a_mode_that_is_none_of_them_is_refused():
         demo_sweep.environment({}, 'metal')
 
 
+def test_a_demo_that_takes_its_api_as_an_option_is_given_it():
+    command = ('fog.main', '--api', '{api}')
+    assert [demo_sweep.command_for(command, mode)[-1] for mode in ('gl', 'gles', 'vulkan', 'rays')] == ['gl', 'gles', 'vulkan', 'vulkan']
+
+
 def test_a_demo_is_named_on_the_command_line():
     assert demo_sweep.parse_demo('forest=some.module --trees 5') == ('forest', ('some.module', '--trees', '5'))
     with pytest.raises(Exception, match='NAME=MODULE'):
@@ -71,3 +77,26 @@ def test_the_table_marks_a_blank_picture_a_failure_and_logged_errors():
     rows = [line.split() for line in text.splitlines()]
     assert rows[:3] == [['demo', 'gl', 'rays'], ['lod', '60', '30!'], ['ui', 'blank', 'FAILED']]
     assert 'lod on rays: a node could not be drawn' in text and 'ui on rays: exit status 1: ValueError' in text
+
+
+@pytest.mark.parametrize('gl, device, api', [
+    (True, 'Radeon 8060S 4.6 (Core Profile) Mesa 25.2', 'gl'), (True, 'Radeon 8060S OpenGL ES 3.2 Mesa 25.2', 'gles'),
+    (False, 'Radeon 8060S (RADV GFX1151) (Vulkan 1.4.318)', 'vulkan'), (False, 'llvmpipe (WebGPU on Vulkan)', 'webgpu')])
+def test_the_api_a_context_drew_with_is_read_from_its_device(gl, device, api):
+    assert demo_sweep.drawn_with(gl, device) == api
+
+
+def test_a_lost_device_and_the_validation_messages_are_faults():
+    device = types.SimpleNamespace(lost='vkQueueSubmit2', messages=['VUID-1: wrong'])
+    assert demo_sweep.device_faults(device) == ['device lost: vkQueueSubmit2', 'VUID-1: wrong']
+    assert demo_sweep.device_faults(types.SimpleNamespace(lost=None, messages=[])) == []
+    assert demo_sweep.device_faults(types.SimpleNamespace()) == []
+
+
+def test_a_demo_that_draws_with_another_api_than_the_mode_has_no_frame_rate(monkeypatch, tmp_path):
+    line = demo_sweep.RESULT + '{"fps": 60.0, "ms": 16.7, "frames": 9, "errors": 0, "logged": [], "spread": 9.0, "api": "vulkan"}'
+    monkeypatch.setattr(demo_sweep.subprocess, 'run', lambda *a, **named: types.SimpleNamespace(stdout=line, returncode=0))
+    options = demo_sweep.parser().parse_args(['run', '--out', str(tmp_path)])
+    assert demo_sweep.run('fog', ('some.module',), 'rays', options)['fps'] == 60.0
+    refused = demo_sweep.run('fog', ('some.module',), 'gl', options)
+    assert refused['error'] == 'drew with vulkan: the demo chooses its own API' and 'fps' not in refused
