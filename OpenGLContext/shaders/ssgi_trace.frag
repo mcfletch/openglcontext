@@ -25,6 +25,7 @@ uniform sampler2D previousColour;
 
 #include "_octahedral_inc.glsl"
 #include "_gbuffer_inc.glsl"
+#include "_finite_inc.glsl"
 
 const float PI = 3.14159265;
 const int SLICES = 2;
@@ -87,7 +88,7 @@ void main() {
                 vec4 before = eyeToPrevious * vec4(P + delta, 1.0);
                 vec2 previousUv = before.xy / before.w * 0.5 + 0.5;
                 if (before.w <= 0.0 || any(lessThan(previousUv, vec2(0.0))) || any(greaterThan(previousUv, vec2(1.0)))) continue;
-                vec3 radiance = texture(previousColour, previousUv).rgb;
+                vec3 radiance = finiteColour(texture(previousColour, previousUv).rgb);
                 radiance *= min(1.0, 16.0 / max(dot(radiance, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
                 gathered += w * radiance;
                 seen += w;

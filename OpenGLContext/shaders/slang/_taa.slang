@@ -13,6 +13,7 @@
 #ifndef OGLC_TAA
 #define OGLC_TAA
 
+#include "_finite.slang"
 #include "_screen_constants.slang"
 
 struct Taa {
@@ -58,16 +59,6 @@ float3 to_ycocg(float3 c) {
 
 float3 from_ycocg(float3 c) {
     return float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
-}
-
-// A colour that is not finite (a glint from a surface lit far past the range of a half float) is black: a NaN or an infinity
-// in the scene would enter the history and the filters that read it, and stay there.
-float3 finite_colour(float3 c) {
-    return select(isfinite(c), clamp(c, 0.0, FINITE_LIMIT), float3(0.0));
-}
-
-float4 finite_colour(float4 c) {
-    return float4(finite_colour(c.rgb), isfinite(c.a) ? c.a : 0.0);
 }
 
 float4 history_sample(float u, float v) {

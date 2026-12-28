@@ -27,6 +27,7 @@ uniform sampler2D previousDepth;
 
 #include "_octahedral_inc.glsl"
 #include "_gbuffer_inc.glsl"
+#include "_finite_inc.glsl"
 
 const float PI = 3.14159265;
 const int MAX_ITERATIONS = 64;
@@ -178,7 +179,7 @@ void main() {
         frag = vec4(0.0);
         return;
     }
-    vec3 radiance = texture(previousColour, previousUv).rgb;
+    vec3 radiance = finiteColour(texture(previousColour, previousUv).rgb);
     // Bright samples are clamped so a firefly does not compound through the frame to frame loop.
     float luminance = dot(radiance, vec3(0.2126, 0.7152, 0.0722));
     radiance *= min(1.0, 32.0 / max(luminance, 1e-4));

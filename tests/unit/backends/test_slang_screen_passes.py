@@ -204,11 +204,24 @@ def assert_alike(gl_image, device_image, tolerance=0.01):
     assert difference.max() <= tolerance, '%d texels differ, by up to %.3f' % ((difference > tolerance).sum(), difference.max())
 
 
-def reflected_on_both(device, roughness, frames, thickness=0.5):
+def spoiled(image, value):
+    """``image`` with ``value`` in every seventh row and column, or as it is where that is None."""
+    image = np.array(image, dtype='f')
+    if value is not None:
+        image[::7] = value
+        image[:, ::7] = value
+    return image
+
+
+#: What a texel of the frame before is where the scene is brighter than a half float holds, and None for a scene that is not.
+NOT_FINITE = pytest.mark.parametrize('value', [None, np.inf, np.nan], ids=['finite', 'infinity', 'nan'])
+
+
+def reflected_on_both(device, roughness, frames, thickness=0.5, value=None):
     """The corrected colour OpenGL and ``device`` hold after reflections are traced over ``frames``, a depth for each frame."""
     _depth, normal, hit, world = ao_buffers.scene_buffers(True)
     roughness = np.broadcast_to(np.asarray(roughness, 'f'), hit.shape)
-    stripes = ssr_buffers.picture(world, hit)
+    stripes = spoiled(ssr_buffers.picture(world, hit), value)
 
     depth_tex, buffers, *_rest = ssr_buffers.upload()
     surface = np.zeros((SIZE, SIZE, 4), 'f')
@@ -263,6 +276,13 @@ def test_reflections_are_filtered_and_applied_alike(vulkan, name, frames):
     assert_alike(*reflected_on_both(vulkan, ROUGHNESS[name], [depth] * frames))
 
 
+@NOT_FINITE
+def test_reflections_of_a_frame_that_is_not_finite_are_finite_alike(vulkan, value):
+    ours, theirs = reflected_on_both(vulkan, 0.3, [ao_buffers.scene_buffers(True)[0]] * 4, value=value)
+    assert np.isfinite(ours).all() and np.isfinite(theirs).all()
+    assert_alike(ours, theirs)
+
+
 def test_reflections_leave_out_a_history_of_another_surface_alike(vulkan):
     depth = ao_buffers.scene_buffers(True)[0]
     near = np.full_like(depth, ao_buffers.scene_buffers(True)[0].min())
@@ -304,9 +324,10 @@ def test_a_floor_the_depth_buffer_shows_in_steps_is_all_visible_on_a_device(vulk
     passes.release()
 
 
-def test_bounce_light_is_gathered_filtered_and_applied_alike(vulkan):
+@NOT_FINITE
+def test_bounce_light_is_gathered_filtered_and_applied_alike(vulkan, value):
     depth, normal, hit, world = ao_buffers.scene_buffers(True)
-    stripes = ssr_buffers.picture(world, hit)
+    stripes = spoiled(ssr_buffers.picture(world, hit), value)
     light = np.where(hit[..., None], 0.5, 0.0) * np.ones((SIZE, SIZE, 4))
     albedo = np.where(hit[..., None], 0.6, 0.0) * np.ones((SIZE, SIZE, 4))
 
@@ -340,7 +361,9 @@ def test_bounce_light_is_gathered_filtered_and_applied_alike(vulkan):
             return found
 
         corrected = recorded(vulkan, record)[0]
-    assert_alike(ours, on_device.read(vulkan, corrected))
+    theirs = on_device.read(vulkan, corrected)
+    assert np.isfinite(ours).all() and np.isfinite(theirs).all()
+    assert_alike(ours, theirs)
     passes.release()
 
 

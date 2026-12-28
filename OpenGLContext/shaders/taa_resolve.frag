@@ -21,16 +21,10 @@ uniform sampler2D history;      // the resolve before this one, at the window's 
 uniform sampler2D gMotion;      // the G-buffer's motion and surface class, at the scene's size
 uniform sampler2D gSurface;
 
-#include "_screen_constants_inc.glsl"
+#include "_finite_inc.glsl"
 
 vec3 compress(vec3 c) {
     return c / (1.0 + dot(c, vec3(0.25, 0.5, 0.25)));
-}
-
-// A colour that is not finite (a glint from a surface lit far past the range of a half float) is black: a NaN
-// or an infinity in the scene would enter the history and the filters that read it, and stay there.
-vec3 finiteColour(vec3 c) {
-    return mix(clamp(c, 0.0, FINITE_LIMIT), vec3(0.0), bvec3(ivec3(isnan(c)) | ivec3(isinf(c))));
 }
 
 vec4 historySample(vec2 at) {

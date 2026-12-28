@@ -30,7 +30,7 @@ from __future__ import annotations
 import itertools
 import math
 import operator
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Iterable
 from typing import Any, Optional
 
 import numpy as np
@@ -283,6 +283,13 @@ class Swarms:
         self._drop_idle()
         self._calls += 1
         return formed
+
+    def again(self, swarms: Iterable[Swarm]) -> None:
+        """Count a call of :meth:`form` whose answer is known to be ``swarms``, those of an earlier call."""
+        for swarm in swarms:
+            self._formed[swarm.key] = self._calls
+        self._drop_idle()
+        self._calls += 1
 
     def _drop_idle(self) -> None:
         """Drop the swarms no member has been drawn for in :data:`SWARM_IDLE` calls"""

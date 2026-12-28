@@ -845,6 +845,18 @@ vec4 motionOfFragment() {
     }
     return vec4(0.0);
 }
+
+// What gAmbientDiffuse holds of the image-based light `front`, which arrives in front of the surface, and `total`, that and
+// the light from behind it.  The light from behind is held to MOST_BEHIND times the light in front, and the alpha says by
+// how much the light in front stands for both.
+vec4 ambientDiffuseOf(vec3 front, vec3 total) {
+    const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+    float frontLevel = dot(front, LUMA);
+    float behindLevel = max(dot(total - front, LUMA), 0.0);
+    float behindShare = frontLevel > 1e-8 ? min(behindLevel / frontLevel, MOST_BEHIND) : 0.0;
+    vec3 behind = behindLevel > 0.0 ? (total - front) * (behindShare * frontLevel / behindLevel) : vec3(0.0);
+    return vec4((front + behind) * cameraExposure, 1.0 + behindShare);
+}
 #endif
 
 // The selection id for this fragment: per-instance when instancing, else the
@@ -1217,10 +1229,10 @@ void shadeFragment() {
         fragColor = vec4(colored, alpha);
         fragObjectId = encodeObjectId(effectiveObjectId());
 #if PBR_GBUFFER
-        fragObjectId = vec4(albedo * (1.0 - metallic), 1.0);
+        fragObjectId = vec4(albedo * (1.0 - metallic) * ao * (1.0 - transmitted), 1.0);
         gNormal = vec4(encodeNormalOctahedral(facingNormal()), 0.0, 1.0);
         gSurface = vec4(1.0, metallic, 1.0 / 255.0, clamp(dot(albedo, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
-        gAmbientDiffuse = vec4(lightAmbient * cameraExposure, 1.0);
+        gAmbientDiffuse = ambientDiffuseOf(body * ambient * (1.0 - transmitted) * ao, lightAmbient);
         gAmbientSpecular = vec4(0.0, 0.0, 0.0, 1.0);
         gSpecularWeight = vec4(0.0, 0.0, 0.0, 1.0);
         gMotion = motionOfFragment();
@@ -1882,15 +1894,6 @@ void shadeFragment() {
 #if PBR_GBUFFER
     // Picking uses the region render while the G-buffer is written, so attachment 1 carries the diffuse colour.
     fragObjectId = vec4(albedo * (1.0 - metallic) * ao * ambientPassed, 1.0);
-    // The light from behind is held to MOST_BEHIND times the light in front, and the alpha says by how much the light
-    // in front stands for both.
-    const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
-    vec3 frontLight = ambientFront * ambientPassed;
-    float frontLevel = dot(frontLight, LUMA);
-    float behindLevel = max(dot(ambDiffuse - frontLight, LUMA), 0.0);
-    float behindShare = frontLevel > 1e-8 ? min(behindLevel / frontLevel, MOST_BEHIND) : 0.0;
-    vec3 behindLight = behindLevel > 0.0 ? (ambDiffuse - frontLight) * (behindShare * frontLevel / behindLevel)
-                                         : vec3(0.0);
     gNormal = vec4(encodeNormalOctahedral(lobeNormal), 0.0, 1.0);
 #if PBR_PLANAR_REFLECTION
     float surfaceClass = hasPlanarReflection ? 5.0 : 1.0;
@@ -1900,7 +1903,7 @@ void shadeFragment() {
     gSurface = vec4(lobeRoughness, metallic, surfaceClass / 255.0,
                     clamp(dot(albedo, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
     // The terms are written as they enter the colour, which the camera's exposure has multiplied.
-    gAmbientDiffuse = vec4((frontLight + behindLight) * cameraExposure, 1.0 + behindShare);
+    gAmbientDiffuse = ambientDiffuseOf(ambientFront * ambientPassed, ambDiffuse);
     gAmbientSpecular = vec4(ambSpecular * cameraExposure, 1.0);
     gSpecularWeight = vec4(iblSpecularWeight, 1.0);
     gMotion = motionOfFragment();

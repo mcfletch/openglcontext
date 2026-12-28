@@ -25,6 +25,9 @@ def _centre(texture, channels=4):
     return np.frombuffer(raw, dtype='f4').reshape(SIZE, SIZE, 4)[SIZE // 2, SIZE // 2, :channels].astype('d')
 
 
+LIT = pytest.mark.parametrize('lighting', ['pixel', 'vertex'])
+
+
 def _written(**material):
     """The diffuse colour and the ambient diffuse light at the centre of a ball of ``material``."""
     ball = basenodes.Shape(geometry=basenodes.Sphere(radius=1.5), appearance=basenodes.Appearance(
@@ -40,14 +43,16 @@ def _half_occluded():
     return ImageDataTexture(image=Image.new('RGB', (4, 4), (128, 128, 128)))
 
 
-def test_a_plain_surface_writes_its_base_colour_and_a_share_of_one():
-    colour, ambient = _written()
+@LIT
+def test_a_plain_surface_writes_its_base_colour_and_a_share_of_one(lighting):
+    colour, ambient = _written(lighting=lighting)
     assert colour == pytest.approx((0.8, 0.6, 0.4), abs=3 / 255)
     assert ambient[3] == pytest.approx(1.0, abs=1e-3)
 
 
-def test_the_occlusion_map_scales_the_diffuse_colour():
-    colour, _ambient = _written(occlusionTexture=_half_occluded())
+@LIT
+def test_the_occlusion_map_scales_the_diffuse_colour(lighting):
+    colour, _ambient = _written(occlusionTexture=_half_occluded(), lighting=lighting)
     assert colour == pytest.approx(np.array((0.8, 0.6, 0.4)) * 128 / 255, abs=3 / 255)
 
 
@@ -57,7 +62,8 @@ def test_a_clear_coat_scales_the_diffuse_colour_by_what_it_passes():
     assert colour == pytest.approx(np.array((0.8, 0.6, 0.4)) * 0.96, abs=3 / 255)
 
 
-def test_a_translucent_surface_keeps_the_share_it_reflects_and_says_what_comes_from_behind():
-    colour, ambient = _written(diffuseTransmission=0.5, diffuseTransmissionColor=(1.0, 1.0, 1.0))
+@LIT
+def test_a_translucent_surface_keeps_the_share_it_reflects_and_says_what_comes_from_behind(lighting):
+    colour, ambient = _written(diffuseTransmission=0.5, diffuseTransmissionColor=(1.0, 1.0, 1.0), lighting=lighting)
     assert colour == pytest.approx(np.array((0.8, 0.6, 0.4)) * 0.5, abs=3 / 255)
     assert 1.2 < ambient[3] <= 3.0

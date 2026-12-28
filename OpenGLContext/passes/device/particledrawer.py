@@ -41,7 +41,7 @@ from OpenGLContext.scenegraph.particles import (
     CORNERS, DRAWS, FAR_INTERVAL, FAR_PIXELS, WIDE_LINE, BLENDED_CUTOFF, MAX_FRAMES, OPAQUE_CUTOFF, SHAPES,
     ParticleLook, blend_factors, screen_radius, sprite_source)
 from OpenGLContext.scenegraph.particlesim import INSTANCE_FLOATS
-from OpenGLContext.scenegraph.particleswarm import Swarms
+from OpenGLContext.scenegraph.particleswarm import Swarm, Swarms
 
 __all__ = ['EmitterSaid', 'HeldSwarms', 'ParticleDrawer']
 
@@ -96,6 +96,7 @@ class HeldSwarms:
         chain = itertools.chain.from_iterable
         if held is not None and held[1] == self._stamp.count and len(held[0]) == len(entries) and all(
                 map(operator.is_, chain(held[0]), chain(entries))):
+            swarms.again(entry[2] for entry in held[2] if isinstance(entry[2], Swarm))
             return held[2]
         self._stamp.forget()
         self._stamp.watch(entry[2] for entry in entries if hasattr(entry[2], 'swarmKey'))

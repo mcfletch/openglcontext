@@ -16,6 +16,7 @@
 #include "_fullscreen.slang"
 #include "_gbuffer_view.slang"
 #include "_ssgi.slang"
+#include "_finite.slang"
 #include "_gradient_noise.slang"
 
 static const float PI = 3.14159265;
@@ -81,7 +82,7 @@ float4 trace_fragment(Screen input) : SV_Target {
                 float4 before = mul(ssgi.eye_to_previous, float4(p + delta, 1.0));
                 float2 previous_uv = before.xy / before.w * 0.5 + 0.5;
                 if (before.w <= 0.0 || any(previous_uv < float2(0.0)) || any(previous_uv > float2(1.0))) continue;
-                float3 radiance = previous_colour.SampleLevel(linear_sampler, float2(previous_uv.x, 1.0 - previous_uv.y), 0.0).rgb;
+                float3 radiance = finite_colour(previous_colour.SampleLevel(linear_sampler, float2(previous_uv.x, 1.0 - previous_uv.y), 0.0).rgb);
                 radiance = radiance * min(1.0, 16.0 / max(dot(radiance, float3(0.2126, 0.7152, 0.0722)), 1e-4));
                 gathered = gathered + w * radiance;
                 seen = seen + w;

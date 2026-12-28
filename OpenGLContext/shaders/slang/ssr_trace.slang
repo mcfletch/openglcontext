@@ -18,6 +18,7 @@
 #include "_fullscreen.slang"
 #include "_gbuffer_view.slang"
 #include "_ssr.slang"
+#include "_finite.slang"
 #include "_gradient_noise.slang"
 
 static const float PI = 3.14159265;
@@ -78,7 +79,7 @@ float4 trace_fragment(Screen input) : SV_Target {
     float depth_then = previous_depth.Load(int3(clamp(int2(previous_uv * float2(depth_extent)), int2(0), depth_extent - int2(1)), 0)).r;
     float depth_now = before.z / before.w * 0.5 + 0.5;
     if (depth_then < 1.0 && abs(eye_distance(min(depth_now, 0.999999)) - eye_distance(depth_then)) > ssr.params.y) return float4(0.0);
-    float3 radiance = previous_colour.SampleLevel(linear_sampler, texture_uv, 0.0).rgb;
+    float3 radiance = finite_colour(previous_colour.SampleLevel(linear_sampler, texture_uv, 0.0).rgb);
     // Bright samples are clamped so a firefly does not compound through the frame to frame loop.
     float luminance = dot(radiance, float3(0.2126, 0.7152, 0.0722));
     radiance = radiance * min(1.0, 32.0 / max(luminance, 1e-4));

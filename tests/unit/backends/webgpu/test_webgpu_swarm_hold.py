@@ -230,6 +230,16 @@ class TestSwarmsNoLongerDrawn:
             assert swarms.gather([]) == []
         assert len(swarms) == 0
 
+    def test_a_frame_the_nodes_are_held_for_ages_the_swarms_not_in_it(self):
+        changes = changewatch.Changes()
+        hold, swarms = HeldSwarms(changes), Swarms(changes=changes)
+        gone, _members = self.formed(swarms, blending='additive')
+        entries = entries_of([flame(blending='alpha') for _ in range(SWARM_MINIMUM)])
+        for _ in range(SWARM_IDLE * 2):
+            found = hold.gather(swarms, entries)
+        assert [entry[2] for entry in found] == list(swarms._swarms.values())  # noqa: SLF001 the swarms still held
+        assert gone not in [entry[2] for entry in found]
+
     def test_disposing_a_swarm_lets_its_members_go(self):
         changes = changewatch.Changes()
         swarm, members = self.formed(Swarms(changes=changes))
