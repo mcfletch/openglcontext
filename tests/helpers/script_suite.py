@@ -1,5 +1,7 @@
 """How ``tests/test_all_scripts.py`` collects, runs and compares the test scripts."""
 
+import datetime
+import functools
 import importlib
 import os
 import re
@@ -14,6 +16,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from OpenGLContext.testing import renderregression, verdicts
 from OpenGLContext.testing.framebuffer_comparison import compare_images
 from OpenGLContext.testing.network import unreachable
 from OpenGLContext.render import api as render_api
@@ -313,6 +316,13 @@ def _subprocess_env(auto_exit_frames: int = AUTO_EXIT_FRAMES) -> dict:
     return env
 
 
+def use_results(directory: Optional[str]) -> None:
+    """Have the frames and verdicts of the session's scripts left in ``directory`` (``--script-results``)"""
+    global RESULT_IMAGES_DIR
+    if directory:
+        RESULT_IMAGES_DIR = Path(directory).resolve()
+
+
 def _run_script(
     script_path: Path,
     timeout: float = DEFAULT_TIMEOUT,
@@ -536,6 +546,48 @@ def _run_visual_test(
     _test_results.append(test_result)
 
     return test_result
+
+
+#: The verdict of a script's visual result, by its status: where there was a reference image, and where not.
+_VERDICT_OF = {
+    'pass': ('MATCH', 'UNBASELINED'), 'visual_diff': ('REGRESSED', 'REGRESSED'),
+    'visual_diff_expected': ('WAIVED', 'WAIVED'), 'skip': ('SKIPPED', 'SKIPPED'),
+}
+
+
+@functools.cache
+def _drawn_by(api: str) -> tuple[str, str]:
+    """The device scripts draw on with `api`, and the revision of the engine, asked once a process"""
+    asked = renderregression.vulkan_device if api == 'vulkan' else renderregression.gl_renderer
+    found = renderregression.provenance(asked)
+    return found.get('vulkan_device') or found.get('gl_renderer') or '', found['git']
+
+
+def record_script(script_path: Path, verdict: str, detail: str = '',
+                  result: Optional[VisualTestResult] = None) -> None:
+    """Record what a script's run found beside the frames of the run, for ``oglc-regression-status``"""
+    device, git = _drawn_by(render_api.environment_api())
+    stats = (result.comparison_stats if result is not None else None) or {}
+    verdicts.record(str(RESULT_IMAGES_DIR), verdicts.Verdict(
+        script_path.stem, str(script_path.relative_to(TESTS_DIR)), verdict, detail,
+        stats.get('percent_different'),
+        *((result.result_image, result.reference_image, result.diff_image) if result is not None else ()),
+        device=device, git=git, drawn_at=datetime.datetime.now().isoformat(timespec='seconds')))
+
+
+def verdict_of(result: VisualTestResult) -> tuple[str, str]:
+    """The verdict and its words for a script that was asked for a frame"""
+    verdict = _VERDICT_OF.get(result.status, ('ERROR', 'ERROR'))[0 if result.reference_image else 1]
+    if verdict == 'ERROR':
+        words = (result.stderr or result.stdout).strip().splitlines()[-1:] or ['exit status %d' % result.returncode]
+        return verdict, words[0]
+    if verdict == 'WAIVED':
+        return verdict, 'the frame captured does not follow from the scene'
+    stats = result.comparison_stats or {}
+    if 'percent_different' in stats:
+        return verdict, '%.2f%% differ (allowed %.1f%%)' % (
+            stats['percent_different'], tolerance_for(Path(result.script_name).stem))
+    return verdict, ''
 
 
 def _compare_images(reference_path: Path, result_path: Path,

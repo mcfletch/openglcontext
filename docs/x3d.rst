@@ -2130,7 +2130,8 @@ count, and 0 draws without.
    oglc-x3d-regression --only Geometry/Box --jobs 8
    oglc-x3d-regression --api vulkan     # drawn on Vulkan, against Vulkan's baselines
 
-- Documents are drawn on desktop OpenGL unless ``--api vulkan`` is given. Vulkan has baselines of its own, in the
+- Documents are drawn on desktop OpenGL unless ``--api`` names ``gles``, ``webgpu`` or ``vulkan``. OpenGL ES and
+  WebGPU are compared with desktop OpenGL's baselines. Vulkan has baselines of its own, in the
   ``vulkan`` folder of the baseline directory, which ``--bless --api vulkan`` writes, and the report shows desktop
   OpenGL's baseline beside each of its renders with how much the two differ. ``OPENGLCONTEXT_API`` does not change
   what the command draws on. A render whose process reports drawing on another API has failed.
@@ -2208,7 +2209,7 @@ count, and 0 draws without.
    * - ``--backend glfw|offscreen|egl|wgl``
      - the window system the documents are drawn on: a hidden GLFW window
        (``glfw``), or none, for a machine with no display
-   * - ``--api gl|vulkan``
+   * - ``--api gl|gles|webgpu|vulkan``
      - the graphics API drawn on (``gl``), and whose baselines the renders are compared with
    * - ``--reference x_ite|web3d``
      - the reference each render is shown beside (``x_ite``)
@@ -2219,7 +2220,7 @@ count, and 0 draws without.
        ``OPENGLCONTEXT_X3D_BASELINE``)
    * - ``--out-dir DIR``
      - the renders, records and differences
-       (``tests/x3d_regression/renders``, or ``renders-vulkan`` with ``--api vulkan``)
+       (``tests/x3d_regression/renders``, or ``renders-<api>`` with ``--api``)
    * - ``--report HTML``
      - where the report is written
    * - ``--tolerance PCT``, ``--diff-threshold N``

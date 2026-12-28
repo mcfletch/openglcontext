@@ -52,9 +52,9 @@ __all__ = [
     'find_samples', 'SAMPLE_FRAMES', 'SAMPLE_API', 'APIS', 'baseline_root_for',
 ]
 
-#: The graphics APIs documents are drawn on. Each has baselines of its own: desktop GL's are the
-#: baseline directory's, and Vulkan's are in its ``vulkan`` folder.
-APIS = ('gl', 'vulkan')
+#: The graphics APIs documents are drawn on. Vulkan has baselines of its own, in the ``vulkan`` folder of
+#: the baseline directory; the others are compared with desktop GL's, which are the directory's.
+APIS = ('gl', 'gles', 'webgpu', 'vulkan')
 
 #: The size of the renders Web3D publishes, so each sits beside its own.
 DEFAULT_SIZE = (792, 465)
@@ -141,9 +141,10 @@ def default_baseline_root(samples: bool = False) -> str:
 
 
 def baseline_root_for(root: str, api: str) -> str:
-    """The baselines a run drawn on `api` is compared with: `root` for desktop GL, and
-    its ``vulkan`` folder for Vulkan"""
-    return root if api == 'gl' else os.path.join(root, api)
+    """The baselines a run drawn on `api` is compared with: `root`, desktop GL's, or the folder in it of
+    an API with baselines of its own"""
+    folder = renderregression.API_BASELINES.get(api)
+    return os.path.join(root, folder) if folder else root
 
 
 def default_samples_root() -> str:
@@ -286,11 +287,12 @@ def _render_environment(out: str, frames: int, backend: str = 'glfw', multisampl
     on `api` at `multisampling` samples a pixel and capturing `frames`
     frames to `out`
 
-    Vulkan has a window system of its own, which opens no window, and is drawn with the weather
-    option on, so a document's ``Weather`` node is drawn. Desktop GL does not draw one.
+    Vulkan and WebGPU have window systems of their own, which open no window, and are drawn with the
+    weather option on, so a document's ``Weather`` node is drawn. The GL family does not draw one.
     """
-    settings = {} if api == 'gl' else {
-        'OPENGLCONTEXT_API': api, 'OPENGLCONTEXT_BACKEND': api, 'OPENGLCONTEXT_WEATHER': '1'}
+    settings = {'OPENGLCONTEXT_API': api}
+    if api in renderregression.DEVICE_APIS:
+        settings.update(OPENGLCONTEXT_BACKEND=api, OPENGLCONTEXT_WEATHER='1')
     env = renderregression.capture_environment(
         backend, OPENGLCONTEXT_MULTISAMPLING=str(int(multisampling)),
         OPENGLCONTEXT_RENDERER='pbr', OPENGLCONTEXT_BLOOM='0',
@@ -575,7 +577,8 @@ def build_parser(prog: str = 'oglc-x3d-regression') -> argparse.ArgumentParser:
         frames_help='frames drawn once the loads have arrived')
     parser.add_argument('--api', choices=APIS, default='gl',
                         help='the graphics API drawn on (default %(default)s); vulkan has baselines of its '
-                             "own, in the baselines' vulkan folder, and --bless with it writes those")
+                             "own, in the baselines' vulkan folder, and --bless with it writes those; gles and "
+                             "webgpu are compared with desktop GL's, which --bless does not write from them")
     parser.add_argument('--jobs', type=int, default=default_jobs(), metavar='N',
                         help='documents drawn at a time (default: the processor count, '
                         'at most %d)' % MAX_DEFAULT_JOBS)
@@ -601,6 +604,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.bless_within is not None and args.bless is None:
         parser.error('--bless-within chooses among the renders --bless makes baselines')
+    if args.bless is not None and args.api in ('gles', 'webgpu'):
+        parser.error("%s is compared with desktop GL's baselines; bless those with --api gl" % args.api)
     if args.render:                             # pragma: no cover - its own process
         draw_document(args.render, args.root or os.path.dirname(args.render), args.size)
         return 0

@@ -50,9 +50,18 @@ from tests.helpers.script_suite import (
     _test_results,
     generate_html_report,
     get_script_timeout,
+    record_script,
     should_skip_script,
     tolerance_for,
+    use_results,
+    verdict_of,
 )
+
+
+@pytest.fixture(scope='session', autouse=True)
+def script_results(request):
+    """The directory ``--script-results`` names, for the session"""
+    use_results(request.config.getoption('--script-results'))
 
 
 @pytest.mark.visual
@@ -91,6 +100,25 @@ class TestScripts:
     @pytest.mark.parametrize('script_path', _SCRIPT_PARAMS)
     def test_script(self, script_path):
         """Run one script; visual scripts also capture and regress an image."""
+        found = {}
+        try:
+            self.run_script(script_path, found)
+        except pytest.skip.Exception as reason:
+            # A script that ran and was not compared keeps its frame, beside the reason.
+            record_script(script_path, 'SKIPPED', str(reason), found.get('result'))
+            raise
+        except (Exception, pytest.fail.Exception) as error:
+            verdict, detail = verdict_of(found['result']) if 'result' in found else ('ERROR', '')
+            record_script(script_path, verdict, detail or str(error).strip().splitlines()[-1], found.get('result'))
+            raise
+        if 'result' in found:
+            record_script(script_path, *verdict_of(found['result']), found['result'])
+        else:
+            record_script(script_path, 'RAN')
+
+    @staticmethod
+    def run_script(script_path, found):
+        """Run the script and raise what is wrong with it; ``found`` is given the ``result`` of a visual one."""
         script_name = script_path.name
 
         skip_reason = should_skip_script(script_path)
@@ -110,6 +138,7 @@ class TestScripts:
             expect_visual_diff=script_name in RANDOMIZED_SCRIPTS,
             capture_image=True,
         )
+        found['result'] = result
         if result.status == 'skip':
             pytest.skip(
                 f"{script_name} needs an extension this driver does not have: "

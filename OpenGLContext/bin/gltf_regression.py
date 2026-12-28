@@ -88,13 +88,8 @@ def default_baseline_root() -> str:
     return os.path.join(REPO, 'tests', 'reference_images', 'gltf_baseline')
 
 
-#: The graphics APIs whose views have baselines of their own, and the folder beside desktop GL's that
-#: holds them. Vulkan draws with passes and shaders of its own (WGSL compiled to SPIR-V), so its picture
-#: of a view is its own and is blessed and compared as such.
-API_BASELINES: dict[str, str] = {'vulkan': 'vulkan'}
-
-#: The APIs drawn through a device, each with a window system of its own name that needs no window.
-DEVICE_APIS = ('vulkan', 'webgpu')
+API_BASELINES = renderregression.API_BASELINES
+DEVICE_APIS = renderregression.DEVICE_APIS
 
 #: The folder beside desktop GL's holding the baselines of the ray-traced view (``--rays``).
 RAYS_BASELINES = 'vulkan_rays'

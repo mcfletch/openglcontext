@@ -51,6 +51,13 @@ collect_ignore = [
     "resources/test_vrml_set_txt.py",
 ]
 
+
+def pytest_addoption(parser):
+    parser.addoption('--script-results', metavar='DIR',
+                     help='where tests/test_all_scripts.py leaves the frames and verdicts of its scripts '
+                          '(tests/result_images)')
+
+
 # OpenGL profiles for parametrized tests
 PROFILES = ['compatibility', 'core']
 

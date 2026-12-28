@@ -15,7 +15,9 @@ directory of the same layout. This module holds the parts they share:
   holds, with the baseline, the render, the difference and, where the format
   publishes one, an upstream reference side by side, and a verdict line per row;
   and :func:`exit_status`, the summary of those verdicts and what a run's
-  command exits with.
+  command exits with. Each row judged is also recorded beside the renders
+  (:mod:`OpenGLContext.testing.verdicts`), for the page of every check on every
+  graphics API that ``oglc-regression-status`` builds.
 
 A drawn view has no verdict until it is compared: drawing succeeds when the
 viewer wrote its image, and the comparison with the baseline follows when the
@@ -34,9 +36,10 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, NamedTuple, Optional
 
 from OpenGLContext import atomicfiles, renderoptions
+from OpenGLContext.testing import verdicts
 
 __all__ = [
-    'BACKENDS', 'DEFAULT_TOLERANCE', 'DIFF_THRESHOLD', 'source_root', 'gl_renderer',
+    'BACKENDS', 'API_BASELINES', 'DEVICE_APIS', 'DEFAULT_TOLERANCE', 'DIFF_THRESHOLD', 'source_root', 'gl_renderer',
     'provenance', 'capture_environment', 'parse_size', 'add_arguments',
     'module_command', 'run_drawing', 'compare', 'is_regression', 'Allowance', 'ReportCounts', 'render_failure', 'api_failure', 'write_failure',
     'promote', 'build_report',
@@ -101,6 +104,15 @@ with hidden_window('provenance', size=(8, 8), profile='core'):
 
 #: The window systems a run can draw on: a hidden GLFW window, or none at all.
 BACKENDS = ('glfw', 'offscreen', 'egl', 'wgl')
+
+
+#: The graphics APIs whose renders have baselines of their own, and the folder beside desktop GL's that
+#: holds them. Vulkan draws with passes and shaders of its own, so its picture of a view is its own and is
+#: blessed and compared as such. The others are compared with desktop GL's.
+API_BASELINES: dict[str, str] = {'vulkan': 'vulkan'}
+
+#: The APIs drawn through a device, each with a window system of its own name that needs no window.
+DEVICE_APIS = ('vulkan', 'webgpu')
 
 
 def gl_renderer(backend: str = 'glfw') -> dict[str, str]:
@@ -448,7 +460,10 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
         except OSError:
             return src
 
+    judged: dict[str, tuple[str, str]] = {}
+
     def announce(verdict: str, slug: str, detail: str = '') -> None:
+        judged[slug] = (verdict, detail)
         if say is not None:
             say('  %-11s %s%s' % (verdict, slug, '  ' + detail if detail else ''))
 
@@ -513,13 +528,25 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
                 announce('MATCH', slug, detail)
         if meta.get('problems'):
             stderr = '\n'.join([stderr] + list(meta['problems'])).strip()
+        baseline = stage(baseline_path, slug + '_baseline.png')
+        result_image = new_path if os.path.exists(new_path) else None
+        difference = diff_path if (stats and os.path.exists(diff_path)) else None
+        beside_it = stage(upstream_path, slug + '_upstream.png')
+        if slug in judged:
+            verdict, detail = judged[slug]
+            verdicts.record(out_dir, verdicts.Verdict(
+                slug, describe(meta) or slug, verdict, own.waiver + '; ' + detail if own.waiver else detail,
+                None if stats is None else float(stats['percent_different']),
+                result_image, baseline, difference, beside_it, upstream_label(meta),
+                str(meta.get('vulkan_device') or meta.get('gl_renderer') or ''),
+                str(meta.get('git') or ''), str(meta.get('rendered_at') or '')))
         gen.add_test({
             'test_name': '%s -- %s' % (slug, describe(meta)),
             'status': status,
-            'reference_image': stage(baseline_path, slug + '_baseline.png'),
-            'result_image': new_path if os.path.exists(new_path) else None,
-            'diff_image': diff_path if (stats and os.path.exists(diff_path)) else None,
-            'upstream_image': stage(upstream_path, slug + '_upstream.png'),
+            'reference_image': baseline,
+            'result_image': result_image,
+            'diff_image': difference,
+            'upstream_image': beside_it,
             'upstream_label': upstream_label(meta),
             'comparison_stats': stats,
             'companions': [companion] if companion is not None else [],

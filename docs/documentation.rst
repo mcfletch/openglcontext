@@ -120,6 +120,10 @@ Installing the package puts these commands on your path:
    Renders Web3D's X3D example archives and compares each with a blessed
    baseline, showing X_ITE's render of the document, or Web3D's, beside ours.
    See :doc:`Loading X3D <x3d>`.
+``oglc-regression-status``
+   Writes one page showing the glTF scenes, the X3D samples and examples and the
+   test scripts as each graphics API draws them, side by side, with the verdict
+   of each. See :ref:`Every check on one page <testing-regression-status>`.
 ``oglc-ui-demo``
    Demonstrates the overlay UI: the settings screen, the key-binding editor,
    the console and a skin. See :doc:`The overlay UI <overlayui>`.

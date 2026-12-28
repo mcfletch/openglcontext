@@ -46,6 +46,8 @@ report.html
 tests/gltf_regression/
 # x3d regression: its renders and report, from `oglc-x3d-regression`, never committed.
 tests/x3d_regression/
+# every check on every API on one page, from `oglc-regression-status`
+tests/regression_status/
 tests/gltf_conformance_report.html
 # Per-run render/diff output for the test_all_scripts visual suite; report.html
 # links these by path (never embedded) and regenerates them every run.

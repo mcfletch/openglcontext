@@ -1087,6 +1087,69 @@ Without the submodule the unit suite still runs: its glTF conformance tests skip
 repository, and ``oglc-gltf-regression`` fails with the directory it found empty. A view with no
 reference image among the others is reported as ``UNBASELINED`` and does not fail.
 
+.. _testing-regression-status:
+
+Every check on one page
+-----------------------
+
+``oglc-regression-status`` writes one HTML page of every regression check on
+every graphics API:
+
+.. code-block:: bash
+
+   oglc-regression-status --run                                  # draw every check on every API, then write the page
+   oglc-regression-status --run --check samples --api vulkan     # draw one again; the others stay as they were
+   oglc-regression-status --run --check gltf --only Duck
+   oglc-regression-status                                        # write the page from what is drawn
+
+.. list-table::
+   :header-rows: 1
+
+   * - ``--check``
+     - Views
+     - ``--api``
+   * - ``gltf``
+     - The glTF scenes of ``oglc-gltf-regression``
+     - ``gl``, ``gles``, ``webgpu``, ``vulkan``, and ``rays``, the ray-traced view on Vulkan
+   * - ``samples``
+     - The X3D node samples, as ``oglc-x3d-regression --samples`` draws them
+     - ``gl``, ``gles``, ``webgpu``, ``vulkan``
+   * - ``x3d``
+     - Web3D's X3D examples, as ``oglc-x3d-regression`` draws them
+     - ``gl``, ``gles``, ``webgpu``, ``vulkan``
+   * - ``scripts``
+     - The scripts and tutorials of ``tests/test_all_scripts.py``
+     - ``gl``, ``gles``, ``webgpu``, ``vulkan``
+
+The table at the top of the page counts the verdicts of each check on each API,
+with the time they were drawn, and the revision where it is not the present one.
+A check that has not been drawn on an API reads ``not run``. Below the table each view is a row holding its
+render on every API and the reference render where the check has one. The row is
+chosen by check, API, verdict and part of a name. Click a render to see it large
+with its baseline, its difference and the reference; the left and right arrow
+keys go from one API to the next.
+
+The renders, the verdicts and the page (``index.html``) are under
+``tests/regression_status``, one folder for each check and API, which git ignores.
+``--root`` names another directory. The output of each run is in ``run.log`` in
+its folder. The page links to the images beside it, so it is moved with the
+directory.
+
+The command exits 1 where any view on the page is ``ERROR`` or ``REGRESSED``, where
+a check it was asked to draw left no verdict, and where nothing has been drawn. It
+blesses nothing: use the check's own command for that.
+
+``oglc-gltf-regression`` and ``oglc-x3d-regression`` record their verdicts in the
+``verdicts`` folder of ``--out-dir``, and the script suite in the directory given
+by ``--script-results`` (``tests/result_images`` by default), one JSON file for each view
+(``OpenGLContext.testing.verdicts``). The page holds the verdicts of runs made straight
+into its folders as well:
+
+.. code-block:: bash
+
+   oglc-gltf-regression --api gles --out-dir tests/regression_status/gltf-gles
+   oglc-regression-status
+
 .. _testing-scripts-api:
 
 The script suite and the graphics API
