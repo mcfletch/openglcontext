@@ -36,6 +36,7 @@ from OpenGLContext.scenegraph.physicalmaterial import two_sided
 from OpenGLContext.scenegraph.lightmap import lightmap_strength
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+from OpenGLContext.strictfailures import reraise_if_strict
 from vrml.x3d import nodes as x3dnodes
 
 log = logging.getLogger(__name__)
@@ -171,6 +172,7 @@ class DeviceStatics:
         try:
             made = self.complete_static(device, shape)
         except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
+            reraise_if_strict()
             log.exception('the shape %r could not be prepared for %s and is left out until a field of it is set',
                 shape, device.api)
             made = Static(device, 'none')

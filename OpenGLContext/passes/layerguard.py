@@ -14,11 +14,13 @@ layer's own clean-up, and runs nothing more for that layer until
 
 The layer stays off until something calls :meth:`~LayerGuard.reset`. A
 failure in one frame recurs in the next as a rule, and a layer retried every
-frame would log and cost every frame.
+frame would log and cost every frame. :class:`FailureLog` is for what has to be
+tried again, such as the overlay that holds an application's menus.
 """
 from __future__ import annotations
 
 import logging
+import weakref
 from collections.abc import Callable
 from typing import Any, Optional, TypeVar
 
@@ -26,7 +28,7 @@ from OpenGLContext.strictfailures import reraise_if_strict
 
 log = logging.getLogger(__name__)
 
-__all__ = ['LayerGuard']
+__all__ = ['FailureLog', 'LayerGuard']
 
 T = TypeVar('T')
 
@@ -82,3 +84,24 @@ class LayerGuard:
     def reset(self) -> None:
         """Switch the layer back on, for its next frame to try again."""
         self.error = None
+
+
+class FailureLog:
+    """Logs what fails and is tried again: the first failure of each run of them, with its traceback.
+
+    ``key`` is the object that failed, held weakly.
+    """
+
+    def __init__(self, logger: logging.Logger) -> None:
+        self.logger = logger
+        self._failing: weakref.WeakSet[Any] = weakref.WeakSet()
+
+    def failed(self, key: Any, message: str, *args: Any) -> None:
+        """Inside an ``except`` block: log ``message`` unless ``key`` had failed already."""
+        if key not in self._failing:
+            self._failing.add(key)
+            self.logger.exception(message, *args)
+
+    def succeeded(self, key: Any) -> None:
+        """``key`` was drawn: its next failure is logged."""
+        self._failing.discard(key)

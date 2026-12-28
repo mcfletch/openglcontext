@@ -186,6 +186,7 @@ class TestAFailingRenderer:
     def scene(self):
         return [basenodes.Shape(geometry=Marked()), basenodes.Shape(geometry=basenodes.Box(size=(1, 1, 1)))]
 
+    @pytest.mark.tolerates_failures
     def test_a_renderer_that_raises_is_logged_once_and_the_frame_is_drawn(self, caplog):
         class Raising(webgpunodes.NodeDrawer):
             def draws(self, frame, path):
@@ -199,6 +200,7 @@ class TestAFailingRenderer:
         assert images[-1].any()
         assert len([record for record in caplog.records if 'could not be drawn' in record.getMessage()]) == 1
 
+    @pytest.mark.tolerates_failures
     def test_a_renderer_that_cannot_be_made_is_logged_once(self, caplog):
         class Refusing(webgpunodes.NodeDrawer):
             def __init__(self, device, node, shared):

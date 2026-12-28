@@ -44,6 +44,7 @@ from OpenGLContext.passes import (webgpustore,
                                   webgpuwatch)
 from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.scenegraph import texturemapping
+from OpenGLContext.strictfailures import reraise_if_strict
 
 log = logging.getLogger(__name__)
 
@@ -364,10 +365,15 @@ class DeviceShapes:
                 continue
             world = np.asarray(matrix, dtype=np.float64)
             if static.kind == 'text':
+                if static.failed:
+                    continue
                 try:
                     made = self.text_draws(device, view, shape, stack[index], heads[index], static, path, world)
                 except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
-                    log.exception('the shape %r could not be prepared for %s', shape, device.api)
+                    reraise_if_strict()
+                    static.failed = True
+                    log.exception('the shape %r could not be prepared for %s and is left out until a field of it is set',
+                        shape, device.api)
                     continue
             else:
                 made = [self.mesh_draw(view, static, heads[index], stack[index], depths[index], bool(mirrors[index]),

@@ -186,6 +186,7 @@ class TestWhatItCannotDraw:
             assert context._webgpuPass.environment.probe is not held
         assert np.abs(before.astype(int) - after.astype(int)).max() > 20
 
+    @pytest.mark.tolerates_failures
     def test_a_probe_that_cannot_be_built_is_logged_once_and_the_analytic_sky_stands_in(self, monkeypatch, caplog):
         from OpenGLContext.passes import webgpuibl
 
@@ -263,6 +264,7 @@ class TestGlass:
         assert np.abs(clear - dim).max() > 40
 
 
+@pytest.mark.tolerates_failures
 def test_a_shape_that_fails_is_logged_and_the_rest_of_the_frame_is_drawn(monkeypatch, caplog):
     from OpenGLContext.passes import webgpupass
 

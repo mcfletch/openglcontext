@@ -377,6 +377,16 @@ class ProbeLayers:
         #: The version each image-based light was last uploaded at, and the lights waiting to be uploaded.
         self.uploaded: dict[Any, int] = {}
         self.waiting: dict[Any, Any] = {}
+        #: The version each image-based light had when its upload failed, which is not tried again at that version.
+        self.refused: dict[Any, int] = {}
+
+    def due(self, light: Any) -> bool:
+        """Whether ``light`` is to be uploaded: it was given its layer now, or was edited since it was uploaded or refused."""
+        if self.schedule.reserve(light):
+            return True
+        if light in self.refused:
+            return bool(self.refused[light] != light.version)
+        return bool(self.schedule.layer(light) is not None and self.uploaded.get(light) != light.version)
 
     def keys_of(self, placed: Sequence[PlacedZone]) -> set[Any]:
         """What a layer may be held for: each zone, and each image-based light a zone names."""

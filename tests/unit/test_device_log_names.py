@@ -11,12 +11,20 @@ from OpenGLContext.passes.devicestatics import DeviceStatics
 from OpenGLContext.backends.common.passdraws import PassDraws
 from OpenGLContext.character.webgpuskeleton import WebGPUSkeleton
 from OpenGLContext.passes.webgpuoverlay import WebGPUOverlayRenderer
+from OpenGLContext.passes.layerguard import FailureLog
 from OpenGLContext.passes.webgpupass import WebGPUPass
 from OpenGLContext.passes.webgpuwatch import Changes
 from OpenGLContext.render.device import DeviceUnavailable, PrimitiveTopology
 from OpenGLContext.scenegraph import basenodes
 
 APIS = ('vulkan', 'webgpu')
+
+
+class Context:
+    """A context whose overlay is ``renderShaderOverlay``; a namespace cannot be referred to weakly, as a context is."""
+
+    def __init__(self, renderShaderOverlay):
+        self.renderShaderOverlay = renderShaderOverlay
 
 
 def refuse(*args, **kwargs):
@@ -32,9 +40,10 @@ def device_of(api):
 def pass_on(api):
     """What the pass's methods under test read of it, with a device of ``api``."""
     device = device_of(api)
-    return SimpleNamespace(context=SimpleNamespace(windowsystem=SimpleNamespace(device=device))), device
+    return SimpleNamespace(context=SimpleNamespace(windowsystem=SimpleNamespace(device=device)), _failures=FailureLog(logging.getLogger('OpenGLContext.passes'))), device
 
 
+@pytest.mark.tolerates_failures
 @pytest.mark.parametrize('api', APIS)
 def test_a_shape_that_cannot_be_prepared(api, caplog, monkeypatch):
     pass_, device = pass_on(api)
@@ -49,10 +58,11 @@ def test_a_shape_that_cannot_be_prepared(api, caplog, monkeypatch):
     assert caplog.messages == ['the shape %r could not be prepared for %s and is left out until a field of it is set' % (shape, api)]
 
 
+@pytest.mark.tolerates_failures
 @pytest.mark.parametrize('api', APIS)
 def test_an_overlay_that_cannot_be_drawn(api, caplog):
     pass_, _device = pass_on(api)
-    context = SimpleNamespace(renderShaderOverlay=refuse)
+    context = Context(renderShaderOverlay=refuse)
     with caplog.at_level(logging.ERROR, logger='OpenGLContext'):
         WebGPUPass.encode_overlay(pass_, context, None, None)
     assert caplog.messages == ['the overlay could not be drawn on %s' % api]

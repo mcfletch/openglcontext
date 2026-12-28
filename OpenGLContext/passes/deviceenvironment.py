@@ -37,6 +37,7 @@ from OpenGLContext.render.device import (
     Device, Sampler, Texture,
 )
 from OpenGLContext.passes import (webgpuprobecapture, webgpuprobegrid, webgpuwatch)
+from OpenGLContext.strictfailures import reraise_if_strict
 from vrml.x3d import binding
 
 log = logging.getLogger(__name__)
@@ -260,6 +261,7 @@ class DeviceEnvironment:
             self.probe_build = None
             built = self.fill_layers(device, made)
         except Exception:  # noqa: BLE001 a probe that cannot be built leaves the frame lit by the analytic sky
+            reraise_if_strict()
             log.exception('the environment probe could not be built on %s; the analytic sky stands in', device.api)
             self.probe_build = None
             self._probe_failed = source
@@ -416,8 +418,7 @@ class DeviceEnvironment:
     def image_light_layer(self, light: Any) -> float:
         """The layer an image-based light a zone names is in, once it has been uploaded; the scene's until then."""
         layers = self.zone_layers()
-        if layers.schedule.reserve(light) or (
-                layers.schedule.layer(light) is not None and layers.uploaded.get(light) != light.version):
+        if layers.due(light):
             layers.waiting[light] = light
             self.state.request_redraw()
         layer = layers.schedule.layer(light)
@@ -475,12 +476,15 @@ class DeviceEnvironment:
             try:
                 webgpuibl.upload_light(device, probe, light, layer)
             except Exception:  # noqa: BLE001 the zone is lit by the scene's environment
+                reraise_if_strict()
+                layers.refused[key] = light.version
                 log.exception('the image-based light of a zone could not be uploaded; '
                               'the zone is lit by the scene\'s environment')
                 del layers.waiting[key]
                 continue
             del layers.waiting[key]
             layers.uploaded[key] = light.version
+            layers.refused.pop(key, None)
             layers.sources[layer] = ('light', light)
             if schedule.layer(key) is None:
                 schedule.finished(key)

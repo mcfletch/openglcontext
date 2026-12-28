@@ -1435,7 +1435,9 @@ An optional layer that fails
 
 Reflections, bloom and zone captures add to a frame that is complete without
 them, and one that fails is switched off and reported once
-(``passes/layerguard.LayerGuard``). ``OpenGLContext.testing.layers.
+(``passes/layerguard.LayerGuard``). A part that has to be tried again, such as
+the overlay that holds an application's menus, logs the first failure of each
+run of them (``layerguard.FailureLog``). ``OpenGLContext.testing.layers.
 check_failing_layer(frame, owner, name, frames=10, context=None)`` replaces
 ``owner.name`` with a method that raises, draws ``frames`` frames, and fails
 where the layer was entered more than once, its failure was logged other than

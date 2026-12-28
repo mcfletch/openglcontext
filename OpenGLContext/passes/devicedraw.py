@@ -785,6 +785,8 @@ class Static:
         self.kind = kind
         #: Whether the static store has held the shape as this: the walks kept from frame to frame then know its entry.
         self.held = False
+        #: Whether the text it draws could not be made: the shape is left out until a field set on it makes another static.
+        self.failed = False
         self.token = next(Static._TOKENS)
         #: The points of the shape's bounding volume as the shadow plan reads them (``webgpushadow.entry_arrays``): None
         #: until asked, False where it offers none.

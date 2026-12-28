@@ -2,7 +2,7 @@
 from pathlib import Path
 
 #: The most lines ``passes/webgpupass.py`` has.  A stage that keeps its own state goes in a ``passes/device*.py`` module.
-LIMIT = 2037
+LIMIT = 2031
 
 SOURCE = Path(__file__).resolve().parents[2] / 'OpenGLContext' / 'passes' / 'webgpupass.py'
 

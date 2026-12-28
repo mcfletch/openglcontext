@@ -98,6 +98,7 @@ from OpenGLContext.passes.devicestatics import DeviceStatics
 from OpenGLContext.passes import webgpufog
 from OpenGLContext.passes import webgpugridlight
 from OpenGLContext.passes import firstload
+from OpenGLContext.passes.layerguard import FailureLog
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.render.device import (
@@ -111,6 +112,7 @@ from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.passes.webgpupassstate import PassReads, PassState
 from OpenGLContext.scenegraph import billboard, instancedgl
 from OpenGLContext.scenegraph.textureprojector import projector_matrix
+from OpenGLContext.strictfailures import reraise_if_strict
 from vrml.vrml97 import nodetypes
 from vrml.x3d import binding
 from vrml.x3d import nodes as x3dnodes
@@ -280,6 +282,8 @@ class WebGPUPass:
         self._sample_origin = 0
         #: The nodes bound to the context, and the walk they were found by.
         self._bound: weakref.WeakSet[Any] = weakref.WeakSet()
+        #: What is drawn again after it fails: the generated textures by node, and the overlay by its context.
+        self._failures = FailureLog(log)
         self._bound_at: Optional[tuple[int, int]] = None
         #: The walk's generation as :meth:`forget_gone_nodes` last saw it.
         self._watched_at: Optional[tuple[int, int]] = None
@@ -382,12 +386,10 @@ class WebGPUPass:
         return (renderoptions.option_flag(context, 'shadowing.figures')
                 and not self._ray_scene.figures_failed)
 
-
     @staticmethod
     def traced_water(context: Any, device: Device) -> bool:
         """Whether the frames of ``context`` on ``device`` shade their water by ray query."""
         return webgpuwater.supported(device) and renderoptions.option_flag(context, 'water.traced')
-
 
     def scene_rays(self, device: Device) -> webgpurays.FrameRays:
         """What the rays of a frame meet, made when a frame first traces any."""
@@ -434,7 +436,7 @@ class WebGPUPass:
         self.crowds.rows.advance()
         try:
             return self.draw_frame(context, device)
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001 raised again unless the device went, when a call may raise anything
             if device.lost is None:
                 raise
             log.warning('a frame was dropped as the device was lost: %s', err)
@@ -725,7 +727,6 @@ class WebGPUPass:
                 copier.copy_to(frame, reflected, target)
         return None
 
-
     def unmade(self) -> int:
         """How many shapes, levels of detail and ray structures are still to be made."""
         return self.shapes.unbuilt + self._levels.warming + self._ray_scene.pending
@@ -752,7 +753,6 @@ class WebGPUPass:
             trigger = getattr(context, 'triggerRedraw', None)
             if trigger is not None:
                 trigger(0)
-
 
     @staticmethod
     def part_rect(plan: 'Planned', target: Texture) -> Optional[tuple[int, int, int, int]]:
@@ -890,7 +890,6 @@ class WebGPUPass:
             self._pipelines.encode(device, encoder, drawn, plan.frame_slot, reads, self.pass_state(back_facing=True))
         return self._back_faces
 
-
     def flushAsyncPicks(self, mode: Any = None) -> int:
         """Deliver every pick in flight, waiting for the GPU; the number of batches.
 
@@ -922,7 +921,6 @@ class WebGPUPass:
         self.picks.answer_without_texels()
         self._reset_device_state()
         self.frame_state.device = device
-
 
     def skin_palette(self) -> webgpuskin.SkinPalette:
         """The device's joint palette (:meth:`~OpenGLContext.passes.deviceskin.DeviceSkin.skin_palette`), which crowds ask the drawing pass for."""
@@ -1099,8 +1097,10 @@ class WebGPUPass:
         for node, paths in schedule.take():
             try:
                 plans.extend(self.plan_capture(context, scene, walked, node, paths, parts))
+                self._failures.succeeded(node)
             except Exception:  # noqa: BLE001 one texture's failure must not take the frame with it
-                log.exception('the generated texture %r could not be drawn', node)
+                reraise_if_strict()
+                self._failures.failed(node, 'the generated texture %r could not be drawn', node)
             schedule.finished(node)
         return plans
 
@@ -1335,7 +1335,6 @@ class WebGPUPass:
                 scope.enter_context(webgpuparts.camera_context(request.part, request.window))
             return self._prepare_part(context, scene, walked, request)
 
-
     def _prepare_part(self, context: Any, scene: Any, walked: Any, request: ViewRequest) -> 'Planned':
         device = self.frame_state.device
         assert device is not None
@@ -1569,7 +1568,6 @@ class WebGPUPass:
             self.shadows.plan_shadows(planned, context, walked, lamps, projection, model_view, view.size)
         return planned
 
-
     def local_sources(self, walked: Any) -> Optional[tuple[Any, Any, Any, bool]]:
         """The LocalFogs, ClipPlanes, light grid and zones a part's draws are given, or None where the part has none of them."""
         from OpenGLContext.scenegraph import lightgrid  # noqa: PLC0415 kept with its use
@@ -1694,7 +1692,6 @@ class WebGPUPass:
             add_in_order(blended)
         return steps
 
-
     def environment_bindings(self, device: Device, scatter: Texture, reads: PassReads) -> list[Any]:
         """The bindings of the probe a lit draw reads in a pass that reads ``reads``: its probe, or one-texel stand-ins where there is none.
 
@@ -1709,7 +1706,6 @@ class WebGPUPass:
                 BufferBinding(7, self.scatter_sample_buffer(device)),
                 TextureBinding(8, self.atlas_texture(device, reads)),
                 *self.environment.probe_grid(device).buffers.bindings()]
-
 
     def scatter_sample_buffer(self, device: Device) -> Buffer:
         """The uniform of the offsets the scatter buffer is read at, made once."""
@@ -1749,7 +1745,6 @@ class WebGPUPass:
                              scale=viewpointbinding.speed_scale(context))
         return node
 
-
     def note_loading(self, planned: 'Planned') -> None:
         """Tell :class:`~OpenGLContext.passes.firstload.FirstLoad` whether the traced frame ``planned`` had all of its scene."""
         main = (planned.stack or [planned])[0]
@@ -1766,7 +1761,6 @@ class WebGPUPass:
         self.screen.restart()
         self._sampled_shadows = None
         self._sample_origin = self.frame_state.frames
-
 
     def rendered_size(self, window: tuple[int, int]) -> tuple[int, int]:
         """The size a frame of a window ``window`` pixels is drawn at: ``quality.renderScale`` of it where ``quality.temporalAA`` upscales."""
@@ -1839,7 +1833,6 @@ class WebGPUPass:
             self.uploads.state_buffer, self.uploads.zone_buffer, self.uploads.mirror_buffer, self.skin.palette, self.motion.buffers, self.uploads.light_store, self._rays,
             self.statics.map_table, self._mirrors, self.uploads.frame_stride, self.uploads.shadow_stride, self.frame_state.frames)
 
-
     def oit_targets(self, device: Device, width: int, height: int) -> webgpuoit.Targets:
         """The targets of order-independent transparency for a frame of this size, made again when it changes."""
         if self._oit is None or self._oit.size != (width, height):
@@ -1853,7 +1846,6 @@ class WebGPUPass:
             self._backdrop = webgpuglass.Backdrop(device, width, height, format)
             self.forget_bindings()
         return self._backdrop
-
 
     @staticmethod
     def lamp_threshold(context: Any) -> float:
@@ -1880,7 +1872,6 @@ class WebGPUPass:
                 return made(max_parts)
         return found
 
-
     def bin_lights(self, device: Device, frame: Frame, planned: 'Planned') -> None:
         """Record the passes that make the tile lists of the views whose lights are binned on the device (:mod:`~OpenGLContext.passes.webgpulightbin`).
 
@@ -1889,7 +1880,6 @@ class WebGPUPass:
         stack = planned.stack or [planned]
         deferred = stack[0] if self.prepasses(device, stack) else None
         self.uploads.bin_views(device, frame, [plan for plan in planned.generated_plans + stack if plan is not deferred])
-
 
     def debug_targets(self) -> dict[str, Texture]:
         """The intermediate targets the last frame left, by the names of :data:`~OpenGLContext.passes.webgpudebug.TARGETS`.
@@ -1924,7 +1914,6 @@ class WebGPUPass:
     def debug_view_lights(self) -> Optional[tuple[np.ndarray, np.ndarray, tuple[float, float, float, float]]]:
         """The light rows, the projection and the rectangle of the last frame's first view, or None where it had no tiled lights."""
         return self.uploads.view_lights
-
 
     @property
     def traced_past_mask(self) -> bool:
@@ -2010,7 +1999,6 @@ class WebGPUPass:
                 self.frame_state.note('shading-rate', 'quality.shadingRate is not applied: the device has no fragment shading rate')
             self._pipelines.encode(device, encoder, draws, plan.frame_slot, reads, state, backwards=backwards)
 
-
     def pass_reads(self, plan: Optional['Planned'], maps: Texture, cubes: Texture) -> PassReads:
         """What a pass that draws ``plan`` reads: the shadow maps with the block of its lights' shadows (the block of no shadows where ``plan`` is None or has none), the probe the frame is lit by and the mirror atlas."""
         slot = plan.shadow_slot if plan is not None and plan.reads_shadows else self.uploads.shadow_off_slot
@@ -2022,15 +2010,21 @@ class WebGPUPass:
         return PassState(**{**frame, **named})
 
     def encode_overlay(self, context: Any, frame: Frame, color: Texture) -> None:
-        """The HUD and the screens that are open, drawn over the finished frame (:mod:`~OpenGLContext.passes.webgpuoverlay`)."""
+        """The HUD and the screens that are open, drawn over the finished frame (:mod:`~OpenGLContext.passes.webgpuoverlay`).
+
+        An overlay that raises is asked for again the next frame, since it holds the application's menus; its failure is
+        logged when it begins.
+        """
         overlay = getattr(context, 'renderShaderOverlay', None)
         if overlay is None:
             return
         self.overlay_frame, self.overlay_target = frame, color
         try:
             overlay(self)
+            self._failures.succeeded(context)
         except Exception:  # noqa: BLE001 the overlay failing must not take the frame with it
-            log.exception('the overlay could not be drawn on %s', self.context.windowsystem.device.api)
+            reraise_if_strict()
+            self._failures.failed(context, 'the overlay could not be drawn on %s', self.context.windowsystem.device.api)
         finally:
             self.overlay_frame = self.overlay_target = None
 

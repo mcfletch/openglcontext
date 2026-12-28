@@ -24,6 +24,7 @@ from OpenGLContext.passes import webgpuparticles
 from OpenGLContext.passes import (webgpuwatch)
 from OpenGLContext.scenegraph.particleswarm import Swarms, swarms_of
 from OpenGLContext.passes.webgpupassstate import PassReads, PassState
+from OpenGLContext.strictfailures import reraise_if_strict
 
 log = logging.getLogger(__name__)
 
@@ -61,7 +62,8 @@ class DeviceNodes:
         return found
 
     def broken_node(self, geometry: Any) -> None:
-        """Log a layer node's failure once, and draw it no more."""
+        """Inside an ``except`` block: log a layer node's failure once, and draw it no more."""
+        reraise_if_strict()
         log.exception('the %s could not be drawn and is left out of the scene', type(geometry).__name__)
         self.drawers.pop(geometry, None)
         self.broken.add(geometry)

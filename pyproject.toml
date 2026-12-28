@@ -294,7 +294,6 @@ ignore = [
 # that stays there gives its reason, and calls
 # OpenGLContext.strictfailures.reraise_if_strict unless its errors are expected.
 "!OpenGLContext/{passes,render,backends,renderapi}/**" = ["BLE001"]
-"OpenGLContext/passes/webgpupass.py" = ["BLE001"]
 # The modules that implement a replacement use the raw form, and the tests,
 # the scripts and the documentation build are programs that clean up after
 # themselves and end their own processes.
